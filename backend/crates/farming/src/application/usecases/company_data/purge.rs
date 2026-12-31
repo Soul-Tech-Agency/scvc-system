@@ -55,7 +55,6 @@ impl PurgeCompanyDataUseCase {
         .after(json!({
             "properties": counts.properties,
             "fields": counts.fields,
-            "machines": counts.machines,
             "plantings": counts.plantings,
             "applications": counts.applications,
             "harvest_records": counts.harvest_records,
@@ -88,7 +87,6 @@ mod tests {
         let field = world.field(Some(&property), "Talhão A", 10_000);
         let planting = world.planting(&field, &world.soybean());
         let record = world.harvest_record(&planting, 1_000, 900);
-        let machine = world.machine("Trator azul");
         let other = World::new();
         let kept = other.field(None, "Outro", 10_000);
         world.store.add_field(kept.clone());
@@ -114,7 +112,6 @@ mod tests {
             Some(CompanyDataCounts {
                 properties: 1,
                 fields: 1,
-                machines: 1,
                 plantings: 1,
                 applications: 0,
                 harvest_records: 1,
@@ -125,7 +122,6 @@ mod tests {
         assert!(world.store.field(field.id()).is_none());
         assert!(world.store.harvest_record(record.id()).is_none());
         assert!(world.store.property(property.id()).is_none());
-        assert!(world.store.machine(machine.id()).is_none());
         assert!(world.store.field(kept.id()).is_some());
         let actions = world.store.actions();
         assert_eq!(actions.len(), 1);

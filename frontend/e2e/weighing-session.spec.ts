@@ -55,7 +55,6 @@ test.describe("Balança and the session", () => {
     await open(page, `/balanca/tickets/${posted.id}`, { "POST /tickets/*/revert": lost });
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
-    await page.getByRole("alertdialog").getByRole("textbox", { name: "Motivo" }).fill("Peso errado");
     await page.getByRole("alertdialog").getByRole("button", { name: "Desfazer lançamento" }).click();
 
     await expect(page).toHaveURL(new RegExp(`/entrar\\?retorno=%2Fbalanca%2Ftickets%2F${posted.id}&motivo=sessao$`));

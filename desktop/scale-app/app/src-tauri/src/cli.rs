@@ -21,7 +21,7 @@ fn pending_count() -> i32 {
         return 0;
     }
     Store::open_reader(&paths.database)
-        .and_then(|store| store.unsent())
+        .and_then(|store| store.open_work())
         .map(|n| n.min(MAX_CODE) as i32)
         .unwrap_or(UNKNOWN)
 }

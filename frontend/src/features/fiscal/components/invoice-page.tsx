@@ -5,8 +5,6 @@ import {
   Ban,
   CheckCircle2,
   ChevronDown,
-  CircleSlash,
-  FilePenLine,
   FlaskConical,
   Hourglass,
   OctagonX,
@@ -14,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -27,7 +25,6 @@ import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
-import { StatusBadge } from "@/components/shared/status-badge";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -39,14 +36,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell, isTimeoutOrBusy } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import {
-  isUnsentAfterSaleChange,
-  unsentNoteText,
   downloadInvoiceFile,
   invoiceKeys,
   issueStatusOf,
@@ -59,9 +54,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useInvoice, useRetryInvoice } from "../api/invoices";
 import { useSaleBuyer } from "../api/operations";
 import { answerText, latestAnswerWith, refusedCancellation } from "../lib/invoice-answers";
-import { correctionInForce, correctionsOf } from "../lib/invoice-corrections";
 import {
-  canHaveTicket,
   counterpartyOf,
   hasDanfe,
   hasReceivedPdf,
@@ -72,11 +65,9 @@ import {
   isIssued,
 } from "../lib/invoice-view";
 import { noteImportFields } from "../lib/note-import-fields";
-import { canStartPurchase, isLinkingPurchase, livePurchaseOf } from "../lib/note-purchase";
 import { OPERATION_SEE_LABELS } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { CancelInvoiceDialog } from "./cancel-invoice-dialog";
-import { CorrectInvoiceDialog, CORRECT_TEXTS } from "./correct-invoice-dialog";
 import { InvoiceDirectionBadge, InvoiceSituation, NoteMarkBadges } from "./fiscal-badges";
 import { createLabel, type CategoryPickerProps } from "./duplicatas-dialog";
 import {
@@ -86,17 +77,12 @@ import {
   useCanCreateTitle,
 } from "./duplicatas-section";
 import { LinkSuggestionAlert } from "./link-suggestion-alert";
-import { LinkTicketDialog } from "./link-ticket-dialog";
 import { useInvoiceDownloads } from "./invoice-actions";
-import { VOIDINGS_PATH } from "./fiscal-section-nav";
-import { InvoiceCorrections } from "./invoice-corrections";
 import { InvoiceFacts, InvoiceFiles, LINK_VALUE_ID, SefazAnswers } from "./invoice-details";
 import { useOperationTarget } from "./operation-link";
 import { AlertButton, ErrorNotice, REFRESH_LABEL, SectionHeading } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
 import { StatusBlock } from "./status-block";
-import { TIE_TICKET_TEXTS, TieTicketDialog, UntieTicketDialog } from "./tie-ticket-dialog";
-import { VOID_TEXTS, VoidNumbersDialog, useCompanyHasCpf } from "./void-numbers-dialog";
 import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/fiscal/notas";
@@ -112,14 +98,6 @@ export const INVOICE_TEXTS = {
   cancel: "Cancelar nota",
   edit: "Editar",
   remove: "Remover nota",
-  changeTicket: "Trocar ticket",
-  options: "O que fazer com esta nota",
-  newPurchase: "Registrar compra a partir da nota",
-  linkPurchase: "Ligar a uma compra já registrada",
-  linking: "Ligando a nota…",
-  notLinked: "A nota ainda não está ligada à compra.",
-  linkInEdit: "Para ligar agora, use Editar.",
-  purchaseLinked: "Nota ligada à compra.",
   history: "Ver histórico",
   historyLink: "Ver o histórico desta nota",
   howToFix: "Como corrigir",
@@ -129,21 +107,11 @@ export const INVOICE_TEXTS = {
   processing:
     "A nota foi enviada e a SEFAZ ainda não respondeu. O sistema consulta a SEFAZ sozinho a cada 5 minutos.",
   whereToFix: "Onde corrigir:",
-  corrected: "Com carta de correção",
-  voidings: "Ver as inutilizações",
-  voidable:
-    "Se esta nota não vai mais ser enviada, inutilize o número dela na SEFAZ.",
-  correctable:
-    "Para um erro que não muda valores nem quem é o emitente ou o destinatário, envie uma carta de correção.",
   authorizedToast: "Nota autorizada.",
   resentToast: "Nota reenviada. Aguardando a SEFAZ.",
   refusedAgain: "A SEFAZ recusou a nota de novo.",
-  unsentAgain: "A venda mudou de novo, e a nota não foi enviada.",
   unknown: "Não sabemos se a nota foi enviada. Atualize a página antes de tentar de novo.",
 } as const;
-
-const HOW_TO_FIX_UNSENT =
-  "Confira a venda e reenvie a nota. Ela sai com o mesmo número, com os dados de agora da venda, e a regra fiscal é escolhida de novo.";
 
 const HOW_TO_FIX: Readonly<Record<InvoiceIssueStatus | "received", string>> = {
   processing: "Aguarde a resposta da SEFAZ. Se demorar, use Atualizar.",
@@ -153,7 +121,6 @@ const HOW_TO_FIX: Readonly<Record<InvoiceIssueStatus | "received", string>> = {
     "Corrija o que a SEFAZ apontou, onde estiver o erro, e reenvie. A nota sai com o mesmo número, e a regra fiscal é escolhida de novo.",
   denied: "Uma nota denegada não pode ser corrigida nem reenviada. Fale com o seu contador antes de emitir outra.",
   canceled: "Nada a corrigir. A venda pode receber uma nova nota.",
-  voided: "Nada a corrigir. O número não pode mais ser usado, e a venda pode receber uma nova nota.",
   received:
     "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam: para trocar um arquivo, remova a nota e anexe de novo.",
 };
@@ -205,11 +172,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const canUpdate = useCan("invoice:update");
   const canDelete = useCan("invoice:delete");
   const canSeeHistory = useCan("change_record:read");
-  const canReadTickets = useCan("ticket:read");
-  const canReadSales = useCan("sale:read");
-  const canReadPurchases = useCan("purchase:read");
-  const canCreatePurchase = useCan("purchase:create");
-  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const { query, timedOut, restartWait } = useInvoice(id);
   const queryError = usePageError(query);
   const invoice = query.data;
@@ -221,18 +183,12 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const [conflict, setConflict] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [canceling, setCanceling] = useState(false);
-  const [correcting, setCorrecting] = useState(false);
-  const [voiding, setVoiding] = useState(false);
-  const hasCpf = useCompanyHasCpf();
   const canceledRef = useRef(false);
   const cancelOpener = useRef<HTMLElement | null>(null);
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const menuOpensDialog = useRef(false);
   const [removing, setRemoving] = useState(false);
   const [duplicatasOpen, setDuplicatasOpen] = useState(false);
-  const [linkingTicket, setLinkingTicket] = useState(false);
-  const [tyingTicket, setTyingTicket] = useState(false);
-  const [untying, setUntying] = useState({ open: false, code: "" });
   const pendingFocus = useRef<string | null>(null);
   const mayCreateTitle = useCanCreateTitle();
   const linked = Boolean(invoice?.operation_id);
@@ -247,13 +203,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     (target.querySelector<HTMLElement>("a") ?? target).focus();
     pendingFocus.current = null;
   }, [linked, generatedTitle]);
-  const partnerRegistered = useSearchParams().get("parceiro") !== null;
-  useEffect(() => {
-    if (!partnerRegistered) return;
-    router.replace(`${LIST_PATH}/${id}`);
-    void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(id) });
-    queueMicrotask(() => setAnnouncement("Parceiro cadastrado."));
-  }, [partnerRegistered, id, router, queryClient]);
   const isOwner = useIsOwner();
   const [watched, setWatched] = useState<InvoiceIssueStatus | null>(null);
   const status = invoice ? issueStatusOf(invoice) : null;
@@ -268,12 +217,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     if (watched === "processing" && status && status !== "processing") {
       setAnnouncement(`Situação da nota: ${INVOICE_STATUS_BADGES[status].label}.`);
     }
-  }
-  const linking = invoice ? isLinkingPurchase(invoice) : false;
-  const [wasLinking, setWasLinking] = useState(false);
-  if (linking !== wasLinking) {
-    setWasLinking(linking);
-    if (invoice && !linking && livePurchaseOf(invoice)) setAnnouncement(INVOICE_TEXTS.purchaseLinked);
   }
 
   if (query.isPending) {
@@ -297,8 +240,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
 
   const issued = isIssued(invoice);
   const title = invoiceTitle(invoice);
-  const purchase = livePurchaseOf(invoice);
-  const target = operationTarget(purchase?.id ? { operation: "purchase", operation_id: purchase.id } : invoice);
+  const target = operationTarget(invoice);
 
   const openCancel = (opener: HTMLElement | null) => {
     canceledRef.current = false;
@@ -314,16 +256,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     void query.refetch();
   };
 
-  const refreshLink = () => {
-    pendingFocus.current = LINK_VALUE_ID;
-    refresh();
-  };
-
-  const refreshPurchaseLink = () => {
-    refresh();
-    document.getElementById(LINK_VALUE_ID)?.focus();
-  };
-
   const runRetry = async () => {
     if (retry.isPending) return;
     setRefusal(null);
@@ -336,7 +268,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       if (nextStatus === "authorized") notify.success(INVOICE_TEXTS.authorizedToast);
       else if (nextStatus === "processing") notify.success(INVOICE_TEXTS.resentToast);
       else {
-        setAnnouncement(isUnsentAfterSaleChange(next) ? INVOICE_TEXTS.unsentAgain : INVOICE_TEXTS.refusedAgain);
+        setAnnouncement(INVOICE_TEXTS.refusedAgain);
         window.setTimeout(() => statusHeading.current?.focus(), 0);
       }
     } catch (error) {
@@ -418,31 +350,11 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       : []),
   ];
   const canCancel = issued && status === "authorized" && canUpdate;
-  const canVoid = issued && status === "rejected" && canUpdate;
   const canEdit = !issued && canUpdate;
   const canRemove = !issued && canDelete;
-  const canLinkTicket =
-    canEdit &&
-    isGrainMerchant &&
-    canReadTickets &&
-    canReadSales &&
-    noteImportFields(invoice).companyRole === "issuer";
-  const canTieTicket = canEdit && isGrainMerchant && canReadTickets && canHaveTicket(invoice);
-  const ticket = invoice.ticket;
   const hasEnd = canCancel || canEdit || canRemove;
   const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(invoice);
-  const duplicatasLabel = `${createLabel(noteImportFields(invoice).companyRole === "issuer" ? "receivable" : "payable")} a partir das duplicatas`;
-  const isFree = isGrainMerchant && canStartPurchase(invoice);
-  const newPurchaseHref = isFree && canCreatePurchase ? `/comercial/compras/nova?nota=${invoice.id}` : null;
-  const linkPurchaseHref =
-    isFree && canUpdate && canReadPurchases ? `${invoiceHref(invoice)}/editar?operacao=purchase` : null;
-  const hasMenu =
-    newPurchaseHref !== null ||
-    duplicatasAction ||
-    menuDownloads.length > 0 ||
-    Boolean(target?.href) ||
-    canSeeHistory ||
-    hasEnd;
+  const hasMenu = duplicatasAction || menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
 
   const menu = hasMenu ? (
     <DropdownMenu>
@@ -461,11 +373,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
           event.preventDefault();
         }}
       >
-        {newPurchaseHref ? (
-          <DropdownMenuItem asChild className="max-md:min-h-11">
-            <Link href={newPurchaseHref}>{INVOICE_TEXTS.newPurchase}</Link>
-          </DropdownMenuItem>
-        ) : null}
         {menuDownloads.map((item) => (
           <DropdownMenuItem
             key={item.label}
@@ -494,21 +401,10 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
             }}
             className="max-md:min-h-11"
           >
-            {duplicatasLabel}
+            {`${createLabel(noteImportFields(invoice).companyRole === "issuer" ? "receivable" : "payable")} a partir das duplicatas`}
           </DropdownMenuItem>
         ) : null}
         {hasEnd ? <DropdownMenuSeparator /> : null}
-        {canCancel ? (
-          <DropdownMenuItem
-            onSelect={() => {
-              menuOpensDialog.current = true;
-              setCorrecting(true);
-            }}
-            className="max-md:min-h-11"
-          >
-            {CORRECT_TEXTS.confirm}
-          </DropdownMenuItem>
-        ) : null}
         {canCancel ? (
           <DropdownMenuItem
             variant="destructive"
@@ -526,28 +422,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
             <Link href={`${invoiceHref(invoice)}/editar`}>{INVOICE_TEXTS.edit}</Link>
           </DropdownMenuItem>
         ) : null}
-        {canTieTicket && ticket ? (
-          <>
-            <DropdownMenuItem
-              onSelect={() => {
-                menuOpensDialog.current = true;
-                setTyingTicket(true);
-              }}
-              className="max-md:min-h-11"
-            >
-              {INVOICE_TEXTS.changeTicket}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => {
-                menuOpensDialog.current = true;
-                setUntying({ open: true, code: ticket.code });
-              }}
-              className="max-md:min-h-11"
-            >
-              {TIE_TICKET_TEXTS.untie}
-            </DropdownMenuItem>
-          </>
-        ) : null}
         {canRemove ? (
           <DropdownMenuItem
             variant="destructive"
@@ -564,7 +438,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     </DropdownMenu>
   ) : null;
 
-  const unsent = isUnsentAfterSaleChange(invoice);
   const rejectedAnswer = latestAnswerWith(invoice, "rejected");
   const deniedAnswer = latestAnswerWith(invoice, "denied");
   const authorization = latestAnswerWith(invoice, "authorized");
@@ -605,19 +478,10 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       case "rejected":
         return (
           <StatusBlock variant="destructive" icon={XCircle} title={INVOICE_STATUS_BADGES.rejected.label} headingRef={statusHeading}>
-            {unsent ? (
-              <>
-                <p>{unsentNoteText(invoice.number)}</p>
-                {target?.href ? <TextLink href={target.href}>{OPERATION_SEE_LABELS[target.operation]}</TextLink> : null}
-              </>
-            ) : (
-              <>
-                <p>{`A SEFAZ recusou a nota: ${answerText(rejectedAnswer)}.`}</p>
-                <p>{`O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}</p>
-              </>
-            )}
+            <p>{`A SEFAZ recusou a nota: ${answerText(rejectedAnswer)}.`}</p>
+            <p>{`O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}</p>
             {refusalAlert}
-            {!unsent && whereToFix.length > 0 ? (
+            {whereToFix.length > 0 ? (
               <div>
                 <p className="mb-1">{INVOICE_TEXTS.whereToFix}</p>
                 <ul className="flex flex-col gap-1 pl-5 list-disc">
@@ -648,74 +512,16 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
             </p>
           </StatusBlock>
         );
-      case "voided":
-        return (
-          <StatusBlock variant="default" icon={CircleSlash} title={INVOICE_STATUS_BADGES.voided.label} headingRef={statusHeading}>
-            <p>{`O número ${invoice.number} foi inutilizado na SEFAZ. Esta nota não pode mais ser reenviada.`}</p>
-            <TextLink href={VOIDINGS_PATH}>{INVOICE_TEXTS.voidings}</TextLink>
-          </StatusBlock>
-        );
       default:
         return null;
     }
   })();
-
-  const linkNote = linking ? (
-    <span className="mt-1 flex flex-col items-start gap-2">
-      <span role="status" className="text-muted-foreground">
-        {!timedOut
-          ? INVOICE_TEXTS.linking
-          : canUpdate && purchase?.id
-            ? `${INVOICE_TEXTS.notLinked} ${INVOICE_TEXTS.linkInEdit}`
-            : INVOICE_TEXTS.notLinked}
-      </span>
-      {timedOut ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={refreshPurchaseLink}
-          className="max-md:h-11 max-sm:w-full"
-        >
-          {REFRESH_LABEL}
-        </Button>
-      ) : null}
-    </span>
-  ) : null;
-
-  const option = `${wide} max-sm:h-auto max-sm:min-h-12 max-sm:whitespace-normal`;
-  const options =
-    isFree && (newPurchaseHref || duplicatasAction || linkPurchaseHref) ? (
-      <section aria-labelledby="o-que-fazer" className="flex flex-col gap-3">
-        <SectionHeading id="o-que-fazer">{INVOICE_TEXTS.options}</SectionHeading>
-        <div className="flex flex-col flex-wrap gap-2 sm:flex-row sm:items-center">
-          {newPurchaseHref ? (
-            <Button asChild className={option}>
-              <Link href={newPurchaseHref}>{INVOICE_TEXTS.newPurchase}</Link>
-            </Button>
-          ) : null}
-          {duplicatasAction ? (
-            <Button type="button" variant="outline" onClick={() => setDuplicatasOpen(true)} className={option}>
-              {duplicatasLabel}
-            </Button>
-          ) : null}
-          {linkPurchaseHref ? (
-            <Button asChild variant="outline" className={option}>
-              <Link href={linkPurchaseHref}>{INVOICE_TEXTS.linkPurchase}</Link>
-            </Button>
-          ) : null}
-        </div>
-      </section>
-    ) : null;
 
   const howToFixKey = issued ? status : "received";
   const howToFixActions: ReactNode[] = [];
   if (status === "processing" && issued) howToFixActions.push(refreshButton(wide));
   if (status === "authorized" && canCancel) {
     howToFixActions.push(
-      <Button key="correct" type="button" variant="outline" onClick={() => setCorrecting(true)} className={wide}>
-        {CORRECT_TEXTS.confirm}
-      </Button>,
       <Button
         key="cancel"
         type="button"
@@ -728,14 +534,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     );
   }
   if (status === "rejected" && canCreate) howToFixActions.push(retryButton(wide));
-  if (canVoid && !hasCpf) {
-    howToFixActions.push(
-      <Button key="void" type="button" variant="outline" onClick={() => setVoiding(true)} className={wide}>
-        {VOID_TEXTS.titleOfNote}
-      </Button>,
-    );
-  }
-  if ((status === "canceled" || status === "voided") && target?.href) {
+  if (status === "canceled" && target?.href) {
     howToFixActions.push(
       <TextLink key="sale" href={target.href} className="max-md:py-3">
         {OPERATION_SEE_LABELS[target.operation]}
@@ -768,9 +567,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
           <>
             <InvoiceDirectionBadge direction={invoice.direction} />
             {issued ? <InvoiceSituation invoice={invoice} /> : null}
-            {correctionInForce(correctionsOf(invoice)) ? (
-              <StatusBadge variant="outline" icon={FilePenLine} label={INVOICE_TEXTS.corrected} />
-            ) : null}
             <NoteMarkBadges invoice={invoice} />
           </>
         }
@@ -817,24 +613,17 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
               invoice={invoice}
               suggestion={suggestion}
               onLinked={() => pendingFocus.current = LINK_VALUE_ID}
-              onRefresh={refreshLink}
+              onRefresh={refresh}
             />
           ) : null}
         </div>
       )}
       <section aria-labelledby="a-nota" className="flex flex-col gap-4">
         <SectionHeading id="a-nota">A nota</SectionHeading>
-        <InvoiceFacts
-          invoice={invoice}
-          linkNote={linkNote}
-          onLinkTicket={canLinkTicket && !linked ? () => setLinkingTicket(true) : undefined}
-          onTieTicket={canTieTicket ? () => setTyingTicket(true) : undefined}
-        />
+        <InvoiceFacts invoice={invoice} />
       </section>
-      {options}
       <DuplicatasSection
         invoice={invoice}
-        showAction={duplicatasAction && !isFree}
         open={duplicatasOpen}
         onOpenChange={setDuplicatasOpen}
         renderCategory={renderCategory}
@@ -842,14 +631,11 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         onCreated={() => pendingFocus.current = TITLE_LINK_ID}
       />
       {issued ? <SefazAnswers invoice={invoice} /> : null}
-      <InvoiceCorrections invoice={invoice} />
       <InvoiceFiles invoice={invoice} />
       {howToFixKey ? (
         <section aria-labelledby="como-corrigir" className="flex flex-col gap-3">
           <SectionHeading id="como-corrigir">{INVOICE_TEXTS.howToFix}</SectionHeading>
-          <p className="max-w-prose">{unsent ? HOW_TO_FIX_UNSENT : HOW_TO_FIX[howToFixKey]}</p>
-          {canCancel ? <p className="max-w-prose">{INVOICE_TEXTS.correctable}</p> : null}
-          {canVoid ? <p className="max-w-prose">{hasCpf ? VOID_TEXTS.needsCnpj : INVOICE_TEXTS.voidable}</p> : null}
+          <p className="max-w-prose">{HOW_TO_FIX[howToFixKey]}</p>
           {howToFixActions.length > 0 ? (
             <div className="flex flex-col flex-wrap gap-2 sm:flex-row sm:items-center">{howToFixActions}</div>
           ) : null}
@@ -873,7 +659,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         <CancelInvoiceDialog
           invoiceId={invoice.id}
           number={invoice.number}
-          sale={target?.operation === "sale" ? target : null}
           open={canceling}
           onOpenChange={(open) => {
             setCanceling(open);
@@ -899,51 +684,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
             }
           }}
         />
-      ) : null}
-      {issued ? (
-        <CorrectInvoiceDialog
-          invoice={invoice}
-          open={correcting}
-          onOpenChange={setCorrecting}
-          onChanged={() => void query.refetch()}
-        />
-      ) : null}
-      {issued ? (
-        <VoidNumbersDialog
-          note={invoice}
-          open={voiding}
-          onOpenChange={setVoiding}
-          onCloseAutoFocus={(event) => {
-            if (canVoid) return;
-            event.preventDefault();
-            statusHeading.current?.focus();
-          }}
-        />
-      ) : null}
-      {canLinkTicket ? (
-        <LinkTicketDialog
-          invoice={invoice}
-          open={linkingTicket}
-          onOpenChange={setLinkingTicket}
-          onRefresh={refreshLink}
-        />
-      ) : null}
-      {canTieTicket ? (
-        <>
-          <TieTicketDialog
-            invoice={invoice}
-            open={tyingTicket}
-            onOpenChange={setTyingTicket}
-            onRefresh={refresh}
-          />
-          <UntieTicketDialog
-            invoice={invoice}
-            code={untying.code}
-            open={untying.open}
-            onOpenChange={(open) => setUntying((was) => ({ ...was, open }))}
-            onRefresh={refresh}
-          />
-        </>
       ) : null}
       <RemoveInvoiceDialog
         invoice={canRemove ? invoice : null}

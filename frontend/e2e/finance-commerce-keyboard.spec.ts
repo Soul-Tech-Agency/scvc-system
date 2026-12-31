@@ -119,8 +119,8 @@ test.describe("Comercial with the keyboard only", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("menuitem", { name: "Cancelar venda" }).focus();
     await page.keyboard.press("Enter");
-    const confirm = page.getByRole("dialog", { name: "Cancelar esta venda?" });
-    await expect(confirm.getByRole("radio", { name: "Uso próprio" })).toBeFocused();
+    const confirm = page.getByRole("alertdialog", { name: "Cancelar esta venda?" });
+    await expect(confirm).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
     await expect(more).toBeFocused();
@@ -136,10 +136,7 @@ test.describe("Comercial with the keyboard only", () => {
       },
     }));
     await page.getByRole("button", { name: "Cancelar venda" }).first().click();
-    const confirm = page.getByRole("dialog", { name: "Cancelar esta venda?" });
-    await expect(confirm.getByRole("radio", { name: "Uso próprio" })).toBeFocused();
-    await page.keyboard.press("Space");
-    await confirm.getByRole("textbox", { name: "Motivo" }).fill("Consumo na sede");
+    const confirm = page.getByRole("alertdialog", { name: "Cancelar esta venda?" });
     await confirm.getByRole("button", { name: "Cancelar venda" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByText("Venda cancelada.")).toBeVisible();
@@ -203,20 +200,15 @@ test.describe("Comercial with the keyboard only", () => {
     await tabTo(page, page.getByRole("textbox", { name: "Quantidade" }));
     await page.keyboard.type("200");
     await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible({ timeout: 15_000 });
-    await tabTo(page, page.getByRole("radio", { name: "Sim, a nota já está aqui" }));
-    await page.keyboard.press("Space");
-    await expect(page.getByRole("radio", { name: "Sim, a nota já está aqui" })).toBeChecked();
-    await page.getByRole("textbox", { name: "Quantidade" }).focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => body).not.toBeNull();
-    expect(body).toMatchObject({ quantity: 12_000_000, producer_note: "with_note", spot_price: { premium: 0 } });
+    expect(body).toMatchObject({ quantity: 12_000_000, spot_price: { premium: 0 } });
   });
 
   test("moves the focus to the heading of the fixations after one is removed", async ({ page }) => {
     await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, SHORT);
-    await page.getByRole("button", { name: /^Remover a fixação de / }).last().click();
+    await page.getByRole("button", { name: /^Remover a fixação de /, disabled: false }).click();
     const confirm = page.getByRole("alertdialog");
-    await confirm.getByRole("textbox", { name: /Motivo da remoção/ }).fill("Preço digitado errado.");
     await confirm.getByRole("button", { name: "Remover" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByText("Fixação removida.")).toBeVisible();

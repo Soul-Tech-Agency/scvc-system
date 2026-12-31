@@ -17,7 +17,6 @@ pub struct FakeFinance {
     pub categories: Mutex<Vec<(Uuid, FinanceCategory)>>,
     pub expenses: Mutex<Vec<(Uuid, Uuid, NaiveDate, i64)>>,
     pub fees: Mutex<HashMap<Uuid, i64>>,
-    pub payroll: Mutex<Vec<Uuid>>,
 }
 
 #[async_trait]
@@ -43,26 +42,14 @@ impl FinanceDirectory for FakeFinance {
         category_ids: &[Uuid],
         from: NaiveDate,
         to: NaiveDate,
-        without_payroll: bool,
     ) -> Result<HashMap<Uuid, i64>, UseCaseError> {
-        let payroll = self.payroll.lock().unwrap();
-        let mut amounts: HashMap<Uuid, i64> = self
-            .categories
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(company, category)| {
-                *company == company_id
-                    && category_ids.contains(&category.id)
-                    && !(without_payroll && payroll.contains(&category.id))
-            })
-            .map(|(_, category)| (category.id, 0))
-            .collect();
-        for (_, category, date, amount) in self.expenses.lock().unwrap().iter() {
-            if (from..=to).contains(date)
-                && let Some(sum) = amounts.get_mut(category)
+        let mut amounts = HashMap::new();
+        for (company, category, date, amount) in self.expenses.lock().unwrap().iter() {
+            if *company == company_id
+                && category_ids.contains(category)
+                && (from..=to).contains(date)
             {
-                *sum += amount;
+                *amounts.entry(*category).or_insert(0) += amount;
             }
         }
         Ok(amounts)

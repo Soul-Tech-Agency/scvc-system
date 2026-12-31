@@ -1,6 +1,6 @@
 # Contracts by value, without a quantity of sacas (backlog #149)
 
-**Status:** slices 1, 2a (release R1: the migration, and the code that reads contracts by value), 2b (register and update), 2c (figures in reais), 2d (sale at the lousa), 3 (prints), 4 (totals), 5 (assistant) and 6 (export and integration, second contracts release) in code; the screens of 7, 8 and 9 in code for the third, which goes out with the switch on (`CONTRACTS_BY_VALUE_OPEN` in the server, `CONTRACTS_BY_VALUE_OFFERED` on the screens); the harvest closing's lines in reais (AC-8) in code; a closing already saved keeps no value, and its page says so; decided by the user (2026-12-27), empty `quantity` in the database approved: the print warning of slice 3 in code; slice 10 (the charge) waits for #148 · **Track:** Full (money, migration) · **Modules:** `finance`, `printable_forms`, `app` (adapters), `dashboard` (reads), `mcp`, frontend; `fiscal`, `inventory` and `weighing` don't change · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [By value](../../../backend/crates/finance/docs/contracts.md#by-value), [Pricing](../../../backend/crates/finance/docs/stock-and-pricing.md#pricing) · Related: [contract-short-close-charge](contract-short-close-charge.md) (#148)
+**Status:** slices 1, 2a (release R1: the migration, and the code that reads contracts by value) and, behind the switch, off, 2b (register and update), 2c (figures in reais), 2d (sale at the lousa), 3 (prints), 4 (totals) and 6 (export and integration, second contracts release) in code; the screens of 7, 8 and 9 in code for the third, the form of 9 hidden while `CONTRACTS_BY_VALUE_OFFERED` is `false`; decided by the user (2026-12-27), empty `quantity` in the database approved: ready to build: slice 5, the print warning of slice 3, and turning the switch on (slice 9); slice 10 (the charge) waits for #148 · **Track:** Full (money, migration) · **Modules:** `finance`, `printable_forms`, `app` (adapters), `dashboard` (reads), `mcp`, frontend; `fiscal`, `inventory` and `weighing` don't change · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [By value](../../../backend/crates/finance/docs/contracts.md#by-value), [Pricing](../../../backend/crates/finance/docs/stock-and-pricing.md#pricing) · Related: [contract-short-close-charge](contract-short-close-charge.md) (#148)
 
 ## Problem
 
@@ -93,7 +93,7 @@ Example: purchase contract 005/2026, João, Soja 2025/26, R$ 100.000,00.
 - **AC-6** **Complete:** when the delivered value reaches the contract's; above it, "Acima do contrato: R$ 2.000,00". The last load may pass the value, as sacas may today; nothing is refused or cut. The contract stays open until someone closes it.
 - **AC-7** **Fixações:** a contract by value has none in either mode (`fixation_not_allowed`), so "Por fixação" isn't offered as payment in a sale contract by value.
 - **AC-7a** **Changes:** given a purchase, sale or fixação in the contract, when someone changes "sacas ou valor", the mode, the fixed price or the adicional, then 422 `contract_in_use`; before, it is free. The value may be changed at any time while open, never below what was delivered (`contract_quantity_below_used`, with the text "O valor não pode ficar abaixo do que já foi entregue.").
-- **AC-8** **Totals in sacas** (contracts' totals, dashboard, harvest position, "Faltam … para cobrir as vendas"): what was **delivered** counts in sacas as always; what is **left** counts in no saca figure, in both modes, and appears apart: "Mais R$ 64.000,00 em 1 contrato por valor"; a dashboard card says "Sem contar contratos por valor.". The farm's position: "Vendido em contrato" counts every contract and what was delivered on the ones by value; what is left of them appears apart, with "A vender desconta só o que já foi entregue nos contratos por valor."
+- **AC-8** **Totals in sacas** (contracts' totals, dashboard, harvest position, "Faltam … para cobrir as vendas"): what was **delivered** counts in sacas as always; what is **left** counts in no saca figure, in both modes, and appears apart: "Mais R$ 64.000,00 em 1 contrato por valor". The farm's position: apart from "Vendido em contrato", with "A vender não desconta contratos por valor."
 - **AC-9** **Receiving capacity:** a sale contract by value adds what is left of its value, directly, never below 0. Loads delivered without a price add nothing until priced. A purchase contract adds nothing, as today.
 - **AC-10** **Coverage bar, links and margin:** a contract by value can't be linked (`contracts_not_linkable`) and shows no coverage bar nor "Margem bruta".
 - **AC-11** **Barter:** refused in a contract by value, "A troca precisa de contrato por quantidade."
@@ -106,7 +106,7 @@ Example: purchase contract 005/2026, João, Soja 2025/26, R$ 100.000,00.
 - **AC-17a** **Charge, "Preço fixo"** (slice 10): given the example above, then the dialog offers "Cobrar a diferença" unmarked and, once marked, shows "542,37 sc que faltaram × (R$ 125,00 da lousa − R$ 118,00 do contrato)" and R$ 3.796,61, which can be changed. In this purchase contract, João owes: one conta a receber from him, in the same transaction as the closing. #148's AC-3 to AC-12, AC-14 to AC-16, AC-18 (in a sale contract, whoever closes chooses who owes) and AC-19 to AC-23 hold.
 - **AC-17b** **No suggestion:** given the lousa at R$ 118,00 or below, or no lousa, then the amount starts empty and is required, above 0, once the charge is marked.
 - **AC-17c** **"Lousa do dia", complete or over:** the option doesn't appear, and the API refuses a charge with 422 `invalid`, "O contrato não tem diferença a cobrar.".
-- **AC-18** Assistant and keys: same permissions; the preview says "Contrato por valor: R$ 100.000,00, sem quantidade de sacas." and "Preço de cada carga: lousa do dia." (with an adicional, "lousa do dia mais R$ 2,00 por saca.") or "Preço fixo: R$ 118,00 por saca." The assistant never picks the mode by itself: without it, the preview says "Preço de cada carga: falta informar." and it asks.
+- **AC-18** Assistant and keys: same permissions; the preview says "Contrato por valor: R$ 100.000,00, sem quantidade de sacas." and "Preço de cada carga: lousa do dia." or "Preço fixo: R$ 118,00 por saca." The assistant never picks the mode by itself: without it, it asks.
 - **AC-19** **Several buyers** on a sale contract by value: only with "Preço fixo", as today's rule of fixed price.
 
 ## Data model (for the Architect)
@@ -139,16 +139,16 @@ In the order they can be released. Four releases: **R1** reads, **R2** does ever
 - **2b. Register and update.** Backend: "sacas ou valor", the mode, the adicional, and the refusals of troca, links and fixação (AC-1 to AC-3, AC-7, AC-7a, AC-10, AC-11, AC-19), behind the switch. Screen: nothing. Live before: R1.
 - **2c. Figures in reais.** Backend: delivered, left, complete, over, close, one account per load, for "Preço fixo" and for purchases at the lousa (AC-3a to AC-6, AC-13, AC-17). Screen: nothing. Built after 2b.
 - **2d. Sale at the lousa.** Backend: prices the load with the lousa of the exit's moment plus the adicional; without a lousa, it waits and is priced when one is registered (AC-3a, AC-3c). Screen: nothing. Built after 2c.
-- **3. Prints (in code).** Backend: the templates' variables (AC-16). Screen: the warning before issuing a template that uses a quantity.
+- **3. Prints.** Backend: the templates' variables (AC-16). Screen: the warning before issuing a template that uses a quantity. Built after 2a, beside 2b to 2d.
 - **4. Totals.** Backend: contracts' totals, dashboard, harvest position, capacity, commission (AC-8, AC-9, AC-12). Screen: in 8. Built after 2c.
-- **5. Assistant (in code).** Backend: the preview's sentences (AC-18). Screen: nothing. Built after 2b, beside 4.
+- **5. Assistant.** Backend: the preview's sentences (AC-18). Screen: nothing. Built after 2b, beside 4.
 - **6. Export and integration.** Backend: the CSV (AC-15), `openapi.json`, `schema.ts`. Screen: nothing. Built after 2d, 4 and 5.
 - **7. Contract screens.** Backend: nothing. Screen: the list, the page, the selects, fixação and link show reais when there is no quantity. Built after 6 and the designer.
 - **8. Totals screens.** Backend: nothing. Screen: the totals panel and the farm's position. Built after 6 and #114, beside 7.
 
 **R3: switched on** (needs R2 live, so that no screen left open shows 0 sacas)
 
-- **9. The form (in code).** Backend: the switch is on. Screen: "O contrato é por" and "Preço de cada carga" (AC-1, AC-3). From here the system never goes back past R1.
+- **9. The form.** Backend: the switch is on. Screen: "O contrato é por" and "Preço de cada carga" (AC-1, AC-3). From here the system never goes back past R1.
 
 **R4: the charge** (needs R3 and #148 live on contracts by quantity)
 

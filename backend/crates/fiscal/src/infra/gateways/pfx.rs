@@ -94,7 +94,7 @@ impl Turn {
 #[derive(Debug)]
 pub enum Interrupted {
     Busy,
-    Stopped,
+    Stopped(Box<dyn std::error::Error + Send + Sync>),
 }
 
 pub async fn off_runtime<T, F>(
@@ -109,8 +109,10 @@ where
     let turn = tokio::time::timeout(wait, turn(openings))
         .await
         .map_err(|_| Interrupted::Busy)?
-        .map_err(|_| Interrupted::Stopped)?;
-    turn.run(work).await.map_err(|_| Interrupted::Stopped)
+        .map_err(|error| Interrupted::Stopped(Box::new(error)))?;
+    turn.run(work)
+        .await
+        .map_err(|error| Interrupted::Stopped(Box::new(error)))
 }
 
 struct Budget(u64);

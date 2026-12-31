@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::fixation_repository::FixationRepository;
 use crate::enterprise::entities::fixation::Fixation;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 
 #[async_trait]
 impl FixationRepository for FakeFinance {
@@ -81,15 +82,12 @@ impl FixationRepository for FakeFinance {
     ) -> Result<HashMap<Uuid, i64>, RepositoryError> {
         let state = self.state();
         let mut used = HashMap::new();
-        for sale in state
-            .sales
-            .iter()
-            .filter(|sale| sale.company_id() == company_id)
-        {
+        for sale in state.sales.iter().filter(|sale| {
+            sale.company_id() == company_id && sale.status() != CommercialStatus::Canceled
+        }) {
             for item in sale.items() {
                 if let Some(fixation_id) = item.fixation_id()
                     && ids.contains(&fixation_id)
-                    && sale.stands(item.allocation_id())
                 {
                     *used.entry(fixation_id).or_insert(0) += item.quantity();
                 }

@@ -12,6 +12,7 @@ import { serveTickets } from "../test/helpers";
 import { NEW_ID, REDO_ID, aB3Ticket, aScaleChange, aScaleRedo, b3Http } from "../test/scale-b3";
 import { scaleReviewKeys, ticketKeys } from "./keys";
 import {
+  candidatesOf,
   changeOf,
   correctionsOf,
   isChangeInReview,
@@ -37,10 +38,12 @@ describe("scale changes api", () => {
     const ticket = aB3Ticket({
       scale_change: aScaleChange(),
       scale_redos: [aScaleRedo(), aScaleRedo({ id: "x", status: "rejected" })],
+      scale_redo_candidates: [{ ticket_id: NEW_ID, scale_code: "48214", difference_kg: "10" }],
     });
     expect(isChangeInReview(ticket)).toBe(true);
     expect(changeOf(ticket)?.reasons).toEqual(["producer_change"]);
     expect(redosOf(ticket).map((redo) => redo.id)).toEqual([REDO_ID]);
+    expect(candidatesOf(ticket)).toHaveLength(1);
     expect(changeOf(aTicket())).toBeNull();
     expect(redosOf(aTicket())).toEqual([]);
     const old = correctionsOf(
@@ -52,25 +55,25 @@ describe("scale changes api", () => {
   it("applies and declines a change and refreshes the ticket, lists and summary", async () => {
     const calls: string[] = [];
     server.use(
-      b3Http.post("/tickets/{id}/scale-change/apply", async ({ params, request, response }) => {
-        calls.push(`apply ${params.id} ${JSON.stringify(await request.json())}`);
+      b3Http.post("/tickets/{id}/scale-change/apply", ({ params, response }) => {
+        calls.push(`apply ${params.id}`);
         return response(200).json({ data: aTicket() });
       }),
-      b3Http.post("/tickets/{id}/scale-change/decline", async ({ params, request, response }) => {
-        calls.push(`decline ${params.id} ${JSON.stringify(await request.json())}`);
+      b3Http.post("/tickets/{id}/scale-change/decline", ({ params, response }) => {
+        calls.push(`decline ${params.id}`);
         return response(200).json({ data: aTicket() });
       }),
     );
     const { Wrapper, queryClient } = wrapper();
-    queryClient.setQueryData(scaleReviewKeys.summary(), { removals: 0, changes: 1, reasons_pending: 0, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true });
+    queryClient.setQueryData(scaleReviewKeys.summary(), { removals: 0, changes: 1, reasons_pending: 0, can_decide: true });
     queryClient.setQueryData(ticketKeys.list({ page: 1 }), { data: [], meta: { page: 1, per_page: 20, total: 0 } });
     const apply = renderHook(() => useApplyScaleChange(), { wrapper: Wrapper });
     const decline = renderHook(() => useDeclineScaleChange(), { wrapper: Wrapper });
 
-    await apply.result.current.mutateAsync({ id: TICKET_ID, reason: "Conferido" });
-    await decline.result.current.mutateAsync({ id: TICKET_ID, reason: "Conferido" });
+    await apply.result.current.mutateAsync(TICKET_ID);
+    await decline.result.current.mutateAsync(TICKET_ID);
 
-    expect(calls).toEqual([`apply ${TICKET_ID} {"reason":"Conferido"}`, `decline ${TICKET_ID} {"reason":"Conferido"}`]);
+    expect(calls).toEqual([`apply ${TICKET_ID}`, `decline ${TICKET_ID}`]);
     expect(queryClient.getQueryState(scaleReviewKeys.summary())?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(ticketKeys.list({ page: 1 }))?.isInvalidated).toBe(true);
     expect(queryClient.getQueryData(ticketKeys.detail(TICKET_ID))).toBeDefined();

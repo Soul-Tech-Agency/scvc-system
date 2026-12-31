@@ -83,7 +83,6 @@ A card shows one **measure** of the catalog, or a **formula** of measures and fi
 |---|---|---|---|---|---|
 | Saldo das contas (bank and cash; a card account without bills is still subtracted, #146) | R$ | account (optional; all by default) | [finance, accounts](../../../backend/crates/finance/docs/accounts-and-transactions.md) | `account:read` | every kind with `finance` |
 | Total devido nos cartões (#146, with its slice C2) | R$ | — (company-wide) | [credit-and-debit-cards](credit-and-debit-cards.md), AC-41 | `account:read` | every kind with `finance` |
-| Juros e multas pagos no mês / Juros e multas recebidos no mês / Descontos obtidos no mês / Descontos dados no mês | R$ | — (the current month, by the day of the payment) | [finance, titles](../../../backend/crates/finance/docs/titles-and-settlements.md) | `finance_report:read` | every kind with `finance` |
 | A receber em aberto | R$ | due until (optional; counts as the titles list: a title with an installment due in the period enters whole, user 2026-12-24) | [finance, titles](../../../backend/crates/finance/docs/titles-and-settlements.md) | `title:read` | same |
 | A pagar em aberto | R$ | due until (optional; same rule) | same | `title:read` | same |
 | Vencidos a receber / a pagar | R$ | — | same | `title:read` | same |

@@ -9,7 +9,7 @@ use shared_kernel::nfe::{AccessKey, check_digit};
 use super::*;
 
 const SUPPLIER_CNPJ: &str = "45723174000110";
-pub(super) const BOUNDARY: &str = "qa-fix-invoice-detail-boundary";
+const BOUNDARY: &str = "qa-fix-invoice-detail-boundary";
 const INTERNAL: &str =
     r#"{"error":{"code":"internal","message":"Erro interno. Tente novamente."}}"#;
 
@@ -46,7 +46,7 @@ fn note_xml(key: &AccessKey, cobr: bool) -> Vec<u8> {
     .into_bytes()
 }
 
-pub(super) fn multipart(parts: &[(&str, Option<&str>, &[u8])]) -> Vec<u8> {
+fn multipart(parts: &[(&str, Option<&str>, &[u8])]) -> Vec<u8> {
     let mut body = Vec::new();
     for (name, filename, content) in parts {
         let disposition = match filename {
@@ -80,9 +80,8 @@ impl Qa {
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;
         let mounted = Gateways {
-            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
             file_storage: api.file_storage.clone(),
-            fiscal: Some(fiscal::FiscalGateways::new([7; 32], Default::default()).unwrap()),
+            fiscal: Some(fiscal::FiscalGateways::new([7; 32]).unwrap()),
             client_metadata: Arc::new(ClaudeMetadata),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
             media_server: None,

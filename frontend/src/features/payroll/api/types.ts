@@ -45,16 +45,6 @@ export type ImportStatus = "validated" | "failed" | "recorded";
 export type ProblemSeverity = "error" | "warning";
 export type ChargeStatus = "ok" | "divergent" | "no_guide" | "no_breakdown";
 export type GuideKind = "fgts_digital" | "dctfweb_darf" | "darf_irrf" | "other";
-export type GuideComponent =
-  | "employer_inss"
-  | "rat"
-  | "third_parties"
-  | "employee_inss"
-  | "irrf"
-  | "fgts"
-  | "funrural_production"
-  | "funrural_withheld"
-  | "other_tax";
 
 export type TotalsData = Schemas["TotalsData"];
 
@@ -112,11 +102,6 @@ export type WithholdingData = Schemas["WithholdingData"];
 export type SocialSecurityData = Narrow<Schemas["SocialSecurityData"], { status: ChargeStatus; cost_basis: "guide" | "estimate" }>;
 export type GuideData = Narrow<Schemas["GuideData"], { guide_kind: GuideKind }>;
 export type ChargeGuideData = Narrow<Schemas["ChargeGuideData"], { guide: GuideData }>;
-export type RecordGuideBody = Schemas["RecordGuideBody"];
-export type UpdateGuideBody = Schemas["UpdateGuideBody"];
-export type GuidePayableData = Schemas["GuidePayableData"];
-export type RevenueCodeData = Narrow<Schemas["RevenueCodeData"], { component: GuideComponent }>;
-export type RegisterRevenueCodeBody = Schemas["RegisterRevenueCodeBody"];
 export type EmployeeFgtsData = Schemas["EmployeeFgtsData"];
 export type ChargesData = Narrow<
   Schemas["ChargesData"],

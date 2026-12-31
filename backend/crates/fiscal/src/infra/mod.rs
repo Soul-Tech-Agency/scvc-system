@@ -8,7 +8,6 @@ pub mod jobs;
 use std::sync::Arc;
 
 use crate::application::gateways::nfe_gateway::NfeGateway;
-use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::document_directory::DocumentDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
@@ -17,7 +16,6 @@ use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::ticket_directory::TicketDirectory;
-use crate::enterprise::value_objects::technical_supplier::TechnicalSupplier;
 use gateways::aes_cipher::AesCertificateCipher;
 use gateways::certificate_reader::X509CertificateReader;
 use gateways::fiscal_crate_gateway::FiscalCrateGateway;
@@ -35,7 +33,6 @@ pub struct FiscalPorts {
     pub documents: Arc<dyn DocumentDirectory>,
     pub members: Arc<dyn MemberDirectory>,
     pub keys: Arc<dyn IntegrationKeyDirectory>,
-    pub closed_months: Arc<dyn ClosedMonths>,
 }
 
 #[derive(Clone)]
@@ -46,9 +43,9 @@ pub struct FiscalGateways {
 }
 
 impl FiscalGateways {
-    pub fn new(certificate_key: [u8; 32], supplier: TechnicalSupplier) -> Result<Self, String> {
+    pub fn new(certificate_key: [u8; 32]) -> Result<Self, String> {
         Ok(Self {
-            nfe: Arc::new(FiscalCrateGateway::new(supplier)?),
+            nfe: Arc::new(FiscalCrateGateway::new()?),
             cipher: Arc::new(AesCertificateCipher::new(certificate_key)),
             notes: Arc::new(KernelNoteReader::new(signature_anchors()?)),
         })
@@ -62,7 +59,7 @@ impl FiscalGateways {
     ) -> Result<Self, String> {
         Ok(Self {
             nfe,
-            ..Self::new(certificate_key, TechnicalSupplier::default())?
+            ..Self::new(certificate_key)?
         })
     }
 

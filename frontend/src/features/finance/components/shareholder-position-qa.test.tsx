@@ -123,6 +123,7 @@ describe("Posição do sócio: permissions matrix (spec section 10)", () => {
     expect(screen.queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Energia fazenda" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Compra de milho 23/09/2026" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ir para Contas a pagar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver todas em Contas a pagar" })).not.toBeInTheDocument();
     expect(screen.getByText("Energia fazenda")).toBeInTheDocument();
   });

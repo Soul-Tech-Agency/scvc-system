@@ -37,12 +37,4 @@ impl MemberDirectory for FakeMemberDirectory {
             .map(|(_, user, name)| (*user, name.clone()))
             .collect())
     }
-
-    async fn company_names(
-        &self,
-        company_id: Uuid,
-        user_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
-        self.names(company_id, user_ids).await
-    }
 }

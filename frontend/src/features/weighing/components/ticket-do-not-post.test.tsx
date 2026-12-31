@@ -22,7 +22,7 @@ import {
   aTicketProduct,
   anOwnExitTicket,
 } from "../test/factories";
-import { confirmUndo, renderPage, serveTicket } from "../test/helpers";
+import { renderPage, serveTicket } from "../test/helpers";
 import { MANUAL_TICKET_ID, aManualTicket } from "../test/manual";
 import { TicketCorrectionPage } from "./ticket-correction-page";
 import { TicketPage } from "./ticket-page";
@@ -517,7 +517,7 @@ describe("a ticket in the stock (AC-2)", () => {
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Não lançar" }));
     const dialog = await screen.findByRole("dialog", { name: "Desfazer o lançamento para não lançar?" });
     expect(await within(dialog).findByText("14/10/2026 · Cooperativa Sul")).toBeInTheDocument();
-    await confirmUndo(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
   }
 
   it("shows the exits, undoes the launch, waits, and then opens the marking", async () => {
@@ -606,23 +606,6 @@ describe("«Conferir duplicado» (AC-17, AC-18, AC-20, AC-21)", () => {
 
     await waitFor(() => expect(bodies).toEqual([{ post_anyway: true }]));
     await findStatus("Aguardando o estoque");
-  });
-
-  it("names a ticket of the same truck that is in the stock and warns before posting it anyway", async () => {
-    serveTicket({
-      ...waiting(),
-      possible_duplicates: [{ ticket_id: OTHER_ID, scale_code: "M-1", do_not_post: false, removed_at_scale: false }],
-    });
-    renderPage(<TicketPage id={TICKET_ID} />, { membership: restrictedTo("ticket:read", "ticket:update") });
-
-    const block = await findStatus("Conferir duplicado");
-    expect(block).toHaveTextContent(
-      "Possível duplicado do ticket M-1, do mesmo caminhão e dia, já no estoque. Confira antes de lançar.",
-    );
-    await userEvent.click(within(block).getByRole("button", { name: "Lançar mesmo assim" }));
-    expect(await screen.findByRole("dialog", { name: "Lançar o ticket 48213 mesmo assim?" })).toHaveTextContent(
-      "O outro ticket deste caminhão já está no estoque. Se for a mesma carga, ela conta duas vezes. Lance só se for outra carga.",
-    );
   });
 
   it("turns a relaunch the API stops as a possible duplicate into the same question", async () => {
@@ -975,7 +958,7 @@ describe("a manual ticket that covers another (AC-10)", () => {
     const block = await findStatus("No estoque");
     await userEvent.click(within(block).getByRole("button", { name: "Desfazer lançamento" }));
     const dialog = await screen.findByRole("alertdialog");
-    await confirmUndo(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
     expect(await within(dialog).findByRole("link", { name: "Ver o ticket 1234" })).toHaveAttribute(
       "href",
       `/balanca/tickets/${OTHER_ID}`,

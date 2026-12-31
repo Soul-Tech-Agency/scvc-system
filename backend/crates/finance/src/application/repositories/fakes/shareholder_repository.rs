@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
@@ -45,7 +45,7 @@ fn owed_to(title: &Title, partner_id: Uuid) -> Vec<&Installment> {
         .collect()
 }
 
-pub(super) fn is_payroll(state: &State, title: &Title) -> bool {
+fn is_payroll(state: &State, title: &Title) -> bool {
     matches!(title.origin(), TitleOrigin::EmployeePayment(_))
         || state
             .categories
@@ -112,23 +112,6 @@ fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
             .min(),
         amount: sum(Installment::amount),
         settled_amount: sum(Installment::settled) - reversed,
-        encontro_amount: state
-            .settlements
-            .iter()
-            .filter(|settlement| settlement.title_id() == title.id() && !settlement.is_removed())
-            .filter(|settlement| {
-                owed.iter()
-                    .any(|each| each.number() == settlement.installment_number())
-            })
-            .filter(|settlement| {
-                state.offsets.iter().any(|offset| {
-                    settlement.offset_id() == Some(offset.id())
-                        && offset.purpose()
-                            == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::Encontro
-                })
-            })
-            .map(|settlement| i128::from(settlement.amount()))
-            .sum(),
         reversed_amount: reversed,
         open_amount: sum(Installment::open),
         purchase,
@@ -287,49 +270,6 @@ impl ShareholderRepository for FakeFinance {
             lines,
             prices,
         })
-    }
-
-    async fn owed_by_companies(
-        &self,
-        company_id: Uuid,
-    ) -> Result<Vec<(Uuid, i128)>, RepositoryError> {
-        let state = self.state();
-        let payments = state
-            .intercompany_payments
-            .iter()
-            .filter(|payment| !payment.is_reversed())
-            .filter_map(|payment| {
-                let account = payment
-                    .account()
-                    .filter(|side| side.company_id == company_id)?;
-                Some((account.receivable_title_id, payment.expense_company_id()?))
-            });
-        let refunds = state
-            .intercompany_refunds
-            .iter()
-            .filter(|refund| !refund.is_reversed())
-            .filter_map(|refund| {
-                let expense = refund
-                    .expense
-                    .filter(|side| side.company_id == company_id)?;
-                Some((expense.receivable_id?, refund.account?.company_id))
-            });
-        let mut owed: BTreeMap<Uuid, i128> = BTreeMap::new();
-        for (title_id, other) in payments.chain(refunds) {
-            let open = state
-                .titles
-                .iter()
-                .find(|title| {
-                    title.id() == title_id
-                        && title.company_id() == company_id
-                        && !title.is_removed()
-                })
-                .map_or(0, Title::open_amount);
-            if open > 0 {
-                *owed.entry(other).or_default() += i128::from(open);
-            }
-        }
-        Ok(owed.into_iter().collect())
     }
 
     async fn price(

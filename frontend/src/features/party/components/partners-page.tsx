@@ -5,6 +5,7 @@ import Link from "next/link";
 import { parseAsStringLiteral } from "nuqs";
 import { useId, useState } from "react";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CLEAR_FILTERS_LABEL, FilterBar, useFilterOnPaper } from "@/components/shared/filter-bar";
@@ -25,12 +26,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
-import { SHAREHOLDER_ACCOUNT_READ } from "@/lib/permissions";
-import { SHAREHOLDER_LIST_PATH, SHAREHOLDER_LIST_TITLE } from "@/lib/records/shareholders";
+import { notify } from "@/lib/notify";
 import {
   PARTNER_TYPES,
   PARTNER_TYPE_LABELS,
@@ -38,7 +38,7 @@ import {
   type PartnerListParams,
 } from "@/lib/records/partners";
 
-import { usePartners } from "../api/partners";
+import { usePartners, useRemovePartner } from "../api/partners";
 import { IncompleteBadge } from "./partner-incomplete";
 import {
   INCOMPLETE_FILTER_VALUE,
@@ -51,7 +51,6 @@ import {
   partnersFoundText,
 } from "./partner-labels";
 import { PARTNER_PAGE_LABELS } from "./partner-section-nav";
-import { RemovePartnerDialog } from "./remove-partner-dialog";
 
 export const PARTNERS_TITLE = "Parceiros";
 
@@ -138,8 +137,7 @@ function PartnerActions({
   onRemove: (partner: Partner) => void;
 }) {
   const canReadAccounts = useCan("partner_payment_account:read");
-  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
-  const canReadWithholdings = useCan("withholding_tax:read") && isGrainMerchant;
+  const canReadWithholdings = useCan("withholding_tax:read");
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -189,8 +187,6 @@ function PartnerActions({
 }
 
 function PartnersList() {
-  const canReadPositions = useCan(SHAREHOLDER_ACCOUNT_READ);
-  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const canCreate = useCan("partner:create");
   const canUpdate = useCan("partner:update");
   const canDelete = useCan("partner:delete");
@@ -204,6 +200,7 @@ function PartnersList() {
     ...(filters.incompletos ? { incomplete: true } : {}),
   };
   const partners = usePartners(params);
+  const remove = useRemovePartner();
   const [target, setTarget] = useState<Partner | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removed, setRemoved] = useState(false);
@@ -311,7 +308,6 @@ function PartnersList() {
         count={total === undefined ? undefined : partnerCountText(total)}
         description={filters.incompletos ? PARTNER_INCOMPLETE_TEXTS.onlyIncompleteHelper : undefined}
         primaryAction={canCreate ? newPartner("Novo parceiro") : undefined}
-        links={canReadPositions && isGrainMerchant ? [{ label: SHAREHOLDER_LIST_TITLE, href: SHAREHOLDER_LIST_PATH }] : []}
       />
       <p aria-live="polite" className="sr-only">
         {isFiltered && total !== undefined && !partners.isFetching ? partnersFoundText(total) : ""}
@@ -391,16 +387,24 @@ function PartnersList() {
           onPerPageChange: pagination.setPerPage,
         }}
       />
-      <RemovePartnerDialog
-        partner={target}
+      <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
+        title={`Remover o parceiro ${target?.name ?? ""}?`}
+        description="Ele sai da lista de parceiros. Esta ação não pode ser desfeita."
+        confirmLabel="Remover"
+        pendingLabel="Removendo…"
         onCloseAutoFocus={(event) => {
           if (!removed) return;
           event.preventDefault();
           focusPageHeading();
         }}
-        onRemoved={() => setRemoved(true)}
+        onConfirm={async () => {
+          if (!target) return;
+          await remove.mutateAsync(target.id);
+          setRemoved(true);
+          notify.success("Parceiro removido.");
+        }}
       />
     </div>
   );

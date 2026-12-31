@@ -1,12 +1,11 @@
-import { SHAREHOLDER_LIST_PATH, SHAREHOLDER_LIST_TITLE } from "@/lib/records/shareholders";
+export const SHAREHOLDER_POSITIONS_PATH = "/financeiro/posicao-de-socios";
 
 export function shareholderPositionPath(partnerId: string): string {
-  return `/parceiros/${partnerId}/posicao`;
+  return `${SHAREHOLDER_POSITIONS_PATH}/${partnerId}`;
 }
 
 export const SHAREHOLDER_TEXTS = {
-  listTitle: SHAREHOLDER_LIST_TITLE,
-  listPath: SHAREHOLDER_LIST_PATH,
+  listTitle: "Posição dos sócios",
   listDescription: "Quanto a Cerealista deve a cada sócio, quanto ele deve, e o saldo. Nada é lançado aqui.",
   detailTitle: "Posição do sócio",
   notice: "Posição para conferência: nada foi lançado.",
@@ -26,8 +25,7 @@ export const SHAREHOLDER_TEXTS = {
   openSettings: "Abrir configurações",
   settingsPath: "/financeiro/configuracoes",
   notFoundTitle: "Sócio não encontrado",
-  notFoundText: "O cadastro pode ter sido retirado da lista de sócios nas configurações.",
-  backToPartner: "Voltar para o cadastro",
+  notFoundText: "O cadastro pode ter sido retirado da lista de sócios nas configurações. Volte para a lista e tente de novo.",
   backToList: "Voltar para a posição dos sócios",
   refresh: "Atualizar",
   refreshName: "Atualizar a posição",
@@ -68,6 +66,8 @@ export const SHAREHOLDER_TEXTS = {
   companyOwesFootnote: "Não entram: salários e o que já foi pago ao sócio.",
   noPayables: "Nenhuma conta a pagar em aberto ao sócio.",
   noPaidBills: "Nenhuma conta marcada como paga em nome do sócio.",
+  markHelp: "Para marcar outra conta, abra-a em Contas a pagar e escolha “Pago em nome do sócio”.",
+  goToPayables: "Ir para Contas a pagar",
   noReceivables: "Nenhuma conta a receber em aberto.",
   receivablesFootnote: "Armazenagem, limpeza e secagem não são cobradas de sócios e não aparecem aqui.",
   noGrain: "O sócio não deve grão.",
@@ -82,10 +82,6 @@ export const SHAREHOLDER_TEXTS = {
   truncatedCsv: "Lista cortada em 500 linhas; os totais contam todas.",
   seeAllPayables: "Ver todas em Contas a pagar",
   seeAllReceivables: "Ver todas em Contas a receber",
-  farmsHeading: "Fazendas do sócio (fora do total)",
-  farmDebtNote: "Fora do total",
-  farmsFootnote:
-    "A fazenda é ligada ao sócio quando o CPF dela é o mesmo do cadastro dele, a não ser que as Configurações dela digam outro sócio ou mais de um. Só contas entram aqui: nada muda no saldo.",
   kindTitle: "Conta",
   kindGrain: "Grão",
   unmark: "Desmarcar",
@@ -95,20 +91,6 @@ export const SHAREHOLDER_TEXTS = {
 
 export function partnerNameOf(name: string | null | undefined): string {
   return name ?? SHAREHOLDER_TEXTS.noName;
-}
-
-export function farmNotLinkedText(farm: { farm_name: string; reason: string }): string {
-  if (farm.reason === "several_partners") {
-    return `Não ligada: ${farm.farm_name} tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela.`;
-  }
-  if (farm.reason === "other_partner") {
-    return `Não ligada: ${farm.farm_name} tem o CPF de um sócio, mas o sócio nas Configurações dela não tem esse CPF no cadastro.`;
-  }
-  return `Não ligada a nenhum sócio pelo CPF: ${farm.farm_name}.`;
-}
-
-export function farmDebtText(farmName: string, amount: string): string {
-  return `${farmName} deve à Cerealista: ${amount}. ${SHAREHOLDER_TEXTS.farmDebtNote}.`;
 }
 
 export function favorOf(amount: number, partnerName: string | null | undefined): string {

@@ -23,7 +23,6 @@ describe("audit labels", () => {
   it("composes an action from the usecase noun and the kind of record", () => {
     expect(actionLabel("party.partner.register")).toBe("Cadastro de parceiro");
     expect(actionLabel("party.member.update")).toBe("Alteração de membro");
-    expect(actionLabel("party.partner_payment_account.update")).toBe("Alteração de conta para pagamento do parceiro");
     expect(actionLabel("auth.integration_key.remove")).toBe("Remoção de chave de integração");
     expect(actionLabel("inventory.product.purge")).toBe("Apagamento de produto");
     expect(actionLabel("weighing.ticket.repost")).toBe("Relançamento de ticket");
@@ -36,13 +35,8 @@ describe("audit labels", () => {
     expect(actionLabel("weighing.ticket.do_not_post")).toBe("Marcado «Não lançar»");
     expect(actionLabel("weighing.ticket.do_not_post_undone")).toBe("«Não lançar» desfeito");
     expect(actionLabel("weighing.ticket.do_not_post_moved")).toBe("Saída passou para outro ticket");
-    expect(actionLabel("weighing.ticket.single_discount_approved")).toBe("Desconto conferido");
     expect(actionLabel("weighing.ticket.possible_duplicate")).toBe("Esperando conferência de duplicado");
-    expect(actionLabel("weighing.ticket.manual_approved")).toBe("Ticket manual aprovado");
-    expect(actionLabel("weighing.ticket.manual_refused")).toBe("Ticket manual recusado");
     expect(actionLabel("finance.withdrawal.cancel")).toBe("Não cobrança de retirada");
-    expect(actionLabel("finance.company_withdrawal.update")).toBe("Motivo da retirada da companhia");
-    expect(actionLabel("finance.company_withdrawal.apply_movement")).toBe("Retirada da companhia desfeita");
     expect(actionLabel("audit.records.anonymize")).toBe("Anonimização de dados pessoais");
   });
 
@@ -76,48 +70,6 @@ describe("audit labels", () => {
       "finance.transaction.update",
       "finance.transaction.remove",
     ]);
-  });
-
-  it("names the advances of a contract, offered with the contract's own actions", () => {
-    expect(actionLabel("finance.contract_advance.register")).toBe("Registro de adiantamento de contrato");
-    expect(actionLabel("finance.contract_advance.reverse")).toBe("Estorno de adiantamento de contrato");
-    expect(actionFitsEntity("finance.contract_advance.register", "contract")).toBe(true);
-    expect(actionOptions("contract").map((option) => option.value)).toEqual([
-      "finance.contract.register",
-      "finance.contract.update",
-      "finance.contract.close",
-      "finance.contract.remove",
-      "finance.contract_advance.register",
-      "finance.contract_advance.reverse",
-    ]);
-  });
-
-  it("names the choice of a grain's residue product, offered with the product's own actions", () => {
-    expect(actionLabel("inventory.residue_setting.update")).toBe("Alteração do produto do resíduo");
-    expect(actionOptions("product").map((option) => option.value)).toEqual([
-      "inventory.product.register",
-      "inventory.product.update",
-      "inventory.product.remove",
-      "inventory.product.purge",
-      "inventory.residue_setting.update",
-    ]);
-  });
-
-  it("names a task marked as seen", () => {
-    expect(actionLabel("tasks.task.seen")).toBe("Tarefa marcada como vista");
-  });
-
-  it("names the changes of an employee's expected hours and absences", () => {
-    expect(entityLabel("employee")).toBe("Funcionário");
-    expect(actionLabel("staff.employee.work_schedule_set")).toBe("Alteração do horário previsto");
-    expect(actionLabel("staff.employee.work_schedule_remove")).toBe("Remoção do horário previsto");
-    expect(actionLabel("staff.employee.absence_register")).toBe("Registro de ausência");
-    expect(actionLabel("staff.employee.absence_remove")).toBe("Remoção de ausência");
-  });
-
-  it("names a note tied to its scale ticket and untied from it", () => {
-    expect(actionLabel("fiscal.invoice.tie_ticket")).toBe("Nota ligada ao ticket");
-    expect(actionLabel("fiscal.invoice.untie_ticket")).toBe("Nota desligada do ticket");
   });
 
   it("shows an unknown action as it came", () => {
@@ -154,7 +106,6 @@ describe("audit labels", () => {
     expect(actionOptions("movement")).toEqual([
       { value: "inventory.movement.register", label: "Registro de movimento" },
       { value: "inventory.movement.reverse", label: "Estorno de movimento" },
-      { value: "inventory.movement.accept_reversal", label: "Aceite para desfazer entrada já usada" },
     ]);
     expect(actionOptions("user")).toEqual([
       { value: "audit.records.anonymize", label: "Anonimização de dados pessoais" },
@@ -180,23 +131,6 @@ describe("assistant connection actions", () => {
   it("labels the removal of a company and the revocation of an assistant", () => {
     expect(actionLabel("auth.assistant_connection.remove_company")).toBe("Remoção de empresa do assistente");
     expect(actionLabel("auth.assistant_connection.revoke")).toBe("Revogação do assistente");
-  });
-});
-
-describe("employees and the time clock", () => {
-  it("names the kinds of record and the actions, offered by kind", () => {
-    expect(entityLabel("time_sheet_closing")).toBe("Mês fechado");
-    expect(actionLabel("staff.employee.register")).toBe("Cadastro de funcionário");
-    expect(actionLabel("staff.employee.terminate")).toBe("Desligamento de funcionário");
-    expect(actionLabel("staff.time_sheet_closing.reopen")).toBe("Reabertura do mês");
-    expect(actionOptions("time_punch")).toEqual([
-      { value: "staff.time_punch.register", label: "Registro de ponto" },
-      { value: "staff.time_punch.change", label: "Alteração de marcação" },
-      { value: "staff.time_punch.disregard", label: "Marcação desconsiderada" },
-      { value: "staff.time_punch.check_role", label: "Entrada ou Saída conferida" },
-    ]);
-    expect(actionOptions("employee").every((option) => option.label !== option.value)).toBe(true);
-    expect(actionFitsEntity("staff.employee.invite", "employee")).toBe(true);
   });
 });
 

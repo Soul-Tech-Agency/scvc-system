@@ -40,11 +40,6 @@ export function anEmployeePayment(overrides: Partial<EmployeePaymentData> = {}):
     title_installments_count: 1,
     title_next_due_on: "2026-10-05",
     title_overdue: false,
-    gross_amount: null,
-    deducted_amount: null,
-    undeducted_advances: 0,
-    salary_lines: [],
-    version: 1,
     ...overrides,
   };
 }
@@ -186,9 +181,6 @@ export function serveEmploymentKind(kindOf: (partnerId: string) => "registered" 
               salary_category_name: null,
               salary_due_rule: null,
               salary_starts_month: null,
-              salary_informed_paid_month: null,
-              expected_to_punch: null,
-              cost_center_id: null,
               version: 1,
               created_at: "2026-01-05T12:00:00Z",
               deleted_at: null,

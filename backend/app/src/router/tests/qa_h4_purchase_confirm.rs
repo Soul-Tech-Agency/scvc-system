@@ -1,9 +1,10 @@
-//! QA [Backend] H4 (ADR 0013 A1 note H4, amended by #157): `POST /purchases` of
-//! grain beyond the producer's balance, through the HTTP router on a real
-//! database. It answers 422 `purchase_above_balance` and writes nothing, whatever
-//! `confirm_negative_balance` says. The same holds for a purchase priced by a
-//! purchase contract. The flag does not widen the company's own stock or any
-//! non-purchase flow.
+//! QA [Backend] H4 (ADR 0013 A1 note H4): `POST /purchases` of grain beyond
+//! the producer's balance, through the HTTP router on a real database. Without
+//! `confirm_negative_balance` it answers 422 `negative_balance_unconfirmed` and
+//! writes nothing; with it the purchase is created, the producer's balance goes
+//! negative and the answer carries `negative_balances`. The same holds for a
+//! purchase priced by a purchase contract. The flag does not widen the
+//! company's own stock or any non-purchase flow.
 
 use super::*;
 
@@ -63,7 +64,7 @@ fn with_contract(mut body: Value, contract: &str) -> Value {
 }
 
 #[sqlx::test]
-async fn qa_h4_a_purchase_beyond_the_balance_is_refused_whatever_the_flag_says(pool: PgPool) {
+async fn qa_h4_a_purchase_beyond_the_balance_needs_the_flag_and_then_goes_negative(pool: PgPool) {
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;
     let joao = world
@@ -77,28 +78,19 @@ async fn qa_h4_a_purchase_beyond_the_balance_is_refused_whatever_the_flag_says(p
     assert_eq!(world.balance_of(Some(&joao)).await, 10_000_000);
     let company_before = world.balance_of(None).await;
 
-    // (a) 15 000 kg > 10 000 kg, the flag absent, false or true: 422, nothing written.
+    // (a) 15 000 kg > 10 000 kg, no flag (absent): 422, nothing written.
     let before = written(&world).await;
     let mut absent = purchase(&world, &joao, 15_000_000, false);
     absent
         .as_object_mut()
         .unwrap()
         .remove("confirm_negative_balance");
-    for body in [
-        absent,
-        purchase(&world, &joao, 15_000_000, false),
-        purchase(&world, &joao, 15_000_000, true),
-    ] {
+    for body in [absent, purchase(&world, &joao, 15_000_000, false)] {
         let (status, refused) = world.call("POST", "/purchases", Some(body)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
         assert_eq!(
-            refused["error"]["code"], "purchase_above_balance",
+            refused["error"]["code"], "negative_balance_unconfirmed",
             "{refused}"
-        );
-        assert_eq!(refused["error"]["field"], "quantity", "{refused}");
-        assert_eq!(
-            refused["error"]["message"],
-            "O produtor tem 166,67 sc (10.000 kg) nesta safra. A compra não pode passar disso."
         );
     }
     // Read before delivering: a pending outbox event would show here.
@@ -116,23 +108,45 @@ async fn qa_h4_a_purchase_beyond_the_balance_is_refused_whatever_the_flag_says(p
     assert_eq!(world.balance_of(Some(&joao)).await, 10_000_000);
     assert_eq!(world.balance_of(None).await, company_before);
 
-    // (b) All he has: 201, and nothing goes below zero.
+    // (b) The same purchase confirmed: 201, the answer names the balance.
     let (status, bought) = world
         .call(
             "POST",
             "/purchases",
-            Some(purchase(&world, &joao, 10_000_000, true)),
+            Some(purchase(&world, &joao, 15_000_000, true)),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{bought}");
-    assert_eq!(bought["negative_balances"], json!([]), "{bought}");
+    assert_eq!(
+        bought["negative_balances"],
+        json!([{
+            "product_id": world.soy, "owner_id": joao,
+            "harvest_id": world.harvest, "quantity": -5_000_000,
+        }]),
+        "{bought}"
+    );
     api.dispatcher.deliver_pending().await;
-    assert_eq!(world.balance_of(Some(&joao)).await, 0);
+    assert_eq!(world.balance_of(Some(&joao)).await, -5_000_000);
     // The purchase moves the grain into the company's stock: up, never down.
-    assert_eq!(world.balance_of(None).await, company_before + 10_000_000);
+    assert_eq!(world.balance_of(None).await, company_before + 15_000_000);
     let after = written(&world).await;
     assert_eq!(after[0], before[0] + 1, "purchases");
     assert_eq!(after[2], before[2] + 1, "audit records");
+    let audited: Value = sqlx::query_scalar(
+        "SELECT after->'negative_balances' FROM audit.change_records
+          WHERE entity_id = $1 AND action = 'finance.purchase.register'",
+    )
+    .bind(
+        bought["data"]["id"]
+            .as_str()
+            .unwrap()
+            .parse::<Uuid>()
+            .unwrap(),
+    )
+    .fetch_one(&api.pool)
+    .await
+    .unwrap();
+    assert_eq!(audited[0]["quantity"], -5_000_000, "{audited}");
 }
 
 #[sqlx::test]
@@ -167,21 +181,21 @@ async fn qa_h4_a_contract_purchase_beyond_the_balance_follows_the_same_rule(pool
     };
     let delivered_before = delivered().await;
 
-    // (a) Above his balance, even with the flag: 422, nothing written, the contract untouched.
+    // (a) Without the flag: 422 and nothing written, the contract untouched.
     let before = written(&world).await;
     let (status, refused) = world
         .call(
             "POST",
             "/purchases",
             Some(with_contract(
-                purchase(&world, &joao, 12_000_000, true),
+                purchase(&world, &joao, 12_000_000, false),
                 &contract,
             )),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     assert_eq!(
-        refused["error"]["code"], "purchase_above_balance",
+        refused["error"]["code"], "negative_balance_unconfirmed",
         "{refused}"
     );
     // Read before delivering: a pending outbox event would show here.
@@ -199,25 +213,30 @@ async fn qa_h4_a_contract_purchase_beyond_the_balance_follows_the_same_rule(pool
     assert_eq!(delivered().await, delivered_before);
     assert_eq!(world.balance_of(Some(&joao)).await, 10_000_000);
 
-    // (b) All he has: 201, priced by the contract, which stays open with the rest.
+    // (b) With the flag: 201, priced by the contract, balance negative.
     let (status, bought) = world
         .call(
             "POST",
             "/purchases",
             Some(with_contract(
-                purchase(&world, &joao, 10_000_000, false),
+                purchase(&world, &joao, 12_000_000, true),
                 &contract,
             )),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{bought}");
     assert_eq!(bought["data"]["contract_id"], contract.as_str(), "{bought}");
+    assert_eq!(
+        bought["negative_balances"],
+        json!([{
+            "product_id": world.soy, "owner_id": joao,
+            "harvest_id": world.harvest, "quantity": -2_000_000,
+        }]),
+        "{bought}"
+    );
     api.dispatcher.deliver_pending().await;
-    assert_eq!(world.balance_of(Some(&joao)).await, 0);
-    let contract = world.get(&format!("/contracts/{contract}")).await;
-    assert_eq!(contract["data"]["delivered"], 10_000_000, "{contract}");
-    assert_eq!(contract["data"]["missing"], 20_000_000, "{contract}");
-    assert_eq!(contract["data"]["status"], "open", "{contract}");
+    assert_eq!(world.balance_of(Some(&joao)).await, -2_000_000);
+    assert_eq!(delivered().await, json!(12_000_000));
     assert_eq!(written(&world).await[0], before[0] + 1);
 }
 
@@ -232,35 +251,38 @@ async fn qa_h4_the_purchase_flag_does_not_widen_company_stock_or_other_flows(poo
         .ticket("9421", "inbound", 25_000, ("15", "João", &joao))
         .await;
     world.to_stock().await;
-    // A purchase of all he has, with the flag: João 0, company +10 000 kg.
+    // A confirmed negative purchase of 15 000 kg: João -5 000 kg, company +15 000 kg.
     let (status, bought) = world
         .call(
             "POST",
             "/purchases",
-            Some(purchase(&world, &joao, 10_000_000, true)),
+            Some(purchase(&world, &joao, 15_000_000, true)),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{bought}");
     api.dispatcher.deliver_pending().await;
     let company = world.balance_of(None).await;
-    assert!(company >= 10_000_000, "company stock {company}");
+    assert!(company >= 15_000_000, "company stock {company}");
 
-    // The company's own grain still asks for the movement's own confirmation.
-    for confirm in [None, Some(false)] {
+    // The company's own stock still refuses going below zero, confirmed or not.
+    for confirm in [None, Some(true)] {
         refused_movement(
             &world,
             company_exit(&world, company + 1_000_000, confirm),
-            "negative_balance_unconfirmed",
+            "insufficient_stock",
         )
         .await;
     }
-    let mut sale = world.transfer("sale", None, Some(&joao), company + 1_000_000);
-    sale["confirm_negative_balance"] = json!(false);
-    refused_movement(&world, sale, "negative_balance_unconfirmed").await;
+    refused_movement(
+        &world,
+        world.transfer("sale", None, Some(&joao), company + 1_000_000),
+        "insufficient_stock",
+    )
+    .await;
     // A purchase body never reaches /movements: the flag there is the
     // movement's own, whose partner exit rule is unchanged (ADR 0013).
     assert_eq!(world.balance_of(None).await, company);
-    assert_eq!(world.balance_of(Some(&joao)).await, 0);
+    assert_eq!(world.balance_of(Some(&joao)).await, -5_000_000);
 
     // A non-grain product is still refused by /purchases, flag or not.
     let diesel = world

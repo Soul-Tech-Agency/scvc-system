@@ -8,7 +8,7 @@ import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/te
 import { serveCategories, servePartners } from "@/features/finance/test/helpers";
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, cameras, quoting } from "@/features/procurement/test/factories";
-import { errorJson, member, renderPage, serveRequest, serveSettings } from "@/features/procurement/test/helpers";
+import { errorJson, member, renderPage, serveRequest } from "@/features/procurement/test/helpers";
 import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { seriousAxeViolations } from "@/test/axe";
 import { aCompany, aPartner } from "@/test/factories";
@@ -36,7 +36,6 @@ function bought(overrides: Partial<PurchaseRequest> = {}): PurchaseRequest {
 }
 
 function setup(answer: () => Response = () => HttpResponse.json({ data: aTitle() }, { status: 201 })) {
-  serveSettings();
   servePartners([aPartner({ id: PARTNER_ID, name: "Loja A Eletrônicos", types: ["supplier"] })]);
   serveCategories([aCategory()]);
   const bodies: unknown[] = [];
@@ -95,16 +94,6 @@ describe("PayableCreateView", () => {
     ]);
   });
 
-  it("warns, without blocking, when an expense bought without approval reaches the limit", async () => {
-    serveRequest(bought());
-    setup();
-    serveSettings(true, 100_000);
-    open();
-
-    expect(await screen.findByText(/^Comprado sem aprovação: a despesa de/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Registrar conta a pagar" })).toBeEnabled();
-  });
-
   it("shows the API's refusal with the way back to the request, keeping what was typed", async () => {
     serveRequest(bought());
     setup(() => HttpResponse.json(errorJson("purchase_request_has_expense", "O pedido 020/2026 já tem despesa lançada."), { status: 422 }));
@@ -125,20 +114,6 @@ describe("PayableCreateView", () => {
     expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver o pedido" })).toHaveAttribute("href", REQUEST);
     expect(screen.queryByRole("textbox", { name: "Descrição" })).not.toBeInTheDocument();
-  });
-
-  const recorded = (origin: string) =>
-    ({ origin, origin_id: "expense-1", amount: 208000, recorded: true, payment: "open" }) as const;
-  it.each([
-    ["who can remove the bill", recorded("title"), "title:delete", "desfaça-a e lance de novo."],
-    ["who can't remove the bill", recorded("title"), "movement:create", "peça a quem pode desfazê-la e lançar de novo."],
-    ["who can reverse the purchase", recorded("input_purchase"), "movement:create", "desfaça-a e lance de novo."],
-    ["who can't reverse the purchase", recorded("input_purchase"), "title:delete", "peça a quem pode desfazê-la e lançar de novo."],
-    ["who can't see which expense it is", null, "title:delete", "peça a quem pode desfazê-la e lançar de novo."],
-  ])("tells %s what to do about a wrong expense", async (_who, expense, permission, way) => {
-    serveRequest(bought({ pending_expense: false, expense }));
-    open(["purchase_request:read", "title:create", permission]);
-    expect(await screen.findByText(`Só pode haver uma despesa por pedido. Se ela foi lançada errado, ${way}`)).toBeInTheDocument();
   });
 
   it.each([

@@ -41,8 +41,6 @@ pub struct TitleLine {
     pub amount: i128,
     /// Without what a reversal took back, which is `reversed_amount`.
     pub settled_amount: i128,
-    /// The part of `settled_amount` settled by an encontro de contas.
-    pub encontro_amount: i128,
     pub reversed_amount: i128,
     pub open_amount: i128,
     pub purchase: Option<PurchaseBreakdown>,
@@ -128,13 +126,6 @@ pub trait ShareholderRepository: Send + Sync {
         partner_id: Option<Uuid>,
         limit: usize,
     ) -> Result<PositionSnapshot, RepositoryError>;
-
-    /// What is open of the receivables another company owes this one (a payment made for it, or a
-    /// refund it kept), by that company; only above zero.
-    async fn owed_by_companies(
-        &self,
-        company_id: Uuid,
-    ) -> Result<Vec<(Uuid, i128)>, RepositoryError>;
 
     async fn price(
         &self,

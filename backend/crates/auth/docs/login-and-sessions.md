@@ -7,7 +7,7 @@
    - An unproven phone (slice 4 of `docs/product/features/accounts-without-email.md`) (see Proven phone in `crates/party/docs/users.md`) is the same: the uniform `202`, nothing is sent, and `POST /auth/sessions` with it answers `invalid_code`.
 2. If the user exists, `auth` creates a 6-digit code and publishes `LoginCodeRequested`, and `notification` sends it: by e-mail when the user typed an e-mail, by WhatsApp when they typed a phone. For a user who isn't confirmed yet, it is a `SignUp` code; otherwise, a `Login` code.
 3. The response is always `202` with the same body, whether the contact exists or not, so nobody can find out who is registered.
-4. The user sends the contact and the code (`POST /auth/sessions`). If they match, `auth` marks the code as used, creates a session, and sets the session cookie and the browser's (`device`, see Security rules in `docs/codes-and-security.md`). A `SignUp` code also publishes `UserConfirmed`, and `party` confirms the account.
+4. The user sends the contact and the code (`POST /auth/sessions`). If they match, `auth` marks the code as used, creates a session, and sets the session cookie. A `SignUp` code also publishes `UserConfirmed`, and `party` confirms the account.
    - The contact may be either one of the user's (the e-mail or the phone), whichever the code went to; only the user's newest usable `SignUp` or `Login` code is checked. A user without e-mail, or with an unproven one, logs in with his phone only: that e-mail is nobody's, so `POST /auth/codes` gets the uniform `202` and sends nothing, and `POST /auth/sessions` answers `invalid_code`, as for a contact without an account.
    - Every try is counted on that code before it is compared, atomically, so parallel guesses can never get more than 5 tries, and is audited as `auth.login_code.attempt` (the code never goes there).
    - Every try also counts towards the user's cap of wrong tries (see Security rules in `docs/codes-and-security.md`). While the user is capped, the answer is exactly the one of a wrong code.
@@ -32,7 +32,6 @@
 | id | `Uuid` | generated in `new` |
 | user_id | `Uuid` | |
 | token_hash | `String` | SHA-256 of the token; the token itself is never stored |
-| device_hash | `Option<String>` | SHA-256 of the `device` cookie of the browser it was opened with; empty in the sessions opened before that cookie existed |
 | ip | `Option<String>` | personal data; trimmed, with control characters stripped |
 | user_agent | `Option<String>` | personal data; trimmed, with control characters stripped, and cut at 500 characters (a technical guard) |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -53,12 +52,12 @@
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | anyone with a valid code | `POST /auth/sessions`; confirms the code (`SignUp` or `Login` only), creates the session, and sets its cookie and the browser's; a `SignUp` code also publishes `UserConfirmed` |
+| register | anyone with a valid code | `POST /auth/sessions`; confirms the code (`SignUp` or `Login` only), creates the session, and sets the cookie; a `SignUp` code also publishes `UserConfirmed` |
 | list | the user themselves | their active sessions (not ended, not expired), never the token; paginated (`page`, `per_page`), newest first |
 | remove | the user themselves | ends one of their sessions; `DELETE /auth/sessions/current` ends the current one (logout) |
 | remove_all | the user themselves | ends all of their sessions ("sair de todos os dispositivos"); a usecase of its own, `RemoveAllSessionsUseCase` |
 | end_of_user | `System` only | `EndUserSessionsUseCase`, called by the `UserRemoved` subscriber: ends all of the user's active sessions; one `ActionPerformed` (`auth.user_removed`) with the count |
-| purge_user_credentials | `System` only | `PurgeUserCredentialsUseCase`, called by the `UserPurged` subscriber: deletes the user's sessions, tries, login activity, and login warning, and expires their codes (kept until the cleanup, see Security rules in `docs/codes-and-security.md`); one `ActionPerformed` (`auth.user_purged`) with the counts |
+| purge_user_credentials | `System` only | `PurgeUserCredentialsUseCase`, called by the `UserPurged` subscriber: deletes the user's sessions and tries and expires their codes (kept until the cleanup, see Security rules in `docs/codes-and-security.md`); one `ActionPerformed` (`auth.user_purged`) with the counts |
 | get / update / purge | — | not exposed |
 
 ## Routes
@@ -66,7 +65,7 @@
 | Usecases | Routes |
 |---|---|
 | login code register | `POST /auth/codes` (202, always the same body) |
-| session register (log in) | `POST /auth/sessions` (201, sets the `session` and `device` cookies) |
+| session register (log in) | `POST /auth/sessions` (201, sets the `session` cookie) |
 | session list | `GET /auth/sessions`; each item has `current: true` when it is the session of the request |
 | session remove | `DELETE /auth/sessions/{id}`; `DELETE /auth/sessions/current` ends the session of the request (logout); both clear the cookie when they end the session of the request |
 | session remove_all | `DELETE /auth/sessions`: ends every session of the user, the one of the request included, and clears the cookie |
@@ -77,4 +76,4 @@ All tables live in the `auth` schema (see Migrations in `backend/docs/database.m
 
 | Table | Description |
 |---|---|
-| `auth.sessions` | sessions; unique `token_hash`; `device_hash`, the browser each was opened with |
+| `auth.sessions` | sessions; unique `token_hash` |

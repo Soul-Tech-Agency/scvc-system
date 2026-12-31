@@ -227,31 +227,6 @@ describe("PartnerContractPage", () => {
     await waitFor(() => expect(bodies).toEqual([{ withdrawal_id: "01960000-0000-7000-8000-0000000000c6" }]));
   });
 
-  it("keeps the window of the load open while it saves", async () => {
-    const user = userEvent.setup();
-    let answer: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    servePartnerContract(aPartnerContract({ loads: [aLoad()], attachments: [anAttachment()] }));
-    server.use(
-      partnerHttp.patch("/partner-contracts/{id}/attachments/{attachment_id}", async ({ response }) => {
-        await held;
-        return response(200).json({ data: anAttachment() });
-      }),
-    );
-    renderPage();
-    await user.click(await screen.findByRole("button", { name: /Mudar a carga: contrato-socio/ }));
-    await user.click(await screen.findByRole("button", { name: "Salvar" }));
-
-    const cancel = await screen.findByRole("button", { name: "Cancelar" });
-    await waitFor(() => expect(cancel).toBeDisabled());
-    await user.keyboard("{Escape}");
-    expect(cancel).toBeInTheDocument();
-    answer();
-    await waitFor(() => expect(cancel).not.toBeInTheDocument());
-  });
-
   it("is read-only for a reader without update", async () => {
     servePartnerContract(aPartnerContract({ attachments: [anAttachment()] }));
     renderPage(restrictedTo("partner_contract:read"));

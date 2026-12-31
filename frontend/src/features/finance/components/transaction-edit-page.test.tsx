@@ -1,11 +1,11 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http as mswHttp, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { aHarvest, errorBody } from "@/test/factories";
-import { API_URL } from "@/test/msw/http";
+import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
@@ -14,7 +14,6 @@ import type { VersionedTransaction } from "../api/correction-contract";
 import {
   ACCOUNT_ID,
   CASH_ID,
-  CONTRACT_ID,
   EXPENSE_ID,
   INCOME_ID,
   PLANTING_ID,
@@ -98,9 +97,9 @@ async function retype(name: string, text: string) {
 }
 
 async function ready() {
-  const description = await screen.findByRole("textbox", { name: "Descrição" });
-  await screen.findByText("Sicredi PJ");
-  return description;
+  const amount = await screen.findByRole("textbox", { name: "Valor" });
+  await waitFor(() => expect(screen.getByRole("combobox", { name: /Conta|Sai da conta/ })).toHaveTextContent(/Sicredi PJ/));
+  return amount;
 }
 
 function save() {
@@ -124,22 +123,23 @@ describe("safeBack", () => {
 describe("Editar lançamento (finance-entry-correction S1)", () => {
   beforeEach(() => resetNavigation());
 
-  it("corrects the description and the category of a saída, and only shows the account, the value and the date", async () => {
+  it("AC-1: corrects every field of a manual saída in place, sending only what changed with its version", async () => {
     setup();
     const served = serveTransactionUpdate((id, body) => ({ ...tx(), ...body, id, version: 1 }) as VersionedTransaction);
     const success = vi.spyOn(notify, "success");
     renderPage(<TransactionEditPage id={TX_ID} />, { searchParams: "?voltar=%2Ffinanceiro%2Flancamentos%3Fconta%3Dx" });
-    const description = await ready();
-    expect(description).toHaveFocus();
+    const amount = await ready();
+    expect(amount).toHaveFocus();
     expect(screen.getByText("Saída")).toBeInTheDocument();
-    expect(
-      screen.getByText("Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo."),
-    ).toBeInTheDocument();
-    expect(screen.getByText("10/10/2026")).toBeInTheDocument();
-    expect(screen.getByText(/850,00/)).toBeInTheDocument();
-    for (const name of ["Valor", "Data"]) expect(screen.queryByRole("textbox", { name })).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Conta" })).not.toBeInTheDocument();
+    expect(screen.getByText("Para trocar saída por entrada, remova o lançamento e lance de novo.")).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Data" })).toHaveAccessibleDescription(
+      "O saldo inicial desta conta é de 01/01/2026.",
+    );
 
+    await choose("Conta", "Caixa");
+    await retype("Valor", "58000");
+    await retype("Data", "12/10/2026");
     await retype("Descrição", "Conserto do secador");
     await choose("Categoria", "Manutenção");
     await save();
@@ -149,6 +149,9 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(served.bodies).toEqual([
       {
         version: 0,
+        account_id: CASH_ID,
+        amount: 58_000,
+        occurred_on: "2026-10-12",
         description: "Conserto do secador",
         category_id: MAINTENANCE_ID,
       },
@@ -156,12 +159,12 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(success).toHaveBeenCalledWith("Lançamento corrigido.");
   });
 
-  it("goes back to the account's extrato when it did not come from the extrato", async () => {
+  it("goes back to the new account's extrato in the new date's month when it did not come from the extrato", async () => {
     setup();
     serveTransactionUpdate((id, body) => ({ ...tx(), ...body, id, version: 1 }) as VersionedTransaction);
     renderPage(<TransactionEditPage id={TX_ID} />);
     await ready();
-    await retype("Descrição", "Outra");
+    await retype("Valor", "58000");
     await save();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/financeiro\/lancamentos\?conta=/)));
   });
@@ -178,65 +181,42 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(router.push).toHaveBeenCalled();
   });
 
-  it("shows the API's refusal of a money change in an Alert", async () => {
+  it("AC-3: an entrada is locked as Entrada and the API's direction refusal goes to an Alert", async () => {
     setup(() => tx({ direction: "in", category_id: INCOME_ID, category_name: "Outras receitas" }));
-    serveTransactionUpdate(() => ({ status: 422, code: "transaction_edit_ended", message: CONTRACT_MESSAGES.editEnded }));
+    serveTransactionUpdate(() => ({ status: 422, code: "invalid", field: "direction", message: CONTRACT_MESSAGES.direction }));
     renderPage(<TransactionEditPage id={TX_ID} />);
     await ready();
     expect(screen.getByText("Entrada")).toBeInTheDocument();
+    expect(screen.getByText("Para trocar entrada por saída, remova o lançamento e lance de novo.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mais detalhes (opcional)" })).not.toBeInTheDocument();
-    await retype("Descrição", "Outra");
+    await retype("Valor", "1000");
     await save();
-    expect(await screen.findByRole("alert")).toHaveTextContent(CONTRACT_MESSAGES.editEnded);
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONTRACT_MESSAGES.direction);
   });
 
-  it("AC-4: puts the API's category mismatch under Categoria", async () => {
+  it("AC-4: puts the API's opening-date refusal under Data and a category mismatch under Categoria", async () => {
     setup();
+    serveTransactionUpdate(() => ({
+      status: 422,
+      code: "invalid",
+      field: "occurred_on",
+      message: "A data não pode ser antes da abertura da conta (01/02/2026).",
+    }));
     renderPage(<TransactionEditPage id={TX_ID} />);
     await ready();
+    await retype("Data", "01/01/2026");
+    await save();
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Data" })).toHaveAccessibleDescription(
+        "A data não pode ser antes da abertura da conta (01/02/2026).",
+      ),
+    );
+
     serveTransactionUpdate(() => ({ status: 422, code: "category_kind_mismatch", message: "A categoria é de outro tipo." }));
     await retype("Descrição", "Outra");
     await save();
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveAccessibleDescription("A categoria é de outro tipo."),
-    );
-  });
-
-  it("shows the category of an advance's lançamento as text, and still corrects the description", async () => {
-    const entry = {
-      ...tx({ category_name: "Compra de grão" }),
-      contract_advance: { contract_id: CONTRACT_ID, linked: false },
-    };
-    setup(() => entry);
-    const served = serveTransactionUpdate((id, body) => ({ ...tx(), ...body, id, version: 1 }) as VersionedTransaction);
-    renderPage(<TransactionEditPage id={TX_ID} />, {
-      membership: restrictedTo("transaction:read", "transaction:update", "account:read", "contract:read"),
-    });
-    await ready();
-    expect(screen.getByText("Compra de grão")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Categoria" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Este lançamento é de um adiantamento. Estorne o adiantamento no contrato."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver o contrato" })).toHaveAttribute(
-      "href",
-      `/comercial/contratos/${CONTRACT_ID}`,
-    );
-    await retype("Descrição", "Sinal da safra");
-    await save();
-    await waitFor(() => expect(served.bodies).toEqual([{ version: 0, description: "Sinal da safra" }]));
-  });
-
-  it("puts the API's refusal of an advance's category under Categoria", async () => {
-    const message = "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato.";
-    setup();
-    serveTransactionUpdate(() => ({ status: 422, code: "transaction_of_contract_advance", message }));
-    renderPage(<TransactionEditPage id={TX_ID} />);
-    await ready();
-    await choose("Categoria", "Manutenção");
-    await save();
-    await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveAccessibleDescription(message),
     );
   });
 
@@ -268,21 +248,26 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     await waitFor(() => expect(served.bodies).toEqual([{ version: 0, description: "Energia de outubro" }]));
   });
 
-  it("AC-5: corrects the description of a transfer from its In side, always shown origin → destination", async () => {
+  it("AC-5: corrects a transfer from its In side, always shown origin → destination", async () => {
     setup(() => transferIn);
     const served = serveTransactionUpdate((id) => ({ ...transferIn, id, version: 1 }));
     const success = vi.spyOn(notify, "success");
     renderPage(<TransactionEditPage id={IN_SIDE_ID} />);
     await ready();
     expect(screen.getByText("Transferência entre contas")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Caixa")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText("Os dois lados mudam juntos.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Sai da conta" })).toHaveTextContent("Sicredi PJ");
+    expect(screen.getByRole("combobox", { name: "Entra na conta" })).toHaveTextContent("Caixa");
+    expect(screen.queryByRole("combobox", { name: "Categoria" })).not.toBeInTheDocument();
 
+    await choose("Entra na conta", "Banco do Brasil PF");
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Data" })).toHaveAccessibleDescription(
+        "O saldo inicial desta conta é de 01/02/2026.",
+      ),
+    );
+    await retype("Valor", "450000");
+    await retype("Data", "11/10/2026");
     await retype("Descrição", "Retirada");
     await save();
 
@@ -290,18 +275,27 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(served.ids).toEqual([IN_SIDE_ID]);
     expect(served.bodies[0]).toEqual({
       version: 0,
+      amount: 450_000,
+      occurred_on: "2026-10-11",
       description: "Retirada",
+      to_account_id: BB_ID,
     });
     expect(success).toHaveBeenCalledWith("Transferência corrigida.");
   });
 
-  it("AC-5: the history link is the transfer's", async () => {
+  it("AC-5: the API's same-account refusal goes under Entra na conta; the history link is the transfer's", async () => {
     setup(() => transferIn);
+    serveTransactionUpdate(() => ({ status: 422, code: "invalid", field: "to_account_id", message: CONTRACT_MESSAGES.sameAccount }));
     renderPage(<TransactionEditPage id={IN_SIDE_ID} />);
     await ready();
     expect(screen.getByRole("link", { name: "Ver histórico" })).toHaveAttribute(
       "href",
       `/auditoria/alteracoes?entidade=transfer&registro=${TRANSFER_ID}`,
+    );
+    await retype("Valor", "1000");
+    await save();
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Entra na conta" })).toHaveAccessibleDescription(CONTRACT_MESSAGES.sameAccount),
     );
   });
 
@@ -310,25 +304,14 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
       tx({ origin: "settlement", origin_id: "01960000-0000-7000-8000-0000000001b1", title_id: "01960000-0000-7000-8000-0000000001a1" }),
     );
     renderPage(<TransactionEditPage id={TX_ID} />);
-    expect(await screen.findByText("Este lançamento é de uma baixa: estorne a baixa e registre outra.")).toBeInTheDocument();
+    expect(await screen.findByText("Este lançamento é de uma baixa: corrija a baixa.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver a conta" })).toHaveAttribute(
       "href",
       "/financeiro/contas-a-pagar/01960000-0000-7000-8000-0000000001a1",
     );
-    expect(screen.queryByRole("textbox", { name: "Descrição" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Valor" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
     expect(router.push).toHaveBeenCalledWith("/financeiro/lancamentos");
-  });
-
-  it("AC-6: sends who can't reverse the baixa and register another to who can", async () => {
-    setup(() => tx({ origin: "settlement", title_id: "01960000-0000-7000-8000-0000000001a1" }));
-    renderPage(<TransactionEditPage id={TX_ID} />, {
-      membership: restrictedTo("transaction:read", "transaction:update", "title:read", "settlement:delete"),
-    });
-    expect(
-      await screen.findByText("Este lançamento é de uma baixa: peça a quem pode estornar a baixa e registrar outra."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver a conta" })).toBeInTheDocument();
   });
 
   it("AC-6: the API's transaction_from_settlement on save swaps the form for the same notice", async () => {
@@ -336,10 +319,10 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     serveTransactionUpdate(() => ({ status: 422, code: "transaction_from_settlement", message: CONTRACT_MESSAGES.fromSettlement }));
     renderPage(<TransactionEditPage id={TX_ID} />);
     await ready();
-    await retype("Descrição", "Outra");
+    await retype("Valor", "1000");
     await save();
-    expect(await screen.findByText("Este lançamento é de uma baixa: estorne a baixa e registre outra.")).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "Descrição" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Este lançamento é de uma baixa: corrija a baixa.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Valor" })).not.toBeInTheDocument();
   });
 
   it("AC-7: a removed or unknown lançamento shows the not-found state", async () => {
@@ -357,7 +340,7 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     serveTransactionUpdate(() => ({ status: 409, code: "conflict", message: CONTRACT_MESSAGES.conflict }));
     renderPage(<TransactionEditPage id={TX_ID} />);
     await ready();
-    await retype("Descrição", "Outra");
+    await retype("Valor", "1000");
     await save();
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
@@ -368,8 +351,7 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     saved = tx({ amount: 90_000, version: 1 });
     const served = serveTransactionUpdate(() => saved);
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
-    expect(await screen.findByText(/900,00/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Conta de energia"));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Valor" })).toHaveValue("900,00"));
     await retype("Descrição", "Energia");
     await save();
     await waitFor(() => expect(served.bodies).toEqual([{ version: 1, description: "Energia" }]));
@@ -381,7 +363,7 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     const said = vi.spyOn(notify, "error");
     renderPage(<TransactionEditPage id={TX_ID} />);
     await ready();
-    await retype("Descrição", "Outra");
+    await retype("Valor", "1000");
     await save();
     const alert = await screen.findByRole("alert");
     server.use(
@@ -389,8 +371,26 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     );
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(said).toHaveBeenCalledWith("Erro interno."));
-    expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Outra");
+    expect(screen.getByRole("textbox", { name: "Valor" })).toHaveValue("10,00");
     expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("selects the refilled value after a conflict, so what is typed replaces it", async () => {
+    let saved = tx();
+    setup(() => saved);
+    serveTransactionUpdate(() => ({ status: 409, code: "conflict", message: CONTRACT_MESSAGES.conflict }));
+    renderPage(<TransactionEditPage id={TX_ID} />);
+    await ready();
+    await retype("Valor", "1000");
+    await save();
+    const alert = await screen.findByRole("alert");
+    saved = tx({ amount: 90_000, version: 1 });
+    await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+    const value = screen.getByRole("textbox", { name: "Valor" });
+    await waitFor(() => expect(value).toHaveValue("900,00"));
+    await userEvent.click(value);
+    await userEvent.keyboard("5000");
+    expect(value).toHaveValue("50,00");
   });
 
   it("a transfer's conflict names the transfer", async () => {
@@ -398,7 +398,7 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     serveTransactionUpdate(() => ({ status: 409, code: "conflict", message: CONTRACT_MESSAGES.conflict }));
     renderPage(<TransactionEditPage id={IN_SIDE_ID} />);
     await ready();
-    await retype("Descrição", "Outra");
+    await retype("Valor", "1000");
     await save();
     expect(await screen.findByRole("alert")).toHaveTextContent(/^Esta transferência foi alterada por outra pessoa/);
   });
@@ -415,21 +415,21 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     const info = vi.spyOn(notify, "info");
     renderPage(<TransactionEditPage id={TX_ID} />);
     await ready();
-    await retype("Descrição", "Outra");
+    await retype("Valor", "1000");
     await save();
     await waitFor(() => expect(info).toHaveBeenCalledWith("Este lançamento não existe mais."));
     expect(router.push).toHaveBeenCalledWith("/financeiro/lancamentos");
   });
 
-  it("a category removed meanwhile: 404 on save keeps the form with the API's message", async () => {
+  it("an account removed meanwhile: 404 on save keeps the form with the API's message", async () => {
     setup();
-    serveTransactionUpdate(() => ({ status: 404, code: "not_found", message: "Categoria não encontrada." }));
+    serveTransactionUpdate(() => ({ status: 404, code: "not_found", message: "Conta não encontrada." }));
     renderPage(<TransactionEditPage id={TX_ID} />);
     await ready();
-    await choose("Categoria", "Manutenção");
+    await choose("Conta", "Caixa");
     await save();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Categoria não encontrada.");
-    expect(screen.getByRole("textbox", { name: "Descrição" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Conta não encontrada.");
+    expect(screen.getByRole("textbox", { name: "Valor" })).toBeInTheDocument();
   });
 
   it("shows a 403 in an Alert", async () => {
@@ -437,26 +437,27 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     serveTransactionUpdate(() => ({ status: 403, code: "forbidden", message: CONTRACT_MESSAGES.forbidden }));
     renderPage(<TransactionEditPage id={TX_ID} />);
     await ready();
-    await retype("Descrição", "Outra");
+    await retype("Valor", "1000");
     await save();
     expect(await screen.findByRole("alert")).toHaveTextContent(CONTRACT_MESSAGES.forbidden);
   });
 
-  it("needs no account:read: the account is only shown", async () => {
+  it("without account:read saves what does not change the account, without sending it", async () => {
     setup();
     const served = serveTransactionUpdate(() => tx());
     renderPage(<TransactionEditPage id={TX_ID} />, {
-      membership: restrictedTo("transaction:update", "transaction:delete", "transaction:create", "category:read"),
+      membership: restrictedTo("transaction:update", "category:read"),
     });
-    await ready();
-    expect(
-      screen.getByText(
-        "Conta, valor, data e tipo não mudam. Para corrigir, peça a quem pode estornar e lançar de novo.",
-      ),
-    ).toBeInTheDocument();
+    await screen.findByRole("textbox", { name: "Valor" });
+    expect(screen.getAllByText("Você não tem permissão para ver as contas.").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("combobox", { name: "Conta" })).not.toBeInTheDocument();
     await retype("Descrição", "Energia de outubro");
+    await retype("Data", "12/10/2026");
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
     await save();
-    await waitFor(() => expect(served.bodies).toEqual([{ version: 0, description: "Energia de outubro" }]));
+    await waitFor(() =>
+      expect(served.bodies).toEqual([{ version: 0, occurred_on: "2026-10-12", description: "Energia de outubro" }]),
+    );
   });
 
   it("AC-9: without transaction:update the page is forbidden; create and delete alone do not open it", async () => {
@@ -465,5 +466,94 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
       membership: restrictedTo("transaction:create", "transaction:delete", "account:read", "category:read"),
     });
     expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
+  });
+
+  describe("Q-1 (a) / AC-34: a lançamento on a removed account", () => {
+    const removed = tx();
+    const message = "A conta Sicredi PJ foi removida. Para mudar o valor ou a conta, restaure a conta antes.";
+
+    function serveRemovedSicredi() {
+      server.use(
+        http.get("/accounts/{id}", ({ params, response }) =>
+          params.id === ACCOUNT_ID
+            ? response(200).json({ data: { ...sicredi, deleted_at: "2026-10-20T12:00:00Z", first_transaction_on: null } })
+            : response(200).json({ data: { ...caixa, first_transaction_on: null } }),
+        ),
+      );
+    }
+
+    function removedSetup() {
+      serveAccounts([caixa, bb]);
+      serveCategories([energy, maintenance, income]);
+      serveTransaction(() => removed);
+      serveRemovedSicredi();
+    }
+
+    it("keeps the person in the field being typed when the account is restored meanwhile", async () => {
+      removedSetup();
+      const { queryClient } = renderPage(<TransactionEditPage id={TX_ID} />);
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Data" })).toHaveFocus());
+      const description = screen.getByRole("textbox", { name: "Descrição" });
+      await userEvent.type(description, " de");
+      serveAccounts([sicredi, caixa, bb]);
+      await act(() => queryClient.invalidateQueries());
+      expect(await screen.findByRole("textbox", { name: "Valor" })).toBeInTheDocument();
+      expect(description).toHaveFocus();
+      await userEvent.keyboard(" outubro");
+      expect(description).toHaveValue("Conta de energia de outubro");
+    });
+
+    it("locks the account and the value, explains why, and saves the other fields", async () => {
+      removedSetup();
+      const served = serveTransactionUpdate(() => removed);
+      renderPage(<TransactionEditPage id={TX_ID} />);
+      expect(
+        await screen.findByText(
+          "A conta Sicredi PJ foi removida. Você pode corrigir a data, a descrição, a categoria e o talhão. Para mudar o valor ou a conta, restaure a conta antes.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Sicredi PJ (removida)")).toBeInTheDocument();
+      expect(screen.queryByRole("textbox", { name: "Valor" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: "Conta" })).not.toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Data" })).toHaveFocus();
+      await retype("Descrição", "Energia de outubro");
+      await choose("Categoria", "Manutenção");
+      await save();
+      await waitFor(() =>
+        expect(served.bodies).toEqual([{ version: 0, description: "Energia de outubro", category_id: MAINTENANCE_ID }]),
+      );
+    });
+
+    it("the API's 422 invalid on account_id turns the Alert destructive with Atualizar", async () => {
+      removedSetup();
+      serveTransactionUpdate(() => ({ status: 422, code: "invalid", field: "account_id", message }));
+      renderPage(<TransactionEditPage id={TX_ID} />);
+      await screen.findByText("Sicredi PJ (removida)");
+      await retype("Descrição", "Energia de outubro");
+      await save();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(within(alert).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+    });
+
+    it("a transfer with a removed side locks both accounts and names it", async () => {
+      serveAccounts([caixa, bb]);
+      serveTransaction(() => transferIn);
+      serveRemovedSicredi();
+      const served = serveTransactionUpdate(() => transferIn);
+      renderPage(<TransactionEditPage id={IN_SIDE_ID} />);
+      expect(
+        await screen.findByText(
+          "A conta Sicredi PJ foi removida. Você pode corrigir a data e a descrição. Para mudar o valor ou a conta, restaure a conta antes.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: "Sai da conta" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: "Entra na conta" })).not.toBeInTheDocument();
+      expect(screen.getByText("Sicredi PJ (removida)")).toBeInTheDocument();
+      expect(screen.getByText("Caixa")).toBeInTheDocument();
+      await retype("Descrição", "Retirada");
+      await save();
+      await waitFor(() => expect(served.bodies).toEqual([{ version: 0, description: "Retirada" }]));
+    });
   });
 });

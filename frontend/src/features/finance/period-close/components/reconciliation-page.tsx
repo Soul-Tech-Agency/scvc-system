@@ -16,7 +16,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { NumberFieldValue } from "@/lib/form-schemas";
@@ -225,6 +225,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const isOwner = useIsOwner();
   const canUpload = useCan("bank_statement:create");
   const canReconcile = useCan("bank_statement:reconcile");
+  const company = useActiveCompany();
+  const withFunrural = company?.company.kind === "grain_merchant";
   const isDesktop = useMediaQuery(DESKTOP_QUERY, true);
   const query = useReconciliation(accountId, month);
   const monthDetail = useCloseMonth(month);
@@ -521,12 +523,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
       {!isDesktop ? (
         <PhoneToggle value={phoneList} onChange={(value) => void setPhoneParam(value)} data={reconciliation} />
       ) : null}
-      {editable && bothEmpty && reconciliation.balances.difference_cents ? (
-        <Alert variant="info" role="note">
-          <Info aria-hidden="true" />
-          <AlertDescription>{RECONCILIATION_TEXTS.checkBalances}</AlertDescription>
-        </Alert>
-      ) : null}
       {allDone ? (
         <Alert variant="success" role="status">
           <CheckCircle2 aria-hidden="true" />
@@ -691,6 +687,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           countedCents={countedCents ?? undefined}
           countedSummary={hasBills ? BILL_TEXTS.summary : undefined}
           isLastAccount={isLastOpenAccount(detail, accountId)}
+          withFunrural={withFunrural}
           stockLocked={stockLocked}
           onClosed={() => {
             setCounted(null);
@@ -727,8 +724,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           closedAt={reconciliation.close?.closed_at ?? null}
           closedByName={reconciliation.close?.closed_by_name ?? null}
           preview={reconciliation.reopen_preview}
-          stockLocked={stockLocked}
           ownerCount={reconciliation.owner_count}
+          withFunrural={withFunrural}
           onReopened={() => {
             setLock(null);
             setFocusHeading(true);

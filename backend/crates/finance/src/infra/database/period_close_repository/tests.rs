@@ -11,7 +11,6 @@ use super::*;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::owner_count::FakeOwnerCount;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-use crate::application::repositories::fakes::FakeFinance;
 use crate::application::repositories::traits::bank_statement_repository::{
     BankStatementRepository, NewExclusion, NewMatch, Pick, StatementWrite,
 };
@@ -840,7 +839,6 @@ async fn the_usecase_closes_a_reconciled_bank_month_with_the_statement(pool: PgP
         Arc::new(FakePartnerDirectory::default()),
         Arc::new(FakeMemberDirectory::default()),
         Arc::new(FakeOwnerCount::default()),
-        Arc::new(FakeFinance::default()),
     ));
     let usecase = CloseAccountPeriodUseCase::new(
         reader,

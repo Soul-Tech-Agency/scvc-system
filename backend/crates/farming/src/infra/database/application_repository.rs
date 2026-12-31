@@ -25,7 +25,6 @@ struct ApplicationRow {
     applied_area_m2: i64,
     area_per_pump_m2: Option<i64>,
     operation: Option<String>,
-    machine_id: Option<Uuid>,
     notes: Option<String>,
     stock_status: String,
     stock_rejection: Option<String>,
@@ -48,8 +47,8 @@ struct ItemRow {
 macro_rules! columns {
     () => {
         "a.id, a.company_id, a.planting_id, a.started_on, a.ended_on,
-    a.applied_area_m2, a.area_per_pump_m2, a.operation, a.machine_id, a.notes,
-    a.stock_status, a.stock_rejection, a.rejected_product_id, a.version, a.created_at"
+    a.applied_area_m2, a.area_per_pump_m2, a.operation, a.notes, a.stock_status,
+    a.stock_rejection, a.rejected_product_id, a.version, a.created_at"
     };
 }
 
@@ -127,7 +126,6 @@ impl PgApplicationRepository {
                         .map(str::parse)
                         .transpose()
                         .map_err(corrupt)?,
-                    machine_id: row.machine_id,
                     notes: row.notes,
                     stock_status: row.stock_status.parse().map_err(corrupt)?,
                     stock_rejection: row.stock_rejection,
@@ -299,8 +297,8 @@ impl ApplicationRepository for PgApplicationRepository {
             "INSERT INTO farming.applications
                (id, company_id, planting_id, started_on, ended_on, applied_area_m2,
                 area_per_pump_m2, operation, notes, stock_status, stock_rejection,
-                rejected_product_id, version, created_at, machine_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                rejected_product_id, version, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(application.id())
         .bind(application.company_id())
@@ -316,7 +314,6 @@ impl ApplicationRepository for PgApplicationRepository {
         .bind(application.rejected_product_id())
         .bind(application.version())
         .bind(application.created_at())
-        .bind(application.machine_id())
         .execute(&mut *tx)
         .await?;
         for (position, item) in application.items().iter().enumerate() {

@@ -1,13 +1,10 @@
-pub mod absence;
 pub mod company_data;
 pub mod employee;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod salary;
-pub mod time_clock;
 pub mod time_punch;
 pub mod time_sheet;
-pub mod work_schedule;
 
 use std::collections::HashMap;
 
@@ -218,9 +215,6 @@ mod tests {
                 salary: None,
                 pay_day: None,
                 salary_category_id: None,
-                previous_month_paid: None,
-                expected_to_punch: None,
-                cost_center_id: None,
             },
         )
         .await
@@ -328,23 +322,20 @@ mod tests {
             .await
             .unwrap();
         let last_month = Month::of(Month::of(days_ago(0)).first_day() - Duration::days(1));
-        CloseTimeSheetUseCase::new(store.clone(), world.sources())
+        CloseTimeSheetUseCase::new(store.clone(), store.clone(), memberships())
             .handle(
                 &manager,
                 CloseTimeSheetRequest {
                     employee_id: world.maria.id(),
                     month: last_month.label(),
                     signed_on: Some(days_ago(0)),
-                    confirm_long_days: false,
-                    confirm_roles_to_check: false,
-                    long_nights: Vec::new(),
                 },
             )
             .await
             .unwrap();
         ReopenTimeSheetUseCase::new(store.clone(), store.clone(), memberships())
             .handle(
-                &boss,
+                &manager,
                 ReopenTimeSheetRequest {
                     employee_id: world.maria.id(),
                     month: last_month.label(),

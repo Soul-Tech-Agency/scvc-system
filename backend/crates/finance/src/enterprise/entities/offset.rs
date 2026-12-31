@@ -27,7 +27,6 @@ pub struct Offset {
     reversal_reason: Option<String>,
     intercompany_settlement_id: Option<Uuid>,
     reason_code: Option<ReversalReason>,
-    purchase_id: Option<Uuid>,
 }
 
 pub struct OffsetRecord {
@@ -46,8 +45,6 @@ pub struct OffsetRecord {
     pub reversal_reason: Option<String>,
     pub intercompany_settlement_id: Option<Uuid>,
     pub reason_code: Option<ReversalReason>,
-    /// The purchase whose tax left a month's withheld-tax payable.
-    pub purchase_id: Option<Uuid>,
 }
 
 pub struct OffsetDraft {
@@ -55,14 +52,6 @@ pub struct OffsetDraft {
     pub contract_id: Uuid,
     pub sale_id: Uuid,
     pub settled_on: NaiveDate,
-}
-
-pub struct EncontroDraft {
-    pub company_id: Uuid,
-    pub amount: i64,
-    pub settled_on: NaiveDate,
-    pub reason: String,
-    pub created_by: Uuid,
 }
 
 pub struct NotChargedDraft {
@@ -83,8 +72,11 @@ const PAID_BY_OTHER: &str = "Pago com cartão de outra pessoa.";
 const PAID_BY_OTHER_UNDONE: &str = "Pagamento com cartão de outra pessoa desfeito.";
 const REFUNDED: &str = "Reembolso entre companhias.";
 const REFUND_UNDONE: &str = "Reembolso entre companhias estornado.";
-const CREDIT_USED: &str = "Crédito do cliente usado nesta conta.";
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+)]
 pub struct ReversalDraft {
     pub settled_on: NaiveDate,
     pub reason: ReversalReason,
@@ -92,7 +84,6 @@ pub struct ReversalDraft {
     pub created_by: Option<Uuid>,
     pub sale_id: Option<Uuid>,
     pub amount: Option<i64>,
-    pub due_on: Option<NaiveDate>,
 }
 
 pub fn reversal_is_final() -> DomainError {
@@ -115,8 +106,6 @@ pub fn exceeds_open() -> DomainError {
         message: "O valor passa do que está em aberto.".to_string(),
     }
 }
-
-pub const FORGOTTEN_REASON: &str = "Removido a pedido do titular";
 
 pub struct PlannedOffset {
     pub offset: Offset,
@@ -169,43 +158,6 @@ fn settle_in_order(
     Ok(settlements)
 }
 
-/// What a released load takes. Nothing stored ties an installment to its load, so the load's own is
-/// the one due on its date that is at least as big as what is taken, an untouched one first. What
-/// that leaves to take, and everything when no installment matches (the term or the date was
-/// changed), comes from the earliest due first. Known limit: when a changed term or a moved date
-/// leaves another load's installment, at least as big, on this load's date, that one is taken and
-/// what stays may fall due sooner. None goes: the reversal settles it.
-fn take_released(
-    title: &mut Title,
-    due_on: NaiveDate,
-    mut rest: i64,
-    mut settle: impl FnMut(&Title, i16, i64) -> Result<Settlement, DomainError>,
-) -> Result<Vec<Settlement>, DomainError> {
-    let taken = rest;
-    let mut slots: Vec<((bool, NaiveDate, bool), i16, i64)> = title
-        .installments()
-        .iter()
-        .filter(|installment| installment.open() > 0)
-        .map(|installment| {
-            let other = installment.due_on() != due_on || installment.amount() < taken;
-            let order = (other, installment.due_on(), installment.settled() > 0);
-            (order, installment.number(), installment.open())
-        })
-        .collect();
-    slots.sort_by_key(|(order, ..)| *order);
-    let mut settlements = Vec::new();
-    for (_, number, open) in slots {
-        if rest == 0 {
-            break;
-        }
-        let part = open.min(rest);
-        title.settle(number, part)?;
-        settlements.push(settle(&*title, number, part)?);
-        rest -= part;
-    }
-    Ok(settlements)
-}
-
 impl Offset {
     pub fn plan(
         draft: OffsetDraft,
@@ -245,7 +197,6 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
-            purchase_id: None,
         };
         let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
@@ -263,49 +214,6 @@ impl Offset {
             offset,
             settlements,
         }))
-    }
-
-    /// ADR 0048 D2.1: one settlement on each side, of the same amount; neither goes above what is
-    /// open on its installment.
-    pub fn encontro(
-        draft: EncontroDraft,
-        payable: (&mut Title, i16),
-        receivable: (&mut Title, i16),
-    ) -> Result<PlannedOffset, DomainError> {
-        let offset = Offset {
-            id: Uuid::now_v7(),
-            company_id: draft.company_id,
-            purpose: OffsetPurpose::Encontro,
-            contract_id: None,
-            sale_id: None,
-            amount: draft.amount,
-            settled_on: draft.settled_on,
-            created_at: Utc::now(),
-            deleted_at: None,
-            reason: Some(draft.reason),
-            created_by: Some(draft.created_by),
-            reversed_by: None,
-            reversal_reason: None,
-            intercompany_settlement_id: None,
-            reason_code: None,
-            purchase_id: None,
-        };
-        let mut settlements = Vec::with_capacity(2);
-        for (title, number) in [payable, receivable] {
-            title.settle(number, offset.amount)?;
-            settlements.push(Settlement::offset(
-                offset.company_id,
-                offset.id,
-                title.id(),
-                number,
-                offset.amount,
-                offset.settled_on,
-            )?);
-        }
-        Ok(PlannedOffset {
-            offset,
-            settlements,
-        })
     }
 
     pub fn restore(record: OffsetRecord) -> Result<Self, DomainError> {
@@ -348,10 +256,13 @@ impl Offset {
             reversal_reason: record.reversal_reason,
             intercompany_settlement_id: record.intercompany_settlement_id,
             reason_code: record.reason_code,
-            purchase_id: record.purchase_id,
         })
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+    )]
     pub(crate) fn reversal(
         draft: ReversalDraft,
         title: &mut Title,
@@ -377,9 +288,8 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: Some(draft.reason),
-            purchase_id: None,
         };
-        let side = |title: &Title, number: i16, part: i64| {
+        let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
             Settlement::offset(
                 offset.company_id,
                 offset.id,
@@ -388,11 +298,7 @@ impl Offset {
                 part,
                 offset.settled_on,
             )
-        };
-        let settlements = match draft.due_on {
-            Some(due_on) => take_released(title, due_on, amount, side)?,
-            None => settle_in_order(&mut [title], amount, side)?,
-        };
+        })?;
         Ok(PlannedOffset {
             offset,
             settlements,
@@ -405,10 +311,6 @@ impl Offset {
 
     pub fn is_reversal(&self) -> bool {
         self.purpose == OffsetPurpose::Reversal
-    }
-
-    pub fn purchase_id(&self) -> Option<Uuid> {
-        self.purchase_id
     }
 
     pub fn not_charge(
@@ -468,7 +370,6 @@ impl Offset {
             reversed_by: None,
             reversal_reason: None,
             reason_code: None,
-            purchase_id: None,
         };
         let settlements = settle_in_order(&mut [title], offset.amount, |title, number, part| {
             Settlement::offset(
@@ -510,7 +411,6 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
-            purchase_id: None,
         };
         let settlement = Settlement::offset(
             offset.company_id,
@@ -553,7 +453,6 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
-            purchase_id: None,
         };
         let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
             Settlement::offset(
@@ -569,28 +468,6 @@ impl Offset {
             offset,
             settlements,
         })
-    }
-
-    /// FIN-S3: takes a customer's credit off what his bill still owes, earliest due first, with no
-    /// account and no transaction: the money came in with the payment the credit was kept from.
-    pub fn use_credit(
-        title: &mut Title,
-        amount: i64,
-        used_on: NaiveDate,
-        created_by: Uuid,
-    ) -> Result<PlannedOffset, DomainError> {
-        let mut planned = Self::refund(title, amount, used_on, created_by)?;
-        planned.offset.purpose = OffsetPurpose::CreditUse;
-        planned.offset.reason = Some(CREDIT_USED.to_string());
-        Ok(planned)
-    }
-
-    pub fn undo_credit_use(&mut self, by: Uuid, reason: &str) {
-        if self.deleted_at.is_none() {
-            self.deleted_at = Some(Utc::now());
-            self.reversed_by = Some(by);
-            self.reversal_reason = Some(reason.to_string());
-        }
     }
 
     pub fn undo_refund(&mut self, by: Uuid) {
@@ -821,7 +698,6 @@ mod tests {
             intercompany_settlement_id: None,
             reason_code: (purpose == OffsetPurpose::Reversal)
                 .then_some(ReversalReason::SaleCanceled),
-            purchase_id: None,
         }
     }
 
@@ -864,7 +740,6 @@ mod tests {
             OffsetPurpose::NotCharged,
             OffsetPurpose::CreditorForgave,
             OffsetPurpose::IntercompanyNotCharged,
-            OffsetPurpose::ContractAdvance,
             OffsetPurpose::Reversal,
         ] {
             let offset = Offset::restore(record(purpose, None, None)).unwrap();

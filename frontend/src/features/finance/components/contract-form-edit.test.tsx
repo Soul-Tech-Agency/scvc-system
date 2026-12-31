@@ -16,6 +16,7 @@ import {
   PRODUCER_ID,
   SALE_CONTRACT_ID,
   SOY_ID,
+  WITHOUT_QUANTITY,
   aBrokerage,
   aContract,
   aQualityItem,
@@ -51,6 +52,16 @@ function editSetup(contract: Contract) {
 beforeEach(() => resetNavigation());
 
 describe("ContractEditPage", () => {
+  it("shows a contract without a quantity as read-only, so it never becomes one of sacas (#149)", async () => {
+    const patches = editSetup(aContract({ number: "012/2026", ...WITHOUT_QUANTITY }));
+    renderPage(<ContractEditPage id={CONTRACT_ID} />);
+
+    expect(await screen.findByText("Contrato por valor ainda não pode ser registrado nem alterado.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(patches).toEqual([]);
+  });
+
   it("is one page with the sections of the steps, locks what a delivery fixed, and sends only what changed", async () => {
     const success = vi.spyOn(notify, "success");
     const patches = editSetup(aContract({ number: "012/2026", delivered: sacks(200) }));
@@ -166,22 +177,12 @@ describe("ContractEditPage", () => {
 });
 
 describe("ContractEditPage, the broker", () => {
-  it("offers no new broker once the contract started, and says why", async () => {
-    editSetup(aContract({ number: "012/2026", delivered: sacks(200) }));
-    renderPage(<ContractEditPage id={CONTRACT_ID} />);
-
-    expect(
-      await screen.findByText("O contrato já começou: para incluir um corretor, use outro contrato."),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: /Corretor/ })).not.toBeInTheDocument();
-  });
-
   it("changes only the rate while the broker's conta has no payment", async () => {
     const patches = editSetup(aSaleContract({ brokerage: aBrokerage() }));
     renderPage(<ContractEditPage id="c" />);
     expect(
       await screen.findByText(
-        "Enquanto a conta do corretor não tem pagamento, você escolhe ao salvar se a mudança vale para as comissões que já existem.",
+        "Enquanto a conta do corretor não tem pagamento, a mudança vale para todas as comissões do contrato.",
       ),
     ).toBeInTheDocument();
     const rate = screen.getByRole("textbox", { name: /Comissão por saca/ });
@@ -189,23 +190,7 @@ describe("ContractEditPage, the broker", () => {
     await userEvent.clear(rate);
     await userEvent.type(rate, "12");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await userEvent.click(await screen.findByRole("radio", { name: "Também para as antigas ainda não pagas" }));
-    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
-    await waitFor(() =>
-      expect(patches).toEqual([{ brokerage: { rate: { kind: "per_sack", value: 12 }, applies_to: "unpaid" } }]),
-    );
-  });
-
-  it("says no other broker can be added when taking it off a contract that started", async () => {
-    editSetup(aSaleContract({ brokerage: aBrokerage(), delivered: sacks(100) }));
-    renderPage(<ContractEditPage id="c" />);
-    await screen.findByRole("textbox", { name: /Comissão por saca/ });
-    await userEvent.click(await screen.findByRole("button", { name: "Limpar corretor" }));
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-
-    expect(await screen.findByRole("alertdialog", { name: "Tirar o corretor Valdemar?" })).toHaveAccessibleDescription(
-      /Depois não dá para incluir outro neste contrato; para trocar, escolha o novo em vez de tirar\.$/,
-    );
+    await waitFor(() => expect(patches).toEqual([{ brokerage: { rate: { kind: "per_sack", value: 12 } } }]));
   });
 
   it("confirms taking the broker off when commissions were earned", async () => {
@@ -238,28 +223,12 @@ describe("ContractEditPage, the broker", () => {
     renderPage(<ContractEditPage id="c" />);
     expect(
       await screen.findByText(
-        "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta.",
+        "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Não muda depois do pagamento.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: /Data de pagamento ao corretor/ })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Valor da comissão/ })).toHaveValue("500,00");
-  });
-
-  it("promises no choice about what is left of a fixed commission to who can't see the bill", async () => {
-    editSetup(
-      aSaleContract({
-        brokerage: aBrokerage({ rate: { kind: "fixed", value: 50_000 }, title_has_settlements: true }),
-      }),
-    );
-    renderPage(<ContractEditPage id="c" />, {
-      membership: restrictedTo("contract:read", "contract:update", "commission:read", "partner:read", "product:read", "harvest:read"),
-    });
-    expect(
-      await screen.findByText(
-        "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda.",
-      ),
-    ).toBeInTheDocument();
   });
 
   it("tells a member without commission:read that he does not see the payments, and always asks before removing", async () => {
@@ -269,7 +238,7 @@ describe("ContractEditPage, the broker", () => {
     });
     expect(
       await screen.findByText(
-        "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
+        "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Limpar corretor" }));
@@ -435,10 +404,6 @@ describe("contract changes", () => {
       rate: { kind: "per_sack", value: 10 },
       due_on: "2026-06-30",
     });
-    const onNet = aBrokerage({ rate: { kind: "percentage", value: "0.5" }, on_net: true });
-    const percent = { ...same, rate: { kind: "percentage" as const, percent: "0.50" }, broker_id: "other" };
-    expect(brokerageChanges(onNet, { ...percent, on_net: true })).not.toHaveProperty("on_net");
-    expect(brokerageChanges(onNet, percent)).toHaveProperty("on_net", false);
     expect(
       brokerageChanges(aBrokerage({ rate: { kind: "percentage", value: "0.5" } }), {
         ...same,

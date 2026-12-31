@@ -11,11 +11,4 @@ pub trait StockDirectory: Send + Sync {
         owner_id: Option<Uuid>,
         harvest_id: Option<Uuid>,
     ) -> Result<i64, UseCaseError>;
-
-    /// The cents of the products used in the harvest without a field application.
-    async fn used_outside_fields(
-        &self,
-        company_id: Uuid,
-        harvest_id: Uuid,
-    ) -> Result<i64, UseCaseError>;
 }

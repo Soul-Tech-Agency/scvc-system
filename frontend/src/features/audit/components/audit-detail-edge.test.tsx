@@ -72,7 +72,7 @@ describe("ChangeRecordPage diff", () => {
     ]);
   });
 
-  it("shows money only for the fields always in cents, and every other number as it came", async () => {
+  it("shows money only for cost, value, and price, and every other number as it came", async () => {
     serveChangeRecord(
       aChangeRecord({
         before: null,
@@ -94,7 +94,7 @@ describe("ChangeRecordPage diff", () => {
       price: "R$ 0,99",
       quantity: "12000000",
       unit_price: "250",
-      Valor: "R$ 10,00",
+      amount: "1000",
     });
   });
 

@@ -45,7 +45,6 @@ function contractInput(overrides: Partial<ContractFormInput> = {}): ContractForm
     ratePercent: null,
     rateFixed: null,
     brokerDueOn: "",
-    brokerBase: "gross",
     qualityItems: [],
     qualityTouched: false,
     barter: [],

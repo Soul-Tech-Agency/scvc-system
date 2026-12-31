@@ -12,9 +12,7 @@ export function originHref(
 ): string | null {
   const id = movement.origin_id;
   if (!id) return null;
-  if ((movement.origin === "ticket" || movement.origin === "ticket_residue") && can.ticket) {
-    return `/balanca/tickets/${id}`;
-  }
+  if (movement.origin === "ticket" && can.ticket) return `/balanca/tickets/${id}`;
   if (movement.origin === "purchase" && can.purchase) return `/comercial/compras/${id}`;
   if (movement.origin === "input_purchase" && can.inputPurchase) {
     return `/financeiro/compras-de-insumos/${id}`;

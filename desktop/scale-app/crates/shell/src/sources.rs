@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use scale_core::ScaleSource;
 use scale_secrets::Secret;
 use scale_source_bj::{BjConfig, BjSource, Connection, SqlAuth, is_loopback};
@@ -15,7 +14,6 @@ pub fn known(brand: &str) -> bool {
 pub fn source_for(
     settings: &Settings,
     sql_password: Option<Secret>,
-    exact_weight_since: DateTime<Utc>,
 ) -> Result<Box<dyn ScaleSource>, String> {
     match settings.brand.as_str() {
         "bj" => {
@@ -37,7 +35,7 @@ pub fn source_for(
             };
             let mut config = BjConfig::new(connection);
             config.zone = settings.time_zone;
-            config.exact_weight_since = exact_weight_since;
+            config.final_total_tolerance_kg = settings.final_weight_tolerance_kg;
             Ok(Box::new(BjSource::new(config)))
         }
         other => Err(format!(

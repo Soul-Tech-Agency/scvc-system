@@ -10,7 +10,7 @@ use crate::enterprise::value_objects::money::{MAX_CENTS, cents, overflow, signed
 
 const MAX_LABEL: usize = 120;
 const MAX_JOB_TITLE: usize = 120;
-const MAX_REASON: usize = 10_000;
+const MAX_REASON: usize = 500;
 const MAX_MONTHLY_HOURS: i32 = 100_000;
 
 pub const JOB_TITLE_MESSAGE: &str = "Informe o cargo, com até 120 caracteres.";
@@ -437,7 +437,7 @@ fn valid_reason(number: i32, reason: Option<&str>) -> Result<Option<String>, Dom
             "Informe o motivo da correção ou do estorno.",
         )),
         Some(reason) if reason.chars().count() > MAX_REASON => {
-            Err(invalid("reason", "O motivo tem até 10.000 caracteres."))
+            Err(invalid("reason", "O motivo tem até 500 caracteres."))
         }
         _ => Ok(reason),
     }

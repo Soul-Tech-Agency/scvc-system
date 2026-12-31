@@ -768,7 +768,6 @@ async fn the_receiving_capacity_equals_the_report(pool: PgPool) {
             "UPDATE finance.accounts SET opening_balance = opening_balance + 900000000000",
             true,
         ),
-        ("UPDATE finance.fixations SET quantity = quantity * 5", true),
         (
             "UPDATE finance.board_prices SET effective_at = effective_at + interval '10 years'
              WHERE product_id = (SELECT max(product_id::text)::uuid FROM finance.board_prices)",

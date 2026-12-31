@@ -42,7 +42,7 @@ describe("Posição dos sócios (list)", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Posição dos sócios" })).toBeInTheDocument();
     const link = await screen.findByRole("link", { name: "Ver a posição de Magno Antônio Moreira Lemos" });
-    expect(link).toHaveAttribute("href", `/parceiros/${PARTNER_ID}/posicao`);
+    expect(link).toHaveAttribute("href", `/financeiro/posicao-de-socios/${PARTNER_ID}`);
     const first = link.closest("tr") as HTMLElement;
     expect(within(first).getByText("A favor da Cerealista")).toBeInTheDocument();
     expect(within(first).getByText("R$ 60.779,80")).toBeInTheDocument();

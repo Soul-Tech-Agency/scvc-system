@@ -34,7 +34,7 @@ export async function setCertificate(upload: CertificateUpload): Promise<FiscalP
   ).data;
 }
 
-export async function setEnvironment(environment: "homologation" | "production"): Promise<FiscalProfile> {
+export async function setEnvironment(environment: "production"): Promise<FiscalProfile> {
   return dataOf(await api.POST("/fiscal-profile/environment", { body: { environment } })).data;
 }
 

@@ -1,9 +1,8 @@
 import { z } from "zod";
 
-import { moneySchema, type NumberFieldValue } from "@/lib/form-schemas";
+import { dateSchema, moneySchema, type NumberFieldValue } from "@/lib/form-schemas";
 
 import { CARD_ENTRY_TEXTS } from "../lib/card-entry-texts";
-import { paymentDateSchema } from "./payment-date";
 import { cardInstallmentsOf } from "./settlement-schema";
 
 export const CARD_ENTRY_MESSAGES = {
@@ -36,7 +35,7 @@ export const chargeSchema = z
     kind: z.string().min(1, { error: CARD_ENTRY_MESSAGES.kind }),
     description: z.string().trim().max(MAX_DESCRIPTION, { error: CARD_ENTRY_MESSAGES.descriptionLength }),
     amount: moneySchema({ requiredMessage: CARD_ENTRY_MESSAGES.amount }),
-    date: paymentDateSchema(CARD_ENTRY_MESSAGES.chargeDate),
+    date: dateSchema({ requiredMessage: CARD_ENTRY_MESSAGES.chargeDate }),
     category: categorySchema,
   })
   .refine(({ kind, description }) => kind !== CARD_ENTRY_TEXTS.chargeOther || description !== "", {
@@ -53,7 +52,7 @@ export type RefundValues = { amount: number; date: string; category: string | nu
 export function refundSchema(withCategory: boolean) {
   return z.object({
     amount: moneySchema({ requiredMessage: CARD_ENTRY_MESSAGES.amount }),
-    date: paymentDateSchema(CARD_ENTRY_MESSAGES.refundDate),
+    date: dateSchema({ requiredMessage: CARD_ENTRY_MESSAGES.refundDate }),
     category: withCategory ? categorySchema : z.string().nullable(),
   });
 }

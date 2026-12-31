@@ -18,7 +18,6 @@ import {
   sumState,
 } from "./installments";
 import {
-  createdByNotice,
   generatedTitleHint,
   inputPurchaseCountText,
   freightCountText,
@@ -148,15 +147,6 @@ describe("textos e caminhos", () => {
     expect(titleOriginPath({ origin: "sale_allocation", origin_id: "a1", origin_sale_id: null })).toBeNull();
     expect(titleOriginLabel("sale_allocation")).toBe("Venda");
     expect(generatedTitleHint("sale_allocation")).toBe("Vem de uma venda: desfaça a venda.");
-    expect(createdByNotice("sale_allocation")).toBe(
-      "Esta conta foi criada por uma venda. Para tirar, desfaça a operação.",
-    );
-    expect(createdByNotice("intercompany_payable")).toBe(
-      "Esta conta foi criada por um acerto entre companhias. Para tirar, desfaça a operação.",
-    );
-    expect(createdByNotice("intercompany_refund_receivable")).toBe(
-      "Esta conta foi criada por um reembolso entre companhias. Para tirar, desfaça a operação.",
-    );
     expect(originTitlesPath("payable", "freight", "f1")).toBe(
       "/financeiro/contas-a-pagar?origem=freight&origem_id=f1&situacao=todas",
     );

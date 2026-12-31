@@ -44,9 +44,8 @@ Desktop:
 |                                                                              |
 | Como corrigir                                                                |
 |   Se digitou errado, estorne a compra: as entradas dela saem do estoque      |
-|   juntas, o financeiro cancela a compra e a conta a pagar fica como          |
-|   Estornada. O estoque só estorna se ainda tiver tudo o que entrou.          |
-|                                                        [ Estornar compra ]   |
+|   juntas, e o financeiro cancela a compra e remove a conta a pagar. O        |
+|   estoque só estorna se ainda tiver tudo o que entrou.   [ Estornar compra ] |
 |                                                                              |
 | Ver o histórico desta compra                                                 |
 +------------------------------------------------------------------------------+
@@ -91,7 +90,6 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Data | `purchased_on` | `purchased_on` |
 | Nota | the number; "—" when none | `invoice_number` |
 | Categoria | the category's name | `category_id`, `category_name` |
-| Frete | only with a freight: "{valor}, na mesma nota", or "{valor}, de uma transportadora" and the link "Ver o frete" (with `freight:read`) | `freight_value`, `freight_id` |
 | Pedido de compra | only when the purchase is the expense of a purchase request (slice 2 of `purchase-requests-and-quotes.md`): "Pedido 012/2026" as a link to `/comercial/compras/pedidos/{purchase_request_id}` (with `purchase_request:read`; plain text otherwise); "Pedido não encontrado" when `purchase_request_number` is `null` and the id is not | `purchase_request_id`, `purchase_request_number` |
 
 ### Itens
@@ -101,9 +99,8 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`); "Produto removido" when `product_name` is `null` | left | `items[].product_id`, `items[].product_name` |
 | Quantidade | `Quantity` in the product's own unit (`items[].product_unit`: `kilogram`, `liter`, `unit`; the quantity is in the smallest unit, so grams, milliliters, or units); a product the stock no longer finds has no unit, and the quantity then reads as the raw integer with "(unidade desconhecida)" | right, `tabular-nums` | `items[].quantity`, `items[].product_unit` |
 | Custo total | `Money` | right | `items[].cost` |
-| Custo por unidade | `Money` per unit ("R$ 6,00 / L"), the cost in the stock ÷ quantity, display only. With a freight it has the item's share, and under the table: "O custo por unidade já tem a parte do frete de cada item." | right | derived from `items[].stock_cost` |
-| Frete (in the `tfoot`, above the total) | only when it is in the same nota | right | `freight_value` |
-| Total (last row, the `tfoot`) | what the supplier is paid, from the API's total | right | `total` |
+| Custo por unidade | `Money` per unit ("R$ 6,00 / L"), cost ÷ quantity, display only | right | derived |
+| Total (last row, the `tfoot`) | the sum of the costs, from the API's total | right | `total` |
 
 ### Notas fiscais
 
@@ -113,14 +110,14 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 
 | The purchase | Text | Action |
 |---|---|---|
-| Registrada | "Se digitou errado, estorne a compra: as entradas dela saem do estoque juntas, o financeiro cancela a compra e a conta a pagar fica como Estornada. O estoque só estorna se ainda tiver tudo o que entrou. Para mudar as parcelas ou a categoria da conta, edite a conta." Who can't reverse and register again (with a carrier's freight, that includes `freight:create`): "Se digitou errado, peça a quem pode estornar a compra e registrar de novo: …" | "Estornar compra"; the link "Editar a conta" (owner or `title:update`) |
-| Registrada, and the conta has a baixa | the text above and an `Alert` (warning): "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita." | the same action stays available |
+| Registrada | "Se digitou errado, estorne a compra: as entradas dela saem do estoque juntas, e o financeiro cancela a compra e remove a conta a pagar. O estoque só estorna se ainda tiver tudo o que entrou. Para mudar as parcelas ou a categoria da conta, edite a conta." | "Estornar compra"; the link "Editar a conta" (owner or `title:update`) |
+| Registrada, and the conta has a baixa | the text above and an `Alert` (warning): "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida." | the same action stays available |
 | Cancelada | "Nada a corrigir: esta compra não vale." | none |
 | Desfeita | "Estorne as baixas da conta a pagar." | the link "Ver a conta a pagar" |
 
 ## Estornar compra
 
-Opens the `ReverseMovementDialog` (kind "input_purchase") of `screens/inventory/movement.md`, on any one of the purchase's entries (the page finds them with `GET /movements?origin=input_purchase&origin_id={id}`; the stock reverses all of them together). The dialog says that all the entries are reversed together and what the financeiro does. If the stock no longer has what entered (the diesel was already used), it refuses with `insufficient_stock`, and the dialog shows the line "O estoque já não tem tudo o que entrou nesta compra. Por exemplo, parte do insumo já foi usada." When the purchase is the expense of a purchase request, the page adds one line to the dialog (the shared dialog takes an optional `extra` notice, 5.2): "O pedido 012/2026 volta para «Falta lançar»." (AC-24). While the conta has a baixa the estorno is refused (`title_has_settlements`), with the link to the conta. On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
+Opens the `ReverseMovementDialog` (kind "input_purchase") of `screens/inventory/movement.md`, on any one of the purchase's entries (the page finds them with `GET /movements?origin=input_purchase&origin_id={id}`; the stock reverses all of them together). The dialog says that all the entries are reversed together and what the financeiro does. If the stock no longer has what entered (the diesel was already used), it refuses with `insufficient_stock`, and the dialog shows the line "O estoque já não tem tudo o que entrou nesta compra. Por exemplo, parte do insumo já foi usada." When the purchase is the expense of a purchase request, the page adds one line to the dialog (the shared dialog takes an optional `extra` notice, 5.2): "O pedido 012/2026 volta para «Falta lançar»." (AC-24); and, in a purchase whose conta already has a baixa, which stays "Desfeita", "A compra fica «Desfeita» e continua sendo a despesa do pedido 012/2026, porque a conta a pagar dela fica." (an input purchase reverted keeps being the request's expense, as its payable stays). On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
 
 ## Actions
 
@@ -138,7 +135,7 @@ As built (flat names; Q34 answered):
 
 | Part | Fields |
 |---|---|
-| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchase_request_id`, `purchase_request_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`, `stock_cost`), `freight_value`, `freight_id`, `created_at` |
+| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchase_request_id`, `purchase_request_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`), `created_at` |
 | Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` |
 
 ## States and texts

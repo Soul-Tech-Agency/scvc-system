@@ -33,11 +33,6 @@ impl CompanyDataRepository for FakeFinance {
             purchases: count!(state.purchases, company_id),
             sales: count!(state.sales, company_id),
             withdrawals: count!(state.withdrawals, company_id),
-            company_withdrawals: state
-                .company_withdrawals
-                .iter()
-                .filter(|row| row.company_id == company_id)
-                .count() as i64,
             input_purchases: count!(state.input_purchases, company_id),
             board_prices: count!(state.board_prices, company_id),
             freights: count!(state.freights, company_id),
@@ -116,7 +111,6 @@ impl CompanyDataRepository for FakeFinance {
                 .count() as i64,
             shareholder_reference_prices: count!(state.shareholder_prices, company_id),
             shareholder_bill_marks: count!(state.shareholder_marks, company_id),
-            repeating_salary_lines: count!(state.repeating_salary_lines, company_id),
             cards: count!(state.cards, company_id),
             transaction_cards: state
                 .card_marks
@@ -155,18 +149,6 @@ impl CompanyDataRepository for FakeFinance {
             .retain(|item| item.company_id() != company_id);
         state.titles.retain(|item| item.company_id() != company_id);
         state
-            .contract_advance_moves
-            .retain(|entry| entry.company_id != company_id);
-        state
-            .contract_advances
-            .retain(|advance| advance.company_id != company_id);
-        state
-            .partner_credit_moves
-            .retain(|entry| entry.company_id != company_id);
-        state
-            .partner_credits
-            .retain(|credit| credit.company_id != company_id);
-        state
             .settlements
             .retain(|item| item.company_id() != company_id);
         state.offsets.retain(|item| item.company_id() != company_id);
@@ -187,9 +169,6 @@ impl CompanyDataRepository for FakeFinance {
         state
             .withdrawals
             .retain(|item| item.company_id() != company_id);
-        state
-            .company_withdrawals
-            .retain(|row| row.company_id != company_id);
         state
             .service_links
             .retain(|item| item.company_id() != company_id);
@@ -233,9 +212,6 @@ impl CompanyDataRepository for FakeFinance {
             .withholding_taxes
             .retain(|item| item.company_id() != company_id);
         state
-            .withholding_notices
-            .retain(|notice| notice.company_id != company_id);
-        state
             .producer_withholdings
             .retain(|item| item.company_id() != company_id);
         state
@@ -243,12 +219,6 @@ impl CompanyDataRepository for FakeFinance {
             .retain(|item| item.company_id() != company_id);
         state
             .brokerages
-            .retain(|item| item.company_id() != company_id);
-        state
-            .broker_debit_proposals
-            .retain(|item| item.company_id() != company_id);
-        state
-            .commission_reversals
             .retain(|item| item.company_id() != company_id);
         state
             .commissions

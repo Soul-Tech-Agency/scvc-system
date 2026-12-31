@@ -16,7 +16,6 @@ import {
   DISPERSE_ID,
   LOAD_ERROR,
   PLANTING_ID,
-  aMachine,
   aPlanting,
   anApplication,
   disperseBalance,
@@ -26,10 +25,8 @@ import {
   renderPage,
   serveBalances,
   serveHarvests,
-  serveMachines,
   servePlantings,
   serveProducts,
-  somePlantingCosts,
   soy,
   withStatus,
 } from "../test/helpers";
@@ -68,7 +65,6 @@ beforeEach(() => {
   servePlantings();
   serveProducts();
   serveBalances([disperseBalance]);
-  serveMachines([]);
 });
 
 describe("ApplicationFormPage", () => {
@@ -102,48 +98,6 @@ describe("ApplicationFormPage", () => {
     expect(router.push).toHaveBeenCalledWith(`/lavoura/aplicacoes/${APPLICATION_ID}`);
   });
 
-  it("lists the expenses already linked to the talhão before registering, only to who reads the costs", async () => {
-    let asked = 0;
-    server.use(
-      http.get("/plantings/{id}/costs", ({ response }) => {
-        asked += 1;
-        return response(200).json({ data: somePlantingCosts() });
-      }),
-    );
-    const { unmount } = renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}` });
-
-    expect(await screen.findByText("Este talhão já tem despesas ligadas a ele")).toBeInTheDocument();
-    expect(plain(screen.getByRole("list", { name: "Despesas deste talhão" }))).toBe(
-      "15/11/2025 · Pulverização aérea · Serviços · R$ 12.000,00",
-    );
-    expect(screen.getByText("Os valores abaixo já estão sem os descontos das contas.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Registrar aplicação" })).toBeEnabled();
-    unmount();
-
-    renderPage(<ApplicationFormPage />, {
-      searchParams: `?plantio=${PLANTING_ID}`,
-      membership: restrictedTo("field_application:create", "field:read", "harvest:read", "product:read"),
-    });
-    expect(await screen.findByRole("heading", { name: "Produtos" })).toBeInTheDocument();
-    expect(asked).toBe(1);
-  });
-
-  it("says how to correct it later, by who can cancel an application", async () => {
-    const { unmount } = renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}` });
-    expect(
-      await screen.findByText(/Para corrigir depois, cancele a aplicação e registre outra\.$/),
-    ).toBeInTheDocument();
-    unmount();
-
-    renderPage(<ApplicationFormPage />, {
-      searchParams: `?plantio=${PLANTING_ID}`,
-      membership: restrictedTo("field_application:create", "field:read", "harvest:read", "product:read"),
-    });
-    expect(
-      await screen.findByText(/Para corrigir depois, peça a quem pode cancelar a aplicação e registre outra\.$/),
-    ).toBeInTheDocument();
-  });
-
   it("keeps the quantity typed over the suggestion and offers it back (AC-12)", async () => {
     const bodies = serveRegister();
     renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}` });
@@ -172,32 +126,6 @@ describe("ApplicationFormPage", () => {
     await choose("Produto do item 1", "Disperse");
     await userEvent.type(screen.getByRole("textbox", { name: "Dose do item 1" }), "100");
     expect(await screen.findByText("Dose por bomba: 1 L")).toBeInTheDocument();
-  });
-
-  it("sends the machine chosen among the active ones", async () => {
-    const machine = aMachine();
-    const served = serveMachines([machine]);
-    const bodies = serveRegister();
-    renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}&etapa=1` });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Talhão" })).toHaveTextContent("Talhão A"));
-    await userEvent.click(screen.getByRole("button", { name: /Mais detalhes/ }));
-    await screen.findByRole("combobox", { name: /^Máquina/ });
-    await choose("Máquina (opcional)", "Trator azul");
-    expect(served.queries[0]?.get("active")).toBe("true");
-    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
-    await choose("Produto do item 1", "Disperse");
-    await userEvent.type(screen.getByRole("textbox", { name: "Dose do item 1" }), "100");
-    await userEvent.click(screen.getByRole("button", { name: "Registrar aplicação" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ machine_id: machine.id });
-  });
-
-  it("asks no machine of a farm without one", async () => {
-    renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}&etapa=1` });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Talhão" })).toHaveTextContent("Talhão A"));
-    await userEvent.click(screen.getByRole("button", { name: /Mais detalhes/ }));
-    expect(screen.getByRole("combobox", { name: "Operação (opcional)" })).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: /^Máquina/ })).not.toBeInTheDocument();
   });
 
   it("puts the stock refusal under the product's quantity and writes nothing (AC-13)", async () => {

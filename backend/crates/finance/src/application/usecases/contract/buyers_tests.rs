@@ -423,10 +423,6 @@ async fn a_buyer_with_a_sale_of_the_contract_cannot_be_removed() {
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
-                due_on: None,
-                version: None,
-                confirm_end_allocations: None,
-                confirm_over_contract: None,
             },
         )
         .await
@@ -527,10 +523,6 @@ async fn a_sale_of_any_buyer_of_the_contract_is_allocated_and_owes_its_own_buyer
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
-                due_on: None,
-                version: None,
-                confirm_end_allocations: None,
-                confirm_over_contract: None,
             },
         )
         .await
@@ -539,10 +531,7 @@ async fn a_sale_of_any_buyer_of_the_contract_is_allocated_and_owes_its_own_buyer
     let titles = kit.store.state().titles.clone();
     let title = titles
         .iter()
-        .find(|title| {
-            title.origin()
-                == TitleOrigin::SaleAllocation(allocated.data.whole_allocation_id().unwrap())
-        })
+        .find(|title| title.origin() == TitleOrigin::Sale(of_supplier.id()))
         .unwrap();
     assert_eq!(title.partner_id(), Some(kit.supplier));
 
@@ -556,10 +545,6 @@ async fn a_sale_of_any_buyer_of_the_contract_is_allocated_and_owes_its_own_buyer
                         buyer_id: None,
                         price_per_sack: None,
                         contract_id: Some(contract.id()),
-                        due_on: None,
-                        version: None,
-                        confirm_end_allocations: None,
-                        confirm_over_contract: None,
                     },
                 )
                 .await

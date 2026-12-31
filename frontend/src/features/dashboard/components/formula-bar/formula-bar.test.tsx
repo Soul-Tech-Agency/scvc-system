@@ -199,7 +199,7 @@ describe("FormulaBar", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     const message = await screen.findByRole("alert");
     expect(message).toHaveTextContent("Falta um número depois de +.");
-    await waitFor(() => expect(field()).toHaveAttribute("aria-invalid", "true"));
+    expect(field()).toHaveAttribute("aria-invalid", "true");
     expect(field()).toHaveAttribute("aria-describedby", message.id);
     expect(field().querySelector("[data-formula-error]")).toHaveTextContent(/^\+$/);
     expect(onChange).toHaveBeenLastCalledWith(null);

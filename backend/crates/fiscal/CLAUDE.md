@@ -16,7 +16,7 @@ The detailed rules are in `docs/`. Read only the files the task touches.
 | `docs/pending.md` | what is not decided yet (a regime other than normal, more notes, contingency, sale a fixar, plates, NFS-e, the #121 notes) | before implementing anything in this module |
 | `docs/profile-and-certificate.md` | `FiscalProfile`, homologation and production, the A1 certificate (upload, encryption, opening limits, memory), the expiry warning job, their usecases, routes, errors, and tables | the profile, the environment, the certificate, or its warning |
 | `docs/tax-rules.md` | `ProductTax`, `CustomerTaxProfile`, `PartnerTaxProfile`, `TaxRule`, configurable NF-e issuing (tax values are settings, never code), choosing a note's rule, their usecases, routes, errors, and tables | tax rules, tax profiles, a product's fiscal data, how a note's rule is chosen, or any tax value a note carries |
-| `docs/issuing.md` | the `NfeGateway` engine and the SEFAZ client, the technical supplier's code (CSRT), issuing, retrying, checking, and canceling a note, the correction letter (CC-e), voiding unused numbers, the concurrency of those saves, and their errors | issuing, retry, cancel, correction letters, number voidings, the 5-minute checks, or the gateway |
+| `docs/issuing.md` | the `NfeGateway` engine and the SEFAZ client, issuing, retrying, checking, and canceling a note, the concurrency of those saves, and their errors | issuing, retry, cancel, the processing check, or the gateway |
 | `docs/invoices.md` | `Invoice`, `IssueData`, keeping a note issued elsewhere (attach), the invoice CRUD and downloads, their routes, errors, and tables | invoices, attach, get, list, update, remove, purge, download, or the invoice tables |
 | `docs/import.md` | import batches (screen, assistant, integration key), confirm and K-B, the hand-attach restore, the A7 detail and partner draft, idempotency, the import jobs and revoked keys | importing notes, batches, the hand attach of a removed key, or the import jobs |
 | `docs/integration.md` | ports, the public query and the data export, events published and consumed, the inbox | another module's data or events, the data export, or the company purge |
@@ -32,8 +32,6 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Nota emitida / nota recebida (anexada) | `InvoiceDirection::Issued` / `Received` |
 | Chave de acesso | `access_key` |
 | Protocolo de autorização | `protocol` |
-| Carta de correção (CC-e) | `InvoiceCorrection` |
-| Inutilização de números | `NumberVoiding` |
 | DANFE | the PDF of an issued note |
 | Natureza da operação, CFOP, CST | `TaxRule` |
 | Operação (venda...) | `FiscalOperation` |
@@ -45,7 +43,6 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Regime tributário (CRT) | `TaxRegime` |
 | Certificado digital A1 | the profile's certificate |
 | Homologação / produção | `NfeEnvironment::Homologation` / `Production` |
-| Responsável técnico / CSRT | `TechnicalSupplier` / `SupplierCode` |
 | Nota rejeitada / denegada | `IssueStatus::Rejected` / `Denied` |
 
 ## This module's permissions
@@ -58,10 +55,9 @@ tax_rule:create  tax_rule:read  tax_rule:update  tax_rule:delete
 tax_profile:create  tax_profile:read  tax_profile:update  tax_profile:delete
 partner_tax_profile:read  partner_tax_profile:update
 product_tax:read  product_tax:update
-fiscal_profile:read
 ```
 
-The fiscal profile and the certificate are owner only, except reading the profile (`fiscal_profile:read`). Only an owner grants `tax_rule:create`, `tax_rule:update`, `tax_rule:delete`, `fiscal_profile:read`, `product_tax:update`, `tax_profile:create`, `tax_profile:update`, `tax_profile:delete`, and `partner_tax_profile:update` (`OWNER_GRANTED_PERMISSIONS`).
+The fiscal profile and the certificate are owner only.
 
 ## Routes
 

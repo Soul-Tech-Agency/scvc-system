@@ -102,7 +102,7 @@ async fn a_restore_refuses_a_name_in_use_and_an_old_version(pool: PgPool) {
     );
 }
 
-const MONTH_CLOSED: &str = "O mês 03/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.";
+const MONTH_CLOSED: &str = "O mês 03/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.";
 
 async fn close_march(api: &Api, pool: &PgPool) {
     sqlx::query(
@@ -168,6 +168,9 @@ async fn march_writes(api: &Api, account: &Value, other: &Value) -> Vec<(Method,
     let corrected = api
         .created("/transactions", light(account, &energy, "2026-03-10"))
         .await;
+    let moved = api
+        .created("/transactions", light(account, &energy, "2026-03-10"))
+        .await;
     let undone = api
         .created("/transactions", light(account, &energy, "2026-03-10"))
         .await;
@@ -195,23 +198,33 @@ async fn march_writes(api: &Api, account: &Value, other: &Value) -> Vec<(Method,
         (
             Method::PATCH,
             format!("/transactions/{}", id(&corrected)),
-            json!({ "version": 0, "description": "Luz do galpão" }),
+            json!({ "version": 0, "amount": 1_500 }),
+        ),
+        (
+            Method::PATCH,
+            format!("/transactions/{}", id(&moved)),
+            json!({ "version": 0, "occurred_on": "2026-04-02" }),
         ),
         (
             Method::DELETE,
             format!("/transactions/{}", id(&undone)),
-            reversal().unwrap(),
+            Value::Null,
         ),
         (Method::POST, into, into_body),
         (Method::POST, from, from_body),
         (
             Method::PATCH,
             outgoing.clone(),
-            json!({ "version": 0, "description": "Retirada" }),
+            json!({ "version": 0, "amount": 1_500 }),
         ),
-        (Method::DELETE, outgoing, reversal().unwrap()),
+        (Method::DELETE, outgoing, Value::Null),
         (Method::POST, "/settlements".into(), settle(2_000)),
-        (Method::DELETE, settlement, reversal().unwrap()),
+        (
+            Method::PATCH,
+            settlement.clone(),
+            json!({ "amount": 1_500 }),
+        ),
+        (Method::DELETE, settlement, Value::Null),
     ]
 }
 
@@ -223,7 +236,7 @@ async fn send(api: &Api, (method, uri, body): &(Method, String, Value)) -> (Stat
 #[sqlx::test(migrations = false)]
 async fn a_restored_account_takes_no_write_in_a_closed_month(pool: PgPool) {
     let api = api(&pool).await;
-    let account = cash(&api, "Caixa antigo", 4_000).await;
+    let account = cash(&api, "Caixa antigo", 5_000).await;
     let other = cash(&api, "Caixa", 0).await;
     let writes = march_writes(&api, &account, &other).await;
     api.ok(Method::DELETE, &format!("/accounts/{}", id(&account)), None)
@@ -321,7 +334,7 @@ async fn a_second_removal_and_a_second_restore_keep_the_month_closed(pool: PgPoo
     let undo = (
         Method::DELETE,
         format!("/transactions/{}", id(&entry)),
-        reversal().unwrap(),
+        Value::Null,
     );
     assert_eq!(answer(send(&api, &undo).await), refused);
 }
@@ -393,12 +406,12 @@ async fn a_removed_account_undoes_nothing_until_it_is_restored(pool: PgPool) {
     let before = figures(&pool).await;
 
     for undo in &undos[0] {
-        let (status, body) = api.owner(Method::DELETE, undo, reversal()).await;
+        let (status, body) = api.owner(Method::DELETE, undo, None).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{undo}: {body}");
         assert_eq!(body["error"]["message"], MONTH_CLOSED, "{undo}");
     }
     for undo in &undos[1] {
-        let (status, body) = api.owner(Method::DELETE, undo, reversal()).await;
+        let (status, body) = api.owner(Method::DELETE, undo, None).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{undo}: {body}");
         assert_eq!(body["error"]["code"], "invalid", "{undo}");
         assert_eq!(body["error"]["field"], "account_id", "{undo}");
@@ -412,7 +425,7 @@ async fn a_removed_account_undoes_nothing_until_it_is_restored(pool: PgPool) {
 
     restore(&api, &account).await;
     for undo in undos[1].iter().filter(|undo| **undo != incoming) {
-        let (status, body) = api.owner(Method::DELETE, undo, reversal()).await;
+        let (status, body) = api.owner(Method::DELETE, undo, None).await;
         assert!(status.is_success(), "{undo}: {status} {body}");
     }
     assert_eq!(figures(&pool).await, (before.0 - 4, before.1 + 2_000));

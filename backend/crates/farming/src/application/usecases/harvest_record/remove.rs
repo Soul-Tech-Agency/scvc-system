@@ -36,7 +36,7 @@ impl RemoveHarvestRecordUseCase {
         self.deps.harvest_records.save(&record, &action).await?;
 
         Ok(RemoveHarvestRecordResponse {
-            data: self.deps.one(actor, record).await?,
+            data: self.deps.one(actor.company_id(), record).await?,
         })
     }
 }

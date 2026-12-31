@@ -53,7 +53,8 @@ pub struct PayableListQuery {
     origin: Option<String>,
     origin_id: Option<Uuid>,
     planting_id: Option<Uuid>,
-    /// `with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)
+    /// `with`: every active payment has a receipt; `without`: some active payment has none
+    /// (a title without payments is in neither)
     #[param(example = "without")]
     receipt: Option<String>,
     /// `with` or `without` a nota fiscal (attached, issued for the sale, or imported)
@@ -61,7 +62,7 @@ pub struct PayableListQuery {
     invoice: Option<String>,
     /// `true`: a receipt's amount differs from its active payments
     mismatch: Option<bool>,
-    /// `false` leaves payroll accounts out
+    /// `false` leaves payroll accounts out (the documents' target picker without Folha)
     payroll: Option<bool>,
     /// Searches the description, case-insensitively
     #[param(example = "energia")]

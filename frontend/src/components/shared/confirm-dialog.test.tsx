@@ -403,20 +403,6 @@ describe("ConfirmDialog, a rule that blocks the action", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("lets the way out read the refusal", async () => {
-    render(
-      <Harness
-        onConfirm={() => Promise.reject(lastOwner)}
-        blockingCodes={{ last_owner: (error) => (error === lastOwner ? "Veja quem é dono." : null) }}
-      />,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
-    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Veja quem é dono.");
-    expect(screen.queryByRole("button", { name: "Remover" })).not.toBeInTheDocument();
-  });
-
   it("starts fresh when opened again", async () => {
     render(<Harness onConfirm={() => Promise.reject(lastOwner)} blockingCodes={{ last_owner: null }} />);
     await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
@@ -484,53 +470,6 @@ describe("ConfirmDialog, extra lines and notices", () => {
     expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled();
   });
 
-  it("reads the notice with the description only when the host asks for it", async () => {
-    const description = "Ele sai da lista de parceiros. Esta ação não pode ser desfeita.";
-    const notice = <p>Ele tem saldo no estoque.</p>;
-    const { rerender } = render(<Harness onConfirm={vi.fn()} notice={notice} />);
-    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
-    const dialog = screen.getByRole("alertdialog");
-    expect(dialog).toHaveAccessibleDescription(description);
-    rerender(<Harness onConfirm={vi.fn()} notice={notice} noticeDescribes />);
-    expect(dialog).toHaveAccessibleDescription(`Ele tem saldo no estoque. ${description}`);
-    rerender(<Harness onConfirm={vi.fn()} notice={null} noticeDescribes />);
-    expect(dialog).toHaveAccessibleDescription(description);
-  });
-
-  it("only says why and closes when the host refuses the action, with the focus still on its button", async () => {
-    const props = {
-      onConfirm: vi.fn(),
-      notice: <p>Só o dono pode remover.</p>,
-      confirmText: "João",
-      reason: { label: "Motivo", required: "Informe o motivo." },
-    };
-    const { rerender } = render(<Harness {...props} />);
-    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
-    const dialog = screen.getByRole("alertdialog");
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
-    expect(within(dialog).getAllByRole("textbox")).toHaveLength(2);
-
-    rerender(<Harness {...props} refused />);
-    expect(dialog).toHaveAccessibleDescription("Só o dono pode remover.");
-    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["Fechar"]);
-    const close = within(dialog).getByRole("button", { name: "Fechar" });
-    expect(close).toHaveFocus();
-    await userEvent.click(close);
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-  });
-
-  it("moves the focus to Fechar when the refusal takes away the button that had it", async () => {
-    const props = { onConfirm: vi.fn(), notice: <p>Só o dono pode remover.</p> };
-    const { rerender } = render(<Harness {...props} />);
-    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
-    await userEvent.tab();
-    expect(screen.getByRole("button", { name: "Remover" })).toHaveFocus();
-
-    rerender(<Harness {...props} refused />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Fechar" })).toHaveFocus());
-  });
-
   it("shows the host's notice inside the dialog", async () => {
     render(<Harness onConfirm={vi.fn()} notice={<p>A conta a pagar desta compra tem baixa.</p>} />);
     await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
@@ -538,48 +477,5 @@ describe("ConfirmDialog, extra lines and notices", () => {
     expect(
       within(screen.getByRole("alertdialog")).getByText("A conta a pagar desta compra tem baixa."),
     ).toBeInTheDocument();
-  });
-});
-
-describe("ConfirmDialog with a reason", () => {
-  const reason = { label: "Motivo", required: "Informe o motivo." };
-
-  it("refuses a blank reason on the field, then gives it trimmed", async () => {
-    const onConfirm = vi.fn();
-    render(<Harness onConfirm={onConfirm} reason={reason} />);
-    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
-    const field = screen.getByRole("textbox", { name: "Motivo" });
-    await userEvent.type(field, "   ");
-    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
-
-    expect(field).toHaveAccessibleDescription("Informe o motivo.");
-    expect(field).toBeInvalid();
-    expect(field).toHaveFocus();
-    expect(onConfirm).not.toHaveBeenCalled();
-
-    await userEvent.type(field, "Cadastro repetido. ");
-    expect(field).toBeValid();
-    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(onConfirm).toHaveBeenCalledExactlyOnceWith("Cadastro repetido.");
-  });
-
-  it("describes the field with the help, until the message of a refusal takes its place", async () => {
-    render(<Harness onConfirm={vi.fn()} reason={{ ...reason, help: "Pelo menos 10 caracteres." }} />);
-    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
-    const field = screen.getByRole("textbox", { name: "Motivo" });
-    expect(field).toHaveAccessibleDescription("Pelo menos 10 caracteres.");
-    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
-    expect(field).toHaveAccessibleDescription("Informe o motivo.");
-    expect(screen.queryByText("Pelo menos 10 caracteres.")).not.toBeInTheDocument();
-  });
-
-  it("shows no field and gives nothing when no reason is asked", async () => {
-    const onConfirm = vi.fn();
-    render(<Harness onConfirm={onConfirm} />);
-    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
-    expect(onConfirm).toHaveBeenCalledExactlyOnceWith();
   });
 });

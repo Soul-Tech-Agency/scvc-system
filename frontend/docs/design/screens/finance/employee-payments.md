@@ -2,13 +2,13 @@
 
 **Route:** `/financeiro/pagamentos-a-funcionarios` · **Layout:** App · **Users:** the financial clerk (records what is paid), the owner (the payroll's weight) · **Permission to open:** owner or `employee_payment:read`; the actions need `employee_payment:create` and `employee_payment:delete`; the link to the conta needs `title:read` · **Company kinds:** farm and grain merchant · Desktop first
 
-Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, Usecases, Routes, Errors), `backend/crates/finance/docs/titles-and-settlements.md` (Title). Features: `docs/product/features/employee-pay.md` (AC-2a, AC-5, AC-6, AC-8), `docs/product/features/closed-month-payroll.md` (AC-6). Contract: the module's own, as documented; it is not in `openapi.json` yet, so the operation ids follow the module's pattern (`finance_employee_payment_list`) and are confirmed when the backend is built. Patterns: `design-system.md` 3.5 (List, `SectionNav`), 6.1, 6.2, 6.5, 6.6, 6.9, 7.1, 8, 9.
+Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, Usecases, Routes, Errors), `backend/crates/finance/docs/titles-and-settlements.md` (Title). Feature: `docs/product/features/employee-pay.md` (AC-2a, AC-5, AC-6, AC-8). Contract: the module's own, as documented; it is not in `openapi.json` yet, so the operation ids follow the module's pattern (`finance_employee_payment_list`) and are confirmed when the backend is built. Patterns: `design-system.md` 3.5 (List, `SectionNav`), 6.1, 6.2, 6.5, 6.6, 6.9, 7.1, 8, 9.
 
 ## Purpose
 
 Show what the company paid each employee, by type and by month, as recorded: a salary, a diária (a diarista's days worked, with the number of days), an advance (vale), overtime, vacation, the 13th, a termination, a bonus, or something else. The system **only records what is paid**: it computes no payroll and deducts nothing, so the number here is the number that left (or will leave) the account. Each payment has its conta a pagar, which is where it is paid and settled.
 
-It is the home of the area: the clerk opens it to register the month's payments and to see which are still open; the owner opens "Resumo" (`employee-payments-summary.md`) to see the weight per month, and "Salários do mês" (`month-salaries.md`) to type what adds and what is taken off.
+It is the home of the area: the clerk opens it to register the month's payments and to see which are still open; the owner opens "Resumo" (`employee-payments-summary.md`) to see the weight per month.
 
 **Who sees the pay.** The user's rule: only who can see the finance. The list needs `employee_payment:read`. The conta a pagar of each payment, its baixas, and the account's lançamentos are visible to whoever reads them, as any conta (the screens do not hide them). The staff screens (`screens/staff/`) show no money.
 
@@ -20,7 +20,7 @@ It is the home of the area: the clerk opens it to register the month's payments 
 | O que a companhia pagou a cada funcionário, por tipo e mês. Cada pagamento   |
 | gera uma conta a pagar.                                                      |
 |                                                                              |
-| Pagamentos   Salários do mês   Resumo                                        |
+| Pagamentos   Resumo                                                          |
 | ----------                                                                   |
 | [ Meses: Últimos 3 meses v ] [ Funcionário: Todos v ] [ Tipo: Todos v ]      |
 | [ Situação: Registrados v ]                                  Limpar filtros  |
@@ -43,7 +43,7 @@ It is the home of the area: the clerk opens it to register the month's payments 
 
 Phone (360 px): the "Meses" and "Situação" filters inline, "Funcionário" and "Tipo" in the "Filtros" sheet; each payment is a list item: the employee's name as the link and the menu at the top right, "{Tipo} · {mm/aaaa}" below, the value, then the conta's badges.
 
-`SectionNav` ("Pagamentos" is current, `aria-current="page"`; "Salários do mês" goes to `/financeiro/pagamentos-a-funcionarios/salarios`; "Resumo" goes to `/financeiro/pagamentos-a-funcionarios/resumo`).
+`SectionNav` ("Pagamentos" is current, `aria-current="page"`; "Resumo" goes to `/financeiro/pagamentos-a-funcionarios/resumo`).
 
 The first column has two lines: the employee's name as the link to the payment (`/financeiro/pagamentos-a-funcionarios/{id}`; "Funcionário removido" when `employee_name` is `null`), and under it the type of the payment in `text-muted-foreground`. A canceled payment is listed in `text-muted-foreground` with its badge.
 
@@ -89,7 +89,7 @@ The menu button is named "Ações do pagamento de {tipo} de {nome}".
 | Ver funcionário | owner or `employee:read` | goes to `/funcionarios?parceiro={employee_id}&situacao=all` |
 | Cancelar pagamento | owner or `employee_payment:delete`, and the payment is Registered; separated by a `Separator`, `text-destructive` | the confirmation below |
 
-**Cancelar pagamento (`simple`):** title "Cancelar o pagamento de {tipo} de {nome}?"; text "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, se a conta já tem baixa, estorne a baixa e cancele o pagamento."; the dismiss button is "Voltar" (the confirm is "Cancelar pagamento", so the two words are never side by side, 6.5); success: toast "Pagamento cancelado." and the list reloads. If the API refuses with 422 `title_has_settlements`, its message, "A conta já tem baixas. Estorne as baixas antes.", shows in an `Alert` inside the dialog, which stays open, with the link "Ver a conta a pagar" and the button "Fechar". A closed month (422 `period_closed`) is refused the same way, and the owner's link is "Ir para o fechamento".
+**Cancelar pagamento (`simple`):** title "Cancelar o pagamento de {tipo} de {nome}?"; text "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se a conta já tem baixa, estorne a baixa antes."; the dismiss button is "Voltar" (the confirm is "Cancelar pagamento", so the two words are never side by side, 6.5); success: toast "Pagamento cancelado." and the list reloads. If the API refuses with 422 `title_has_settlements`, its message, "A conta já tem baixas. Estorne as baixas antes.", shows in an `Alert` inside the dialog, which stays open, with the link "Ver a conta a pagar" and the button "Fechar".
 
 ## Actions
 

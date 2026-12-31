@@ -1,4 +1,3 @@
-pub mod alike;
 pub mod get;
 pub mod list;
 pub mod register;
@@ -28,8 +27,6 @@ pub fn input_purchase_json(purchase: &InputPurchase) -> serde_json::Value {
             .collect::<Vec<_>>(),
         "status": purchase.status().as_str(),
         "purchase_request_id": purchase.purchase_request_id(),
-        "freight_value": purchase.freight_value(),
-        "freight_id": purchase.freight_id(),
         "created_at": purchase.created_at(),
     })
 }

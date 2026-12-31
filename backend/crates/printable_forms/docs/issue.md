@@ -18,8 +18,6 @@ Order (`IssueDocumentUseCase`), never changed without the ADR:
 
 **A repeated `request_id`** answers 200 only with the same template version, record and free values as the stored ones, compared as stored (`1.50` is `1.5`, a blank text is no value). With other data it answers 422 `idempotency_key_reused`, and nothing is issued.
 
-**At most 60 documents per person in 10 minutes**: above that, 429 `too_many_requests` ("Cada pessoa emite no máximo 60 documentos em 10 minutos. Espere alguns minutos e tente de novo."), before the usecase. What counts, and what gives its request back, is in Rate limit per user in `app/docs/middleware.md`.
-
 ## Snapshot and search
 
 - `field_values` holds `DocumentValues`: only the variables the version uses (`null` = blank in the register, `""` = doesn't apply), today, the record label, every free field.

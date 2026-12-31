@@ -301,7 +301,7 @@ fn summary_of(entry: &Value, pinned: Option<usize>) -> Option<Vec<Value>> {
     )
 }
 
-pub(crate) fn with_query(path: &str, query: &[(String, String)]) -> String {
+fn with_query(path: &str, query: &[(String, String)]) -> String {
     if query.is_empty() {
         return path.to_owned();
     }
@@ -372,9 +372,6 @@ impl Assistant {
             || employees.payroll_write(&path, path_args, &body)
         {
             return Err(privacy::UNAVAILABLE.to_owned());
-        }
-        if privacy::carries_mark(&body) {
-            return Err(privacy::MARKED.to_owned());
         }
         Ok(Prepared {
             operation,
@@ -829,12 +826,12 @@ impl Assistant {
             "summary": [format!("{} ({})", operation.label, bodies.len())],
             "items": items,
         });
-        privacy::check_preview(&mut shown, employees).map_err(ToolFailure::new)?;
+        privacy::check_preview(&shown, employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {
             let unchanged = shown.clone();
-            if privacy::minimize("", &mut shown).is_err() || shown != unchanged {
+            if privacy::apply("", &mut shown, employees).is_err() || shown != unchanged {
                 return Err(ToolFailure::new(privacy::UNAVAILABLE));
             }
         }
@@ -950,7 +947,7 @@ impl Assistant {
         for (index, item) in prepared.iter_mut().enumerate() {
             let at = |failure: ToolFailure| ToolFailure {
                 status: failure.status,
-                message: format!("Item {index}: {}", employees.masked(&failure.message)),
+                message: format!("Item {index}: {}", failure.message),
             };
             let operation = item.operation;
             if let Some(refusal) = enrichers::refused_early(&operation.id, &item.body) {
@@ -968,13 +965,6 @@ impl Assistant {
                     .is_some_and(|before| before["origin"] != "manual")
             {
                 return Err(at(ToolFailure::new(ONLY_MANUAL)));
-            }
-            if matches!(operation.method.as_str(), "patch" | "put")
-                && before
-                    .as_ref()
-                    .is_some_and(|before| privacy::replaces_mark(&item.body, before))
-            {
-                return Err(at(ToolFailure::new(privacy::MARKED)));
             }
             if (matches!(operation.method.as_str(), "patch" | "put")
                 || matches!(
@@ -1038,11 +1028,6 @@ impl Assistant {
             lines.extend(enrichers::note(&operation.id).map(str::to_owned));
             lines.extend(enrichers::body_note(&operation.id, &item.body).map(str::to_owned));
             lines.extend(enrichers::incomplete_line(
-                &operation.id,
-                &item.body,
-                before.as_ref(),
-            ));
-            lines.extend(enrichers::withdrawal_fee_line(
                 &operation.id,
                 &item.body,
                 before.as_ref(),
@@ -1126,12 +1111,12 @@ impl Assistant {
             summary.push(total);
         }
         let mut shown = json!({ "summary": summary, "items": shown });
-        privacy::check_preview(&mut shown, &employees).map_err(ToolFailure::new)?;
+        privacy::check_preview(&shown, &employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {
             let unchanged = shown.clone();
-            if privacy::minimize("", &mut shown).is_err() || shown != unchanged {
+            if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
                 return Err(ToolFailure::new(privacy::UNAVAILABLE));
             }
         }

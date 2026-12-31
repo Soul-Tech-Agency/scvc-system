@@ -127,8 +127,6 @@ export function reviewResult(row: ImportRowData, ctx: ResultContext): RowResult 
       };
     case "pdf_ready":
       return { variant: "success", label: "Nova", line: "Dados digitados.", marks: [...new Set([...marks, "Sem XML"])] };
-    case "month_closed":
-      return { variant: "secondary", label: "Não importada", line: row.message, marks };
     case "pdf_with_xml":
       return {
         variant: "secondary",

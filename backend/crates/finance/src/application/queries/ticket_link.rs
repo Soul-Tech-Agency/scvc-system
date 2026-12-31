@@ -45,8 +45,6 @@ pub struct TicketCommercialLink {
     pub reference: Option<String>,
     pub contract_id: Option<Uuid>,
     pub contract_number: Option<String>,
-    /// Some of a sale's load is in a contract, also when none is the whole sale's (`contract_id`).
-    pub allocated: bool,
     pub fixations: Vec<TicketLinkFixation>,
     pub title: Option<TicketLinkTitle>,
     pub harvest_id: Option<Uuid>,
@@ -60,7 +58,6 @@ impl TicketCommercialLink {
             reference: None,
             contract_id: None,
             contract_number: None,
-            allocated: false,
             fixations: Vec::new(),
             title: None,
             harvest_id: None,

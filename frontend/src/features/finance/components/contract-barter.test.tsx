@@ -28,7 +28,6 @@ import {
 } from "../test/factories";
 import { STEP_NAMES, continueTo, fillAbout, fillFixedPrice, setupContractForm } from "../test/contract-form";
 import {
-  giveReason,
   renderPage,
   serveContract,
   serveContractLinks,
@@ -342,7 +341,6 @@ describe("TitlePage, Compensado na troca", () => {
     expect(plain(dialog)).toContain(
       "A compensação é desfeita dos dois lados: a conta a receber da venda e a conta a pagar dos insumos voltam a ficar em aberto em R$ 72.000,00. Nenhuma conta bancária muda. A compensação continua no registro de alterações.",
     );
-    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar compensação" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Compensação estornada."));
     expect(removed).toEqual([SETTLEMENT_ID]);
@@ -359,7 +357,6 @@ describe("TitlePage, Compensado na troca", () => {
       (await screen.findAllByRole("button", { name: "Estornar a compensação de 12/03/2026" }))[0] as HTMLElement,
     );
     const dialog = await screen.findByRole("alertdialog");
-    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar compensação" }));
     await waitFor(() => expect(info).toHaveBeenCalledWith("Essa compensação não existe mais."));
   });

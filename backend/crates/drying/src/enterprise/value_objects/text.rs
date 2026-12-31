@@ -1,7 +1,6 @@
 use shared_kernel::DomainError;
 
 const MAX_LENGTH: usize = 200;
-const LONG_LENGTH: usize = 10_000;
 
 pub struct TextRules {
     pub field: &'static str,
@@ -50,7 +49,7 @@ pub const NOTES: TextRules = TextRules {
     field: "notes",
     missing: "Informe as observações.",
     invalid: "As observações têm caracteres inválidos.",
-    too_long: "As observações devem ter no máximo 10.000 caracteres.",
+    too_long: "As observações devem ter no máximo 200 caracteres.",
 };
 
 impl TextRules {
@@ -68,12 +67,7 @@ impl TextRules {
         if text.chars().any(char::is_control) {
             return Err(self.error(self.invalid));
         }
-        let max = if self.field == "notes" {
-            LONG_LENGTH
-        } else {
-            MAX_LENGTH
-        };
-        if text.chars().count() > max {
+        if text.chars().count() > MAX_LENGTH {
             return Err(self.error(self.too_long));
         }
         Ok(Some(text.to_string()))
@@ -120,8 +114,8 @@ mod tests {
         );
         assert!(NOTES.required(&"ã".repeat(200)).is_ok());
         assert_eq!(
-            message_of(&NOTES, &"a".repeat(10_001)).1,
-            "As observações devem ter no máximo 10.000 caracteres."
+            message_of(&NOTES, &"a".repeat(201)).1,
+            "As observações devem ter no máximo 200 caracteres."
         );
     }
 

@@ -132,7 +132,6 @@ export type SensitiveField<TFieldValues extends FieldValues> = {
 
 export type StepRenderContext = {
   goToStep: (stepId: string, options?: { focus?: string }) => void;
-  omitted: readonly string[];
 };
 
 export type StepDefinition<TFieldValues extends FieldValues> = {
@@ -331,7 +330,7 @@ function StepFormPage<
                   <p className="text-sm text-muted-foreground">{page.step.description}</p>
                 ) : null}
               </div>
-              {page.step.render({ goToStep, omitted: [] })}
+              {page.step.render({ goToStep })}
             </section>
           </Fragment>
         ) : null,
@@ -401,7 +400,6 @@ function StepFormSteps<
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set());
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState<RestoredNotice | null>(null);
-  const [leftOut, setLeftOut] = useState<readonly string[]>([]);
   const [status, setStatus] = useState("");
   const [after, setAfter] = useState<AfterRender | null>(null);
   const [confirming, setConfirming] = useState<"discard" | "restart" | null>(null);
@@ -519,7 +517,6 @@ function StepFormSteps<
     setVisited(new Set(list.slice(0, start).map((item) => item.id)));
     if (draft) {
       const omitted = allSensitive.filter((field) => draft.omitted.includes(field.name));
-      setLeftOut(omitted.map((field) => field.name));
       setNotice({
         savedAt: draft.savedAt,
         labels: omitted.filter((field) => !field.file).map((field) => field.label),
@@ -837,7 +834,6 @@ function StepFormSteps<
       }
       setVisited(new Set());
       setIncomplete(new Set());
-      setLeftOut([]);
       setFurthest(0);
       const openAt = await firstIncomplete(list);
       setFurthest(openAt);
@@ -922,7 +918,6 @@ function StepFormSteps<
     form.reset();
     setVisited(new Set());
     setIncomplete(new Set());
-    setLeftOut([]);
     setFurthest(0);
     const list = pagesOf(steps, form.getValues(), Boolean(review));
     const openAt = await firstIncomplete(list);
@@ -1057,7 +1052,7 @@ function StepFormSteps<
                 </Alert>
               ) : null}
               {page.kind === "step" ? (
-                page.step.render({ goToStep, omitted: leftOut })
+                page.step.render({ goToStep })
               ) : (
                 <>
                   {review?.before?.(values)}

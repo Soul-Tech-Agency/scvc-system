@@ -17,56 +17,24 @@ pub fn is_post_read_tool(operation_id: &str) -> bool {
     POST_READ_TOOLS.contains(&operation_id)
 }
 
-/// Body fields an enricher fills with what its preview shows (ADR 0034 D9.1), that the API no
-/// longer reads, or that only a person answers: never shown to the model, and refused as unknown
-/// when it sends them.
-pub const FILLED_FIELDS: [(&str, &[&str]); 5] = [
-    (
-        "finance_service_statement_register",
-        &["contract_version", "total"],
-    ),
-    (
-        "finance_purchase_register",
-        &["over_contract_quantity", "confirm_negative_balance"],
-    ),
-    ("finance_purchase_update", &["over_contract_quantity"]),
-    (
-        "finance_sale_cancel",
-        &["purpose", "reason", "recipient_id"],
-    ),
-    ("inventory_movement_reverse", &["scope"]),
-];
+/// Body fields an enricher fills from the API's own preview (ADR 0034 D9.1): never shown to the
+/// model, and refused as unknown when it sends them.
+pub const FILLED_FIELDS: [(&str, &[&str]); 1] = [(
+    "finance_service_statement_register",
+    &["contract_version", "total"],
+)];
 
-/// The second permission of a read that asks for both. Its 403 text can't say it: "Missing `a` or
-/// `b`" is also how the invoice imports, open to who has either one, are described.
-const ALSO_NEEDED: &[(&str, &str)] = &[
-    ("finance_guide_list", "title:read"),
-    ("finance_offset_encontro_author_list", "title:read"),
-    ("finance_offset_list", "title:read"),
-    ("finance_sale_allocation_suggestion", "contract:read"),
-    ("weighing_ticket_covering_exit_list", "ticket:read"),
-];
-
-/// `None` for an optional body with no field left: the operation then takes no body.
-fn without_filled_fields(operation_id: &str, mut body: Value) -> Option<Value> {
+fn without_filled_fields(operation_id: &str, mut body: Value) -> Value {
     let Some((_, filled)) = FILLED_FIELDS.iter().find(|(id, _)| *id == operation_id) else {
-        return Some(body);
+        return body;
     };
-    let object = if body["oneOf"][0].is_object() {
-        &mut body["oneOf"][0]
-    } else {
-        &mut body
-    };
-    if let Some(properties) = object["properties"].as_object_mut() {
+    if let Some(properties) = body["properties"].as_object_mut() {
         properties.retain(|name, _| !filled.contains(&name.as_str()));
-        if properties.is_empty() {
-            return None;
-        }
     }
-    if let Some(required) = object["required"].as_array_mut() {
+    if let Some(required) = body["required"].as_array_mut() {
         required.retain(|name| !name.as_str().is_some_and(|name| filled.contains(&name)));
     }
-    Some(body)
+    body
 }
 
 // shortcut: copied from each module's COMPANY_KINDS (drying, weighing serve only grain merchants); update when a module's kinds change.
@@ -102,8 +70,7 @@ pub struct Operation {
     pub summary: String,
     /// The operation's own description (its guidance for the model), when any.
     pub description: Option<String>,
-    /// All of them, and none when the member's own part decides.
-    pub permissions: Vec<String>,
+    pub permission: Option<String>,
     pub params: Vec<Param>,
     pub method: String,
     pub class: Class,
@@ -333,7 +300,7 @@ impl Catalog {
                     .collect();
                 let body = operation["requestBody"]["content"]["application/json"]
                     .get("schema")
-                    .and_then(|schema| without_filled_fields(id, inline(doc, schema, 0)));
+                    .map(|schema| without_filled_fields(id, inline(doc, schema, 0)));
                 operations.insert(
                     id.to_owned(),
                     Operation {
@@ -348,15 +315,7 @@ impl Catalog {
                             .as_str()
                             .filter(|text| !text.is_empty())
                             .map(str::to_owned),
-                        permissions: permission(&operation["responses"]["403"]["description"])
-                            .into_iter()
-                            .chain(
-                                ALSO_NEEDED
-                                    .iter()
-                                    .filter(|(needing, _)| *needing == id)
-                                    .map(|(_, needed)| (*needed).to_owned()),
-                            )
-                            .collect(),
+                        permission: permission(&operation["responses"]["403"]["description"]),
                         params,
                         method: method.to_owned(),
                         class,
@@ -576,8 +535,8 @@ mod tests {
         let doc: Value = serde_json::from_str(OPENAPI).unwrap();
 
         assert_eq!(
-            json!(catalog().get("weighing_ticket_revert").unwrap().summary),
-            doc["paths"]["/tickets/{id}/revert"]["post"]["responses"]["200"]["description"]
+            json!(catalog().get("weighing_ticket_register").unwrap().summary),
+            doc["paths"]["/tickets"]["post"]["responses"]["200"]["description"]
         );
     }
 
@@ -754,12 +713,10 @@ mod tests {
                 assert!(
                     exempt
                         || ![
-                            "/absences",
                             "/employees",
                             "/time-punches",
                             "/time-sheets",
                             "/employee-payments",
-                            "/repeating-salary-lines",
                             "/payroll",
                         ]
                         .iter()
@@ -828,42 +785,10 @@ mod tests {
     fn business_reads_are_offered_with_their_permission() {
         let catalog = catalog();
         let partners = catalog.get("party_partner_list").unwrap();
-        assert_eq!(partners.permissions, ["partner:read"]);
+        assert_eq!(partners.permission.as_deref(), Some("partner:read"));
         assert_eq!(partners.path, "/partners");
         assert!(catalog.get("finance_title_list").is_some());
         assert!(catalog.get("inventory_stock_balance_list").is_some());
-    }
-
-    #[test]
-    fn the_assistant_reads_the_guides_and_never_writes_them() {
-        let catalog = catalog();
-        let offered: Vec<_> = catalog
-            .reachable("full")
-            .filter(|operation| operation.path.starts_with("/purchase-withholdings"))
-            .collect();
-        assert!(offered.iter().all(|operation| !operation.is_write()));
-        for (id, needed) in [
-            ("finance_guide_list", &["purchase:read", "title:read"][..]),
-            ("finance_guide_waiting_for_note_list", &["purchase:read"]),
-        ] {
-            let read = offered.iter().find(|operation| operation.id == id);
-            assert_eq!(read.unwrap().permissions, needed, "{id}");
-        }
-    }
-
-    #[test]
-    fn a_read_that_asks_for_two_permissions_names_the_second_in_its_refusal() {
-        let catalog = catalog();
-        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
-        for (id, needed) in ALSO_NEEDED {
-            let operation = catalog.get(id).unwrap();
-            assert_eq!(operation.permissions.len(), 2, "{id}");
-            let refusal = &doc["paths"][&operation.path][&operation.method]["responses"]["403"];
-            let text = refusal["description"].as_str().unwrap();
-            assert!(text.contains(&format!("or `{needed}`")), "{id}: {text}");
-        }
-        let either = catalog.get("fiscal_invoice_import_list").unwrap();
-        assert_eq!(either.permissions, ["invoice:create"]);
     }
 
     #[test]
@@ -909,7 +834,6 @@ mod tests {
                 "tasks_task_file_remove",
                 "tasks_task_file_send",
                 "tasks_task_get",
-                "tasks_task_seen",
                 "tasks_task_step_list",
                 "tasks_task_step_register",
                 "tasks_task_step_remove",
@@ -933,14 +857,13 @@ mod tests {
             "tasks_task_comment_register",
             "tasks_task_comment_update",
             "tasks_task_get",
-            "tasks_task_seen",
             "tasks_task_step_list",
             "tasks_task_step_register",
             "tasks_task_step_remove",
             "tasks_task_step_update",
             "tasks_task_timeline_list",
         ] {
-            assert!(catalog.get(id).unwrap().permissions.is_empty(), "{id}");
+            assert_eq!(catalog.get(id).unwrap().permission, None, "{id}");
         }
     }
 
@@ -1192,23 +1115,6 @@ mod tests {
     }
 
     #[test]
-    fn why_the_grain_of_a_canceled_sale_left_is_never_asked_of_the_assistant() {
-        let catalog = catalog();
-        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
-        let body = &doc["paths"]["/sales/{id}/cancel"]["post"]["requestBody"];
-        assert!(body.is_object());
-
-        assert!(catalog.get("finance_sale_cancel").unwrap().body.is_none());
-        assert!(
-            catalog
-                .get("inventory_movement_reverse")
-                .unwrap()
-                .body
-                .is_some()
-        );
-    }
-
-    #[test]
     fn no_write_body_of_the_catalog_has_an_empty_type_or_enum_node() {
         let catalog = catalog();
         let mut found = Vec::new();
@@ -1247,18 +1153,6 @@ mod tests {
             Value::Array(items) => items.iter().for_each(|item| property_names(item, found)),
             _ => {}
         }
-    }
-
-    #[test]
-    fn undoing_one_receipt_of_an_input_purchase_is_never_offered_to_the_assistant() {
-        let catalog = catalog();
-        let reversal = catalog.get("inventory_movement_reverse").unwrap();
-        let mut offered = Vec::new();
-
-        property_names(reversal.body.as_ref().unwrap(), &mut offered);
-
-        offered.sort();
-        assert_eq!(offered, ["confirm_negative_balance", "reason"]);
     }
 
     #[test]
@@ -1328,7 +1222,7 @@ mod tests {
         );
     }
 
-    const CATALOG_CEILING: usize = 340_000;
+    const CATALOG_CEILING: usize = 300_000;
     const BODY_CEILING: usize = 8_192;
 
     #[test]

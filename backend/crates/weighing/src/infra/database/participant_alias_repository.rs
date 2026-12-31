@@ -147,8 +147,7 @@ impl ParticipantAliasRepository for PgParticipantAliasRepository {
         let items = sqlx::query_as::<_, ParticipantAliasRow>(concat!(
             select_aliases!(),
             filter_aliases!(),
-            " ORDER BY (partner_type = 'producer') DESC, created_at DESC, id DESC
-              LIMIT $7 OFFSET $8"
+            " ORDER BY created_at DESC, id DESC LIMIT $7 OFFSET $8"
         ))
         .bind(company_id)
         .bind(filter.scale_id)
@@ -601,42 +600,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_producers_come_first_and_then_the_newest_codes(pool: PgPool) {
-        let pg = PgWorld::new(pool.clone()).await;
-        for (external_id, participants) in [
-            ("9001", [("producer", "15"), ("driver", "7")]),
-            ("9002", [("producer", "16"), ("carrier", "9")]),
-        ] {
-            let mut request = pg.request();
-            request.external_id = external_id.to_string();
-            request.participants = participants
-                .map(|(partner_type, code)| ImportedParticipantRequest {
-                    partner_type: partner_type.to_string(),
-                    external_id: code.to_string(),
-                    name: String::new(),
-                })
-                .into();
-            pg.import(request).await;
-        }
-
-        let listed = PgParticipantAliasRepository::new(pool)
-            .list(
-                pg.company_id(),
-                &ParticipantAliasFilter::default(),
-                &first_page(),
-            )
-            .await
-            .unwrap();
-
-        let codes: Vec<&str> = listed
-            .items
-            .iter()
-            .map(ParticipantAlias::external_id)
-            .collect();
-        assert_eq!(codes, ["16", "15", "9", "7"]);
-    }
-
-    #[sqlx::test(migrations = false)]
     async fn the_code_lists_search_also_matches_the_code_normalized_like_a_name(pool: PgPool) {
         let pg = PgWorld::new(pool.clone()).await;
         pg.import(pg.request()).await;
@@ -931,7 +894,6 @@ mod tests {
                 search: search("md2"),
                 scale_id: Some(Uuid::now_v7()),
                 moisture: None,
-                impurity: None,
             })
             .await,
             (Vec::new(), 0)

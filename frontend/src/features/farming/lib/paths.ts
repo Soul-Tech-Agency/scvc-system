@@ -6,7 +6,6 @@ export const FARMING_PATHS = {
   fields: "/lavoura/talhoes",
   newField: "/lavoura/talhoes/novo",
   properties: "/lavoura/propriedades",
-  machines: "/lavoura/maquinas",
   harvestRecords: "/lavoura/colheitas",
   newHarvestRecord: "/lavoura/colheitas/nova",
   comparison: "/lavoura/comparacao",
@@ -57,10 +56,7 @@ export function plantingApplicationsPath(harvestId: string, fieldId: string): st
   return `${FARMING_PATHS.applications}?${new URLSearchParams({ safra: harvestId, talhao: fieldId })}`;
 }
 
-export function historyPath(
-  entity: "application" | "planting" | "field" | "property" | "machine" | "harvest_record",
-  id: string,
-): string {
+export function historyPath(entity: "application" | "planting" | "field" | "property" | "harvest_record", id: string): string {
   return `/auditoria/alteracoes?${new URLSearchParams({ entidade: entity, registro: id })}`;
 }
 

@@ -18,7 +18,7 @@ The scale never corrects a ticket (a resend never changes one): this page is the
 
 ## A manual ticket (extension, #132 S1)
 
-A manual ticket (number `M-{n}`) is corrected on this same page, with the same reason, locking, and "Corrigido" mark. The product and the participants are chosen from the company's records, not from scale codes; there is no code field, no "Pesagem avulsa", and the discounts are five percentages; the tractor plate of a ticket that has one can be changed, never taken off (BAL-43); and the weight limits (refused above 100.000 kg, confirmed from 60.000 kg) apply. All of it is in `ticket-manual.md`, section 3, which wins over the text below for a manual ticket.
+A manual ticket (number `M-{n}`) is corrected on this same page, with the same reason, locking, and "Corrigido" mark. The product and the participants are chosen from the company's records, not from scale codes; there is no code field, no "Pesagem avulsa", and (in S1) no discounts; and the weight limits (refused above 100.000 kg, confirmed from 60.000 kg) apply. All of it is in `ticket-manual.md`, section 3, which wins over the text below for a manual ticket.
 
 ## Flow
 
@@ -103,7 +103,7 @@ Desktop, a ticket in the stock (the wireframe shows the page from the top; the s
 | O que vai mudar                                                              |
 |   Placa do cavalo: de ABC1D23 para ABC1D24.                                  |
 | Motivo da correção                                                           |
-| [ Placa digitada errada pelo operador______________________ ]                |
+| [ Placa digitada errada pelo operador______________________ ]  35/500        |
 | Fica registrado com o seu nome, a data e os campos que você mudou.           |
 |                                                                              |
 |                                   [ Cancelar ] [ Salvar correção ]           |
@@ -149,7 +149,7 @@ All fields start with the ticket's current value; "free" means by the table abov
 |---|---|---|---|---|---|
 | Código do ticket | text, `autocomplete="off"` | yes | `scale_code` | "Informe o código do ticket." | `scale_code` |
 | Sentido | `RadioGroup`: Entrada, Saída | yes | `direction` | "Escolha o sentido." | `direction` (`inbound`, `outbound`) |
-| Peso bruto | `QuantityInput` `base="kg"`, whole kilos, `inputMode="numeric"` | yes | `gross_weight_kg` | "Informe o peso bruto." · "Use um número inteiro de quilos." · "O peso bruto não pode ser menor que a tara." · when the person changed it, above 100.000 kg: "O peso bruto não pode passar de 100.000 kg."; from 60.000 kg, the `ConfirmDialog` of `ticket-manual.md` | `gross_weight_kg` |
+| Peso bruto | `QuantityInput` `base="kg"`, whole kilos, `inputMode="numeric"` | yes | `gross_weight_kg` | "Informe o peso bruto." · "Use um número inteiro de quilos." · "O peso bruto não pode ser menor que a tara." | `gross_weight_kg` |
 | Tara | same | yes | `tare_weight_kg` | "Informe a tara." · "A tara deve ser maior que zero." | `tare_weight_kg` |
 | 1ª pesagem | `DateInput` and a time `Input` (`00:00`), Brasília time | yes | `first_weighing_at` | "Informe a data e a hora da 1ª pesagem." · "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." | `first_weighing_at` (ISO 8601 with offset) |
 | 2ª pesagem | same | yes | `second_weighing_at` | the same, and "A 2ª pesagem não pode ser antes da 1ª." | `second_weighing_at` |
@@ -167,7 +167,7 @@ All fields start with the ticket's current value; "free" means by the table abov
 | — Percentual (opcional) | decimal with comma and the suffix `%`, up to 3 decimals; the saved value is selected on the first click or tap, so what is typed replaces it (2026-12-24) | no | `discount_percentage` (the API's string, comma for point) | "Use um percentual de 0 a 100." · "Use até 3 casas decimais." | `discounts[].discount_percentage`, sent the same way |
 | — Peso descontado | `QuantityInput` `base="kg"` with **decimals**: decimal comma, up to 3 places, no minus sign, `inputMode="decimal"`, suffix "kg"; a pasted "857.5" or "857,5" is read as 857,5. The value is kept as typed and never rounded: a fourth place is refused with its message, not cut | yes, per row | `weight_kg` (the API's decimal string, comma for point) | "Informe o peso descontado." · "Use até 3 casas decimais." · "Use um número maior ou igual a zero." | `discounts[].weight_kg`, sent as a decimal string with a point (`"857.5"`), never a float; a whole number (`"857"`) is valid |
 | Esta é uma pesagem avulsa | `Checkbox` (never a `Switch` inside a form with a Save button, 5.1). Helper: "Caminhão de terceiros pesado na balança. Não entra no estoque e não gera cobrança." | no | `third_party` | none | `third_party` |
-| Motivo da correção | `Textarea`, 3 rows, no counter: the limit is never shown until it is reached | yes | empty | "Informe o motivo da correção." · "Use pelo menos 3 caracteres." · "Use no máximo 500 caracteres." (the length counts without the spaces at the ends) | `reason` |
+| Motivo da correção | `Textarea`, 3 rows, with a counter "35/500" under it | yes | empty | "Informe o motivo da correção." · "Use pelo menos 3 caracteres." · "Use no máximo 500 caracteres." (the length counts without the spaces at the ends) | `reason` |
 
 - **Live lines.** Under the weights: "Peso líquido {x} kg · Peso final {y} kg (o que o estoque recebe)", calculated from the bruto, the tara, and the discounts (display only; the scale's discounts are stored as typed, the system never recalculates them). The sum is done in grams with integer math, so a discount of 857,5 kg gives "Peso final 33.442,5 kg", never a rounded 33.442 or 33.443; the figures are written with a comma and without trailing zeros (7.2). Under the discounts: "Total dos descontos: {z} kg" (also with its decimals). When the discounts equal the net weight (or the net weight is 0), the final weight is 0 and an `Alert` `info` (`role="status"`) under the discounts says "O peso final fica em 0 kg: o ticket não vai para o estoque." (AC-7 of "Stock by the final weight": the ticket becomes «Fora do estoque»). When the product is grain, the net and the final also show the sacas in parentheses ("18.000 kg (300 sc)"); whether it is grain comes from the ticket's own `product_category` (`grain`) while the product code is the one the ticket has, and from the `product_category` of the chosen code when the person picks another in the picker. It needs no `product:read` and no call to `GET /products/{id}` (Q69, answered in 14.1). A chosen code that is not linked has no category, so no sacas are shown until it is linked.
 - **Avulsa explains itself.** The helper changes with the choice: checked on a ticket that was not avulsa, "Ao salvar, o ticket sai do estoque e fica como «Fora do estoque»."; unchecked on a ticket that was, "Ao salvar, o ticket passa pela mesma checagem de um ticket novo: entra no estoque se o produto e o produtor estiverem vinculados; senão, fica aguardando vínculo." (a ticket with no product, or with a final weight of 0, stays out).

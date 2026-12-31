@@ -1,6 +1,6 @@
 # ADR 0002: Links between companies and the cross-company balance read
 
-**Status:** accepted (2026-10-27, user; Q-1 (a)); slice 1 built, slice 2 server built, its screen not built · **Author:** Software Architect · **Backlog:** #61 (slice 1 the link, slice 2 the balance); #50 reuses the link later · **Behavior spec:** [farm-balance-at-grain-merchant](../product/features/farm-balance-at-grain-merchant.md) (Product Owner; its AC-1 to AC-15 are referenced below) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-27 (#61 Q1 to Q5, all option (a))
+**Status:** accepted (2026-10-27, user; Q-1 (a)), not built · **Author:** Software Architect · **Backlog:** #61 (slice 1 the link, slice 2 the balance); #50 reuses the link later · **Behavior spec:** [farm-balance-at-grain-merchant](../product/features/farm-balance-at-grain-merchant.md) (Product Owner; its AC-1 to AC-15 are referenced below) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-27 (#61 Q1 to Q5, all option (a))
 
 Rules this proposal keeps: [boundaries and ports](../../backend/docs/events-and-queries.md), [authorization](../../backend/docs/authorization.md), [http](../../backend/docs/http.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [production data](../../backend/docs/production-data.md), [party, company links](../../backend/crates/party/docs/company-links.md), [inventory, transfer between companies](../../backend/crates/inventory/docs/transfers-and-reversals.md#transfer-between-companies).
 
@@ -17,7 +17,7 @@ Facts that shape the design:
 
 ## Decision drivers
 
-1. Company isolation: nothing of the cerealista crosses but the linked partner's own balance quantity (AC-14), inbound tickets, and exits (the last two by the amendment of 2026-12-31), never a buyer, a price, a plate, or a driver, and only to a user who is a member of both with the permission (AC-10).
+1. Company isolation: nothing of the cerealista crosses but the linked partner's balance quantity (AC-14), and only to a user who is a member of both with the permission (AC-10).
 2. Reuse the transfer's pattern (membership check in the usecase through a port, then the module's own tables with the other company's id), so there is one way to read across companies.
 3. No new event, no copy of data across companies, no cache: reads stop at once when a link or a membership goes away (AC-6).
 4. Additive storage only.
@@ -118,17 +118,17 @@ The screen picks the farm from the user's own companies of kind `Farm` (what `/m
 
 ### Usecase `inventory` `balances at grain merchants` (read only)
 
-Active company: the farm. Who: owner or `stock_balance:read` in the farm (Q-1 (a), user, 2026-10-27), and a user (see the amendment of 2026-11-27 below). Request: `harvest_id`, a harvest of the farm (`NotFound("harvest")` otherwise).
+Active company: the farm. Who: owner or `stock_balance:read` in the farm (Q-1 (a), user, 2026-10-27). Request: `harvest_id`, a harvest of the farm (`NotFound("harvest")` otherwise).
 
 1. `CompanyLinkDirectory.links_of_farm(actor.company_id())` (`app`: `party::find_company_links_of_farm`). No link: `lines: []`.
 2. Per link, the line's `status`, the first that applies:
-   - `forbidden`: `MembershipDirectory.allows(grain_merchant_company_id, user_id, "stock_balance:read")` is false (owner passes). Nothing else is read for that line.
+   - `forbidden`: the caller isn't a user (integration key, `System`), or `MembershipDirectory.allows(grain_merchant_company_id, user_id, "stock_balance:read")` is false (owner passes). Nothing else is read for that line.
    - `partner_removed`: the link's partner is removed (nothing read).
    - `no_matching_harvest`: no harvest of the cerealista, not removed, of the farm harvest's crop, whose dates overlap it, and of the same season when both have one.
    - `ok`.
 3. For `ok`: the sum, per matching harvest, of the partner's balances in the cerealista (`company_id` = the cerealista, `owner_id` = the link's `partner_id`, never one from the request) of the cerealista's `Grain` products of that crop, read from `inventory`'s own tables after the check in 2.
 
-Nothing is written in either company and no `ActionPerformed` is recorded (a read). The line carries only the cerealista's id and name (from the link), its matching harvests' names and dates, and quantities: no product, movement, ticket, price, value, or other partner (AC-14).
+Nothing is written in either company and no `ActionPerformed` is recorded (a read). The line carries only the cerealista's id and name (from the link), its matching harvests' id and name, and quantities: no product, movement, ticket, price, value, or other partner (AC-14).
 
 ### API (slice 2)
 
@@ -142,7 +142,7 @@ Nothing is written in either company and no `ActionPerformed` is recorded (a rea
         "link_id": "0192…",
         "grain_merchant": { "id": "0192…", "name": "Cerealista Central" },
         "status": "ok",
-        "harvests": [ { "name": "Soja 25/26", "starts_on": "2025-09-01", "ends_on": "2026-08-31", "quantity": 3000000000 } ],
+        "harvests": [ { "id": "0192…", "name": "Soja 25/26", "quantity": 3000000000 } ],
         "quantity": 3000000000
       },
       { "link_id": "0192…", "grain_merchant": { "id": "0192…", "name": "Armazém D" },
@@ -186,6 +186,3 @@ Quantities in grams, as every balance; the screen shows sacas of 60 kg, rounded 
 - **Q-1 Permission in the farm for the block:** (a) owner or `stock_balance:read` in the farm, the same as in the cerealista. Rejected: (b) `contract:read`; (c) membership only.
 - The rest of this ADR, as written.
 - **Amendment (provisional, Maestro, 2026-10-27, slice 1 security L-1 to L-3):** on the cerealista's side `partner` is `null` for a member without `partner:read`; the farm's audit copy carries no `partner_id` in `before`/`after`; `list`, `find_by_id` and the export leave out links to a soft-deleted company.
-- **Amendment (proposed, waiting for the user, slice 2):** (1) the status `document_mismatch`, after `partner_removed`: the partner's document is compared with the farm's on every read and, when they differ, no harvest or balance is read and `quantity` is `null`; (2) each item of `harvests` also has `starts_on` and `ends_on`, because a matching harvest counts whole even when the dates overlap in part; (3) a balance below zero is shown and summed as negative; (4) the operation is `closed` to the assistant. The port gains `partner_is_the_farm(farm_company_id, link)`.
-- **Amendment (slice 2, from the user's decision of 2026-11-27):** an integration key or `System` gets 403 `forbidden` on the whole read, instead of a `forbidden` line per link as first written in step 2 of Decision 3: that later decision denies the list of links to a key (`backend/crates/party/docs/company-links.md`), and this read would show the same links. The items of `harvests` carry no id: no screen needs it.
-- **Amendment (2026-12-31, backlog #161 and the harvest record's tickets):** two more reads cross through the link, on the pattern of Decision 3 (the partner from the link, a user, membership in the cerealista on every read, closed to the assistant, nothing copied but the inbound ticket a person picks in a colheita: its code, day and weights become the farm's own record, and stay there when the link is removed). (1) `inventory` `GET /movements/at-grain-merchants`: the farm's own grain that left there, with `movement:read` in both companies, and the ticket's code with `ticket:read` there; a link with another document answers `document_mismatch`, as the balance does (spec [farm-grain-notice](../product/features/farm-grain-notice.md)). (2) `farming`'s list of the farm's inbound tickets there (user, 2026-12-29, FAZ-20; `backend/crates/farming/docs/harvest-records.md`), with `ticket:read` there: a link with another document answers `document_mismatch` too, with no ticket. The three screens (balance, exits, choice of a ticket) say the same sentence in that case (default, told to the user on 2026-12-31).

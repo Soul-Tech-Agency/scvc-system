@@ -8,7 +8,7 @@ Feature: `payroll.md` AC-1, AC-2, AC-3, AC-24. Frame, permissions, badges: `over
 
 Show the rates this company's employer charges use, month by month, and let the owner keep them right. The system does not calculate payroll: the profile only feeds the **estimate** of the charges (`charges.md`), the provisions (`provisions.md`) and the cost. Each version has a validity (from a month, until the month before the next), the one in effect on a competência applies to that competência, and a new version never changes a past competência (AC-3).
 
-The seed (AC-2) arrives as the first version of the company, flagged **"Confirme com o contador"** until someone marks it confirmed. Farm: individual rural producer, FPAS 604, INSS 0%, RAT 0%, terceiros 2,7% (2,5 + 0,2), FGTS 8%, INSS patronal substituído pelo Funrural. Grain merchant: Lucro Real, FPAS 515 (a confirmar), INSS 20%, RAT e FAP (a confirmar pelo CNAE), terceiros 5,8% (a confirmar), FGTS 8%.
+The seed (AC-2) arrives as the first version of the company, flagged **"Confirmar com o contador"** until someone marks it confirmed. Farm: individual rural producer, FPAS 604, INSS 0%, RAT 0%, terceiros 2,7% (2,5 + 0,2), FGTS 8%, INSS patronal substituído pelo Funrural. Grain merchant: Lucro Real, FPAS 515 (a confirmar), INSS 20%, RAT e FAP (a confirmar pelo CNAE), terceiros 5,8% (a confirmar), FGTS 8%.
 
 ## Layout
 
@@ -19,7 +19,7 @@ Configurações da folha:  [Encargos do empregador]  Rubricas
 (!) Estes valores ainda não foram confirmados pelo contador.     <- Alert warning, only while any version in effect is unconfirmed
     [ Marcar como confirmado ]
 
-Em vigor em 11/2026 (desde 01/2026)   [Em vigor] [Confirme com o contador]
+Em vigor em 11/2026 (desde 01/2026)   [Em vigor] [Confirmar com o contador]
 +--------------------------------------------------------------+
 | Tipo de empregador     Produtor rural pessoa física          |
 | Regime tributário      Pessoa física (produtor rural)        |
@@ -51,8 +51,6 @@ Phone (360 px): the "Em vigor" block is a `dl` of label/value rows full width; t
 
 The block shows the version in effect on the **competência chosen** (`CompetenceSelect` in the header of the block, default the current month): "Em vigor em 11/2026 (desde 01/2026)". Choosing an older month shows the older version ("Vigente em 03/2026: 01/2025 a 12/2025"), badge "Encerrada". It is how the owner answers "which rate did October use?". A month with no version at all (before the first): `Alert` info "Nenhum perfil vale em 03/2024. A primeira vigência começa em 01/2026."
 
-A RAT of 0% says "Não preenchido" beside it: the accountant types it, the system never invents it (user, 2026-12-29).
-
 `RAT ajustado (RAT × FAP)` is **derived** (shown, never typed): RAT × FAP, to 4 decimals ("1,2000% × 0,9000 = 1,0800%" in the helper).
 
 ## Fields (the form of "Nova vigência" and "Editar")
@@ -69,7 +67,7 @@ A RAT of 0% says "Não preenchido" beside it: the accountant types it, the syste
 | Fator FAP | `DecimalInput` (4 decimals, 0,5000 to 2,0000) | yes | "1,0000" | "Fator Acidentário de Prevenção. Multiplica o RAT." | "Informe o FAP." · "Informe um valor de 0,5000 a 2,0000." | `fap_factor` |
 | Terceiros | a table of lines "Entidade" (`Input`, ex.: "Salário-educação") + `PercentInput`, "Adicionar entidade", "Remover" per line; under it the **sum** "Total de terceiros: 2,70%" (derived, `aria-live` polite) | at least one line; every line needs a name and a percent | current lines | "Some as entidades. O total é o que entra no cálculo." | "Informe o nome da entidade." · "Informe o percentual." · "Já existe uma entidade com esse nome." | `third_parties: [{name, rate}]`; total derived |
 | FGTS | `PercentInput` | yes | "8,00" | — | as above | `fgts_rate` |
-| Confirmado pelo contador | `Checkbox` "O contador já confirmou estes valores" | no | unchecked on a new version; the seed starts unchecked | "Enquanto não estiver marcado, os relatórios mostram o aviso “Confirme com o contador”." | — | `confirmed` |
+| Confirmado pelo contador | `Checkbox` "O contador já confirmou estes valores" | no | unchecked on a new version; the seed starts unchecked | "Enquanto não estiver marcado, os relatórios mostram o aviso “Confirmar com o contador”." | — | `confirmed` |
 
 Order in the form: Vale a partir de, Tipo de empregador, Regime, FPAS, then a `FieldSet` "Contribuições" (INSS patronal, Funrural checkbox, RAT, FAP, Terceiros, FGTS), then the checkbox. "Nova vigência" is prefilled from the version in effect on the last month so the owner changes only what changed.
 
@@ -97,7 +95,7 @@ A confirmed version has no "Editar": the card says "Para mudar uma taxa, crie um
 | 422 `invalid` on a field | under the field, focus moves to it |
 | 422 `overlapping_validity` | `Alert` in the dialog, "Já existe uma vigência a partir deste mês. Escolha um mês depois de {mm/aaaa}." |
 | 409 `conflict` | the `Alert` of 9 with "Atualizar" |
-| Unconfirmed version in effect | the `Alert` (warning) at the top, once; every report that uses an unconfirmed rate shows the small badge "Confirme com o contador" in its figures' header (AC-2) |
+| Unconfirmed version in effect | the `Alert` (warning) at the top, once; every report that uses an unconfirmed rate shows the small badge "Confirmar com o contador" in its figures' header (AC-2) |
 
 ## Responsive and accessibility
 

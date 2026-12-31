@@ -594,7 +594,7 @@ mod tests {
             alias.relink(crate::enterprise::value_objects::participant_link::ParticipantLink::Partner(magno)).unwrap();
         });
         world.store.update_ticket(removed.id(), |ticket| {
-            ticket.remove_for_test();
+            ticket.remove().unwrap();
         });
 
         run(&world, "2026-10-30T10:10:00-03:00").await;

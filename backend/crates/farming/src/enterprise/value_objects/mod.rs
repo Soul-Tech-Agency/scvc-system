@@ -39,6 +39,5 @@ macro_rules! text_enum {
 
 pub mod area_unit;
 pub mod field_operation;
-pub mod machine_kind;
 pub mod stock_status;
 pub mod text;

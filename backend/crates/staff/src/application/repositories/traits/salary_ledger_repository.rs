@@ -8,7 +8,6 @@ use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects};
 use crate::enterprise::value_objects::month::Month;
-use crate::enterprise::value_objects::salary_stops::SalaryStops;
 
 /// How a purge finds the employee's ledger (E1-M2).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -16,14 +15,6 @@ pub struct LedgerSummary {
     pub rows: i64,
     /// Rows `requested`, `launched` or `withdrawing`.
     pub blocking: i64,
-}
-
-/// One employee of a write with two: him, his audit and the command of his ledger.
-#[derive(Clone, Copy)]
-pub struct LedgerWrite<'a> {
-    pub employee: &'a Employee,
-    pub actions: &'a [ActionPerformed],
-    pub command: &'a LedgerCommand,
 }
 
 /// Writes that touch an employee and his salary ledger in one transaction, always in
@@ -54,17 +45,6 @@ pub trait SalaryLedgerRepository: Send + Sync {
         origin: &Actor,
         now: DateTime<Utc>,
     ) -> Result<LedgerEffects, UseCaseError>;
-
-    /// A change of kind (FOL F11), in one transaction: saves `ended` as `save` does and
-    /// inserts `started` as `register` does. The termination is only published after the new
-    /// record exists, which keeps the access. Answers the effects of both, in that order.
-    async fn change_kind(
-        &self,
-        ended: LedgerWrite<'_>,
-        started: LedgerWrite<'_>,
-        origin: &Actor,
-        now: DateTime<Utc>,
-    ) -> Result<(LedgerEffects, LedgerEffects), UseCaseError>;
 
     /// The job, per employee: locks him (`FOR NO KEY UPDATE`, removed or not) and applies
     /// `command`; `None` when he no longer exists.
@@ -117,13 +97,6 @@ pub trait SalaryLedgerRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<SalaryLaunch>, RepositoryError>;
 
-    /// The months the employee's launches are stopped for (FOL F7).
-    async fn stops(
-        &self,
-        company_id: Uuid,
-        employee_id: Uuid,
-    ) -> Result<SalaryStops, RepositoryError>;
-
     /// The months that hold their key (every status but `withdrawn`).
     async fn held_months(
         &self,
@@ -137,14 +110,12 @@ pub trait SalaryLedgerRepository: Send + Sync {
         employee_id: Uuid,
     ) -> Result<LedgerSummary, RepositoryError>;
 
-    /// Companies with a salary set, or with a month `requested`, `rejected`, `withdrawing` or whose
-    /// new amount a closed month holds.
+    /// Companies with a salary set, or with a month `requested` or `rejected`.
     async fn companies(&self) -> Result<Vec<Uuid>, RepositoryError>;
 
     /// Employees of the company with a salary, not removed, not terminated before the
     /// month before `current_month` (E1-L2), and every employee with a month `requested`
-    /// `rejected` or `withdrawing`, or with a new amount held by a closed month, removed or long
-    /// terminated included (DB L2, QA L-1, L-2).
+    /// or `rejected`, removed or long terminated included (DB L2, QA L-1, L-2).
     async fn employees_to_launch(
         &self,
         company_id: Uuid,

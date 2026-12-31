@@ -19,7 +19,6 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Fixação | a `Purchase` of a `ToBeFixed` purchase contract; a `Fixation` of a `ToBeFixed` sale contract |
 | Preço da lousa / adicional | `board_price` / `premium` |
 | Data e hora da compra | `purchased_on` / `purchased_at` |
-| Nota do produtor (já está aqui / ainda vai chegar / não tem) | `producer_note` (`with_note` / `note_to_come` / `without_note`) |
 | Ligação entre contrato de compra e de venda | `ContractLink` |
 | Coberto / descoberto / margem | computed from a contract's `ContractLink`s (see ContractLink in `docs/contracts.md`) |
 | Compra de grão do produtor | `Purchase` |
@@ -27,7 +26,6 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Saca (60 kg) | sack |
 | Lousa (o preço em vigor a partir de um momento) | `BoardPrice` |
 | Retirada (o produtor tira o grão dele do armazém) | `Withdrawal` |
-| Retirada da companhia (grão próprio que saiu sem comprador) | `CompanyWithdrawal` |
 | Taxa de secagem e limpeza (cobrada por saca na retirada) | `drying_cleaning_fee_per_sack` |
 | Acréscimo na compra para retirada (R$ 10,00 por saca) | `withdrawal_markup_per_sack` |
 | Contrato de prestação de serviço (limpeza, secagem) | `ServiceContract` (`docs/service-contracts.md`) |

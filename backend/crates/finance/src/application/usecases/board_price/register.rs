@@ -7,16 +7,13 @@ use uuid::Uuid;
 
 use super::{board_price_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::commercial::sale_title_due_on;
-use crate::application::usecases::period_lock::closed_months;
+use crate::application::usecases::commercial::sale_title;
 use crate::application::usecases::sale::lousa::price_left_behind;
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, find_product, load_labels, rule, system_category,
 };
 use crate::enterprise::entities::board_price::BoardPrice;
-use crate::enterprise::value_objects::calendar::{date_of, first_of_month, today};
-use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
 pub const PRODUCT_NOT_GRAIN: &str =
@@ -81,21 +78,8 @@ impl RegisterBoardPriceUseCase {
             .sales
             .awaiting_board_price(actor.company_id(), product.id, entry.effective_at())
             .await?;
-        let months: Vec<_> = waiting
-            .iter()
-            .map(|sale| first_of_month(sale.sold_on()))
-            .collect();
-        let closed = closed_months(&self.repositories, actor.company_id(), &months).await?;
-        let waiting: Vec<_> = waiting
-            .into_iter()
-            .filter(|sale| !closed.contains(&first_of_month(sale.sold_on())))
-            .collect();
         let mut priced = Vec::new();
         let mut changes = Changes::default();
-        changes.periods.push(PeriodTouch::month(
-            entry.company_id(),
-            date_of(entry.effective_at()),
-        ));
         if !waiting.is_empty() {
             let settings = self.repositories.settings.get(actor.company_id()).await?;
             let category =
@@ -115,13 +99,7 @@ impl RegisterBoardPriceUseCase {
                     entry.price_per_sack(),
                     settings.withdrawal_markup_per_sack(),
                 )?;
-                let title = sale_title_due_on(
-                    &sale,
-                    None,
-                    settings.sale_due(sale.sold_on(), today()),
-                    Some(&product.name),
-                    category.id(),
-                )?;
+                let title = sale_title(&sale, None, Some(&product.name), category.id())?;
                 changes.actions.push(
                     ActionPerformed::new(actor, "finance.sale.price", "sale", sale.id())
                         .before(sale_json(&stored))
@@ -134,9 +112,6 @@ impl RegisterBoardPriceUseCase {
                 if let Some(title) = title {
                     changes.titles.push(Stored::New(title));
                 }
-                changes
-                    .periods
-                    .push(PeriodTouch::month(sale.company_id(), sale.sold_on()));
                 priced.push(sale.id());
                 changes.sales.push(Stored::Changed(sale));
             }
@@ -192,10 +167,9 @@ mod tests {
     use shared_kernel::value_objects::MovementKind;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date, moment, sacks};
+    use crate::application::usecases::fixtures::{Kit, moment, sacks};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
-    use crate::enterprise::value_objects::payment_terms::add_business_days;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     fn request(product_id: Uuid, effective_at: Option<&str>) -> RegisterBoardPriceRequest {
@@ -204,23 +178,6 @@ mod tests {
             effective_at: effective_at.map(moment),
             price_per_sack: 12_000,
         }
-    }
-
-    #[tokio::test]
-    async fn a_lousa_of_a_closed_month_is_not_posted() {
-        let kit = Kit::new();
-        kit.store.close_month(kit.company_id, date("2026-03-01"));
-
-        assert!(matches!(
-            RegisterBoardPriceUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    request(kit.soybean.id, Some("2026-03-10T11:00:00Z")),
-                )
-                .await,
-            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
-        ));
-        assert!(kit.store.state().board_prices.is_empty());
     }
 
     #[tokio::test]
@@ -320,7 +277,6 @@ mod tests {
     #[tokio::test]
     async fn prices_the_sales_to_producers_that_waited_for_a_lousa_at_their_moment() {
         let kit = Kit::new();
-        kit.payment_terms(Some(2), None);
         let waiting = Sale::new(SaleDraft {
             company_id: kit.company_id,
             movement_id: Uuid::now_v7(),
@@ -380,10 +336,6 @@ mod tests {
             .unwrap();
         assert_eq!(title.amount(), 130_000);
         assert_eq!(title.partner_id(), Some(kit.producer));
-        assert_eq!(
-            title.installments()[0].due_on(),
-            add_business_days(today(), 2)
-        );
         assert!(
             state
                 .actions

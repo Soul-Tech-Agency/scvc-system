@@ -22,7 +22,6 @@ pub struct RegisterApplicationRequest {
     pub applied_area_m2: Option<i64>,
     pub area_per_pump_m2: Option<i64>,
     pub operation: Option<FieldOperation>,
-    pub machine_id: Option<Uuid>,
     pub notes: Option<String>,
     pub items: Vec<NewItem>,
     pub retry: Option<RequestKey>,
@@ -105,16 +104,6 @@ impl RegisterApplicationUseCase {
             .find(company_id, planting.field_id())
             .await?
             .ok_or(UseCaseError::NotFound("field"))?;
-        let machine = match request.machine_id {
-            Some(id) => Some(
-                self.deps
-                    .machines
-                    .find(company_id, id)
-                    .await?
-                    .ok_or(UseCaseError::NotFound("machine"))?,
-            ),
-            None => None,
-        };
         let application = Application::new(NewApplication {
             planting: &planting,
             field: &field,
@@ -124,7 +113,6 @@ impl RegisterApplicationUseCase {
             applied_area_m2: request.applied_area_m2,
             area_per_pump_m2: request.area_per_pump_m2,
             operation: request.operation,
-            machine: machine.as_ref(),
             notes: request.notes.as_deref(),
             items: &request.items,
         })?;

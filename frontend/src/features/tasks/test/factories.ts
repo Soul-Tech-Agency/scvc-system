@@ -85,7 +85,6 @@ export function aTask(overrides: Partial<Task> = {}): Task {
     requester: ANA,
     responsibles: [EMPLOYEE_JOAO, EMPLOYEE_PEDRO],
     caller_is_responsible: false,
-    is_new: false,
     priority: "high",
     deadline: "2026-10-20",
     status: "to_do",

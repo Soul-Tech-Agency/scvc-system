@@ -12,7 +12,6 @@ use super::staged::NoStagedUploads;
 use super::{Ports, routes, usecases};
 use crate::application::ports::clock::FixedClock;
 use crate::application::ports::fakes::FakeDirectories;
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 
 fn router_without(env: &Env, partner_id: Uuid) -> Router {
     let partners = Arc::new(
@@ -37,7 +36,6 @@ fn router_with(
             fields: env.directories.clone(),
             finance: env.directories.clone(),
             storage: env.storage.clone(),
-            closed_months: Arc::new(FakeClosedMonths::default()),
         },
         Arc::new(NoStagedUploads),
         Arc::new(FixedClock(T0.parse::<DateTime<Utc>>().unwrap())),

@@ -116,15 +116,6 @@ describe("TitlesPage", () => {
     expect(within(dialog).getByText(/^Parcela 2 de 2 · vence 10\/11\/2026/)).toBeInTheDocument();
   });
 
-  it("sends who can't reverse a baixa to who can, on Remover", async () => {
-    setup([aTitle({ has_settlements: true, status: "partial" })]);
-    renderPage(<TitlesPage kind="payable" />, { membership: restrictedTo("title:read", "title:delete") });
-    const menu = await openMenu("Energia de setembro");
-    expect(within(menu).getByRole("menuitem", { name: /Remover/ })).toHaveAccessibleDescription(
-      "Peça a quem pode estornar as baixas antes.",
-    );
-  });
-
   it("shows 'Sem favorecido' on a payee-less conta", async () => {
     setup([aTitle({ partner_id: null, partner_name: null, category_name: "Energia" })]);
     renderPage(<TitlesPage kind="payable" />);

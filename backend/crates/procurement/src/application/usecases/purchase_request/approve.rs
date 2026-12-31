@@ -299,7 +299,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 ApprovePurchaseRequestRequest {
-                    note: Some("a".repeat(10_001)),
+                    note: Some("a".repeat(201)),
                     ..approve(stored.id())
                 },
             )

@@ -27,7 +27,7 @@ Of the 4 tasks registered so far in real use, 3 are quotations. Their descriptio
 | 11 | Fix a comment | its author can correct the text, and it shows "Editado". Nobody deletes one, as with observations | [proposal] |
 | 12 | Create with a title | only the title is required. The responsible is whoever creates it, the priority is Média, and the area may stay empty ("Sem área") until someone completes it | [confirmed]; the defaults are a [proposal] |
 | 13 | Links | a pasted `http` or `https` address is clickable in the description, notes, comments and observations, and opens in another tab. The system never opens the address itself | [confirmed] |
-| 14 | Notice | inside the system only. "Nova" until the responsible opens the task; "Vence hoje" and "Atrasada" from the deadline. A count on Minhas tarefas, the entry every member has (AC-30 says Tarefas); the new ones in the bell, with a toast and the sound (BAL-52, user, 2026-12-29); and lines on top of that page for the deadlines. The lines stay out of Resumo: the user removed its "Avisos" block on 2026-12-26. It reverses Q-3 (a) of [tasks-employees](tasks-employees.md) | [confirmed]; the place is a [proposal] |
+| 14 | Notice | inside the system only. "Nova" until the responsible opens the task; "Vence hoje" and "Atrasada" from the deadline. A count on Tarefas and lines in Resumo and Minhas tarefas. It reverses Q-3 (a) of [tasks-employees](tasks-employees.md) | [confirmed]; the place is a [proposal] |
 | 15 | What exists | tasks and observations stay as they are. Quotes typed as text in an observation are not converted | [confirmed] |
 
 ## User stories

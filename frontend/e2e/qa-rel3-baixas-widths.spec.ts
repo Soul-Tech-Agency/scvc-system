@@ -72,8 +72,8 @@ for (const kind of KINDS) {
         expect(tables).toBe(1);
         expect(regionSizes).not.toBeNull();
         expect(regionSizes!.scroll).toBe(regionSizes!.client);
-        const redo = page.getByRole("button", { name: /Corrigir a baixa/ }).first();
-        if (await redo.count()) await expect(redo).toBeVisible();
+        const edit = page.getByRole("button", { name: /Editar a baixa/ }).first();
+        if (await edit.count()) await expect(edit).toBeVisible();
       } else {
         expect(tables).toBe(0);
       }

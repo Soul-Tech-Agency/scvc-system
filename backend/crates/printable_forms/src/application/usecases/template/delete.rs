@@ -7,7 +7,7 @@ use super::{load, require_manage, template_action, template_snapshot};
 use crate::application::repositories::template_repository::TemplateRepository;
 
 pub const CANNOT_DELETE: &str =
-    "Este modelo já foi publicado ou tem documentos emitidos. Arquive-o em vez de remover.";
+    "Este modelo já foi publicado ou tem documentos emitidos. Arquive-o em vez de excluir.";
 
 pub struct DeleteTemplateRequest {
     pub id: Uuid,

@@ -10,7 +10,6 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
-import { isYearMonth } from "@/lib/month";
 
 import {
   cardBillKeys,
@@ -31,11 +30,6 @@ export type EmployeeMonth = components["schemas"]["EmployeeMonthData"];
 export type RegisterEmployeePaymentBody = components["schemas"]["RegisterEmployeePaymentBody"];
 export type RegisteredEmployeePayment = components["schemas"]["RegisteredEmployeePaymentBody"];
 export type SalaryDuplicate = components["schemas"]["SalaryDuplicateData"];
-export type SalaryLine = components["schemas"]["SalaryLineData"];
-export type RepeatingLine = components["schemas"]["RepeatingLineData"];
-export type RepeatingSalaryLines = components["schemas"]["RepeatingSalaryLinesData"];
-export type SetRepeatingSalaryLinesBody = components["schemas"]["SetRepeatingSalaryLinesBody"];
-export type SetSalaryLinesBody = components["schemas"]["SetSalaryLinesBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
 
 export async function fetchEmployeePayments(
@@ -75,43 +69,6 @@ export async function cancelEmployeePayment(id: string): Promise<EmployeePayment
   return dataOf(await api.POST("/employee-payments/{id}/cancel", { params: { path: { id } } })).data;
 }
 
-export async function deductEmployeeAdvances(id: string): Promise<EmployeePayment> {
-  return dataOf(await api.POST("/employee-payments/{id}/deduct-advances", { params: { path: { id } } })).data;
-}
-
-export async function setSalaryLines(id: string, body: SetSalaryLinesBody): Promise<EmployeePayment> {
-  return dataOf(await api.PUT("/employee-payments/{id}/salary-lines", { params: { path: { id } }, body })).data;
-}
-
-export async function fetchRepeatingSalaryLines(employeeId: string, signal?: AbortSignal): Promise<RepeatingSalaryLines> {
-  return dataOf(
-    await api.GET("/repeating-salary-lines/{employee_id}", { params: { path: { employee_id: employeeId } }, signal }),
-  ).data;
-}
-
-export async function setRepeatingSalaryLines(
-  employeeId: string,
-  body: SetRepeatingSalaryLinesBody,
-): Promise<RepeatingSalaryLines> {
-  return dataOf(
-    await api.PUT("/repeating-salary-lines/{employee_id}", { params: { path: { employee_id: employeeId } }, body }),
-  ).data;
-}
-
-const SALARIES_PER_PAGE = 100;
-
-export async function fetchMonthSalaries(month: string, signal?: AbortSignal): Promise<EmployeePayment[]> {
-  const salaries: EmployeePayment[] = [];
-  for (let page = 1; ; page += 1) {
-    const { data, meta } = await fetchEmployeePayments(
-      { kind: "salary", status: "registered", from_month: month, to_month: month, page, per_page: SALARIES_PER_PAGE },
-      signal,
-    );
-    salaries.push(...data);
-    if (data.length === 0 || page * SALARIES_PER_PAGE >= meta.total) return salaries;
-  }
-}
-
 export async function fetchEmploymentKind(partnerId: string, signal?: AbortSignal): Promise<EmploymentKind | null> {
   const page = dataOf(
     await api.GET("/employees", { params: { query: { partner_id: partnerId, status: "all" } }, signal }),
@@ -139,15 +96,6 @@ export function useEmployeePayment(id: string) {
   return useQuery(employeePaymentQueryOptions(id));
 }
 
-export function useMonthSalaries(month: string | null) {
-  return useQuery({
-    queryKey: [...employeePaymentKeys.all, "month-salaries", month] as const,
-    queryFn: ({ signal }) => fetchMonthSalaries(month ?? "", signal),
-    enabled: month !== null,
-    staleTime: 0,
-  });
-}
-
 export function useEmployeePaymentSummary(params: EmployeePaymentSummaryParams) {
   return useQuery({
     queryKey: employeePaymentSummaryKeys.summary(params),
@@ -172,29 +120,10 @@ export function scheduledSalaryOutcome(items: readonly Pick<EmployeePayment, "am
   return items.some((item) => item.open_amount === null || item.open_amount >= item.amount) ? "canceled" : "warning";
 }
 
-export type OpenSalary = { title_id: string; amount: number; open_amount: number; installments: number | null };
-
-export function openSalaryOf(items: readonly EmployeePayment[]): OpenSalary | null {
-  const open = items.flatMap(({ title_id, amount, open_amount, title_installments_count: installments }) =>
-    title_id && open_amount ? [{ title_id, amount, open_amount, installments }] : [],
-  );
-  return open.length === 1 ? open[0] : null;
-}
-
-export function isPartlyPaid({ amount, open_amount }: OpenSalary): boolean {
-  return open_amount < amount;
-}
-
-export function mayBePart(salary: OpenSalary | null | undefined, amount: number): boolean {
-  return salary != null && amount <= salary.open_amount && amount < salary.amount;
-}
-
-export function scheduledSalaryQueryOptions(employeeId: string, month: string) {
-  return queryOptions({
-    queryKey: [...employeePaymentKeys.all, "scheduled-salary", employeeId, month] as const,
-    queryFn: ({ signal }) =>
-      fetchEmployeePayments(
-        {
+export function useScheduledSalaryLaunched(employeeId: string | null, month: string | null, { enabled = true }: { enabled?: boolean } = {}) {
+  const params: EmployeePaymentListParams | null =
+    employeeId && month && /^\d{4}-\d{2}$/.test(month)
+      ? {
           employee_id: employeeId,
           kind: "salary",
           status: "registered",
@@ -202,33 +131,15 @@ export function scheduledSalaryQueryOptions(employeeId: string, month: string) {
           to_month: month,
           origin: "scheduled_salary",
           per_page: 50,
-        },
-        signal,
-      ),
-    retry: false,
-    networkMode: "always",
-  });
-}
-
-function useScheduledSalary<T>(
-  employeeId: string | null,
-  month: string | null,
-  enabled: boolean,
-  select: (page: EmployeePaymentPage) => T,
-) {
+        }
+      : null;
   return useQuery({
-    ...scheduledSalaryQueryOptions(employeeId ?? "", month ?? ""),
-    enabled: enabled && Boolean(employeeId) && isYearMonth(month),
-    select,
+    queryKey: [...employeePaymentKeys.all, "scheduled-salary", employeeId, month] as const,
+    queryFn: ({ signal }) => fetchEmployeePayments(params as EmployeePaymentListParams, signal),
+    enabled: enabled && params !== null,
+    retry: false,
+    select: (page) => scheduledSalaryOutcome(page.data),
   });
-}
-
-export function useScheduledSalaryLaunched(employeeId: string | null, month: string | null, { enabled = true }: { enabled?: boolean } = {}) {
-  return useScheduledSalary(employeeId, month, enabled, (page) => scheduledSalaryOutcome(page.data));
-}
-
-export function useOpenScheduledSalary(employeeId: string | null, month: string | null, { enabled }: { enabled: boolean }) {
-  return useScheduledSalary(employeeId, month, enabled, (page) => openSalaryOf(page.data));
 }
 
 function refreshAfterChange(queryClient: ReturnType<typeof useQueryClient>) {
@@ -257,42 +168,6 @@ export function useRegisterEmployeePayment() {
       if (mayHaveBeenSaved(error)) void refreshAfterChange(queryClient);
       return refreshPermissionsOnForbidden(queryClient, error);
     },
-  });
-}
-
-export function useDeductEmployeeAdvances() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: deductEmployeeAdvances,
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () => refreshAfterChange(queryClient),
-  });
-}
-
-export function useRepeatingSalaryLines(employeeId: string) {
-  return useQuery({
-    queryKey: [...employeePaymentKeys.all, "repeating-salary-lines", employeeId] as const,
-    queryFn: ({ signal }) => fetchRepeatingSalaryLines(employeeId, signal),
-    staleTime: Infinity,
-    gcTime: 0,
-  });
-}
-
-export function useSetRepeatingSalaryLines(employeeId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: SetRepeatingSalaryLinesBody) => setRepeatingSalaryLines(employeeId, body),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () => refreshAfterChange(queryClient),
-  });
-}
-
-export function useSetSalaryLines(id: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: SetSalaryLinesBody) => setSalaryLines(id, body),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () => refreshAfterChange(queryClient),
   });
 }
 

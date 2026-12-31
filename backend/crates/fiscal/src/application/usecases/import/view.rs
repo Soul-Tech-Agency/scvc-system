@@ -11,7 +11,6 @@ use super::analysis::counterpart_from;
 use crate::application::ports::document_directory::AttachedTitle;
 use crate::application::ports::finance_directory::{MatchQuery, OperationRef, Visibility};
 use crate::application::ports::partner_directory::PartnerRef;
-use crate::application::usecases::link_suggestion::{link_suggestions, or_nothing};
 use crate::enterprise::entities::invoice_import::{
     CounterpartFacts, ImportBatch, ImportRow, analysis_sha256,
 };
@@ -126,59 +125,6 @@ fn total_of(row: &ImportRow) -> Option<(i64, chrono::NaiveDate)> {
         .map(|fields| (fields.total, fields.issued_on))
 }
 
-/// The note the row made, or the one it would change.
-fn note_of(row: &ImportRow) -> Option<Uuid> {
-    let existing = row.analysis.existing.map(|existing| existing.invoice_id);
-    row.invoice_id.or(existing)
-}
-
-/// The suggestion of each row of `asked`, by the row's id. When the row already has a note, only
-/// while that note can be linked: kept, linked to nothing, and without a bill made from it. Rows
-/// that would get the same operation get none: it can be of only one of them.
-async fn suggestions(
-    deps: &ImportDeps,
-    actor: &Actor,
-    asked: &[&ImportRow],
-    queries: &[MatchQuery],
-) -> Result<HashMap<Uuid, OperationRef>, UseCaseError> {
-    let company_id = actor.company_id();
-    let found = link_suggestions(
-        deps.finance.as_ref(),
-        deps.invoices.as_ref(),
-        actor,
-        queries,
-    )
-    .await?;
-    let notes: Vec<Uuid> = found
-        .keys()
-        .filter_map(|index| note_of(asked.get(*index)?))
-        .collect();
-    let unlinked = deps.invoices.unlinked(company_id, &notes).await?;
-    let mut suggestions: HashMap<Uuid, OperationRef> = HashMap::new();
-    for (index, operation) in found {
-        let Some(row) = asked.get(index) else {
-            continue;
-        };
-        let linkable = match note_of(row) {
-            Some(note) => {
-                unlinked.contains(&note)
-                    && deps
-                        .finance
-                        .title_by_fiscal_invoice(company_id, note)
-                        .await?
-                        .is_none()
-            }
-            None => true,
-        };
-        if linkable {
-            suggestions.insert(row.id, operation);
-        }
-    }
-    let given: Vec<Uuid> = suggestions.values().map(|operation| operation.id).collect();
-    suggestions.retain(|_, operation| given.iter().filter(|id| **id == operation.id).count() == 1);
-    Ok(suggestions)
-}
-
 pub async fn enrich(
     deps: &ImportDeps,
     actor: &Actor,
@@ -229,7 +175,7 @@ pub async fn enrich(
         let Some((total, issued_on)) = total_of(row) else {
             continue;
         };
-        if row.invoice_id.is_none() && row.status != RowStatus::Analysed {
+        if row.invoice_id.is_some() && row.status.is_final() {
             continue;
         }
         queries.push(MatchQuery {
@@ -238,9 +184,43 @@ pub async fn enrich(
             role: *role,
             issued_on,
         });
-        asked.push(row);
+        asked.push(*row_id);
     }
-    let suggestions = or_nothing(company_id, suggestions(deps, actor, &asked, &queries)).await;
+    let mut suggestions = HashMap::new();
+    if !queries.is_empty() {
+        let mut found: HashMap<usize, Vec<OperationRef>> = HashMap::new();
+        for matched in deps
+            .finance
+            .matching_operations(company_id, &queries, visibility)
+            .await?
+        {
+            found
+                .entry(matched.query)
+                .or_default()
+                .push(matched.operation);
+        }
+        let operations: Vec<(
+            crate::enterprise::value_objects::invoice::OperationKind,
+            Uuid,
+        )> = found
+            .values()
+            .flatten()
+            .map(|operation| (operation.kind, operation.id))
+            .collect();
+        let linked = deps
+            .invoices
+            .linked_operations(company_id, &operations)
+            .await?;
+        for (index, list) in found {
+            let open: Vec<OperationRef> = list
+                .into_iter()
+                .filter(|operation| !linked.contains(&(operation.kind, operation.id)))
+                .collect();
+            if let ([only], Some(row_id)) = (open.as_slice(), asked.get(index)) {
+                suggestions.insert(*row_id, only.clone());
+            }
+        }
+    }
 
     let new_keys: Vec<AccessKey> = rows
         .iter()

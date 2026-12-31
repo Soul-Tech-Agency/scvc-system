@@ -78,11 +78,6 @@ describe("StatementFormPage", () => {
     expect(screen.getAllByText("502,00 sc × R$ 1,50").length).toBeGreaterThan(0);
     expect(screen.getByText("Ficaram de fora (1)")).toBeInTheDocument();
     expect(screen.getByText("Sem umidade")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Este ticket não tem umidade medida, ou o desconto não estava marcado como umidade quando ele chegou. Marque o código em Descontos da balança, valendo também para os já recebidos, ou corrija o ticket na balança.",
-      ),
-    ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar medição" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Confirmar medição" }));
     await waitFor(() =>

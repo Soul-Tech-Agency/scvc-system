@@ -75,16 +75,6 @@ async fn sent_ticket(source: &FakeSource, api: &FakeApi) -> Engine {
     e
 }
 
-/// `sent_ticket`, and ticket 2, weighed the day before `now()`, sent too.
-async fn sent_tickets(source: &FakeSource, api: &FakeApi) -> Engine {
-    let mut e = sent_ticket(source, api).await;
-    source.put(2, finished(ticket(2, brt(2026, 10, 28, 8, 0))));
-    e.read_cycle(now()).await.unwrap();
-    drain(&mut e, now()).await;
-    assert_eq!(api.received().len(), 2);
-    e
-}
-
 fn delete_at_scale(source: &FakeSource, id: u32) {
     source.state().tickets.remove(&id);
 }
@@ -298,72 +288,6 @@ async fn an_absence_then_a_presence_starts_over() {
     e.edit_scan(later(15)).await.unwrap();
     drain(&mut e, later(15)).await;
     assert!(api.presence().is_empty(), "not two consecutive absences");
-}
-
-#[tokio::test]
-async fn the_read_of_the_last_days_never_takes_a_missing_ticket_as_deleted() {
-    let source = FakeSource::default();
-    let api = FakeApi::default();
-    let mut e = sent_tickets(&source, &api).await;
-    delete_at_scale(&source, 1);
-    delete_at_scale(&source, 2);
-
-    for minute in 1..=4 {
-        e.recent_scan(later(minute)).await.unwrap();
-    }
-    e.edit_scan(later(5)).await.unwrap();
-    for minute in 6..=9 {
-        e.recent_scan(later(minute)).await.unwrap();
-    }
-    drain(&mut e, later(9)).await;
-    assert!(
-        api.presence().is_empty(),
-        "only the rescans of the whole window count an absence"
-    );
-
-    e.edit_scan(later(10)).await.unwrap();
-    drain(&mut e, later(10)).await;
-    assert_eq!(api.presence().len(), 2);
-}
-
-#[tokio::test]
-async fn the_read_of_the_last_days_keeps_a_ticket_suspect() {
-    let source = FakeSource::default();
-    let api = FakeApi::default();
-    let mut e = sent_tickets(&source, &api).await;
-    push_mark(&source, mark(2, ChangeKind::Deleted, 9, 58));
-    e.read_cycle(later(60)).await.unwrap();
-    e.recent_scan(later(60)).await.unwrap();
-
-    delete_at_scale(&source, 2);
-    e.recent_scan(later(61)).await.unwrap();
-    drain(&mut e, later(61)).await;
-    assert!(api.presence().is_empty());
-    e.read_cycle(later(61)).await.unwrap();
-    drain(&mut e, later(61)).await;
-    assert_eq!(api.presence().len(), 1, "the delete row still counts");
-}
-
-#[tokio::test]
-async fn a_ticket_back_at_the_scale_is_seen_by_the_read_of_the_last_days() {
-    let source = FakeSource::default();
-    let api = FakeApi::default();
-    let mut e = sent_tickets(&source, &api).await;
-    delete_at_scale(&source, 2);
-    push_mark(&source, mark(2, ChangeKind::Deleted, 9, 30));
-    e.read_cycle(later(60)).await.unwrap();
-    drain(&mut e, later(60)).await;
-    assert_eq!(api.presence().len(), 1);
-
-    let mut changed = ticket(2, brt(2026, 10, 28, 8, 0));
-    changed.gross_weight_kg += 100;
-    source.put(2, finished(changed));
-    e.recent_scan(later(61)).await.unwrap();
-    assert_eq!(e.send_next(later(61)).await.unwrap(), SendStep::Sent);
-    assert_eq!(api.presence().len(), 2, "presence goes first");
-    assert_eq!(api.received().len(), 2);
-    drain(&mut e, later(61)).await;
-    assert_eq!(api.received().len(), 3, "then the new version");
 }
 
 #[tokio::test]
@@ -603,40 +527,6 @@ async fn a_server_without_the_route_is_retried_every_hour() {
 }
 
 #[tokio::test]
-async fn notices_held_with_the_clock_ahead_go_when_it_is_corrected_within_the_limits() {
-    let source = FakeSource::default();
-    let api = FakeApi::default();
-    let mut e = sent_tickets(&source, &api).await;
-    for id in [1, 2] {
-        delete_at_scale(&source, id);
-        push_mark(&source, mark(id, ChangeKind::Deleted, 9, 30));
-    }
-    let ahead = later(6 * 60);
-    api.presence_status(404, Some("route_not_found"), None);
-    e.read_cycle(ahead).await.unwrap();
-    assert_eq!(
-        drain(&mut e, ahead).await,
-        [SendStep::Answered, SendStep::Idle]
-    );
-
-    let at = later(60);
-    assert_eq!(e.store().next_presence_at(at).unwrap(), Some(at));
-    let mut limited = answer(429, Some("too_many_requests"), None);
-    limited.retry_after = Some(StdDuration::from_secs(30));
-    api.presence_answer(Ok(limited));
-    assert_eq!(
-        drain(&mut e, at).await,
-        [SendStep::Answered, SendStep::Idle],
-        "the limit holds both"
-    );
-    assert_eq!(api.presence().len(), 2);
-    assert_eq!(
-        drain(&mut e, at + Duration::seconds(30)).await,
-        [SendStep::Sent, SendStep::Sent, SendStep::Idle]
-    );
-}
-
-#[tokio::test]
 async fn setup_errors_pause_the_whole_queue() {
     for (status, code, cause) in [
         (401, None, PauseCause::KeyRejected),
@@ -809,7 +699,6 @@ async fn a_brand_without_a_change_log_keeps_working() {
         SourceRead::Open {
             external_id: "2".into(),
             closing_since: None,
-            details: None,
         },
     );
     let mut e = engine(&source, &api);
@@ -826,7 +715,6 @@ async fn sent_then_open_again(source: &FakeSource, api: &FakeApi) -> Engine {
         SourceRead::Open {
             external_id: "1".into(),
             closing_since: None,
-            details: None,
         },
     );
     push_mark(source, mark(1, ChangeKind::Updated, 9, 20));
@@ -885,7 +773,6 @@ async fn an_open_ticket_never_accepted_that_is_gone_is_only_cancelled() {
         SourceRead::Open {
             external_id: "1".into(),
             closing_since: None,
-            details: None,
         },
     );
     let mut e = engine(&source, &api);

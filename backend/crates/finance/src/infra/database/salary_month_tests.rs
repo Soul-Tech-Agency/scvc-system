@@ -7,7 +7,7 @@ use shared_kernel::events::{
     ActionPerformed, Event, EventEnvelope, InboxEntry, ScheduledSalaryRejected,
     ScheduledSalaryReplacedByManual,
 };
-use shared_kernel::{Actor, Caller, DomainError, UseCaseError};
+use shared_kernel::{Actor, Caller, UseCaseError};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -33,8 +33,6 @@ use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::value_objects::account_kind::AccountKind;
-
-mod two_launches;
 
 const MONTH: &str = "2026-10-01";
 const WAIT: Duration = Duration::from_secs(30);
@@ -411,9 +409,10 @@ async fn a_standalone_cancel_while_the_manual_registration_waits_is_decided_agai
     );
 }
 
-/// (c) The launch is settled while the manual registration waits: it is decided again, and asked.
+/// (c) The launch is settled while the manual registration waits: it is not canceled, only a
+/// warning.
 #[sqlx::test(migrations = false)]
-async fn a_salary_paid_while_the_manual_one_is_typed_is_asked_again(pool: PgPool) {
+async fn a_settlement_while_the_manual_registration_waits_turns_it_into_a_warning(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let (payment_id, title_id) = pg.launched().await;
     let held = pg.hold().await;
@@ -426,47 +425,14 @@ async fn a_salary_paid_while_the_manual_one_is_typed_is_asked_again(pool: PgPool
         .expect("the settlement waited on the manual registration")
         .unwrap();
     held.commit().await.unwrap();
-    let asked = finish(manual).await.map(|response| response.data.id());
-
-    assert!(
-        matches!(
-            &asked,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "salary_month_already_paid",
-                ..
-            }))
-        ),
-        "{asked:?}"
-    );
-    assert!(pg.unsettled_registered().await.is_empty());
-    assert_eq!(pg.status(payment_id).await, "registered");
-    assert!(!pg.title_removed(title_id).await);
-}
-
-/// The other automatic salary of the month is paid while a launch waits: the launch is refused all
-/// the same.
-#[sqlx::test(migrations = false)]
-async fn a_settlement_while_another_launch_waits_refuses_the_launch(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    let (_, title_id) = pg.launched().await;
-    let held = pg.hold().await;
-    let racer = pg.clone();
-    let second = tokio::spawn(async move { racer.launch().await });
-    pg.wait_for_waiters(1).await;
-
-    tokio::time::timeout(WAIT, pg.settle(title_id))
-        .await
-        .expect("the settlement waited on the launch")
-        .unwrap();
-    held.commit().await.unwrap();
+    let response = finish(manual).await.unwrap();
 
     assert_eq!(
-        finish(second).await.unwrap(),
-        RegisterScheduledSalaryOutcome::Rejected {
-            code: "other_record_salary".to_string()
-        }
+        response.salary_duplicate.unwrap().outcome,
+        SalaryDuplicateOutcome::Warning
     );
-    assert!(pg.unsettled_registered().await.is_empty());
+    assert_eq!(pg.status(payment_id).await, "registered");
+    assert!(!pg.title_removed(title_id).await);
 }
 
 /// (c), the other order: the manual registration cancels first, then the settlement finds the

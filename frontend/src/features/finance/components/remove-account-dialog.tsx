@@ -1,8 +1,7 @@
 "use client";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
-import { formatYearMonth } from "@/lib/month";
+import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
 import { useRemoveAccount } from "../api/accounts";
@@ -15,18 +14,13 @@ export const REMOVE_ACCOUNT_TEXTS = {
     "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Se precisar dela de novo, restaure em “Contas removidas”.",
   balanceHint: "Zere o saldo com uma transferência ou um lançamento e tente de novo.",
   removed: "Conta removida.",
-  ownerOnly: "Só um dono pode removê-la.",
 };
-
-export function closedMonthsDescription(month: string): string {
-  return `Esta conta tem meses fechados até ${formatYearMonth(month)}. Removida, ela sai do fechamento. O histórico fica guardado.`;
-}
 
 export function removeAccountTitle(name: string): string {
   return `Remover a conta ${name}?`;
 }
 
-type Target = { id: string; name: string; last_closed_month?: string | null };
+type Target = { id: string; name: string };
 
 export type RemoveAccountDialogProps = {
   target: Target | null;
@@ -60,28 +54,22 @@ export function RemoveAccountDialog({
   onCloseAutoFocus,
 }: RemoveAccountDialogProps) {
   const remove = useRemoveAccount();
-  const isOwner = useIsOwner();
-  const closedThrough = target?.last_closed_month ?? null;
-  const description = closedThrough
-    ? `${closedMonthsDescription(closedThrough)}${isOwner ? "" : ` ${REMOVE_ACCOUNT_TEXTS.ownerOnly}`}`
-    : REMOVE_ACCOUNT_TEXTS.description;
   return (
     <ConfirmDialog
       open={open && target !== null}
       onOpenChange={onOpenChange}
       title={removeAccountTitle(target?.name ?? "")}
-      description={description}
-      confirmDisabled={closedThrough !== null && !isOwner}
+      description={REMOVE_ACCOUNT_TEXTS.description}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
-      codes={["account_has_balance", "account_has_card", "account_has_closed_months"]}
+      codes={["account_has_balance", "account_has_card"]}
       codeHints={{
         account_has_balance: target ? <BalanceHint accountId={target.id} /> : null,
       }}
       onConfirm={async () => {
         if (!target) return;
         try {
-          await remove.mutateAsync({ id: target.id, confirmClosedMonths: closedThrough !== null });
+          await remove.mutateAsync(target.id);
         } catch (error) {
           if (!isNotFound(error)) throw error;
           onGone();

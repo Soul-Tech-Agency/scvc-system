@@ -194,28 +194,6 @@ describe("ProductsPage", () => {
     );
   });
 
-  it("keeps the dialog open when the product is a residue product, with the link to its page", async () => {
-    serveProducts(() => [diesel]);
-    const refusal =
-      "Este produto é o resíduo da limpeza de Milho. Tire-o da página Resíduo da limpeza antes de remover.";
-    server.use(
-      http.delete("/products/{id}", ({ response }) =>
-        response(422).json(errorBody("product_is_residue_product", refusal)),
-      ),
-    );
-    renderPage(<ProductsPage />);
-
-    await userEvent.click(within(await openActions("Diesel S10")).getByRole("menuitem", { name: "Remover" }));
-    const dialog = screen.getByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
-
-    expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Abrir Resíduo da limpeza" })).toHaveAttribute(
-      "href",
-      "/estoque/residuo-da-limpeza",
-    );
-  });
-
   it("closes the dialog and reads the list again when the product was already removed", async () => {
     const served = serveProducts(() => [soja]);
     server.use(

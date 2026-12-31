@@ -144,16 +144,11 @@ pub enum NoteWrite {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoteOutcome {
-    Written {
-        invoice_id: Uuid,
-        pdf_added: bool,
-    },
+    Written { invoice_id: Uuid, pdf_added: bool },
     KeyTaken,
     Gone,
     Stale,
     TitleHeld,
-    /// The note to change is of a closed month.
-    MonthClosed,
 }
 
 pub struct ItemCommit<'a> {

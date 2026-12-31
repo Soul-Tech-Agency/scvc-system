@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
 
@@ -24,7 +22,6 @@ pub struct ListEmployeePaymentsResponse {
     pub meta: PageMeta,
     pub amount: i64,
     pub labels: Labels,
-    pub undeducted_advances: HashMap<Uuid, i64>,
 }
 
 pub struct ListEmployeePaymentsUseCase {
@@ -63,12 +60,6 @@ impl ListEmployeePaymentsUseCase {
             .employee_payments
             .list(actor.company_id(), &filter, &page)
             .await?;
-        let ids: Vec<Uuid> = payments.items.iter().map(EmployeePayment::id).collect();
-        let undeducted_advances = self
-            .repositories
-            .employee_payments
-            .undeducted_advances(actor.company_id(), &ids)
-            .await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -82,7 +73,6 @@ impl ListEmployeePaymentsUseCase {
             amount: payments.amount,
             data: payments.items,
             labels,
-            undeducted_advances,
         })
     }
 }

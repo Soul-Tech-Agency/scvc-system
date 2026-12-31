@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorBody, aPartnerDetail } from "@/test/factories";
@@ -129,21 +130,28 @@ describe("TicketsPage", () => {
     expect(screen.getByRole("combobox", { name: "Papel: Transportadora" })).toBeInTheDocument();
   });
 
-  it("shows the attention strip with the possible duplicates of the company and sets the situation", async () => {
-    const served = serveTickets(() => [posted], { duplicates: 12 });
-    renderPage(<TicketsPage />);
+  it("shows the attention strip with the company's counts and sets the situation", async () => {
+    const served = serveTickets(() => [posted], { awaiting: 12, rejected: 1 });
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    renderPage(<TicketsPage />, { onUrlUpdate });
 
-    expect(await screen.findByText("12 tickets podem ser duplicados. Confira antes de lançar.")).toBeInTheDocument();
+    expect(await screen.findByText("12 tickets aguardam vínculo e ainda não entraram no estoque.")).toBeInTheDocument();
+    expect(screen.getByText("1 ticket foi recusado pelo estoque.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Tickets que precisam de você" })).toBeInTheDocument();
-    expect(screen.queryByText(/aguardam vínculo|recusado pelo estoque\./)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Vincular códigos" })).toHaveAttribute(
+      "href",
+      "/balanca/codigos/participantes",
+    );
 
-    await userEvent.click(screen.getByRole("button", { name: "Ver tickets" }));
-    await waitFor(() => expect(lastQuery(served).get("possible_duplicate")).toBe("true"));
+    await userEvent.click(screen.getAllByRole("button", { name: "Ver tickets" })[0]);
+    await waitFor(() => expect(lastQuery(served).get("stock_status")).toBe("awaiting_links"));
     expect(lastQuery(served).get("from")).toBeNull();
-    await waitFor(() => expect(screen.queryByText("Tickets que precisam de você")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByText("12 tickets aguardam vínculo e ainda não entraram no estoque.")).not.toBeInTheDocument(),
+    );
   });
 
-  it("draws no strip when the count fails", async () => {
+  it("draws no strip when the counts fail", async () => {
     server.use(
       http.get("/tickets", ({ request, response }) => {
         const query = new URL(request.url).searchParams;
@@ -253,45 +261,6 @@ describe("TicketsPage", () => {
     expect(list).toHaveTextContent("Líquido 18.000 kg");
     expect(list).toHaveTextContent("Balança da matriz");
     expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument();
-  });
-
-  it.each([
-    { rejected: 3, months_closed: 2, shown: "(5)" },
-    { rejected: 0, months_closed: 2, shown: "(2)" },
-  ])("takes who sees refused tickets, also only of a closed month, to the refused loads: $shown", async ({ rejected, months_closed, shown }) => {
-    serveTickets(() => [posted]);
-    server.use(
-      http.get("/scale-reviews/summary", ({ response }) =>
-        response(200).json({
-          data: {
-            removals: 0,
-            changes: 0,
-            reasons_pending: 0,
-            months_closed,
-            awaiting_links: 0,
-            rejected,
-            possible_duplicates: 0,
-            can_decide: false,
-          },
-        }),
-      ),
-    );
-    renderPage(<TicketsPage />, { searchParams: "?situacao=rejected&periodo=todos" });
-
-    expect(await screen.findByRole("link", { name: `Recusados pelo estoque ${shown}` })).toHaveAttribute(
-      "href",
-      "/balanca/tickets/recusados",
-    );
-    expect(screen.getByRole("link", { name: "cargas recusadas" })).toHaveAttribute("href", "/balanca/tickets/recusados");
-  });
-
-  it("offers no way to the refused loads while the stock refused nothing", async () => {
-    serveTickets(() => [posted]);
-    renderPage(<TicketsPage />);
-
-    await screen.findByRole("table");
-    expect(screen.queryByRole("link", { name: /^Recusados pelo estoque/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "cargas recusadas" })).not.toBeInTheDocument();
   });
 
   it("shows the forbidden state without ticket:read", () => {

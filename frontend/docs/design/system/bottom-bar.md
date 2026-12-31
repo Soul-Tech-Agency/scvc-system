@@ -40,8 +40,8 @@ Short labels, only in the bar: "A pagar", "A receber", "Novo ticket". All others
 
 - The current item is `activeNavHref(pathname, all visible menu items)`, so a sub-page keeps its parent active. A bar destination is active when it is that item: `aria-current="page"`, semibold label, `bg-accent` pill behind the icon and a 4 px `sidebar-primary` mark on the top edge (never color alone).
 - When the current item is not in the bar, "Mais" takes the same look, with hidden text ", contém a página atual".
-- "Mais" opens the **present side menu sheet** (`setOpenMobile(true)`), unchanged. It is a `button` with `aria-haspopup="dialog"` and `aria-expanded`. Closing the sheet returns focus to "Mais"; choosing a link closes it as today, and so does a page that changes under it (the browser's Back).
-- **Counters:** "Para revisar" is never in the bar. When it is above 0, "Mais" shows the same dot as the icon rail, with hidden text ", {n} para revisar". "Minhas tarefas" shows its number over the icon, with hidden text ", {n} precisam de você"; when it has no place in the bar, "Mais" shows the dot, with ", {n} precisam de você em Minhas tarefas" (**proposal**).
+- "Mais" opens the **present side menu sheet** (`setOpenMobile(true)`), unchanged. It is a `button` with `aria-haspopup="dialog"` and `aria-expanded`. Closing the sheet returns focus to "Mais"; choosing a link closes it as today.
+- **Counter:** the only one in the menu today is "Para revisar", which is never in the bar. When it is above 0, "Mais" shows the same dot as the icon rail, with hidden text ", {n} para revisar". No new counter.
 
 ## Never two bars
 

@@ -7,7 +7,6 @@ use sqlx::{Acquire, Postgres};
 
 #[cfg(feature = "testing")]
 pub use application::gateways::fakes::nfe_gateway::FakeNfeGateway;
-pub use application::ports::closed_months::ClosedMonths;
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::document_directory::{
     AttachedDocument, AttachedTitle, DocumentDirectory,
@@ -24,29 +23,25 @@ pub use application::ports::tax_rule_history::{
     ACTION_PREFIX as TAX_RULE_HISTORY_ACTION_PREFIX, ENTITY as TAX_RULE_HISTORY_ENTITY,
     TaxRuleChange, TaxRuleHistory,
 };
-pub use application::ports::ticket_directory::{
-    TicketDirectory, TicketInfo, TicketVehicles, WeighedTicket,
-};
+pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo, TicketVehicles};
 pub use application::usecases::import::{
     IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
 };
-pub use enterprise::value_objects::import::is_verified;
 pub use enterprise::value_objects::invoice::{IssueStatus, OperationKind};
 pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
-pub use enterprise::value_objects::technical_supplier::{SupplierField, TechnicalSupplier};
 pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
 pub use infra::database::public_queries::{
     ActiveIssuedInvoice, DuplicataRef, FiscalNoteRef, NoteForTitle, ProfilePrint,
     active_issued_invoices_for_sales, find_fiscal_notes_by_access_key, find_note_for_title,
-    find_note_of_ticket, find_note_reading, find_profile_for_print,
+    find_profile_for_print,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::gateways::icp_brasil_signature::{
     ALLOW_LEGACY_SHA1_CHAIN, RAIZ_V1_SHA256, signature_anchors,
 };
-pub use infra::http::{ApiDoc, invoice_tickets_router, router, router_with_history};
+pub use infra::http::{ApiDoc, router, router_with_history};
 pub use infra::jobs::{
     ChecksCursor, RETENTION_PURGE_DEFAULT, alert_expiring_certificates, check_processing_invoices,
     expand_invoice_import_zips, expire_invoice_imports, move_invoice_files,
@@ -72,12 +67,9 @@ pub const PERMISSIONS: &[&str] = &[
     "partner_tax_profile:update",
     "product_tax:read",
     "product_tax:update",
-    "fiscal_profile:read",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
-
-pub const INVOICE_TICKET_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
@@ -113,7 +105,6 @@ mod tests {
                 "partner_tax_profile:update",
                 "product_tax:read",
                 "product_tax:update",
-                "fiscal_profile:read",
             ]
         );
     }
@@ -129,37 +120,11 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_granted_permissions_of_this_module_are_in_its_catalog() {
-        for permission in [
-            "tax_rule:create",
-            "tax_rule:update",
-            "tax_rule:delete",
-            "fiscal_profile:read",
-            "product_tax:update",
-            "tax_profile:create",
-            "tax_profile:update",
-            "tax_profile:delete",
-            "partner_tax_profile:update",
-        ] {
-            assert!(
-                shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS.contains(&permission),
-                "{permission}"
-            );
-            assert!(PERMISSIONS.contains(&permission), "{permission}");
-        }
-    }
-
-    #[test]
     fn serves_both_company_kinds() {
         assert_eq!(
             COMPANY_KINDS,
             [CompanyKind::Farm, CompanyKind::GrainMerchant]
         );
-    }
-
-    #[test]
-    fn a_notes_ticket_serves_only_grain_merchants() {
-        assert_eq!(INVOICE_TICKET_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[sqlx::test(migrations = false)]

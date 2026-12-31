@@ -4,6 +4,7 @@ import { Link2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { Money } from "@/components/shared/formatted-values";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import type { Invoice } from "@/lib/records/invoices";
 
-import { useLinkInvoice } from "../api/invoices";
+import { useUpdateInvoice } from "../api/invoices";
 import type { ImportLinkSuggestion } from "../import/api-types";
 import { invoiceHref } from "../lib/invoice-view";
 import { ErrorNotice, REFRESH_LABEL } from "./page-parts";
@@ -49,7 +50,7 @@ export function LinkSuggestionAlert({
   onLinked: () => void;
   onRefresh: () => void;
 }) {
-  const update = useLinkInvoice(invoice.id);
+  const update = useUpdateInvoice(invoice.id);
   const [failure, setFailure] = useState<Failure | null>(null);
 
   function handleLink() {
@@ -78,6 +79,12 @@ export function LinkSuggestionAlert({
         <AlertDescription className="flex flex-col gap-3">
           <p>
             {suggestion.label} · <span className="tabular-nums">{formatCalendarDate(suggestion.date)}</span>
+            {suggestion.total === null || suggestion.total === undefined ? null : (
+              <>
+                {" · "}
+                <Money value={suggestion.total} />
+              </>
+            )}
             {`: ${LINK_SUGGESTION_TEXTS.reason}`}
           </p>
           <div className="flex flex-col gap-2 sm:flex-row">

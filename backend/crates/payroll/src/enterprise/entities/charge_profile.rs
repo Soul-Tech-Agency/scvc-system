@@ -10,7 +10,7 @@ use crate::enterprise::value_objects::kinds::{
 use crate::enterprise::value_objects::rate::{FapFactor, Rate};
 
 pub const SEED_VALID_FROM: (i32, u32) = (2026, 1);
-const MAX_NOTES: usize = 10_000;
+const MAX_NOTES: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThirdPartyRate {
@@ -150,10 +150,7 @@ impl ChargeRates {
         self.notes = match self.notes.as_deref().map(str::trim) {
             None | Some("") => None,
             Some(notes) if notes.chars().count() > MAX_NOTES => {
-                return Err(invalid(
-                    "notes",
-                    "As observações têm até 10.000 caracteres.",
-                ));
+                return Err(invalid("notes", "As observações têm até 500 caracteres."));
             }
             Some(notes) => Some(notes.to_string()),
         };
@@ -501,7 +498,7 @@ mod tests {
         );
 
         let mut rates = ChargeRates::farm_default();
-        rates.notes = Some("x".repeat(10_001));
+        rates.notes = Some("x".repeat(501));
         assert!(
             ChargeProfile::new(Uuid::nil(), month(2026, 1), rates, Uuid::nil(), Utc::now())
                 .is_err()

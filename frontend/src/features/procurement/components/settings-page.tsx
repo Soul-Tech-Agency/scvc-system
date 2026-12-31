@@ -1,11 +1,10 @@
 "use client";
 
 import { Info } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { ErrorAlert } from "@/components/shared/error-state";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -15,13 +14,10 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
-import { isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
-import { formatMoney } from "@/lib/formatters";
+import { errorMessage, isHandledByTheShell } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
-import { useProcurementSettings, useUpdateProcurementSettings, type ProcurementSettings } from "../api/purchase-requests";
-import { approvalFromOf } from "../lib/approval";
+import { useProcurementSettings, useUpdateProcurementSettings } from "../api/purchase-requests";
 import { MEMBERS_PATH, REQUESTS_PATH } from "../lib/paths";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -38,49 +34,29 @@ export const SETTINGS_TEXTS = {
   rule: "A mudança vale daqui em diante. Os pedidos que já esperam aprovação, ou já foram aprovados, continuam como estão: quem aprova ainda pode decidir, ou o comprador desfaz a escolha e compra direto. A regra vale também para a compra sem cotação.",
   who: "Quem aprova? O dono e os membros com a permissão “Aprovação de compras”.",
   readOnly: "Você pode ver esta regra, mas só um dono da companhia pode alterá-la.",
-  from: "Exigir a partir de",
-  fromHelp:
-    "Com um valor, só a compra desse valor para cima espera a aprovação. Conta o total da cotação, com mão de obra e frete. Deixe vazio para exigir em toda compra.",
-  fromInvalid: "Informe um valor maior que zero, ou deixe vazio.",
   saved: "Alterações salvas.",
   unchanged: "Nenhuma mudança para salvar.",
 };
 
-function ApprovalForm({ current }: { current: ProcurementSettings }) {
+function ApprovalForm({ current }: { current: boolean }) {
   const update = useUpdateProcurementSettings();
   const refreshPermissions = useRefreshPermissionsOnForbidden();
   const canSeeMembers = useCan("member:read");
-  const currentFrom = current.approval_from ?? null;
-  const [value, setValue] = useState(current.approval_required);
-  const [amount, setAmount] = useState<NumberFieldValue>(currentFrom);
-  const [amountError, setAmountError] = useState<string | null>(null);
-  const amountRef = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState(current);
   const [status, setStatus] = useState("");
   const id = useId();
 
   const save = async () => {
-    const from = value ? amount : currentFrom;
-    if (isInvalidNumber(from) || from === 0) {
-      setStatus("");
-      setAmountError(isInvalidNumber(from) ? from.invalid : SETTINGS_TEXTS.fromInvalid);
-      amountRef.current?.focus();
-      return;
-    }
-    setAmountError(null);
-    if (value === current.approval_required && from === currentFrom) {
+    if (value === current) {
       setStatus(SETTINGS_TEXTS.unchanged);
       return;
     }
     setStatus("");
     try {
-      await update.mutateAsync({ approval_required: value, approval_from: from });
+      await update.mutateAsync({ approval_required: value });
       notify.success(SETTINGS_TEXTS.saved);
     } catch (error) {
       refreshPermissions(error);
-      if (isApiError(error) && error.field === "approval_from") {
-        setAmountError(error.message);
-        return;
-      }
       if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
     }
   };
@@ -120,28 +96,6 @@ function ApprovalForm({ current }: { current: ProcurementSettings }) {
           {option(false, SETTINGS_TEXTS.off, SETTINGS_TEXTS.offHelp)}
           {option(true, SETTINGS_TEXTS.on, SETTINGS_TEXTS.onHelp)}
         </RadioGroup>
-        {value ? (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${id}-from`}>{SETTINGS_TEXTS.from}</Label>
-            <MoneyInput
-              id={`${id}-from`}
-              ref={amountRef}
-              value={amount}
-              onChange={setAmount}
-              aria-invalid={amountError !== null}
-              aria-describedby={amountError ? `${id}-from-help ${id}-from-error` : `${id}-from-help`}
-              className="sm:max-w-60"
-            />
-            <p id={`${id}-from-help`} className="text-sm text-muted-foreground">
-              {SETTINGS_TEXTS.fromHelp}
-            </p>
-            {amountError ? (
-              <p id={`${id}-from-error`} role="alert" className="text-sm text-destructive">
-                {amountError}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
       </fieldset>
       <div className="flex flex-col gap-2 text-sm text-muted-foreground">
         <p>{SETTINGS_TEXTS.rule}</p>
@@ -162,13 +116,7 @@ function ApprovalForm({ current }: { current: ProcurementSettings }) {
   );
 }
 
-function ruleText(settings: ProcurementSettings): string {
-  if (!settings.approval_required) return "Não exigida";
-  const from = approvalFromOf(settings);
-  return from === null ? "Exigida" : `Exigida a partir de ${formatMoney(from)}`;
-}
-
-function ReadOnlyRule({ settings }: { settings: ProcurementSettings }) {
+function ReadOnlyRule({ required }: { required: boolean }) {
   return (
     <div className="flex flex-col gap-4">
       <Alert variant="info">
@@ -176,7 +124,7 @@ function ReadOnlyRule({ settings }: { settings: ProcurementSettings }) {
         <AlertDescription>{SETTINGS_TEXTS.readOnly}</AlertDescription>
       </Alert>
       <LabeledValueList>
-        <LabeledValue label={SETTINGS_TEXTS.legend} value={ruleText(settings)} />
+        <LabeledValue label={SETTINGS_TEXTS.legend} value={required ? "Exigida" : "Não exigida"} />
       </LabeledValueList>
       <p className="text-sm text-muted-foreground">{SETTINGS_TEXTS.rule}</p>
     </div>
@@ -195,9 +143,9 @@ export function ProcurementSettingsPage() {
       />
       {settings.data ? (
         isOwner ? (
-          <ApprovalForm current={settings.data} />
+          <ApprovalForm current={settings.data.approval_required} />
         ) : (
-          <ReadOnlyRule settings={settings.data} />
+          <ReadOnlyRule required={settings.data.approval_required} />
         )
       ) : settings.error ? (
         <ErrorAlert message={errorMessage(settings.error)} onRetry={() => void settings.refetch()} />

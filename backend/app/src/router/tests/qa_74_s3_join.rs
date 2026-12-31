@@ -100,8 +100,7 @@ async fn hire_in(api: &Running, token: String, company: String) -> Hired {
                 "job_title": "Operador de secador",
                 "admitted_on": "2020-01-06",
                 "salary": OLD,
-                "salary_category_id": category["data"]["id"],
-                "previous_month_paid": false
+                "salary_category_id": category["data"]["id"]
             })),
         )
         .await;

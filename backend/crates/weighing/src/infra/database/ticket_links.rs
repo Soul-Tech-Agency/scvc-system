@@ -80,7 +80,6 @@ pub fn links_from_json(value: &Value) -> Result<Vec<TicketLink>, DomainError> {
                 reference: text(link, "reference"),
                 record_id: id(link, "record_id"),
                 detail: detail_from(&link["detail"])?,
-                allocated: false,
             })
         })
         .collect()
@@ -108,14 +107,12 @@ mod tests {
                     title_settled_cents: Some(0),
                     ..TicketLinkDetail::default()
                 }),
-                allocated: false,
             },
             TicketLink {
                 kind: TicketLinkKind::Freight,
                 reference: None,
                 record_id: None,
                 detail: None,
-                allocated: false,
             },
         ];
 

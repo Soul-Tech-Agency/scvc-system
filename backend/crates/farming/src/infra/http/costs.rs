@@ -40,11 +40,6 @@ pub struct PlantingCostsData {
     applications_total: i64,
     #[schema(example = 1_200_000)]
     expenses_total: i64,
-    /// The interest and fines paid on the expenses. In no other figure.
-    #[schema(example = 15_000)]
-    interest_total: i64,
-    /// Payroll is in no figure for this reader (no `payroll:read`, or the assistant).
-    payroll_hidden: bool,
     #[serde(flatten)]
     figures: PlantingFiguresData,
 }
@@ -119,8 +114,6 @@ impl From<&PlantingCosts> for PlantingCostsData {
                 .collect(),
             applications_total: costs.applications_total,
             expenses_total: costs.expenses_total,
-            interest_total: costs.interest_total,
-            payroll_hidden: costs.payroll_hidden,
             figures: (&costs.figures).into(),
         }
     }
@@ -184,20 +177,6 @@ pub struct HarvestComparisonData {
     season: Option<String>,
     rows: Vec<HarvestComparisonRowData>,
     totals: PlantingFiguresData,
-    /// The products of the plantios' applications. With `used_outside_fields`, the harvest's costs.
-    #[schema(example = 50_000)]
-    applications_total: i64,
-    /// The interest and fines paid on the plantios' expenses. In no other figure.
-    #[schema(example = 15_000)]
-    interest_total: i64,
-    /// The products used in the safra without an application. In no other figure.
-    #[schema(example = 7_000)]
-    used_outside_fields: i64,
-    /// The expenses dated in the safra that are of no plantio, never payroll. In no other figure.
-    #[schema(example = 23_000)]
-    general_expenses: i64,
-    /// Payroll is in no figure for this reader (no `payroll:read`, or the assistant).
-    payroll_hidden: bool,
 }
 
 impl From<&HarvestComparison> for HarvestComparisonData {
@@ -219,11 +198,6 @@ impl From<&HarvestComparison> for HarvestComparisonData {
                 })
                 .collect(),
             totals: (&comparison.totals).into(),
-            applications_total: comparison.applications_total,
-            interest_total: comparison.interest_total,
-            used_outside_fields: comparison.used_outside_fields,
-            general_expenses: comparison.general_expenses,
-            payroll_hidden: comparison.payroll_hidden,
         }
     }
 }

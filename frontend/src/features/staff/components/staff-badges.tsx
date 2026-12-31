@@ -3,7 +3,6 @@ import {
   Briefcase,
   CheckCircle2,
   CircleSlash,
-  ClipboardCheck,
   ClockAlert,
   EyeOff,
   Lock,
@@ -47,7 +46,6 @@ export const MARKS: Readonly<Record<Mark, { label: string; variant: StatusBadgeV
   disregarded: { label: "Desconsiderado", variant: "secondary", icon: EyeOff },
   long: { label: "Jornada com mais de 12 horas", variant: "warning", icon: ClockAlert },
   incomplete: { label: "Marcação incompleta", variant: "warning", icon: TriangleAlert },
-  to_check: { label: "Conferir", variant: "warning", icon: ClipboardCheck },
   in_progress: { label: "Em andamento", variant: "info", icon: Timer },
 };
 

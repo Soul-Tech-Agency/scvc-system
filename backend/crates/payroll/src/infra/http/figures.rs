@@ -164,7 +164,7 @@ pub struct CompetenceQuery {
     params(CompetenceQuery),
     responses(
         (status = 200, description = "FGTS and the employer previdenciário estimated vs actual (divergence > R$ 1,00), the withholdings check, the guides with their titles and consistency; `fgts_by_employee` only with `payroll:read`", body = ChargesBody),
-        (status = 403, description = "Missing `payroll_summary:read`, `payroll:read` and `payroll_guide:manage` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `payroll_summary:read` and `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid competência (`invalid`) or over the money cap (`payroll_overflow`)", body = ErrorBody),
     )
 )]

@@ -21,7 +21,7 @@ import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-compa
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
-import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
+import { notify } from "@/lib/notify";
 
 import { financeSettingsKeys, withdrawalKeys } from "../api/keys";
 import {
@@ -82,12 +82,6 @@ export function confirmFeeDescription(count: number): string {
   return count === 1
     ? "1 retirada está sem taxa. Ao definir, ela é cobrada com essa taxa e gera uma conta a receber do produtor."
     : `${withdrawalCountText(count)} estão sem taxa. Ao definir, cada uma é cobrada com essa taxa e gera uma conta a receber do produtor.`;
-}
-
-export function closedMonthsText(count: number): string {
-  return count === 1
-    ? "1 retirada continua sem taxa (mês fechado: reabra para calcular). Depois de reabrir, use Definir taxa na retirada."
-    : `${withdrawalCountText(count)} continuam sem taxa (mês fechado: reabra para calcular). Depois de reabrir, use Definir taxa em cada retirada.`;
 }
 
 const API_ERRORS: ApiErrorOptions<SettingsFormInput> = {
@@ -165,9 +159,7 @@ function SettingsForm({ settings }: { settings: FinanceSettings }) {
 
   const save = async (body: UpdateSettingsBody) => {
     try {
-      const saved = await update.mutateAsync(body);
-      const waitingReopen = saved.meta?.withdrawals_in_closed_months ?? 0;
-      if (waitingReopen > 0) notify.info(closedMonthsText(waitingReopen), { duration: LONG_TOAST_DURATION });
+      await update.mutateAsync(body);
     } catch (error) {
       if (isApiError(error) && error.code === "conflict") {
         void queryClient.invalidateQueries({ queryKey: financeSettingsKeys.all });

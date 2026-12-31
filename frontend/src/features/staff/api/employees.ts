@@ -116,43 +116,6 @@ export function useUpdateEmployee(id: string, companyId?: string) {
   });
 }
 
-export function useEditSalaryLaunchAmount(id: string, companyId?: string) {
-  return useStaffMutation(
-    async ({ launchId, amount, reason }: { launchId: string; amount: number; reason: string }) =>
-      dataOf(
-        await api.PUT("/employees/{id}/salary-launches/{launch_id}/amount", {
-          params: { path: { id, launch_id: launchId } },
-          body: { amount, reason },
-          headers: companyHeaders(companyId),
-        }),
-      ).data,
-  );
-}
-
-export function useStopSalaryLaunches(id: string, companyId?: string) {
-  return useStaffMutation(async (body: components["schemas"]["StopSalaryLaunchesBody"]) =>
-    dataOf(
-      await api.POST("/employees/{id}/salary-launches/stop", {
-        params: { path: { id } },
-        body,
-        headers: companyHeaders(companyId),
-      }),
-    ).data,
-  );
-}
-
-export function useResumeSalaryLaunches(id: string, companyId?: string) {
-  return useStaffMutation(async (month: string) =>
-    dataOf(
-      await api.POST("/employees/{id}/salary-launches/resume", {
-        params: { path: { id } },
-        body: { month },
-        headers: companyHeaders(companyId),
-      }),
-    ).data,
-  );
-}
-
 export function useTerminateEmployee(id: string) {
   return useStaffMutation(
     async (terminatedOn: string) =>
@@ -160,19 +123,6 @@ export function useTerminateEmployee(id: string) {
         await api.POST("/employees/{id}/terminate", {
           params: { path: { id } },
           body: { terminated_on: terminatedOn },
-        }),
-      ).data,
-  );
-}
-
-export function useChangeEmployeeKind(id: string, companyId?: string) {
-  return useStaffMutation(
-    async (body: components["schemas"]["ChangeEmployeeKindBody"]) =>
-      dataOf(
-        await api.POST("/employees/{id}/change-kind", {
-          params: { path: { id } },
-          body,
-          headers: companyHeaders(companyId),
         }),
       ).data,
   );

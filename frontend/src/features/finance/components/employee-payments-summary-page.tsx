@@ -55,7 +55,7 @@ export const SUMMARY_TEXTS = {
   total: "Total",
   monthTotal: "Total do mês",
   swipe: "Deslize a tabela para o lado para ver os outros meses.",
-  note: "Só entram os pagamentos registrados, pelo mês a que se referem. O salário entra já sem o vale, que tem a própria linha.",
+  note: "Só entram os pagamentos registrados, pelo mês a que se referem. Nada é calculado nem descontado.",
   emptyTitle: "Nenhum pagamento neste período",
   emptyText: "Nenhum pagamento foi registrado para estes meses. Escolha outro período.",
   noPayment: "sem pagamento",

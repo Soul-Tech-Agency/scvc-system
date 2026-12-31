@@ -9,7 +9,7 @@ pub mod reverse;
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::value_objects::{PAYROLL_READ, capped_money};
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -20,17 +20,16 @@ use crate::application::usecases::not_charged::token::{
     PreviewClaims, SESSION_CHANNEL, TitleBinding,
 };
 use crate::application::usecases::not_charged::{
-    BEFORE_ISSUE, NotChargedInput, READ_PERMISSION, issued_on, offset_summary, owner_only,
-    require_owner_on_screen, title_summary,
+    AFTER_TODAY, BEFORE_ISSUE, NotChargedInput, READ_PERMISSION, issued_on, offset_summary,
+    owner_only, require_owner_on_screen, title_summary,
 };
-use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::period_lock::{closed_months, intercompany_closed};
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::intercompany_payment::{IntercompanyPayment, PaymentSide};
 use crate::enterprise::entities::offset::{NotChargedDraft, Offset, PlannedOffset};
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::calendar::{AFTER_TODAY, first_of_month, today};
+use crate::enterprise::value_objects::calendar::{first_of_month, today};
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 
 pub const KIND: &str = "not_charged";
@@ -61,17 +60,14 @@ pub struct CheckedPair {
 }
 
 /// What a payment's row says of one company of the pair.
-pub(super) struct PaidSide {
-    pub company_id: Uuid,
-    pub company_name: String,
-    pub title_id: Uuid,
+struct PaidSide {
+    company_id: Uuid,
+    company_name: String,
+    title_id: Uuid,
 }
 
 /// The payment's two sides, the active company's first; `None` once either company is purged.
-pub(super) fn sides_of(
-    payment: &IntercompanyPayment,
-    company_id: Uuid,
-) -> Option<(PaidSide, PaidSide)> {
+fn sides_of(payment: &IntercompanyPayment, company_id: Uuid) -> Option<(PaidSide, PaidSide)> {
     let expense = payment.expense().map(|side| PaidSide {
         company_id: side.company_id,
         company_name: payment.snapshots().expense_company_name.clone(),
@@ -246,13 +242,12 @@ fn claims(
         settled_on: input.settled_on,
         reason: checked.reason.as_str().to_string(),
         reverse_commission: false,
-        commissions: Vec::new(),
-        broker_payables: Vec::new(),
+        commission_present: false,
     }
 }
 
 /// A closed month in either company refuses the pair, naming the company it is closed in.
-pub(super) async fn check_months(
+async fn check_months(
     repositories: &Repositories,
     companies: [(Uuid, &str); 2],
     date: NaiveDate,
@@ -269,7 +264,7 @@ pub(super) async fn check_months(
 }
 
 /// Saves both companies' rows; a month closed since the check answers the same refusal.
-pub(super) async fn commit(
+async fn commit(
     repositories: &Repositories,
     companies: [(Uuid, &str); 2],
     date: NaiveDate,
@@ -285,20 +280,6 @@ pub(super) async fn commit(
     Err(intercompany_closed(companies[0].1, closed.month()))
 }
 
-/// Who reads the texts of a pair in both companies' audits: of a payroll payment, only who sees
-/// the payroll.
-async fn readers_of(
-    repositories: &Repositories,
-    actor: &Actor,
-    title: &Title,
-) -> Result<&'static str, UseCaseError> {
-    Ok(if may_be_payroll(repositories, actor, title).await? {
-        PAYROLL_READ
-    } else {
-        READ_PERMISSION
-    })
-}
-
 /// One company's audit copy: its own title and offset, and the other company's name only.
 struct AuditedSide<'a> {
     before: &'a Title,
@@ -310,7 +291,6 @@ struct AuditedSide<'a> {
 
 fn audited(
     actor: &Actor,
-    readers: &str,
     action: &'static str,
     pair_id: Uuid,
     side: AuditedSide<'_>,
@@ -330,6 +310,6 @@ fn audited(
             "settlement_ids": side.settlement_ids,
         }))
         .personal_fields(["/reason", "/reversal_reason", "/title/description"])
-        .read_permission(readers)
+        .read_permission(READ_PERMISSION)
         .subject_ids(side.after.partner_id())
 }

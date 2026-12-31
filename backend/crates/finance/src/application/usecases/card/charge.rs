@@ -9,12 +9,10 @@ use uuid::Uuid;
 use super::{before_start, bill_touches, bills_of, card_to_enter, entry_json, shown};
 use crate::application::repositories::traits::credit_card_repository::EntryView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{Repositories, attempt_of, period_lock};
 use crate::enterprise::entities::credit_card::CardEntry;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
-use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
@@ -81,13 +79,11 @@ impl RegisterChargeUseCase {
             .categories
             .find(company_id, request.category_id)
             .await?
-            .filter(|category| !category.is_payroll() || sees_payroll(actor))
             .ok_or(UseCaseError::NotFound("category"))?;
         CashDirection::Out.check_category(category.kind())?;
         if request.occurred_on < card.controlled_from() {
             return Err(before_start(&card));
         }
-        check_not_future(request.occurred_on, "occurred_on")?;
         let transaction = Transaction::new(TransactionDraft {
             company_id,
             account_id: card.account_id(),

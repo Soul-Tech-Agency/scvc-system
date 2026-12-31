@@ -40,7 +40,6 @@ use crate::enterprise::value_objects::account_kind::AccountKind;
 const WAIT: Duration = Duration::from_secs(30);
 const OLD: i64 = 250_000;
 const NEW: i64 = 380_000;
-const TYPED: i64 = 200_000;
 const SUBSCRIBER: &str = "finance.EmployeeSalaryLaunchAmountChanged";
 
 #[derive(Clone)]
@@ -225,7 +224,6 @@ impl Pg {
         month: &str,
     ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
         RegisterEmployeePaymentUseCase::new(self.repositories.clone(), self.ports.clone())
-            .confirming_smaller_salary(true)
             .handle(
                 &self.clerk,
                 RegisterEmployeePaymentRequest {
@@ -233,7 +231,7 @@ impl Pg {
                     employee_id: self.employee,
                     kind: Some(kind.to_string()),
                     reference_month: Some(month.to_string()),
-                    amount: TYPED,
+                    amount: 200_000,
                     days: None,
                     category_id: self.salaries,
                     notes: None,
@@ -431,8 +429,8 @@ fn is_conflict<T: std::fmt::Debug>(result: &Result<T, UseCaseError>) -> bool {
 
 /// AC: a raise reaches the unpaid launched months only. A paid month and a partly settled month
 /// keep their amount and are answered `title_has_settlements` (staff's list of months paid at the
-/// old amount); manual payments and other kinds never change. The month's advance comes off the new
-/// gross once (FOL-31), and what is left is then paid in full.
+/// old amount); manual payments and other kinds never change. The unpaid month is then paid in
+/// full at the new amount.
 #[sqlx::test(migrations = false)]
 async fn qa_s3_a_raise_changes_the_unpaid_launched_months_and_reports_the_settled_ones(
     pool: PgPool,
@@ -472,8 +470,8 @@ async fn qa_s3_a_raise_changes_the_unpaid_launched_months_and_reports_the_settle
     assert_eq!(
         pg.row(october.payment_id).await,
         Row {
-            amount: NEW - TYPED,
-            installments: NEW - TYPED,
+            amount: NEW,
+            installments: NEW,
             version: before_october.version + 1,
             title_version: before_october.title_version + 1,
             ..before_october
@@ -503,24 +501,20 @@ async fn qa_s3_a_raise_changes_the_unpaid_launched_months_and_reports_the_settle
             (partly.launch_id, "title_has_settlements")
         ]
     );
-    let mut audits = pg
+    let audits = pg
         .audits("finance.employee_payment.salary_amount_change")
         .await;
-    audits.retain(|audit| audit.after.as_ref().unwrap()["change_id"].is_string());
     assert_eq!(audits.len(), 2);
     let audit = &audits[0];
     assert_eq!(audit.entity_id, october.payment_id);
     assert_eq!(audit.company_id, Some(pg.company_id));
-    let (before, after) = (
-        audit.before.as_ref().unwrap(),
-        audit.after.as_ref().unwrap(),
+    assert_eq!(audit.before.as_ref().unwrap()["amount"], OLD);
+    assert_eq!(audit.after.as_ref().unwrap()["amount"], NEW);
+    assert_eq!(
+        audit.after.as_ref().unwrap()["title_id"],
+        october.title_id.to_string()
     );
-    assert_eq!(before["gross_amount"], OLD);
-    assert_eq!(before["amount"], OLD - TYPED);
-    assert_eq!(after["gross_amount"], NEW);
-    assert_eq!(after["amount"], NEW - TYPED);
-    assert_eq!(after["title_id"], october.title_id.to_string());
-    assert_eq!(audit.personal_fields, ["/amount", "/gross_amount"]);
+    assert_eq!(audit.personal_fields, vec!["/amount".to_string()]);
     assert_eq!(audit.subject_ids, vec![pg.employee]);
     assert_eq!(
         audit.read_permission.as_deref(),
@@ -533,9 +527,8 @@ async fn qa_s3_a_raise_changes_the_unpaid_launched_months_and_reports_the_settle
         2
     );
 
-    let left = NEW - TYPED;
-    pg.settle(october.title_id, None, left).await.unwrap();
-    assert_eq!(pg.installment(october.title_id).await, (left, left));
+    pg.settle(october.title_id, None, NEW).await.unwrap();
+    assert_eq!(pg.installment(october.title_id).await, (NEW, NEW));
 }
 
 /// Negative controls: a manual Salário is never matched, even with its own id as the launch; an

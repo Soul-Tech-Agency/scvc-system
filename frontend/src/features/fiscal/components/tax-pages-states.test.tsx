@@ -205,7 +205,7 @@ describe("TaxRule form states", () => {
     return bodies;
   }
 
-  it("asks for the taxes of a new rule and sends nothing without them", async () => {
+  it("blocks saving a new rule and sends nothing, even with Enter in a field", async () => {
     let posted = false;
     serveGrid();
     server.use(
@@ -219,20 +219,25 @@ describe("TaxRule form states", () => {
     const nature = await screen.findByRole("textbox", { name: "Natureza da operação" });
     await userEvent.type(nature, "Venda de produção{Enter}");
 
-    expect(await screen.findByText("Escolha o CST do ICMS.")).toBeInTheDocument();
-    expect(screen.getByText("Escolha o CST da COFINS.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cadastrar regra" })).toBeDisabled();
+    expect(
+      screen.getByText(
+        "Os campos dos tributos ainda estão sendo definidos com o contador. Até lá, não é possível cadastrar uma regra.",
+      ),
+    ).toBeInTheDocument();
     expect(posted).toBe(false);
   });
 
-  it("shows one group per tax with its helper", async () => {
+  it("lists the tax groups of the section and its helper, without any field", async () => {
     serveGrid();
     renderPage(<TaxRuleCreatePage />);
 
     const section = (await screen.findByRole("heading", { name: "Tributos" })).closest("section") as HTMLElement;
     expect(section).toHaveTextContent("Preencha com os dados do seu contador.");
-    for (const group of ["ICMS", "PIS", "COFINS", "IBS e CBS", "Benefício fiscal"]) {
-      expect(within(section).getByRole("group", { name: group })).toBeInTheDocument();
+    for (const group of ["ICMS (com diferimento)", "PIS", "COFINS", "IBS e CBS"]) {
+      expect(within(section).getByText(group)).toBeInTheDocument();
     }
+    expect(within(section).queryByRole("textbox")).toBeNull();
     expect(screen.getByRole("textbox", { name: "Natureza da operação" })).toHaveAttribute("maxlength", "60");
     expect(screen.getByRole("textbox", { name: "Nome da regra" })).toHaveAttribute("maxlength", "200");
     expect(screen.getByRole("textbox", { name: "CFOP" })).toHaveAttribute("inputmode", "numeric");

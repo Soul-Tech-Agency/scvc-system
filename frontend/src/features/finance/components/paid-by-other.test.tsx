@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "@/lib/api/schema";
 import { todayInBrasilia } from "@/lib/period";
 import { aPartner, errorBody } from "@/test/factories";
-import { aDocument, documentsOf, serveDocuments } from "@/test/finance-documents/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -14,8 +13,7 @@ import { restrictedTo } from "@/test/render";
 import { canOfferNotCharged } from "../api/not-charged";
 import { paidByOtherSchema } from "../schemas/paid-by-other-schema";
 import { SETTLEMENT_ID, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
-import { anEmployeePayment, serveEmployeePayment } from "../test/employee-payments";
-import { giveReason, renderPage, serveAccounts, serveCards, serveCategories, servePartners, serveTitle, servePayables } from "../test/helpers";
+import { renderPage, serveAccounts, serveCards, serveCategories, servePartners, serveTitle, servePayables } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 import { TitlePage } from "./title-page";
 import { TitlesPage } from "./titles-page";
@@ -304,7 +302,6 @@ describe("a bill someone else paid", () => {
 
   it("takes only the answer no for a payroll bill", async () => {
     title = aTitle({ origin: "employee_payment", origin_id: PERSON_ID, payroll: true });
-    serveEmployeePayment(() => anEmployeePayment());
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     const dialog = await openDialog();
     expect(within(dialog).getByRole("radio", { name: "Sim, reembolsar" })).toBeDisabled();
@@ -327,27 +324,13 @@ describe("a bill someone else paid", () => {
   });
 
   it.each([
+    ["credit cards are not offered", () => { offered.value = false; }],
     ["the bill is between companies", () => { title = aTitle({ origin: "intercompany_payable" }); }],
     ["the bill is already owed to the person", () => { title = aTitle({ installments: [anInstallment({ reimbursement })] }); }],
   ])("doesn't offer the action when %s", async (_when, arrange) => {
     arrange();
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     expect(within(await openMenu()).queryByRole("menuitem", { name: ACTION })).not.toBeInTheDocument();
-  });
-});
-
-describe("a bill someone else paid, while credit cards are not offered", () => {
-  it("records only a bill to pay back", async () => {
-    offered.value = false;
-    const sent = acceptWrites();
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-    const dialog = await openDialog();
-    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Quem pagou" }));
-    await userEvent.click(await screen.findByRole("option", { name: /Pessoa Exemplo/ }));
-    await save(dialog);
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0].body).toMatchObject({ reimburse: true, partner_id: PERSON_ID });
   });
 });
 
@@ -394,7 +377,6 @@ describe("a bill to pay back", () => {
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     await userEvent.click(await screen.findByRole("button", { name: /^Estornar a baixa/ }));
     const dialog = await screen.findByRole("alertdialog");
-    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
     expect(await within(dialog).findByText(message)).toBeInTheDocument();
   });
@@ -408,7 +390,7 @@ describe("a bill to pay back", () => {
 
   it("undoes the mark, and shows why when the company already paid", async () => {
     const path = `DELETE /titles/${TITLE_ID}/paid-by-other/1`;
-    const message = "Esta parcela já teve pagamento ou encontro de contas depois do reembolso marcado. Estorne antes.";
+    const message = "Esta parcela já teve pagamento depois do reembolso marcado. Estorne o pagamento antes.";
     const sent = acceptWrites({ path, status: 422, code: "reimbursement_has_payment", message });
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     await userEvent.click(await screen.findByRole("button", { name: "Desfazer reembolso a pagar da parcela 1" }));
@@ -419,39 +401,6 @@ describe("a bill to pay back", () => {
     await confirm();
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(sent.map((each) => each.path)).toEqual([path, path]);
-  });
-
-  it("does not offer the receipt on an account that already holds 10 documents", async () => {
-    serveDocuments(() =>
-      documentsOf({ own: Array.from({ length: 10 }, (_, index) => aDocument({ id: `document-${index}` })), settlements: [] }),
-    );
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read", "title:update") });
-    expect(await screen.findByText("Esta conta já tem 10 documentos.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Anexar comprovante (opcional) da parcela 1" })).not.toBeInTheDocument();
-  });
-
-  it("offers the optional receipt, already named, and lets it be closed without a question", async () => {
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read", "title:update") });
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Anexar comprovante (opcional) da parcela 1" }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Mostra que a outra pessoa pagou esta conta.")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(screen.getByText("A reembolsar: Pessoa Exemplo")).toBeInTheDocument();
-  });
-
-  it("offers no receipt to who can't attach, nor when the bill's documents are restricted", async () => {
-    const view = renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
-    await screen.findByText("A reembolsar: Pessoa Exemplo");
-    expect(screen.queryByRole("button", { name: /Anexar comprovante/ })).not.toBeInTheDocument();
-    view.unmount();
-    title = { ...title, documents_restricted: true };
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-    await screen.findByText("A reembolsar: Pessoa Exemplo");
-    expect(screen.queryByRole("button", { name: /Anexar comprovante/ })).not.toBeInTheDocument();
   });
 
   it("keeps the mark in sight, without the undo, for who can't undo", async () => {
@@ -496,7 +445,7 @@ describe("a payment under a label", () => {
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     expect(await screen.findByText("Pago com cartão de outra pessoa: Cartão Exemplo")).toBeInTheDocument();
     expect(screen.getByText("não movimenta conta")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Corrigir a baixa|Estornar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Editar a baixa|Estornar/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Desfazer pagamento de 10/01/2026" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Desfazer pagamento feito por Cartão Exemplo?" });
     expect(dialog).toHaveTextContent(/R\$\s90,00 da parcela 1 voltam a ficar em aberto\. Nenhuma conta muda de saldo\./);

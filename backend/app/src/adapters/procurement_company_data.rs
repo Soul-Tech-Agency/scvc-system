@@ -58,8 +58,8 @@ mod tests {
                 .iter()
                 .all(|path| path.starts_with("compras_internas/"))
         );
-        assert!(text_of(&ours, "compras_internas/configuracoes.csv").ends_with("\r\nNão;\r\n"));
-        assert!(text_of(&theirs, "compras_internas/configuracoes.csv").ends_with("\r\nSim;\r\n"));
+        assert!(text_of(&ours, "compras_internas/configuracoes.csv").ends_with("\r\nNão\r\n"));
+        assert!(text_of(&theirs, "compras_internas/configuracoes.csv").ends_with("\r\nSim\r\n"));
         assert!(later.entries.is_empty() && !later.has_more);
     }
 }

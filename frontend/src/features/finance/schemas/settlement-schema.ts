@@ -1,13 +1,12 @@
 import { z } from "zod";
 
 import {
+  dateSchema,
   moneySchema,
   optionalMoneySchema,
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 import { formatMoney } from "@/lib/formatters";
-
-import { paymentDateSchema } from "./payment-date";
 
 export const SETTLEMENT_MESSAGES = {
   installment: "Escolha a parcela.",
@@ -19,8 +18,6 @@ export const SETTLEMENT_MESSAGES = {
   exceeds: (owed: number) => `O valor não pode passar do que falta: ${formatMoney(owed)}.`,
   netOut: "O valor que sai da conta precisa ser maior que zero.",
   netIn: "O valor que entra na conta precisa ser maior que zero.",
-  reason: "Explique os juros, a multa ou o desconto.",
-  reasonLong: "O motivo pode ter até 10.000 caracteres.",
 };
 
 export type SettlementFormInput = {
@@ -31,7 +28,6 @@ export type SettlementFormInput = {
   interest: NumberFieldValue;
   discount: NumberFieldValue;
   cardInstallments?: string;
-  reason?: string;
 };
 
 export type SettlementFormValues = {
@@ -42,7 +38,6 @@ export type SettlementFormValues = {
   interest: number;
   discount: number;
   cardInstallments?: number;
-  reason?: string;
 };
 
 const amountSchema = moneySchema({ requiredMessage: SETTLEMENT_MESSAGES.amount });
@@ -56,7 +51,7 @@ export function cardInstallmentsOf(text: string | undefined): number | null {
 }
 
 const extraSchema = optionalMoneySchema({ positive: false });
-const dateOfSettlement = paymentDateSchema(SETTLEMENT_MESSAGES.date);
+const dateOfSettlement = dateSchema({ requiredMessage: SETTLEMENT_MESSAGES.date });
 
 export function settlementNet(amount: number, interest: number, discount: number): number {
   return amount + interest - discount;
@@ -65,15 +60,15 @@ export function settlementNet(amount: number, interest: number, discount: number
 export function settlementFormSchema({
   owedOf,
   direction,
+  fixedNet = null,
   withCards = false,
   isCreditCard = () => false,
-  asksReason = () => false,
 }: {
   owedOf: (installment: number) => number | null;
   direction: "in" | "out";
+  fixedNet?: { net: number; message: string } | null;
   withCards?: boolean;
   isCreditCard?: (choice: string) => boolean;
-  asksReason?: (choice: string | null) => boolean;
 }) {
   return z
     .object({
@@ -84,7 +79,6 @@ export function settlementFormSchema({
       interest: z.custom<NumberFieldValue>(),
       discount: z.custom<NumberFieldValue>(),
       cardInstallments: z.string().optional(),
-      reason: z.string().optional(),
     })
     .transform((values, context): SettlementFormValues => {
       let failed = false;
@@ -112,7 +106,9 @@ export function settlementFormSchema({
           discount.success ? (discount.data ?? 0) : 0,
         );
         if (owed !== null && amount.data > owed) add("amount", SETTLEMENT_MESSAGES.exceeds(owed));
-        else if (interest.success && discount.success && net <= 0) {
+        else if (interest.success && discount.success && fixedNet !== null && net !== fixedNet.net) {
+          add("interest", fixedNet.message);
+        } else if (interest.success && discount.success && net <= 0) {
           add("amount", direction === "in" ? SETTLEMENT_MESSAGES.netIn : SETTLEMENT_MESSAGES.netOut);
         }
       }
@@ -121,10 +117,6 @@ export function settlementFormSchema({
       if (onCredit && cardInstallments === null) add("cardInstallments", SETTLEMENT_MESSAGES.cardInstallments);
       const date = dateOfSettlement.safeParse(values.date);
       if (!date.success) add("date", date.error.issues[0]?.message ?? SETTLEMENT_MESSAGES.date);
-      const adjusted = (interest.success && (interest.data ?? 0) > 0) || (discount.success && (discount.data ?? 0) > 0);
-      const reason = adjusted && asksReason(values.account) ? (values.reason ?? "").trim() : null;
-      if (reason === "") add("reason", SETTLEMENT_MESSAGES.reason);
-      else if (reason !== null && reason.length > 10_000) add("reason", SETTLEMENT_MESSAGES.reasonLong);
       if (failed || installment === null || !amount.success || !date.success) return z.NEVER;
       return {
         installment,
@@ -134,7 +126,6 @@ export function settlementFormSchema({
         interest: interest.success ? (interest.data ?? 0) : 0,
         discount: discount.success ? (discount.data ?? 0) : 0,
         ...(cardInstallments !== null ? { cardInstallments } : {}),
-        ...(reason ? { reason } : {}),
       };
     });
 }

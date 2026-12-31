@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -35,20 +35,6 @@ use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 
 type SharingState = State<Arc<Sharing>>;
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RemoveIntercompanyPaymentBody {
-    /// Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies
-    #[schema(example = "Lançada em duplicidade.")]
-    reason: String,
-    /// `true`: reverses despite `refund_proof_amount_differs`
-    #[serde(default)]
-    confirm_refund_amount: bool,
-    /// `true`: typed by mistake, no money moved: no proof is asked, `reason` takes 10 characters
-    #[serde(default)]
-    no_money_moved: bool,
-}
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -109,7 +95,7 @@ pub struct IntercompanyPaymentData {
     /// The account's name as it was at the payment
     #[schema(example = "Cartão SCVC")]
     account_name: String,
-    /// The B title's description; "Pagamento de pessoal" to who can't see the payroll it pays
+    /// The B title's description
     #[schema(example = "Peças do secador")]
     description: String,
     /// Side `expense` only (from B's settlement); `null` on side `account`
@@ -258,7 +244,7 @@ pub struct IntercompanyPaymentListQuery {
     path = "/intercompany-payments",
     operation_id = "finance_intercompany_payment_register",
     tag = "finance",
-    description = "Pays a payable of the active company (B) with an account another company (A) offered to it. One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. No refusal shows the other company's data.",
+    description = "Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 credit card not offered, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data.",
     security(("session" = []), ("integration_key" = [])),
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer the payment the first request saved, and save nothing")),
     request_body = RegisterIntercompanyPaymentBody,
@@ -270,7 +256,7 @@ pub struct IntercompanyPaymentListQuery {
         (status = 403, description = "Missing `settlement:create` or `shared_account:use`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The title is not the active company's; or the account was never offered to the active company: an own account, a forged id, a company with no link (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title's version changed: another settlement of the same installment (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a credit card while they are not offered yet (`credit_cards_not_offered`); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); `installments` on an account that isn't a credit card, or out of range (`invalid`); what the other company's credit card refuses, whatever the reason (`card_unavailable_in_other_company`); the month of `settled_on` closed in the paying company or, unless the account is a credit card, in the account's company (`period_closed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a credit card while they are not offered yet (`credit_cards_not_offered`); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); `installments` on an account that isn't a credit card, or out of range (`invalid`); what the other company's credit card refuses, whatever the reason (`card_unavailable_in_other_company`); paid with a credit card, the month of `settled_on` closed in the paying company (`period_closed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -383,18 +369,17 @@ pub async fn get(
     path = "/intercompany-payments/{id}",
     operation_id = "finance_intercompany_payment_remove",
     tag = "finance",
-    description = "Estorno, answered by the active company's side. Side expense (B): `settlement:delete` and `shared_account:use`. Side account (A): an owner of A only (no permission grants it). One commit removes B's settlement (its installment is open again), A's transaction and both inter-company titles; audited in both companies with the side that reversed. Allowed after the offer was withdrawn or the link removed.",
+    description = "Estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. Side expense (B): `settlement:delete` and `shared_account:use`; 403, 404, 422 side purged, 422 no shared owner, 422 settled debt. Side account (A): an owner of A only (no permission grants it); 403, 404, 422 side purged, 422 settled debt. One commit removes B's settlement (its installment is open again), A's transaction and both inter-company titles; audited in both companies with the side that reversed. Allowed after the offer was withdrawn or the link removed.",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The payment's id")),
-    request_body = RemoveIntercompanyPaymentBody,
     responses(
         (status = 204, description = "Reversed"),
-        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Side expense without `settlement:delete` or `shared_account:use`; side account and not an owner; an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Not a payment of the active company, or already reversed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "A change at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved`, or `refund_proof_is_payment_proof`", body = ErrorBody),
+        (status = 409, description = "A change at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); paid with a credit card: the month of the payment closed in the paying company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -402,15 +387,9 @@ pub async fn remove(
     State(sharing): SharingState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    body: Option<ApiJson<RemoveIntercompanyPaymentBody>>,
 ) -> Result<StatusCode, UseCaseError> {
-    let (reason, confirmed, no_money) = body
-        .map(|ApiJson(body)| (body.reason, body.confirm_refund_amount, body.no_money_moved))
-        .unwrap_or_default();
     RemoveIntercompanyPaymentUseCase::new(Sharing::clone(&sharing))
-        .confirming_refund_amount(confirmed)
-        .stating_no_money_moved(no_money)
-        .handle(&actor, RemoveIntercompanyPaymentRequest { id, reason })
+        .handle(&actor, RemoveIntercompanyPaymentRequest { id })
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -420,7 +399,7 @@ pub async fn remove(
     path = "/intercompany-payments/{id}/refunds",
     operation_id = "finance_intercompany_refund_register",
     tag = "finance",
-    description = "A refund printed on the other company's card bill, recorded by either side in one commit: a credit on the card's bill of its date, no income in either company; the expense's company's expense lowered on that date; the debt between the two lowered on both sides by the smaller open amount; and, for what is left, an account the card's company owes to the expense's, due on the refund date.",
+    description = "A refund printed on the other company's card bill (ADR 0053 D10), recorded by either side in one commit: a credit on the card's bill of its date, no income in either company; the expense's company's expense lowered on that date; the debt between the two lowered on both sides by the smaller open amount; and, for what is left, an account the card's company owes to the expense's, due on the refund date.",
     security(("session" = [])),
     params(
         ("id" = Uuid, Path, description = "The payment's id"),

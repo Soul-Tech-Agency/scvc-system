@@ -56,9 +56,6 @@ pub trait ProductAliasRepository: Send + Sync {
         product_id: Uuid,
     ) -> Result<i64, RepositoryError>;
 
-    /// Every product the company's codes are linked to, manual tickets' ones included, once each.
-    async fn linked_product_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError>;
-
     async fn unlink_product(
         &self,
         company_id: Uuid,

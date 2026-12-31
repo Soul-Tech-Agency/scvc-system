@@ -385,39 +385,6 @@ describe("ActiveCompanyPurgePage, step 2", { timeout: 30_000 }, () => {
     await waitFor(() => expect(codeInput()).toHaveFocus());
   });
 
-  it("says that a slow check goes on, and why the refusal took long", async () => {
-    const user = setupUser();
-    const answer = Promise.withResolvers<void>();
-    let received = false;
-    serveActive();
-    server.use(
-      http.post("/auth/company-purge-confirmations", async ({ response }) => {
-        received = true;
-        await answer.promise;
-        return response(422).json(
-          errorBody("invalid_code", "Código incorreto ou vencido. Confira os números ou peça um novo código."),
-        );
-      }),
-    );
-    renderActive({ searchParams: "?pedido=p1&canal=whatsapp" });
-
-    await user.type(await screen.findByRole("textbox", { name: "Código de 6 dígitos" }), "111111");
-    await waitFor(() => expect(received).toBe(true));
-    await act(() => vi.advanceTimersByTimeAsync(100));
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(codeInput()).toHaveAccessibleDescription(
-      "Conferindo o código. Isso pode levar até 30 segundos.",
-    );
-    answer.resolve();
-
-    await waitFor(() =>
-      expect(codeInput()).toHaveAccessibleDescription(
-        expect.stringContaining("A resposta demora quando há muitas tentativas com código errado."),
-      ),
-    );
-    await waitFor(() => expect(codeInput()).toHaveFocus());
-  });
-
   it("keeps too many attempts (429) in the step's alert, not in a toast", async () => {
     const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
     serveActive();
@@ -453,7 +420,7 @@ describe("ActiveCompanyPurgePage, step 2", { timeout: 30_000 }, () => {
     expect(state.requests).toEqual([{ channel: "whatsapp" }]);
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("pedido")).toBe("p1");
     expect(
-      screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato e 20 por dia no mesmo aparelho ou na mesma internet."),
+      screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato."),
     ).toBeInTheDocument();
     success.mockRestore();
   });

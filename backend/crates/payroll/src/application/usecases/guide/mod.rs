@@ -1,4 +1,3 @@
-pub mod payables;
 pub mod record;
 pub mod remove;
 pub mod update;
@@ -12,14 +11,11 @@ use serde_json::{Value, json};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use self::payables::{GuidePayables, reads_bills};
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::guide_repository::TITLE_LINKED;
 use crate::application::repositories::traits::revenue_code_repository::RevenueCodeRepository;
-use crate::application::usecases::{
-    PAYROLL_GUIDE_MANAGE, TITLE_READ, conflict, map_conflict, require_any,
-};
+use crate::application::usecases::{TITLE_READ, conflict, map_conflict, require_any};
 use crate::enterprise::entities::guide::{Guide, LineInput, TitleInput};
-use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::TitleRole;
 use shared_kernel::RepositoryError;
 
@@ -57,35 +53,18 @@ pub fn parse_lines(lines: &[LineRequest]) -> Vec<LineInput> {
         .collect()
 }
 
-/// The amounts typed on the lines, for the audit.
-const PERSONAL_FIELDS: [&str; 1] = ["/lines"];
-
-/// `kept`: the titles already on the guide. Without `reads_bills` he links only the ones the
-/// list offers him; any other id answers as one that doesn't exist.
 pub async fn check_titles(
     actor: &Actor,
     titles: &[TitleInput],
-    competence: Competence,
-    kept: &[Uuid],
-    payables: &GuidePayables,
+    finance: &dyn FinanceDirectory,
 ) -> Result<(), UseCaseError> {
     if titles.is_empty() {
         return Ok(());
     }
-    if !(actor.has(TITLE_READ) || actor.has(PAYROLL_GUIDE_MANAGE)) {
-        return require_any(actor, &[TITLE_READ]);
-    }
-    if !reads_bills(actor) {
-        let offered = payables.offered(actor, competence).await?;
-        let known = |id: Uuid| kept.contains(&id) || offered.iter().any(|title| title.id == id);
-        if !titles.iter().all(|title| known(title.title_id)) {
-            return Err(UseCaseError::NotFound("title"));
-        }
-    }
+    require_any(actor, &[TITLE_READ])?;
     let company_id = actor.company_id();
     let ids: Vec<Uuid> = titles.iter().map(|title| title.title_id).collect();
-    let found: HashMap<Uuid, bool> = payables
-        .finance
+    let found: HashMap<Uuid, bool> = finance
         .titles_by_ids(company_id, &ids)
         .await?
         .into_iter()

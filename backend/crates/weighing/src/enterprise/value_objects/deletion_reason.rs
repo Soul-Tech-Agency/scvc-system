@@ -1,8 +1,7 @@
 use shared_kernel::DomainError;
 
-use crate::enterprise::value_objects::reason::REASON_MAX_CHARS;
-
 const NOTE_MIN_LENGTH: usize = 10;
+const NOTE_MAX_LENGTH: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DeletionReasonCode {
@@ -88,10 +87,10 @@ impl DeletionReason {
                         "Descreva o motivo da exclusão com pelo menos 10 caracteres.",
                     ));
                 }
-                if length > REASON_MAX_CHARS {
+                if length > NOTE_MAX_LENGTH {
                     return Err(invalid(
                         "note",
-                        "O motivo da exclusão deve ter no máximo 10.000 caracteres.",
+                        "O motivo da exclusão deve ter no máximo 500 caracteres.",
                     ));
                 }
                 Ok(Self {
@@ -159,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn other_needs_a_trimmed_text_of_ten_to_ten_thousand_characters() {
+    fn other_needs_a_trimmed_text_of_ten_to_five_hundred_characters() {
         assert_eq!(field(DeletionReason::chosen("other", None)), "note");
         assert_eq!(
             field(DeletionReason::chosen("other", Some(" 123456789 "))),
@@ -171,12 +170,9 @@ mod tests {
                 .note(),
             Some("Pesagem de calibração")
         );
-        assert!(DeletionReason::chosen("other", Some(&"é".repeat(REASON_MAX_CHARS))).is_ok());
+        assert!(DeletionReason::chosen("other", Some(&"é".repeat(500))).is_ok());
         assert_eq!(
-            field(DeletionReason::chosen(
-                "other",
-                Some(&"a".repeat(REASON_MAX_CHARS + 1))
-            )),
+            field(DeletionReason::chosen("other", Some(&"a".repeat(501)))),
             "note"
         );
         assert!(DeletionReason::chosen("other", Some("Linha um.\nLinha dois.")).is_ok());

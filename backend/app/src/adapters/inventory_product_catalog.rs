@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::UseCaseError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -50,16 +50,6 @@ impl weighing::ProductCatalog for InventoryProductCatalog {
     }
 }
 
-fn finance_product(product: inventory::ProductSummary) -> finance::ProductInfo {
-    finance::ProductInfo {
-        id: product.id,
-        name: product.name,
-        category: product.category,
-        subcategory: product.subcategory,
-        unit: product.unit,
-    }
-}
-
 #[async_trait]
 impl finance::ProductCatalog for InventoryProductCatalog {
     async fn find(
@@ -70,21 +60,13 @@ impl finance::ProductCatalog for InventoryProductCatalog {
         Ok(inventory::find_products(&self.pool, company_id, ids)
             .await?
             .into_iter()
-            .map(finance_product)
-            .collect())
-    }
-
-    async fn grains_of_crop(
-        &self,
-        company_id: Uuid,
-        crop: &str,
-    ) -> Result<Vec<finance::ProductInfo>, UseCaseError> {
-        let mut conn = self.pool.acquire().await.map_err(RepositoryError::from)?;
-        Ok(inventory::find_grain_products(&mut conn, company_id)
-            .await?
-            .into_iter()
-            .filter(|product| product.subcategory.as_deref() == Some(crop))
-            .map(finance_product)
+            .map(|product| finance::ProductInfo {
+                id: product.id,
+                name: product.name,
+                category: product.category,
+                subcategory: product.subcategory,
+                unit: product.unit,
+            })
             .collect())
     }
 }
@@ -345,41 +327,6 @@ mod tests {
                 unit: "kilogram".to_string(),
             }]
         );
-    }
-
-    #[sqlx::test]
-    async fn finance_gets_the_grains_of_a_crop_of_the_company_only(pool: PgPool) {
-        inventory::migrate(&pool).await.unwrap();
-        let company_id = Uuid::now_v7();
-        let kilogram = "kilogram";
-        let soy = product_of(
-            &pool,
-            company_id,
-            "Soja",
-            "grain",
-            Some("soybean"),
-            kilogram,
-        )
-        .await;
-        product_of(&pool, company_id, "Milho", "grain", Some("corn"), kilogram).await;
-        product_of(&pool, company_id, "Diesel", "other", None, "liter").await;
-        product_of(
-            &pool,
-            Uuid::now_v7(),
-            "Soja",
-            "grain",
-            Some("soybean"),
-            kilogram,
-        )
-        .await;
-        let catalog = InventoryProductCatalog::new(pool);
-
-        let found = finance::ProductCatalog::grains_of_crop(&catalog, company_id, "soybean")
-            .await
-            .unwrap();
-
-        let ids: Vec<Uuid> = found.iter().map(|product| product.id).collect();
-        assert_eq!(ids, [soy]);
     }
 
     #[sqlx::test]

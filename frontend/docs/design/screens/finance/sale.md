@@ -67,7 +67,7 @@ Phone (360 px): the status block comes first and is the largest thing on the pag
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (define buyer and price; cancelar venda of an exit), `ConfirmDialog` (`simple`: cancelar venda of a transfer), `ReverseMovementDialog` (`components/shared`), `OperationInvoices` (`components/shared`, the block "Notas fiscais"), `PartnerCombobox`, `ContractSelect`, `MoneyInput`, `Skeleton`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (define buyer and price), `ConfirmDialog` (`simple`: cancelar venda), `ReverseMovementDialog` (`components/shared`), `OperationInvoices` (`components/shared`, the block "Notas fiscais"), `PartnerCombobox`, `ContractSelect`, `MoneyInput`, `Skeleton`, `RequirePermission`.
 
 ## Header
 
@@ -88,7 +88,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 |---|---|---|
 | Pendente | "A venda ainda não gerou conta a receber." (or, when part is priced, "A venda ainda não tem preço em {x} sc, então essa parte não gerou conta a receber.") then "O que falta:" and a list with one item per missing thing (below) | "Definir comprador e preço" (`default`), and, for a missing price of a contract a fixar, "Registrar fixação no contrato" (`outline`, a link to the contract, with `contract:read`) |
 | Precificada | "A venda está registrada: {valor} a receber de {comprador}." and the link(s) to the conta(s): "Ver a conta a receber" for one; when several fixations made the contas, one link per conta, each worded "Fixação de {produto} em {data}"; when several allocations made them (#121), one link per conta, each worded "Contrato {número}" (below) | none |
-| Cancelada | "Esta venda foi cancelada e não gera cobrança." | "Ver retirada da companhia", when the exit is in "Retiradas da companhia" (`/comercial/vendas/retiradas?movimento={id}&periodo=todos`); none for a sale to a producer |
+| Cancelada | "Esta venda foi cancelada e não gera conta a receber." | none |
 | Desfeita | `warning`: "O estoque desfez o movimento desta venda, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
 
 **What is missing** (worked out from the sale: no buyer; an item with no price):
@@ -99,7 +99,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | the price, with no contract | "O preço: digite o preço do comprador, ou escolha um contrato de venda." | |
 | a part with no contract and no price (`unallocated_quantity` above 0 and no `price_per_sack`, #121 AC-8) | "{x} sc ({kg} kg) do ticket sem contrato e sem preço: divida entre contratos ou dê um preço a essa parte." and the line "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado." | the button "Dividir entre contratos" (`outline`, owner or `sale:update`) |
 | the price, with a contract a fixar | "O preço de {x} sc: elas esperam uma fixação do contrato com {parceiro}." | |
-| the price, a sale to a producer that came from a transfer and has no lousa to use (grain merchant; a farm has no lousa: it reads the text of "the price, with no contract" and never sees "Lançar lousa") | "O preço: não havia lousa de {produto} em vigor naquele momento." and the line "Informe o preço em "Definir comprador e preço". Uma lousa de {produto} lançada agora não precifica esta venda." (only a lousa dated at or before the sale prices it) with the button "Lançar lousa" (owner or `board_price:create`, opens the dialog of `board-prices.md`) | the screen knows the sale came from a transfer from the movement; without it, the line is not shown |
+| the price, a sale to a producer that came from a transfer and has no lousa to use | "O preço: não havia lousa de {produto} em vigor naquele momento." and the line "Se o preço é a lousa, lance a lousa de {produto} para aquele horário: a venda é precificada sozinha." with the button "Lançar lousa" (owner or `board_price:create`, opens the dialog of `board-prices.md`) | the screen knows the sale came from a transfer from the movement; without it, the line is not shown |
 
 **Waiting:** after the dialog or a fixation, the sale is priced in the same transaction as the change, so the page does not wait; it asks for the sale again once and shows the result. After a lousa is posted from here, the sale is priced by the same rule, and the page asks for it again every 5 seconds for up to 30 seconds (6.13) and says when it settles, in a hidden polite status ("Situação da venda: Precificada."; the same form after an estorno, with the new situation). If the sale is still Pendente after the 30 seconds, the status block adds, under the list, "O financeiro ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar", which reads the sale again and restarts the 30 seconds.
 
@@ -167,21 +167,20 @@ The last row, "Valor da parte com preço", is the sum of the items that have one
 
 ### Notas fiscais
 
-The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="sale"`. It lists the notes of this sale, issued here or outside the system, and has the button "Emitir nota fiscal" (owner or `invoice:create`), enabled only when the sale is Precificada and has no note Processando or Autorizada, and "Anexar nota" (same permission, always) for a note issued outside the system. One note per ticket, with one item per price and every conta's parcelas (#121 AC-21); while part of the ticket has no contract and no price the button is disabled with the line "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado." It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`; for anyone else it is absent. The sale gives the block its buyer (id and name), product, quantity text, and whether it is Precificada; the dialog and the refusals are in the fiscal spec. The block is not part of the status block: a sale is Precificada without a note, and the note is the fiscal side of it.
+The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="sale"`. It lists the notes issued for this sale and has the button "Emitir nota fiscal" (owner or `invoice:create`), enabled only when the sale is Precificada and has no note Processando or Autorizada. One note per ticket, with one item per price and every conta's parcelas (#121 AC-21); while part of the ticket has no contract and no price the button is disabled with the line "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado." It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`; for anyone else it is absent. The sale gives the block its buyer (id and name), product, quantity text, and whether it is Precificada; the dialog and the refusals are in the fiscal spec. The block is not part of the status block: a sale is Precificada without a note, and the note is the fiscal side of it.
 
 ### Como corrigir
 
 | The sale | Text | Action |
 |---|---|---|
-| Pendente | "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), cancele a venda e diga o motivo." Without `sale:update`: "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), peça para cancelar a venda, com o motivo." A sale to a producer (a transfer) keeps the old end: "(uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda." | "Definir comprador e preço", "Cancelar venda" |
-| Precificada, an allocation's conta has a baixa (#121 AC-31) | first line: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." While part of the ticket has no contract and no price, that part can still be divided: "Uma parte desta venda já tem recebimento. Estorne as baixas para mudar essa parte." | the link "Ver a conta a receber" |
+| Pendente | "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda." | "Definir comprador e preço", "Cancelar venda" |
+| Precificada, an allocation's conta has a baixa (#121 AC-31) | first line: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." | the link "Ver a conta a receber" |
 | Precificada, with or without allocations, no note and no baixa (#121 AC-29) | first line: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas." | "Dividir entre contratos" |
 | Precificada, with a note Processando or Autorizada (#121 AC-30 to AC-32) | first line: "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas." (Q-10 (a), decided) | "Dividir entre contratos" |
-| Precificada, from a ticket | "Esta venda veio de um ticket. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
-| Precificada, from a sale transfer | "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era, e o valor da venda é estornado na conta a receber, que continua no histórico." | "Estornar venda" |
-| Precificada, from the charge of a grain debt (`grain_debt_charge`) | "Esta venda veio da cobrança de uma dívida de grão. Por enquanto a cobrança não pode ser estornada." | the link "Ver o histórico das dívidas" (with `stock_balance:read`); never "Estornar venda", here or in "Mais ações". When `inventory` turns the undo of a charge on (`GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE`), the text becomes "Esta venda veio da cobrança de uma dívida de grão e não é estornada por aqui. Veja a cobrança em Dívidas de grão, na aba Histórico." and the alert of the baixa, below, shows here too |
-| Precificada, from a manual exit | "Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar. O preço de uma venda já precificada não muda." | the link "Ver o movimento" (with `movement:read`) |
-| Precificada, and a conta has a baixa (not the charge of a grain debt) | the text above and an `Alert` (warning): "A conta a receber desta venda tem baixa. Estorne a baixa antes: com baixa, a venda não é desfeita." | the same action stays available |
+| Precificada, from a ticket | "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e remove a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
+| Precificada, from a sale transfer | "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a receber é removida." | "Estornar venda" |
+| Precificada, from a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
+| Precificada, and a conta has a baixa | the text above and an `Alert` (warning): "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta sair junto: senão a venda fica como «Desfeita» e a conta é mantida." | the same action stays available |
 | Cancelada | "Nada a corrigir: esta venda não vale." | none |
 | Desfeita | "Estorne as baixas da conta a receber." | the link "Ver a conta a receber" |
 
@@ -199,13 +198,8 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | (•) Preço digitado       ( ) Contrato de venda               |
 | Preço por saca                                               |
 | [ R$ 58,00 ] por saca                                        |
-| Lousa de 11/03/2026: R$ 58,00 por saca.                      |
-| Vencimento                                                   |
-| [ 18/03/2026 ]                                               |
-| A conta a receber vence em 18/03/2026: 5 dias úteis depois   |
-| de hoje, o prazo padrão da companhia.                        |
 |                                                              |
-| Valor: R$ 26.100,00.                                         |
+| Valor: R$ 26.100,00. A conta a receber vence em 11/03/2026.  |
 |                                                              |
 |                  [ Cancelar ] [ Definir comprador e preço ]  |
 +--------------------------------------------------------------+
@@ -217,15 +211,13 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 |---|---|---|---|---|---|
 | Comprador | `PartnerCombobox` | yes | the sale's buyer, when it has one | "Escolha o comprador." | `buyer_id` |
 | Como cobrar | `RadioGroup`: "Preço digitado", "Contrato de venda" | yes | "Preço digitado"; "Contrato de venda" when the sale already has a contract | "Escolha como cobrar." | the shape of the price (below) |
-| Preço por saca | `MoneyInput` with the addon "por saca"; a price the sale already has is selected on the first click or tap, so what is typed replaces it (2026-12-24) | when "Preço digitado" | a suggestion the person may change (user, 2026-12-29, EST-15): the last lousa posted for the product, whatever the sale's date (CVR-05, CVR-06), with "Lousa de {data da lousa}: {R$} por saca." under the field. In a sale to a producer that came from a transfer, that lousa plus the acréscimo da retirada, the price the server gives it (CVR-24), with "Lousa de {data} ({R$}) mais o acréscimo da retirada ({R$}): {R$} por saca."; while the acréscimo cannot be read, empty, never the lousa alone. A newer lousa changes the suggestion until the person changes the field. Empty when the product never had a lousa, or without `board_price:read` | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
-| Vencimento | `DateInput` (`default-term.md`); only for a typed price (user, 2026-12-29) | when "Preço digitado" | the company's term for buyers, from today (the price is given now); the sale's date without a term | "Informe uma data." · "Data inválida. Use dd/mm/aaaa." · "O vencimento não pode ser antes da data da venda." | `due_on`: the date shown, typed or not, whenever `price_per_sack` goes; only shown when the sale already had its price and just the buyer changes |
+| Preço por saca | `MoneyInput` with the addon "por saca"; a price the sale already has is selected on the first click or tap, so what is typed replaces it (2026-12-24) | when "Preço digitado" | empty | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
 | Contrato | `ContractSelect`: the buyer's open **sale** contracts for the product and the sale's harvest | when "Contrato de venda" | the only one, when there is one | "Escolha o contrato." · from the API: `contract_harvest_mismatch` | `contract_id` |
 
 - **One contract only (#121):** "Contrato de venda" here puts the **whole** ticket on one contract (the `PATCH` shortcut, only while Pendente). Under the radio, the line "Para dividir o ticket entre contratos, use «Dividir entre contratos»." with that link. A sale that already has two or more allocations opens the dialog with "Contrato de venda" disabled and the line "Esta venda está dividida entre contratos. Mude a divisão em «Dividir entre contratos»."
-- **Above the contract** (CON-P1, user, 2026-12-29): when the whole load takes the contract past its quantity the API saves nothing (422 `allocation_over_contract`), and a `ConfirmDialog` (`default`) opens over this one: title "Lançar acima do contrato?", the API's message ("Esta alocação passa a quantidade do contrato 038/2026 em 16.500,0 kg (275,00 sc). Confirme para lançar assim."; without `contract:read` it comes without the excess), and the buttons "Cancelar" and "Lançar assim mesmo". Confirming sends the same change with `confirm_over_contract: true`. "Cancelar" saves nothing, keeps what was chosen, and returns the focus to "Contrato". When the change also ends a split, "Desfazer a divisão desta venda?" comes first, and the second request keeps its `version` and `confirm_end_allocations: true`.
 - **Contract a fixar chosen:** the line says "O preço virá das fixações do contrato. A parte sem fixação continua pendente." With a fixed contract: "Preço do contrato: R$ 65,00 / sc." and the value.
 - **The contracts offered** are only those of the sale's harvest. With none: "Nenhum contrato aberto de {comprador} para a safra {safra}." (a buyer or a harvest whose name the screen does not know reads "Parceiro removido" or "Safra removida" in its place, as everywhere). If the sale has no harvest: "Esta venda saiu sem safra, e contratos são de uma safra." And, in both cases, "Se a venda saiu de outra safra, corrija a safra no estoque: no ticket, desfaça o lançamento e relance com a safra do contrato." (`contract_harvest_mismatch` explains why, from the module).
-- **The line under the fields** is the value (`valueOf`, 7.1) and, with a contract, when the conta falls due: with a typed price, "Valor: R$ 26.100,00." (the due line is under "Vencimento", `default-term.md`); with a fixed contract, "Preço do contrato: R$ 65,00 / sc. Valor: R$ 29.250,00." and the due line of the contract's modality, worded as in the table of `purchase-form.md` with "A conta a receber" and "venda" ("…vence em 10/04/2026, 30 dias depois da venda."; the words are "vence", not "cobrada"). It is a preview; the API prices.
+- **The line under the fields** is the value (`valueOf`, 7.1) and when the conta falls due: with a typed price, "Valor: R$ 26.100,00. A conta a receber vence em 11/03/2026." (the date of the sale); with a fixed contract, "Preço do contrato: R$ 65,00 / sc. Valor: R$ 29.250,00." and the due line of the contract's modality, worded as in the table of `purchase-form.md` with "A conta a receber" and "venda" ("…vence em 10/04/2026, 30 dias depois da venda."; the words are "vence", not "cobrada"). It is a preview; the API prices.
 - **Announcements and pending:** choosing "Preço digitado" announces "Campos do preço digitado mostrados" and "Contrato de venda" announces "Campos do contrato mostrados". The submit's pending label is "Salvando…"; the buyer's placeholder is "Escolha o comprador".
 
 | Action | What it does | Call |
@@ -233,33 +225,25 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | Definir comprador e preço (submit) | on 200 the dialog closes; toast "Venda precificada." when the answer's `status` is `priced` ("Venda precificada para {comprador}." when the answer's buyer is not the one the dialog showed), otherwise "Alterações salvas."; the page asks for the sale again. It sends only what the person changed, compared with the sale the dialog last read; when nothing changed it sends nothing and says "Alterações salvas." | `PATCH /sales/{id}` with `buyer_id` and either `price_per_sack` (cents) or `contract_id`; all three optional, any other field is a 400 (`finance_sale_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
-**A sale reread with the dialog open** ("Atualizar" after a `conflict`, or a reread behind, 2026-12-24): the buyer and the way to charge that the person did not change take the reread values; the lousa the form wrote and nobody touched counts as not changed, and stays when the reread brings no price; what they changed stays, with the current value under the field when it differs: "Hoje: Empresa C", "Hoje: sem comprador", "Hoje: R$ 58,00 por saca", or "Hoje: contrato 003/2026". When the reread brings another buyer, a contract the person had chosen goes back to empty, unless it is the reread sale's own. When the sale cannot be read the alert stays.
+**A sale reread with the dialog open** ("Atualizar" after a `conflict`, or a reread behind, 2026-12-24): the buyer and the way to charge that the person did not change take the reread values; what they changed stays, with the current value under the field when it differs: "Hoje: Empresa C", "Hoje: sem comprador", "Hoje: R$ 58,00 por saca", or "Hoje: contrato 003/2026". When the reread brings another buyer, a contract the person had chosen goes back to empty, unless it is the reread sale's own. When the sale cannot be read the alert stays.
 
 Errors: `sale_not_pending` ("Esta venda já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with "Atualizar"; `contract_harvest_mismatch`, `contract_mismatch` ("O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação."), and `contract_closed` under "Contrato"; `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.", a fixation's receivable already settled) as an `Alert` inside the dialog; 404 `not_found` (buyer or contract removed) as an `Alert` with the API's message, since it names no field; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.
 
-## Cancelar venda
-
-A sale made by an exit (`movement_kind` `exit`): a `Dialog` that asks what the grain left for, and the exit becomes a "retirada da companhia" (#156).
+## Cancelar venda (`ConfirmDialog`, `simple`)
 
 ```
 +--------------------------------------------------------------+
 | Cancelar esta venda?                                         |
-| A saída de 450,00 sc de Milho não foi uma venda. Ela não     |
-| gera conta a receber. O estoque não muda. Diga para que o    |
-| grão saiu.                                                   |
-| Para quê   ( ) Uso próprio  ( ) Doação                       |
-|            ( ) Amostra      ( ) Outro                        |
-| Motivo     [                                        ]  0/200 |
-| Quem recebeu (opcional) [ Escolha o parceiro               v]|
+| A saída de 450,00 sc de Milho não foi uma venda. A venda é   |
+| cancelada e não gera conta a receber. O estoque não muda.    |
+|                                                              |
 |                     [ Voltar ] [ Cancelar venda ]            |
 +--------------------------------------------------------------+
 ```
 
-- The fields and their messages are in `company-withdrawals.md`, "The answer". The focus starts on the first purpose, not on the link to the exit.
-- A sale to a producer (`transfer`) keeps the `ConfirmDialog` (`simple`) with no question: "A saída de 100,00 sc de Soja não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda."
 - Because the action is named "Cancelar venda", the dismiss button is "Voltar" (6.5).
 - The confirm is `destructive`; pending "Cancelando…", both buttons disabled. **Success:** toast "Venda cancelada."; the badge becomes Cancelada. The answer of a cancel carries every name as `null` (the API returns the sale without them), so the page reads the sale again instead of using it. **Error:** `sale_not_pending` and `title_has_settlements` as an `Alert` inside the dialog with "Atualizar"; the rest as in section 9.
-- Call: `POST /sales/{id}/cancel` (`finance_sale_cancel`; needs `sale:update`), with `purpose`, `reason`, and `recipient_id` for an exit, and no body for a transfer.
+- Call: `POST /sales/{id}/cancel` (`finance_sale_cancel`; needs `sale:update`).
 
 ## Estornar venda
 
@@ -276,7 +260,7 @@ Opens the `ReverseMovementDialog` (kind "sale") of `screens/inventory/movement.m
 | Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
 | Registrar fixação no contrato | goes to the contract | none |
 | Ver o ticket; Ver o movimento; Ver as contas; Ver histórico | navigate | none |
-| Emitir nota fiscal; ver as notas da venda | the block "Notas fiscais" and its dialog | `GET /invoices?operation=sale&operation_id={id}`, `POST /invoices/issue` (fiscal; `screens/fiscal/issue-invoice-dialog.md`) |
+| Emitir nota fiscal; ver as notas da venda | the block "Notas fiscais" and its dialog | `GET /invoices?operation=sale&operation_id={id}&direction=issued`, `POST /invoices/issue` (fiscal; `screens/fiscal/issue-invoice-dialog.md`) |
 
 ## What the response carries
 
@@ -322,7 +306,7 @@ From `docs/product/features/contract-payment-modalities.md`:
 | AC-2 (a sale of one harvest allocated to a contract of another is `contract_harvest_mismatch`) | the contract picker offers only the sale's harvest; the note on how to fix the harvest |
 | AC-11 (the due date by the modality) | the due-date line of the dialog and the conta's page |
 
-From `docs/product/features/contract-broker.md`: AC-2 (a sale allocated to a contract with a broker earns a commission, R$ 50,00 for 500 sacas at R$ 0,10 per saca), AC-7 (an undone sale reverses it: Estornada; one still without a value is canceled), and AC-10 (a percentage commission is valued once the sale is priced) are the row "Comissão do corretor" and the list `commissions.md`.
+From `docs/product/features/contract-broker.md`: AC-2 (a sale allocated to a contract with a broker earns a commission, R$ 50,00 for 500 sacas at R$ 0,10 per saca), AC-7 (a canceled sale cancels it), and AC-10 (a percentage commission is valued once the sale is priced) are the row "Comissão do corretor" and the list `commissions.md`.
 
 Derived from the finance rules: a sale gets its price from a typed price, a sale contract, or (for a producer) the lousa plus the markup; it is Priced when it has a buyer and every item has a price; `update` and `cancel` only while Pending (`sale_not_pending`); a sale is undone by reversing its movement, and the conta is removed, or kept with the sale marked Reverted when it has a baixa.
 
@@ -332,18 +316,3 @@ From `docs/product/features/sale-allocations.md` (#121): AC-6 and AC-8 (the "Nã
 
 - The sale's response carries `commission` only for a caller with `commission:read` (Q121, decided in the backend docs), so the row needs no check on the screen.
 - Answered by the API as built: names, the movement's kind, the items, and the contas (Q34), and the `ticket_id` and `contract_id` filters (Q36). Still open in `design-system.md`, 14.2: a conta kept by an undone sale (Q38) and a quantity above the contract (Q45).
-
-## Warnings before saving (AV-11)
-
-Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
-
-- Dialog "Definir comprador e preço", with a contract chosen whose quantity the sale passes (`delivered` + the sale's quantity above `quantity`; not for the sale's own contract, nor a contract by value): "Passa {qtd} sc do contrato. Confira o preço das sacas a mais." under the value line, also announced politely.
-- "Cancelar esta venda?": "O grão não volta sozinho para o estoque. Para voltar, é preciso desfazer a saída ou registrar um ajuste.", part of the dialog's description.
-
-The over-contract warning counts once what this sale, split, already has on the chosen contract.
-
-With `movement:create`, the cancel dialog links the exit to undo: "Ir para o ticket da saída" (`ticket:read`), or "Ir para o movimento da saída" (`movement:read`) when there is no ticket.
-
-## A price far from the lousa (CVR-17)
-
-In "Definir o comprador e o preço", a typed price more than 10% above or below the price the dialog suggests (the last lousa posted; in a sale to a producer by transfer, plus the acréscimo) shows "Preço {n}% abaixo (acima) da lousa ({R$} por saca). Confira antes de salvar.", or "… da lousa mais o acréscimo ({R$} por saca). …" with the sum. The first press on the button does not send; it becomes "Salvar mesmo assim". Never refused. No suggestion (no lousa, no `board_price:read`, or the acréscimo not read): no warning.

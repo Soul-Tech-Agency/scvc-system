@@ -9,8 +9,6 @@ use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Transaction};
 use uuid::Uuid;
 
 use super::corrupt;
-use crate::application::usecases::change_record::MOVEMENT_ACTIONS;
-use crate::enterprise::entities::change_record::restrict_other_companies;
 use crate::enterprise::value_objects::actor_kind::ActorKind;
 
 const WITHOUT_RECORDS: &str = "auditoria/alteracoes.csv";
@@ -171,8 +169,6 @@ async fn change_records(
         cursor = rows.last().map(|row| (row.occurred_at, row.id));
         for row in rows {
             let actor_kind: ActorKind = row.actor_kind.parse().map_err(corrupt)?;
-            let before = exported_state(&row.action, company_id, row.before)?;
-            let after = exported_state(&row.action, company_id, row.after)?;
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::date_time_seconds(row.occurred_at),
@@ -182,8 +178,8 @@ async fn change_records(
                 CsvField::text(row.action),
                 CsvField::text(row.entity),
                 CsvField::uuid(row.entity_id),
-                before.map(CsvField::text).unwrap_or_default(),
-                after.map(CsvField::text).unwrap_or_default(),
+                row.before.map(CsvField::text).unwrap_or_default(),
+                row.after.map(CsvField::text).unwrap_or_default(),
                 row.assistant_connection_id
                     .map(CsvField::uuid)
                     .unwrap_or_default(),
@@ -199,25 +195,6 @@ async fn change_records(
     csv.finish(format!("auditoria/alteracoes-{}.csv", month.label))
         .map(Some)
         .map_err(corrupt)
-}
-
-/// The state as stored, but for what a movement holds of another company, hidden as on the screen.
-fn exported_state(
-    action: &str,
-    company_id: Uuid,
-    stored: Option<String>,
-) -> Result<Option<String>, RepositoryError> {
-    let Some(text) = stored else {
-        return Ok(None);
-    };
-    if action.starts_with(MOVEMENT_ACTIONS) {
-        let mut state: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
-        if restrict_other_companies(&mut state, Some(company_id)) {
-            return Ok(Some(state.to_string()));
-        }
-    }
-    Ok(Some(text))
 }
 
 async fn page(
@@ -277,7 +254,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{change_records, export_company, export_company_page, month};
-    use crate::enterprise::entities::change_record::{ANONYMIZED, RESTRICTED};
+    use crate::enterprise::entities::change_record::ANONYMIZED;
     use crate::infra::database::partitions::{self, Partitioned};
     use crate::infra::database::testing::migrate;
 
@@ -317,48 +294,6 @@ mod tests {
         let files = texts(&export_company(&pool, company).await.unwrap());
 
         assert_eq!(column(&files[0].1, 10), [connection.to_string()]);
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_movement_leaves_without_what_it_holds_of_the_other_company(pool: PgPool) {
-        migrate(&pool).await;
-        let company = Uuid::now_v7();
-        let entry = |company_id: Uuid| {
-            json!({
-                "company_id": company_id,
-                "product_id": Uuid::now_v7(),
-                "owner_id": null,
-                "harvest_id": Uuid::now_v7(),
-                "quantity": -400
-            })
-        };
-        let (own, foreign) = (entry(company), entry(Uuid::now_v7()));
-        let state = json!({ "lines": [own, foreign], "negative_balances": [own, foreign] });
-        insert(
-            &pool,
-            &Change {
-                before: Some(state.clone()),
-                after: Some(state),
-                ..Change::of(Some(company), "2026-03-01T10:00:00Z")
-            },
-        )
-        .await;
-        let mut line = foreign;
-        line["product_id"] = json!(RESTRICTED);
-        line["harvest_id"] = json!(RESTRICTED);
-        let mut balance = line.clone();
-        balance["quantity"] = json!(RESTRICTED);
-
-        let files = texts(&export_company(&pool, company).await.unwrap());
-
-        for index in [8, 9] {
-            let cell = column(&files[0].1, index).remove(0);
-            let text = cell.trim_matches('"').replace("\"\"", "\"");
-            assert_eq!(
-                serde_json::from_str::<Value>(&text).unwrap(),
-                json!({ "lines": [own, line], "negative_balances": [own, balance] })
-            );
-        }
     }
 
     fn texts(entries: &[ExportEntry]) -> Vec<(String, String)> {

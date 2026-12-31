@@ -29,13 +29,6 @@ pub struct TitleBinding {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommissionBinding {
-    pub id: Uuid,
-    pub status: &'static str,
-    pub value: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewClaims {
     pub company_id: Uuid,
     pub actor_id: Uuid,
@@ -45,9 +38,7 @@ pub struct PreviewClaims {
     pub settled_on: NaiveDate,
     pub reason: String,
     pub reverse_commission: bool,
-    pub commissions: Vec<CommissionBinding>,
-    /// The broker's bill of each commission, with its version.
-    pub broker_payables: Vec<(Uuid, i64)>,
+    pub commission_present: bool,
 }
 
 fn put_text(message: &mut Vec<u8>, text: &str) {
@@ -73,22 +64,7 @@ fn canonical(claims: &PreviewClaims, expires_at: i64) -> Vec<u8> {
     put_text(&mut message, &claims.settled_on.to_string());
     put_text(&mut message, &claims.reason);
     message.push(u8::from(claims.reverse_commission));
-    let mut commissions = claims.commissions.clone();
-    commissions.sort_by_key(|commission| commission.id);
-    message.extend_from_slice(&(commissions.len() as u64).to_be_bytes());
-    for commission in &commissions {
-        message.extend_from_slice(commission.id.as_bytes());
-        put_text(&mut message, commission.status);
-        message.push(u8::from(commission.value.is_some()));
-        message.extend_from_slice(&commission.value.unwrap_or_default().to_be_bytes());
-    }
-    let mut broker_payables = claims.broker_payables.clone();
-    broker_payables.sort();
-    message.extend_from_slice(&(broker_payables.len() as u64).to_be_bytes());
-    for (id, version) in &broker_payables {
-        message.extend_from_slice(id.as_bytes());
-        message.extend_from_slice(&version.to_be_bytes());
-    }
+    message.push(u8::from(claims.commission_present));
     message.extend_from_slice(&expires_at.to_be_bytes());
     message
 }
@@ -234,12 +210,7 @@ mod tests {
             settled_on: "2026-12-14".parse().unwrap(),
             reason: "Combinado com o dono.".to_string(),
             reverse_commission: false,
-            commissions: vec![CommissionBinding {
-                id: Uuid::now_v7(),
-                status: "earned",
-                value: Some(5_000),
-            }],
-            broker_payables: vec![(Uuid::now_v7(), 2)],
+            commission_present: false,
         }
     }
 
@@ -326,7 +297,7 @@ mod tests {
         let now = Utc::now();
         let claims = claims();
         let token = key().sign_now(&claims, now);
-        let changes: [fn(&mut PreviewClaims); 15] = [
+        let changes: [fn(&mut PreviewClaims); 11] = [
             |c| c.amount -= 1,
             |c| c.actor_id = Uuid::now_v7(),
             |c| c.company_id = Uuid::now_v7(),
@@ -336,11 +307,7 @@ mod tests {
             |c| c.settled_on = "2026-12-13".parse().unwrap(),
             |c| c.reason.push('!'),
             |c| c.reverse_commission = true,
-            |c| c.commissions.clear(),
-            |c| c.commissions[0].status = "reversed",
-            |c| c.commissions[0].value = Some(4_999),
-            |c| c.broker_payables.clear(),
-            |c| c.broker_payables[0].1 += 1,
+            |c| c.commission_present = true,
             |c| c.titles[0].id = Uuid::now_v7(),
         ];
 

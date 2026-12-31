@@ -172,52 +172,6 @@ expect(screen.getByRole("combobox", { name: "Dono: Estoque da companhia" })).toB
     expect(screen.queryByRole("menuitem", { name: "Ver movimentos" })).toBeNull();
   });
 
-  it.each([
-    [
-      "Soja, João da Silva, Soja 2025/26",
-      { ...sojaJoao, quantity: -1_200_000, negative: true },
-      `produto=${sojaJoao.product_id}&destino=p1&safra=${sojaJoao.harvest_id}&quantidade=1200000`,
-    ],
-    [
-      "Soja, Estoque da companhia, Sem safra",
-      { ...sojaLoose, quantity: -500, negative: true },
-      `produto=${sojaLoose.product_id}&destino=companhia&safra=sem-safra&quantidade=500`,
-    ],
-    [
-      "Diesel S10, João da Silva",
-      { ...diesel, owner_id: "p1", owner_name: "João da Silva", quantity: -300_000, negative: true },
-      "produto=d1&destino=p1&quantidade=300000",
-    ],
-  ])("offers the transfer that covers a balance below zero: %s", async (name, balance, address) => {
-    serveBalances(() => [balance]);
-    renderPage(<StockBalancesPage />);
-
-    await userEvent.click(await screen.findByRole("button", { name: `Ações de ${name}` }));
-    const items = within(await screen.findByRole("menu")).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual([
-      "Ver movimentos",
-      "Registrar transferência",
-      "Registrar movimento",
-    ]);
-    expect(items[1]).toHaveAttribute("href", `/estoque/movimentos/novo?tipo=transfer&${address}`);
-  });
-
-  it.each([
-    ["a balance above zero", sojaJoao, ["stock_balance:read", "movement:create"]],
-    [
-      "who can't make every transfer",
-      { ...sojaJoao, quantity: -1_200_000, negative: true },
-      ["stock_balance:read", "stock_entry_exit:create"],
-    ],
-  ] as const)("offers no transfer to cover on %s", async (_why, balance, permissions) => {
-    serveBalances(() => [balance]);
-    renderPage(<StockBalancesPage />, { membership: restrictedTo(...permissions) });
-
-    await userEvent.click(await screen.findByRole("button", { name: "Ações de Soja, João da Silva, Soja 2025/26" }));
-    expect(await screen.findByRole("menuitem", { name: "Registrar movimento" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Registrar transferência" })).toBeNull();
-  });
-
   it("replaces a picker the member may not read with the reason", async () => {
     serveBalances(() => [sojaJoao]);
     renderPage(<StockBalancesPage />, { membership: restrictedTo("stock_balance:read") });

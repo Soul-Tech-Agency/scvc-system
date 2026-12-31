@@ -24,11 +24,6 @@ pub struct FiscalNoteChanged {
     pub issued_on: Option<NaiveDate>,
     #[serde(default)]
     pub replay: bool,
-    #[serde(default)]
-    pub number: Option<i64>,
-    /// An issued note of the SEFAZ test environment; false in older events.
-    #[serde(default)]
-    pub homologation: bool,
 }
 
 impl FiscalNoteChanged {
@@ -68,8 +63,6 @@ mod tests {
             version: 3,
             issued_on: NaiveDate::from_ymd_opt(2026, 5, 14),
             replay: true,
-            number: None,
-            homologation: false,
         });
         assert_round_trip(FiscalNoteChanged {
             company_id: Uuid::now_v7(),
@@ -82,8 +75,6 @@ mod tests {
             version: 1,
             issued_on: None,
             replay: false,
-            number: None,
-            homologation: false,
         });
     }
 
@@ -102,8 +93,6 @@ mod tests {
             version: 7,
             issued_on: NaiveDate::from_ymd_opt(2026, 5, 14),
             replay: true,
-            number: None,
-            homologation: false,
         };
 
         assert_eq!(FiscalNoteChanged::TYPE, "FiscalNoteChanged");
@@ -120,9 +109,7 @@ mod tests {
                 "operation_id": null,
                 "version": 7,
                 "issued_on": "2026-05-14",
-                "replay": true,
-                "number": null,
-                "homologation": false
+                "replay": true
             })
         );
         assert!(FiscalNoteChanged::STATUSES.contains(&event.status.as_str()));
@@ -131,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn an_old_fiscal_note_changed_without_the_later_fields_decodes_as_a_live_change() {
+    fn an_old_fiscal_note_changed_without_issued_on_nor_replay_decodes_as_a_live_change() {
         let payload = serde_json::json!({
             "company_id": Uuid::nil(),
             "invoice_id": Uuid::nil(),
@@ -147,8 +134,6 @@ mod tests {
 
         assert_eq!(event.issued_on, None);
         assert!(!event.replay);
-        assert_eq!(event.number, None);
-        assert!(!event.homologation);
         assert_eq!(event.version, 4);
     }
 

@@ -14,9 +14,6 @@ mod server;
 mod upload_events;
 
 use std::error::Error;
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,10 +28,9 @@ use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
 use crate::adapters::{
-    FarmingPlantingDirectory, FinanceClosedMonths, FinanceHarvestClosingDirectory,
-    FinanceSalaryDirectory, FinanceUndoGuard, InventoryHarvestCatalog, InventoryProductCatalog,
-    InventoryStockDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyPartnerDirectory,
-    PartyRecipientDirectory, ProcurementPurchaseRequestDirectory, StaffEmployeeLinks,
+    FarmingPlantingDirectory, FinanceSalaryDirectory, InventoryHarvestCatalog,
+    InventoryProductCatalog, InventoryStockDirectory, PartyCompanyDirectory, PartyMemberDirectory,
+    PartyPartnerDirectory, PartyRecipientDirectory, ProcurementPurchaseRequestDirectory,
     WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
@@ -66,31 +62,6 @@ enum Command {
         about = "Fill finance.installments.company_id from the titles in batches, then print what is left and exit (ADR 0020 D4-2)"
     )]
     BackfillInstallmentCompanies(BackfillArgs),
-    #[command(
-        about = "List the receivables and commissions from before the split that would be linked to their allocation, and those that would not and why, in a private file, then exit; writes nothing to the database (ADR 0037 R2)"
-    )]
-    LegacyLinksReport(LegacyLinksReportArgs),
-    #[command(
-        about = "Link the list named by its code, only if it is still the same, then exit (ADR 0037 R2). Run it only after the user approved that list"
-    )]
-    LinkLegacyMoney(LinkLegacyMoneyArgs),
-}
-
-#[derive(Args)]
-struct LegacyLinksReportArgs {
-    #[arg(long, help = "A new file, outside any repository")]
-    output: PathBuf,
-}
-
-#[derive(Args)]
-struct LinkLegacyMoneyArgs {
-    #[arg(long, help = "The code the report printed for the approved list")]
-    list: String,
-    #[arg(
-        long,
-        help = "Do everything under the same lock on the sales, then undo it; in production it needs its own approval"
-    )]
-    rehearse: bool,
 }
 
 #[derive(Args)]
@@ -130,8 +101,6 @@ async fn main() -> ExitCode {
         Some(Command::BackfillInstallmentCompanies(args)) => {
             backfill_installment_companies(args).await
         }
-        Some(Command::LegacyLinksReport(args)) => legacy_links_report(args).await,
-        Some(Command::LinkLegacyMoney(args)) => link_legacy_money(args).await,
     };
 
     match result {
@@ -295,15 +264,7 @@ fn subscribers(
     gateways: &Gateways,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let mut subscribers = upload_events::subscribers(pool.clone(), gateways.file_storage.clone());
-    subscribers.push(Arc::new(
-        adapters::time_clock_limits::MemberRemovedSubscriber::new(
-            gateways.time_clock_limits.clone(),
-        ),
-    ));
-    subscribers.extend(party::subscribers(
-        pool.clone(),
-        Arc::new(StaffEmployeeLinks::new(pool.clone())),
-    ));
+    subscribers.extend(party::subscribers(pool.clone()));
     subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
     subscribers.extend(notification::subscribers(
         pool.clone(),
@@ -315,15 +276,8 @@ fn subscribers(
     subscribers.extend(inventory::subscribers(
         pool.clone(),
         Arc::new(PartyPartnerDirectory::new(pool.clone())),
-        Arc::new(PartyCompanyDirectory::new(pool.clone())),
-        Arc::new(FinanceUndoGuard::new(pool.clone())),
-        Arc::new(FinanceClosedMonths::apart(pool)),
-        Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
     ));
-    subscribers.extend(weighing::subscribers(
-        pool.clone(),
-        Arc::new(FinanceClosedMonths::new(pool.clone())),
-    ));
+    subscribers.extend(weighing::subscribers(pool.clone()));
     subscribers.extend(finance::subscribers(
         pool.clone(),
         Arc::new(PartyPartnerDirectory::new(pool.clone())),
@@ -481,88 +435,6 @@ async fn backfill_installment_companies(args: BackfillArgs) -> Result<(), BoxErr
     Ok(())
 }
 
-async fn legacy_links_report(args: LegacyLinksReportArgs) -> Result<(), BoxError> {
-    refuse_in_repository(&args.output)?;
-    let pool = connect(
-        &config::database_url_from_env()?,
-        config::DEFAULT_DATABASE_MAX_CONNECTIONS,
-    )
-    .await?;
-
-    let report = finance::legacy_link_report(&pool).await;
-    pool.close().await;
-    let report = report?;
-
-    write_private(&args.output, &report.csv()?)?;
-    println!("the list was written; its code is {}", report.code());
-    println!("read in {} ms", report.read_in().as_millis());
-    for (outcome, rows) in report.counts() {
-        println!("{rows}\t{outcome}");
-    }
-    Ok(())
-}
-
-async fn link_legacy_money(args: LinkLegacyMoneyArgs) -> Result<(), BoxError> {
-    let pool = connect(
-        &config::database_url_from_env()?,
-        config::DEFAULT_DATABASE_MAX_CONNECTIONS,
-    )
-    .await?;
-
-    let run = finance::link_legacy_money(&pool, &args.list, args.rehearse).await;
-    pool.close().await;
-    let run = run?;
-
-    println!(
-        "the sales were locked for {} ms",
-        run.locked_for.as_millis()
-    );
-    match run.outcome {
-        finance::LegacyLinking::Linked(links) if args.rehearse => {
-            println!("rehearsal: {links} link(s) written and undone");
-        }
-        finance::LegacyLinking::Linked(links) => println!("{links} link(s) written"),
-        finance::LegacyLinking::NothingToLink => println!("nothing to link"),
-        finance::LegacyLinking::Refused(rows) => {
-            return Err(format!(
-                "nothing was linked: {rows} row(s) contradict each other, see the report"
-            )
-            .into());
-        }
-        finance::LegacyLinking::ListChanged => {
-            return Err(
-                "nothing was linked: the list is not the approved one, run the report again".into(),
-            );
-        }
-    }
-    Ok(())
-}
-
-fn refuse_in_repository(path: &Path) -> Result<(), BoxError> {
-    let folder = match path.parent() {
-        Some(folder) if !folder.as_os_str().is_empty() => folder,
-        _ => Path::new("."),
-    };
-    if folder
-        .canonicalize()?
-        .ancestors()
-        .any(|folder| folder.join(".git").exists())
-    {
-        return Err("the report has business data: write it outside the repository".into());
-    }
-    Ok(())
-}
-
-/// A new file only its owner reads; an existing one is never written over.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?
-        .write_all(bytes)
-}
-
 fn export_openapi() -> Result<(), BoxError> {
     let path = openapi::export_path();
     std::fs::write(&path, openapi::spec_json()?)?;
@@ -691,7 +563,7 @@ mod tests {
         assert!(parse(&["requeue-failed", "--id", "42"]).is_err());
     }
 
-    fn registered(overrides: &[(&str, &str)]) -> Vec<(&'static str, &'static str)> {
+    fn awaiting_link_consumers(overrides: &[(&str, &str)]) -> Vec<&'static str> {
         let mut variables: std::collections::HashMap<&str, &str> = [
             ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
             ("BIND_ADDRESS", "127.0.0.1:0"),
@@ -722,7 +594,6 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
-            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         };
         let pool = PgPool::connect_lazy(&config.database_url).unwrap();
 
@@ -733,27 +604,15 @@ mod tests {
             &gateways,
         )
         .iter()
-        .map(|subscriber| (subscriber.name(), subscriber.event_type()))
+        .map(|subscriber| subscriber.event_type())
+        .filter(|event_type| {
+            [
+                shared_kernel::events::TicketAwaitingLinkDetected::TYPE,
+                shared_kernel::events::TicketsAwaitingLinkSummarized::TYPE,
+            ]
+            .contains(event_type)
+        })
         .collect()
-    }
-
-    fn awaiting_link_consumers(overrides: &[(&str, &str)]) -> Vec<&'static str> {
-        registered(overrides)
-            .into_iter()
-            .map(|(_, event_type)| event_type)
-            .filter(|event_type| {
-                [
-                    shared_kernel::events::TicketAwaitingLinkDetected::TYPE,
-                    shared_kernel::events::TicketsAwaitingLinkSummarized::TYPE,
-                ]
-                .contains(event_type)
-            })
-            .collect()
-    }
-
-    #[tokio::test]
-    async fn the_end_of_a_membership_reaches_the_time_clock_limits() {
-        assert!(registered(&[]).contains(&("time_clock_limits.MemberRemoved", "MemberRemoved")));
     }
 
     #[tokio::test]
@@ -790,9 +649,6 @@ mod tests {
                     shared_kernel::typeset::DEFAULT_CONCURRENCY,
                 )
                 .unwrap(),
-                time_clock_limits: Arc::new(
-                    crate::adapters::time_clock_limits::TimeClockLimits::new(),
-                ),
             };
             let pool = PgPool::connect_lazy(&config.database_url).unwrap();
             subscribers(
@@ -927,51 +783,6 @@ mod tests {
         }
         assert!(parse(&["backfill-installment-companies", "--batch", "10001"]).is_err());
         assert!(parse(&["backfill-installment-companies", "--batch", "0"]).is_err());
-    }
-
-    #[test]
-    fn the_legacy_links_need_an_output_file_and_a_named_list() {
-        match parse(&["legacy-links-report", "--output", "/tmp/lista.csv"])
-            .unwrap()
-            .command
-        {
-            Some(Command::LegacyLinksReport(args)) => {
-                assert_eq!(args.output, Path::new("/tmp/lista.csv"));
-            }
-            _ => panic!("expected legacy-links-report"),
-        }
-        match parse(&["link-legacy-money", "--list", "abc"])
-            .unwrap()
-            .command
-        {
-            Some(Command::LinkLegacyMoney(args)) => {
-                assert_eq!((args.list.as_str(), args.rehearse), ("abc", false));
-            }
-            _ => panic!("expected link-legacy-money"),
-        }
-        assert!(parse(&["legacy-links-report"]).is_err());
-        assert!(parse(&["link-legacy-money"]).is_err());
-    }
-
-    #[test]
-    fn the_report_is_a_new_private_file_outside_a_repository() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let root = std::env::temp_dir().join(format!("legacy-links-{}", Uuid::now_v7()));
-        let repository = root.join("repository");
-        std::fs::create_dir_all(repository.join(".git")).unwrap();
-        std::fs::create_dir_all(repository.join("docs")).unwrap();
-        let file = root.join("lista.csv");
-
-        assert!(refuse_in_repository(&repository.join("docs/lista.csv")).is_err());
-        refuse_in_repository(&file).unwrap();
-        write_private(&file, b"linha").unwrap();
-        assert!(write_private(&file, b"outra").is_err());
-        assert_eq!(std::fs::read(&file).unwrap(), b"linha");
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

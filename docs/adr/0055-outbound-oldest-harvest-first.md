@@ -1,7 +1,7 @@
 # ADR 0055: An outbound ticket takes the oldest harvest first
 
-**Status:** accepted by the Maestro (2026-12-26). Turned on for new exits by the user's decision of 2026-12-29 ("Precisa estar ligado"), with D6.
-**Backlog:** #99. **Spec:** [outbound-fifo-by-harvest](../product/features/outbound-fifo-by-harvest.md). **Replaces:** [ADR 0013](0013-negative-producer-balance.md) D2. **Related:** [ADR 0008](0008-ticket-removed-at-scale.md) (§R2, §R11: a pinned harvest), [inventory, Tickets](../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets), [inventory, Concurrency](../../backend/crates/inventory/docs/integration.md#concurrency), [finance, Withdrawal](../../backend/crates/finance/docs/purchases-sales-withdrawals.md#withdrawal).
+**Status:** accepted by the Maestro (2026-12-26). Slice 1 (`inventory`) is built and turned off; slice 2 turns it on.
+**Backlog:** #99. **Spec:** [outbound-fifo-by-harvest](../product/features/outbound-fifo-by-harvest.md). **Replaces, once on:** [ADR 0013](0013-negative-producer-balance.md) D2. **Related:** [ADR 0008](0008-ticket-removed-at-scale.md) (§R2, §R11: a pinned harvest), [inventory, Tickets](../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets), [inventory, Concurrency](../../backend/crates/inventory/docs/integration.md#concurrency), [finance, Withdrawal](../../backend/crates/finance/docs/purchases-sales-withdrawals.md#withdrawal).
 
 ## Context
 
@@ -19,7 +19,7 @@ A ticket over several harvests makes one `Exit` of one line per harvest, all wit
 | one `Exit` with a line per harvest | widens a `CHECK` of the ledger and a rule of every movement, and needs `finance` to take several lines per movement, with new keys on sales and withdrawals, before the first ticket is split |
 | one request per harvest, from `weighing` | `weighing` would read balances and race with the stock |
 
-`TicketStockPosted` keeps its shape. `movement_id` and `negative_balance` are those of the last exit, the newest harvest, the only one that can end below zero (AC-2). `harvest_id` is `null` when there is more than one exit (D6).
+`TicketStockPosted` keeps its shape. `movement_id`, `harvest_id` and `negative_balance` are those of the last exit, the newest harvest, the only one that can end below zero (AC-2).
 
 ## D2. The exits of one posting are undone together
 
@@ -36,39 +36,22 @@ They share `created_at`, which tells them from the ticket's other postings (a ti
 
 ## D4. No migration, no stored movement changes
 
-The rule applies to the tickets posted after it is turned on. Reposting earlier ones is a separate step, after a dry run and the user's "pode aplicar" (AC-8). The dry run is a list inside the system, `GET /movements/old-exits` ([old-exits-harvest](../product/features/old-exits-harvest.md), #175).
+The rule applies to the tickets posted after it is turned on. Reposting earlier ones is a separate step, after a dry run and the user's "pode aplicar" (AC-8).
 
-## D5. Turned on (user, 2026-12-29)
+## D5. Built and turned off
 
-`inventory::subscribers` uses `OutboundHarvest::OldestFirst`. It applies to the exits posted from then on; nothing already posted is recalculated. The user confirmed the oldest first and that a harvest may be picked by hand, so a harvest named in the request always wins. He expects loads sem safra to be rare; the recorded order (sem safra first) stays. `subscribers_with(.., OutboundHarvest::MostRecent)` is the way back to ADR 0013 D2. Once `finance` charges the withdrawal fee on `covered_quantity`, that way back charges less from who has grain in two harvests: the load leaves one of them only, and what it lacks there counts as not covered.
+`inventory::subscribers` keeps ADR 0013 D2 (`OutboundHarvest::MostRecent`). `inventory::subscribers_with(.., OutboundHarvest::OldestFirst)` turns the rule on. It stays off until slice 2, because the automatic redo of a split ticket has to keep its harvests (AC-9).
 
-## D6. A split ticket posted again keeps its harvests (AC-9)
+## Slice 2 (proposed)
 
-`weighing` keeps one `posted_harvest_id`. With the last exit's harvest in it, accepting a change made at the scale would post the whole ticket in that one harvest. So:
-
-- `TicketStockPosted.harvest_id` of a split ticket is `null`, and `weighing` reposts it naming no harvest, with no change of its own.
-- For a request that names no harvest, `inventory` reads the ticket's last posting. When it was split, for the same product and owner, the new exits use only its harvests, in the order of D3. A smaller quantity takes less from the last ones; a larger one leaves the excess on the last.
-- When one of those harvests was removed since, or the company's own stock in them does not cover the ticket, it is split as a new one, instead of being refused.
-- A ticket posted in one exit, sem safra, names no harvest either and is split as a new one: sem safra first again, then the oldest harvest. It is not held there, so a ticket posted before its harvest was registered can still enter it.
-
-| Who asks for the stock again | Harvest it names | Result |
-|---|---|---|
-| a change at the scale, accepted or applied | the one picked by hand; else the harvest posted; `null` when split | kept |
-| the ticket that came back to the scale, and the rollout job | the one picked by hand, else none | kept when picked or split; else the oldest first |
-| the closing's repost of refused loads | the closed harvest | kept whole (AC-5) |
-| a person's repost | what he picks, else none | his choice; none on a split ticket keeps its harvests |
-
-This replaces the optional flag first proposed for the event: a flag would need `weighing` and `shared_kernel`, and this needs neither.
-
-## Not built
-
-1. The ticket's screen shows one movement, not all (`GET /movements?origin=ticket&origin_id=`).
-2. One fiscal note for the two sales of a truck of own grain split over two harvests (see Consequences).
-3. A correction of the harvest with a mandatory reason (AC-6). The user's answer of 2026-12-29 keeps the harvest changeable by hand, so removing the choice from the screens needs his word.
+1. **The redo keeps the harvests.** `TicketStockRequested` gains an optional flag, `false` when absent, that `weighing` sets on its automatic redo instead of naming one harvest. `inventory` then reads the ticket's last reversed posting from the ledger and gives the new exits its harvests, in its order. A smaller quantity takes less from the last ones; a larger one puts the excess on the last. `weighing` needs no column and no migration. How a harvest that was removed meanwhile is treated is decided with the slice.
+2. **The harvest is no longer chosen** on an outbound ticket's screens and in the user's repost; a correction asks for `ticket:update` and a reason (AC-6).
+3. **The ticket's screen** shows all its movements (`GET /movements?origin=ticket&origin_id=`), not one.
+4. `app` calls `subscribers_with(.., OldestFirst)`.
 
 ## Consequences
 
-- A producer's withdrawal over two harvests is two withdrawals, and the drying and cleaning fee is computed on each: the later ones take what is left of the value of the whole load at the same fee, so together they charge what a single withdrawal would, to the cent (built; withdrawals already charged keep their value). Undoing the charge of one of them never changes the others.
-- A truck of the company's own grain over two harvests is two sales. `fiscal` issues one note per sale today, so one truck would ask for two notes. One note covering both sales is the Maestro's reading of the user's decision of 2026-12-01, one NF-e per ticket ([ADR 0037](0037-sale-allocations.md) D10); it is not built, and the user is told before the release.
+- A producer's withdrawal over two harvests is two withdrawals, and the drying and cleaning fee is computed on each: its rounding can differ by one cent from a single one. Slice 2 makes the fees add up to what a single withdrawal charges, before the rule is on.
+- A truck of the company's own grain over two harvests is two sales. `fiscal` issues one note per sale today, so one truck would ask for two notes. One note covers both sales, before the rule is on for the company's own stock: the Maestro's reading of the user's decision of 2026-12-01, one NF-e per ticket ([ADR 0037](0037-sale-allocations.md) D10). The user is told before it is turned on.
 - The receipts' order of the fee table (#98) is the order of D3.
 - The allocations of #121 and the marks of #123 stay on each sale or withdrawal, one per harvest.

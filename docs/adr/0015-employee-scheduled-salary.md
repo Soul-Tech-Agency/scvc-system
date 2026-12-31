@@ -705,14 +705,6 @@ The Architect agrees with all three deviations of the audit migration. They repl
 - The month turn into C + 1 then launches nothing (C + 2 already exists), and the next turn launches C + 3. The employee always has two open months.
 - The preview shows the same months.
 
-## Amendment (user, 2026-12-29): the advance comes off the automatic salary
-
-`finance` takes the registered advances of the reference month off the payment and the payable of the scheduled salary, and keeps the gross apart. `staff` doesn't change: its events carry the gross, `ScheduledSalaryAmountChanged` answers the gross asked, and `find_salary_payments_since` returns it. Rules in [finance employee payments](../../backend/crates/finance/docs/employee-payments.md).
-
-## Amendment (user, 2026-12-29): stop and resume the launches
-
-Replaces Q-D4. `staff` keeps the stopped reference months in `staff.salary_stops`; every launch decision skips them, and a stop withdraws the launched ones with no payment through `EmployeeSalaryLaunchWithdrawn`, whose `reason` gains `stopped`. Rules in [staff salary](../../backend/crates/staff/docs/salary.md).
-
 ## Consequences
 
 - No cross-module write path is added; the rule "ports only read" holds. The cost is eventual consistency of seconds and a small status machine in `staff`.

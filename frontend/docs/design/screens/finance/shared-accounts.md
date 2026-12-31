@@ -140,10 +140,6 @@ Desktop, one link, the active company is the grain merchant:
 - 204: toast "Vínculo desfeito."; the card leaves the list; focus goes to the page heading. 404 (the other side undid it first): the same toast and the list reloads.
 - An inter-company title already open stays open and is settled as any other title (OQ-1 default; `intercompany-payment.md`).
 
-### Acertos com valores diferentes
-
-A read-only section after the links, only when a balance differs between the companies: `settle-both-sides.md` section 4.
-
 ## Actions
 
 | Action | Who | Call |

@@ -1,6 +1,6 @@
 # Enviar certificado digital
 
-**Route:** none of its own: a `Dialog` opened from `/fiscal/perfil` (see `profile.md`) and, by the link in the bell's notice, from `/fiscal/perfil?certificado=enviar` · **Layout:** App · **Users:** the owner · **Permission:** owner only (the profile and the certificate are owner only in the module)
+**Route:** none of its own: a `Dialog` opened from `/fiscal/perfil` (see `profile.md`) and, by the link in the banner, from `/fiscal/perfil?certificado=enviar` · **Layout:** App · **Users:** the owner · **Permission:** owner only (the profile and the certificate are owner only in the module)
 
 Rules: `backend/crates/fiscal/docs/profile-and-certificate.md` (Certificate, Usecases: profile set certificate, Routes, Errors). Contract: `src/infra/http/profile.rs` (`fiscal_profile_set_certificate`) and `application/usecases/profile/set_certificate.rs` (the messages). Patterns: `design-system.md` 6.3, 6.4, 6.17 (`FileInput`), 7.11, 9.
 
@@ -51,7 +51,7 @@ The password is never kept after the dialog closes, never logged, and never put 
 
 | Action | What it does | Call |
 |---|---|---|
-| Enviar certificado, Trocar certificado (submit; Enter) | validates the two fields, sends them as `multipart/form-data` with exactly the parts `file` and `password` (any other part is a 400). On 200: the dialog closes, toast "Certificado enviado.", the profile section and the status block update with the profile in the answer (`certificate.owner` and `certificate.expires_at`; the API's expiry warnings start over), the shell's certificate query is refreshed (the notice in the bell may disappear), and focus goes to the section's heading | `POST /fiscal-profile/certificate` (`fiscal_profile_set_certificate`; owner only; the route takes a body of at most 128 KB) |
+| Enviar certificado, Trocar certificado (submit; Enter) | validates the two fields, sends them as `multipart/form-data` with exactly the parts `file` and `password` (any other part is a 400). On 200: the dialog closes, toast "Certificado enviado.", the profile section and the status block update with the profile in the answer (`certificate.owner` and `certificate.expires_at`; the API's expiry warnings start over), the shell's certificate query is refreshed (the banner may disappear), and focus goes to the section's heading | `POST /fiscal-profile/certificate` (`fiscal_profile_set_certificate`; owner only; the route takes a body of at most 128 KB) |
 | Cancelar, `X`, Esc | closes with no question (what was typed can be typed again) | none |
 
 ## States and texts
@@ -80,7 +80,7 @@ The screen never repeats the API's reason with its own guess: the module's messa
 
 ## Accessibility
 
-- `role="dialog"` with the title and the description; focus starts on "Escolher arquivo" and returns to the button that opened the dialog (or to the target section of the bell's notice when opened by `?certificado=enviar`).
+- `role="dialog"` with the title and the description; focus starts on "Escolher arquivo" and returns to the button that opened the dialog (or to the link in the banner's target section when opened by `?certificado=enviar`).
 - The chosen file is announced politely ("Arquivo escolhido: certificado-boasafra.pfx, 4 KB"). The show-password button has `aria-label` "Mostrar senha" / "Ocultar senha" and `aria-pressed`.
 - Errors are tied to their fields with `aria-describedby`; a dialog-level error is `role="alert"`.
 

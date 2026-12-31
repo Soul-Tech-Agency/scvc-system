@@ -3,10 +3,10 @@ use std::fmt;
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
-use axum::http::header::{self, SET_COOKIE, USER_AGENT};
+use axum::http::header::{SET_COOKIE, USER_AGENT};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use axum::response::{AppendHeaders, IntoResponse, Response};
-use chrono::{DateTime, TimeDelta, Utc};
+use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Caller, PageMeta, RepositoryError, UseCaseError};
@@ -23,9 +23,6 @@ use crate::enterprise::value_objects::secret::Secret;
 
 const COOKIE: &str = "session";
 const COOKIE_ATTRIBUTES: &str = "HttpOnly; Secure; SameSite=Lax; Path=/";
-const DEVICE_COOKIE: &str = "device";
-const DEVICE_COOKIE_ATTRIBUTES: &str = "HttpOnly; Secure; SameSite=Lax; Path=/auth";
-const DEVICE_COOKIE_LIFETIME: TimeDelta = TimeDelta::days(60);
 
 #[derive(Deserialize, ToSchema)]
 pub struct RegisterSessionBody {
@@ -101,25 +98,6 @@ fn session_cookie(token: &Secret) -> Result<HeaderValue, UseCaseError> {
     ))
 }
 
-fn device_cookie(device: &Secret) -> Result<HeaderValue, UseCaseError> {
-    cookie(format!(
-        "{DEVICE_COOKIE}={}; {DEVICE_COOKIE_ATTRIBUTES}; Max-Age={}",
-        device.as_str(),
-        DEVICE_COOKIE_LIFETIME.num_seconds()
-    ))
-}
-
-fn device_of(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .filter_map(|pair| pair.split_once('='))
-        .find(|(name, _)| name.trim() == DEVICE_COOKIE)
-        .map(|(_, device)| device.trim().to_string())
-}
-
 fn cleared_cookie() -> Result<HeaderValue, UseCaseError> {
     cookie(format!("{COOKIE}=; {COOKIE_ATTRIBUTES}; Max-Age=0"))
 }
@@ -140,7 +118,7 @@ fn current_of(current: Option<Extension<CurrentSession>>) -> Option<Uuid> {
     responses(
         (status = 201, description = "The session, logged in; a sign-up code also confirms the account", body = SessionBody,
             headers(
-                ("Set-Cookie" = String, description = "Two headers: `session=<token>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`, and `device=<43 characters>; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=5184000`, which only recognizes this browser at its next logins"),
+                ("Set-Cookie" = String, description = "`session=<token>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`"),
                 ("Cache-Control" = String, description = "`no-store`: the session token is never kept by a cache"),
                 ("Pragma" = String, description = "`no-cache`")
             )),
@@ -171,7 +149,6 @@ pub async fn register(
                     .get(USER_AGENT)
                     .and_then(|value| value.to_str().ok())
                     .map(str::to_string),
-                device: device_of(&headers),
             },
         )
         .await?;
@@ -181,10 +158,7 @@ pub async fn register(
     };
     Ok((
         StatusCode::CREATED,
-        AppendHeaders([
-            (SET_COOKIE, session_cookie(&response.token)?),
-            (SET_COOKIE, device_cookie(&response.device)?),
-        ]),
+        [(SET_COOKIE, session_cookie(&response.token)?)],
         NO_STORE,
         Json(body),
     )

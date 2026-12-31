@@ -27,7 +27,7 @@ impl StaffPayrollEmployeeDirectory {
                 job_title: employee.job_title,
                 admitted_on: employee.admitted_on,
                 terminated_on: employee.terminated_on,
-                cost_center_id: employee.cost_center_id,
+                cost_center_id: None,
             })
             .collect())
     }
@@ -49,10 +49,10 @@ impl payroll::EmployeeDirectory for StaffPayrollEmployeeDirectory {
 
     async fn count_with_cost_center(
         &self,
-        company_id: Uuid,
-        cost_center_id: Uuid,
+        _company_id: Uuid,
+        _cost_center_id: Uuid,
     ) -> Result<i64, UseCaseError> {
-        Ok(staff::count_employees_with_cost_center(&self.pool, company_id, cost_center_id).await?)
+        Ok(0)
     }
 }
 
@@ -90,13 +90,6 @@ mod tests {
         let laborer = employee(&pool, company, "day_laborer", false).await;
         let removed = employee(&pool, company, "registered", true).await;
         let theirs = employee(&pool, elsewhere, "registered", false).await;
-        let sector = Uuid::now_v7();
-        sqlx::query("UPDATE staff.employees SET cost_center_id = $1 WHERE id = $2")
-            .bind(sector)
-            .bind(laborer)
-            .execute(&pool)
-            .await
-            .unwrap();
         let directory = StaffPayrollEmployeeDirectory::new(pool);
 
         let all = directory.all(company).await.unwrap();
@@ -108,18 +101,15 @@ mod tests {
         assert_eq!(all.len(), 2);
         let first = all.iter().find(|e| e.id == registered).unwrap();
         assert!(first.registered && first.cost_center_id.is_none());
-        let second = all.iter().find(|e| e.id == laborer).unwrap();
-        assert!(!second.registered && second.cost_center_id == Some(sector));
+        assert!(!all.iter().find(|e| e.id == laborer).unwrap().registered);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, removed);
-        for (company_id, count) in [(company, 1), (elsewhere, 0)] {
-            assert_eq!(
-                directory
-                    .count_with_cost_center(company_id, sector)
-                    .await
-                    .unwrap(),
-                count
-            );
-        }
+        assert_eq!(
+            directory
+                .count_with_cost_center(company, Uuid::now_v7())
+                .await
+                .unwrap(),
+            0
+        );
     }
 }

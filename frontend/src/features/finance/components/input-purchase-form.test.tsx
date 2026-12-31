@@ -115,49 +115,6 @@ describe("InputPurchaseFormPage", () => {
     ]);
   });
 
-  it("adds the freight of the same nota to what the supplier is paid", async () => {
-    const bodies = setup();
-    renderPage(<InputPurchaseFormPage />);
-    await fillHeader();
-    await fillItem();
-    await userEvent.click(screen.getByRole("radio", { name: "Na mesma nota" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Valor do frete" }), "100000");
-    expect(plain(screen.getByText(/^A pagar ao fornecedor/))).toBe("A pagar ao fornecedor, com o frete: R$ 13.000,00.");
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "Valor da parcela 1" })).toHaveValue("13.000,00"));
-    await userEvent.click(screen.getByRole("button", { name: "Registrar compra de insumos" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({
-      freight: { value: 100_000 },
-      installments: [{ due_on: todayInBrasilia(), amount: 1_300_000 }],
-    });
-  });
-
-  it("sends a carrier's freight apart from the supplier's parcelas", async () => {
-    const bodies = setup();
-    renderPage(<InputPurchaseFormPage />);
-    await fillHeader();
-    await fillItem();
-    await userEvent.click(screen.getByRole("radio", { name: "De uma transportadora" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Valor do frete" }), "100000");
-    await choose("Transportadora", "Posto Boa Estrada");
-    await userEvent.click(screen.getByRole("button", { name: "Registrar compra de insumos" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({
-      freight: { value: 100_000, carrier_id: PARTNER_ID, due_on: todayInBrasilia() },
-      installments: [{ due_on: todayInBrasilia(), amount: 1_200_000 }],
-    });
-  });
-
-  it("does not offer a carrier's freight without freight:create", () => {
-    setup();
-    renderPage(<InputPurchaseFormPage />, { membership: restrictedTo("input_purchase:create") });
-    expect(screen.getByRole("radio", { name: "Na mesma nota" })).toBeInTheDocument();
-    expect(screen.queryByRole("radio", { name: "De uma transportadora" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/Para frete de transportadora, peça a um dono «Fretes: Criar»\.$/),
-    ).toBeInTheDocument();
-  });
-
   it("registers a purchase already paid from an account", async () => {
     const bodies = setup();
     renderPage(<InputPurchaseFormPage />);

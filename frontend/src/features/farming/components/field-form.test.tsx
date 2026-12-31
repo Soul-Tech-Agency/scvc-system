@@ -132,42 +132,6 @@ describe("FieldFormPage, edit", () => {
     expect(bodies).toEqual([{ harvest_id: corn.id, field_id: FIELD_ID, planted_area_m2: 2_420_000 }]);
   });
 
-  it("warns when the crops of the same period pass the talhão's area, and still saves", async () => {
-    const saved = vi.spyOn(notify, "success");
-    server.use(http.post("/plantings", ({ response }) => response(201).json({ data: aPlanting({ id: "new" }) })));
-    renderPage(<FieldFormPage id={FIELD_ID} />);
-    await screen.findByRole("table", { name: "Plantios do talhão Talhão A" });
-    await userEvent.click(screen.getByRole("button", { name: "Adicionar plantio" }));
-    const dialog = await screen.findByRole("dialog", { name: "Adicionar plantio" });
-
-    expect(within(dialog).getByText(/^Cada cultura tem a própria safra/)).toBeInTheDocument();
-    expect(await within(dialog).findByText(/somam 200,00\salq\. paulista no mesmo período/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Adicionar plantio" }));
-    await waitFor(() => expect(saved).toHaveBeenCalledWith("Plantio adicionado."));
-  });
-
-  it("does not warn when the plantios together fit the talhão, nor counts the edited one twice", async () => {
-    servePlantings([aPlanting({ planted_area_m2: 1_210_000 })]);
-    renderPage(<FieldFormPage id={FIELD_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Ações do plantio Soja 2025/26" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Editar plantio" }));
-    const editing = await screen.findByRole("dialog", { name: "Editar plantio" });
-    const area = within(editing).getByRole("textbox", { name: "Área plantada" });
-    await userEvent.clear(area);
-    await userEvent.type(area, "100");
-    expect(within(editing).queryByText(/no mesmo período/)).not.toBeInTheDocument();
-    await userEvent.click(within(editing).getByRole("button", { name: "Cancelar" }));
-
-    await userEvent.click(screen.getByRole("button", { name: "Adicionar plantio" }));
-    const adding = await screen.findByRole("dialog", { name: "Adicionar plantio" });
-    await waitFor(() => expect(within(adding).getByRole("combobox", { name: "Safra" })).toHaveTextContent("Milho safrinha 2026"));
-    expect(await within(adding).findByText(/somam 150,00\salq\. paulista/)).toBeInTheDocument();
-    const added = within(adding).getByRole("textbox", { name: "Área plantada" });
-    await userEvent.clear(added);
-    await userEvent.type(added, "50");
-    await waitFor(() => expect(within(adding).queryByText(/no mesmo período/)).not.toBeInTheDocument());
-  });
-
   it("refuses a planted area above the talhão's", async () => {
     renderPage(<FieldFormPage id={FIELD_ID} />);
     await screen.findByRole("table", { name: "Plantios do talhão Talhão A" });

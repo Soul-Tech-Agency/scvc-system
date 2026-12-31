@@ -85,7 +85,7 @@ mod tests {
         let live = key(&pool, company, false, "invoice:create").await;
         let revoked_batch = open_batch(&pool, company, revoked).await;
         let live_batch = open_batch(&pool, company, live).await;
-        let gateways = fiscal::FiscalGateways::new([7; 32], Default::default()).unwrap();
+        let gateways = fiscal::FiscalGateways::new([7; 32]).unwrap();
 
         fiscal::expire_invoice_imports(
             pool.clone(),

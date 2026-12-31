@@ -27,7 +27,6 @@ pub struct ListStockBalancesRequest {
     pub include_zero: bool,
     pub negative: bool,
     pub exclude_closed_harvests: bool,
-    pub exclude_dismissed: bool,
 }
 
 pub struct ListStockBalancesResponse {
@@ -79,7 +78,6 @@ impl ListStockBalancesUseCase {
             include_zero: request.include_zero,
             negative: request.negative,
             without_harvests: Vec::new(),
-            not_dismissed_by: request.exclude_dismissed.then(|| actor.user_id()).flatten(),
         };
         if request.exclude_closed_harvests {
             filter.without_harvests = self
@@ -201,7 +199,6 @@ mod tests {
             include_zero: false,
             negative: false,
             exclude_closed_harvests: false,
-            exclude_dismissed: false,
         }
     }
 
@@ -262,7 +259,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_closed_harvests_leave_the_list_only_when_asked_except_the_companys_own_negative() {
+    async fn the_closed_harvests_leave_the_list_only_when_asked_and_only_in_their_company() {
         let company_id = Uuid::now_v7();
         let soybean = soybean(company_id);
         let (closed, open) = (Uuid::now_v7(), Uuid::now_v7());
@@ -272,8 +269,7 @@ mod tests {
                 (company_id, soybean.id(), Some(Uuid::now_v7()), None),
                 -1,
                 0,
-            )
-            .with_balance((company_id, soybean.id(), None, Some(closed)), -500, 0);
+            );
         for (harvest_id, count) in [(closed, 3), (open, 2)] {
             for _ in 0..count {
                 let key = (
@@ -309,17 +305,16 @@ mod tests {
         let first = usecase.handle(&actor, page(1, true)).await.unwrap();
         let second = usecase.handle(&actor, page(2, true)).await.unwrap();
 
-        assert_eq!(all.meta.total, 7);
-        assert_eq!((first.meta.total, second.meta.total), (4, 4));
-        assert_eq!((first.data.len(), second.data.len()), (2, 2));
-        let in_closed: Vec<_> = first
-            .data
-            .iter()
-            .chain(&second.data)
-            .filter(|balance| balance.harvest_id() == Some(closed))
-            .collect();
-        assert_eq!(in_closed.len(), 1);
-        assert_eq!(in_closed[0].owner_id(), None);
+        assert_eq!(all.meta.total, 6);
+        assert_eq!((first.meta.total, second.meta.total), (3, 3));
+        assert_eq!((first.data.len(), second.data.len()), (2, 1));
+        assert!(
+            first
+                .data
+                .iter()
+                .chain(&second.data)
+                .all(|balance| balance.harvest_id() != Some(closed))
+        );
     }
 
     #[tokio::test]

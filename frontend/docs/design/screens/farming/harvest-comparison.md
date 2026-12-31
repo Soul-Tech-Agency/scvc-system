@@ -8,7 +8,7 @@ Rules: `backend/crates/farming/docs/costs-and-yield.md` (the figures, Usecases: 
 
 For one safra, put every talhão side by side: how much it cost, how much it produced, and what each saca cost. It answers "which talhão costs more, which yields more, what was my cost per saca on each", so the owner compares talhões and plans the next safra (the user stories of the feature).
 
-Each line is a plantio. Its **cost** is what the talhão spent in the safra: the products of its applications lançadas no estoque, at their average cost, plus the expenses tied to it (paid or not). Only the talhão's own costs count: the farm's general expenses are not shared among talhões; they are on a line of their own, outside the costs (Outside the talhões). Its **productivity** and **cost per saca** use the **peso final** of its colheitas (after the discounts). A plantio without colheita shows its cost and "—" for the rest.
+Each line is a plantio. Its **cost** is what the talhão spent in the safra: the products of its applications lançadas no estoque, at their average cost, plus the expenses tied to it (paid or not). Only the talhão's own costs count: the farm's general expenses are not shared among talhões. Its **productivity** and **cost per saca** use the **peso final** of its colheitas (after the discounts). A plantio without colheita shows its cost and "—" for the rest.
 
 The page is a reading page. The way to change a number is the applications, the expenses, and the colheitas; each line is a link to its plantio (`planting.md`), where the applications are listed with their dates.
 
@@ -36,8 +36,8 @@ Desktop:
 | | Total da safra 154,00 alq. R$ 988.400,00 R$ 6.418,18   21.620,00 sc   140,39 sc/alq.   R$ 45,72    | |
 | +--------------------------------------------------------------------------------------------------+ |
 | O custo é o que o talhão gastou na safra: os produtos das aplicações lançadas no estoque e as       |
-| despesas ligadas a ele, pagas ou não, menos os descontos e o que o fornecedor não cobrou. A          |
-| produtividade e o custo por saca usam o peso final, depois dos descontos.                            |
+| despesas ligadas a ele, pagas ou não. A produtividade e o custo por saca usam o peso final, depois  |
+| dos descontos.                                                                                       |
 +------------------------------------------------------------------------------------------------------+
 ```
 
@@ -76,22 +76,7 @@ The default safra is the one in progress that started last (else the latest); th
 
 The order is the API's: by the propriedade's name (those without one first), then the talhão's. A figure the API gives as `null` is "—" with the hidden text "sem colheita" (colheita columns) or "não informado". The totals line is the API's, never the sum of the rows on the screen. A plantio of a removed talhão still appears, as history.
 
-Row actions: **Ver custos e aplicações** (goes to `/lavoura/plantios/{planting_id}`), **Registrar aplicação** (owner or `field_application:create` with `harvest:read`, `field:read` and `product:read`; `/lavoura/aplicacoes/nova?plantio={id}`), **Registrar colheita** (owner or `field_harvest:create`; `/lavoura/colheitas/nova?plantio={id}`), **Editar plantio** (owner or `field:update`; opens `PlantingDialog`).
-
-## Outside the talhões
-
-A section after the notes, `h2` "Fora dos talhões", for whoever opens the page (user, 2026-12-29). Four labelled `Money` values, two by two from 768 px, side by side from 1024 px, and one below the other on a phone:
-
-| Label | API field |
-|---|---|
-| "Produtos aplicados nos talhões" | `applications_total` |
-| "Usado na safra, fora dos talhões" | `used_outside_fields`; with the products applied, it is the cost Safras shows |
-| "Despesas gerais do período" | `general_expenses` |
-| "Juros e multas das contas dos talhões" | `interest_total` |
-
-Below them: "Destes valores, só os produtos aplicados entram no custo dos talhões. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas." The section is not shown in the empty states. Its texts are proposals.
-
-With `payroll_hidden`, a line after the notes of the table says "Sem os gastos com pessoal: você não tem permissão para ver." (the dashboard's text).
+Row actions: **Ver custos e aplicações** (goes to `/lavoura/plantios/{planting_id}`), **Registrar aplicação** (owner or `field_application:create`; `/lavoura/aplicacoes/nova?plantio={id}`), **Registrar colheita** (owner or `field_harvest:create`; `/lavoura/colheitas/nova?plantio={id}`), **Editar plantio** (owner or `field:update`; opens `PlantingDialog`).
 
 ## Actions
 

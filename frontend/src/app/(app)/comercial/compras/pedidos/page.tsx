@@ -3,8 +3,7 @@ import { Suspense } from "react";
 
 import { FreshPage } from "@/components/shared/fresh-page";
 import { LoadingState } from "@/components/shared/loading-state";
-
-import { PurchaseRequestsRouteView } from "./purchase-requests-route-view";
+import { PurchaseRequestsPage } from "@/features/procurement/components/purchase-requests-page";
 
 export const metadata: Metadata = { title: "Pedidos de compra" };
 
@@ -12,7 +11,7 @@ export default function PurchaseRequestsRoute() {
   return (
     <FreshPage>
       <Suspense fallback={<LoadingState />}>
-        <PurchaseRequestsRouteView />
+        <PurchaseRequestsPage />
       </Suspense>
     </FreshPage>
   );

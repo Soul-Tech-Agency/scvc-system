@@ -89,7 +89,7 @@ export function SalaryFields<T extends SalaryForm & FieldValues, O>({
       <FormField
         control={control}
         name={"salary" as Path<T>}
-        label="Salário mensal bruto"
+        label="Salário mensal"
         description="O valor fixo de cada mês."
         note={salaryNote}
         render={({ field, controlProps }) => (

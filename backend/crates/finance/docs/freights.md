@@ -19,8 +19,6 @@ The freight of a trip.
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
-The freight of an input purchase (`docs/input-purchases.md`) is registered with it: `Fob`, paid by the company, `Fixed`, without a ticket. While the purchase stands, `update` and `remove` refuse it (`freight_of_input_purchase`), because its value is already in the cost of the stock; the payable's installments still change through title `update`.
-
 ### Value objects
 
 - `FreightTerms`: `Cif` or `Fob`. Stored as `cif` / `fob`.
@@ -35,7 +33,7 @@ The freight of an input purchase (`docs/input-purchases.md`) is registered with 
 | register | owner or `freight:create` | see Freight; when `company_pays`, generates the payable to the carrier in the same transaction; with an `Idempotency-Key`, the same request again answers the freight it saved (see Retries of a register) |
 | get / list | owner or `freight:read` | filters: `ticket_id`, `carrier_id`, `company_pays`, a period |
 | update | owner or `freight:update` | any field but `ticket_id`; when `company_pays`, recalculates the value; the payable changes only when the value, the due date, or the carrier changes, and then only while it has no settlement (`title_has_settlements`); a change that keeps them (e.g., only `terms`, without a ticket) is allowed with a settled payable, which stays as it is |
-| remove | owner or `freight:delete` | only while its payable has no settlement; the payable is reversed ("Estornada", `docs/titles-and-settlements.md`) |
+| remove | owner or `freight:delete` | only while its payable has no settlement; removes the payable too |
 
 ## Retries of a register
 
@@ -45,7 +43,6 @@ The freight of an input purchase (`docs/input-purchases.md`) is registered with 
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `freight_of_input_purchase` | 422 | Este frete já entrou no custo de uma compra de insumos e não muda mais. Se faltou algum valor, lance uma despesa ligada ao talhão. Se a compra está errada, estorne a compra. | freight `update` or `remove` of the freight of an input purchase that stands |
 | `freight_payer_fixed` | 422 | Quem paga o frete não muda depois de registrado. Remova o frete e registre de novo. | freight `update` that would change `company_pays` |
 
 ## Tables

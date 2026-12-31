@@ -7,16 +7,8 @@ export function InvoiceRoute({ id }: { id: string }) {
   return (
     <InvoicePage
       id={id}
-      renderCategory={({ id: fieldId, value, onChange, kind, onBlur, ref, invalid }) => (
-        <CategorySelect
-          id={fieldId}
-          value={value}
-          onChange={onChange}
-          kind={kind}
-          onBlur={onBlur}
-          ref={ref}
-          aria-invalid={invalid || undefined}
-        />
+      renderCategory={({ id: fieldId, value, onChange, kind, onBlur, invalid }) => (
+        <CategorySelect id={fieldId} value={value} onChange={onChange} kind={kind} onBlur={onBlur} aria-invalid={invalid || undefined} />
       )}
     />
   );

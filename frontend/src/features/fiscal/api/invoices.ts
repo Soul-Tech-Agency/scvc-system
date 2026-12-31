@@ -4,38 +4,25 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
-  type QueryClient,
 } from "@tanstack/react-query";
 
-import { useCan } from "@/lib/account/active-company-context";
-import { ApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
-import { fileNameFromDisposition } from "@/lib/files";
-import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
 import {
   fetchInvoices,
   invoiceKeys,
   issueStatusOf,
-  type DownloadedFile,
   type Invoice,
   type InvoiceIssueStatus,
   type InvoiceListParams,
 } from "@/lib/records/invoices";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
-import { importKeys } from "../import/import-queries";
-import { isLinkingPurchase } from "../lib/note-purchase";
-import { isNotFound } from "../lib/page-errors";
-
 export const ATTACH_INVOICE_PATH = "/invoices";
-const NOTE_GONE = "Esta nota não existe mais.";
 
 export type UpdateInvoiceBody = components["schemas"]["UpdateInvoiceBody"];
-export type CorrectInvoiceBody = components["schemas"]["CorrectInvoiceBody"];
 export type AttachInvoiceForm = components["schemas"]["AttachInvoiceForm"];
-export type DetailedInvoice = components["schemas"]["InvoiceDetailData"];
 
 export type AttachInvoiceParts = {
   xml: File | null;
@@ -47,7 +34,7 @@ export function attentionParams(status: InvoiceIssueStatus): InvoiceListParams {
   return { direction: "issued", status, per_page: 1 };
 }
 
-export async function fetchInvoice(id: string, signal?: AbortSignal): Promise<DetailedInvoice> {
+export async function fetchInvoice(id: string, signal?: AbortSignal): Promise<Invoice> {
   return dataOf(await api.GET("/invoices/{id}", { params: { path: { id } }, signal })).data;
 }
 
@@ -59,26 +46,6 @@ export async function cancelInvoice(id: string, reason: string): Promise<Invoice
   return dataOf(
     await api.POST("/invoices/{id}/cancel", { params: { path: { id } }, body: { reason } }),
   ).data;
-}
-
-export async function correctInvoice(id: string, body: CorrectInvoiceBody) {
-  return dataOf(await api.POST("/invoices/{id}/corrections", { params: { path: { id } }, body })).data;
-}
-
-export async function downloadCorrectionFile(
-  invoice: Pick<Invoice, "id" | "access_key">,
-  sequence: number,
-): Promise<DownloadedFile> {
-  const result = await api.GET("/invoices/{id}/corrections/{sequence}/xml", {
-    params: { path: { id: invoice.id, sequence } },
-    parseAs: "blob",
-  });
-  return {
-    blob: dataOf(result),
-    fileName:
-      fileNameFromDisposition(result.response.headers.get("Content-Disposition")) ??
-      `${invoice.access_key ?? invoice.id}-cce-${sequence}.xml`,
-  };
 }
 
 export async function removeInvoice(id: string): Promise<Invoice> {
@@ -123,14 +90,6 @@ export function invoiceQueryOptions(id: string) {
   });
 }
 
-export async function readNoteAgain(queryClient: QueryClient, id: string): Promise<void> {
-  try {
-    await queryClient.fetchQuery({ ...invoiceQueryOptions(id), staleTime: 0 });
-  } catch (error) {
-    throw isNotFound(error) ? new ApiError({ status: 404, code: "not_found", message: NOTE_GONE }) : error;
-  }
-}
-
 export function useInvoices(params: InvoiceListParams) {
   return useQuery({
     queryKey: invoiceKeys.list(params),
@@ -148,36 +107,14 @@ export function useAttentionCount(status: InvoiceIssueStatus) {
   });
 }
 
-export function usePurchaseNotes(purchaseId: string | null, { enabled = true } = {}) {
-  const canRead = useCan("invoice:read");
-  const params: InvoiceListParams = {
-    operation: "purchase",
-    operation_id: purchaseId ?? "",
-    direction: "received",
-    per_page: 100,
-  };
-  return useQuery({
-    queryKey: invoiceKeys.list(params),
-    queryFn: ({ signal }) => fetchInvoices(params, signal),
-    enabled: enabled && canRead && purchaseId !== null,
-  });
-}
-
 export function useInvoice(id: string) {
   const wait = useWaitWindow(ANOTHER_MODULE_WINDOW);
   const query = useQuery({
     ...invoiceQueryOptions(id),
-    refetchInterval: wait.refetchWhile(
-      (invoice: Invoice) => issueStatusOf(invoice) === "processing" || isLinkingPurchase(invoice),
-    ),
+    refetchInterval: wait.refetchWhile((invoice: Invoice) => issueStatusOf(invoice) === "processing"),
     refetchIntervalInBackground: false,
   });
   return { query, timedOut: wait.timedOut, restartWait: wait.restart };
-}
-
-function refreshNotes(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
-  return queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() });
 }
 
 function useInvoiceMutation<TVariables>(mutationFn: (variables: TVariables) => Promise<Invoice>) {
@@ -185,12 +122,9 @@ function useInvoiceMutation<TVariables>(mutationFn: (variables: TVariables) => P
   return useMutation({
     mutationFn,
     onSuccess: (invoice) => {
-      queryClient.setQueryData<Invoice>(invoiceKeys.detail(invoice.id), (read) => ({ ...read, ...invoice }));
+      queryClient.setQueryData(invoiceKeys.detail(invoice.id), invoice);
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: importKeys.all });
-      return refreshNotes(queryClient);
-    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() }),
   });
 }
 
@@ -202,24 +136,8 @@ export function useCancelInvoice(id: string) {
   return useInvoiceMutation((reason: string) => cancelInvoice(id, reason));
 }
 
-export function useCorrectInvoice(id: string) {
-  return useMutation({ mutationFn: (body: CorrectInvoiceBody) => correctInvoice(id, body) });
-}
-
 export function useUpdateInvoice(id: string) {
   return useInvoiceMutation((body: UpdateInvoiceBody) => updateInvoice(id, body));
-}
-
-export function useLinkInvoice(id: string) {
-  const queryClient = useQueryClient();
-  return useInvoiceMutation(async (link: Pick<UpdateInvoiceBody, "operation" | "operation_id">) => {
-    try {
-      return await updateInvoice(id, { ...link, expected_operation_id: null });
-    } catch (error) {
-      if (isNotFound(error)) await readNoteAgain(queryClient, id);
-      throw error;
-    }
-  });
 }
 
 export function useAttachInvoice() {
@@ -231,7 +149,7 @@ export function useAttachInvoice() {
     onSuccess: ({ invoice, alreadySaved }) => {
       if (!alreadySaved) queryClient.setQueryData(invoiceKeys.detail(invoice.id), invoice);
     },
-    onSettled: () => refreshNotes(queryClient),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() }),
   });
 }
 
@@ -242,6 +160,6 @@ export function useRemoveInvoice() {
     onSuccess: (invoice) => {
       queryClient.removeQueries({ queryKey: invoiceKeys.detail(invoice.id) });
     },
-    onSettled: () => refreshNotes(queryClient),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() }),
   });
 }

@@ -24,10 +24,11 @@ pub struct StockBalanceRecord {
 
 impl StockBalance {
     pub fn restore(record: StockBalanceRecord) -> Result<Self, DomainError> {
-        if (record.quantity < 0 && record.value != 0) || record.value < 0 {
+        let negative_allowed = record.owner_id.is_some() && record.value == 0;
+        if (record.quantity < 0 && !negative_allowed) || record.value < 0 {
             return Err(DomainError::Invalid {
                 field: "quantity",
-                message: "Um saldo negativo não tem valor.".to_string(),
+                message: "Só o saldo de um parceiro fica negativo.".to_string(),
             });
         }
         Ok(Self {
@@ -147,28 +148,18 @@ mod tests {
     }
 
     #[test]
-    fn the_companys_balance_without_value_may_be_negative() {
-        let soybean = product(
-            ProductCategory::Grain(Crop::Soybean),
-            MeasurementUnit::Kilogram,
+    fn a_negative_balance_cannot_be_restored() {
+        assert!(
+            StockBalance::restore(StockBalanceRecord {
+                company_id: Uuid::now_v7(),
+                product_id: Uuid::now_v7(),
+                owner_id: None,
+                harvest_id: None,
+                quantity: -1,
+                value: 0,
+            })
+            .is_err()
         );
-        let negative = balance(-1, 0);
-
-        assert!(negative.is_negative());
-        assert_eq!(negative.average_cost(&soybean), None);
-        for (quantity, value) in [(-1, 10), (10, -1)] {
-            assert!(
-                StockBalance::restore(StockBalanceRecord {
-                    company_id: Uuid::now_v7(),
-                    product_id: Uuid::now_v7(),
-                    owner_id: None,
-                    harvest_id: None,
-                    quantity,
-                    value,
-                })
-                .is_err()
-            );
-        }
     }
 
     #[test]

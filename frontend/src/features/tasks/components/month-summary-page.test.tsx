@@ -102,23 +102,6 @@ describe("MonthSummaryPage", () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
-  it("ends Por área with the tasks without an area, and opens them (AC-29)", async () => {
-    serveSummary(
-      aSummary({
-        areas: [
-          { id: AREA_ID, name: "Silos e Armazenagem", figures: someFigures() },
-          { id: null, name: null, figures: someFigures({ open: 2 }) },
-        ],
-      }),
-    );
-    renderPage(<MonthSummaryPage />);
-
-    const areas = await screen.findByRole("table", { name: "Tarefas por área em outubro de 2026" });
-    const row = within(areas).getAllByRole("row")[2];
-    expect(within(row).getByRole("rowheader")).toHaveTextContent("Sem área");
-    expect(within(row).getByRole("link", { name: "2, tarefas abertas sem área" })).toHaveAttribute("href", "/tarefas?area=sem");
-  });
-
   it("moves between months and blocks the future", async () => {
     const served = serveSummary();
     renderPage(<MonthSummaryPage />);

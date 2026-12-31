@@ -72,9 +72,6 @@ impl InputPurchaseRepository for FakeFinance {
                     && filter
                         .in_barter
                         .is_none_or(|wanted| in_barter(purchase.id()) == wanted)
-                    && ((filter.alike_supplier_id.is_none() && filter.alike_category_id.is_none())
-                        || filter.alike_supplier_id == Some(purchase.supplier_id())
-                        || filter.alike_category_id == Some(purchase.category_id()))
             })
             .cloned()
             .collect();
@@ -87,30 +84,6 @@ impl InputPurchaseRepository for FakeFinance {
         });
         drop(state);
         Ok(paginate(purchases, page))
-    }
-
-    async fn has_freight(
-        &self,
-        company_id: Uuid,
-        freight_id: Uuid,
-    ) -> Result<bool, RepositoryError> {
-        Ok(self.state().input_purchases.iter().any(|purchase| {
-            purchase.company_id() == company_id
-                && purchase.freight_id() == Some(freight_id)
-                && !purchase.is_undone()
-        }))
-    }
-
-    async fn has_undone_freight(
-        &self,
-        company_id: Uuid,
-        freight_id: Uuid,
-    ) -> Result<bool, RepositoryError> {
-        Ok(self.state().input_purchases.iter().any(|purchase| {
-            purchase.company_id() == company_id
-                && purchase.freight_id() == Some(freight_id)
-                && purchase.is_undone()
-        }))
     }
 
     async fn barter_contracts(

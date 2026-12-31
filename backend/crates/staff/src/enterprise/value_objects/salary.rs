@@ -19,8 +19,7 @@ pub const DAY_LABORER_MESSAGE: &str = "Diarista é pago por dia trabalhado.";
 pub const PAY_DAY_MESSAGE: &str = "Escolha o dia do pagamento, de 1 a 28.";
 pub const REGISTERED_PAY_DAY_MESSAGE: &str = "O Registrado recebe no 5º dia útil do mês.";
 pub const CATEGORY_REQUIRED: &str = "Escolha a categoria.";
-pub const STOP_MESSAGE: &str =
-    "Para não lançar mais, use Parar de lançar na página do funcionário.";
+pub const STOP_MESSAGE: &str = "Para parar de lançar, desligue o funcionário.";
 pub const TERMINATED_MESSAGE: &str = "Funcionário desligado: nenhum mês novo é lançado.";
 const OUT_OF_CALENDAR: &str = "Data fora do calendário.";
 /// The salary's business day: Monday to Saturday, without national holidays (Q4).
@@ -118,17 +117,6 @@ fn checked_amount(amount: i64) -> Result<i64, DomainError> {
     }
 }
 
-/// The amount of one month edited by hand, in the limits of the salary.
-pub fn edited_amount(amount: Option<i64>) -> Result<i64, DomainError> {
-    let refuse = |message| invalid("amount", message);
-    match amount {
-        None => Err(refuse("Informe o valor.")),
-        Some(amount) if amount <= 0 => Err(refuse("Informe um valor maior que zero.")),
-        Some(amount) if amount > MAX_SALARY => Err(refuse(SALARY_TOO_HIGH)),
-        Some(amount) => Ok(amount),
-    }
-}
-
 /// A field of a request: `None` absent, `Some(None)` sent as `null`.
 pub type Field<T> = Option<Option<T>>;
 
@@ -155,7 +143,6 @@ pub struct SalaryTerms {
     due_rule: SalaryDueRule,
     category_id: Uuid,
     starts_month: Month,
-    informed_paid_month: Option<Month>,
 }
 
 pub struct SalaryTermsRecord {
@@ -164,7 +151,6 @@ pub struct SalaryTermsRecord {
     pub pay_day: Option<i16>,
     pub category_id: Uuid,
     pub starts_month: NaiveDate,
-    pub informed_paid_month: Option<NaiveDate>,
 }
 
 impl SalaryTerms {
@@ -174,7 +160,6 @@ impl SalaryTerms {
             due_rule: SalaryDueRule::restore(&record.due_rule, record.pay_day)?,
             category_id: record.category_id,
             starts_month: Month::restore(record.starts_month)?,
-            informed_paid_month: record.informed_paid_month.map(Month::restore).transpose()?,
         })
     }
 
@@ -241,7 +226,6 @@ impl SalaryTerms {
             due_rule,
             category_id,
             starts_month: current.map_or(starts_month, |terms| terms.starts_month),
-            informed_paid_month: current.and_then(|terms| terms.informed_paid_month),
         }))
     }
 
@@ -254,14 +238,6 @@ impl SalaryTerms {
     pub fn starting(self, starts_month: Month) -> Self {
         Self {
             starts_month,
-            ..self
-        }
-    }
-
-    /// The terms with the reference month informed as already paid at the first set.
-    pub fn informing_paid(self, informed_paid_month: Option<Month>) -> Self {
-        Self {
-            informed_paid_month,
             ..self
         }
     }
@@ -284,10 +260,6 @@ impl SalaryTerms {
 
     pub fn starts_month(&self) -> Month {
         self.starts_month
-    }
-
-    pub fn informed_paid_month(&self) -> Option<Month> {
-        self.informed_paid_month
     }
 }
 
@@ -316,41 +288,9 @@ pub fn admission_past_launch_message(due_month: Month) -> String {
     )
 }
 
-/// The days of `reference` from the admission to its end: every day of a month after the
-/// admission month (FOL F2, user 2026-12-29). Calendar days, as the month's total is. A
-/// termination counts only in the admission month: any other one pays the full month.
-pub fn worked_days(
-    reference: Month,
-    admitted_on: NaiveDate,
-    terminated_on: Option<NaiveDate>,
-) -> i16 {
-    let last_day = terminated_on
-        .filter(|day| Month::of(*day) == reference && Month::of(admitted_on) == reference);
-    reference
-        .days()
-        .filter(|day| *day >= admitted_on && last_day.is_none_or(|last_day| *day <= last_day))
-        .fold(0, |days, _| days + 1)
-}
-
-fn month_days(reference: Month) -> i16 {
-    worked_days(reference, reference.first_day(), None)
-}
-
-/// `worked` when it is less than the whole month.
-pub fn partial_days(reference: Month, worked: i16) -> Option<i16> {
-    (worked < month_days(reference)).then_some(worked)
-}
-
-/// The salary of `reference` for the days worked, half up to the cent, never zero.
-pub fn proportional(amount: i64, reference: Month, worked: i16) -> i64 {
-    let month_days = i64::from(month_days(reference));
-    ((2 * amount * i64::from(worked) + month_days) / (2 * month_days)).max(1)
-}
-
 /// The month the schedule starts at when the salary is first set (Erratum 4, E4-1, user
 /// answer 1a): the current month `C`, unless the employee was admitted before `C` and
-/// finance already has a `Salário` payment for `reference_month_for(C)`, or that month was
-/// informed as already paid (FOL F2b); then `C + 1`.
+/// finance already has a `Salário` payment for `reference_month_for(C)`; then `C + 1`.
 pub fn first_starts_month(current: Month, admitted_on: NaiveDate, already_paid: bool) -> Month {
     if Month::of(admitted_on) < current && already_paid {
         current.next()
@@ -430,47 +370,6 @@ pub fn older_than(at: DateTime<Utc>, now: DateTime<Utc>, hours: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_admission_month_pays_the_calendar_days_from_the_admission() {
-        let day = |text: &str| text.parse::<NaiveDate>().unwrap();
-        let november = Month::parse("2026-11").unwrap();
-        let worked = worked_days(november, day("2026-11-20"), None);
-
-        assert_eq!(worked, 11);
-        assert_eq!(proportional(300_000, november, worked), 110_000);
-        assert_eq!(partial_days(november, worked), Some(11));
-        for admitted_on in ["2026-11-01", "2026-10-20"] {
-            let worked = worked_days(november, day(admitted_on), None);
-            assert_eq!(worked, 30);
-            assert_eq!(proportional(300_000, november, worked), 300_000);
-            assert_eq!(partial_days(november, worked), None);
-        }
-    }
-
-    #[test]
-    fn a_termination_counts_only_in_the_admission_month() {
-        let day = |text: &str| text.parse::<NaiveDate>().unwrap();
-        let november = Month::parse("2026-11").unwrap();
-        let worked = |admitted_on: &str, terminated_on: &str| {
-            worked_days(november, day(admitted_on), Some(day(terminated_on)))
-        };
-
-        assert_eq!(worked("2026-11-20", "2026-11-22"), 3);
-        assert_eq!(worked("2026-11-20", "2026-11-20"), 1);
-        assert_eq!(worked("2026-11-20", "2026-12-05"), 11);
-        assert_eq!(worked("2026-10-20", "2026-11-22"), 30);
-    }
-
-    #[test]
-    fn a_proportional_amount_rounds_half_up_and_is_never_zero() {
-        let november = Month::parse("2026-11").unwrap();
-
-        assert_eq!(proportional(45, november, 1), 2);
-        assert_eq!(proportional(44, november, 1), 1);
-        assert_eq!(proportional(1, november, 1), 1);
-        assert_eq!(proportional(100, Month::parse("2028-02").unwrap(), 29), 100);
-    }
 
     fn month(text: &str) -> Month {
         Month::parse(text).unwrap()
@@ -876,7 +775,6 @@ mod tests {
             pay_day,
             category_id: Uuid::now_v7(),
             starts_month: date("2026-11-01"),
-            informed_paid_month: None,
         };
 
         assert!(SalaryTerms::restore(record("fifth_business_day", None, 1)).is_ok());
@@ -885,16 +783,5 @@ mod tests {
         assert!(SalaryTerms::restore(record("fifth_business_day", Some(5), 1)).is_err());
         assert!(SalaryTerms::restore(record("fixed_day", Some(29), 1)).is_err());
         assert!(SalaryTerms::restore(record("fifth_business_day", None, 0)).is_err());
-        let informed = |day: &str| {
-            SalaryTerms::restore(SalaryTermsRecord {
-                informed_paid_month: Some(date(day)),
-                ..record("fifth_business_day", None, 1)
-            })
-        };
-        assert_eq!(
-            informed("2026-10-01").unwrap().informed_paid_month(),
-            Some(month("2026-10"))
-        );
-        assert!(informed("2026-10-02").is_err());
     }
 }

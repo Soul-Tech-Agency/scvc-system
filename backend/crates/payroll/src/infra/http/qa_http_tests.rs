@@ -25,7 +25,6 @@ use super::staged::NoStagedUploads;
 use super::{Ports, routes, usecases};
 use crate::application::ports::clock::FixedClock;
 use crate::application::ports::fakes::FakeDirectories;
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::usecases::company::purge::{
     PurgeCompanyPayrollRequest, PurgeCompanyPayrollUseCase,
 };
@@ -92,7 +91,6 @@ impl Env {
                 fields: self.directories.clone(),
                 finance: self.directories.clone(),
                 storage: self.storage.clone(),
-                closed_months: Arc::new(FakeClosedMonths::default()),
             },
             Arc::new(NoStagedUploads),
             Arc::new(FixedClock(now.parse::<DateTime<Utc>>().unwrap())),
@@ -1105,7 +1103,7 @@ async fn qa_p2_upload_limits_xls_and_xlsx(pool: PgPool) {
             "{name}: tells to save as xlsx or csv"
         );
     }
-    // A broken .xlsx (by name and by zip magic): recognised, never parsed as CSV.
+    // .xlsx (by name and by zip magic): recognised, answers xlsx_unavailable, never parsed as CSV.
     for (name, bytes) in [
         ("f.xlsx", b"PK\x03\x04rest".to_vec()),
         ("f.dat", b"PK\x03\x04rest".to_vec()),
@@ -1114,7 +1112,7 @@ async fn qa_p2_upload_limits_xls_and_xlsx(pool: PgPool) {
         let body = reply.json();
         let text = reply.text();
         assert!(
-            text.contains("file_unreadable"),
+            text.contains("xlsx_unavailable"),
             "{name}: {} {text}",
             reply.status
         );

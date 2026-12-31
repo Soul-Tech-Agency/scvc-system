@@ -364,10 +364,7 @@ async fn removing_a_marked_ticket_ends_the_mark_and_frees_the_exit(pool: PgPool)
     RemoveTicketUseCase::new(marking.tickets(), marking.pg.sources())
         .handle(
             &owner(marking.pg.company_id()),
-            RemoveTicketRequest {
-                id: first.id(),
-                reason: "Ticket duplicado".to_string(),
-            },
+            RemoveTicketRequest { id: first.id() },
         )
         .await
         .unwrap();

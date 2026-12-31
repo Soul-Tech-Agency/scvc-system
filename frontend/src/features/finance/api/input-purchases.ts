@@ -16,7 +16,6 @@ import {
   cardBillKeys,
   cardKeys,
   financeAccountKeys,
-  freightKeys,
   inputPurchaseKeys,
   titleKeys,
   transactionKeys,
@@ -70,15 +69,6 @@ export function inputPurchaseQueryOptions(id: string) {
   });
 }
 
-export function alikeInputPurchasesQueryOptions(supplierId: string | null, categoryId: string | null) {
-  const params = { supplier_id: supplierId ?? undefined, category_id: categoryId ?? undefined };
-  return queryOptions({
-    queryKey: [...inputPurchaseKeys.lists(), "alike", params] as const,
-    queryFn: async ({ signal }) =>
-      dataOf(await api.GET("/input-purchases/alike", { params: { query: params }, signal })).data,
-  });
-}
-
 export function useInputPurchases(params: InputPurchaseListParams) {
   return useQuery({ ...inputPurchaseListQueryOptions(params), placeholderData: keepPreviousData });
 }
@@ -87,7 +77,6 @@ function refreshAfterInputPurchase(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-    queryClient.invalidateQueries({ queryKey: freightKeys.all }),
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),

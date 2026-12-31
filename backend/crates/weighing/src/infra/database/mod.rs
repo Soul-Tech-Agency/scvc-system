@@ -5,79 +5,6 @@ macro_rules! normalized_code {
     };
 }
 
-/// Whether the ticket `n` may be the redo of `o`, deleted at the scale; the 48 hours around the
-/// deletion are the caller's.
-macro_rules! may_redo {
-    () => {
-        "n.scale_id = o.scale_id AND n.direction = o.direction AND n.id <> o.id
-               AND (SELECT p.alias_id FROM weighing.ticket_participants p
-                    WHERE p.ticket_id = n.id AND p.partner_type = 'producer')
-                   IS NOT DISTINCT FROM
-                   (SELECT p.alias_id FROM weighing.ticket_participants p
-                    WHERE p.ticket_id = o.id AND p.partner_type = 'producer')
-               AND (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = n.id)
-                   IS NOT DISTINCT FROM
-                   (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = o.id)
-               AND NOT EXISTS (
-                 SELECT 1 FROM weighing.ticket_scale_redos d
-                 WHERE d.new_ticket_id = n.id AND d.status <> 'rejected')
-               AND NOT EXISTS (
-                 SELECT 1 FROM weighing.ticket_scale_redos d
-                 WHERE d.old_ticket_id = o.id AND d.new_ticket_id = n.id)"
-    };
-}
-
-/// The tickets `o` deleted at the scale that a person has yet to review, still in the stock, that
-/// the ticket `t` may redo: the two would count the same load.
-macro_rules! old_one_in_review {
-    () => {
-        concat!(
-            " FROM weighing.tickets n
-               JOIN weighing.tickets o ON o.company_id = n.company_id AND o.deleted_at IS NULL
-               JOIN weighing.ticket_stock ok ON ok.ticket_id = o.id
-                AND ok.stock_status IN ('requested', 'posted', 'reversal_requested')
-               JOIN weighing.ticket_scale_removals r ON r.ticket_id = o.id
-                AND r.status IN ('open', 'reverting', 'in_review')
-               WHERE n.id = t.id
-                 AND (EXISTS (
-                        SELECT 1 FROM weighing.ticket_scale_redos d
-                        WHERE d.old_ticket_id = o.id AND d.new_ticket_id = n.id
-                          AND d.status <> 'rejected')
-                      OR (NOT EXISTS (
-                            SELECT 1 FROM weighing.ticket_scale_redos d
-                            WHERE d.old_ticket_id = o.id AND d.status <> 'rejected')
-                          AND n.created_at
-                              BETWEEN coalesce(r.removed_at_scale_at, r.detected_at)
-                                      - interval '48 hours'
-                                  AND coalesce(r.removed_at_scale_at, r.detected_at)
-                                      + interval '48 hours'
-                          AND ",
-            may_redo!(),
-            "))"
-        )
-    };
-}
-
-macro_rules! no_old_one_in_review {
-    () => {
-        concat!(" AND NOT EXISTS (SELECT 1", old_one_in_review!(), ")")
-    };
-}
-
-/// Whether the code `da` was marked as moisture when the ticket `t` arrived: marking or unmarking it
-/// counts only for the tickets received afterwards, unless the person asks for the others too: then
-/// the code's changes are forgotten and every ticket reads its mark.
-macro_rules! moisture_on_arrival {
-    () => {
-        "COALESCE((
-                    SELECT c.moisture_before FROM weighing.discount_moisture_changes c
-                    WHERE c.alias_id = da.id AND c.changed_at > t.created_at
-                    ORDER BY c.changed_at
-                    LIMIT 1
-                  ), da.moisture)"
-    };
-}
-
 #[cfg(test)]
 mod auto_reversal_tests;
 pub mod company_data_repository;
@@ -95,7 +22,6 @@ mod manual_tickets;
 mod mark_tests;
 #[cfg(test)]
 mod migration_tests;
-pub mod open_ticket_repository;
 pub mod participant_alias_repository;
 #[cfg(test)]
 mod possible_duplicate_tests;
@@ -108,8 +34,6 @@ mod scale_change_notified_migration_tests;
 #[cfg(test)]
 mod scale_change_tests;
 pub mod scale_repository;
-#[cfg(test)]
-mod stored_values_tests;
 pub mod ticket_alerts;
 mod ticket_links;
 pub mod ticket_repository;
@@ -158,7 +82,6 @@ pub(crate) mod testing {
     use sqlx::PgPool;
     use uuid::Uuid;
 
-    use crate::application::ports::fakes::closed_months::FakeClosedMonths;
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
         Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
@@ -166,15 +89,15 @@ pub(crate) mod testing {
         ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::repositories::traits::ticket_repository::{
-        AdmitManual, CoveringExit, DecideMark, Duplicates, ExitChoice, HeldTicket, ManualChoices,
-        NearestExits, PossibleDuplicate,
+        AdmitManual, CoveringExit, DecideMark, Duplicates, ExitChoice, ManualChoices, NearestExits,
+        PossibleDuplicate,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
     use crate::application::usecases::ticket::register::{
         RegisterTicketRequest, RegisterTicketUseCase,
     };
-    use crate::enterprise::entities::scale_redo::ScaleRedo;
+    use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
     use crate::enterprise::entities::scale_removal::ScaleRemoval;
     use crate::enterprise::entities::ticket::Ticket;
     use crate::enterprise::value_objects::direction::Direction;
@@ -188,10 +111,6 @@ pub(crate) mod testing {
         outbox.create_schema("outbox");
         outbox.run(pool).await.unwrap();
         crate::migrate(pool).await.unwrap();
-    }
-
-    pub fn open_months() -> Arc<FakeClosedMonths> {
-        Arc::default()
     }
 
     pub async fn outbox_types(pool: &PgPool) -> Vec<String> {
@@ -238,7 +157,6 @@ pub(crate) mod testing {
     pub struct PgWorld {
         pub pool: PgPool,
         pub world: World,
-        pub closed_months: Arc<FakeClosedMonths>,
     }
 
     impl PgWorld {
@@ -249,11 +167,7 @@ pub(crate) mod testing {
                 .register(&world.scale, &action(world.scale.id()))
                 .await
                 .unwrap();
-            Self {
-                pool,
-                world,
-                closed_months: Arc::default(),
-            }
+            Self { pool, world }
         }
 
         pub fn sources(&self) -> TicketSources {
@@ -267,7 +181,6 @@ pub(crate) mod testing {
                     crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
                     ),
                 ),
-                self.closed_months.clone(),
             )
         }
 
@@ -606,6 +519,23 @@ pub(crate) mod testing {
             self.inner.find_redo(company_id, id).await
         }
 
+        async fn redo_candidates(
+            &self,
+            old: &Ticket,
+            around: DateTime<Utc>,
+        ) -> Result<Vec<RedoCandidate>, RepositoryError> {
+            self.inner.redo_candidates(old, around).await
+        }
+
+        async fn redos_due(
+            &self,
+            since: DateTime<Utc>,
+            after: Option<DueRemoval>,
+            limit: i64,
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.redos_due(since, after, limit).await
+        }
+
         async fn save_redos(
             &self,
             company_id: Uuid,
@@ -643,11 +573,8 @@ pub(crate) mod testing {
         async fn scale_review_summary(
             &self,
             company_id: Uuid,
-            discounted_product_ids: &[Uuid],
         ) -> Result<ScaleReviewSummary, RepositoryError> {
-            self.inner
-                .scale_review_summary(company_id, discounted_product_ids)
-                .await
+            self.inner.scale_review_summary(company_id).await
         }
 
         async fn answer(
@@ -668,6 +595,15 @@ pub(crate) mod testing {
             self.inner.answer_reposts(entry, reposts).await
         }
 
+        async fn purge(
+            &self,
+            ticket: &Ticket,
+            action: &ActionPerformed,
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.purge(ticket, action).await
+        }
+
         async fn awaiting_complete(
             &self,
             after: Option<TicketKey>,
@@ -686,27 +622,6 @@ pub(crate) mod testing {
             id: Uuid,
         ) -> Result<(), RepositoryError> {
             self.inner.clear_repost_due(company_id, id).await
-        }
-
-        async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError> {
-            self.inner.months_awaited().await
-        }
-
-        async fn awaiting_months(
-            &self,
-            months: &[(Uuid, NaiveDate)],
-            after: Option<&TicketKey>,
-            limit: i64,
-        ) -> Result<Vec<TicketKey>, RepositoryError> {
-            self.inner.awaiting_months(months, after, limit).await
-        }
-
-        async fn old_ones_in_review(
-            &self,
-            company_id: Uuid,
-            ids: &[Uuid],
-        ) -> Result<Vec<HeldTicket>, RepositoryError> {
-            self.inner.old_ones_in_review(company_id, ids).await
         }
 
         async fn awaiting_alerts(

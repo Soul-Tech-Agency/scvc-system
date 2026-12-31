@@ -7,7 +7,6 @@ use shared_kernel::events::{ActionPerformed, InboxEntry};
 use uuid::Uuid;
 
 use super::Inbox;
-use super::login_activity_repository::FakeLoginActivityRepository;
 use super::login_code_repository::FakeLoginCodeRepository;
 use super::session_repository::FakeSessionRepository;
 use crate::application::repositories::traits::credential_repository::{
@@ -20,7 +19,6 @@ use crate::enterprise::entities::session::Session;
 pub struct FakeCredentialRepository {
     sessions: Arc<FakeSessionRepository>,
     login_codes: Arc<FakeLoginCodeRepository>,
-    login_activity: Arc<FakeLoginActivityRepository>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Inbox,
 }
@@ -46,11 +44,6 @@ impl FakeCredentialRepository {
             login_codes,
             ..Self::default()
         }
-    }
-
-    pub fn with_activity(mut self, login_activity: Arc<FakeLoginActivityRepository>) -> Self {
-        self.login_activity = login_activity;
-        self
     }
 
     pub fn actions(&self) -> Vec<ActionPerformed> {
@@ -84,18 +77,6 @@ impl CredentialRepository for FakeCredentialRepository {
                 .iter()
                 .filter(|code_try| code_try.user_id == user_id)
                 .count() as i64,
-            login_activity: self
-                .login_activity
-                .all()
-                .iter()
-                .filter(|activity| activity.user_id() == Some(user_id))
-                .count() as i64,
-            login_notices: self
-                .login_activity
-                .notices()
-                .iter()
-                .filter(|notice| notice.user_id == user_id)
-                .count() as i64,
         })
     }
 
@@ -114,10 +95,6 @@ impl CredentialRepository for FakeCredentialRepository {
             .expire_where(|code| code.user_id() == user_id, Utc::now());
         self.login_codes
             .remove_tries_where(|code_try| code_try.user_id == user_id);
-        self.login_activity
-            .remove_where(|activity| activity.user_id() == Some(user_id));
-        self.login_activity
-            .remove_notices_where(|notice| notice.user_id == user_id);
         self.actions.lock().unwrap().push(action.clone());
         Ok(true)
     }
@@ -142,18 +119,6 @@ impl CredentialRepository for FakeCredentialRepository {
                 .iter()
                 .filter(|code_try| code_try.at < before.login_code_attempts)
                 .count() as i64,
-            login_activity: self
-                .login_activity
-                .all()
-                .iter()
-                .filter(|activity| activity.occurred_at() < before.login_activity)
-                .count() as i64,
-            login_notices: self
-                .login_activity
-                .notices()
-                .iter()
-                .filter(|notice| notice.notified_at < before.login_activity)
-                .count() as i64,
         })
     }
 
@@ -168,10 +133,6 @@ impl CredentialRepository for FakeCredentialRepository {
             .remove_where(|code| stale_code(code, before));
         self.login_codes
             .remove_tries_where(|code_try| code_try.at < before.login_code_attempts);
-        self.login_activity
-            .remove_where(|activity| activity.occurred_at() < before.login_activity);
-        self.login_activity
-            .remove_notices_where(|notice| notice.notified_at < before.login_activity);
         self.actions.lock().unwrap().push(action.clone());
         Ok(())
     }

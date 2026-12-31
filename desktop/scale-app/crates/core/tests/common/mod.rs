@@ -9,9 +9,8 @@ use rust_decimal::Decimal;
 use scale_core::answer::ApiAnswer;
 use scale_core::api::{ScaleInfo, TicketApi, TransportError};
 use scale_core::{
-    ChangeMark, ChangePage, Code, Direction, Discount, OpenDetails, Participant, PartnerType,
-    ScaleSource, ScaleTicket, SourceBatch, SourceCursor, SourceError, SourceRead, StartPoint,
-    WindowPage,
+    ChangeMark, ChangePage, Code, Direction, Discount, Participant, PartnerType, ScaleSource,
+    ScaleTicket, SourceBatch, SourceCursor, SourceError, SourceRead, StartPoint, WindowPage,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -74,33 +73,12 @@ pub fn finished(t: ScaleTicket) -> SourceRead {
     }
 }
 
-pub fn open(id: u32) -> SourceRead {
-    SourceRead::Open {
-        external_id: id.to_string(),
-        closing_since: None,
-        details: Some(OpenDetails {
-            scale_code: Some(format!("C{id}")),
-            direction: Some(Direction::Inbound),
-            product_name: Some("SOJA".into()),
-            producer_name: Some("Magno Antunes".into()),
-            tractor_plate: Some("ABC1D23".into()),
-            gross_weight_kg: Some(49_300),
-            first_weighing_at: Some(brt(2026, 10, 29, 8, 0)),
-            ..OpenDetails::default()
-        }),
-    }
-}
-
 #[derive(Default)]
 pub struct SourceState {
     pub tickets: BTreeMap<u32, SourceRead>,
     pub fail: Option<SourceError>,
     pub start_cursor_calls: Vec<DateTime<Utc>>,
     pub window_calls: Vec<(DateTime<Utc>, Option<String>)>,
-    /// When each `read_window` began, failed ones too, on the clock a paused test controls.
-    pub window_times: Vec<tokio::time::Instant>,
-    /// How long each `read_window` takes.
-    pub window_takes: std::time::Duration,
     pub since_calls: Vec<(String, Vec<String>)>,
     /// `Some`: the brand has a change log with these marks; the cursor is an index.
     pub changes: Option<Vec<ChangeMark>>,
@@ -203,14 +181,6 @@ impl ScaleSource for FakeSource {
         limit: u32,
         after: Option<&str>,
     ) -> Result<WindowPage, SourceError> {
-        let takes = {
-            let mut s = self.state();
-            s.window_times.push(tokio::time::Instant::now());
-            s.window_takes
-        };
-        if !takes.is_zero() {
-            tokio::time::sleep(takes).await;
-        }
         let mut s = self.state();
         if let Some(e) = &s.fail {
             return Err(e.clone());
@@ -303,11 +273,6 @@ pub struct ApiState {
     pub received: Vec<Value>,
     pub presence_script: VecDeque<Result<ApiAnswer, TransportError>>,
     pub presence: Vec<(String, Value)>,
-    pub open_lists: Vec<Value>,
-    /// The status of every open list's answer; 204 when absent.
-    pub open_list_status: Option<u16>,
-    /// The open lists never get an answer.
-    pub open_list_hangs: bool,
 }
 
 #[derive(Clone, Default)]
@@ -342,10 +307,6 @@ impl FakeApi {
 
     pub fn presence(&self) -> Vec<(String, Value)> {
         self.0.lock().unwrap().presence.clone()
-    }
-
-    pub fn open_lists(&self) -> Vec<Value> {
-        self.0.lock().unwrap().open_lists.clone()
     }
 
     pub fn received(&self) -> Vec<Value> {
@@ -390,21 +351,5 @@ impl TicketApi for FakeApi {
         s.presence_script
             .pop_front()
             .unwrap_or_else(|| Ok(ApiAnswer::status(204)))
-    }
-
-    async fn put_open_tickets(
-        &self,
-        _scale_id: Uuid,
-        body: &Value,
-    ) -> Result<ApiAnswer, TransportError> {
-        let (hangs, status) = {
-            let mut s = self.0.lock().unwrap();
-            s.open_lists.push(body.clone());
-            (s.open_list_hangs, s.open_list_status)
-        };
-        if hangs {
-            std::future::pending::<()>().await;
-        }
-        Ok(ApiAnswer::status(status.unwrap_or(204)))
     }
 }

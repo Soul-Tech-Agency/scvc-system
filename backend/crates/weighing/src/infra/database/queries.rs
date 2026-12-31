@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::ticket_repository::covered_ticket;
 use crate::application::queries::ticket::{
-    ExitTicketSummary, InboundTotal, MAX_SERVICE_TICKET_PAGE, RefusedExitSummary,
-    ServiceTicketSearch, ServiceTicketSummary, TicketSummary, WeighedMonth,
+    InboundTotal, MAX_SERVICE_TICKET_PAGE, RefusedExitSummary, ServiceTicketSearch,
+    ServiceTicketSummary, TicketSummary, WeighedMonth,
 };
 
 #[derive(sqlx::FromRow)]
@@ -56,42 +56,6 @@ pub async fn find_tickets(
         .collect())
 }
 
-/// For `inventory`'s list of old exits (#175). One removed is absent.
-pub async fn find_exit_tickets(
-    pool: &PgPool,
-    company_id: Uuid,
-    ids: &[Uuid],
-) -> Result<Vec<ExitTicketSummary>, RepositoryError> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let rows: Vec<(Uuid, String, bool, bool, bool)> = sqlx::query_as(
-        "SELECT t.id, t.scale_code, s.harvest_id IS NOT NULL,
-                EXISTS (SELECT 1 FROM weighing.ticket_scale_changes c
-                        WHERE c.ticket_id = t.id AND c.status = 'applied'),
-                s.stock_status = 'posted'
-         FROM weighing.tickets t
-         JOIN weighing.ticket_stock s ON s.ticket_id = t.id
-         WHERE t.company_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL",
-    )
-    .bind(company_id)
-    .bind(ids)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(id, scale_code, harvest_chosen, redone_by_scale, posted)| ExitTicketSummary {
-                id,
-                scale_code,
-                harvest_chosen,
-                redone_by_scale,
-                posted,
-            },
-        )
-        .collect())
-}
-
 /// The id and the code of a ticket not removed marked "Não lançar" against this manual exit
 /// of inventory, on the caller's connection (#150 AC-10).
 pub async fn find_ticket_covered_by_movement(
@@ -109,43 +73,30 @@ struct InboundTotalRow {
     final_kg_with_moisture: i64,
 }
 
-/// A ticket typed by hand that nobody approved, or that was refused in the approval, isn't grain
-/// received or sent yet.
-macro_rules! approved_or_not_required {
-    () => {
-        " AND NOT EXISTS (
-            SELECT 1 FROM weighing.manual_tickets m
-            WHERE m.ticket_id = t.id AND m.approval_required
-              AND (m.approval_decided_at IS NULL OR m.approval_refusal_reason IS NOT NULL))"
-    };
-}
-
 pub async fn find_inbound_totals(
     pool: &PgPool,
     company_id: Uuid,
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<InboundTotal>, RepositoryError> {
-    let rows: Vec<InboundTotalRow> = sqlx::query_as(concat!(
+    let rows: Vec<InboundTotalRow> = sqlx::query_as(
         "SELECT a.product_id,
                 round(sum(t.final_weight_grams) / 1000.0)::bigint AS final_kg,
                 round(coalesce(sum(t.final_weight_grams) FILTER (WHERE EXISTS (
                   SELECT 1 FROM weighing.ticket_discounts d
                   JOIN weighing.discount_aliases da ON da.id = d.alias_id
-                  WHERE d.ticket_id = t.id AND d.weight_grams > 0 AND ",
-        moisture_on_arrival!(),
-        ")), 0) / 1000.0)::bigint AS final_kg_with_moisture
+                  WHERE d.ticket_id = t.id AND da.moisture AND d.weight_grams > 0
+                )), 0) / 1000.0)::bigint AS final_kg_with_moisture
          FROM weighing.tickets t
          JOIN weighing.ticket_products p ON p.ticket_id = t.id
          JOIN weighing.product_aliases a ON a.id = p.alias_id
          WHERE t.company_id = $1 AND t.direction = 'inbound' AND t.deleted_at IS NULL
            AND NOT t.third_party AND t.final_weight_grams > 0 AND a.product_id IS NOT NULL
            AND t.second_weighing_at >= ($2::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
-           AND t.second_weighing_at < (($3::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')",
-        approved_or_not_required!(),
-        " GROUP BY a.product_id
-         ORDER BY a.product_id"
-    ))
+           AND t.second_weighing_at < (($3::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+         GROUP BY a.product_id
+         ORDER BY a.product_id",
+    )
     .bind(company_id)
     .bind(from)
     .bind(to)
@@ -172,7 +123,7 @@ pub async fn find_weighed_by_month(
     from: NaiveDate,
     until: NaiveDate,
 ) -> Result<Vec<WeighedMonth>, RepositoryError> {
-    let rows: Vec<(NaiveDate, i64, i64)> = sqlx::query_as(concat!(
+    let rows: Vec<(NaiveDate, i64, i64)> = sqlx::query_as(
         "SELECT date_trunc('month', t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date,
                 COALESCE(sum(t.final_weight_grams) FILTER (WHERE t.direction = 'inbound'), 0)::bigint,
                 COALESCE(sum(t.final_weight_grams) FILTER (WHERE t.direction = 'outbound'), 0)::bigint
@@ -184,11 +135,10 @@ pub async fn find_weighed_by_month(
            AND (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = t.id) IN (
              SELECT a.id FROM weighing.product_aliases a
              WHERE a.company_id = $1 AND a.product_id = $2
-           )",
-        approved_or_not_required!(),
-        " GROUP BY 1
-         ORDER BY 1"
-    ))
+           )
+         GROUP BY 1
+         ORDER BY 1",
+    )
     .persistent(false)
     .bind(company_id)
     .bind(product_id)
@@ -214,7 +164,6 @@ struct RefusedExitRow {
     quantity_grams: i64,
     customer_id: Option<Uuid>,
     second_weighing_at: DateTime<Utc>,
-    old_one_in_review: bool,
 }
 
 pub async fn find_refused_own_stock_exits(
@@ -225,12 +174,9 @@ pub async fn find_refused_own_stock_exits(
     from: DateTime<Utc>,
     to: DateTime<Utc>,
 ) -> Result<Vec<RefusedExitSummary>, RepositoryError> {
-    let rows: Vec<RefusedExitRow> = sqlx::query_as(concat!(
+    let rows: Vec<RefusedExitRow> = sqlx::query_as(
         "SELECT t.id, t.scale_code, pa.product_id, t.final_weight_grams AS quantity_grams,
-                ca.partner_id AS customer_id, t.second_weighing_at,
-                k.stock_rejection = 'period_closed' AND EXISTS (SELECT 1",
-        old_one_in_review!(),
-        ") AS old_one_in_review
+                ca.partner_id AS customer_id, t.second_weighing_at
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
          JOIN weighing.ticket_products p ON p.ticket_id = t.id
@@ -243,15 +189,11 @@ pub async fn find_refused_own_stock_exits(
          LEFT JOIN weighing.participant_aliases ca ON ca.id = cp.alias_id
          WHERE t.company_id = $1 AND t.direction = 'outbound' AND t.deleted_at IS NULL
            AND NOT t.third_party AND pra.own_stock AND pa.product_id = ANY($2)
-           AND k.stock_status = 'rejected'
-           AND k.stock_rejection IN ('insufficient_stock', 'period_closed')
-           AND (k.harvest_id = $3 OR k.harvest_id IS NULL) AND NOT k.without_harvest
+           AND k.stock_status = 'rejected' AND k.stock_rejection = 'insufficient_stock'
+           AND (k.harvest_id = $3 OR k.harvest_id IS NULL)
            AND t.second_weighing_at BETWEEN $4 AND $5
-           AND NOT EXISTS (SELECT 1 FROM weighing.ticket_scale_removals r
-                           WHERE r.ticket_id = t.id
-                             AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))
-         ORDER BY t.second_weighing_at, t.id"
-    ))
+         ORDER BY t.second_weighing_at, t.id",
+    )
     .bind(company_id)
     .bind(product_ids)
     .bind(harvest_id)
@@ -269,58 +211,20 @@ pub async fn find_refused_own_stock_exits(
             quantity_grams: row.quantity_grams,
             customer_id: row.customer_id,
             second_weighing_at: row.second_weighing_at,
-            old_one_in_review: row.old_one_in_review,
         })
         .collect())
 }
 
-/// The manual tickets waiting for approval that belong to a harvest: the ones that chose it, and the
-/// ones without a harvest whose product and second weighing are the harvest's. A closing leaves
-/// them out.
-pub async fn count_manual_tickets_awaiting_approval(
-    pool: &PgPool,
-    company_id: Uuid,
-    product_ids: &[Uuid],
-    harvest_id: Uuid,
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
-) -> Result<i64, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT count(*)
-         FROM weighing.manual_tickets m
-         JOIN weighing.tickets t ON t.id = m.ticket_id
-         JOIN weighing.ticket_stock k ON k.ticket_id = t.id
-         WHERE m.company_id = $1 AND t.company_id = $1 AND t.deleted_at IS NULL
-           AND k.stock_status = 'rejected' AND k.stock_rejection = 'awaiting_approval'
-           AND (k.harvest_id = $3
-                OR (k.harvest_id IS NULL AND NOT k.without_harvest
-                    AND t.second_weighing_at BETWEEN $4 AND $5
-                    AND EXISTS (
-                      SELECT 1 FROM weighing.ticket_products p
-                      JOIN weighing.product_aliases a ON a.id = p.alias_id
-                      WHERE p.ticket_id = t.id AND a.product_id = ANY($2))))",
-    )
-    .bind(company_id)
-    .bind(product_ids)
-    .bind(harvest_id)
-    .bind(from)
-    .bind(to)
-    .fetch_one(pool)
-    .await?)
-}
-
 macro_rules! service_ticket_select {
     () => {
-        concat!(
-            "SELECT t.id, t.scale_code, t.direction, t.third_party, t.net_weight_kg, t.final_weight_grams,
+        "SELECT t.id, t.scale_code, t.direction, t.third_party, t.net_weight_kg, t.final_weight_grams,
                 pra.partner_id AS owner_id, pa.product_id, k.stock_status, k.stock_movement_id,
                 coalesce((
                   SELECT array_agg(d.measured_value ORDER BY d.position)
                   FROM weighing.ticket_discounts d
                   JOIN weighing.discount_aliases da ON da.id = d.alias_id AND da.company_id = $1
-                  WHERE d.ticket_id = t.id AND d.measured_value IS NOT NULL AND ",
-            moisture_on_arrival!(),
-            "), '{}') AS moisture_values,
+                  WHERE d.ticket_id = t.id AND da.moisture AND d.measured_value IS NOT NULL
+                ), '{}') AS moisture_values,
                 t.second_weighing_at
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
@@ -330,7 +234,6 @@ macro_rules! service_ticket_select {
          LEFT JOIN weighing.ticket_products p ON p.ticket_id = t.id
          LEFT JOIN weighing.product_aliases pa ON pa.id = p.alias_id AND pa.company_id = $1
          "
-        )
     };
 }
 
@@ -411,36 +314,6 @@ pub async fn search_service_tickets(
     .bind(search.after.map(|cursor| cursor.second_weighing_at))
     .bind(search.after.map(|cursor| cursor.id))
     .bind(limit)
-    .fetch_all(pool)
-    .await?;
-
-    Ok(rows.into_iter().map(ServiceTicketSummary::from).collect())
-}
-
-/// The owner's inbound tickets in the stock, weighed from `from` to `until` in Brasília, newest
-/// first. It checks no permission.
-pub async fn find_owner_tickets(
-    pool: &PgPool,
-    company_id: Uuid,
-    owner_id: Uuid,
-    from: NaiveDate,
-    until: NaiveDate,
-    limit: u8,
-) -> Result<Vec<ServiceTicketSummary>, RepositoryError> {
-    let rows: Vec<ServiceTicketRow> = sqlx::query_as(concat!(
-        service_ticket_select!(),
-        "WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.direction = 'inbound'
-           AND NOT t.third_party AND k.stock_status = 'posted' AND pra.partner_id = $2
-           AND t.second_weighing_at >= ($3::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
-           AND t.second_weighing_at < (($4::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
-         ORDER BY t.second_weighing_at DESC, t.id DESC
-         LIMIT $5"
-    ))
-    .bind(company_id)
-    .bind(owner_id)
-    .bind(from)
-    .bind(until)
-    .bind(i64::from(limit))
     .fetch_all(pool)
     .await?;
 
@@ -975,7 +848,6 @@ mod tests {
                     quantity_grams: 18_000_000,
                     customer_id: Some(r.buyer),
                     second_weighing_at: "2026-02-01T00:00:00-03:00".parse().unwrap(),
-                    old_one_in_review: false,
                 },
                 RefusedExitSummary {
                     id: last,
@@ -984,65 +856,9 @@ mod tests {
                     quantity_grams: 18_000_000,
                     customer_id: None,
                     second_weighing_at: "2026-07-01T10:00:00-03:00".parse().unwrap(),
-                    old_one_in_review: false,
                 },
             ]
         );
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn flags_the_redo_of_an_exit_deleted_at_the_scale_until_a_person_reviews_it(
-        pool: PgPool,
-    ) {
-        migrate(&pool).await;
-        let r = Refusals::new(&pool).await;
-        let old = r.s.exit(r.exit("2026-03-01T12:00:00-03:00")).await;
-        let new =
-            r.s.exit(Exit {
-                rejection: "period_closed",
-                ..r.exit("2026-03-01T12:20:00-03:00")
-            })
-            .await;
-        sqlx::query(
-            "UPDATE weighing.ticket_stock
-             SET stock_status = 'posted', stock_rejection = NULL, stock_movement_id = $2
-             WHERE ticket_id = $1",
-        )
-        .bind(old)
-        .bind(Uuid::now_v7())
-        .execute(&pool)
-        .await
-        .unwrap();
-        let found = async || {
-            let exits = r.find().await;
-            exits
-                .iter()
-                .map(|exit| (exit.id, exit.old_one_in_review))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(found().await, [(new, false)]);
-
-        sqlx::query(
-            "INSERT INTO weighing.ticket_scale_removals
-               (id, ticket_id, status, outcome, detected_at, created_at)
-             VALUES ($1, $2, 'in_review', 'pending', now(), now())",
-        )
-        .bind(Uuid::now_v7())
-        .bind(old)
-        .execute(&pool)
-        .await
-        .unwrap();
-        assert_eq!(found().await, [(new, true)]);
-
-        sqlx::query(
-            "UPDATE weighing.ticket_scale_removals
-             SET status = 'kept', outcome = 'kept', kept_at = now(), kept_by_user_id = $1",
-        )
-        .bind(Uuid::now_v7())
-        .execute(&pool)
-        .await
-        .unwrap();
-        assert_eq!(found().await, [(new, false)]);
     }
 
     type Excluded = fn(&Refusals<'_>, Uuid, Uuid) -> Exit;
@@ -1791,56 +1607,6 @@ mod service_ticket_tests {
         let middle = s.c.ticket(s.posted("2026-03-01T12:00:00-03:00")).await;
 
         assert_eq!(s.ids(None, 200).await, [first, middle, last]);
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn an_owner_s_tickets_are_the_posted_inbound_ones_of_any_product_newest_first(
-        pool: PgPool,
-    ) {
-        migrate(&pool).await;
-        let s = Search::new(&pool).await;
-        let corn = s.c.product(Some(Uuid::now_v7())).await;
-        let stranger = s.c.producer(Some(Uuid::now_v7()), false).await;
-        let at = "2026-03-01T12:00:00-03:00";
-        let last = s.c.ticket(s.posted("2026-04-30T23:59:59-03:00")).await;
-        let first = s.c.ticket(s.posted("2026-02-01T00:00:00-03:00")).await;
-        let of_corn = s.c.ticket(posted(at, s.producer, corn)).await;
-        for left_out in [
-            s.posted("2026-01-31T23:59:59-03:00"),
-            s.posted("2026-05-01T00:00:00-03:00"),
-            posted(at, stranger, s.product),
-            Weighing {
-                direction: "outbound",
-                ..s.posted(at)
-            },
-            Weighing {
-                removed: true,
-                ..s.posted(at)
-            },
-            Weighing {
-                stock_status: "reverted",
-                ..s.posted(at)
-            },
-            Weighing {
-                third_party: true,
-                ..s.posted(at)
-            },
-        ] {
-            s.c.ticket(left_out).await;
-        }
-        let (from, until) = ("2026-02-01".parse().unwrap(), "2026-04-30".parse().unwrap());
-        let ids = async |company_id: Uuid, limit: u8| {
-            find_owner_tickets(&pool, company_id, s.partner, from, until, limit)
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|ticket| ticket.id)
-                .collect::<Vec<_>>()
-        };
-
-        assert_eq!(ids(s.c.id, 200).await, [last, of_corn, first]);
-        assert_eq!(ids(s.c.id, 1).await, [last]);
-        assert!(ids(Uuid::now_v7(), 200).await.is_empty());
     }
 
     #[sqlx::test(migrations = false)]

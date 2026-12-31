@@ -653,7 +653,7 @@ components:
             type: object
             required: [code, units]
             properties:
-              code: { type: string, enum: [mixed_units, payroll_hidden] }
+              code: { type: string, enum: [mixed_units] }
               units: { type: array, items: { $ref: '#/components/schemas/Unit' } }
         harvests: { type: array, items: { $ref: '#/components/schemas/HarvestRef' } }
         lines:

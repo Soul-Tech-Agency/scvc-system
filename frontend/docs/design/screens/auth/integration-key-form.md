@@ -80,8 +80,7 @@ flowchart TD
 **Rules shown by the screen** (the API enforces them):
 
 - `integration_key:*` permissions never appear in the matrix: a key cannot manage keys. The helper under the matrix says it.
-- A member who is not an owner sees disabled every permission they do not hold, with the helper "Você só pode liberar permissões que você mesmo tem.", except the ones ticked on the key: those they may untick, and once unticked only someone who may give them ticks them again. The owner has no such limit.
-- "Criar" in Tickets is also disabled for who holds it but can't approve manual tickets (`manual_ticket:manage`), when creating and when editing. The reason, in the `Tooltip` and under the matrix, is the API's: "Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão "Criar" em Tickets." On a key that already has it the cell stays free for who holds it: it may be unticked, and ticked again before saving.
+- A member who is not an owner sees disabled every permission they do not hold, with the helper "Você só pode liberar permissões que você mesmo tem." The owner has no such limit.
 - Owner-only operations (removing the company, purges) are not permissions and never appear.
 - The name must be unique among the company's keys that are not revoked.
 
@@ -111,7 +110,6 @@ The result dialog does not close with Esc or a click outside; it closes only thr
 | 409 `conflict` (edit: the key was changed after the form opened; create: two requests at once) | `Alert` destructive at the top with the API's message; on edit it adds the button "Atualizar", which loads the key again into the form, on create "Tentar de novo" |
 | 404 `not_found` on save (edit: the key was revoked) | `Alert` destructive at the top with the API's message and the link "Voltar para chaves" |
 | 403 `forbidden` (missing the permission, or a permission of the key the member does not hold) | `Alert` destructive with the API's message; the matrix is refreshed from the server |
-| 403 `forbidden` with a text of its own ("Criar" in Tickets given by who no longer approves manual tickets; permissions that show each person's pay, given by who doesn't see it, #158) | the same `Alert`, with the API's message and the focus, right above the matrix. What was ticked stays, except "Criar" in Tickets: when the member, read again, can no longer approve manual tickets and the key didn't have it, it is unticked and the alert adds ""Criar" em Tickets foi desmarcado.", so that saving again isn't refused for the same reason |
 | 404 `not_found` on create ("the company does not exist") | the global handling (section 9) |
 | Not found (edit; the key does not exist, or was revoked) | the not-found state (6.7), "Voltar para chaves" |
 | Read-only (edit without `integration_key:update`) | `LabeledValue`s and the permissions listed as text, `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
@@ -136,4 +134,4 @@ None (no feature spec). Derived: the full key (`<id>.<secret>`) is returned only
 ## Open points
 
 - The matrix reads `GET /permissions` (Q2, answered) and leaves out `integration_key:*`. The catalog lists every module's permissions whatever the company's kind, and the matrix hides the resources of modules the active company's kind does not serve (6.10, Q66 decided): a farm's matrix has no Balanças, Tickets, or codes of the scale, so a key for a farm cannot be given "Criar" in Tickets. The key of the scale automation is for a cerealista.
-- A member who may edit the key but does not hold all of its permissions may only reduce it: the API refuses any change while the key keeps one they do not hold, so the screen lets them untick it.
+- Whether a key's permissions may be reduced after creation by a member who does not hold all of them is not in the docs; the screen keeps the ones the editor does not hold checked and disabled.

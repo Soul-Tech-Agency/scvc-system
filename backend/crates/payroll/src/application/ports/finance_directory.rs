@@ -56,13 +56,4 @@ pub trait FinanceDirectory: Send + Sync {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<FinanceTitle>, UseCaseError>;
-
-    /// The bills of a payroll category due in the window whose payee isn't paid through the
-    /// employees' payments: the ones a guide can be (FOL F13).
-    async fn payroll_payables(
-        &self,
-        company_id: Uuid,
-        from: NaiveDate,
-        to: NaiveDate,
-    ) -> Result<Vec<FinanceTitle>, UseCaseError>;
 }

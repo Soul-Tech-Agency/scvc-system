@@ -97,7 +97,6 @@ export function SignInForm({
           Ainda não tem conta?{" "}
           <Link
             href={withReturnPath(SIGN_UP_PATH, returnPath)}
-            onClick={() => setFlow(null)}
             className="font-medium text-primary underline underline-offset-4"
           >
             Criar conta

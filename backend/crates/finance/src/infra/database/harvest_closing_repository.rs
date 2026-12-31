@@ -12,7 +12,7 @@ use crate::application::repositories::traits::harvest_closing_repository::{
 };
 use crate::enterprise::entities::harvest_closing::{
     ClosingFigures, ClosingOwner, ClosingProduct, ClosingSurplus, ClosingTicket, HarvestClosing,
-    HarvestClosingRecord, RefusedLoad,
+    HarvestClosingRecord,
 };
 
 macro_rules! select_closings {
@@ -69,7 +69,6 @@ struct ProductRow {
     surplus_status: Option<String>,
     surplus_movement_id: Option<Uuid>,
     surplus_rejection_code: Option<String>,
-    missing_quantity: Option<i64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -89,7 +88,6 @@ struct TicketRow {
     quantity: i64,
     second_weighing_at: DateTime<Utc>,
     customer_id: Option<Uuid>,
-    left_out: Option<bool>,
 }
 
 async fn assemble(
@@ -106,7 +104,7 @@ async fn assemble(
                 sold_unpriced, average_sale_price, gain_per_sack, gross_result, to_deliver,
                 to_receive, company_stock, uncovered, carried_surplus_quantity,
                 carried_surplus_value, surplus_quantity, surplus_price_per_sack, surplus_value,
-                surplus_status, surplus_movement_id, surplus_rejection_code, missing_quantity
+                surplus_status, surplus_movement_id, surplus_rejection_code
          FROM finance.harvest_closing_products
          WHERE closing_id = ANY($1)
          ORDER BY closing_id, product_id",
@@ -149,7 +147,6 @@ async fn assemble(
                     movement_id: row.surplus_movement_id,
                     rejection_code: row.surplus_rejection_code,
                 },
-                missing_quantity: row.missing_quantity,
             });
     }
     let mut owners: HashMap<Uuid, Vec<ClosingOwner>> = HashMap::new();
@@ -175,14 +172,8 @@ async fn assemble(
     }
     let mut tickets: HashMap<Uuid, Vec<ClosingTicket>> = HashMap::new();
     for row in sqlx::query_as::<_, TicketRow>(
-        "SELECT closing_id, ticket_id, product_id, quantity, second_weighing_at, customer_id,
-                NULL::boolean AS left_out
+        "SELECT closing_id, ticket_id, product_id, quantity, second_weighing_at, customer_id
          FROM finance.harvest_closing_tickets
-         WHERE closing_id = ANY($1)
-         UNION ALL
-         SELECT closing_id, ticket_id, product_id, quantity, second_weighing_at, customer_id,
-                left_out
-         FROM finance.harvest_closing_refused_tickets
          WHERE closing_id = ANY($1)
          ORDER BY closing_id, second_weighing_at, ticket_id",
     )
@@ -199,13 +190,6 @@ async fn assemble(
                 quantity: row.quantity,
                 second_weighing_at: row.second_weighing_at,
                 customer_id: row.customer_id,
-                refused: row.left_out.map(|left_out| {
-                    if left_out {
-                        RefusedLoad::LeftOut
-                    } else {
-                        RefusedLoad::LacksEntry
-                    }
-                }),
             });
     }
     Ok(rows
@@ -261,9 +245,9 @@ pub async fn insert_closing(
                 sold_unpriced, average_sale_price, gain_per_sack, gross_result, to_deliver,
                 to_receive, company_stock, uncovered, carried_surplus_quantity,
                 carried_surplus_value, surplus_quantity, surplus_price_per_sack, surplus_value,
-                surplus_status, surplus_movement_id, surplus_rejection_code, missing_quantity)
+                surplus_status, surplus_movement_id, surplus_rejection_code)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                     $18, $19, $20, $21, $22, $23)",
+                     $18, $19, $20, $21, $22)",
         )
         .bind(closing.id())
         .bind(product.product_id)
@@ -287,7 +271,6 @@ pub async fn insert_closing(
         .bind(surplus.status.map(|status| status.as_str()))
         .bind(surplus.movement_id)
         .bind(surplus.rejection_code.as_deref())
-        .bind(product.missing_quantity)
         .execute(&mut *conn)
         .await?;
     }
@@ -306,30 +289,19 @@ pub async fn insert_closing(
         .await?;
     }
     for ticket in closing.tickets() {
-        let insert = match ticket.refused {
-            None => sqlx::query(
-                "INSERT INTO finance.harvest_closing_tickets
-                   (closing_id, ticket_id, product_id, quantity, second_weighing_at, customer_id)
-                 VALUES ($1, $2, $3, $4, $5, $6)",
-            ),
-            Some(_) => sqlx::query(
-                "INSERT INTO finance.harvest_closing_refused_tickets
-                   (closing_id, ticket_id, product_id, quantity, second_weighing_at, customer_id,
-                    left_out)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
-            ),
-        }
+        sqlx::query(
+            "INSERT INTO finance.harvest_closing_tickets
+               (closing_id, ticket_id, product_id, quantity, second_weighing_at, customer_id)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
         .bind(closing.id())
         .bind(ticket.ticket_id)
         .bind(ticket.product_id)
         .bind(ticket.quantity)
         .bind(ticket.second_weighing_at)
-        .bind(ticket.customer_id);
-        let insert = match ticket.refused {
-            None => insert,
-            Some(refused) => insert.bind(refused == RefusedLoad::LeftOut),
-        };
-        insert.execute(&mut *conn).await?;
+        .bind(ticket.customer_id)
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
 }

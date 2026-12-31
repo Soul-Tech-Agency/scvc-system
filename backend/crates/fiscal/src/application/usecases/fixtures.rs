@@ -23,7 +23,6 @@ use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{InvoiceKind, InvoiceOperation};
 use crate::enterprise::value_objects::ncm::Ncm;
-use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::sealed_secret::SealedSecret;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 
@@ -106,7 +105,6 @@ pub fn profile_data() -> ProfileData {
         series: Some(1),
         next_number: Some(1),
         next_production_number: Some(1),
-        payment_means: Some(PaymentMeans::BankSlip),
     }
 }
 
@@ -169,7 +167,6 @@ pub fn without_document(mut partner: PartnerInfo) -> PartnerInfo {
 pub fn sale(id: Uuid, buyer_id: Uuid, product_id: Uuid) -> SaleInfo {
     SaleInfo {
         id,
-        version: 0,
         buyer_id: Some(buyer_id),
         product_id,
         quantity: 30_000_000,
@@ -199,14 +196,6 @@ pub fn tax_profile(company_id: Uuid, name: &str) -> CustomerTaxProfile {
     CustomerTaxProfile::new(company_id, name).unwrap()
 }
 
-pub fn taxes() -> serde_json::Value {
-    json!({
-        "icms": { "cst": "41", "origin": "0" },
-        "pis": { "cst": "07" },
-        "cofins": { "cst": "07" }
-    })
-}
-
 pub fn rule_data(
     profile_id: Uuid,
     destination: Destination,
@@ -223,7 +212,7 @@ pub fn rule_data(
         },
         nature: "Venda de produção do estabelecimento".to_string(),
         cfop: Cfop::new(cfop).unwrap(),
-        taxes: taxes(),
+        taxes: json!({ "accountant": cfop }),
         additional_info: Some(format!("Texto legal {cfop}")),
     }
 }

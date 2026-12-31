@@ -4,12 +4,9 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{
-    PaymentInput, find_ticket, freight_json, freight_title, label_ids, refuse_purchase_freight,
-};
+use super::{PaymentInput, find_ticket, freight_json, freight_title, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::title_of;
-use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::{
     Labels, Ports, Repositories, load_labels, require_partner, rule, system_category,
 };
@@ -101,7 +98,6 @@ impl UpdateFreightUseCase {
         if freight == stored {
             return self.respond(actor, freight).await;
         }
-        refuse_purchase_freight(&self.repositories, &stored).await?;
         if carrier_id != stored.carrier_id() {
             require_partner(&self.ports, actor.company_id(), carrier_id).await?;
         }
@@ -120,7 +116,6 @@ impl UpdateFreightUseCase {
                     before.value() != payment.value() || before.due_on() != payment.due_on()
                 });
                 if revalued || carrier_id != stored.carrier_id() {
-                    changes.periods.extend(due_months(&title));
                     let result = title.reassign(carrier_id).and_then(|()| {
                         if revalued {
                             title.revalue(vec![InstallmentDraft {
@@ -138,7 +133,6 @@ impl UpdateFreightUseCase {
                         result,
                     )
                     .await?;
-                    changes.periods.extend(due_months(&title));
                     changes.titles.push(Stored::Changed(title));
                 }
                 Some(id)
@@ -149,7 +143,6 @@ impl UpdateFreightUseCase {
                 let created = freight_title(&freight, category.id())?;
                 let id = created.as_ref().map(|title| title.id());
                 if let Some(created) = created {
-                    changes.periods.extend(due_months(&created));
                     changes.titles.push(Stored::New(created));
                 }
                 id
@@ -198,9 +191,6 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date};
-    use crate::enterprise::entities::input_purchase::{
-        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
-    };
 
     fn request(id: Uuid) -> UpdateFreightRequest {
         UpdateFreightRequest {
@@ -210,34 +200,6 @@ mod tests {
             company_pays: None,
             payment: None,
             informed_value: None,
-        }
-    }
-
-    #[tokio::test]
-    async fn a_freight_does_not_leave_or_enter_a_closed_month() {
-        for closed in ["2026-04-01", "2026-05-01"] {
-            let kit = Kit::new();
-            let freight = kit.freight(true);
-            kit.store.close_month(kit.company_id, date(closed));
-
-            assert!(matches!(
-                UpdateFreightUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                    .handle(
-                        &kit.owner(),
-                        UpdateFreightRequest {
-                            payment: Some(Some(PaymentInput {
-                                method: "fixed".to_string(),
-                                rate: 95_000,
-                                measure: None,
-                                due_on: date("2026-05-20"),
-                            })),
-                            ..request(freight.id())
-                        },
-                    )
-                    .await,
-                Err(UseCaseError::PeriodClosed { month, .. }) if month == date(closed)
-            ));
-            assert_eq!(kit.store.live_titles()[0].amount(), 80_000);
         }
     }
 
@@ -311,40 +273,6 @@ mod tests {
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "title_has_settlements",
-                ..
-            }))
-        ));
-    }
-
-    #[tokio::test]
-    async fn the_freight_of_an_input_purchase_does_not_change() {
-        let kit = Kit::new();
-        let freight = kit.freight(true);
-        let mut purchase = InputPurchase::new(InputPurchaseDraft {
-            company_id: kit.company_id,
-            supplier_id: kit.supplier,
-            invoice_number: None,
-            purchased_on: date("2026-03-10"),
-            category_id: kit.expense().id(),
-            items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 600_000).unwrap()],
-        })
-        .unwrap();
-        purchase.add_freight(80_000).unwrap();
-        purchase.link_freight(freight.id());
-        kit.store.seed(|state| state.input_purchases.push(purchase));
-
-        assert!(matches!(
-            UpdateFreightUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    UpdateFreightRequest {
-                        carrier_id: Some(kit.supplier),
-                        ..request(freight.id())
-                    }
-                )
-                .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "freight_of_input_purchase",
                 ..
             }))
         ));

@@ -1,17 +1,22 @@
-use std::convert::Infallible;
-
+use chrono::NaiveDate;
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::contract_advance::settlement_of_advance;
+use super::{card_race, check_card, label_ids, settlement_json};
+use crate::application::repositories::traits::unit_of_work::{CardMark, Changes, Stored};
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
-use crate::application::usecases::paid_by_other::settlement_paid_by_other;
-use crate::application::usecases::partner_credit::settlement_of_credit;
-use crate::application::usecases::reversal::waits_only_for_its_payments;
-use crate::application::usecases::settlement::remove::CORRECTION_OF_UNDONE;
-use crate::application::usecases::{Repositories, rule};
+use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
+use crate::application::usecases::period_lock;
+use crate::application::usecases::title::check_version;
+use crate::application::usecases::transaction::transaction_json;
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
+use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::offset::{Offset, reversal_is_final};
+use crate::enterprise::entities::settlement::{Settlement, SettlementCorrection};
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
@@ -21,38 +26,50 @@ pub const NOT_CHARGED_NOT_EDITABLE: &str =
 pub const ON_CARD_NOT_EDITABLE: &str =
     "Esta baixa foi feita no cartão e não pode ser editada. Estorne e registre de novo.";
 
-pub const EDIT_ENDED: &str = "A baixa não é mais corrigida. Estorne com o motivo e registre outra.";
-
 pub struct UpdateSettlementRequest {
     pub id: Uuid,
+    pub version: Option<i64>,
+    pub account_id: Option<Uuid>,
+    /// Absent keeps the card, `Some(None)` clears it; another account without it clears it too.
+    pub card_id: Option<Option<Uuid>>,
+    pub amount: Option<i64>,
+    pub interest: Option<i64>,
+    pub discount: Option<i64>,
+    pub settled_on: Option<NaiveDate>,
 }
 
-/// Always refuses: a payment is reversed with a reason and registered again, except where the bill
-/// would close and take no other. Kept for the
-/// screens of the versions before, which get what to do instead.
+pub struct UpdateSettlementResponse {
+    pub data: Settlement,
+    pub labels: Labels,
+}
+
 pub struct UpdateSettlementUseCase {
     repositories: Repositories,
+    ports: Ports,
 }
 
 impl UpdateSettlementUseCase {
-    pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
     }
 
     pub async fn handle(
         &self,
         actor: &Actor,
         request: UpdateSettlementRequest,
-    ) -> Result<Infallible, UseCaseError> {
+    ) -> Result<UpdateSettlementResponse, UseCaseError> {
         actor.require("settlement:update")?;
 
-        let settlement = self
+        let first = self
             .repositories
             .settlements
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
-        if let Some(offset_id) = settlement.offset_id() {
+        if let Some(offset_id) = first.offset_id() {
             let offsets = self
                 .repositories
                 .settlements
@@ -82,65 +99,249 @@ impl UpdateSettlementUseCase {
             {
                 return Err(offset_is_intercompany());
             }
-            if offsets
-                .iter()
-                .any(|offset| offset.purpose() == OffsetPurpose::CreditUse)
-            {
-                return Err(settlement_of_credit());
-            }
-            if offsets
-                .iter()
-                .any(|offset| offset.purpose() == OffsetPurpose::ContractAdvance)
-            {
-                return Err(settlement_of_advance());
-            }
         }
-        settlement.check_correctable()?;
+        first.check_correctable()?;
         if self
             .repositories
             .cards
-            .of_settlements(actor.company_id(), &[settlement.id()])
+            .of_settlements(actor.company_id(), &[first.id()])
             .await?
             .values()
             .any(|card| card.kind == CardKind::Credit)
         {
             return Err(rule("settlement_on_card", ON_CARD_NOT_EDITABLE));
         }
-        let title = self
+        let mut title = self
             .repositories
             .titles
-            .find_any(actor.company_id(), settlement.title_id())
+            .find_any(actor.company_id(), first.title_id())
             .await?
-            .ok_or(UseCaseError::NotFound("title"))?;
-        if waits_only_for_its_payments(&self.repositories, &title).await? {
-            return Err(rule("correction_of_undone_operation", CORRECTION_OF_UNDONE));
+            .ok_or(UseCaseError::NotFound("settlement"))?;
+        check_version(&title, request.version)?;
+        let stored = self
+            .repositories
+            .settlements
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("settlement"))?;
+        for (field, value) in [
+            ("amount", request.amount),
+            ("interest", request.interest),
+            ("discount", request.discount),
+        ] {
+            if let Some(value) = value {
+                capped_money(field, value)?;
+            }
         }
-        Err(rule("settlement_edit_ended", EDIT_ENDED))
+
+        let mut settlement = stored.clone();
+        let changed = settlement.correct(SettlementCorrection {
+            account_id: request
+                .account_id
+                .or(stored.account_id())
+                .ok_or(UseCaseError::NotFound("account"))?,
+            amount: request.amount.unwrap_or(stored.amount()),
+            interest: request.interest.unwrap_or(stored.interest()),
+            discount: request.discount.unwrap_or(stored.discount()),
+            settled_on: request.settled_on.unwrap_or(stored.settled_on()),
+        })?;
+        let account = self.resulting_account(actor, &stored, &settlement).await?;
+        // C5(a): a legacy settlement dated before its account's opening can
+        // still have its amount, interest or discount corrected; the opening
+        // is re-checked only when the date or the resulting account moves
+        // (the infra writer does the same for the settlement's transaction).
+        if Some(account.id()) != stored.account_id()
+            || settlement.settled_on() != stored.settled_on()
+        {
+            account.check_date(settlement.settled_on(), "settled_on")?;
+        }
+        if settlement.amount() != stored.amount() {
+            check_reversal(&self.repositories, &self.ports, actor, &title, &stored).await?;
+        }
+        title.resettle(
+            stored.installment_number(),
+            stored.amount(),
+            settlement.amount(),
+        )?;
+
+        let saved_card = self
+            .repositories
+            .cards
+            .of_settlements(actor.company_id(), &[stored.id()])
+            .await?
+            .get(&stored.id())
+            .map(|card| card.id);
+        let moved = Some(account.id()) != stored.account_id();
+        let card_id = match request.card_id {
+            Some(card_id) => card_id,
+            None if moved => None,
+            None => saved_card,
+        };
+        let card_changed = card_id != saved_card;
+        if let Some(card_id) = card_id
+            && (moved || card_changed)
+        {
+            check_card(
+                &self.repositories,
+                actor.company_id(),
+                card_id,
+                account.id(),
+            )
+            .await?;
+        }
+
+        if !changed && !card_changed {
+            return self.answer(actor, stored).await;
+        }
+
+        let transaction = self
+            .repositories
+            .transactions
+            .of_settlement(actor.company_id(), stored.id())
+            .await?;
+        let mut corrected = transaction.clone();
+        if let Some(corrected) = corrected.as_mut() {
+            corrected.follow_settlement(account.id(), settlement.net(), settlement.settled_on())?;
+        }
+
+        let mut before = json!({
+            "settlement": settlement_json(&stored),
+            "transaction": transaction.as_ref().map(transaction_json),
+        });
+        let mut after = json!({
+            "settlement": settlement_json(&settlement),
+            "transaction": corrected.as_ref().map(transaction_json),
+        });
+        if card_changed {
+            before["card_id"] = json!(saved_card);
+            after["card_id"] = json!(card_id);
+        }
+        let action = ActionPerformed::new(
+            actor,
+            "finance.settlement.update",
+            "settlement",
+            settlement.id(),
+        )
+        .before(before)
+        .after(after)
+        .personal_fields(["/transaction/description"])
+        .subject_ids(title.partner_id());
+        let mut changes = Changes::audited(action);
+        if (moved || card_changed)
+            && let Some(transaction) = &transaction
+        {
+            changes.card_marks.push(CardMark {
+                transaction_id: transaction.id(),
+                company_id: actor.company_id(),
+                account_id: account.id(),
+                card_id,
+            });
+        }
+        changes.titles.push(Stored::Changed(title));
+        changes
+            .settlements
+            .push(Stored::Changed(settlement.clone()));
+        changes.transactions.extend(corrected.map(Stored::Changed));
+        period_lock::commit(&self.repositories, changes)
+            .await
+            .map_err(card_race)?;
+
+        self.answer(actor, settlement).await
+    }
+
+    async fn resulting_account(
+        &self,
+        actor: &Actor,
+        stored: &Settlement,
+        settlement: &Settlement,
+    ) -> Result<Account, UseCaseError> {
+        let account_id = settlement
+            .account_id()
+            .ok_or(UseCaseError::NotFound("account"))?;
+        if let Some(saved_id) = stored.account_id()
+            && let Some(saved) = self
+                .repositories
+                .accounts
+                .find_any(actor.company_id(), saved_id)
+                .await?
+            && saved.is_removed()
+        {
+            saved.check_balance_kept(
+                account_id != saved_id
+                    || settlement.amount() != stored.amount()
+                    || settlement.net() != stored.net(),
+            )?;
+            return Ok(saved);
+        }
+        self.repositories
+            .accounts
+            .find(actor.company_id(), account_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("account"))
+    }
+
+    async fn answer(
+        &self,
+        actor: &Actor,
+        settlement: Settlement,
+    ) -> Result<UpdateSettlementResponse, UseCaseError> {
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(std::iter::once(&settlement)),
+        )
+        .await?;
+        Ok(UpdateSettlementResponse {
+            data: settlement,
+            labels,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
+    use shared_kernel::{DomainError, RepositoryError};
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{
+        Kit, PARTNER_NAMES, assert_text_is_absent, assert_typed_text_sits_on_personal_paths, date,
+    };
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
-    use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
-    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+    use crate::enterprise::entities::account::Account;
+    use crate::enterprise::entities::title::Title;
+    use crate::enterprise::value_objects::account_kind::AccountKind;
+    use crate::enterprise::value_objects::cash_direction::CashDirection;
+    use crate::enterprise::value_objects::installment_status::InstallmentStatus;
     use crate::enterprise::value_objects::title_kind::TitleKind;
-    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    fn change(id: Uuid) -> UpdateSettlementRequest {
+        UpdateSettlementRequest {
+            card_id: None,
+            id,
+            version: None,
+            account_id: None,
+            amount: None,
+            interest: None,
+            discount: None,
+            settled_on: None,
+        }
+    }
 
     struct Example {
         kit: Kit,
+        title: Title,
+        brasil: Account,
+        sicredi: Account,
         settlement: Settlement,
     }
 
     async fn example() -> Example {
         let kit = Kit::new();
         let brasil = kit.account("Banco do Brasil PF", 0);
+        let sicredi = kit.account("Sicredi PJ", 0);
         let title = kit.manual_title(TitleKind::Receivable, "2026-09-30", 5_000_000);
         let settlement =
             RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -163,13 +364,444 @@ mod tests {
                 .await
                 .unwrap()
                 .data;
-        Example { kit, settlement }
+        Example {
+            kit,
+            title,
+            brasil,
+            sicredi,
+            settlement,
+        }
     }
 
     impl Example {
         fn usecase(&self) -> UpdateSettlementUseCase {
-            UpdateSettlementUseCase::new(self.kit.repositories.clone())
+            UpdateSettlementUseCase::new(self.kit.repositories.clone(), self.kit.ports.clone())
         }
+
+        fn balance(&self, account: &Account) -> i64 {
+            account.opening_balance()
+                + self
+                    .kit
+                    .store
+                    .state()
+                    .transactions
+                    .iter()
+                    .filter(|transaction| {
+                        transaction.account_id() == account.id()
+                            && transaction.deleted_at().is_none()
+                    })
+                    .map(|transaction| transaction.signed_amount())
+                    .sum::<i64>()
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_12_corrects_the_date_the_account_and_the_amount_and_the_transaction_follows() {
+        let example = example().await;
+        let before = example.kit.store.state().transactions[0].clone();
+
+        let response = example
+            .usecase()
+            .handle(
+                &example.kit.member(&["settlement:update"]),
+                UpdateSettlementRequest {
+                    version: Some(1),
+                    account_id: Some(example.sicredi.id()),
+                    amount: Some(5_000_000),
+                    settled_on: Some(date("2026-10-03")),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.id(), example.settlement.id());
+        assert_eq!(response.data.amount(), 5_000_000);
+        assert_eq!(response.data.settled_on(), date("2026-10-03"));
+        assert_eq!(
+            response.labels.account(example.sicredi.id()),
+            Some("Sicredi PJ")
+        );
+        let state = example.kit.store.state();
+        assert_eq!(state.settlements.len(), 1);
+        assert_eq!(
+            state.settlements[0].account_id(),
+            Some(example.sicredi.id())
+        );
+        assert_eq!(state.transactions.len(), 1);
+        let transaction = &state.transactions[0];
+        assert_eq!(transaction.id(), before.id());
+        assert_eq!(transaction.account_id(), example.sicredi.id());
+        assert_eq!(transaction.amount(), 5_000_000);
+        assert_eq!(transaction.occurred_on(), date("2026-10-03"));
+        assert_eq!(transaction.direction(), CashDirection::In);
+        assert_eq!(transaction.description(), before.description());
+        let title = &state.titles[0];
+        assert_eq!(title.status(), InstallmentStatus::Settled);
+        assert_eq!(title.open_amount(), 0);
+        assert!(!title.is_overdue(date("2026-10-10")));
+        assert_eq!(title.version(), 2);
+        drop(state);
+        assert_eq!(example.balance(&example.brasil), 0);
+        assert_eq!(example.balance(&example.sicredi), 5_000_000);
+    }
+
+    #[tokio::test]
+    async fn ac_13_interest_and_discount_are_corrected_and_the_net_stays_positive() {
+        let example = example().await;
+
+        example
+            .usecase()
+            .handle(
+                &example.kit.owner(),
+                UpdateSettlementRequest {
+                    interest: Some(10_000),
+                    discount: Some(2_000),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            example.kit.store.state().transactions[0].amount(),
+            4_808_000
+        );
+
+        for (request, field) in [
+            (
+                UpdateSettlementRequest {
+                    interest: Some(0),
+                    discount: Some(4_800_000),
+                    ..change(example.settlement.id())
+                },
+                "discount",
+            ),
+            (
+                UpdateSettlementRequest {
+                    interest: Some(-1),
+                    ..change(example.settlement.id())
+                },
+                "interest",
+            ),
+            (
+                UpdateSettlementRequest {
+                    discount: Some(-1),
+                    ..change(example.settlement.id())
+                },
+                "discount",
+            ),
+            (
+                UpdateSettlementRequest {
+                    amount: Some(0),
+                    ..change(example.settlement.id())
+                },
+                "amount",
+            ),
+            (
+                UpdateSettlementRequest {
+                    amount: Some(10_000_000_000_001),
+                    ..change(example.settlement.id())
+                },
+                "amount",
+            ),
+            (
+                UpdateSettlementRequest {
+                    interest: Some(10_000_000_000_001),
+                    ..change(example.settlement.id())
+                },
+                "interest",
+            ),
+        ] {
+            match example
+                .usecase()
+                .handle(&example.kit.owner(), request)
+                .await
+            {
+                Err(UseCaseError::Domain(DomainError::Invalid { field: got, .. })) => {
+                    assert_eq!(got, field)
+                }
+                Err(other) => panic!("expected invalid {field}, got {other:?}"),
+                Ok(_) => panic!("expected invalid {field}"),
+            }
+        }
+        assert_eq!(example.kit.store.commits(), 2);
+    }
+
+    #[tokio::test]
+    async fn ac_14_never_more_than_the_installment_owes_without_this_settlement() {
+        let example = example().await;
+
+        assert!(matches!(
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        amount: Some(5_200_000),
+                        ..change(example.settlement.id())
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "settlement_exceeds_installment",
+                ..
+            }))
+        ));
+        assert_eq!(example.kit.store.commits(), 1);
+        assert_eq!(example.kit.store.state().settlements[0].amount(), 4_800_000);
+
+        example
+            .usecase()
+            .handle(
+                &example.kit.owner(),
+                UpdateSettlementRequest {
+                    amount: Some(3_000_000),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+        let state = example.kit.store.state();
+        assert_eq!(state.titles[0].status(), InstallmentStatus::Partial);
+        assert_eq!(state.titles[0].open_amount(), 2_000_000);
+        assert!(state.titles[0].is_overdue(date("2026-10-01")));
+    }
+
+    #[tokio::test]
+    async fn ac_16_the_date_and_the_account_follow_the_resulting_account() {
+        let example = example().await;
+        let late = Account::new(
+            example.kit.company_id,
+            "Conta nova",
+            AccountKind::Cash,
+            None,
+            0,
+            date("2026-10-01"),
+        )
+        .unwrap();
+        example
+            .kit
+            .store
+            .seed(|state| state.accounts.push(late.clone()));
+        let other = Kit::new().account("Outra empresa", 0);
+
+        assert!(matches!(
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        account_id: Some(late.id()),
+                        ..change(example.settlement.id())
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "settled_on",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        settled_on: Some(date("2025-12-31")),
+                        ..change(example.settlement.id())
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "settled_on",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        account_id: Some(other.id()),
+                        ..change(example.settlement.id())
+                    },
+                )
+                .await,
+            Err(UseCaseError::NotFound("account"))
+        ));
+        let mut removed = example.sicredi.clone();
+        removed.remove();
+        example.kit.store.seed(|state| {
+            state.accounts.retain(|stored| stored.id() != removed.id());
+            state.accounts.push(removed.clone());
+        });
+        assert!(matches!(
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        account_id: Some(removed.id()),
+                        ..change(example.settlement.id())
+                    },
+                )
+                .await,
+            Err(UseCaseError::NotFound("account"))
+        ));
+        assert_eq!(example.kit.store.commits(), 1);
+
+        example
+            .usecase()
+            .handle(
+                &example.kit.owner(),
+                UpdateSettlementRequest {
+                    account_id: Some(late.id()),
+                    settled_on: Some(date("2026-10-01")),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            example.kit.store.state().transactions[0].account_id(),
+            late.id()
+        );
+    }
+
+    /// Moves the stored opening of an account past its settlements, as
+    /// legacy data written before the opening rule can be.
+    fn reopen(example: &Example, account: &Account, opening_on: &str) {
+        let mut legacy = account.clone();
+        legacy
+            .reshape(
+                legacy.kind(),
+                legacy.bank().cloned(),
+                legacy.opening_balance(),
+                date(opening_on),
+            )
+            .unwrap();
+        example.kit.store.seed(|state| {
+            state.accounts.retain(|stored| stored.id() != legacy.id());
+            state.accounts.push(legacy.clone());
+        });
+    }
+
+    fn invalid_settled_on(result: Result<UpdateSettlementResponse, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "settled_on",
+                message,
+            })) => message,
+            Ok(_) => panic!("expected settled_on invalid, got Ok"),
+            Err(other) => panic!("expected settled_on invalid, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn c5_a_a_legacy_settlement_before_the_opening_keeps_its_date_while_other_fields_change()
+    {
+        let example = example().await;
+        reopen(&example, &example.brasil, "2026-10-01");
+
+        let response = example
+            .usecase()
+            .handle(
+                &example.kit.owner(),
+                UpdateSettlementRequest {
+                    amount: Some(4_900_000),
+                    interest: Some(10_000),
+                    discount: Some(5_000),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.data.amount(), 4_900_000);
+        assert_eq!(response.data.settled_on(), date("2026-09-25"));
+        let transaction = example.kit.store.state().transactions[0].clone();
+        assert_eq!(transaction.account_id(), example.brasil.id());
+        assert_eq!(transaction.amount(), 4_905_000);
+        assert_eq!(transaction.occurred_on(), date("2026-09-25"));
+        assert_eq!(example.kit.store.commits(), 2);
+
+        let message = invalid_settled_on(
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        settled_on: Some(date("2026-09-26")),
+                        ..change(example.settlement.id())
+                    },
+                )
+                .await,
+        );
+        assert!(message.contains("(01/10/2026)"), "{message}");
+        assert_eq!(example.kit.store.commits(), 2);
+
+        example
+            .usecase()
+            .handle(
+                &example.kit.owner(),
+                UpdateSettlementRequest {
+                    account_id: Some(example.sicredi.id()),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            example.kit.store.state().transactions[0].account_id(),
+            example.sicredi.id()
+        );
+        invalid_settled_on(
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        account_id: Some(example.brasil.id()),
+                        ..change(example.settlement.id())
+                    },
+                )
+                .await,
+        );
+        assert_eq!(example.kit.store.commits(), 3);
+    }
+
+    #[tokio::test]
+    async fn ac_17_a_generated_title_keeps_its_installments() {
+        let example = example().await;
+        let generated = example.kit.store.state().titles[0].clone();
+
+        example
+            .usecase()
+            .handle(
+                &example.kit.owner(),
+                UpdateSettlementRequest {
+                    settled_on: Some(date("2026-10-03")),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let state = example.kit.store.state();
+        assert_eq!(
+            state.titles[0]
+                .installments()
+                .iter()
+                .map(|installment| (installment.due_on(), installment.amount()))
+                .collect::<Vec<_>>(),
+            generated
+                .installments()
+                .iter()
+                .map(|installment| (installment.due_on(), installment.amount()))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(state.titles[0].settled(), 4_800_000);
+        assert_eq!(state.titles[0].version(), generated.version() + 1);
     }
 
     #[tokio::test]
@@ -188,8 +820,15 @@ mod tests {
             .seed(|state| state.settlements.push(offset.clone()));
 
         assert!(matches!(
-            UpdateSettlementUseCase::new(kit.repositories.clone())
-                .handle(&kit.owner(), UpdateSettlementRequest { id: offset.id() })
+            UpdateSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateSettlementRequest {
+                        version: Some(99),
+                        settled_on: Some(date("2026-03-11")),
+                        ..change(offset.id())
+                    },
+                )
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "settlement_is_offset",
@@ -200,11 +839,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac_19_a_stale_title_version_is_a_conflict_and_nothing_changes() {
+        let example = example().await;
+
+        assert!(matches!(
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        version: Some(0),
+                        amount: Some(0),
+                        ..change(example.settlement.id())
+                    },
+                )
+                .await,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+        assert_eq!(example.kit.store.commits(), 1);
+    }
+
+    #[tokio::test]
     async fn ac_21_a_reversed_or_unknown_or_foreign_settlement_is_not_found() {
         let example = example().await;
         let other = Kit::new();
         let mut reversed = example.settlement.clone();
-        reversed.remove("Lançada em duplicidade.");
+        reversed.remove();
         example.kit.store.seed(|state| {
             state
                 .settlements
@@ -218,8 +878,14 @@ mod tests {
             (&other, example.settlement.id()),
         ] {
             assert!(matches!(
-                UpdateSettlementUseCase::new(kit.repositories.clone())
-                    .handle(&kit.owner(), UpdateSettlementRequest { id })
+                UpdateSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        UpdateSettlementRequest {
+                            amount: Some(1),
+                            ..change(id)
+                        },
+                    )
                     .await,
                 Err(UseCaseError::NotFound("settlement"))
             ));
@@ -240,86 +906,234 @@ mod tests {
                     .usecase()
                     .handle(
                         &example.kit.member(granted),
-                        UpdateSettlementRequest { id: Uuid::now_v7() },
+                        UpdateSettlementRequest {
+                            amount: Some(1),
+                            ..change(Uuid::now_v7())
+                        },
                     )
                     .await,
                 Err(UseCaseError::Forbidden("settlement:update"))
             ));
         }
-    }
-
-    #[tokio::test]
-    async fn a_payment_is_never_corrected_and_stays_as_it_was() {
-        let example = example().await;
-        let id = example.settlement.id();
-
-        let refused = example
-            .usecase()
-            .handle(&example.kit.owner(), UpdateSettlementRequest { id })
-            .await;
-
-        match refused {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "settlement_edit_ended");
-                assert_eq!(message, EDIT_ENDED);
-            }
-            other => panic!("expected settlement_edit_ended, got {other:?}"),
-        }
-        assert_eq!(example.kit.store.commits(), 1);
-        assert_eq!(
-            example.kit.store.state().settlements,
-            vec![example.settlement]
+        assert!(
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        amount: Some(1),
+                        ..change(example.settlement.id())
+                    },
+                )
+                .await
+                .is_ok()
         );
     }
 
     #[tokio::test]
-    async fn an_undone_withdrawal_is_not_told_to_reverse_and_register_another() {
+    async fn ac_23_the_audit_has_both_snapshots_the_partner_and_the_description_as_personal() {
+        let example = example().await;
+
+        example
+            .usecase()
+            .handle(
+                &example.kit.owner(),
+                UpdateSettlementRequest {
+                    account_id: Some(example.sicredi.id()),
+                    settled_on: Some(date("2026-10-03")),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = example.kit.store.actions();
+        let action = actions
+            .iter()
+            .find(|action| action.action == "finance.settlement.update")
+            .unwrap();
+        assert_eq!(action.entity, "settlement");
+        assert_eq!(action.entity_id, example.settlement.id());
+        assert_eq!(action.subject_ids, [example.kit.buyer]);
+        assert_eq!(action.personal_fields, ["/transaction/description"]);
+        let before = action.before.as_ref().unwrap();
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(before["settlement"]["settled_on"], "2026-09-25");
+        assert_eq!(after["settlement"]["settled_on"], "2026-10-03");
+        assert_eq!(
+            before["transaction"]["account_id"],
+            json!(example.brasil.id())
+        );
+        assert_eq!(
+            after["transaction"]["account_id"],
+            json!(example.sicredi.id())
+        );
+        assert_typed_text_sits_on_personal_paths(action, &["Conta manual"]);
+        assert_text_is_absent(action, &["Sicredi PJ", "Banco do Brasil PF"]);
+        assert_text_is_absent(action, &PARTNER_NAMES);
+    }
+
+    #[tokio::test]
+    async fn a_payee_less_title_has_no_subject() {
         let kit = Kit::new();
         let account = kit.account("Caixa", 0);
-        let mut withdrawal = kit.withdrawal(100, "2026-03-10T15:00:00Z");
-        withdrawal.undo(true);
-        let title = Title::new(TitleDraft {
-            company_id: kit.company_id,
-            kind: TitleKind::Receivable,
-            partner_id: Some(kit.producer),
-            description: "Retirada de Soja",
-            category_id: kit.income().id(),
-            origin: TitleOrigin::Withdrawal(withdrawal.id()),
-            installments: vec![InstallmentDraft {
-                due_on: date("2026-03-10"),
-                amount: 1_000,
-            }],
-        })
-        .unwrap();
-        kit.store_title(&title);
-        kit.store.seed(|state| {
-            state
-                .withdrawals
-                .retain(|stored| stored.id() != withdrawal.id());
-            state.withdrawals.push(withdrawal);
-        });
-        let payment = Settlement::new(SettlementDraft {
-            company_id: kit.company_id,
-            title_id: title.id(),
-            installment_number: 1,
-            account_id: account.id(),
-            amount: 1_000,
-            interest: 0,
-            discount: 0,
-            settled_on: date("2026-04-10"),
-        })
-        .unwrap();
-        kit.store
-            .seed(|state| state.settlements.push(payment.clone()));
+        let title = kit.payee_less_title("2026-10-10", 85_000);
+        let settlement =
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterSettlementRequest {
+                        card_id: None,
+                        installments: None,
+                        retry: None,
+                        title_id: title.id(),
+                        version: None,
+                        installment_number: 1,
+                        account_id: account.id(),
+                        amount: 85_000,
+                        interest: 0,
+                        discount: 0,
+                        settled_on: date("2026-10-10"),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
 
+        UpdateSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSettlementRequest {
+                    settled_on: Some(date("2026-10-11")),
+                    ..change(settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        let action = actions
+            .iter()
+            .find(|action| action.action == "finance.settlement.update")
+            .unwrap();
+        assert!(action.subject_ids.is_empty());
+        assert_eq!(
+            kit.store.state().transactions[0].direction(),
+            CashDirection::Out
+        );
+    }
+
+    #[tokio::test]
+    async fn q_1_a_settlement_on_a_removed_account_keeps_that_account_balance() {
+        let example = example().await;
+        let mut removed = example.brasil.clone();
+        removed.remove();
+        example.kit.store.seed(|state| {
+            state.accounts.retain(|stored| stored.id() != removed.id());
+            state.accounts.push(removed.clone());
+        });
+
+        for request in [
+            UpdateSettlementRequest {
+                account_id: Some(example.sicredi.id()),
+                ..change(example.settlement.id())
+            },
+            UpdateSettlementRequest {
+                amount: Some(4_900_000),
+                ..change(example.settlement.id())
+            },
+            UpdateSettlementRequest {
+                interest: Some(100),
+                ..change(example.settlement.id())
+            },
+            UpdateSettlementRequest {
+                amount: Some(4_700_000),
+                interest: Some(100_000),
+                ..change(example.settlement.id())
+            },
+        ] {
+            match example
+                .usecase()
+                .handle(&example.kit.owner(), request)
+                .await
+            {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    assert_eq!(field, "account_id");
+                    assert_eq!(
+                        message,
+                        "A conta Banco do Brasil PF foi removida. Para mudar o valor ou a conta, \
+                         restaure a conta antes."
+                    );
+                }
+                Err(other) => panic!("expected invalid account_id, got {other:?}"),
+                Ok(_) => panic!("expected invalid account_id"),
+            }
+        }
+        assert_eq!(example.kit.store.commits(), 1);
+
+        let response = example
+            .usecase()
+            .handle(
+                &example.kit.owner(),
+                UpdateSettlementRequest {
+                    settled_on: Some(date("2026-10-03")),
+                    interest: Some(500),
+                    discount: Some(500),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.labels.account(example.brasil.id()),
+            Some("Banco do Brasil PF")
+        );
+        {
+            let state = example.kit.store.state();
+            assert_eq!(state.transactions[0].account_id(), example.brasil.id());
+            assert_eq!(state.transactions[0].amount(), 4_800_000);
+            assert_eq!(state.transactions[0].occurred_on(), date("2026-10-03"));
+        }
         assert!(matches!(
-            UpdateSettlementUseCase::new(kit.repositories.clone())
-                .handle(&kit.owner(), UpdateSettlementRequest { id: payment.id() })
+            example
+                .usecase()
+                .handle(
+                    &example.kit.owner(),
+                    UpdateSettlementRequest {
+                        settled_on: Some(date("2025-12-31")),
+                        ..change(example.settlement.id())
+                    },
+                )
                 .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "correction_of_undone_operation",
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "settled_on",
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_body_that_changes_nothing_writes_nothing() {
+        let example = example().await;
+
+        let response = example
+            .usecase()
+            .handle(
+                &example.kit.owner(),
+                UpdateSettlementRequest {
+                    version: Some(1),
+                    account_id: Some(example.brasil.id()),
+                    amount: Some(4_800_000),
+                    settled_on: Some(date("2026-09-25")),
+                    ..change(example.settlement.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data, example.settlement);
+        assert_eq!(example.kit.store.commits(), 1);
+        assert_eq!(example.kit.store.state().titles[0].version(), 1);
+        let _ = example.title;
     }
 }

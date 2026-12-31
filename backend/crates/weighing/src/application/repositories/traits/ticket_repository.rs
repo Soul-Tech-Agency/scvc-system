@@ -12,13 +12,12 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
-use crate::enterprise::entities::scale_redo::ScaleRedo;
+use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::AlertReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
-use crate::enterprise::value_objects::manual_discount::ManualDiscountKind;
 use crate::enterprise::value_objects::manual_ticket::{SourceDocument, manual_number};
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
@@ -139,10 +138,17 @@ impl Recorded {
     }
 }
 
+pub struct PresenceRepost {
+    pub ticket: Ticket,
+    pub removal: ScaleRemoval,
+    pub records: Vec<Recorded>,
+}
+
 pub struct PresenceVerdict {
     pub step: PresenceStep,
     pub action: Option<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
+    pub repost: Option<PresenceRepost>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,35 +182,11 @@ pub struct AutoReversalDigest {
 
 pub type Decide<'a> = dyn Fn(&Ticket) -> Result<PresenceVerdict, UseCaseError> + Send + Sync + 'a;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ScaleReviewSummary {
     pub removals: i64,
     pub changes: i64,
     pub reasons_pending: i64,
-    pub months_closed: i64,
-    pub awaiting_links: i64,
-    pub rejected: i64,
-    pub possible_duplicates: i64,
-    pub awaiting_approval: i64,
-    pub single_discounts: i64,
-    pub ticket_ids: ScaleReviewTicketIds,
-}
-
-/// How many tickets each list of `ScaleReviewTicketIds` names at most.
-pub const REVIEW_TICKET_IDS: usize = 200;
-
-/// The tickets behind each count, the last to enter first.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ScaleReviewTicketIds {
-    pub removals: Vec<Uuid>,
-    pub changes: Vec<Uuid>,
-    pub reasons_pending: Vec<Uuid>,
-    pub months_closed: Vec<Uuid>,
-    pub awaiting_links: Vec<Uuid>,
-    pub rejected: Vec<Uuid>,
-    pub possible_duplicates: Vec<Uuid>,
-    pub awaiting_approval: Vec<Uuid>,
-    pub single_discounts: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,7 +215,6 @@ pub struct ManualChoices {
     pub product_id: Option<Uuid>,
     pub partners: Vec<(PartnerType, Uuid)>,
     pub own_stock: bool,
-    pub discounts: Vec<ManualDiscountKind>,
 }
 
 pub struct ManualSlot<'a> {
@@ -335,15 +316,6 @@ pub struct PossibleDuplicate {
     pub other_removed_at_scale: bool,
 }
 
-/// A ticket kept out of the stock by the one it may redo: `old_*`, deleted at the scale, still in
-/// the stock and waiting for a person's review.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeldTicket {
-    pub ticket_id: Uuid,
-    pub old_id: Uuid,
-    pub old_code: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicateMatch {
     pub id: Uuid,
@@ -392,25 +364,6 @@ impl TicketSearch {
     }
 }
 
-/// Where a ticket is in the approval of the tickets typed by hand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ApprovalFilter {
-    Waiting,
-    Refused,
-    /// Neither of the two: every other ticket.
-    Clear,
-}
-
-impl ApprovalFilter {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Waiting => "waiting",
-            Self::Refused => "refused",
-            Self::Clear => "none",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TicketFilter {
     pub scale_id: Option<Uuid>,
@@ -429,27 +382,12 @@ pub struct TicketFilter {
     /// below zero (ADR 0013); `Some(false)`: only the others.
     pub negative_balance: Option<bool>,
     pub removed_at_scale: Option<bool>,
-    /// `Some(false)` leaves out the tickets whose deletion at the scale was accepted.
-    pub scale_excluded: Option<bool>,
     pub scale_review: Option<ScaleReview>,
     pub scale_kept: Option<bool>,
     pub scale_redo_target: Option<bool>,
     pub origin: Option<OriginFilter>,
     pub possible_duplicate: Option<bool>,
-    pub manual_approval: Option<ApprovalFilter>,
-    /// `Some(true)`: only the tickets refused because their month is closed; `Some(false)`: only
-    /// the others.
-    pub awaiting_month: Option<bool>,
     pub do_not_post: Option<bool>,
-    /// `Some(true)`: only the tickets with a single kind of discount, or none on
-    /// `discounted_product_ids`, nobody approved yet.
-    pub single_discount_waiting: Option<bool>,
-    /// The products that usually have discounts; read only with `single_discount_waiting`.
-    pub discounted_product_ids: Vec<Uuid>,
-    /// `Some(true)`: only the scale tickets of 60 t or more nobody checked yet.
-    pub weight_check_waiting: Option<bool>,
-    /// `false` hides the removed tickets; `true` shows only them.
-    pub removed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -470,7 +408,6 @@ pub struct AwaitingScale {
 
 pub struct RemovalAnswer<'a> {
     pub removal: &'a ScaleRemoval,
-    pub was_returned: bool,
     pub action: &'a ActionPerformed,
     pub events: &'a [EventEnvelope],
 }
@@ -549,13 +486,10 @@ pub trait TicketRepository: Send + Sync {
         day: NaiveDate,
     ) -> Result<Duplicates, RepositoryError>;
 
-    /// The tickets not removed with the same load key (`Ticket::load_key`) as each
-    /// of `ticket_ids`. Between scale tickets: for one not marked "Não lançar", the
-    /// marked ones; for a marked one, those posted or on their way. Between a scale
-    /// ticket and a manual one: for one out of the stock, those of the other origin
-    /// posted or on their way, until as many scale tickets that waited beside them
-    /// were removed as there are manual ones. A person's posting anyway for that key ends the
-    /// comparison. Read each time, never stored.
+    /// The scale tickets not removed with the same load key (`Ticket::load_key`)
+    /// as each of `ticket_ids`: for one not marked "Não lançar", the marked ones,
+    /// unless a person already posted it anyway for that key; for a marked one,
+    /// those posted or on their way. Read each time, never stored.
     async fn possible_duplicates(
         &self,
         company_id: Uuid,
@@ -660,8 +594,8 @@ pub trait TicketRepository: Send + Sync {
     ) -> Result<Option<Ticket>, RepositoryError>;
 
     /// Tickets of every company, not removed, whose change episode is
-    /// `open` with the stock not in flight, or `in_review` with its links not
-    /// read yet; by `(detected_at, episode id)` after `after`, at most `limit`.
+    /// `open` with the stock not in flight; by `(detected_at, episode id)`
+    /// after `after`, at most `limit`.
     async fn scale_changes_due(
         &self,
         after: Option<DueRemoval>,
@@ -691,6 +625,26 @@ pub trait TicketRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<ScaleRedo>, RepositoryError>;
 
+    /// The tickets that may be the redo of `old`: same scale and direction,
+    /// not removed and not held by a deletion, received within 48 hours of
+    /// `around`, with the same producer and product aliases, not paired yet
+    /// and never rejected for `old`; oldest first.
+    async fn redo_candidates(
+        &self,
+        old: &Ticket,
+        around: DateTime<Utc>,
+    ) -> Result<Vec<RedoCandidate>, RepositoryError>;
+
+    /// Tickets of every company, not removed, with a deletion episode not
+    /// returned detected after `since` and no pair as the old ticket; by
+    /// `(detected_at, episode id)` after `after`, at most `limit`.
+    async fn redos_due(
+        &self,
+        since: DateTime<Utc>,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
+
     /// Writes the pairs (new ones inserted, known ones updated while still
     /// in the status they were read in) with their records, and the ticket's
     /// deletion episode when given, in one transaction.
@@ -703,9 +657,8 @@ pub trait TicketRepository: Send + Sync {
     ) -> Result<Option<Ticket>, RepositoryError>;
 
     /// Tickets of every company, not removed, whose deletion episode waits
-    /// for the resolver: `open` with the stock not in flight, `in_review`
-    /// without its links read, or reversed by the system and not yet checked
-    /// for links after the reversal; by
+    /// for the resolver: `open` with the stock not in flight, or reversed by
+    /// the system and not yet checked for links after the reversal; by
     /// `(detected_at, episode id)` after `after`, at most `limit`.
     async fn scale_removals_due(
         &self,
@@ -733,11 +686,9 @@ pub trait TicketRepository: Send + Sync {
         event: &EventEnvelope,
     ) -> Result<bool, RepositoryError>;
 
-    /// `discounted_product_ids`: the products that usually have discounts.
     async fn scale_review_summary(
         &self,
         company_id: Uuid,
-        discounted_product_ids: &[Uuid],
     ) -> Result<ScaleReviewSummary, RepositoryError>;
 
     async fn answer(
@@ -752,6 +703,9 @@ pub trait TicketRepository: Send + Sync {
         reposts: &[Admission],
     ) -> Result<bool, RepositoryError>;
 
+    async fn purge(&self, ticket: &Ticket, action: &ActionPerformed)
+    -> Result<(), RepositoryError>;
+
     async fn awaiting_complete(
         &self,
         after: Option<TicketKey>,
@@ -765,28 +719,6 @@ pub trait TicketRepository: Send + Sync {
 
     /// Clears the rollout flag of a ticket the rollout no longer reposts.
     async fn clear_repost_due(&self, company_id: Uuid, id: Uuid) -> Result<(), RepositoryError>;
-
-    /// The (company, month) of the tickets refused with `period_closed`, the month as its first
-    /// day in Brasília; tickets removed or held by a deletion at the scale are left out, and so are
-    /// those that redo one deleted there, still in the stock and waiting for a person's review.
-    async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError>;
-
-    /// The tickets of `months_awaited` in these months that come after `after`, oldest
-    /// `second_weighing_at` first, at most `limit`.
-    async fn awaiting_months(
-        &self,
-        months: &[(Uuid, NaiveDate)],
-        after: Option<&TicketKey>,
-        limit: i64,
-    ) -> Result<Vec<TicketKey>, RepositoryError>;
-
-    /// Which of these tickets, refused with `period_closed` or marked "Não lançar" (the mark
-    /// forgets the refusal), are held by an old one in review.
-    async fn old_ones_in_review(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<HeldTicket>, RepositoryError>;
 
     async fn awaiting_alerts(
         &self,

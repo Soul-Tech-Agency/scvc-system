@@ -46,12 +46,6 @@ pub struct Changes {
     pub observations: Vec<Stored<Observation>>,
     pub new_tasks: Vec<TaskToNumber>,
     pub tasks: Vec<Task>,
-    /// Who adds people to `tasks`; `None` for an integration key.
-    pub assigned_by: Option<Uuid>,
-    /// The members (user ids) stored on `tasks` who are now employees (partner ids).
-    pub linked: Vec<(Uuid, Uuid)>,
-    /// The employees (partner ids) in `new_tasks` and `tasks` without login: never told of them.
-    pub without_login: Vec<Uuid>,
     /// The changes of status of `tasks`; a new task's creation is written with it.
     pub task_events: Vec<TaskEvent>,
     pub actions: Vec<ActionPerformed>,

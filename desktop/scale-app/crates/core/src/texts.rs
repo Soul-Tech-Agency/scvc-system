@@ -89,8 +89,7 @@ pub fn answer(status: u16, code: Option<&str>, message: Option<&str>, scale_code
     let message = message.unwrap_or("sem mensagem");
     match (status, code) {
         (0, Some(crate::store::EXPIRED_CODE)) => format!(
-            "Ticket {scale_code}: ficou mais de {} dias sem ser enviado e saiu da fila. Use Reenviar.",
-            crate::store::QUEUE_MAX_DAYS
+            "Ticket {scale_code}: ficou mais de 90 dias sem ser enviado e saiu da fila. Use Reenviar."
         ),
         (409, Some("ticket_in_stock")) => format!(
             "Ticket {scale_code}: já está lançado no estoque. Peça para desfazer o lançamento no sistema e use Reenviar."

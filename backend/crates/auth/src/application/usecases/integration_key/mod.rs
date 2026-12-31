@@ -9,15 +9,11 @@ pub mod update;
 use std::collections::BTreeSet;
 
 use serde_json::json;
-use shared_kernel::value_objects::{IMPLIED_PERMISSIONS, Permission, effective_codes};
+use shared_kernel::value_objects::Permission;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::integration_key::IntegrationKey;
-
-const SEND_TICKETS: &str = "ticket:create";
-const APPROVE_TICKETS: &str = "manual_ticket:manage";
-const ONLY_AN_APPROVER_GIVES_IT: &str = "Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão \"Criar\" em Tickets.";
 
 fn key_json(key: &IntegrationKey) -> serde_json::Value {
     json!({
@@ -41,36 +37,16 @@ fn permissions_from(
         .collect()
 }
 
-/// The member holds every permission of the key and everything they imply (#158). Sending tickets
-/// asks for more, because a key's ticket never waits for approval: only who approves gives it.
-/// `previous` is the key before the change, so a key that already sends them can still be renamed
-/// or narrowed by who doesn't, and one that already showed the pay by who doesn't see it.
-fn require_held(
-    actor: &Actor,
-    previous: Option<&IntegrationKey>,
-    key: &IntegrationKey,
-) -> Result<(), UseCaseError> {
-    let codes: Vec<&str> = key.permissions().iter().map(Permission::as_str).collect();
-    if !effective_codes(&codes, IMPLIED_PERMISSIONS)
+fn require_held(actor: &Actor, key: &IntegrationKey) -> Result<(), UseCaseError> {
+    if key
+        .permissions()
         .iter()
-        .all(|code| actor.has(code))
+        .all(|permission| actor.has(permission.as_str()))
     {
-        return Err(UseCaseError::Forbidden("integration_key:permissions"));
+        Ok(())
+    } else {
+        Err(UseCaseError::Forbidden("integration_key:permissions"))
     }
-    actor.require_pay_to_open(previous.map(IntegrationKey::permissions), key.permissions())?;
-    if sends_tickets(key) && !previous.is_some_and(sends_tickets) && !actor.has(APPROVE_TICKETS) {
-        return Err(UseCaseError::ForbiddenBecause {
-            permission: APPROVE_TICKETS,
-            message: ONLY_AN_APPROVER_GIVES_IT.to_string(),
-        });
-    }
-    Ok(())
-}
-
-fn sends_tickets(key: &IntegrationKey) -> bool {
-    key.permissions()
-        .iter()
-        .any(|permission| permission.as_str() == SEND_TICKETS)
 }
 
 fn name_in_use() -> UseCaseError {
@@ -123,19 +99,18 @@ mod tests {
     #[test]
     fn a_restricted_member_holds_a_key_only_with_all_of_its_permissions() {
         let company_id = Uuid::now_v7();
-        let key = key(company_id, "ERP", &["partner:read", "ticket:read"]);
+        let key = key(company_id, "Balança", &["ticket:create", "ticket:read"]);
 
-        assert!(require_held(&owner(company_id), None, &key).is_ok());
+        assert!(require_held(&owner(company_id), &key).is_ok());
         assert!(
             require_held(
-                &restricted(company_id, &["partner:read", "ticket:read"]),
-                None,
+                &restricted(company_id, &["ticket:create", "ticket:read"]),
                 &key
             )
             .is_ok()
         );
         assert!(matches!(
-            require_held(&restricted(company_id, &["ticket:read"]), None, &key),
+            require_held(&restricted(company_id, &["ticket:create"]), &key),
             Err(UseCaseError::Forbidden(_))
         ));
     }

@@ -78,7 +78,7 @@ The menu button is named "Ações do frete de {transportadora}".
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=freight&registro={id}` |
 | Remover | owner or `freight:delete`; separated by a `Separator`, `text-destructive`. Disabled with "A conta a pagar já tem baixa." when it has one | the confirmation below |
 
-**Remover confirmation (`simple`):** title "Remover o frete de {transportadora}?"; text "Ele sai da lista de fretes e a conta a pagar dele fica no histórico como Estornada. Só é possível enquanto a conta não tem baixa. Esta ação não pode ser desfeita." (a freight the company does not pay: "Ele sai da lista de fretes. Esta ação não pode ser desfeita."); buttons "Cancelar" and "Remover". Success: toast "Frete removido." and the list reloads. If the API refuses with `title_has_settlements`, its message shows in an `Alert` inside the dialog with the line "Estorne a baixa da conta a pagar do frete e tente de novo." and the link "Ver a conta a pagar".
+**Remover confirmation (`simple`):** title "Remover o frete de {transportadora}?"; text "Ele sai da lista de fretes e a conta a pagar dele também é removida. Só é possível enquanto a conta não tem baixa. Esta ação não pode ser desfeita." (a freight the company does not pay: "Ele sai da lista de fretes. Esta ação não pode ser desfeita."); buttons "Cancelar" and "Remover". Success: toast "Frete removido." and the list reloads. If the API refuses with `title_has_settlements`, its message shows in an `Alert` inside the dialog with the line "Estorne a baixa da conta a pagar do frete e tente de novo." and the link "Ver a conta a pagar".
 
 ## Actions
 

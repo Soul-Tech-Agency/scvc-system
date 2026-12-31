@@ -94,18 +94,20 @@ impl ChoosePurchaseRequestUseCase {
         let mut purchase_request =
             find_for_purchase(&self.repositories, actor, request.id, request.version).await?;
         let settings = self.repositories.settings.get(actor.company_id()).await?;
-        let selection = Selection {
-            quote_id: request.quote_id,
-            store_name: request.store_name,
-            amount: request.amount,
-            reason: request.reason,
-        };
-        let approval_required =
-            settings.needs_approval(purchase_request.amount_to_approve(&selection));
-        purchase_request.check_choose(approval_required)?;
+        purchase_request.check_choose(settings.approval_required())?;
         quote_known(&purchase_request, request.quote_id)?;
         let before = purchase_request.clone();
-        purchase_request.choose(&selection, approval_required, actor.user_id(), Utc::now())?;
+        purchase_request.choose(
+            &Selection {
+                quote_id: request.quote_id,
+                store_name: request.store_name,
+                amount: request.amount,
+                reason: request.reason,
+            },
+            settings.approval_required(),
+            actor.user_id(),
+            Utc::now(),
+        )?;
         let events = self.notice(actor, &purchase_request).await?;
         let action = change_action(actor, "choose", &before, &purchase_request);
         self.repositories
@@ -273,44 +275,6 @@ mod tests {
             .await;
 
         assert_eq!(rule_code(result), "approval_not_required");
-    }
-
-    #[tokio::test]
-    async fn only_a_purchase_from_the_amount_on_goes_to_approval() {
-        let kit = Kit::new();
-        kit.require_approval_from(43_000);
-        let (stored, [a, b, _]) = kit.quoted();
-        let waiting = kit.new_request(30, "Areia");
-        kit.seed(&waiting);
-
-        let below = usecase(&kit)
-            .handle(&kit.owner(), quote(stored.id(), b, None))
-            .await;
-        let typed_below = usecase(&kit)
-            .handle(&kit.owner(), typed(waiting.id()))
-            .await;
-        let at = usecase(&kit)
-            .handle(&kit.owner(), quote(stored.id(), a, Some("Entrega")))
-            .await
-            .unwrap()
-            .data;
-        let typed_at = usecase(&kit)
-            .handle(
-                &kit.owner(),
-                ChoosePurchaseRequestRequest {
-                    amount: Some(43_000),
-                    ..typed(waiting.id())
-                },
-            )
-            .await
-            .unwrap()
-            .data;
-
-        assert_eq!(rule_code(below), "approval_not_required");
-        assert_eq!(rule_code(typed_below), "approval_not_required");
-        assert_eq!(at.choice().unwrap().amount(), 43_000);
-        assert_eq!(at.status(), PurchaseRequestStatus::AwaitingApproval);
-        assert_eq!(typed_at.status(), PurchaseRequestStatus::AwaitingApproval);
     }
 
     #[tokio::test]

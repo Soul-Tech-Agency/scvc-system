@@ -12,8 +12,7 @@ Three things the page makes clear, because they are where the questions come fro
 
 - **"A pagar, sem data":** a broker who waits for the end of the harvest has commissions earned and no conta yet. Each row says so, and the row's menu sets the date (`broker-due-date-dialog.md`), which creates the conta.
 - **Aguardando preço:** a commission by percentage waits for the delivery's price (a sale under a contract a fixar is priced by its fixations), so it has no value yet.
-- **Estornada:** its sale was undone. It keeps its value, outside every total, and what was not paid yet leaves the broker's conta.
-- **Revertida:** the purchase was undone after the commission was paid; the value stays in the broker's conta for the clerk to settle by hand (AC-7).
+- **Revertida:** the delivery was undone after the commission was paid; the value stays in the broker's conta for the clerk to settle by hand (AC-7).
 
 ## Layout
 
@@ -132,7 +131,7 @@ As the module documents it (`brokerage.md`, Routes; Q118, answered by the docs):
 | Empty, no commission at all | `Empty` with icon `BadgePercent`, title "Nenhuma comissão", text "As comissões aparecem quando uma compra ou uma venda de um contrato com corretor é registrada. Para ter uma, escolha o corretor no contrato.", button "Ver contratos" (only with `contract:read`) |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma comissão corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Line under the table, when a Revertida exists | "Revertida: a entrega foi desfeita depois de a comissão ser paga. O valor continua na conta do corretor, para você acertar à mão." |
-| Line under the table, always | "Comissões de compras desfeitas antes do pagamento são canceladas e saem da conta do corretor. As de vendas canceladas ficam como Estornadas, e o que ainda não foi pago sai da conta." |
+| Line under the table, always | "Comissões de entregas desfeitas antes do pagamento são canceladas e saem da conta do corretor." |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | A name the member may not open | plain text instead of the link |
@@ -156,7 +155,7 @@ From `docs/product/features/contract-broker.md`:
 |---|---|
 | AC-2 (a commission of R$ 50,00 and one of R$ 45,75 raise the payable to R$ 95,75) | the rows and the totals "Ganho" and "Em aberto" |
 | AC-4 (a broker with no date: commissions earned with no payable, "a pagar, sem data"; when the date is set, one payable of their total) | the payment line and "Definir a data de pagamento" |
-| AC-7 (a delivery undone: a purchase's commission is canceled and leaves the payable, or stays Revertida when the payable would fall below what was paid; a sale's becomes Estornada) | the badges Cancelada, Revertida and Estornada and the lines under the table |
+| AC-7 (a delivery undone: its commission is canceled and leaves the payable, or stays Revertida when the payable would fall below what was paid) | the badges Cancelada and Revertida and the lines under the table |
 | AC-9 (after a payment, a change starts a new brokerage for the deliveries from then on) | each commission keeps the rate and the date of its own brokerage; the older ones stay in the list |
 | AC-14 (by broker, contract, and period: contract, delivery, date, rate, value, status, with the totals earned, without a date, open, and paid) | the whole page |
 | AC-15 (listing commissions needs `commission:read`; never created, changed, or removed through the API) | the page's permission; the menu has no edit or remove |

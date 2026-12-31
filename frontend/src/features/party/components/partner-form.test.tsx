@@ -10,7 +10,6 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { serveOpenItems } from "../test/partner-open-items";
 import { PartnerEditPage, PartnerNewPage } from "./partner-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -413,10 +412,9 @@ describe("PartnerEditPage", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("removes the partner from its page, after the warning of what is open", async () => {
+  it("removes the partner from its page", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     servePartner();
-    serveOpenItems({ balance: 1 });
     server.use(
       http.delete("/partners/{id}", ({ response }) =>
         response(200).json({ data: { ...full, deleted_at: "2026-10-15T10:00:00Z" } }),
@@ -426,11 +424,7 @@ describe("PartnerEditPage", { timeout: 20_000 }, () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Remover parceiro" }));
     const dialog = screen.getByRole("alertdialog", { name: "Remover o parceiro João da Silva?" });
-    expect(await within(dialog).findByRole("link", { name: /^1 saldo no estoque/ })).toHaveAttribute(
-      "href",
-      "/estoque/saldos?dono=p1&safra=todas",
-    );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover mesmo assim" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/parceiros"));
     expect(success).toHaveBeenCalledWith("Parceiro removido.");

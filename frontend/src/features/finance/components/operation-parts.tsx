@@ -7,8 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatCount } from "@/lib/formatters";
 
-import type { Purchase } from "../api/purchases";
-import { WITHOUT_HARVEST_TEXT, partOrigin, partsText, purchaseParts, purchasePrice } from "../lib/commercial";
+import { WITHOUT_HARVEST_TEXT } from "../lib/commercial";
 import { harvestPath, partnerPath, productPath, titleHref } from "../lib/paths";
 import { TitleBadges } from "./finance-badges";
 import { TextLink } from "@/components/shared/text-link";
@@ -26,18 +25,6 @@ export function DetailSection({ id, title, children }: { id: string; title: stri
 
 export function SackQuantity({ value, abbr = false }: { value: number; abbr?: boolean }) {
   return <Quantity value={value} unit="sc" also="kg" layout="inline" abbr={abbr} />;
-}
-
-export function PurchasePrice({ purchase }: { purchase: Purchase }) {
-  const parts = purchaseParts(purchase);
-  if (!parts) return <Money value={purchasePrice(purchase)} per="sc" />;
-  return (
-    <span className="flex flex-col whitespace-normal tabular-nums">
-      {parts.map((part) => (
-        <span key={partOrigin(part)}>{partsText([part])}</span>
-      ))}
-    </span>
-  );
 }
 
 export function PartnerValue({ id, name, removed }: { id: string | null; name: string | null; removed: string }) {
@@ -79,8 +66,6 @@ export type TitleSummaryFields = {
   title_description: string | null;
   title_amount: number | null;
   title_status: string | null;
-  title_offset_only?: boolean;
-  title_encontro_amount?: number;
   title_overdue: boolean | null;
   title_next_due_on: string | null;
   title_installments_count: number | null;
@@ -127,8 +112,6 @@ export function TitleSummary({
         <TitleBadges
           kind={kind}
           status={record.title_status}
-          offsetOnly={record.title_offset_only}
-          offsetAmount={record.title_encontro_amount}
           overdue={record.title_overdue ?? false}
           reverted={reverted}
         />

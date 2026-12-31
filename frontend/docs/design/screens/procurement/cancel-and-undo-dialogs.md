@@ -31,7 +31,7 @@ A `Dialog` (not an `AlertDialog`, because it has a field), `sm:max-w-md`.
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Motivo do cancelamento | `Textarea`, 2 rows, no limit shown (10.000 at most) (trimmed); autofocus | yes | empty | "Informe o motivo do cancelamento." · "Use no máximo 10.000 caracteres." | `reason` |
+| Motivo do cancelamento | `Textarea`, 2 rows, max 200 characters (trimmed); autofocus | yes | empty | "Informe o motivo do cancelamento." · "Use no máximo 200 caracteres." | `reason` |
 
 - The confirm button "Cancelar pedido" is `destructive` (the end of a request cannot be undone). It stays enabled while the reason is empty; the message shows on submit, as every form does (6.3).
 - **When it is offered:** any status but Comprado and Cancelado. In a bought request the menu item is disabled with "Já foi comprado. Desfaça a compra antes." (AC-14).

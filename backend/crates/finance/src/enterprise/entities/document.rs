@@ -720,8 +720,6 @@ pub struct Document {
     id: Uuid,
     company_id: Uuid,
     doc_type: DocType,
-    /// The proof that the money of a reversed payment came back, never of the payment itself.
-    refund: bool,
     description: Option<String>,
     version: i64,
     created_by: Uuid,
@@ -734,7 +732,6 @@ pub struct DocumentRecord {
     pub id: Uuid,
     pub company_id: Uuid,
     pub doc_type: DocType,
-    pub refund: bool,
     pub description: Option<String>,
     pub version: i64,
     pub created_by: Uuid,
@@ -772,7 +769,6 @@ impl Document {
             id: Uuid::now_v7(),
             company_id,
             doc_type,
-            refund: false,
             description,
             version: 0,
             created_by,
@@ -782,21 +778,11 @@ impl Document {
         }
     }
 
-    pub fn with_refund(mut self, refund: bool) -> Self {
-        self.refund = refund;
-        self
-    }
-
-    pub fn is_refund(&self) -> bool {
-        self.refund
-    }
-
     pub fn restore(record: DocumentRecord) -> Self {
         Self {
             id: record.id,
             company_id: record.company_id,
             doc_type: record.doc_type,
-            refund: record.refund,
             description: record.description,
             version: record.version,
             created_by: record.created_by,

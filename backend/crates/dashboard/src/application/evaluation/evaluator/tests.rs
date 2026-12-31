@@ -8,12 +8,10 @@ use tokio::time::Instant;
 use super::*;
 use crate::application::evaluation::reader::CALL_LIMIT;
 use crate::application::ports::evaluation_sources::EvaluationSources;
-use crate::application::ports::finance_figures::{InterestAndDiscounts, OpenContracts, Position};
+use crate::application::ports::finance_figures::{OpenContracts, Position};
 use crate::application::usecases::fixtures::{
     SACK, World, card, compared, formatted, function, harvest, layout, metric, op, today, used,
 };
-use crate::enterprise::value_objects::month_window::MonthWindow;
-use crate::enterprise::value_objects::ready_chart::ChartPeriod;
 
 const MERCHANT: CompanyKind = CompanyKind::GrainMerchant;
 
@@ -309,72 +307,6 @@ async fn a_card_with_bills_has_no_balance_and_its_debt_is_a_figure_of_its_own() 
     assert_eq!(state(&world, card(formula)).await, has_bills);
     let owed = metric("finance.cards_owed", json!({}));
     assert_eq!(value(&world, owed).await, "123.45");
-}
-
-#[tokio::test]
-async fn the_interest_and_the_discounts_are_of_this_month_and_one_read() {
-    let world = World::new();
-    let this_month = MonthWindow::of(today(), ChartPeriod::ThisMonth);
-    let last_month = MonthWindow::of(today(), ChartPeriod::LastMonth);
-    let of = |interest_paid| InterestAndDiscounts {
-        interest_paid,
-        interest_received: 2_050,
-        discount_obtained: 300,
-        discount_given: 45,
-    };
-    world.sources.change(|figures| {
-        figures.interest_and_discounts = [
-            ((this_month, true), of(1_600)),
-            ((this_month, false), of(700)),
-            ((last_month, true), of(9_999)),
-        ]
-        .into();
-    });
-    let cards = [
-        "finance.interest_paid",
-        "finance.interest_received",
-        "finance.discount_obtained",
-        "finance.discount_given",
-    ]
-    .map(|id| card(metric(id, json!({}))));
-
-    let read = async |actor: Actor| -> Vec<(String, bool)> {
-        values_as(&world, &actor, MERCHANT, &cards)
-            .await
-            .into_iter()
-            .map(|answer| match answer.state {
-                CardState::Ok {
-                    shown: Shown::Value(value),
-                    ..
-                } => (value, answer.payroll_hidden),
-                other => panic!("{other:?}"),
-            })
-            .collect()
-    };
-    let shown =
-        |values: [(&str, bool); 4]| values.map(|(value, hidden)| (value.to_owned(), hidden));
-
-    let whole = [
-        ("16.00", false),
-        ("20.50", false),
-        ("3.00", false),
-        ("0.45", false),
-    ];
-    assert_eq!(read(world.owner()).await, shown(whole));
-    assert_eq!(world.sources.calls(), ["interest_and_discounts"]);
-    for payroll in ["payroll:read", "payroll_summary:read"] {
-        let member = world.member(&["finance_report:read", payroll]);
-        assert_eq!(read(member).await, shown(whole));
-    }
-    assert_eq!(
-        read(world.member(&["finance_report:read"])).await,
-        shown([
-            ("7.00", true),
-            ("20.50", false),
-            ("3.00", true),
-            ("0.45", false),
-        ])
-    );
 }
 
 #[tokio::test]
@@ -814,7 +746,7 @@ async fn contracts_and_positions_of_every_harvest_come_in_one_call_each() {
                 (harvest, product),
                 OpenContracts {
                     to_deliver: sacks * SACK,
-                    ..OpenContracts::default()
+                    to_receive: 0,
                 },
             );
             figures.positions.insert(
@@ -860,49 +792,6 @@ async fn contracts_and_positions_of_every_harvest_come_in_one_call_each() {
     let calls = world.sources.calls();
     assert_eq!(count(&calls, "open_contracts"), 1);
     assert_eq!(count(&calls, "positions"), 1);
-}
-
-#[tokio::test]
-async fn a_figure_that_leaves_a_contract_by_value_out_says_so() {
-    let world = World::new();
-    world.sources.change(|figures| {
-        for (harvest, delivers) in [(world.old_soy_harvest, true), (world.soy_harvest, false)] {
-            let open = figures.contracts.entry((harvest, world.soy)).or_default();
-            open.to_deliver_by_value = delivers;
-            open.to_receive_by_value = !delivers;
-        }
-    });
-    let of = |id: &str, harvest: Value| {
-        metric(id, json!({ "product_id": world.soy, "harvest": harvest }))
-    };
-    let delivers = |harvest: Value| of("finance.contracts_to_deliver", harvest);
-    let (old, current) = (json!(world.old_soy_harvest), json!(world.soy_harvest));
-    let cards = [
-        (delivers(old.clone()), true),
-        (delivers(current.clone()), false),
-        (of("finance.contracts_to_receive", old.clone()), false),
-        (of("finance.contracts_to_receive", current.clone()), true),
-        (of("finance.contracts_to_receive", json!("current")), true),
-        (of("finance.position_uncovered", old.clone()), true),
-        (of("finance.position_uncovered", current.clone()), true),
-        (of("finance.position_sold", current.clone()), false),
-        (op("add", &[cash(), delivers(old)]), true),
-        (
-            op("div", &[delivers(current.clone()), delivers(current)]),
-            false,
-        ),
-    ];
-    let expected: Vec<bool> = cards.iter().map(|(_, left_out)| *left_out).collect();
-    let cards = cards.map(|(formula, _)| card(formula));
-
-    let answers = values_as(&world, &world.owner(), MERCHANT, &cards).await;
-
-    let left_out: Vec<bool> = answers
-        .iter()
-        .map(|answer| answer.by_value_left_out)
-        .collect();
-    assert_eq!(left_out, expected);
-    assert_eq!(count(&world.sources.calls(), "open_contracts"), 1);
 }
 
 #[tokio::test]

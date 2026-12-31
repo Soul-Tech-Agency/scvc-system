@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -10,16 +10,11 @@ use uuid::Uuid;
 use super::StaffState;
 use super::error::StaffError;
 use crate::application::ports::finance_directory::DirectorySalaryPayment;
-use crate::application::usecases::salary::edit_amount::EditSalaryLaunchAmountRequest;
 use crate::application::usecases::salary::launches::{ListSalaryLaunchesRequest, failure_message};
 use crate::application::usecases::salary::preview::SalaryPreviewRequest;
-use crate::application::usecases::salary::resume::ResumeSalaryLaunchesRequest;
-use crate::application::usecases::salary::stop::StopSalaryLaunchesRequest;
 use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchStatus};
 use crate::enterprise::services::salary_raise::PaidAtOldAmount;
-use crate::enterprise::value_objects::month::Month;
-use crate::enterprise::value_objects::salary::{SalaryDueRule, partial_days, worked_days};
-use crate::enterprise::value_objects::salary_stops::SalaryStops;
+use crate::enterprise::value_objects::salary::SalaryDueRule;
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -145,13 +140,12 @@ pub struct SalaryLaunchData {
     due_on: NaiveDate,
     category_id: Uuid,
     status: SalaryLaunchStatusData,
-    /// While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`, `waiting_cancellation`, `other_record_salary`. While `canceling`:
-    /// `period_closed` when the cancellation waits for the reopen of a closed month.
+    /// While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`.
     #[schema(required = true)]
     failure_code: Option<String>,
     #[schema(required = true)]
     failure_message: Option<String>,
-    /// `terminated`, `removed` or `stopped` once a withdrawal was asked; `replaced_by_manual` when
+    /// `terminated` or `removed` once a withdrawal was asked; `replaced_by_manual` when
     /// finance canceled the launch because a manual Salário of that month was registered.
     #[schema(required = true, example = "terminated")]
     cancel_reason: Option<String>,
@@ -159,14 +153,6 @@ pub struct SalaryLaunchData {
     /// when no change is pending).
     #[schema(required = true, example = 270_000)]
     pending_amount: Option<i64>,
-    /// The days it pays, when the admission month is proportional (admission to the month's
-    /// end, of the days of `reference_month`); `null` on a full month.
-    #[schema(example = 11)]
-    worked_days: Option<i16>,
-    /// Cents: what the salary gives for this month, when its amount was edited by hand; a
-    /// raise changes it and leaves the amount. `null` on a month that wasn't edited.
-    #[schema(example = 250_000)]
-    scheduled_amount: Option<i64>,
     #[schema(required = true)]
     employee_payment_id: Option<Uuid>,
     /// `registered` or `canceled` (a clerk may cancel it in finance).
@@ -189,13 +175,10 @@ pub struct SalaryLaunchData {
 
 impl SalaryLaunchData {
     fn new(launch: &SalaryLaunch, payment: Option<&DirectorySalaryPayment>) -> Self {
-        let refused = launch
+        let failure_code = launch
             .rejection_code()
             .filter(|_| launch.status() == SalaryLaunchStatus::Rejected);
-        let held = launch
-            .rejection_code()
-            .filter(|_| launch.status() == SalaryLaunchStatus::Withdrawing && launch.is_held());
-        // The employee is visible (not removed), so a withdrawal came from a termination or a stop;
+        // The employee is visible (not removed), so a withdrawal came from a termination;
         // a `withdrawn` row nobody asked to withdraw was replaced by a manual Salário (S1b).
         let cancel_reason = launch.cancel_reason().map(str::to_string);
         Self {
@@ -206,14 +189,10 @@ impl SalaryLaunchData {
             due_on: launch.due_on(),
             category_id: launch.category_id(),
             status: launch.status().into(),
-            failure_code: refused.or(held).map(str::to_string),
-            failure_message: refused.map(|code| failure_message(code).to_string()),
+            failure_code: failure_code.map(str::to_string),
+            failure_message: failure_code.map(|code| failure_message(code).to_string()),
             cancel_reason,
             pending_amount: launch.pending_amount(),
-            worked_days: launch
-                .worked_days()
-                .and_then(|days| partial_days(launch.reference_month(), days)),
-            scheduled_amount: launch.scheduled_amount(),
             employee_payment_id: launch.employee_payment_id(),
             payment_status: payment.map(|payment| payment.payment_status.clone()),
             title_id: launch.title_id(),
@@ -228,34 +207,8 @@ impl SalaryLaunchData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct SalaryStopData {
-    /// The first reference month not launched.
-    #[schema(example = "2026-11")]
-    first_month: String,
-    /// The last one; `null` until the launches are resumed.
-    #[schema(required = true, example = "2026-12")]
-    last_month: Option<String>,
-    #[schema(example = "Afastado")]
-    reason: String,
-}
-
-fn stops_data(stops: &SalaryStops) -> Vec<SalaryStopData> {
-    stops
-        .rows()
-        .iter()
-        .map(|stop| SalaryStopData {
-            first_month: stop.first.label(),
-            last_month: stop.last.map(Month::label),
-            reason: stop.reason.clone(),
-        })
-        .collect()
-}
-
-#[derive(Debug, Serialize, ToSchema)]
 pub struct SalaryLaunchListBody {
     data: Vec<SalaryLaunchData>,
-    /// The months a member stopped launching, oldest first.
-    stops: Vec<SalaryStopData>,
     meta: PageMeta,
 }
 
@@ -308,199 +261,7 @@ pub async fn launches(
             .iter()
             .map(|launch| SalaryLaunchData::new(launch, response.payments.get(&launch.id())))
             .collect(),
-        stops: stops_data(&response.stops),
         meta: response.meta,
-    }))
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct EditSalaryLaunchAmountBody {
-    /// Cents.
-    #[schema(example = 200_000)]
-    amount: Option<i64>,
-    /// At least 3 characters.
-    #[schema(example = "Faltas de novembro")]
-    reason: Option<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct SalaryLaunchBody {
-    data: SalaryLaunchData,
-}
-
-#[utoipa::path(
-    put,
-    path = "/employees/{id}/salary-launches/{launch_id}/amount",
-    operation_id = "staff_employee_salary_launch_edit_amount",
-    tag = "staff",
-    security(("session" = []), ("integration_key" = [])),
-    params(
-        ("id" = Uuid, Path, description = "The employee's id"),
-        ("launch_id" = Uuid, Path, description = "The launched month's id"),
-    ),
-    request_body = EditSalaryLaunchAmountBody,
-    responses(
-        (status = 200, description = "The month, with `pending_amount` until finance answers", body = SalaryLaunchBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
-        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
-        (status = 404, description = "No such employee, or launch of this employee, in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The month is still being launched or changed (`salary_launch_pending`), or the employee changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The payable has a settlement (`salary_launch_settled`), the month was canceled or never launched (`salary_launch_not_editable`), or invalid data (`invalid`, with `field`: `amount`, `reason`)", body = ErrorBody),
-        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-    )
-)]
-pub async fn edit_amount(
-    State(usecases): StaffState,
-    actor: Actor,
-    ApiPath((employee_id, launch_id)): ApiPath<(Uuid, Uuid)>,
-    ApiJson(body): ApiJson<EditSalaryLaunchAmountBody>,
-) -> Result<Json<SalaryLaunchBody>, StaffError> {
-    let response = usecases
-        .edit_salary_launch_amount
-        .handle(
-            &actor,
-            EditSalaryLaunchAmountRequest {
-                employee_id,
-                launch_id,
-                amount: body.amount,
-                reason: body.reason,
-            },
-        )
-        .await?;
-    Ok(Json(SalaryLaunchBody {
-        data: SalaryLaunchData::new(&response.data, response.payment.as_ref()),
-    }))
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct StopSalaryLaunchesBody {
-    /// The reference month, `yyyy-mm`.
-    #[schema(example = "2026-11")]
-    month: Option<String>,
-    /// `true` stops only `month`; absent or `false`, from it on until resumed.
-    #[serde(default)]
-    only_this_month: bool,
-    /// At least 3 characters.
-    #[schema(example = "Afastado")]
-    reason: Option<String>,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ResumeSalaryLaunchesBody {
-    /// The first reference month launched again, `yyyy-mm`.
-    #[schema(example = "2027-01")]
-    month: Option<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct SalaryStopsData {
-    stops: Vec<SalaryStopData>,
-    /// The reference months a stop takes off Contas a pagar.
-    canceled_months: Vec<String>,
-    /// The reference months a resume launches now.
-    launched_months: Vec<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct SalaryStopsBody {
-    data: SalaryStopsData,
-}
-
-fn labels(months: Vec<Month>) -> Vec<String> {
-    months.into_iter().map(Month::label).collect()
-}
-
-#[utoipa::path(
-    post,
-    path = "/employees/{id}/salary-launches/stop",
-    operation_id = "staff_employee_salary_launches_stop",
-    tag = "staff",
-    security(("session" = []), ("integration_key" = [])),
-    params(("id" = Uuid, Path, description = "The employee's id")),
-    request_body = StopSalaryLaunchesBody,
-    responses(
-        (status = 200, description = "The stopped months; the ones already launched with no payment are being canceled in finance, the ones with a payment stay", body = SalaryStopsBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
-        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
-        (status = 404, description = "No such employee in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The employee changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The employee has no salary (`salary_not_set`), the month is already stopped (`salary_already_stopped`), or invalid data (`invalid`, with `field`: `month`, `reason`, or `terminated_on` for a punch after the last day)", body = ErrorBody),
-        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-    )
-)]
-pub async fn stop(
-    State(usecases): StaffState,
-    actor: Actor,
-    ApiPath(employee_id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<StopSalaryLaunchesBody>,
-) -> Result<Json<SalaryStopsBody>, StaffError> {
-    let response = usecases
-        .stop_salary_launches
-        .handle(
-            &actor,
-            StopSalaryLaunchesRequest {
-                employee_id,
-                month: body.month,
-                only_this_month: body.only_this_month,
-                reason: body.reason,
-            },
-        )
-        .await?;
-    Ok(Json(SalaryStopsBody {
-        data: SalaryStopsData {
-            stops: stops_data(&response.data),
-            canceled_months: labels(response.canceled_months),
-            launched_months: Vec::new(),
-        },
-    }))
-}
-
-#[utoipa::path(
-    post,
-    path = "/employees/{id}/salary-launches/resume",
-    operation_id = "staff_employee_salary_launches_resume",
-    tag = "staff",
-    security(("session" = []), ("integration_key" = [])),
-    params(("id" = Uuid, Path, description = "The employee's id")),
-    request_body = ResumeSalaryLaunchesBody,
-    responses(
-        (status = 200, description = "The months still stopped, all before the one resumed, and the months launched now", body = SalaryStopsBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
-        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
-        (status = 404, description = "No such employee in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The employee changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "No month from this one on is stopped (`salary_not_stopped`), or invalid data (`invalid`, with `field`: `month`, or `terminated_on` for a punch after the last day)", body = ErrorBody),
-        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-    )
-)]
-pub async fn resume(
-    State(usecases): StaffState,
-    actor: Actor,
-    ApiPath(employee_id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<ResumeSalaryLaunchesBody>,
-) -> Result<Json<SalaryStopsBody>, StaffError> {
-    let response = usecases
-        .resume_salary_launches
-        .handle(
-            &actor,
-            ResumeSalaryLaunchesRequest {
-                employee_id,
-                month: body.month,
-            },
-        )
-        .await?;
-    Ok(Json(SalaryStopsBody {
-        data: SalaryStopsData {
-            stops: stops_data(&response.data),
-            canceled_months: Vec::new(),
-            launched_months: labels(response.launched_months),
-        },
     }))
 }
 
@@ -516,27 +277,10 @@ pub struct SalaryPreviewQuery {
     #[param(example = "2026-11-04")]
     admitted_on: Option<NaiveDate>,
     /// On the edit page: keeps his salary start and leaves out the months already launched.
-    /// With an `admitted_on` before his own, `previous_month` covers the months it opens.
     employee_id: Option<Uuid>,
     /// On register: the person, so a reference month finance already paid moves the start
     /// to next month (Erratum 4).
     partner_id: Option<Uuid>,
-    /// The answer about `previous_month`, as it will be saved; absent previews already paid.
-    previous_month_paid: Option<bool>,
-}
-
-/// The salary already past its due date that the change would launch and finance has no
-/// payment for: ask whether it was paid before saving.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct PreviousMonthData {
-    /// `yyyy-mm`: the first month; before `reference_month` only when an admission moved back
-    /// opens more than one.
-    #[schema(example = "2026-10")]
-    since_reference_month: String,
-    /// `yyyy-mm`: the last month, due on `due_on`.
-    #[schema(example = "2026-10")]
-    reference_month: String,
-    due_on: NaiveDate,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -547,28 +291,16 @@ pub struct PreviewMonthData {
     reference_month: String,
     due_on: NaiveDate,
     overdue: bool,
-    /// The days the month pays, when it is the admission month and proportional: the salary
-    /// times `worked_days`, over the days of `reference_month`, half up to the cent; `null`
-    /// on a full month.
-    #[schema(example = 11)]
-    worked_days: Option<i16>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SalaryPreviewData {
     today: NaiveDate,
     months: Vec<PreviewMonthData>,
-    /// `yyyy-mm`: the reference months left out of `months` because finance already has a
-    /// salary of the person in them.
-    #[schema(example = json!(["2026-11"]))]
-    already_in_finance: Vec<String>,
     /// `yyyy-mm`: the salary already paid in finance, so the launches start next month
     /// ("11/2026 já pago manualmente"); `null` otherwise.
     #[schema(required = true, example = "2026-10")]
     paid_reference_month: Option<String>,
-    /// `null` when there is nothing to ask.
-    #[schema(required = true)]
-    previous_month: Option<PreviousMonthData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -608,12 +340,10 @@ pub async fn preview(
                 admitted_on: query.admitted_on,
                 employee_id: query.employee_id,
                 partner_id: query.partner_id,
-                previous_month_paid: query.previous_month_paid,
             },
         )
         .await?;
     let today = response.today;
-    let admitted_on = response.admitted_on;
     let paid_reference_month = response.paid_reference_month.map(|month| month.label());
     Ok(Json(SalaryPreviewBody {
         data: SalaryPreviewData {
@@ -626,23 +356,9 @@ pub async fn preview(
                     reference_month: month.reference_month.label(),
                     due_on: month.due_on,
                     overdue: month.due_on < today,
-                    worked_days: partial_days(
-                        month.reference_month,
-                        worked_days(month.reference_month, admitted_on, None),
-                    ),
                 })
                 .collect(),
-            already_in_finance: response
-                .already_in_finance
-                .into_iter()
-                .map(|month| month.label())
-                .collect(),
             paid_reference_month,
-            previous_month: response.previous_month.map(|month| PreviousMonthData {
-                since_reference_month: month.since.label(),
-                reference_month: month.reference_month.label(),
-                due_on: month.due_on,
-            }),
         },
     }))
 }

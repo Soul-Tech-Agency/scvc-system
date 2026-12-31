@@ -1,18 +1,11 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
-import { ClosedHarvestHint } from "@/components/shared/closed-harvest-hint";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import {
-  NEGATIVE_BALANCE_UNCONFIRMED,
-  isNegativeBalanceUnconfirmed,
-} from "@/components/shared/negative-balance-confirm";
-import { RefusedTitleLink, TITLE_HAS_SETTLEMENTS } from "@/components/shared/settled-title-notice";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
-import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import {
   movementKeys,
   reverseMovement,
@@ -22,9 +15,6 @@ import {
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
 export const REVERSE_LABEL = "Estornar";
-export const REVERSE_NEGATIVE_LABEL = "Estornar assim";
-export const REVERSE_NEGATIVE_QUESTION =
-  "Estornar assim? Depois, registre a entrada ou a transferência que falta.";
 export const REVERSE_PENDING_LABEL = "Estornando…";
 export const REVERSE_STOCK_SENTENCE =
   "O estoque volta ao que era antes. O movimento original continua no histórico e um movimento de estorno é criado.";
@@ -41,15 +31,12 @@ const INSUFFICIENT_STOCK_HINTS: Record<ReversibleRecord, string> = {
 
 const FINANCE_SENTENCE: Record<ReversibleRecord, string> = {
   purchase:
-    "O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
+    "O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
   sale:
-    "O financeiro cancela a venda, e a conta a receber dela fica no histórico como «Estornada». Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações, e só a parte desta venda é estornada na conta a receber de cada uma. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
+    "O financeiro cancela a venda e remove a conta a receber dela. Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações e o valor sai da conta a receber de cada uma. Se a conta já tem baixa, ela é mantida e a venda fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
   input_purchase:
-    "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
+    "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
 };
-
-const LINKED_NOTE_SENTENCE =
-  "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».";
 
 const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {
   purchase: "Compra estornada.",
@@ -57,7 +44,6 @@ const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {
   input_purchase: "Compra de insumos estornada.",
 };
 
-const CLOSING_IN_FORCE = "harvest_closing_in_force";
 const REREAD_CODES = ["movement_not_reversible", "conflict"];
 
 export function reverseMovementTitle(record: ReversibleRecord, productName: string | null): string {
@@ -90,15 +76,12 @@ export function ReverseMovementDialog({
   onCloseAutoFocus,
 }: ReverseMovementDialogProps) {
   const queryClient = useQueryClient();
-  const [goesNegative, setGoesNegative] = useState(false);
-  if (!open && goesNegative) setGoesNegative(false);
   const reverse = useMutation({
-    mutationFn: () => reverseMovement(movementId, goesNegative),
+    mutationFn: () => reverseMovement(movementId),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: movementKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
-        queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
       ]),
   });
 
@@ -111,35 +94,20 @@ export function ReverseMovementDialog({
         <>
           <span className="block">{REVERSE_STOCK_SENTENCE}</span>
           <span className="mt-2 block">{FINANCE_SENTENCE[record]}</span>
-          {record === "sale" ? null : <span className="mt-2 block">{LINKED_NOTE_SENTENCE}</span>}
           {extra ? <span className="mt-2 block">{extra}</span> : null}
         </>
       }
-      confirmLabel={goesNegative ? REVERSE_NEGATIVE_LABEL : REVERSE_LABEL}
+      confirmLabel={REVERSE_LABEL}
       pendingLabel={REVERSE_PENDING_LABEL}
       onConfirm={async () => {
         const movement = await reverse.mutateAsync();
         notify.success(SUCCESS_MESSAGE[record]);
         onReversed?.(movement);
       }}
-      codes={[
-        "insufficient_stock",
-        "movement_not_reversible",
-        CLOSING_IN_FORCE,
-        TITLE_HAS_SETTLEMENTS,
-        NEGATIVE_BALANCE_UNCONFIRMED,
-      ]}
-      codeHints={{
-        insufficient_stock: INSUFFICIENT_STOCK_HINTS[record],
-        [NEGATIVE_BALANCE_UNCONFIRMED]: REVERSE_NEGATIVE_QUESTION,
-        [TITLE_HAS_SETTLEMENTS]: (error) => RefusedTitleLink({ error }),
-        [CLOSING_IN_FORCE]: (error) => (
-          <ClosedHarvestHint harvestId={isApiError(error) ? error.details.harvest_id : null} />
-        ),
-      }}
+      codes={["insufficient_stock", "movement_not_reversible"]}
+      codeHints={{ insufficient_stock: INSUFFICIENT_STOCK_HINTS[record] }}
       notice={notice}
       onError={(error) => {
-        if (isNegativeBalanceUnconfirmed(error)) setGoesNegative(true);
         if (isApiError(error) && REREAD_CODES.includes(error.code)) {
           void queryClient.invalidateQueries({ queryKey: movementKeys.all });
         }

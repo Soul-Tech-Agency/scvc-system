@@ -1,6 +1,6 @@
 # Um funcionário
 
-**Route:** `/funcionarios/{id}` · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission to open:** owner or `employee:read`; the actions need `employee:update` (edit, terminate, link or unlink an account; linking or unlinking also needs `time_punch:update`), `employee:delete` (remove), `member:create` (give access), `member:read` (the link to the permissions), `time_punch:update` (the expected hours, with `time_punch:read`, and the absences) · **Company kinds:** farm and grain merchant · Desktop first
+**Route:** `/funcionarios/{id}` · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission to open:** owner or `employee:read`; the actions need `employee:update` (edit, terminate, link or unlink an account; linking or unlinking also needs `time_punch:update`), `employee:delete` (remove), `member:create` (give access), `member:read` (the link to the permissions) · **Company kinds:** farm and grain merchant · Desktop first
 
 Rules: `backend/crates/staff/docs/employees.md` (Employee, Current employee, Terminating, Usecases, Routes, Errors, Audit), `backend/crates/party/docs/companies-and-members.md` (Member register, remove), `backend/crates/party/docs/users.md` (Unconfirmed users). Feature: `docs/product/features/employees.md` (AC-5, AC-6, AC-9, AC-11, AC-12, AC-14). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9, 8, 9.
 
@@ -43,7 +43,7 @@ His pay is not here. A manager with `employee_payment:read` has the link "Ver pa
 
 `max-w-3xl`. Phone (360 px): the sections stack; the primary action of the status (below) is full width at 44 px; the other header buttons go into "Mais ações".
 
-**Header.** Title: the person's name ("Pessoa removida" in `text-muted-foreground` when the partner was purged). Badges: the kind (`outline` neutral: **Registrado** or **Diarista**) and the situation (6.9: **Ativo**, or **Desligado em 30/09/2026**). Under the title, "{função} · admitido em {data}" ("{função} · início em {data}" for a diarista). Buttons: "Ver ponto" (`outline`, owner or `time_punch:read`), "Editar" (`outline`, owner or `employee:update`), "Mais ações" (`DropdownMenu`): "Horário previsto" (owner, or `time_punch:update` and `time_punch:read`; only a Registrado), "Registrar ausência" (owner or `time_punch:update`; only a Registrado), "Desligar" (owner or `employee:update`, only while there is no `terminated_on`), "Desfazer o desligamento" (the same permission, only with a `terminated_on`), "Ver pagamentos" (owner or `employee_payment:read`; goes to `/financeiro/pagamentos-a-funcionarios?funcionario={partner_id}&periodo=todos`), "Ver histórico" (owner or `change_record:read`), a `Separator`, "Remover funcionário" (owner or `employee:delete`, `text-destructive`).
+**Header.** Title: the person's name ("Pessoa removida" in `text-muted-foreground` when the partner was purged). Badges: the kind (`outline` neutral: **Registrado** or **Diarista**) and the situation (6.9: **Ativo**, or **Desligado em 30/09/2026**). Under the title, "{função} · admitido em {data}" ("{função} · início em {data}" for a diarista). Buttons: "Ver ponto" (`outline`, owner or `time_punch:read`), "Editar" (`outline`, owner or `employee:update`), "Mais ações" (`DropdownMenu`): "Desligar" (owner or `employee:update`, only while there is no `terminated_on`), "Desfazer o desligamento" (the same permission, only with a `terminated_on`), "Ver pagamentos" (owner or `employee_payment:read`; goes to `/financeiro/pagamentos-a-funcionarios?funcionario={partner_id}&periodo=todos`), "Ver histórico" (owner or `change_record:read`), a `Separator`, "Remover funcionário" (owner or `employee:delete`, `text-destructive`).
 
 **The situation line.** While `terminated_on` is today or later the status is Ativo, and an `Alert` (`info`, `role="status"`) under the header says "Último dia de trabalho: 30/09/2026. A partir do dia seguinte ele aparece como Desligado." A terminated employee has no alert.
 
@@ -53,12 +53,10 @@ His pay is not here. A manager with `employee_payment:read` has the link "Ver pa
 
 | Label | Content | API field |
 |---|---|---|
-| Tipo | "Registrado" or "Diarista". For a diarista, a line under it: "Se ele for registrado (CLT), use Mudar tipo, em Mais ações." "Mudar tipo" (`employee:update` and `employee:create`, a record without a last day) opens `EmployeeChangeKindDialog`: the new type, "A partir de", and the salary fields the new type needs with the proportional first month; saving goes to the new record. Who has a salary starts on day 1 of the next month, and the types with a salary only show to who can set salaries. | `kind` |
+| Tipo | "Registrado" or "Diarista". Never changes; the page says why in a line under it for a diarista: "Se ele for registrado (CLT), desligue-o e cadastre-o de novo como Registrado." | `kind` |
 | Função | the function; "—" when cleared | `job_title` |
 | Admissão (a diarista: **Início**) | `DateTime` (date only) | `admitted_on` |
 | Desligamento (a diarista: **Fim**) | the date, or "—" | `terminated_on` |
-| Ponto do dia | "Aparece mesmo sem marcação" or "Aparece só quando bate o ponto"; with nothing chosen, what the kind means: "Conforme o tipo: aparece mesmo sem marcação" (a PJ or a diarista: "Conforme o tipo: aparece só quando bate o ponto") | `expected_to_punch`; `null` follows the kind |
-| Setor (not a diarista) | the cost center's name, "—", or "Setor removido" | `cost_center_id`, named by `GET /payroll/cost-centers` |
 | Observações | the text, or "—" | `notes` |
 
 A diarista stays Ativo between the days he works: the page says so in a line under the header, for a diarista who is Ativo: "Diarista: continua ativo nos dias em que não vem. Desligue só quando ele não voltar." (`text-muted-foreground`).
@@ -68,8 +66,6 @@ A diarista stays Ativo between the days he works: the page says so in a line und
 Name, CPF (`Document`), and Celular (`Phone`). The name and the CPF come with the employee (`partner_name`, `partner_document`). The celular is the partner's, read with `GET /partners/{partner_id}` and shown only to a member with `partner:read` (otherwise "—" with the hidden text "não informado"). The links "Ver o cadastro do parceiro" (`/parceiros/{partner_id}`, `partner:read`) and "Ver as contas para pagamento" (`/parceiros/{partner_id}/contas-para-pagamento`, owner or `partner_payment_account:read`; it is where his PIX for the pay is kept) are drawn only for who may open them. Name and celular are changed in the partner's page, not here; the page says so in the edit form.
 
 ### Acesso ao sistema
-
-For a member who may give the access (owner, or `employee:read`, `employee:update`, `time_punch:update`, and `member:create`), and an employee who still works and whose person wasn't erased, the section follows the invitation to the time clock, in [time-clock-invite.md](time-clock-invite.md): it replaces the first row below and the "Acesso pelo celular" line of the second. Everyone else sees the table as it is.
 
 | The employee | What the section shows |
 |---|---|
@@ -91,9 +87,8 @@ For a member who may give the access (owner, or `employee:read`, `employee:updat
 | Open the page | loads the employee; the partner's celular and, for the member links, the members | `GET /employees/{id}` (`staff_employee_get`); `GET /partners/{partner_id}` (`partner:read`); `GET /members?per_page=100` (`member:read`, only when the employee has an account) |
 | Editar | goes to `/funcionarios/{id}/editar` | none |
 | Dar acesso; Trocar a conta; Dar acesso de novo | `EmployeeAccessDialog` | `employee-access-dialog.md` |
-| Horário previsto; Registrar ausência | `WorkScheduleDialog`; `AbsenceDialog` | `expected-hours-dialogs.md` |
 | Desligar | `EmployeeTerminateDialog` | `employee-terminate-dialog.md` |
-| Desfazer o desligamento | `simple` `ConfirmDialog`: title "Desfazer o desligamento de {nome}?"; text "Ele volta a aparecer como Ativo.", and, only when the access was removed (`status` `terminated`, with `user_id`, `user_is_member` `false`), it goes on: "Desfazer o desligamento não devolve o acesso. Para {nome} voltar a usar o sistema, adicione-o de novo como membro." **(AC-18 text; approve;** `{nome}` is the first name). No account, still a member, or before the effect day: only the first sentence; buttons "Voltar" and "Desfazer o desligamento". Toast "Desligamento desfeito." | `PATCH /employees/{id}` `{ terminated_on: null, version }` (`staff_employee_update`). 409 `employee_exists` ("Esta pessoa já é funcionário ativo desta companhia.") and 422 `month_closed`: the API's message in an `Alert` inside the dialog |
+| Desfazer o desligamento | `simple` `ConfirmDialog`: title "Desfazer o desligamento de {nome}?"; text "Ele volta a aparecer como Ativo.", and, only when the access was removed (`status` `terminated`, with `user_id`, `user_is_member` `false`), it goes on: "Desfazer o desligamento não devolve o acesso. Para {nome} voltar a usar o sistema, adicione-o de novo como membro." **(AC-18 text; approve;** `{nome}` is the first name). No account, still a member, or before the effect day: only the first sentence; buttons "Voltar" and "Desfazer o desligamento". Toast "Desligamento desfeito." | `PATCH /employees/{id}` `{ terminated_on: null, version }` (`staff_employee_update`). 409 `employee_exists` ("Esta pessoa já é funcionário ativo desta companhia."): the API's message in an `Alert` inside the dialog |
 | Remover funcionário | the confirmation of `employees.md`; success: toast "Funcionário removido." and back to `/funcionarios` | `DELETE /employees/{id}` |
 | Ver ponto; Ver pagamentos; Ver histórico; the links | navigate | none |
 

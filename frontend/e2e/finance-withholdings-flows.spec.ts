@@ -17,9 +17,7 @@ import { wcagViolations } from "./support/axe";
 import { pressTo, skipToContent, tabTo } from "./support/keyboard";
 import { applyFilters, isPhone, openFilters } from "./support/phone-filters";
 import { API_URL } from "./support/mock-api";
-import { answerNote } from "./support/producer-note";
 
-const TAX_REASON = "Produtor isento por liminar";
 const INTERNAL_TEXT = "Erro interno. Tente novamente.";
 const LIST = "/financeiro/impostos-retidos/impostos";
 
@@ -79,7 +77,7 @@ test.describe("Registering and changing the taxes", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("changes a rate with the keyboard only and sends only the rate and its reason", async ({ page }) => {
+  test("changes a rate with the keyboard only and sends only the rate", async ({ page }) => {
     test.slow();
     let body: unknown = null;
     await openWithholdings(page, `${LIST}/${FUNRURAL_ID}`, {
@@ -89,15 +87,13 @@ test.describe("Registering and changing the taxes", () => {
       },
     });
 
-    await tabTo(page, page.getByRole("textbox", { name: "Percentual", exact: true }));
+    await tabTo(page, page.getByRole("textbox", { name: "Percentual" }));
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type("1,50");
-    await tabTo(page, page.locator('input[name="rateReason"]'));
-    await page.keyboard.type("Nova lei do Funrural");
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Alterações salvas.")).toBeVisible();
-    expect(body).toEqual({ rate: "1.50", rate_reason: "Nova lei do Funrural" });
+    expect(body).toEqual({ rate: "1.50" });
     await page.waitForURL(`**${LIST}`);
   });
 
@@ -225,12 +221,11 @@ test.describe("Registering and changing the taxes", () => {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Desativar o imposto Funrural?" });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }).fill("Lei nova dispensou");
     await dialog.getByRole("button", { name: "Desativar" }).focus();
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Imposto desativado.")).toBeVisible();
-    expect(body).toEqual({ active: false, withholding_reason: "Lei nova dispensou" });
+    expect(body).toEqual({ active: false });
     await expect(dialog).toHaveCount(0);
   });
 
@@ -275,16 +270,12 @@ test.describe("A producer who pays on payroll", () => {
     await pressTo(page, "ArrowDown", page.getByRole("radio", { name: "Na folha" }).first());
     await page.keyboard.press("Space");
     await expect(page.getByRole("radio", { name: "Na folha" }).first()).toBeChecked();
-    await page.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" }).fill("Paga na folha de pagamento");
     const save = page.getByRole("button", { name: "Salvar" });
     await tabTo(page, save);
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Alterações salvas.").first()).toBeVisible();
-    expect(body).toEqual({
-      taxes: [{ tax_id: FUNRURAL_ID, withheld: false }],
-      withholding_reason: "Paga na folha de pagamento",
-    });
+    expect(body).toEqual({ taxes: [{ tax_id: FUNRURAL_ID, withheld: false }] });
     await expect(save).toBeFocused();
     await expect(page).toHaveURL(new RegExp(`/parceiros/${PRODUCER_ID}/impostos-retidos(#conteudo)?$`));
   });
@@ -296,7 +287,6 @@ test.describe("A producer who pays on payroll", () => {
     );
 
     await page.getByRole("radio", { name: "Na folha" }).first().click();
-    await page.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" }).fill("Paga na folha de pagamento");
     await page.getByRole("button", { name: "Salvar" }).click();
 
     await expect(page.getByText(NETWORK_TEXT)).toBeVisible();
@@ -336,7 +326,6 @@ test.describe("The purchase and its taxes", () => {
     await expect(summary).not.toContainText("A pagar ao produtor");
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).check();
 
-    await answerNote(page);
     await page.getByRole("button", { name: "Registrar compra" }).click();
     await expect(page.getByText("Compra registrada.")).toBeVisible();
     expect(body).toMatchObject({ producer_id: PRODUCER_ID, withholding_tax_ids: [FUNRURAL_ID] });
@@ -358,13 +347,11 @@ test.describe("The purchase and its taxes", () => {
     await tabTo(page, funrural);
     await page.keyboard.press("Space");
     await expect(funrural).not.toBeChecked();
-    await tabTo(page, page.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }));
-    await page.keyboard.type(TAX_REASON);
-    await tabTo(page, page.getByRole("button", { name: "Salvar" }));
+    await tabTo(page, page.getByRole("button", { name: "Salvar impostos" }));
     await page.keyboard.press("Enter");
 
-    await expect(page.getByText("Nota e impostos da compra atualizados.")).toBeVisible();
-    expect(body).toEqual({ withholding_tax_ids: [], withholding_reason: TAX_REASON });
+    await expect(page.getByText("Impostos da compra atualizados.")).toBeVisible();
+    expect(body).toEqual({ withholding_tax_ids: [] });
     await page.waitForURL(`**/comercial/compras/${PURCHASE_ID}`);
   });
 
@@ -375,8 +362,7 @@ test.describe("The purchase and its taxes", () => {
     });
 
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
-    await page.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }).fill(TAX_REASON);
-    await page.getByRole("button", { name: "Salvar" }).click();
+    await page.getByRole("button", { name: "Salvar impostos" }).click();
 
     await page.waitForURL(`**/comercial/compras/${PURCHASE_ID}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
@@ -391,8 +377,7 @@ test.describe("The purchase and its taxes", () => {
     });
 
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
-    await page.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }).fill(TAX_REASON);
-    await page.getByRole("button", { name: "Salvar" }).click();
+    await page.getByRole("button", { name: "Salvar impostos" }).click();
 
     await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).not.toBeChecked();
@@ -408,12 +393,11 @@ test.describe("The purchase and its taxes", () => {
     );
 
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
-    await page.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }).fill(TAX_REASON);
-    await page.getByRole("button", { name: "Salvar" }).click();
+    await page.getByRole("button", { name: "Salvar impostos" }).click();
 
     await expect(page.getByText(NETWORK_TEXT)).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).not.toBeChecked();
-    await expect(page.getByRole("button", { name: "Salvar" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Salvar impostos" })).toBeEnabled();
   });
 });
 

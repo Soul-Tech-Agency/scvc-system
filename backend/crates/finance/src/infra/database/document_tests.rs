@@ -50,12 +50,11 @@ use crate::application::usecases::settlement::remove::{
 };
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
-use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::FiscalNoteChanged;
 use shared_kernel::nfe::{
     AccessKey, ChainTrust, ContentDigest, Duplicatas, Environment, NfeData, NfeKind, NoteDirection,
-    NoteItems, Party, SignatureProblem, SignatureVerdict,
+    Party, SignatureProblem, SignatureVerdict,
 };
 use shared_kernel::storage::OriginalName;
 use shared_kernel::value_objects::Document as PersonDocument;
@@ -148,9 +147,6 @@ impl FakeNfe {
                 recipient: None,
                 total: 10_000,
                 duplicatas: Duplicatas::None,
-                nature: None,
-                items: NoteItems::None,
-                future_delivery: None,
                 protocol: None,
                 content_digest: digest,
             },
@@ -202,7 +198,6 @@ pub fn form(doc_type: DocType, links: &[LinkTarget]) -> CreateForm {
         confirm_unverified_signature: false,
         link_existing: false,
         upgrade_existing: false,
-        refund: false,
     }
 }
 
@@ -405,7 +400,6 @@ impl Docs {
                 &self.owner(),
                 RemoveSettlementRequest {
                     id: settlement.id(),
-                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await
@@ -459,16 +453,11 @@ impl Docs {
     }
 
     pub async fn indicators(&self, title: &Title, actor: &Actor) -> (bool, bool, bool) {
-        let summary = title_summaries(
-            &self.repositories,
-            self.kit.ports.partners.as_ref(),
-            actor,
-            &[title.id()],
-        )
-        .await
-        .unwrap()
-        .remove(&title.id())
-        .unwrap();
+        let summary = title_summaries(&self.repositories, actor, &[title.id()])
+            .await
+            .unwrap()
+            .remove(&title.id())
+            .unwrap();
         (
             summary.missing_receipt,
             summary.missing_invoice,
@@ -747,8 +736,6 @@ async fn sem_nota_fiscal_counts_an_issued_note_for_the_sale_and_an_imported_note
                 version,
                 issued_on: None,
                 replay: false,
-                number: None,
-                homologation: false,
             }
         };
 
@@ -1099,14 +1086,9 @@ async fn a_member_without_folha_sees_correct_indicators_on_a_payroll_account_wit
     ] {
         assert_eq!(docs.listed(filter).await, [title.id()]);
     }
-    let summary = title_summaries(
-        &docs.repositories,
-        docs.kit.ports.partners.as_ref(),
-        &member,
-        &[title.id()],
-    )
-    .await
-    .unwrap()[&title.id()];
+    let summary = title_summaries(&docs.repositories, &member, &[title.id()])
+        .await
+        .unwrap()[&title.id()];
     assert!(summary.payroll && summary.documents_restricted);
     assert_eq!(summary.documents_count, None);
     let listed = TitleDocumentsUseCase::new(docs.documents())
@@ -1213,14 +1195,9 @@ async fn a_document_linked_to_a_payroll_and_a_normal_title_is_hidden_under_both_
         .await
         .unwrap();
     assert!(list.data.is_empty());
-    let summary = title_summaries(
-        &docs.repositories,
-        docs.kit.ports.partners.as_ref(),
-        &member,
-        &[normal.id()],
-    )
-    .await
-    .unwrap()[&normal.id()];
+    let summary = title_summaries(&docs.repositories, &member, &[normal.id()])
+        .await
+        .unwrap()[&normal.id()];
     assert_eq!(summary.documents_count, None);
     assert_eq!(
         ListDocumentsUseCase::new(docs.documents())
@@ -2005,8 +1982,6 @@ async fn an_attach_racing_an_import_of_the_same_key_ends_linked(pool: PgPool) {
                             version: 1,
                             issued_on: None,
                             replay: false,
-                            number: None,
-                            homologation: false,
                         },
                     )
                     .await
@@ -2748,199 +2723,6 @@ async fn a_hard_purge_of_a_payroll_title_keeps_its_retained_note_restricted(pool
     assert_eq!(restricted_count, 0);
 }
 
-async fn change_category(docs: &Docs, actor: &Actor, title: &Title, category: &Category) {
-    UpdateTitleUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
-        .handle(
-            actor,
-            UpdateTitleRequest {
-                id: title.id(),
-                version: None,
-                description: None,
-                category_id: Some(category.id()),
-                installments: None,
-                planting_id: None,
-                partner_id: None,
-            },
-        )
-        .await
-        .unwrap();
-}
-
-async fn sticky(docs: &Docs, document_id: Uuid) -> bool {
-    sqlx::query_scalar("SELECT restricted_sticky FROM finance.documents WHERE id = $1")
-        .bind(document_id)
-        .fetch_one(&docs.pool)
-        .await
-        .unwrap()
-}
-
-async fn opens(docs: &Docs, actor: &Actor, document_id: Uuid) -> bool {
-    match GetDocumentUseCase::new(docs.documents())
-        .handle(actor, document_id)
-        .await
-    {
-        Ok(_) => true,
-        Err(UseCaseError::NotFound(_)) => false,
-        Err(error) => panic!("{error:?}"),
-    }
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_document_of_a_payroll_title_stays_restricted_when_the_title_changes_category(
-    pool: PgPool,
-) {
-    let docs = Docs::new(&pool).await;
-    let title = docs.payroll_title().await;
-    let settlement = docs.settle(&title, 100_000, 0, 0).await;
-    let receipt = docs.receipt(&[&settlement], 100_000, "receipt").await;
-    let contract = docs
-        .attach(
-            form(DocType::Contrato, &[LinkTarget::Title(title.id())]),
-            pdf("contract"),
-        )
-        .await;
-    let member = docs.clerk();
-
-    change_category(&docs, &member, &title, &docs.expense).await;
-
-    for document in [&receipt, &contract] {
-        let id = document.view.document.id();
-        assert!(sticky(&docs, id).await);
-        assert!(!opens(&docs, &member, id).await);
-        assert!(opens(&docs, &docs.owner(), id).await);
-    }
-    let listed = TitleDocumentsUseCase::new(docs.documents())
-        .handle(&member, title.id())
-        .await
-        .unwrap();
-    assert!(listed.own.is_empty());
-    assert!(listed.documents_restricted);
-}
-
-#[sqlx::test(migrations = false)]
-async fn an_ordinary_change_of_category_restricts_no_document(pool: PgPool) {
-    let docs = Docs::new(&pool).await;
-    let title = docs.title().await;
-    let settlement = docs.settle(&title, 100_000, 0, 0).await;
-    let receipt = docs.receipt(&[&settlement], 100_000, "receipt").await;
-    let other = Category::new(docs.company_id(), "Oficina", CategoryKind::Expense).unwrap();
-    let mut changes = Changes::audited(ActionPerformed::new(
-        &Caller::system(None),
-        "finance.test",
-        "category",
-        other.id(),
-    ));
-    changes.categories.push(Stored::New(other.clone()));
-    assert!(
-        docs.repositories
-            .unit_of_work
-            .commit(changes)
-            .await
-            .unwrap()
-    );
-    let member = docs.clerk();
-
-    change_category(&docs, &member, &title, &other).await;
-
-    let id = receipt.view.document.id();
-    assert!(!sticky(&docs, id).await);
-    assert!(opens(&docs, &member, id).await);
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_payroll_mark_of_a_category_still_decides_for_a_title_that_never_changed(pool: PgPool) {
-    let docs = Docs::new(&pool).await;
-    let title = docs.payroll_title().await;
-    let contract = docs
-        .attach(
-            form(DocType::Contrato, &[LinkTarget::Title(title.id())]),
-            pdf("contract"),
-        )
-        .await;
-    let id = contract.view.document.id();
-    let member = docs.clerk();
-    assert!(!opens(&docs, &member, id).await);
-
-    sqlx::query("UPDATE finance.categories SET is_payroll = false WHERE id = $1")
-        .bind(docs.payroll.id())
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert!(opens(&docs, &member, id).await);
-
-    change_category(&docs, &member, &title, &docs.expense).await;
-    assert!(!sticky(&docs, id).await);
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_documents_of_the_inter_company_titles_stay_restricted_with_the_paid_title(
-    pool: PgPool,
-) {
-    let docs = Docs::new(&pool).await;
-    let paid = docs.payroll_title().await;
-    let settlement = docs.settle(&paid, 100_000, 0, 0).await;
-    let payable = docs.title().await;
-    let contract = docs
-        .attach(
-            form(DocType::Contrato, &[LinkTarget::Title(payable.id())]),
-            pdf("contract"),
-        )
-        .await;
-    let (other_company, category, receivable, other_document) = (
-        Uuid::now_v7(),
-        Uuid::now_v7(),
-        Uuid::now_v7(),
-        Uuid::now_v7(),
-    );
-    for sql in [
-        "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
-         VALUES ($category, $other, 'Receita', 'income', now())",
-        "INSERT INTO finance.titles
-           (id, company_id, kind, partner_id, description, category_id, origin, created_at)
-         VALUES ($receivable, $other, 'receivable', gen_random_uuid(), 'Conta', $category,
-                 'manual', now())",
-        "INSERT INTO finance.documents
-           (id, company_id, doc_type, version, created_by, created_at, updated_at)
-         VALUES ($document, $other, 'contrato', 0, gen_random_uuid(), now(), now())",
-        "INSERT INTO finance.document_links
-           (id, company_id, document_id, doc_type, target, title_id, linked_by, linked_at)
-         VALUES (gen_random_uuid(), $other, $document, 'contrato', 'title', $receivable,
-                 gen_random_uuid(), now())",
-        "INSERT INTO finance.intercompany_payments
-           (id, expense_company_id, settlement_id, payable_title_id, account_company_id,
-            account_id, transaction_id, receivable_title_id, expense_company_name,
-            account_company_name, account_name, description, net_amount, settled_on, created_by,
-            created_at)
-         VALUES (gen_random_uuid(), $company, $settlement, $payable, $other, gen_random_uuid(),
-                 gen_random_uuid(), $receivable, 'A', 'B', 'Caixa', 'Conta', 100000,
-                 DATE '2026-10-12', gen_random_uuid(), now())",
-    ] {
-        let sql = [
-            ("$category", category),
-            ("$other", other_company),
-            ("$receivable", receivable),
-            ("$document", other_document),
-            ("$company", docs.company_id()),
-            ("$settlement", settlement.id()),
-            ("$payable", payable.id()),
-        ]
-        .iter()
-        .fold(sql.to_string(), |sql, (name, id)| {
-            sql.replace(name, &format!("'{id}'::uuid"))
-        });
-        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
-
-    change_category(&docs, &docs.clerk(), &paid, &docs.expense).await;
-
-    assert!(sticky(&docs, contract.view.document.id()).await);
-    assert!(sticky(&docs, other_document).await);
-    assert!(!opens(&docs, &docs.clerk(), contract.view.document.id()).await);
-}
-
 #[sqlx::test(migrations = false)]
 async fn an_old_receipt_of_a_hard_purged_title_keeps_the_30_day_floor(pool: PgPool) {
     let docs = Docs::new(&pool).await;
@@ -3341,8 +3123,6 @@ async fn a_restricted_title_lists_its_fiscal_notes_without_their_keys(pool: PgPo
                 version: 1,
                 issued_on: None,
                 replay: false,
-                number: None,
-                homologation: false,
             },
         )
         .await
@@ -3383,8 +3163,6 @@ async fn a_purged_fiscal_note_is_a_tombstone_a_late_event_cannot_bring_back(pool
         version,
         issued_on: None,
         replay: false,
-        number: None,
-        homologation: false,
     };
     let attached = docs
         .attach(
@@ -3892,7 +3670,7 @@ async fn documents_created_together_whose_names_collide_get_distinct_export_path
     assert_eq!(first.file_name, second.file_name, "the names collide");
 
     let (files, _) =
-        crate::infra::database::export::export_company_page(&pool, docs.company_id(), None, 1)
+        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 1)
             .await
             .unwrap();
     let mut paths: Vec<String> = files
@@ -3947,7 +3725,7 @@ async fn qa_colliding_documents_get_unique_case_insensitive_paths_matching_the_c
     assert_ne!(a.file_name, other.file_name);
 
     let (files, more) =
-        crate::infra::database::export::export_company_page(&pool, docs.company_id(), None, 1)
+        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 1)
             .await
             .unwrap();
     let csv: String = files
@@ -3985,60 +3763,4 @@ async fn qa_colliding_documents_get_unique_case_insensitive_paths_matching_the_c
         paths.contains(&plain),
         "the unique name stays unsuffixed: {paths:?}"
     );
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_note_canceled_after_the_close_marks_the_month(pool: PgPool) {
-    let docs = Docs::new(&pool).await;
-    let project = ProjectFiscalNoteUseCase::new(docs.repositories.documents.clone());
-    sqlx::query(
-        "INSERT INTO finance.month_closes
-           (id, company_id, month, closed_by, closed_at, close_cause)
-         VALUES ($1, $2, DATE '2026-08-01', gen_random_uuid(), now(), 'manual')",
-    )
-    .bind(Uuid::now_v7())
-    .bind(docs.company_id())
-    .execute(&pool)
-    .await
-    .unwrap();
-    let invoice_id = Uuid::now_v7();
-    let event = |status: &str, version: i64| FiscalNoteChanged {
-        company_id: docs.company_id(),
-        invoice_id,
-        access_key: None,
-        direction: "issued".to_string(),
-        status: status.to_string(),
-        operation: None,
-        operation_id: None,
-        version,
-        issued_on: chrono::NaiveDate::from_ymd_opt(2026, 8, 10),
-        replay: false,
-        number: Some(42),
-        homologation: false,
-    };
-    for (status, version) in [("active", 1), ("inactive", 2), ("inactive", 3)] {
-        project
-            .handle(&docs.system(), &event(status, version))
-            .await
-            .unwrap();
-    }
-    let marks: Vec<Option<i64>> =
-        sqlx::query_scalar("SELECT invoice_number FROM finance.month_close_marks")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-    assert_eq!(marks, vec![Some(42)]);
-    for (status, version) in [("active", 1), ("inactive", 2)] {
-        let test_note = FiscalNoteChanged {
-            invoice_id: Uuid::from_u128(7),
-            homologation: true,
-            ..event(status, version)
-        };
-        project.handle(&docs.system(), &test_note).await.unwrap();
-    }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.month_close_marks")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(count, 1);
 }

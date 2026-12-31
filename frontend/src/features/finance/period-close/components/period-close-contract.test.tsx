@@ -176,7 +176,7 @@ describe("period close against the generated contract (#129)", () => {
 
     expect(
       await within(dialog).findByText(
-        "O mês 07/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
+        "O mês 07/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
       ),
     ).toBeInTheDocument();
   });

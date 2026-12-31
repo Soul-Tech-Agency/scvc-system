@@ -49,22 +49,12 @@ describe("EmployeePaymentsPage QA", () => {
     renderPage(<EmployeePaymentsPage />);
     const dialog = await openCancelFromList();
     expect(dialog).toHaveTextContent(
-      "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, se a conta já tem baixa, estorne a baixa e cancele o pagamento.",
+      "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se a conta já tem baixa, estorne a baixa antes.",
     );
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar pagamento" }));
     await within(dialog).findByText(SETTLED.message);
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
-  });
-
-  it("sends who can't reverse a baixa to who can, before canceling", async () => {
-    serveEmployeePayments(() => [anEmployeePayment()]);
-    renderPage(<EmployeePaymentsPage />, {
-      membership: restrictedTo("employee_payment:read", "employee_payment:delete"),
-    });
-    expect(await openCancelFromList()).toHaveTextContent(
-      "Depois, se a conta já tem baixa, peça a quem pode estornar a baixa e cancele o pagamento.",
-    );
   });
 
   it("returns focus to the row menu when the dialog is dismissed", async () => {
@@ -154,7 +144,7 @@ describe("EmployeePaymentPage QA", () => {
     serveEmployeePayment(() => anEmployeePayment({ title_status: "partial", title_has_settlements: true, open_amount: 100_000 }));
     cancelReplies(SETTLED);
     renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />);
-    expect(await screen.findByText(/^A conta a pagar tem baixa\. Se o mês estiver fechado/)).toBeInTheDocument();
+    expect(await screen.findByText("A conta a pagar tem baixa. Estorne a baixa antes de cancelar o pagamento.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cancelar pagamento" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Cancelar o pagamento de Salário de José da Silva?" });
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);

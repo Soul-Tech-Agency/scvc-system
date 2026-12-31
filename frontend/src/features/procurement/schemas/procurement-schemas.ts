@@ -12,11 +12,10 @@ import { parseExternalUrl } from "@/lib/external-url";
 import { DECIMAL_QUANTITY_MESSAGES } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
-import { LONG_TEXT_MAX, TEXT_MAX } from "../lib/labels";
+import { TEXT_MAX } from "../lib/labels";
 
 export const MESSAGES = {
   tooLong: "Use no máximo 200 caracteres.",
-  longTooLong: "Use no máximo 10.000 caracteres.",
   item: "Informe o item ou o serviço.",
   requestedBy: "Informe quem pediu.",
   invalidDate: "Data inválida. Use dd/mm/aaaa.",
@@ -30,24 +29,19 @@ export const MESSAGES = {
   amount: "Informe o valor da compra.",
   reason: "Informe por que não escolheu o menor preço.",
   cancelReason: "Informe o motivo do cancelamento.",
-  bill: "Preencha, ou deixe os três em branco.",
 };
-
-export const BILL_FIELDS = ["partner_id", "category_id", "due_on"] as const;
-
-export type BillValues = Record<(typeof BILL_FIELDS)[number], string>;
 
 const length = (text: string) => [...text.trim()].length;
 
-export function requiredText(message: string, max = TEXT_MAX) {
+export function requiredText(message: string) {
   return z.string().transform((raw, context) => {
     const value = raw.trim();
     if (value === "") {
       context.addIssue({ code: "custom", message, input: raw });
       return z.NEVER;
     }
-    if ([...value].length > max) {
-      context.addIssue({ code: "custom", message: max === TEXT_MAX ? MESSAGES.tooLong : MESSAGES.longTooLong, input: raw });
+    if ([...value].length > TEXT_MAX) {
+      context.addIssue({ code: "custom", message: MESSAGES.tooLong, input: raw });
       return z.NEVER;
     }
     return value;
@@ -56,7 +50,7 @@ export function requiredText(message: string, max = TEXT_MAX) {
 
 export const optionalText = z
   .string()
-  .refine((text) => length(text) <= LONG_TEXT_MAX, MESSAGES.longTooLong)
+  .refine((text) => length(text) <= TEXT_MAX, MESSAGES.tooLong)
   .transform((text) => text.trim());
 
 export function pastDate(today: string, future: string, required?: string) {
@@ -124,7 +118,7 @@ const quoteFields = {
   service_unit_price: optionalMoneySchema({ positive: false }),
   freight: optionalMoneySchema({ positive: false }),
   quantity: ownQuantity,
-  notes: blankToNull.refine((notes) => notes === null || length(notes) <= LONG_TEXT_MAX, MESSAGES.longTooLong),
+  notes: blankToNull,
 };
 
 type QuoteFields = typeof quoteFields;

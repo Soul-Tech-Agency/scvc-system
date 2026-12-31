@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/tickets` · **Layout:** App · **Users:** the scale operator (phone or tablet: checks the tickets and where each one stands in the stock), the office clerk (finds a ticket, sees what is missing, corrects, relaunches), the owner or manager (follows the weighing); read-only for anyone with only `ticket:read` · **Permission to open:** owner or `ticket:read` · **Company kind:** grain merchant only (a farm gets the "not available" state, 6.7)
 
-Rules: `backend/crates/weighing/docs/scales-and-import.md` (Import), `backend/crates/weighing/docs/tickets.md` (Ticket, Ticket usecases: get / list), `backend/crates/weighing/docs/stock.md` (Stock, Alerts), `backend/crates/weighing/docs/linking.md` (Linking scale codes to the system). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/ticket.rs`) and its Routes section. Features: `docs/product/features/ticket-correction.md` (the "Corrigido" mark and filter), `docs/product/features/third-party-weighing.md` (the avulsa mark and filter), `docs/product/features/stock-final-weight.md` (the "Final" weight), `docs/product/features/negative-producer-balance.md` (the "Saldo negativo" mark and filter). Patterns: `design-system.md` 6.1, 6.2 (period, with the optional preset "Todo o período"), 6.6, 6.9 (ticket situations and marks), 6.12, 7.2, 7.4, 7.10 (a name the scale left blank), 8.
+Rules: `backend/crates/weighing/docs/scales-and-import.md` (Import), `backend/crates/weighing/docs/tickets.md` (Ticket, Ticket usecases: get / list), `backend/crates/weighing/docs/stock.md` (Stock, Alerts), `backend/crates/weighing/docs/linking.md` (Linking scale codes to the system). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/ticket.rs`) and its Routes section. Features: `docs/product/features/ticket-correction.md` (the "Corrigido" mark and filter), `docs/product/features/third-party-weighing.md` (the avulsa mark and filter), `docs/product/features/stock-final-weight.md` (the "Final" weight). Patterns: `design-system.md` 6.1, 6.2 (period, with the optional preset "Todo o período"), 6.6, 6.9 (ticket situations and marks), 6.12, 7.2, 7.4, 7.10 (a name the scale left blank), 8.
 
 ## Purpose
 
@@ -16,9 +16,7 @@ The home of the Balança group. Every truck the scale finishes weighing arrives 
 
 **Manual tickets (#132, S1).** The list also shows the tickets a person typed (number `M-{n}`, mark "Manual" in place of the scale's name), has the filter "Origem", the search by the document number, and the button "Novo ticket manual" for who may create one: all in `ticket-manual.md`, section 1, which wins over the text below for a manual ticket.
 
-**Refused loads (2026-12-30).** With `rejected` + `months_closed` of `GET /scale-reviews/summary` above 0, the header has the `outline` button "Recusados pelo estoque ({n})", {n} being the sum, and the list filtered by that situation says above the table "Para ver por que o estoque recusou cada carga, abra as cargas recusadas.", with a link: both lead to `refused-loads.md`.
-
-A scale ticket is not created or edited here. Its data is what the scale sent; a mistake is fixed by a correction with a reason (`ticket-correction.md`). What the screen adds is the ticket's situation in the stock, a strip for the possible duplicates, and the quickest way into each one.
+A scale ticket is not created or edited here. Its data is what the scale sent; a mistake is fixed by a correction with a reason (`ticket-correction.md`). What the screen adds is the ticket's situation in the stock, a strip that says which tickets need a person, and the quickest way into each one.
 
 ## Layout
 
@@ -32,7 +30,8 @@ Desktop:
 | e o produtor estão vinculados ao cadastro do sistema.                                                |
 |                                                                                                      |
 | (!) Tickets que precisam de você                                                                     |
-|     3 tickets podem ser duplicados. Confira antes de lançar.       [Ver tickets]                      |
+|     12 tickets aguardam vínculo e ainda não entraram no estoque.  [Ver tickets] [Vincular códigos]   |
+|     3 tickets foram recusados pelo estoque.                        [Ver tickets]                      |
 |                                                                                                      |
 | [ (lupa) Buscar por código, placa ou nome (x) ] [ Últimos 7 dias v ] [ Situação: Todas v ]  |
 | [ Sentido: Todos v ] [ Balança: Todas v ] [ Produto: Todos v ] [ Parceiro: Todos v ]                 |
@@ -52,9 +51,9 @@ Desktop:
 +------------------------------------------------------------------------------------------------------+
 ```
 
-The first column carries three lines: the ticket's code as the link, the direction badge, and the scale's name in `text-muted-foreground`. "Situação" carries the situation badge and, beside it (wrapping), the marks "Corrigido", "Avulsa", and "Saldo negativo".
+The first column carries three lines: the ticket's code as the link, the direction badge, and the scale's name in `text-muted-foreground`. "Situação" carries the situation badge and, beside it (wrapping), the marks "Corrigido" and "Avulsa".
 
-Phone (360 px): the search and the period inline; the other filters inside a "Filtros" sheet. Each ticket is a list item:
+Phone (360 px): the search and the period inline; the other filters inside a "Filtros" sheet (7 of them). Each ticket is a list item:
 
 ```
 +--------------------------------+
@@ -79,23 +78,14 @@ The list shows, beside the situation, the marks "Excluído na balança" (with it
 
 ## The attention strip
 
-An `Alert` (`warning`, `role="status"`) between the header and the filters, with the title "Tickets que precisam de você" and one line, the possible duplicates (`ticket-do-not-post.md`, section 6). It counts tickets of the whole company, whatever the filters say, with a small list call that reads only `meta.total` (`possible_duplicate=true&per_page=1`, no period).
+An `Alert` (`warning`, `role="status"`) between the header and the filters, with the title "Tickets que precisam de você" and one line per kind. It counts tickets of the whole company, whatever the filters say, with two small list calls that read only `meta.total` (`per_page=1`, no period): `stock_status=awaiting_links` and `stock_status=rejected`.
 
 | Line | Shown when | Text | Buttons |
 |---|---|---|---|
-| Possible duplicates | the count is above 0 and the list is not already filtered to that situation | "{n} tickets podem ser duplicados. Confira antes de lançar." ("1 ticket pode ser duplicado. Confira antes de lançar.") | "Ver tickets" (sets `situacao=conferir_duplicado&periodo=todos`) |
+| Awaiting links | the count is above 0 and the list is not already filtered to that situation | "{n} tickets aguardam vínculo e ainda não entraram no estoque." ("1 ticket aguarda vínculo e ainda não entrou no estoque.") | "Ver tickets" (sets `situacao=awaiting_links&periodo=todos`); "Vincular códigos" (to `/balanca/codigos/participantes`, only with `participant_alias:read` or `product_alias:read`) |
+| Rejected | the count is above 0 and the list is not already filtered to that situation | "{n} tickets foram recusados pelo estoque." ("1 ticket foi recusado pelo estoque.") | "Ver tickets" (sets `situacao=rejected&periodo=todos`) |
 
-The same count is also a notice of the bell, on every page (`app-shell.md` 3.3; 2026-12-29); the strip stays. When the count is 0 the strip is not drawn. The table waits for the count before it leaves the skeleton, so the page does not move under the finger once it appears.
-
-The tickets waiting for a link and the ones refused by the stock left this strip (user, 2026-12-27): they are two notices of the bell, on every page (`scale-review-banner.md`), which open this list on that situation with every period.
-
-## Leaving tickets sem safra (BAL-24, switched off)
-
-Shown only with `WITHOUT_HARVEST_ACTIVE` (`features/weighing/lib/without-harvest.ts`, off together with the backend) and `ticket:update`. Every row gets a `Checkbox` "Marcar o ticket {código}" (first column; beside the code on phones), and the header one "Marcar todos os tickets desta página"; a removed ticket has none. Above the table, the region "Tickets marcados" has the count ("Marque os tickets que ficam sem safra." with none), "Deixar sem safra" and, when a marked ticket has the choice, "Desfazer «Sem safra»".
-
-Both open a `ConfirmDialog`: "Deixar {n} tickets sem safra?", with "Quando for lançado, o grão entra ou sai do estoque sem safra. O ticket recusado ou desfeito só volta ao estoque quando você relançar." With a manual ticket among them and `MANUAL_APPROVAL_OFFERED` on, one more line: "Os tickets manuais voltam a esperar a aprovação de um responsável." The marked tickets already in the stock are not sent, and the dialog names them: "Ficam como estão, porque já foram para o estoque: {códigos}. Para mudar, desfaça o lançamento antes." With none left to change, "Nenhum dos tickets marcados pode mudar agora." and the button is disabled. After it, the toast "{n} tickets sem safra."; each refused ticket stays marked and is listed with its reason under "{n} tickets não mudaram:". The dialog keeps the tickets it opened with while the list reloads. When an error stops the batch halfway, the tickets not confirmed are in that same list, by their codes. The focus goes to the region.
-
-The ticket carries the badge "Sem safra" (`outline`). The relaunch starts on "Sem safra" and keeps it unless another choice is picked.
+When both counts are 0 the strip is not drawn. The table waits for the two counts before it leaves the skeleton, so the page does not move under the finger once it appears. This strip is the in-app side of the alerts: the same tickets are what make the system send the WhatsApp warning to the scale's responsible after 24 hours (`weighing` Alerts); the screen never says a message was delivered.
 
 ## Filters
 
@@ -105,7 +95,7 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 |---|---|---|---|---|
 | Busca | `SearchInput`, label hidden "Buscar tickets", placeholder "Buscar por código, placa ou nome" | free text; Enter applies at once, otherwise 300 ms after the last key. The API matches part of the ticket code, of the scale's own ticket id, of a plate (by its letters and digits), or of a participant's or the product's name, as it came on the ticket or as its code is named now, without accents or capitals (Q25). Trimmed; at most 200 characters, no control characters | `busca` | `search` |
 | Período | "Últimos 7 dias" (accessible name "Período: Últimos 7 dias", 6.2) | the presets of 6.2 plus "Todo o período"; default Últimos 7 dias; on `second_weighing_at`, both ends included | `periodo`, `de`, `ate` | `from`, `to` (ISO 8601 with offset, built as 6.2 says) |
-| Situação | "Situação: Todas" | Todas; the seven situations of 6.9 in the same words (Fora do estoque, Aguardando vínculo, Aguardando o estoque, No estoque, Recusado pelo estoque, Desfazendo no estoque, Lançamento desfeito) | `situacao` (the API's value, `awaiting_links`) | `stock_status`; "Esperando aprovação" (`esperando_aprovacao`) and "Recusado na aprovação" (`aprovacao_recusada`) send `manual_approval` (`ticket-manual.md`) and are in the list only with `MANUAL_APPROVAL_OFFERED`; Recusado pelo estoque also sends `manual_approval=none` and `awaiting_month=false`: a ticket that waits for its closed month is in "Mês fechado" (`scale-review.md`), not here |
+| Situação | "Situação: Todas" | Todas; the seven situations of 6.9 in the same words (Fora do estoque, Aguardando vínculo, Aguardando o estoque, No estoque, Recusado pelo estoque, Desfazendo no estoque, Lançamento desfeito) | `situacao` (the API's value, `awaiting_links`) | `stock_status` |
 | Sentido | "Sentido: Todos" | Todos; Entrada (`inbound`); Saída (`outbound`) | `sentido` | `direction` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` (6.12), first option "Todos os produtos"; the tickets whose product code is linked to that stock product | `produto` (the id) | `product_id` |
@@ -113,14 +103,10 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 | Papel | "Papel: Qualquer" | appears only after a partner is chosen: Qualquer; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`); the types Corretor and Funcionário are not roles of a ticket (the scale tickets refuse them, employees AC-1). The API refuses `partner_type` without `partner_id` (422 `invalid`), so the control never sends it alone: clearing the partner clears the role | `papel` (the API's value) | `partner_type` |
 | Pesagem avulsa | "Pesagem avulsa: Todas" | Todas; Só avulsas (`true`); Sem as avulsas (`false`) | `avulsa` | `third_party` |
 | Correção | "Correção: Todos" | Todos; Só corrigidos (`true`); Sem correção (`false`) | `corrigido` | `corrected` |
-| Desconto | "Desconto: Todos" | Todos; Um só ou nenhum, para conferir (`conferir`) | `desconto` | `single_discount_waiting` |
-| Peso | "Peso: Todos" | Todos; Para conferir (`conferir`): the scale tickets of 60.000 kg gross or more nobody checked | `peso` | `weight_check_waiting` |
-| Saldo negativo | "Saldo negativo: Todos" | Todos; Só com saldo negativo (`true`); Sem saldo negativo (`false`): the tickets with and without the mark "Saldo negativo" (Columns) | `negativo` | `negative_balance` |
-| Removidos | "Removidos: Não mostrar" | Não mostrar; Só removidos (`true`). Under the situation, each row says "Removido por {nome} em {data}. Motivo: {motivo}" or, for the ones removed before the reason was asked, "Removido em {data}. Sem motivo registrado."; the code is not a link and the menu has only "Ver histórico" | `removidos` | `removed` |
 | (chip) Um código de produto | "Só este produto da balança: {nome}" with an `X` | none; appears only when opened from the product codes list | `produto_balanca` (the id) | `product_alias_id` |
 | (chip) Um participante | "Só este participante: {nome}" with an `X` | none; appears only when opened from the participants list | `participante` (the id) | `participant_alias_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" clears every filter and chip and puts the period back to Últimos 7 dias. The links from other screens (the attention strip, the bell, the code lists, the scale row) say their period: the strip, the bell, and the code lists send `periodo=todos`, so the whole history of that situation or code shows; the scale row sends only `balanca`, so the default period applies.
+A change in any filter goes back to page 1. "Limpar filtros" clears every filter and chip and puts the period back to Últimos 7 dias. The links from other screens (the attention strip, the code lists, the scale row) say their period: the strip and the code lists send `periodo=todos`, so the whole history of that situation or code shows; the scale row sends only `balanca`, so the default period applies.
 
 The search is the way to find "the truck with this plate", "ticket 48213", or "Magno's ticket", whether or not Magno's code is linked to a partner yet: it reads the names as they came on the tickets. The partner filter finds the tickets of a partner the system knows, including every code linked to him. The API also has an exact `scale_code` filter; the screen does not offer it, because the search covers it. A plate typed in the search stays in the list's own address (`busca`), as every list keeps its search (6.1; Q72); a plate is never put in a toast or a live message.
 
@@ -135,12 +121,10 @@ The search is the way to find "the truck with this plate", "ticket 48213", or "M
 | Placa | the tractor plate; "—" when none. Hidden below 1024 px | left, `tabular-nums` | `tractor_plate` |
 | Líquido | `Quantity` in kg, the gross weight minus the tare, before the discounts. Hidden below 1024 px (between 768 and 1023 px it shares the "Final" cell, under the final weight, in `text-muted-foreground`) | right, `tabular-nums` | `net_weight_kg` |
 | Final | `Quantity` in kg, `font-medium`: the weight the stock uses, the net weight minus the discounts (the header has the hidden text "peso que vai para o estoque", and a line under the table says it, below). For a ticket the stock took before the final-weight rule (`stock_weight_kg` is `null` and the situation is Aguardando o estoque, No estoque, or Desfazendo no estoque) and that has discounts, a second line in `text-xs text-muted-foreground` says "lançado pelo líquido" (its `title` is "Lançado pelo peso líquido (regra anterior).") | right, `tabular-nums` | `final_weight_kg`, `stock_weight_kg`, `stock_status` |
-| Situação | the situation badge (6.9); beside it the marks "Corrigido", "Avulsa", and "Saldo negativo" when they apply, wrapping | left | `stock_status`, `corrected`, `third_party`, `stock_negative_balance` |
+| Situação | the situation badge (6.9); beside it the marks "Corrigido" and "Avulsa" when they apply, wrapping | left | `stock_status`, `corrected`, `third_party` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 **"Final" is marked as the weight the stock uses** (since "Stock by the final weight", `docs/product/features/stock-final-weight.md`, AC-14): the column is `font-medium`, and a line in `text-sm text-muted-foreground` right under the table, above the pager, says it in words: "Final: o peso que vai para o estoque (o líquido menos os descontos)." The line is plain text, not a tooltip, and it is shown whenever the table has rows. It replaces the old reading of "Líquido" as the weight the stock uses.
-
-**"Saldo negativo"** (#72, AC-5; built on 2026-12-31) marks the ticket whose posting left a balance below zero, a partner's or the company's own: the `warning` badge with `TriangleAlert` of the balances page. It tells what the posting did, so it stays after somebody covers the balance, and goes when the posting is undone or the ticket is sent again. It has no number, so everyone who reads tickets sees it. The ticket's page doesn't repeat it: the notice there says how the balance is today (`inventory/negative-balance.md`, section 1).
 
 The gross, tare, and net weights are whole kilograms (7.2, `base="kg"`), but **the final weight is a decimal string of up to 3 places** (`final_weight_kg`, like `stock_weight_kg`, `discount_weight_kg`, and a discount's `weight_kg`), because the discounts are exact to the gram: the "Final" cell writes it from the string with a comma and no trailing zeros ("33.442,5 kg"), never through a float and never rounded to a whole kilogram; comparing "Final" with "Líquido" (to show or hide the second line) is done on grams. The weights are shown without sacas in the list: the ticket's detail has the sacas of a grain ticket. The list's items carry `product.product_category`, `product_subcategory`, and `product_unit` like the detail (Q69), and the list does not use them: it stays in kilograms, as built. The names are the ones the scale sent with this ticket; linking never rewrites them (`weighing` Linking, rule 5). The plate is the API's normalized one: uppercase letters and digits only ("ABC1D23").
 
@@ -166,24 +150,24 @@ The menu button is named "Ações do ticket {código}".
 | Action | What it does | Call |
 |---|---|---|
 | Open the list; filter; page | changes the URL, then the query | `GET /tickets?page=&per_page=&search=&from=&to=&stock_status=&direction=&scale_id=&product_id=&partner_id=&partner_type=&third_party=&corrected=&product_alias_id=&participant_alias_id=` (`weighing_ticket_list`) → `{ data: TicketData[], meta }`, newest second weighing first (`second_weighing_at DESC, id DESC`); removed tickets are not listed. An invalid page, filter value, or period is a 422 `invalid` with `field` (the screen builds valid values; the message goes to the list's `Alert` if it ever happens). `scale_code` exists but is not used (see Filters) |
-| The attention strip | one count, read from `meta.total` | `GET /tickets?possible_duplicate=true&per_page=1` (`weighing_ticket_list`) |
+| The attention strip | two counts, read from `meta.total` | `GET /tickets?stock_status=awaiting_links&per_page=1` and `GET /tickets?stock_status=rejected&per_page=1` (`weighing_ticket_list`) |
 | Limpar filtros | as above | same list call |
 | Row actions | as in the table above | see `ticket.md`, `ticket-correction.md`, `third-party-dialog.md` |
 
-After a row action succeeds, the list, the count of the strip, and the summary of the bell (`GET /scale-reviews/summary`) are fetched again.
+After a row action succeeds, the list and the two counts are fetched again.
 
 ## States and texts
 
 | State | What the user sees |
 |---|---|
-| Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone). The strip's place stays empty until the count arrives; the table stays in its skeleton until then too |
+| Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone). The strip's place stays empty until the counts arrive; the table stays in its skeleton until then too |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, the company has no scale | `Empty` with icon `Scale`, title "Nenhum ticket ainda", text "Cadastre a balança e ligue a automação a ela. Os tickets chegam sozinhos depois de cada pesagem.", button "Cadastrar balança" (only with `scale:create`); without that permission, the text only. Known only when the member may read scales; otherwise the next row applies |
 | Empty (the default filters) | `Empty` with icon `ReceiptText`, title "Nenhum ticket neste período", text "Os tickets chegam sozinhos, assim que a balança termina cada pesagem. Escolha um período maior para ver mais.", button "Mudar o período" |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum ticket corresponde ao período, à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Empty, "Aguardando vínculo" | the same as the filtered one, with the text "Nenhum ticket está aguardando vínculo. Tudo o que chegou já foi para o estoque ou foi recusado." (a good result, said as such) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
-| Error in the strip's count | the strip is simply not drawn; the list works |
+| Error in the strip's counts | the strip is simply not drawn; the list works |
 | No permission | `ForbiddenState` |
 | Not available (farm) | `NotAvailableState` |
 | A picker without permission | the field is replaced by "Você não tem permissão para ver os produtos." (or "os parceiros"); the other filters keep working |
@@ -198,7 +182,7 @@ After a row action succeeds, the list, the count of the strip, and the summary o
 - Table `caption` "Lista de tickets da balança"; the first column is the link, named by the code; the actions column header is the hidden text "Ações".
 - The situation, the direction, and the marks are words in badges with icons, never color alone; the situation of a ticket is read in the row ("48213, Entrada, No estoque, Corrigido").
 - The weights are right-aligned text with the unit ("18.000 kg", "33.442,5 kg"); a "—" has the hidden text "não informado". The header "Final" carries the hidden words "peso que vai para o estoque", so the column is named for what it is; the "lançado pelo líquido" line is text, and its `title` repeats it in full without being the only place it is said.
-- The strip is a polite status with a heading; its button is a real button with text that says where it goes; the count line is a sentence, not a badge.
+- The strip is a polite status with a heading; its buttons are real buttons with text that says where they go; the count line is a sentence, not a badge.
 - The result count under the title is announced politely after a filter changes ("21 tickets encontrados"). The period popover, the comboboxes, and the chips behave as in `movements.md`; the chip has a button named "Remover o filtro: só este participante", and focus goes to the page heading after it is removed.
 - Disabled menu items keep their reason as visible text inside the item.
 
@@ -223,12 +207,6 @@ From `docs/product/features/stock-final-weight.md`:
 |---|---|
 | AC-14 (the tickets list marks "Final" as the weight the stock uses; weights with a fraction show it; a ticket sent before shows "Lançado pelo peso líquido (regra anterior).") | the `font-medium` "Final" column written with its decimals, the line under the table, and "lançado pelo líquido" (its `title` is the full sentence) |
 | AC-1 (a ticket answers `final_weight_kg` and `stock_weight_kg` as decimal strings) | the list reads `final_weight_kg`, `stock_weight_kg`, and `stock_status` to write the weight and to know a ticket was sent before the rule |
-
-From `docs/product/features/negative-producer-balance.md`:
-
-| AC | Where |
-|---|---|
-| AC-5 (the tickets list marks the ticket "Saldo negativo") | the "Saldo negativo" mark and the "Saldo negativo" filter |
 
 No feature spec for the rest (#6). Derived from `weighing`: `list` is ordered by `second_weighing_at DESC, id DESC`; filters `scale_id`, a period by `second_weighing_at`, `scale_code`, `direction`, `third_party`, `corrected`, `stock_status`, `product_alias_id`, `participant_alias_id`, `product_id`, `partner_id` (optionally with a partner type), and `search`; removed tickets are not listed; a pesagem avulsa is `Skipped` and never alerted.
 

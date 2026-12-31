@@ -68,7 +68,7 @@ impl ListHarvestRecordsUseCase {
             .await?;
 
         Ok(ListHarvestRecordsResponse {
-            data: self.deps.details(actor, found.items).await?,
+            data: self.deps.details(actor.company_id(), found.items).await?,
             meta: PageMeta::new(&page, found.total),
         })
     }

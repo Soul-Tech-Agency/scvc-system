@@ -12,11 +12,9 @@ use super::unit_of_work::company_key;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::month_close_repository::{
     AccountCloseEntry, MonthAccount, MonthCloseEntry, MonthCloseRepository, MonthCloseWrite,
-    MonthMarkEntry, MonthReopen, MonthReopenWrite, MonthsRecord, NewMonthClose, ReopenEntry,
+    MonthReopen, MonthReopenWrite, MonthsRecord, NewMonthClose, ReopenEntry,
 };
-use crate::enterprise::statement::month_close::{
-    AccountTimeline, MonthCloseCause, STOCK_LOCK_ACTIVE, open_required,
-};
+use crate::enterprise::statement::month_close::{AccountTimeline, MonthCloseCause, open_required};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::statement_mode::StatementMode;
 
@@ -30,32 +28,12 @@ impl PgMonthCloseRepository {
     }
 }
 
-/// The closed months the stock is locked in; none while `STOCK_LOCK_ACTIVE` is off.
 pub async fn find_closed_months(
     pool: &PgPool,
     company_id: Uuid,
     months: &[NaiveDate],
 ) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
-    closed_months_under(STOCK_LOCK_ACTIVE, pool, company_id, months).await
-}
-
-/// The closed months the payroll and the received notes are locked in; the stock's switch does not
-/// reach them.
-pub async fn find_live_month_closes(
-    pool: &PgPool,
-    company_id: Uuid,
-    months: &[NaiveDate],
-) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
-    closed_months_under(true, pool, company_id, months).await
-}
-
-async fn closed_months_under(
-    lock_active: bool,
-    pool: &PgPool,
-    company_id: Uuid,
-    months: &[NaiveDate],
-) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
-    if !lock_active || months.is_empty() {
+    if months.is_empty() {
         return Ok(BTreeSet::new());
     }
     let closed: Vec<NaiveDate> = sqlx::query_scalar(
@@ -241,37 +219,6 @@ pub(crate) async fn month_closes(
         .collect()
 }
 
-type MonthMarkRow = (Uuid, NaiveDate, Uuid, Option<i64>, DateTime<Utc>);
-
-async fn month_marks(
-    conn: &mut PgConnection,
-    company_id: Uuid,
-    from: NaiveDate,
-) -> Result<Vec<MonthMarkEntry>, RepositoryError> {
-    let rows: Vec<MonthMarkRow> = sqlx::query_as(
-        "SELECT month_close_id, month, invoice_id, invoice_number, occurred_at
-         FROM finance.month_close_marks
-         WHERE company_id = $1 AND month >= $2
-         ORDER BY occurred_at, id",
-    )
-    .bind(company_id)
-    .bind(from)
-    .fetch_all(&mut *conn)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(month_close_id, month, invoice_id, invoice_number, occurred_at)| MonthMarkEntry {
-                month_close_id,
-                month,
-                invoice_id,
-                invoice_number,
-                occurred_at,
-            },
-        )
-        .collect())
-}
-
 async fn take_keys(
     conn: &mut PgConnection,
     keys: &[String],
@@ -419,7 +366,6 @@ impl MonthCloseRepository for PgMonthCloseRepository {
             accounts: month_accounts(&mut tx, company_id).await?,
             account_closes: account_closes(&mut tx, company_id, from).await?,
             month_closes: month_closes(&mut tx, company_id, from).await?,
-            marks: month_marks(&mut tx, company_id, from).await?,
         };
         tx.commit().await?;
         Ok(record)

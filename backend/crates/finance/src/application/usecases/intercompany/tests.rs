@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use chrono::{Duration, NaiveDate};
+use chrono::NaiveDate;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -20,11 +20,10 @@ use crate::application::usecases::sharing::register_offer::{
     RegisterAccountOfferRequest, RegisterAccountOfferUseCase,
 };
 use crate::enterprise::entities::account::Account;
-use crate::enterprise::entities::category::{Category, CategoryRecord};
+use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
-use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -227,67 +226,6 @@ async fn the_payment_writes_both_companies_and_audits_each_with_its_own_ids() {
 }
 
 #[tokio::test]
-async fn the_description_of_a_payment_is_read_in_both_audits_only_by_who_reads_the_title() {
-    let kit = Kit::new().await;
-    let parts = kit.title(kit.grain, TitleKind::Payable);
-    let salary = kit.title(kit.grain, TitleKind::Payable);
-    kit.store.seed(|state| {
-        let category = state
-            .categories
-            .iter_mut()
-            .find(|category| category.id() == salary.category_id())
-            .unwrap();
-        *category = Category::restore(CategoryRecord {
-            id: salary.category_id(),
-            company_id: kit.grain,
-            name: "Folha".to_string(),
-            kind: CategoryKind::Expense,
-            system_key: None,
-            is_payroll: true,
-            created_at: salary.created_at(),
-            deleted_at: None,
-        })
-        .unwrap();
-    });
-
-    for (title, readers) in [(parts, "title:read"), (salary, "payroll:read")] {
-        kit.store.seed(|state| state.actions.clear());
-        let owner = kit.owner_in(kit.grain);
-        let view = kit
-            .register(&owner, kit.request(title.id(), kit.card))
-            .await
-            .unwrap();
-        RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
-            .handle(
-                &owner,
-                RemoveIntercompanyPaymentRequest {
-                    id: view.id,
-                    reason: "Paguei a conta errada.".to_string(),
-                },
-            )
-            .await
-            .unwrap();
-
-        let state = kit.store.state();
-        for (name, personal) in [
-            ("finance.intercompany_payment.create", "/description"),
-            ("finance.intercompany_payment.remove", "/reversal_reason"),
-        ] {
-            let copies: Vec<_> = state
-                .actions
-                .iter()
-                .filter(|action| action.action == name)
-                .collect();
-            assert_eq!(copies.len(), 2);
-            for copy in copies {
-                assert_eq!(copy.read_permission.as_deref(), Some(readers));
-                assert!(copy.personal_fields.contains(&personal.to_string()));
-            }
-        }
-    }
-}
-
-#[tokio::test]
 async fn the_refusals_come_in_the_bound_order_and_write_nothing() {
     let kit = Kit::new().await;
     let title = kit.title(kit.grain, TitleKind::Payable);
@@ -384,62 +322,6 @@ async fn the_refusals_come_in_the_bound_order_and_write_nothing() {
 }
 
 #[tokio::test]
-async fn a_payment_is_never_after_today_and_its_reversal_keeps_the_reason_in_both_companies() {
-    let kit = Kit::new().await;
-    let title = kit.title(kit.grain, TitleKind::Payable);
-    let owner = kit.owner_in(kit.grain);
-    let tomorrow = RegisterIntercompanyPaymentRequest {
-        settled_on: today() + Duration::days(1),
-        ..kit.request(title.id(), kit.card)
-    };
-    assert_eq!(
-        rule_code(&kit.register(&owner, tomorrow).await),
-        "settled_on"
-    );
-    let view = kit
-        .register(&owner, kit.request(title.id(), kit.card))
-        .await
-        .unwrap();
-    let remove = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone());
-    let because = |reason: &str| RemoveIntercompanyPaymentRequest {
-        id: view.id,
-        reason: reason.to_string(),
-    };
-
-    let blank = remove.handle(&owner, because(" ")).await;
-    assert_eq!(rule_code(&blank), "reason");
-    remove
-        .handle(&owner, because("Pago pela conta errada."))
-        .await
-        .unwrap();
-
-    let state = kit.store.state();
-    assert_eq!(
-        state.settlements[0].reversal_reason(),
-        Some("Pago pela conta errada.")
-    );
-    assert!(state.transactions.iter().any(|entry| {
-        entry.is_removed() && entry.reversal_reason() == Some("Pago pela conta errada.")
-    }));
-    let copies: Vec<_> = state
-        .actions
-        .iter()
-        .filter(|action| action.action == "finance.intercompany_payment.remove")
-        .collect();
-    assert_eq!(copies.len(), 2);
-    for copy in copies {
-        assert_eq!(
-            copy.after.as_ref().unwrap()["reversal_reason"],
-            "Pago pela conta errada."
-        );
-        assert!(
-            copy.personal_fields
-                .contains(&"/reversal_reason".to_string())
-        );
-    }
-}
-
-#[tokio::test]
 async fn an_owner_of_a_reverses_without_a_shared_owner_and_b_does_not() {
     let kit = Kit::new().await;
     let title = kit.title(kit.grain, TitleKind::Payable);
@@ -449,10 +331,7 @@ async fn an_owner_of_a_reverses_without_a_shared_owner_and_b_does_not() {
         .unwrap();
     kit.owners.disown(kit.farm, kit.owner);
     let remove = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone());
-    let request = || RemoveIntercompanyPaymentRequest {
-        id: view.id,
-        reason: "Lançada em duplicidade.".to_string(),
-    };
+    let request = || RemoveIntercompanyPaymentRequest { id: view.id };
 
     let from_b = remove
         .handle(
@@ -657,10 +536,7 @@ async fn a_payment_made_before_a_reimbursement_mark_is_not_reversed_by_either_si
         let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
             .handle(
                 &kit.owner_in(company),
-                RemoveIntercompanyPaymentRequest {
-                    id: view.id,
-                    reason: "Lançada em duplicidade.".to_string(),
-                },
+                RemoveIntercompanyPaymentRequest { id: view.id },
             )
             .await;
         assert_eq!(rule_code(&refused), "installment_marked_for_reimbursement");
@@ -691,10 +567,7 @@ async fn a_reversal_on_a_locked_date_is_refused_and_keeps_the_payment() {
     let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
         .handle(
             &kit.owner_in(kit.farm),
-            RemoveIntercompanyPaymentRequest {
-                id: view.id,
-                reason: "Lançada em duplicidade.".to_string(),
-            },
+            RemoveIntercompanyPaymentRequest { id: view.id },
         )
         .await;
 
@@ -748,194 +621,4 @@ async fn a_close_committed_after_the_pre_check_reads_the_same_text_from_the_flow
         )
     );
     assert!(kit.store.state().intercompany_payments.is_empty());
-}
-
-#[tokio::test]
-async fn a_month_closed_in_either_company_refuses_the_payment_and_its_reversal() {
-    for of_expense in [true, false] {
-        let kit = Kit::new().await;
-        let (closed, name) = if of_expense {
-            (kit.grain, "Cerealista Pioneiro")
-        } else {
-            (kit.farm, "Fazenda São Carlos")
-        };
-        let paid = kit.title(kit.grain, TitleKind::Payable);
-        let view = kit
-            .register(&kit.owner_in(kit.grain), kit.request(paid.id(), kit.card))
-            .await
-            .unwrap();
-        let title = kit.title(kit.grain, TitleKind::Payable);
-        kit.store.close_month(closed, date("2026-11-01"));
-        let commits = kit.store.commits();
-        let reverse = async |company: Uuid| {
-            RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
-                .handle(
-                    &kit.owner_in(company),
-                    RemoveIntercompanyPaymentRequest {
-                        id: view.id,
-                        reason: "Lançada em duplicidade.".to_string(),
-                    },
-                )
-                .await
-        };
-
-        let answers = [
-            kit.register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
-                .await
-                .map(|_| ()),
-            reverse(kit.grain).await,
-            reverse(kit.farm).await,
-        ];
-
-        for refused in answers {
-            let (message, scope, month, account_id) = period_closed(&refused).unwrap();
-            assert_eq!(
-                message,
-                format!(
-                    "O mês 11/2026 está fechado na empresa {name}. Lançamentos entre empresas precisam do mês aberto nas duas."
-                )
-            );
-            assert_eq!(
-                (scope, month, account_id),
-                (
-                    shared_kernel::PeriodScope::Intercompany,
-                    date("2026-11-01"),
-                    None
-                )
-            );
-        }
-        assert_eq!(kit.store.commits(), commits);
-        assert_eq!(kit.store.state().intercompany_payments.len(), 1);
-        assert!(!kit.store.state().intercompany_payments[0].is_reversed());
-    }
-}
-
-#[tokio::test]
-async fn another_month_closed_in_both_companies_leaves_the_payment_free() {
-    let kit = Kit::new().await;
-    let title = kit.title(kit.grain, TitleKind::Payable);
-    for company in [kit.grain, kit.farm] {
-        kit.store.close_month(company, date("2026-10-01"));
-    }
-
-    kit.register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
-        .await
-        .unwrap();
-
-    assert_eq!(kit.store.state().intercompany_payments.len(), 1);
-}
-
-#[tokio::test]
-async fn neither_side_reverses_the_payment_of_a_purchase_without_the_proof() {
-    let kit = Kit::new().await;
-    let title = kit.title(kit.grain, TitleKind::Payable);
-    let purchase = Title::new(TitleDraft {
-        company_id: kit.grain,
-        kind: TitleKind::Payable,
-        partner_id: Some(Uuid::now_v7()),
-        description: "Compra de soja",
-        category_id: title.category_id(),
-        origin: TitleOrigin::Purchase(Uuid::now_v7()),
-        installments: vec![InstallmentDraft {
-            due_on: date("2026-11-20"),
-            amount: 1_000,
-        }],
-    })
-    .unwrap();
-    kit.store.seed(|state| state.titles.push(purchase.clone()));
-    let view = kit
-        .register(
-            &kit.owner_in(kit.grain),
-            kit.request(purchase.id(), kit.card),
-        )
-        .await
-        .unwrap();
-
-    for company in [kit.grain, kit.farm] {
-        let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
-            .asking_refund_proof()
-            .handle(
-                &kit.owner_in(company),
-                RemoveIntercompanyPaymentRequest {
-                    id: view.id,
-                    reason: "Compra desfeita.".to_string(),
-                },
-            )
-            .await;
-        assert_eq!(rule_code(&refused), "refund_proof_required");
-        let Err(UseCaseError::Domain(DomainError::Rule { message, .. })) = refused else {
-            panic!("refused by another rule");
-        };
-        assert_eq!(
-            message.contains("na companhia Cerealista Pioneiro"),
-            company == kit.farm
-        );
-    }
-    assert!(!kit.store.state().intercompany_payments[0].is_reversed());
-}
-
-#[tokio::test]
-async fn either_side_states_that_no_money_moved_and_both_audits_tell_it() {
-    for account_side in [false, true] {
-        let kit = Kit::new().await;
-        let category = kit.title(kit.grain, TitleKind::Payable).category_id();
-        let purchase = Title::new(TitleDraft {
-            company_id: kit.grain,
-            kind: TitleKind::Payable,
-            partner_id: Some(Uuid::now_v7()),
-            description: "Compra de soja",
-            category_id: category,
-            origin: TitleOrigin::Purchase(Uuid::now_v7()),
-            installments: vec![InstallmentDraft {
-                due_on: date("2026-11-20"),
-                amount: 1_000,
-            }],
-        })
-        .unwrap();
-        kit.store.seed(|state| state.titles.push(purchase.clone()));
-        let view = kit
-            .register(
-                &kit.owner_in(kit.grain),
-                kit.request(purchase.id(), kit.card),
-            )
-            .await
-            .unwrap();
-        let company = if account_side { kit.farm } else { kit.grain };
-        let reverse = async |reason: &str| {
-            RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
-                .asking_refund_proof()
-                .stating_no_money_moved(true)
-                .handle(
-                    &kit.owner_in(company),
-                    RemoveIntercompanyPaymentRequest {
-                        id: view.id,
-                        reason: reason.to_string(),
-                    },
-                )
-                .await
-        };
-
-        assert_eq!(rule_code(&reverse("engano").await), "reason");
-        assert!(!kit.store.state().intercompany_payments[0].is_reversed());
-        reverse("Digitei na compra errada.").await.unwrap();
-
-        let state = kit.store.state();
-        assert!(state.intercompany_payments[0].is_reversed());
-        assert!(state.settlements[0].is_removed() && state.settlements[0].no_money_moved());
-        let told =
-            "Digitado por engano, nenhum dinheiro saiu nem entrou: Digitei na compra errada.";
-        assert!(
-            state
-                .transactions
-                .iter()
-                .any(|entry| entry.is_removed() && entry.reversal_reason() == Some(told))
-        );
-        let copies: Vec<_> = state
-            .actions
-            .iter()
-            .filter(|action| action.action == "finance.intercompany_payment.remove")
-            .map(|action| action.after.as_ref().unwrap()["no_money_moved"].clone())
-            .collect();
-        assert_eq!(copies, [true, true]);
-    }
 }

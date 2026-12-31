@@ -14,7 +14,6 @@ use super::unit_of_work::WAIVER_REMAINING_CHANGED;
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
-use crate::application::usecases::commercial::title_of;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
@@ -25,7 +24,6 @@ use crate::application::usecases::service_contract::register::RegisterServiceCon
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::withdrawal::{WaiverBalance, Withdrawal, WithdrawalDraft};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
-use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const UP: &str =
     include_str!("../../../migrations/20261202100000_add_withdrawal_waiver_allocations.up.sql");
@@ -35,12 +33,6 @@ const VALIDATE_UP: &str =
     include_str!("../../../migrations/20261202100200_validate_waiver_constraints.up.sql");
 const VALIDATE_DOWN: &str =
     include_str!("../../../migrations/20261202100200_validate_waiver_constraints.down.sql");
-const COVERED_UP: &str =
-    include_str!("../../../migrations/20270302100000_add_withdrawals_covered_quantity.up.sql");
-const COVERED_DOWN: &str =
-    include_str!("../../../migrations/20270302100000_add_withdrawals_covered_quantity.down.sql");
-const COVERED_VALIDATE: &str =
-    include_str!("../../../migrations/20270302100100_validate_withdrawals_covered_quantity.up.sql");
 const ON: &str = "2026-11-10T15:00:00Z";
 
 struct Pg {
@@ -151,10 +143,6 @@ impl Pg {
     }
 
     async fn exit(&self, at: &str, sacks_count: i64) {
-        self.exit_covered(at, sacks_count, None).await;
-    }
-
-    async fn exit_covered(&self, at: &str, sacks_count: i64, covered_sacks: Option<i64>) {
         let exit = MovementRegistered {
             origin: None,
             grain_debt_action_id: None,
@@ -163,7 +151,6 @@ impl Pg {
             residue_of_ticket_id: None,
             reverses_transfer_purpose: None,
             actor_user_id: None,
-            covered_quantity: covered_sacks.map(sacks),
             movement_id: Uuid::now_v7(),
             company_id: self.kit.company_id,
             product_id: self.kit.soybean.id,
@@ -932,133 +919,5 @@ async fn a_remaining_below_zero_is_signed_in_sql_and_the_fifo_skips_it(pool: PgP
             .map(|(contract, quantity, position, _, _)| (*contract, *quantity, *position))
             .collect::<Vec<_>>(),
         vec![(next.id(), sacks(30), 1)]
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_covered_quantity_is_stored_and_two_fees_typed_at_once_bill_only_it(pool: PgPool) {
-    use crate::application::usecases::withdrawal::update::{
-        UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
-    };
-    let pg = Pg::new(&pool).await;
-    pg.exit_covered(ON, 500, Some(400)).await;
-    pg.exit_covered(ON, 100, Some(0)).await;
-    pg.exit(ON, 50).await;
-    let stored = pg.withdrawals().await;
-    assert_eq!(
-        stored
-            .iter()
-            .map(|stored| (
-                stored.covered_quantity(),
-                stored.charged_quantity(),
-                stored.status()
-            ))
-            .collect::<Vec<_>>(),
-        [
-            (Some(sacks(400)), sacks(400), CommercialStatus::Pending),
-            (Some(0), 0, CommercialStatus::Priced),
-            (None, sacks(50), CommercialStatus::Pending),
-        ]
-    );
-    let usecase = UpdateWithdrawalUseCase::new(pg.repositories.clone(), pg.kit.ports.clone());
-    let owner = pg.kit.owner();
-    let type_fee = |id: Uuid, fee: i64| {
-        usecase.handle(
-            &owner,
-            UpdateWithdrawalRequest {
-                id,
-                fee_per_sack: Some(fee),
-            },
-        )
-    };
-    let bill = async |id: Uuid| {
-        title_of(
-            &pg.repositories,
-            pg.kit.company_id,
-            TitleOrigin::Withdrawal(id),
-        )
-        .await
-        .unwrap()
-        .map(|title| title.amount())
-    };
-    let (beyond, never_his) = (stored[0].id(), stored[1].id());
-
-    type_fee(beyond, 200).await.unwrap();
-    type_fee(never_his, 200).await.unwrap();
-    assert_eq!(bill(beyond).await, Some(80_000));
-    assert_eq!(bill(never_his).await, None);
-
-    let (first, second) = tokio::join!(type_fee(beyond, 300), type_fee(beyond, 350));
-    assert!(first.is_ok() || second.is_ok());
-    let fee = pg.withdrawals().await[0].charge().unwrap().fee_per_sack();
-    assert!([300, 350].contains(&fee));
-    assert_eq!(bill(beyond).await, Some(400 * fee));
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_database_refuses_a_covered_quantity_that_does_not_fit(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    pg.contract(450).await;
-    pg.exit_covered(ON, 500, Some(400)).await;
-    let withdrawal = pg.withdrawals().await.remove(0);
-    assert_eq!(withdrawal.waived_quantity(), sacks(400));
-    assert_eq!(withdrawal.charged_quantity(), 0);
-    assert_eq!(pg.balances("2026-11-10").await[0].remaining, sacks(50));
-
-    for (covered, refused_by) in [
-        (-1, "withdrawals_covered_quantity_check"),
-        (sacks(500) + 1, "withdrawals_covered_quantity_check"),
-        (sacks(400) - 1, "withdrawals_waived_within_covered_check"),
-    ] {
-        let refused =
-            sqlx::query("UPDATE finance.withdrawals SET covered_quantity = $2 WHERE id = $1")
-                .bind(withdrawal.id())
-                .bind(covered)
-                .execute(&pool)
-                .await
-                .unwrap_err();
-        assert_eq!(constraint(&refused), Some(refused_by));
-    }
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_covered_quantity_is_added_empty_and_its_down_refuses_to_lose_one(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    pg.contract(100).await;
-    pg.exit(ON, 150).await;
-    let before = pg.withdrawals().await;
-
-    for step in [COVERED_DOWN, COVERED_UP, COVERED_VALIDATE] {
-        run(&pool, step).await.unwrap();
-    }
-    assert_eq!(pg.withdrawals().await, before);
-    let checks: Vec<(String, bool)> = sqlx::query_as(
-        "SELECT conname::text, convalidated FROM pg_constraint
-         WHERE conrelid = 'finance.withdrawals'::regclass AND conname LIKE '%covered%'
-         ORDER BY conname",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert_eq!(
-        checks,
-        [
-            ("withdrawals_covered_quantity_check".to_string(), true),
-            ("withdrawals_waived_within_covered_check".to_string(), true),
-        ]
-    );
-
-    pg.exit_covered(ON, 500, Some(400)).await;
-    let refused = run(&pool, COVERED_DOWN).await.unwrap_err();
-
-    assert!(
-        refused
-            .to_string()
-            .contains("covered quantities are recorded and would be lost"),
-        "{refused}"
-    );
-    assert_eq!(
-        pg.withdrawals().await[1].covered_quantity(),
-        Some(sacks(400))
     );
 }

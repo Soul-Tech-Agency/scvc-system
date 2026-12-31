@@ -292,7 +292,7 @@ mod tests {
         let (stored, _) = kit.awaiting(None);
 
         let result = usecase(&kit)
-            .handle(&kit.owner(), reject(stored.id(), Some(&"a".repeat(10_001))))
+            .handle(&kit.owner(), reject(stored.id(), Some(&"a".repeat(201))))
             .await;
 
         assert!(matches!(

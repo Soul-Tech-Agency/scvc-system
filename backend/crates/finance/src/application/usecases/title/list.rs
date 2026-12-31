@@ -4,10 +4,9 @@ use uuid::Uuid;
 
 use std::collections::HashMap;
 
-use super::{hide_payroll, label_ids};
+use super::label_ids;
 
 use crate::application::repositories::traits::title_repository::{Presence, TitleFilter};
-use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{TitleDocumentsSummary, title_summaries};
 use crate::application::usecases::invalid;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
@@ -37,7 +36,7 @@ pub struct ListTitlesRequest {
 }
 
 impl ListTitlesRequest {
-    pub(super) fn filter(self, actor: &Actor) -> Result<TitleFilter, UseCaseError> {
+    pub(super) fn filter(self) -> Result<TitleFilter, UseCaseError> {
         Ok(TitleFilter {
             kind: parse(self.kind.as_deref())?,
             partner_id: self.partner_id,
@@ -53,9 +52,7 @@ impl ListTitlesRequest {
             mismatch: self.mismatch == Some(true),
             payroll: self.payroll,
             q: self.q.filter(|q| !q.trim().is_empty()),
-            hide_payroll: !sees_payroll(actor),
             not_charged: self.not_charged == Some(true),
-            offsettable: false,
         })
     }
 }
@@ -94,14 +91,13 @@ impl ListTitlesUseCase {
     ) -> Result<ListTitlesResponse, UseCaseError> {
         actor.require("title:read")?;
         let page = page(request.page, request.per_page)?;
-        let filter = request.filter(actor)?;
+        let filter = request.filter()?;
 
-        let mut titles = self
+        let titles = self
             .repositories
             .titles
             .list(actor.company_id(), &filter, today(), &page)
             .await?;
-        hide_payroll(&self.repositories, actor, titles.items.iter_mut().collect()).await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -110,13 +106,7 @@ impl ListTitlesUseCase {
         )
         .await?;
         let ids: Vec<Uuid> = titles.items.iter().map(Title::id).collect();
-        let documents = title_summaries(
-            &self.repositories,
-            self.ports.partners.as_ref(),
-            actor,
-            &ids,
-        )
-        .await?;
+        let documents = title_summaries(&self.repositories, actor, &ids).await?;
 
         Ok(ListTitlesResponse {
             meta: PageMeta::new(&page, titles.total),
@@ -191,150 +181,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_sale_filter_keeps_the_allocation_receivables_and_names_their_sale() {
-        use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
-        use crate::enterprise::value_objects::contract_kind::ContractKind;
-        use crate::enterprise::value_objects::payment_modality::PaymentModality;
-        use crate::enterprise::value_objects::pricing::Pricing;
-
-        let kit = Kit::new();
-        let contract = kit.contract(
-            ContractKind::Sale,
-            1_000,
-            Pricing::Fixed(6_500),
-            PaymentModality::OnDelivery,
-            None,
-            None,
-        );
-        let allocated = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
-        let typed = kit.sale(kit.buyer, 10, "2026-03-10T15:00:00Z");
-        let update = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
-        let allocation_id = update
-            .handle(
-                &kit.owner(),
-                UpdateSaleRequest {
-                    id: allocated.id(),
-                    buyer_id: None,
-                    price_per_sack: None,
-                    contract_id: Some(contract.id()),
-                    version: None,
-                    confirm_end_allocations: None,
-                    confirm_over_contract: None,
-                    due_on: None,
-                },
-            )
-            .await
-            .unwrap()
-            .data
-            .whole_allocation_id()
-            .unwrap();
-        update
-            .handle(
-                &kit.owner(),
-                UpdateSaleRequest {
-                    id: typed.id(),
-                    buyer_id: None,
-                    price_per_sack: Some(6_500),
-                    contract_id: None,
-                    version: None,
-                    confirm_end_allocations: None,
-                    confirm_over_contract: None,
-                    due_on: None,
-                },
-            )
-            .await
-            .unwrap();
-        seed(&kit, TitleKind::Receivable, "2999-01-10", 9_000, 0);
-
-        let response = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.member(&["title:read"]),
-                ListTitlesRequest {
-                    origin: Some("sale".to_string()),
-                    ..request()
-                },
-            )
-            .await
-            .unwrap();
-
-        let mut origins: Vec<TitleOrigin> = response.data.iter().map(Title::origin).collect();
-        origins.sort_by_key(|origin| origin.kind().as_str());
-        assert_eq!(
-            origins,
-            [
-                TitleOrigin::Sale(typed.id()),
-                TitleOrigin::SaleAllocation(allocation_id)
-            ]
-        );
-        assert_eq!(
-            response.labels.sale_of_allocation(allocation_id),
-            Some(allocated.id())
-        );
-        assert_eq!(response.labels.sale_of_allocation(typed.id()), None);
-    }
-
-    #[tokio::test]
-    async fn the_sale_of_an_allocation_is_found_for_a_moved_one_too() {
-        use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
-        use crate::enterprise::value_objects::contract_kind::ContractKind;
-        use crate::enterprise::value_objects::payment_modality::PaymentModality;
-        use crate::enterprise::value_objects::pricing::Pricing;
-
-        let kit = Kit::new();
-        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
-        let mut allocations = Vec::new();
-        for (pricing, modality, days) in [
-            (Pricing::ToBeFixed, PaymentModality::OnFixation, Some(5)),
-            (Pricing::Fixed(7_000), PaymentModality::OnDelivery, None),
-        ] {
-            let contract = kit.contract(ContractKind::Sale, 1_000, pricing, modality, days, None);
-            let version = kit
-                .repositories
-                .sales
-                .find(kit.company_id, sale.id())
-                .await
-                .unwrap()
-                .map(|stored| stored.version());
-            let moved = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    UpdateSaleRequest {
-                        id: sale.id(),
-                        buyer_id: None,
-                        price_per_sack: None,
-                        contract_id: Some(contract.id()),
-                        version,
-                        confirm_end_allocations: Some(true),
-                        confirm_over_contract: None,
-                        due_on: None,
-                    },
-                )
-                .await
-                .unwrap()
-                .data;
-            allocations.push(moved.whole_allocation_id().unwrap());
-        }
-
-        let found = kit
-            .repositories
-            .sales
-            .sales_of_allocations(kit.company_id, &allocations)
-            .await
-            .unwrap();
-
-        assert_eq!(found.get(&allocations[1]), Some(&sale.id()));
-        assert_eq!(found.get(&allocations[0]), Some(&sale.id()));
-        assert!(
-            kit.repositories
-                .sales
-                .sales_of_allocations(Uuid::now_v7(), &allocations)
-                .await
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[tokio::test]
     async fn open_includes_partial_and_overdue_and_the_totals_cover_the_filtered_set() {
         let kit = Kit::new();
         let overdue = seed(&kit, TitleKind::Payable, "2020-01-10", 1_000, 0);
@@ -386,7 +232,6 @@ mod tests {
                 created_by: None,
                 sale_id: None,
                 amount: Some(1_000),
-                due_on: None,
             })
             .unwrap();
         kit.store.seed(|state| {

@@ -112,17 +112,7 @@ export function RadioField<
           <FieldSet data-invalid={message ? true : undefined} className="min-w-0 gap-0">
             <FieldLegend variant="label">{legend}</FieldLegend>
             <RadioGroup
-              ref={(node: HTMLDivElement | null) =>
-                field.ref(
-                  node && {
-                    focus: () =>
-                      (
-                        node.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
-                        node.querySelector<HTMLElement>('[role="radio"]:not(:disabled)')
-                      )?.focus(),
-                  },
-                )
-              }
+              ref={field.ref}
               name={field.name}
               value={typeof field.value === "string" ? field.value : ""}
               onValueChange={(value) => {

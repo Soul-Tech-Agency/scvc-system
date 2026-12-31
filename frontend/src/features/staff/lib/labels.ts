@@ -1,4 +1,4 @@
-import { formatCalendarDate, formatPhone } from "@/lib/formatters";
+import { formatCalendarDate } from "@/lib/formatters";
 
 import type { Employee, EmploymentKind } from "../api/employees";
 
@@ -53,10 +53,6 @@ export function isDayLaborer(employee: { kind: EmploymentKind }): boolean {
   return employee.kind === "day_laborer";
 }
 
-export function showsWithoutPunches(employee: Pick<Employee, "kind" | "expected_to_punch">): boolean {
-  return employee.expected_to_punch ?? employee.kind === "registered";
-}
-
 export function startLabel(kind: EmploymentKind): string {
   return kind === "day_laborer" ? "Início" : "Admissão";
 }
@@ -86,8 +82,4 @@ export function employeeCountText(total: number): string {
 
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
-}
-
-export function phoneText(phone: string | null | undefined): string {
-  return formatPhone(phone).replaceAll(" ", "\u00a0");
 }

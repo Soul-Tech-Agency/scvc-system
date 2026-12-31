@@ -82,7 +82,7 @@ Step 2, desktop:
 | [x] Conta principal                                              |
 |                                                                  |
 | Cadastrar ou mudar uma conta para pagamento gera um aviso aos    |
-| donos da companhia, no sininho do sistema, sem a chave nem os    |
+| donos da companhia, por e-mail e WhatsApp, sem a chave nem os    |
 | dados da conta.                                                  |
 |                                                                  |
 |          [ Voltar ] [ Cadastrar e adicionar outra ] [ Cadastrar conta para pagamento ] |
@@ -160,7 +160,7 @@ The status is only said when the key had a value.
 - **The same PIX key, or the same bank, branch, and number, twice** for one partner is a 409 `payment_account_exists` too ("Esta conta já está cadastrada para este parceiro."), shown under the key (PIX), under "Número da conta" (bank), or, for the three plain ways, as an `Alert` at the top of step 1. The 409 has no `field`, so the screen puts it where the person can fix it.
 - **A holder needs both fields.** "Outra pessoa" asks for the name and the document; leaving "O próprio {nome}" sends no holder.
 - **A removed partner** answers 404 (the not-found state).
-- The notice to the owners (above the button of step 2, and as the line under the title of the edit page): "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, no sininho do sistema, sem a chave nem os dados da conta." It does not promise the delivery.
+- The notice to the owners (above the button of step 2, and as the line under the title of the edit page): "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, por e-mail e WhatsApp, sem a chave nem os dados da conta." It does not promise the delivery.
 
 ## Where the page goes back to
 

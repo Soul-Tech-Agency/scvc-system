@@ -19,7 +19,7 @@ import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
-const harvest = aHarvest({ id: HARVEST_ID, name: "Soja 2025/26", ends_on: "2099-12-31" });
+const harvest = aHarvest({ id: HARVEST_ID, name: "Soja 2025/26", ends_on: "2026-12-31" });
 const product = aProduct({ id: PRODUCT_ID, name: "Soja" });
 const partners = [aPartner({ id: BUYER_ID, name: "Trading Y" }), aPartner({ id: SELLER_ID, name: "Magno" })];
 

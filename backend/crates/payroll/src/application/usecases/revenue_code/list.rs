@@ -3,7 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 
 use crate::application::repositories::traits::revenue_code_repository::RevenueCodeRepository;
-use crate::application::usecases::{PAYROLL_GUIDE_MANAGE, PAYROLL_READ, require_any};
+use crate::application::usecases::PAYROLL_READ;
 use crate::enterprise::entities::revenue_code::RevenueCode;
 
 pub struct ListRevenueCodesRequest;
@@ -28,7 +28,7 @@ impl ListRevenueCodesUseCase {
         actor: &Actor,
         _request: ListRevenueCodesRequest,
     ) -> Result<ListRevenueCodesResponse, UseCaseError> {
-        require_any(actor, &[PAYROLL_READ, PAYROLL_GUIDE_MANAGE])?;
+        actor.require(PAYROLL_READ)?;
         Ok(ListRevenueCodesResponse {
             data: self
                 .revenue_code_repository

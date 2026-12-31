@@ -9,7 +9,7 @@ import { createTestQueryClient } from "@/test/render";
 
 import { CONTRACT_ID, SOY_ID, aCommission, aContract } from "../test/factories";
 import { lastQuery, serveCommissions, serveNextNumbers } from "../test/helpers";
-import { useBrokerageCommissions, useCommissions } from "./commissions";
+import { useCommissions } from "./commissions";
 import { useNextContractNumber, useRegisterContract, useUpdateContract } from "./contracts";
 import { commissionKeys, contractNumberKeys, titleKeys } from "./keys";
 
@@ -79,19 +79,5 @@ describe("commissions", () => {
     expect(query.get("contract_id")).toBe("c");
     expect(query.get("status")).toBe("earned");
     expect(query.get("from")).toBe("2026-03-01");
-  });
-
-  it("reads every page of a brokerage, so the oldest ones are not left out", async () => {
-    server.use(
-      http.get("/commissions", ({ request, response }) => {
-        const page = Number(new URL(request.url).searchParams.get("page"));
-        return response(200).json({
-          data: [aCommission({ id: `page-${page}` })],
-          meta: { page, per_page: 100, total: 2, totals: { earned: 0, without_due_date: 0, open: 0, settled: 0 } },
-        });
-      }),
-    );
-    const { result } = renderHook(() => useBrokerageCommissions("b"), { wrapper: wrapperWith() });
-    await waitFor(() => expect(result.current.data?.map((row) => row.id)).toEqual(["page-1", "page-2"]));
   });
 });

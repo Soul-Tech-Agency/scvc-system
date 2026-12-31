@@ -50,7 +50,6 @@ import {
   codeName,
 } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
-import { LinkLeftBehind } from "./link-left-behind";
 
 export const OWN_STOCK_VALUE = "estoque-da-companhia";
 
@@ -109,10 +108,6 @@ function linkedName(code: LinkCode): string {
     return code.partner_name ?? "um parceiro removido";
   }
   return code.product_name ?? "um produto removido";
-}
-
-function movesStock(code: LinkCode): boolean {
-  return blocksStock(code) || (code.kind === "participant" && code.partner_type === "customer");
 }
 
 function quoted(code: LinkCode): string {
@@ -344,13 +339,6 @@ export function LinkAliasDialog({
               <TriangleAlert aria-hidden="true" />
               <AlertDescription>{changeWarning(code)}</AlertDescription>
             </Alert>
-          ) : null}
-          {open && linked && movesStock(code) && !(code.kind === "product" && code.no_stock) ? (
-            <LinkLeftBehind
-              kind={code.kind}
-              aliasId={code.id}
-              keeps={code.kind === "participant" && code.own_stock ? "o estoque da companhia" : linkedName(code)}
-            />
           ) : null}
           {problem ? (
             <Alert variant="destructive" role="alert">

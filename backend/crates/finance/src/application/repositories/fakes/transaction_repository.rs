@@ -36,14 +36,7 @@ fn entry(state: &State, transaction: &Transaction) -> TransactionEntry {
         _ => None,
     };
     let title_id = settlement.map(|settlement| settlement.title_id());
-    let customer_credit = settlement.is_some_and(|settlement| {
-        state
-            .partner_credits
-            .iter()
-            .any(|credit| credit.settlement_id == Some(settlement.id()))
-    });
     let category_id = match transaction.origin() {
-        _ if customer_credit => None,
         TransactionOrigin::Manual(category_id) => Some(category_id),
         _ => title_id.and_then(|title_id| {
             state
@@ -67,7 +60,6 @@ fn entry(state: &State, transaction: &Transaction) -> TransactionEntry {
         category_id,
         title_id,
         counterpart_account_id,
-        customer_credit,
     }
 }
 
@@ -118,13 +110,7 @@ impl TransactionRepository for FakeFinance {
             .transactions
             .iter()
             .filter(|transaction| {
-                transaction.company_id() == company_id
-                    && (!transaction.is_removed()
-                        || filter.reversed
-                            && matches!(
-                                transaction.origin(),
-                                TransactionOrigin::Manual(_) | TransactionOrigin::Transfer(_)
-                            ))
+                transaction.company_id() == company_id && !transaction.is_removed()
             })
             .filter(|transaction| {
                 filter

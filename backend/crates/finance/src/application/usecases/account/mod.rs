@@ -8,18 +8,15 @@ pub mod restore;
 pub mod transfer;
 pub mod update;
 
-use chrono::NaiveDate;
 use serde_json::json;
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_HAS_CARD, ACCOUNT_NAME_IN_USE,
 };
-use crate::application::usecases::period_close::require_owner_user;
 use crate::application::usecases::{Repositories, conflict, rule};
 use crate::enterprise::entities::account::{Account, BankDetails};
-use crate::enterprise::value_objects::calendar::format_month;
 
 pub const NAME_IN_USE: &str = "Já existe uma conta ou um cartão com este nome nesta companhia.";
 
@@ -27,26 +24,6 @@ pub const PERSONAL_FIELDS: [&str; 4] = ["/name", "/bank/bank_code", "/bank/branc
 
 /// The card check of `cards_bank_account_fkey`, which an account's purge meets last.
 const CARD_KEY: &str = "cards_bank_account_fkey";
-
-/// An account with a live close only leaves by an owner who confirms; the assistant and
-/// integration keys never do.
-pub(crate) fn check_closed_months(
-    actor: &Actor,
-    last_closed_month: Option<NaiveDate>,
-    confirmed: bool,
-) -> Result<bool, UseCaseError> {
-    let confirmed = confirmed && require_owner_user(actor).is_ok();
-    match last_closed_month {
-        Some(month) if !confirmed => Err(rule(
-            "account_has_closed_months",
-            &format!(
-                "Esta conta tem meses fechados até {}. Só um dono pode removê-la, confirmando.",
-                format_month(month)
-            ),
-        )),
-        _ => Ok(confirmed),
-    }
-}
 
 pub fn name_in_use(error: UseCaseError) -> UseCaseError {
     match &error {

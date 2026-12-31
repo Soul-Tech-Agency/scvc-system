@@ -603,8 +603,6 @@ ADR 0016's `attaching_or_linking_a_document_never_moves_stock` covers attachment
 | `finance_fiscal_note_title_draft` | read | Prévia da conta a partir das duplicatas |
 | `finance_title_from_fiscal_note` | **write_s** | Criar conta a partir das duplicatas |
 
-**Both `finance` rows stay `closed` for now (2026-12-30):** the create has no enricher in `mcp` yet, the preview leads nowhere without the create, and the catalog is close to its ceiling of 300,000 bytes. A person does it on the note's page.
-
 **Enrichers** (`mcp`):
 - **`fiscal_invoice_import_confirm`** reads `GET /invoice-imports/{id}` and lists one line per file: number, series, issuer name, total, and the result ("nova", "já importada", "já anexada à conta …", "removida: será restaurada", "recusada: motivo", "assinatura não verificada: só importa se você confirmar"). It adds the batch counts and sends `analysis_sha256`.
   - The assistant may set `keep_unverified_signature` only for items the member named in the chat. The preview shows those items in their own section.
@@ -2074,13 +2072,3 @@ This section rules over G-7's table shape.
   - the job test also covers an `invoice:create`-only key, whose open batch stays `open`;
   - Torno's assertion `without_right = ["invoice:create"] -> false` is inverted.
 - Nothing changes in routes, OpenAPI, the catalogue, the frontend or the migrations.
-
-## Note 4 (2026-12-31): the link suggestion is on (backlog #182)
-
-Decision 7 was built except for its adapter, which answered no match. The adapter now reads `finance::find_matching_operations`, and [note-operation-suggestion](../product/features/note-operation-suggestion.md) settles the rule. What changes here:
-
-- **No bills (changes Decision 7).** A note can't be linked to one: `operation_ids(title)` is not integrated. So `fiscal` asks for none, and a bill is neither suggested nor counted.
-- **30 days (replaces L12's window for the suggestion).** Only what is up to 30 days before or after the note's date counts, as in the warning of an equal bill. `fiscal` drops the rest; the query has no window yet.
-- **The permission comes after counting (changes M3).** Each kind asks for its own: `purchase:read`, `input_purchase:read`, `freight:read`, `sale:read`. Filtering first would turn two matches into one, and suggest it as if it were the only one. When the only match can't be read there is no suggestion, with no generic text and no count.
-- **A full answer suggests nothing.** With `MAX_MATCHES` (20) operations that near, `finance` may have left others out.
-- **None once the note made an account** from its duplicatas: the link would answer 422 `invoice_has_title`. A page of the import still makes one search (Amendment 3, A4), plus one read of the account per suggested row that already has a note, at most 100, until `finance` answers for many notes at once.

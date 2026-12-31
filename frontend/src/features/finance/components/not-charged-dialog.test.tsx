@@ -249,9 +249,9 @@ describe("Não cobrar: API errors", () => {
       {
         status: 422,
         code: "not_charged_commission_pending",
-        message: "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada.",
+        message: "Esta conta tem comissão de corretor. O Não cobrar dela estará disponível junto com o estorno de comissões.",
       },
-      "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada.",
+      "Esta conta tem comissão de corretor. O Não cobrar dela estará disponível junto com o estorno de comissões.",
     ],
     [
       "an inter-company conta",
@@ -561,73 +561,5 @@ describe("Não cobrar: retries", () => {
     await waitFor(() => expect(register.sent).toHaveLength(3));
     expect(register.sent[2].body).toMatchObject({ amount: 10_000, preview_token: "v1.third" });
     expect(register.sent[2].key).not.toBe(register.sent[0].key);
-  });
-});
-
-describe("Não cobrar: the broker's commission", () => {
-  const commissions = [
-    { commission_id: "01960000-0000-7000-8000-0000000001e1", broker_name: "Corretor Exemplo", value: 7_000, paid: 3_000 },
-  ];
-  const left = aPreview({
-    commission: { present: true, commissions, payable: null, broker_debit_proposed: null },
-  });
-  const reversed = aPreview({
-    commission: {
-      present: true,
-      commissions,
-      payable: {
-        title_id: "01960000-0000-7000-8000-0000000001e2",
-        amount_before: 7_000,
-        amount_after: 3_000,
-        settled: 3_000,
-      },
-      broker_debit_proposed: 3_000,
-    },
-    preview_token: "v1.reversed",
-  });
-
-  it("asks with Não chosen and leaves the commission out of the request", async () => {
-    serveTitle(() => receivable());
-    const served = serveNotCharged({ title: () => receivable(), previews: [left] });
-    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
-    const dialog = await openDialog();
-    await toReview(dialog);
-
-    const question = within(dialog).getByRole("radiogroup", { name: "Estornar a comissão também?" });
-    expect(within(question).getByRole("radio", { name: "Não" })).toBeChecked();
-    expect(within(dialog).queryByText(/Comissão estornada/)).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
-
-    await waitFor(() => expect(served.registers).toHaveLength(1));
-    expect(served.registers[0]).not.toHaveProperty("reverse_commission");
-  });
-
-  it("shows what Sim does to the broker's bill before confirming it", async () => {
-    serveTitle(() => receivable());
-    const served = serveNotCharged({ title: () => receivable(), previews: [left, reversed] });
-    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
-    const dialog = await openDialog();
-    await toReview(dialog);
-
-    await userEvent.click(within(dialog).getByRole("radio", { name: "Sim" }));
-
-    expect(await within(dialog).findByText("Comissão estornada: R$ 70,00 · Corretor Exemplo")).toBeInTheDocument();
-    expect(within(dialog).getByText("A conta a pagar do corretor passa de R$ 70,00 para R$ 30,00.")).toBeInTheDocument();
-    expect(within(dialog).getByText(/O corretor já recebeu R\$ 30,00 desta comissão/)).toBeInTheDocument();
-    expect(within(dialog).getByRole("radio", { name: "Sim" })).toBeChecked();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
-
-    await waitFor(() => expect(served.registers).toHaveLength(1));
-    expect(served.previews[1]).toMatchObject({ reverse_commission: true });
-    expect(served.registers[0]).toMatchObject({ reverse_commission: true, preview_token: "v1.reversed" });
-  });
-
-  it("is not asked on a conta without a commission", async () => {
-    serveTitle(() => receivable());
-    serveNotCharged({ title: () => receivable() });
-    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
-    const dialog = await openDialog();
-    await toReview(dialog);
-    expect(within(dialog).queryByRole("radiogroup")).not.toBeInTheDocument();
   });
 });

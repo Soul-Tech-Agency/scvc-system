@@ -41,7 +41,7 @@ describe("reasonSchema", () => {
   it("counts without the spaces at the ends", () => {
     expect(reasonSchema.safeParse("   ").error?.issues[0]?.message).toBe("Informe o motivo da correção.");
     expect(reasonSchema.safeParse(" ab ").error?.issues[0]?.message).toBe("Use pelo menos 3 caracteres.");
-    expect(reasonSchema.safeParse("x".repeat(10_001)).error?.issues[0]?.message).toBe("Use no máximo 10.000 caracteres.");
+    expect(reasonSchema.safeParse("x".repeat(501)).error?.issues[0]?.message).toBe("Use no máximo 500 caracteres.");
     expect(thirdPartySchema.parse({ reason: "  abc\ndef " })).toEqual({ reason: "abc\ndef" });
   });
 });

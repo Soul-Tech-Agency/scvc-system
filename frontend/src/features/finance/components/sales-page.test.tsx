@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { restrictedTo } from "@/test/render";
 
 import { TICKET_ID, TITLE_ID, aSale, aTicket, sacks } from "../test/factories";
-import { farmCompany, lastQuery, renderPage, serveSales, serveTickets } from "../test/helpers";
+import { lastQuery, renderPage, serveSales, serveTickets } from "../test/helpers";
 import { SalesPage } from "./sales-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -97,17 +97,8 @@ describe("SalesPage", () => {
     first.unmount();
 
     renderPage(<SalesPage />, { searchParams: "?situacao=pending&periodo=todos" });
-    expect(await screen.findByText("Nenhuma venda está pendente no período e nos filtros escolhidos.")).toBeInTheDocument();
+    expect(await screen.findByText("Nenhuma venda está pendente. Todas as saídas já têm comprador e preço.")).toBeInTheDocument();
     expect(lastQuery(sales).get("status")).toBe("pending");
-  });
-
-  it("looks for the pending ones in every period", async () => {
-    serveSales(() => []);
-    renderPage(<SalesPage />);
-    await userEvent.click(await screen.findByRole("combobox", { name: "Situação: Todas" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Pendentes" }));
-    expect(await screen.findByText("Nenhuma venda está pendente no período e nos filtros escolhidos.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Período: Todo o período" })).toBeInTheDocument();
   });
 
   it("offers the empty period a way to register an exit", async () => {
@@ -115,16 +106,6 @@ describe("SalesPage", () => {
     renderPage(<SalesPage />);
     expect(await screen.findByRole("heading", { name: "Nenhuma venda neste período" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Registrar saída" })).toHaveAttribute("href", "/estoque/movimentos/novo?tipo=exit");
-  });
-
-  it("speaks of the scale only where there is one", async () => {
-    serveSales(() => []);
-    const { unmount } = renderPage(<SalesPage />, { company: farmCompany });
-    expect(await screen.findByText(/^As vendas nascem sozinhas/)).not.toHaveTextContent("balança");
-    unmount();
-
-    renderPage(<SalesPage />);
-    expect(await screen.findByText(/^As vendas nascem sozinhas/)).toHaveTextContent("um ticket de saída da balança");
   });
 
   it("offers each sale the actions its situation allows", async () => {
@@ -140,7 +121,7 @@ describe("SalesPage", () => {
       "Cancelar venda",
     ]);
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Cancelar venda" }));
-    expect(await screen.findByRole("dialog", { name: "Cancelar esta venda?" })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Ações da venda de 12/03/2026 para João da Silva" }));
@@ -158,18 +139,6 @@ describe("SalesPage", () => {
     expect(await screen.findByRole("dialog", { name: "Definir o comprador e o preço" })).toBeInTheDocument();
   });
 
-  it("points the sale of a grain-debt charge to the debts' history instead of offering the estorno", async () => {
-    serveSales((query) => (query.get("per_page") === "1" ? [] : [{ ...transfer, grain_debt_charge: true }]));
-    renderPage(<SalesPage />);
-    await userEvent.click(await screen.findByRole("button", { name: /^Ações da venda de/ }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).queryByRole("menuitem", { name: "Estornar venda" })).not.toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: "Ver o histórico das dívidas" })).toHaveAttribute(
-      "href",
-      "/estoque/dividas-de-grao?aba=historico",
-    );
-  });
-
   it("shows only what the member may do", async () => {
     serveSales((query) => (query.get("per_page") === "1" ? [] : [noBuyer]));
     renderPage(<SalesPage />, { membership: restrictedTo("sale:read") });
@@ -178,9 +147,5 @@ describe("SalesPage", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Ver venda"]);
     await userEvent.keyboard("{Escape}");
     expect(plain(screen.getByRole("heading", { level: 1 }))).toBe("Vendas");
-    expect(screen.getByRole("link", { name: "Retiradas da companhia" })).toHaveAttribute(
-      "href",
-      "/comercial/vendas/retiradas",
-    );
   });
 });

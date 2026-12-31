@@ -20,9 +20,6 @@ pub struct TicketStockRequested {
     pub occurred_at: DateTime<Utc>,
     #[serde(default)]
     pub impurity_grams: Option<i64>,
-    /// A person left the ticket "Sem safra": the stock picks no harvest. Absent in older events.
-    #[serde(default)]
-    pub without_harvest: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn weighing_events_written_before_their_newer_fields_have_none_of_them() {
+    fn weighing_events_written_before_the_residue_and_the_owner_mark_have_neither() {
         let requested: TicketStockRequested = serde_json::from_value(serde_json::json!({
             "ticket_id": Uuid::now_v7(),
             "company_id": Uuid::now_v7(),
@@ -227,7 +224,6 @@ mod tests {
         let detected: TicketAwaitingLinkDetected = serde_json::from_value(payload).unwrap();
 
         assert_eq!(requested.impurity_grams, None);
-        assert!(!requested.without_harvest);
         assert_eq!(reversal.residue_movement_id, None);
         assert!(!detected.owner_to_confirm);
     }
@@ -253,7 +249,6 @@ mod tests {
 
         assert_round_trip(TicketStockRequested {
             impurity_grams: None,
-            without_harvest: true,
             ticket_id: id(),
             company_id: id(),
             kind: TicketStockKind::Exit,

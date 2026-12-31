@@ -28,7 +28,7 @@ import { NOT_ADMITTED_YET, useOwnEmployee, type Employee } from "../api/employee
 import { useOwnTimeSheet, type Pair } from "../api/time-clock";
 import { KIND_LABELS, MY_TIME_PATH, nameOf, startLabel } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
-import { ROLE_LABELS, firstRole, instantDate, longDate, todayIn, type PunchRole } from "../lib/time";
+import { instantDate, longDate, todayIn } from "../lib/time";
 import { todayView, type TodayView } from "../lib/today";
 import { MarkBadge } from "./staff-badges";
 import { usePunch, type Outcome, type Punching } from "./use-punch";
@@ -55,12 +55,13 @@ export function isNotEmployee(error: unknown): boolean {
   return isNotFound(error) || (isApiError(error) && error.code === "not_an_employee");
 }
 
-function NotLinked() {
+function NotLinkedYet() {
+  const company = useActiveCompany()?.company.name ?? "";
   return (
     <EmptyState
       icon={Link2Off}
-      title="Sua conta não está ligada a um cadastro ativo nesta companhia"
-      description="Fale com seu gestor."
+      title="Falta ligar sua conta ao ponto"
+      description={`Você já está na companhia ${company}. Peça ao seu gestor para ligar sua conta ao seu cadastro de funcionário.`}
       action={
         <Button asChild variant="outline">
           <Link href={MY_TASKS_HREF}>Ver minhas tarefas</Link>
@@ -84,7 +85,7 @@ export function NotAdmittedYet({ error }: { error: ApiError }) {
   );
 }
 
-function PunchRow({ role, at, adjusted }: { role: string; at: string; adjusted: boolean }) {
+function PunchRow({ role, at, adjusted }: { role: "Entrada" | "Saída"; at: string; adjusted: boolean }) {
   return (
     <li className="flex flex-col gap-1" aria-label={`${role} às ${formatTime(at)}`}>
       <span className="flex items-center justify-between text-base">
@@ -99,7 +100,7 @@ function PunchRow({ role, at, adjusted }: { role: string; at: string; adjusted: 
 function PairRows({ pair }: { pair: Pair }) {
   return (
     <>
-      <PunchRow role={ROLE_LABELS[firstRole(pair)]} at={pair.entrada.at} adjusted={pair.entrada.adjusted} />
+      <PunchRow role="Entrada" at={pair.entrada.at} adjusted={pair.entrada.adjusted} />
       {pair.saida ? (
         <>
           <PunchRow role="Saída" at={pair.saida.at} adjusted={pair.saida.adjusted} />
@@ -110,16 +111,9 @@ function PairRows({ pair }: { pair: Pair }) {
   );
 }
 
-function openPairOf(view: TodayView): Pair | null {
-  return view.carried ?? view.pairs.find((pair) => pair.in_progress) ?? null;
-}
-
-const OTHER_ROLE: Readonly<Record<PunchRole, PunchRole>> = { entrada: "saida", saida: "entrada" };
-
-function TodayPunches({ view, picked, onPick }: { view: TodayView; picked: PunchRole | null; onPick: (role: PunchRole | null) => void }) {
-  const open = openPairOf(view);
-  const suggested: PunchRole = open ? "saida" : "entrada";
-  const next = ROLE_LABELS[picked ?? suggested];
+function TodayPunches({ view }: { view: TodayView }) {
+  const open = view.carried ?? view.pairs.find((pair) => pair.in_progress) ?? null;
+  const next = open ? "Saída" : "Entrada";
   const openMinutes = open ? minutesBetween(open.entrada.at, view.serverTime) : 0;
   const openDay = open && instantDate(open.entrada.at) === todayIn(view.serverTime) ? "hoje" : "ontem";
   return (
@@ -144,14 +138,7 @@ function TodayPunches({ view, picked, onPick }: { view: TodayView; picked: Punch
           {view.pairs.some((pair) => pair.in_progress) ? <MarkBadge mark="in_progress" /> : null}
         </div>
       ) : null}
-      <div className="flex flex-col items-start gap-2">
-        <p id="next-punch" className="text-base" aria-live="polite">
-          {picked ? `O próximo ponto será uma ${next}, como você escolheu. Seu gestor vai conferir.` : `O próximo ponto será uma ${next}.`}
-        </p>
-        <Button type="button" variant="outline" className="h-11" onClick={() => onPick(picked ? null : OTHER_ROLE[suggested])}>
-          {`Trocar para ${ROLE_LABELS[picked ? suggested : OTHER_ROLE[suggested]]}`}
-        </Button>
-      </div>
+      <p id="next-punch" className="text-base">{`O próximo ponto será uma ${next}.`}</p>
       {open && openMinutes > TWELVE_HOURS ? (
         <p className="text-base">
           {`Sua última Entrada, de ${openDay} às ${formatTime(open.entrada.at)}, ainda não tem Saída. Registre o ponto agora; se esqueceu de bater a saída, avise seu gestor: ele corrige.`}
@@ -209,10 +196,6 @@ function Home({ employee, punching }: { employee: Employee; punching: Punching }
   const serverTime = current.data?.meta.server_time ?? null;
   if (serverTime && todayIn(serverTime) !== now) setNow(todayIn(serverTime));
   const view = serverTime ? todayView([previous.data, current.data], serverTime) : null;
-  const lastPunchId = current.data?.meta.last_punch_id ?? null;
-  const [choice, setChoice] = useState<{ role: PunchRole; after: string | null } | null>(null);
-  const suggested: PunchRole = view && openPairOf(view) ? "saida" : "entrada";
-  const picked = view && choice?.after === lastPunchId && choice.role !== suggested ? choice.role : null;
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-6 pb-28 md:pb-0">
@@ -245,11 +228,7 @@ function Home({ employee, punching }: { employee: Employee; punching: Punching }
                 </Button>
               </div>
             ) : null}
-            <TodayPunches
-              view={view}
-              picked={picked}
-              onPick={(role) => setChoice(role ? { role, after: lastPunchId } : null)}
-            />
+            <TodayPunches view={view} />
           </>
         ) : (
           <ErrorAlert message="Não foi possível carregar o ponto de hoje." onRetry={() => void current.refetch()} />
@@ -270,7 +249,7 @@ function Home({ employee, punching }: { employee: Employee; punching: Punching }
           pendingLabel="Registrando…"
           aria-describedby={view ? "next-punch" : undefined}
           className="h-14 w-full text-lg font-semibold"
-          onClick={() => punching.tap({ userId: employee.user_id ?? employee.id, company, today: now, ...(picked ? { role: picked } : {}) })}
+          onClick={() => punching.tap({ userId: employee.user_id ?? employee.id, company, today: now })}
         >
           Registrar ponto
         </PendingButton>
@@ -327,7 +306,7 @@ export function EmployeeHome() {
         <NotAdmittedYet error={employee.error} />
       ) : isNotEmployee(employee.error) ? (
         withoutPermission ? (
-          <NotLinked />
+          <NotLinkedYet />
         ) : (
           <NotEmployee />
         )

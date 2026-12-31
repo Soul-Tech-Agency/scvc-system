@@ -7,19 +7,13 @@ use uuid::Uuid;
 
 use super::store::{FakeStore, conflict, paginate};
 use crate::application::repositories::traits::time_punch_repository::{
-    OWN_CHANGES_MAX, OwnAdjustment, PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
+    PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
 };
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
 use crate::enterprise::value_objects::month::Month;
 
 impl FakeStore {
-    pub(super) fn is_user_of(&self, employee_id: Uuid, user_id: Uuid) -> bool {
-        self.employees()
-            .iter()
-            .any(|employee| employee.id() == employee_id && employee.user_id() == Some(user_id))
-    }
-
     fn adjusted(&self, punch_id: Uuid) -> bool {
         self.adjustments().iter().any(|adjustment| {
             adjustment.punch_id() == punch_id && adjustment.kind().marks_adjusted()
@@ -130,20 +124,6 @@ impl TimePunchRepository for FakeStore {
             .map(TimePunch::id))
     }
 
-    async fn oldest_role_to_check(
-        &self,
-        company_id: Uuid,
-    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
-        Ok(self
-            .punches()
-            .iter()
-            .filter(|punch| punch.company_id() == company_id && !punch.disregarded())
-            .filter(|punch| punch.role_to_check())
-            .filter(|punch| self.employee_is_live(company_id, punch.employee_id()))
-            .map(TimePunch::punched_at)
-            .min())
-    }
-
     async fn for_pairing(
         &self,
         company_id: Uuid,
@@ -217,35 +197,6 @@ impl TimePunchRepository for FakeStore {
         Ok(adjustments)
     }
 
-    async fn own_adjustments(
-        &self,
-        company_id: Uuid,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<OwnAdjustment>, RepositoryError> {
-        let punches = self.punches();
-        let mut own: Vec<OwnAdjustment> = FakeStore::adjustments(self)
-            .into_iter()
-            .filter(|adjustment| {
-                adjustment.company_id() == company_id && adjustment.created_at() >= since
-            })
-            .filter_map(|adjustment| {
-                let punch = punches
-                    .iter()
-                    .find(|punch| punch.id() == adjustment.punch_id())?;
-                self.is_user_of(punch.employee_id(), adjustment.adjusted_by())
-                    .then(|| OwnAdjustment {
-                        punched_at: punch.punched_at(),
-                        adjustment,
-                    })
-            })
-            .collect();
-        own.sort_by_key(|own| {
-            std::cmp::Reverse((own.adjustment.created_at(), own.adjustment.id()))
-        });
-        own.truncate(OWN_CHANGES_MAX);
-        Ok(own)
-    }
-
     async fn register(
         &self,
         punch: &TimePunch,
@@ -311,7 +262,7 @@ impl TimePunchRepository for FakeStore {
     async fn save(
         &self,
         punch: &TimePunch,
-        adjustment: Option<&TimePunchAdjustment>,
+        adjustment: &TimePunchAdjustment,
         closed_months: &[Month],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
@@ -328,9 +279,7 @@ impl TimePunchRepository for FakeStore {
         saved.mark_saved();
         punches[index] = saved;
         drop(punches);
-        if let Some(adjustment) = adjustment {
-            self.add_adjustment(adjustment.clone());
-        }
+        self.add_adjustment(adjustment.clone());
         self.record(action);
         Ok(())
     }

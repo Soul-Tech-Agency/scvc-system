@@ -296,7 +296,7 @@ pub async fn validate(
         (status = 404, description = "No such import (`not_found`)", body = ErrorBody),
         (status = 409, description = "The run changed (`run_changed`)", body = ErrorBody),
         (status = 410, description = "More than 24 h after validation (`import_expired`)", body = ErrorBody),
-        (status = 422, description = "A failed import (`import_failed`), the re-parse found errors (`import_problems`, with `problems`), invalid totals (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)", body = ImportProblemsBody),
+        (status = 422, description = "A failed import (`import_failed`), the re-parse found errors (`import_problems`, with `problems`), or invalid totals (`invalid`)", body = ImportProblemsBody),
     )
 )]
 pub async fn commit(

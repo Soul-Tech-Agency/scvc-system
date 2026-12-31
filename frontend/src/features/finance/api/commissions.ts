@@ -23,18 +23,3 @@ export function commissionListQueryOptions(params: CommissionListParams) {
 export function useCommissions(params: CommissionListParams, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ ...commissionListQueryOptions(params), placeholderData: keepPreviousData, enabled });
 }
-
-export function useBrokerageCommissions(brokerageId: string) {
-  const params = { brokerage_id: brokerageId, per_page: 100 };
-  return useQuery({
-    queryKey: [...commissionKeys.list(params), "every page"],
-    queryFn: async ({ signal }) => {
-      const rows: Commission[] = [];
-      for (let page = 1; ; page++) {
-        const { data, meta } = await fetchCommissions({ ...params, page }, signal);
-        rows.push(...data);
-        if (data.length === 0 || rows.length >= meta.total) return rows;
-      }
-    },
-  });
-}

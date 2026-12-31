@@ -86,7 +86,7 @@ export type StockContext = {
   balancesLoading: boolean;
   available: number | null;
   originBalance: StockBalance | null;
-  originSuggestion: string | null | undefined;
+  originSuggestion: string | undefined;
   destinationSuggestion: string | undefined;
 };
 
@@ -129,18 +129,17 @@ export function useStockContext({
 
   const entryLike = () =>
     harvestList ? (harvestForEntry(harvestList, day) ?? WITHOUT_HARVEST) : undefined;
-  const exitLike = () => {
-    if (!harvestList || !list) return undefined;
-    const covering = harvestForExit(
-      harvestList,
-      (harvestId) => balanceIn(list, harvestId)?.quantity ?? 0,
-      day,
-      quantity,
-    );
-    return covering && (covering.harvestId ?? WITHOUT_HARVEST);
-  };
+  const exitLike = () =>
+    harvestList && list
+      ? (harvestForExit(
+          harvestList,
+          (harvestId) => balanceIn(list, harvestId)?.quantity ?? 0,
+          day,
+          quantity,
+        ) ?? WITHOUT_HARVEST)
+      : undefined;
 
-  let originSuggestion: string | null | undefined;
+  let originSuggestion: string | undefined;
   if (grain && kind !== null) {
     if (takesCost(kind, direction)) originSuggestion = entryLike();
     else if (takesOut(kind, direction) && canSeeBalances) originSuggestion = exitLike();

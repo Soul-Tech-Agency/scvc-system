@@ -70,7 +70,9 @@ impl SetStatementBalanceUseCase {
         let write = statements.save_balance(&statement, &action).await?;
         written(write, &found.account, &statement)?;
         let data = if sees_reconciliation(actor) {
-            self.reader.read_after_write(actor, &found, month).await
+            self.reader
+                .read_after_write(actor.company_id(), &found, month)
+                .await
         } else {
             None
         };

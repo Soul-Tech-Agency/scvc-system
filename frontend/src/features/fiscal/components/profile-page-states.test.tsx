@@ -13,8 +13,6 @@ import { lastBody, renderPage } from "../test/helpers";
 import { serveProfile } from "../test/serve-profile";
 import { ProfilePage } from "./profile-page";
 
-vi.mock("../lib/production-issuing", () => ({ PRODUCTION_ISSUING_OPEN: true }));
-
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
@@ -101,10 +99,10 @@ describe("ProfilePage loading and errors", () => {
 
 describe("ProfilePage certificate section", () => {
   it("shows the expiry date on the Brasília calendar, not on UTC's", async () => {
-    serveProfile(aFiscalProfile({ certificate: { owner: "BOA SAFRA", expires_at: "2099-07-01T01:00:00Z" } }));
+    serveProfile(aFiscalProfile({ certificate: { owner: "BOA SAFRA", expires_at: "2027-07-01T01:00:00Z" } }));
     renderPage(<ProfilePage />);
 
-    expect(await screen.findByText("30/06/2099")).toBeInTheDocument();
+    expect(await screen.findByText("30/06/2027")).toBeInTheDocument();
     expect(screen.getByText("Válido")).toBeInTheDocument();
   });
 
@@ -154,8 +152,8 @@ describe("ProfilePage environment section", () => {
     serveProfile(aFiscalProfile({ environment: "production" }));
     renderPage(<ProfilePage />);
 
-    expect(await screen.findByRole("region", { name: "Situação: Emissão em produção ainda não liberada" })).toHaveTextContent(
-      "A emissão real ainda não está disponível, e em produção nenhuma nota sai. As notas de teste são emitidas em homologação.",
+    expect(await screen.findByRole("region", { name: "Situação: Pronto para emitir notas" })).toHaveTextContent(
+      "As notas vão para a SEFAZ de produção e têm valor fiscal.",
     );
     const section = screen.getByRole("heading", { name: "Ambiente das notas" }).closest("section") as HTMLElement;
     expect(section).toHaveTextContent("Produção");

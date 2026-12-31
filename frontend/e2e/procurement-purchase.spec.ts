@@ -29,9 +29,7 @@ async function open(page: Page, path: string, request: () => PurchaseRequest, ha
   await mockApi(page, {
     ...handlers,
     ...signedIn({ companies: [company], user: aUser({ name: "Ana Souza" }) }),
-    "GET /procurement/settings":
-      handlers["GET /procurement/settings"] ??
-      (() => ({ status: 200, body: { data: { approval_required: false, approval_from: null } } })),
+    "GET /procurement/settings": () => ({ status: 200, body: { data: { approval_required: false, version: 1 } } }),
     "GET /purchase-requests/store-names": () => ({ status: 200, body: { data: ["Loja A"] } }),
     "GET /purchase-requests/person-names": () => ({ status: 200, body: { data: ["Ana"] } }),
     "GET /purchase-requests/*/quotes/*/files": () => ({ status: 200, body: { data: [], meta: { can_send: true } } }),
@@ -89,48 +87,6 @@ test("chooses a quote from the task by keyboard", { tag: "@visual" }, async ({ p
   await expect(page.getByRole("button", { name: "Transformar em compra" })).toBeVisible();
 });
 
-test("requires approval only from the amount the owner set", { tag: "@visual" }, async ({ page }) => {
-  let settings = { approval_required: false, approval_from: null as number | null };
-  let body: unknown = null;
-  let request = cameras();
-  await open(page, "/comercial/compras/pedidos/configuracoes", () => request, {
-    "GET /procurement/settings": () => ({ status: 200, body: { data: settings } }),
-    "PATCH /procurement/settings": (sent) => {
-      settings = sent.postDataJSON();
-      return { status: 200, body: { data: settings } };
-    },
-    "POST /purchase-requests/*/buy": (sent) => {
-      body = sent.postDataJSON();
-      request = cameras({
-        status: "bought",
-        choice: aChoice({ quote_id: "cam-b", store_name: "Loja B", amount: 180000, lowest: true, reason: null }),
-        bought: { bought_on: "2026-10-14", bought_by: "Ana Souza" },
-        version: 4,
-      });
-      return { status: 200, body: { data: request } };
-    },
-  });
-  await page.getByRole("radio", { name: /^Exigir aprovação/ }).click();
-  await page.getByRole("textbox", { name: "Exigir a partir de" }).fill("200000");
-  await expect(page.getByRole("textbox", { name: "Exigir a partir de" })).toHaveValue("2.000,00");
-  await expectAccessible(page);
-  await page.getByRole("button", { name: "Salvar" }).click();
-  await expect(page.getByText("Alterações salvas.")).toBeVisible();
-  expect(settings).toEqual({ approval_required: true, approval_from: 200000 });
-
-  await page.goto(REQUEST);
-  await waitForHydration(page);
-  await expect(page.getByRole("button", { name: "Escolher Loja A" })).toBeVisible();
-  await expect(page.getByText(/^A compra de R\$\s2\.000,00 ou mais espera a aprovação\.$/)).toBeVisible();
-  await expectAccessible(page);
-  await page.getByRole("button", { name: "Marcar compra (Loja B)" }).click();
-  const dialog = page.getByRole("dialog", { name: "Marcar compra (Loja B)?" });
-  await expect(dialog.getByRole("combobox", { name: "Quem comprou" })).toHaveValue("Ana Souza");
-  await dialog.getByRole("button", { name: "Marcar compra" }).click();
-  await expect(page.getByText("Compra marcada.")).toBeVisible();
-  expect(body).toEqual({ quote_id: "cam-b", bought_by: "Ana Souza", version: 3 });
-});
-
 test("shows the quotes of a request and opens its links safely", { tag: "@visual" }, async ({ page }) => {
   await open(page, REQUEST, () => cameras({ mark: aMark() }));
   const link = page.getByRole("link", { name: "Link (Loja A): loja-a.example (abre em outra aba)" });
@@ -182,87 +138,6 @@ test("who registered a quote sends files to it and removes only his own", { tag:
   await page.keyboard.press("Escape");
   await sheet.getByRole("button", { name: "Ações do arquivo minha.pdf" }).click();
   await expect(page.getByRole("menuitem", { name: "Remover" })).toBeVisible();
-});
-
-const boughtAtLojaB = (overrides: Partial<PurchaseRequest> = {}) =>
-  bought({
-    mark: null,
-    choice: aChoice({ quote_id: "cam-b", store_name: "Loja B", amount: 180000, lowest: true, reason: null }),
-    bought: { bought_on: "2026-10-14", bought_by: "Ana Souza" },
-    version: 4,
-    ...overrides,
-  });
-
-async function buyWithItsBill(page: Page) {
-  await page.getByRole("button", { name: "Marcar compra (Loja B)" }).click();
-  const dialog = page.getByRole("dialog", { name: "Marcar compra (Loja B)?" });
-  await expect(dialog.getByRole("combobox", { name: "Quem comprou" })).toHaveValue("Ana Souza");
-  await dialog.getByRole("combobox", { name: "Fornecedor" }).click();
-  await page.getByRole("option", { name: /^Loja A Eletrônicos/ }).click();
-  await dialog.getByRole("combobox", { name: "Categoria" }).click();
-  await page.getByRole("option", { name: /^Energia/ }).click();
-  await dialog.getByRole("textbox", { name: "Vencimento" }).fill("10/11/2026");
-  await expect(dialog.getByText(/^Ao marcar, o pedido passa para Comprado e a conta a pagar de R\$\s1\.800,00 é criada junto\.$/)).toBeVisible();
-  await expectAccessible(page);
-  await dialog.getByRole("button", { name: "Marcar compra" }).click();
-}
-
-test("marks a purchase and creates its bill in the same window", { tag: "@visual" }, async ({ page }) => {
-  const sent: unknown[] = [];
-  let request = cameras();
-  await open(page, REQUEST, () => request, {
-    "POST /purchase-requests/*/buy": (asked) => {
-      sent.push(asked.postDataJSON());
-      request = boughtAtLojaB();
-      return { status: 200, body: { data: request } };
-    },
-    "POST /titles": (asked) => {
-      sent.push(asked.postDataJSON());
-      request = boughtAtLojaB({
-        pending_expense: false,
-        expense: { origin: "title", origin_id: "title-1", amount: 180000, recorded: true, payment: "open" },
-        version: 5,
-      });
-      return { status: 201, body: { data: aTitle() } };
-    },
-  });
-  await buyWithItsBill(page);
-
-  await expect(page.getByText("Compra marcada e conta criada.")).toBeVisible();
-  await expect(page.getByText(/^Despesa lançada: R\$\s1\.800,00 · Loja B/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Ver a conta a pagar" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Falta lançar" })).toHaveCount(0);
-  await expectAccessible(page);
-  expect(sent).toEqual([
-    { quote_id: "cam-b", bought_by: "Ana Souza", version: 3 },
-    expect.objectContaining({
-      partner_id: PARTNER_ID,
-      category_id: EXPENSE_ID,
-      installments: [{ due_on: "2026-11-10", amount: 180000 }],
-      purchase_request_id: "request-20",
-      purchase_request_version: 4,
-    }),
-  ]);
-});
-
-test("keeps the purchase when its bill is refused, and leads to launching it", { tag: "@visual" }, async ({ page }) => {
-  const refusal = "Já existe uma conta igual a esta: mesmo parceiro, mesmo valor e mesmo vencimento. Confira antes de salvar.";
-  let request = cameras();
-  await open(page, REQUEST, () => request, {
-    "POST /purchase-requests/*/buy": () => {
-      request = boughtAtLojaB();
-      return { status: 200, body: { data: request } };
-    },
-    "POST /titles": () => ({ status: 409, body: errorBody("possible_duplicate_title", refusal) }),
-  });
-  await buyWithItsBill(page);
-
-  await expect(page.getByText(`A compra foi marcada, mas a conta não foi criada: ${refusal}`)).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Falta lançar" })).toBeVisible();
-  await expectAccessible(page);
-  await page.getByRole("button", { name: "Lançar despesa" }).click();
-  await expect(page).toHaveURL(/\/financeiro\/contas-a-pagar\/nova\?pedido=request-20$/);
-  await expect(page.getByRole("textbox", { name: "Valor total" })).toHaveValue("1.800,00");
 });
 
 test("launches the expense of a bought request", { tag: "@visual" }, async ({ page }) => {

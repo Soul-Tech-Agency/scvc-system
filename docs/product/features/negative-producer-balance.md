@@ -6,56 +6,6 @@
 
 Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · **[assumption]** unchecked · **[blocker]** stops marking the slice ready.
 
-## Amendment 2026-12-30: the company's own stock may also go below zero (EST-10)
-
-**[confirmed]** (user, 2026-12-29 and 2026-12-30). The company's own stock of **grain** may go below zero, a load on the scale included; it is corrected with a transfer. Inputs never do, so a field application never does. A residue goes below zero only when the ticket it came from is undone after the residue was sold. It overrides AC-2, AC-4b, "keep the company's own stock as is" and the texts of AC-19 and AC-20 (see [the screen spec](../../../frontend/docs/design/screens/inventory/negative-balance.md)).
-
-**[confirmed]** (user, 2026-12-30, "Não é pra recusar"): a loss, a sale by transfer and the undoing of a purchase may also take the company's own grain below zero, with the confirmation a manual exit has; the recommendation to refuse was not taken. Partners' balances and inputs were not asked and do not change. Undoing an inbound ticket whose grain was already used is refused only until someone accepts it (next amendment).
-
-## Amendment 2026-12-30: undoing an entry whose grain was already used (EST-12)
-
-**[confirmed]** (user, 2026-12-29): it can be undone, with steps: someone who has the permission, and a screen that explains what will happen, with a button to accept. It overrides the refusal of an undo above the balance for partners' balances; for the company's own grain too. Built. Rules: [tickets and purchases](../../../backend/crates/inventory/docs/tickets-and-purchases.md), Undoing an entry already used.
-
-**[proposal]** Who may accept: the owner, or a member with `ticket:update` (who undoes a ticket today), `movement:create` and `stock_balance:read`. Whoever undoes tickets today keeps doing it where the grain is still there.
-
-- **AC-D1.** Given an entry of 500 sc with 450 sc bought, when a member opens the undo, then it says the balance will be −450 sc and names the purchase.
-- **AC-D2.** Without the acceptance, or without the reason of the undo, nothing is written.
-- **AC-D3.** Given a balance that changed since the page was opened, when the member accepts or undoes, then nothing is written and it asks again.
-- **AC-D4.** The purchase and its payment are not touched.
-- **AC-D5.** An automatic process never undoes such an entry: a ticket changed or deleted at the scale, a job and an integration key are refused as before. The assistant can't accept; undoing the ticket for a person, it passes only with what that same person accepted in the last 10 minutes.
-- **AC-D6.** A closed month and a harvest that is closed refuse it, and the page says which one to reopen. One closed between the acceptance and the undo refuses the undo.
-
-## Amendment 2026-12-30: a purchase never passes the balance (CVR-13 and question 3)
-
-**[confirmed]** (user, 2026-12-29 and 2026-12-30). A purchase or a fixação above what the producer has is refused, and no confirmation gets past it: see [purchase-above-balance](purchase-above-balance.md) (#157). It overrides, for purchases only, decision 1, AC-3, AC-3a, the last sentence of AC-5 and slice H4 below. Withdrawals, tickets and corrections typed by hand stay as they are.
-
-It was built in two steps and goes out on in one release (2026-12-30), whose version to go back to reads what the second step writes:
-
-1. **Read:** the database accepts such a balance; the list, its filter, the notice, the dashboard's count, sums and charts and the export show it with its sign.
-2. **Write:** `COMPANY_NEGATIVE_ACTIVE` in `inventory` is on, with the warnings on the ticket, the confirmation texts for the company's stock, the assistant and the harvest closing.
-
-- **AC-E1.** Given an own balance of grain below zero, when a member opens the stock balances, then the row shows its minus sign and "Saldo negativo", the notice counts it, and "Ver saldos negativos" lists it.
-- **AC-E2.** *(only while the switch is off)* When an own load or a manual exit asks for more than there is, then it is refused as before, also when a balance is already below zero.
-- **AC-E3.** Given an own balance below zero, when a `Correction` brings grain from another harvest or from a partner, then the balance rises by that quantity and the warning goes away at 0.
-- **AC-E5.** Given an own balance of 20 kg of grain, when a person registers a loss or a sale by transfer of 25 kg, or undoes a purchase of 100 kg, then the system first says the balance goes below zero; without the confirmation nothing is written, and with it the balance is −5 kg or −80 kg. An integration key or the assistant is refused, and so is a closed month. Undoing the loss or the sale brings the quantity back.
-- **AC-E4.** Given any other product of the company, then the database itself refuses a balance below zero.
-- **AC-E6.** (the loads refused until today, slice E3; built: `frontend/docs/design/screens/weighing/refused-loads.md`; several can be sent at once) Given loads the stock refused, when a member with `ticket:read` opens their list, then each shows its ticket, date, product, owner, weight, the refusal, the balance today, the balance it alone would leave and the harvests they are in (these only with `stock_balance:read`), and why posting it now can't work, when it can't; the ones of a closed month are set apart, and the ones whose deletion at the scale was accepted are left out. Nothing is posted by the release or by opening the list: a person sends each one again with "Relançar". An own load of a product that isn't grain, beyond the balance, would be refused again, and its line says so. Rules: [weighing stock](../../../backend/crates/weighing/docs/stock.md), Refused loads.
-- **AC-E7.** (question 16; user, 2026-12-30: the scale's ticket enters a closed harvest with a warning) Given a harvest with a closing in force, when an own load asks for more than there is, then it enters below zero and the balance is in the notice "N saldos negativos", in its list and in the dashboard's count, until it is covered or the person marks "Estou ciente". A partner's balance of a closed harvest still raises no warning. A load refused before, which the closing left out or "Cobrir com entrada" left refused, waits until a person posts it again, and then does the same.
-
-## Amendment 2026-12-30: no withdrawal fee on the grain the partner did not have (EST-18, EST-P4)
-
-**[confirmed]** (user, 2026-12-29 and 2026-12-30). A partner who withdraws more than his balance pays the withdrawal fee only on the grain that was his. The rest is a grain debt: he has to buy it, and it pays no fee. Withdrawals already stored do not change.
-
-`inventory` says in `MovementRegistered.covered_quantity` how much of the exit the balance covered (built). `finance` charges on it and shows the rest as "Grão a comprar" (built).
-
-- **AC-T1.** Given a balance of 400 sc and a fee of R$ 2,00, when he withdraws 500 sc, then the receivable is R$ 800,00 and 100 sc are left as a grain debt.
-- **AC-T2.** Given a balance at or below zero, when he withdraws, then no fee is charged and the whole quantity is a grain debt.
-- **AC-T3.** Given a load split over harvests, then each covered part is charged once, and only the last part can be uncovered.
-- **AC-T4.** Given a service contract that waives the fee, then its waiver is used only by the covered sacks.
-- **AC-T5.** Given an event written before the field, then the whole quantity is charged, as before.
-
-**[pending, the user]** When the grain debt is covered later (by a delivery, by "Abater com o saldo", or because a ticket is corrected and posted again), is the fee charged then? Until he answers, it is not charged and the quantity is shown.
-
 ## Problem
 
 A producer drives out more grain than his balance holds (the scale measured it; the grain has left). Today `inventory` refuses the exit (`insufficient_stock`), the ticket waits in `weighing` as "Recusado pelo estoque", and the clerk must register a sale to the producer and relaunch the ticket. The user prefers that **the producer's balance goes negative** and the system **warns** that a transfer is needed.
@@ -108,7 +58,7 @@ Where: **Estoque › Saldos** (`/estoque`, the balances screen). Who: whoever ca
   - The same when the member turns the filter on directly.
   - Given the negative filter on, when the member then picks a harvest, then the list narrows to that harvest; the negative filter stays on.
 - **AC-21. When it disappears.** The badge, the notice and the count clear **by themselves** as soon as the balance is back to 0 or above (an entry, a sale from the company, or a `Correction` from another partner). The notice disappears when no balance is negative. There is no "dismiss" button: the notice is the control that grain or a product left without cover.
-- The home card (AC-7) was removed on 2026-11-26 (producers' negative balances are normal; the count is an informational card of the custom dashboard, #80). The ticket warning (AC-5) and the home card (AC-7) were decided on 2026-11-04 for grain but are **not built** at `a3b35297` (the frontend reads no `stock_negative_balance` and no `negative` field). They apply to every product and ship after the hotfix (slice H2; q5). The ticket warning was built on 2026-12-31, for the company's own grain too, with the texts of [the screen spec](../../../frontend/docs/design/screens/inventory/negative-balance.md), section 1; the mark "Saldo negativo" in [the tickets list](../../../frontend/docs/design/screens/weighing/tickets.md) and its filter, on the same day. For a non-grain product, AC-5's text reads "O saldo de {produtor} em {produto} ficou negativo em {x} {unidade}. Registre a entrada do produto ou a venda para ele para cobrir a diferença." It never says "sem safra" for a non-grain product.
+- The home card (AC-7) was removed on 2026-11-26 (producers' negative balances are normal; the count is an informational card of the custom dashboard, #80). The ticket warning (AC-5) and the home card (AC-7) were decided on 2026-11-04 for grain but are **not built** at `a3b35297` (the frontend reads no `stock_negative_balance` and no `negative` field). They apply to every product and ship after the hotfix (slice H2; q5). For a non-grain product, AC-5's text reads "O saldo de {produtor} em {produto} ficou negativo em {x} {unidade}. Registre a entrada do produto ou a venda para ele para cobrir a diferença." It never says "sem safra" for a non-grain product.
 - **Confirmation texts (H2, proposal of the PO, 2026-11-15; the hotfix keeps the texts as built).** The confirmation (AC-4a dialog and the API's `negative_balance_unconfirmed` message, `inventory` and `finance`) says "parceiro", not "produtor", as the notice and the empty state do: a sócio is also a partner. Its last sentence names the same ways to cover as the AC-19 notice ("Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro."), not only "faça uma transferência para ele". The dialog title and the backend message change together, in H2.
 
 ### Tickets already refused
@@ -117,7 +67,7 @@ Where: **Estoque › Saldos** (`/estoque`, the balances screen). Who: whoever ca
 - **AC-23. Re-sent automatically, once.** Given the release, then the partner tickets still `Rejected` with `insufficient_stock` (any product) are re-sent once, oldest weighing first, as the 2026-11-04 rollout did (decision 5; closed harvests included, Q-C). This includes the non-grain ones that the 2026-11-04 rollout re-sent and that were refused again. Tickets of the company's own stock are never included (AC-2). *(q4 default; the hotfix may ship before this, since AC-22 already unblocks the clerk)*
 - **AC-24. Text while one is still refused.** Until a ticket of this kind is relaunched, its "Recusado pelo estoque" block says:
   "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque."
-  Short form (what the stock said then; 2026-12-30): "o saldo do parceiro não podia ficar negativo (regra antiga)."
+  Short form (lists): "recusado pela regra antiga de saldo; relance o ticket."
   The own-stock text (`OWN_STOCK_REFUSAL`, "O estoque da companhia não tem essa quantidade…") stays as it is.
 
 ### Texts that change or go (checked at `a3b35297`)
@@ -149,7 +99,7 @@ Where: **Estoque › Saldos** (`/estoque`, the balances screen). Who: whoever ca
 | # | Slice | Contents | State |
 |---|---|---|---|
 | **H1** | **Hotfix: the rule + the Estoque warning + texts** | backend: AC-4, AC-4a, AC-4b, AC-4c (and the DB constraint the Architect names: it only widens, no data changes); frontend: AC-18 to AC-21 on Estoque › Saldos, AC-24 and the texts table on the ticket | **ready** on the defaults |
-| H2 | Ticket warning (AC-5), every product (the home card AC-7 was removed on 2026-11-26) | after H1 | ticket warning built 2026-12-31, with the shortcut to the transfer that covers the balance (AC-8), also on the row of Estoque › Saldos |
+| H2 | Ticket warning (AC-5), every product (the home card AC-7 was removed on 2026-11-26) | after H1 | ready (decided 2026-11-04), after H1 |
 | H3 | Automatic re-send of the tickets already refused (AC-23) | after H1; q4 | ready on the default; may ship with H1 if it fits |
 | H4 | Confirmation on the **grain purchase form** (AC-3, AC-3a): the form answers `negative_balance_unconfirmed` with the same confirm dialog as AC-4a and resends with `confirm_negative_balance: true` | pre-existing gap since 2026-11-04 (not widened by the hotfix: a purchase is grain-only); design already in `negative-balance.md` §4; needs the S4 dialog reusable outside `inventory` (ownership: Architect/Maestro) | **proposed**, recommended right after H1, not in the hotfix; **the user decides** if it joins the hotfix |
 

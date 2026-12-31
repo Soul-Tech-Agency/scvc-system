@@ -367,40 +367,6 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
     expect(sent[0]).not.toHaveProperty("confirm_negative_balance");
   });
 
-  it.each([
-    [
-      "with the numbers",
-      { current: 2_000_000, resulting: -8_000_000 },
-      "Saldo do estoque da companhia em Soja, safra Soja 2025/26: hoje 2.000 kg; depois deste lançamento, −8.000 kg.",
-    ],
-    [
-      "without them",
-      { current: null, resulting: null },
-      "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo.",
-    ],
-  ])("names the company's stock when the API asks about a loss of its grain, %s", async (_, numbers, text) => {
-    const sent = refuse("negative_balance_unconfirmed", "", {
-      owner_id: null,
-      harvest_id: "h1",
-      ...numbers,
-    });
-    renderPage(<MovementFormPage />, { searchParams: "?tipo=loss&produto=p1&safra=h1" });
-
-    await stepHeading(PRODUCT_STEP);
-    await userEvent.type(quantityBox(), "10000");
-    await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Quebra");
-    await userEvent.click(screen.getByRole("button", { name: "Registrar perda" }));
-
-    const confirm = await screen.findByRole("alertdialog", {
-      name: "O saldo do estoque da companhia vai ficar negativo",
-    });
-    expect(within(confirm).getByText(text)).toBeInTheDocument();
-    await userEvent.click(within(confirm).getByRole("button", { name: "Lançar assim" }));
-
-    await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent[1]).toEqual({ ...sent[0], confirm_negative_balance: true });
-  });
-
   it("does not warn when the partner's balance covers the quantity", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=adjustment&produto=d1&dono=pj" });
 
@@ -410,28 +376,5 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
     await userEvent.type(quantityBox(), "10");
     await screen.findByText(`Disponível: ${formatQuantity(3_000_000, "L")}`);
     expect(screen.queryByText(/vai ficar negativo/)).not.toBeInTheDocument();
-  });
-});
-
-describe("MovementFormPage — only the owner adds to a negative partner balance (AC-14a)", () => {
-  beforeEach(() => {
-    resetNavigation();
-    serveNegativePartner();
-    freezeClock();
-  });
-
-  afterEach(() => vi.useRealTimers());
-
-  it("says it before sending to a member who increases that balance", async () => {
-    renderPage(<MovementFormPage />, {
-      searchParams: "?tipo=adjustment&produto=p1&dono=pj&safra=h1",
-      membership: restrictedTo("movement:create", "product:read", "harvest:read", "stock_balance:read"),
-    });
-
-    await userEvent.click(await screen.findByRole("radio", { name: "Aumentar o saldo" }));
-
-    expect(
-      await screen.findByText("Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Não cobrar."),
-    ).toBeInTheDocument();
   });
 });

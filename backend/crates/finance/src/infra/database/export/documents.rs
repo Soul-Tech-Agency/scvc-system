@@ -35,7 +35,7 @@ pub async fn documents(
     .bind(company_id)
     .fetch_all(&mut *conn)
     .await?;
-    let views = views_in(conn, company_id, &ids, &[]).await?;
+    let views = views_in(conn, company_id, &ids).await?;
     let versions = versions_in(conn, company_id, &ids).await?;
     let duplicates: HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
         "SELECT v.document_id FROM finance.document_versions v
@@ -218,7 +218,6 @@ pub fn csvs(exported: &ExportedDocuments) -> Result<Vec<ExportEntry>, Repository
         "Criado em",
         "Eliminado em",
         "Caminho no arquivo",
-        "Comprovante da devolução",
     ]);
     for view in &exported.views {
         let document = &view.document;
@@ -291,7 +290,6 @@ pub fn csvs(exported: &ExportedDocuments) -> Result<Vec<ExportEntry>, Repository
                 .map(CsvField::date_time)
                 .unwrap_or_default(),
             text(exported.paths.get(&current.id).map(String::as_str)),
-            CsvField::boolean(document.is_refund()),
         ]);
     }
     let mut links = CsvWriter::new([

@@ -47,7 +47,6 @@ fn reversed(kit: &Kit) -> (Title, Offset, Vec<Settlement>) {
             created_by: None,
             sale_id: None,
             amount: None,
-            due_on: None,
         })
         .unwrap();
     kit.store.seed(|state| {
@@ -84,7 +83,6 @@ async fn removing_a_reversals_settlement_is_refused_as_final() {
             &kit.owner(),
             RemoveSettlementRequest {
                 id: settlements[0].id(),
-                reason: "Lançada em duplicidade.".to_string(),
             },
         )
         .await
@@ -97,13 +95,20 @@ async fn removing_a_reversals_settlement_is_refused_as_final() {
 #[tokio::test]
 async fn correcting_a_reversals_settlement_is_refused_as_final() {
     let kit = Kit::new();
-    let (_, _, settlements) = reversed(&kit);
+    let (title, _, settlements) = reversed(&kit);
 
-    let result = UpdateSettlementUseCase::new(kit.repositories.clone())
+    let result = UpdateSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             &kit.owner(),
             UpdateSettlementRequest {
                 id: settlements[0].id(),
+                version: Some(title.version()),
+                account_id: None,
+                card_id: None,
+                amount: Some(100),
+                interest: None,
+                discount: None,
+                settled_on: None,
             },
         )
         .await

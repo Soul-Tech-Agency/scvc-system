@@ -58,9 +58,7 @@ use crate::application::usecases::task::change_status::ChangeTaskStatusUseCase;
 use crate::application::usecases::task::get::GetTaskUseCase;
 use crate::application::usecases::task::list::ListTasksUseCase;
 use crate::application::usecases::task::list_mine::ListMyTasksUseCase;
-use crate::application::usecases::task::notice::GetTaskNoticeUseCase;
 use crate::application::usecases::task::register::RegisterTaskUseCase;
-use crate::application::usecases::task::seen::MarkTaskSeenUseCase;
 use crate::application::usecases::task::summary::SummarizeTasksUseCase;
 use crate::application::usecases::task::update::UpdateTaskUseCase;
 use crate::application::usecases::task_comment::get::GetTaskCommentUseCase;
@@ -322,8 +320,6 @@ struct UseCases {
     register_task: RegisterTaskUseCase,
     list_tasks: ListTasksUseCase,
     list_my_tasks: ListMyTasksUseCase,
-    get_task_notice: GetTaskNoticeUseCase,
-    mark_task_seen: MarkTaskSeenUseCase,
     list_people: ListPeopleUseCase,
     summarize_tasks: SummarizeTasksUseCase,
     get_task: GetTaskUseCase,
@@ -383,8 +379,6 @@ pub fn router(
         register_task: RegisterTaskUseCase::new(lookups.clone(), unit_of_work.clone()),
         list_tasks: ListTasksUseCase::new(lookups.clone()),
         list_my_tasks: ListMyTasksUseCase::new(lookups.clone()),
-        get_task_notice: GetTaskNoticeUseCase::new(lookups.clone()),
-        mark_task_seen: MarkTaskSeenUseCase::new(lookups.clone()),
         list_people: ListPeopleUseCase::new(lookups.clone()),
         summarize_tasks: SummarizeTasksUseCase::new(lookups.clone()),
         get_task: GetTaskUseCase::new(lookups.clone()),
@@ -452,12 +446,10 @@ pub fn router(
         )
         .route("/tasks", post(task::register).get(task::list))
         .route("/tasks/mine", get(task::list_mine))
-        .route("/tasks/mine/notice", get(task::notice))
         .route("/tasks/summary", get(task::summary))
         .route("/tasks/people", get(task::people))
         .route("/tasks/{id}", get(task::get).patch(task::update))
         .route("/tasks/{id}/status", post(task::change_status))
-        .route("/tasks/{id}/seen", post(task::seen))
         .route("/tasks/{id}/timeline", get(task_comment::timeline))
         .route("/tasks/{id}/comments", post(task_comment::register))
         .route(
@@ -524,13 +516,11 @@ pub fn router(
         task::register,
         task::list,
         task::list_mine,
-        task::notice,
         task::summary,
         task::people,
         task::get,
         task::update,
         task::change_status,
-        task::seen,
         task_comment::timeline,
         task_comment::get,
         task_comment::register,
@@ -586,8 +576,6 @@ pub fn router(
         task::TaskData,
         task::TaskBody,
         task::TaskListBody,
-        task::TaskNoticeData,
-        task::TaskNoticeBody,
         task::FiguresData,
         task::ResponsibleFiguresData,
         task::AreaFiguresData,

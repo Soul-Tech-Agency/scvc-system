@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 
@@ -9,7 +8,6 @@ import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
-import { todayInBrasilia } from "@/lib/period";
 import { formatMoney } from "@/lib/formatters";
 
 import { useBoardPricesOfDay } from "../api/board-prices";
@@ -20,8 +18,6 @@ import { sacksText } from "../lib/commercial";
 import { productBoardPricesPath } from "../lib/paths";
 import type { BoardPriceMoment } from "../lib/purchase-moment";
 import {
-  aboveContractOf,
-  lousaPriceOf,
   needsBoardPrice,
   pricePerSackOf,
   purchaseValueOf,
@@ -40,8 +36,7 @@ export const PURCHASE_PRICE_TEXTS = {
   contract: "Por um contrato",
   later: "Definir depois",
   boardPrice: "Lousa usada",
-  price: "Preço por saca",
-  priceAbove: "Preço das sacas acima do contrato",
+  premium: "Adicional por saca",
   perSack: "por saca",
   contractField: "Contrato",
   oneHarvest: "Contratos são de uma safra. Escolha a safra da compra.",
@@ -93,12 +88,6 @@ export function useChosenContract(id: string | null) {
   return useQuery({ ...contractQueryOptions(id ?? ""), enabled: canRead && id !== null, retry: false });
 }
 
-const LOCK_WITHOUT_PERMISSION: boolean = false;
-
-export function differenceLine(price: number, lousa: number): string {
-  return `${formatMoney(Math.abs(price - lousa))} por saca ${price > lousa ? "acima" : "abaixo"} da lousa.`;
-}
-
 export function announcementFor(pricing: PurchasePricing | null): string {
   if (pricing === "spot") return PURCHASE_PRICE_TEXTS.spotShown;
   if (pricing === "contract") return PURCHASE_PRICE_TEXTS.contractShown;
@@ -113,8 +102,8 @@ export type PurchasePriceFieldsProps = {
   withoutHarvest: boolean;
   date: string | null;
   at?: BoardPriceMoment;
+  time?: string;
   quantity: number | null;
-  remaining: number | null;
   allowLater: boolean;
   insideDialog: boolean;
   onPricingChange?: (pricing: PurchasePricing) => void;
@@ -128,8 +117,8 @@ export function PurchasePriceFields({
   withoutHarvest,
   date,
   at,
+  time,
   quantity,
-  remaining,
   allowLater,
   insideDialog,
   onPricingChange,
@@ -152,28 +141,13 @@ export function PurchasePriceFields({
     if (form.getValues("contractPremium") !== chosen.premium) form.setValue("contractPremium", chosen.premium);
   }, [chosen, form]);
 
+  const remaining = chosen ? toDeliverOf(chosen) : null;
   const exceeds = remaining !== null && quantity !== null && quantity > remaining;
-  const above = aboveContractOf({ pricing, contractPricing }, quantity, remaining);
   const boardPriceShown = needsBoardPrice({ pricing, contractPricing });
-  const mayNegotiate = useCan("price:negotiate");
-  const [typed, boardPricePrice, premium, contractPrice, contractPremium] = useWatch({
-    control: form.control,
-    name: ["price", "boardPricePrice", "premium", "contractPrice", "contractPremium"],
-  });
-  const suggested = lousaPriceOf({
-    pricing,
-    contractPricing,
-    boardPrice: null,
-    boardPricePrice,
-    boardPriceSince: null,
-    premium,
-    contract: contractId,
-    contractPrice,
-    contractPremium,
-  });
   const boardPriceProduct = boardPriceShown && canReadBoardPrices ? productId : null;
-  const boardPrices = useBoardPricesOfDay(boardPriceProduct, todayInBrasilia());
-  const boardPriceUnread = boardPriceProduct !== null && boardPrices.data === undefined;
+  const boardPrices = useBoardPricesOfDay(boardPriceProduct, date);
+  const boardPriceUnread =
+    at !== undefined && boardPriceProduct !== null && date !== null && boardPrices.data === undefined;
 
   useEffect(() => {
     if ((form.getValues("boardPriceUnread") ?? false) === boardPriceUnread) return;
@@ -219,7 +193,6 @@ export function PurchasePriceFields({
         }
         onValueChange={(value) => {
           if (value !== "spot" && value !== "contract" && value !== "later") return;
-          form.setValue("price", undefined);
           if (value !== "contract") {
             form.setValue("contract", null);
             form.setValue("contractPricing", null);
@@ -241,9 +214,9 @@ export function PurchasePriceFields({
             ) : chosen ? (
               <span className="flex flex-col gap-1">
                 <span className="tabular-nums">{contractPriceLine(chosen)}</span>
-                <span aria-live="polite" className="tabular-nums empty:hidden">
-                  {exceeds && remaining !== null ? exceedsContractLine(remaining) : null}
-                </span>
+                {exceeds && remaining !== null ? (
+                  <span className="tabular-nums">{exceedsContractLine(remaining)}</span>
+                ) : null}
               </span>
             ) : undefined
           }
@@ -260,7 +233,6 @@ export function PurchasePriceFields({
               onChange={(next, picked) => {
                 field.onChange(next);
                 const kind = picked && isPricing(picked.pricing) ? picked.pricing : null;
-                if (kind === "fixed" || form.getValues("contractPricing") === "fixed") form.setValue("price", undefined);
                 form.setValue("contractPricing", kind);
                 form.setValue("contractPrice", picked?.price_per_sack ?? null);
                 form.setValue("contractPremium", picked?.premium ?? null);
@@ -289,7 +261,8 @@ export function PurchasePriceFields({
               productId={productId}
               productName={productName}
               date={date}
-              latest
+              at={at}
+              time={time}
               value={field.value}
               postHref={insideDialog && productId ? productBoardPricesPath(productId) : undefined}
               onChange={(next, entry) => {
@@ -308,35 +281,20 @@ export function PurchasePriceFields({
           )}
         />
       ) : null}
-      {boardPriceShown || above > 0 ? (
+      {pricing === "spot" ? (
         <FormField
           control={form.control}
-          name="price"
-          label={above > 0 ? PURCHASE_PRICE_TEXTS.priceAbove : PURCHASE_PRICE_TEXTS.price}
-          note={
-            above > 0 ? (
-              <span className="tabular-nums">{`São ${sacksText(above)}.`}</span>
-            ) : (
-              <span aria-live="polite" className="empty:hidden">
-                {typeof typed === "number" && boardPricePrice !== null && typed !== boardPricePrice ? (
-                  <span className="flex items-center gap-1.5">
-                    <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
-                    {differenceLine(typed, boardPricePrice)}
-                  </span>
-                ) : null}
-              </span>
-            )
-          }
+          name="premium"
+          label={PURCHASE_PRICE_TEXTS.premium}
           render={({ field, controlProps }) => (
             <MoneyInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
-              value={typed === undefined ? suggested : typed}
+              value={field.value}
               onChange={field.onChange}
               onBlur={field.onBlur}
               suffix={PURCHASE_PRICE_TEXTS.perSack}
-              readOnly={LOCK_WITHOUT_PERMISSION && !mayNegotiate}
               className="sm:max-w-60"
             />
           )}

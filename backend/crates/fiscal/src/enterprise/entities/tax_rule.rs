@@ -6,7 +6,6 @@ use crate::enterprise::value_objects::cfop::Cfop;
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::ncm::Ncm;
-use crate::enterprise::value_objects::rule_taxes::RuleTaxes;
 use crate::enterprise::value_objects::text::{ADDITIONAL_INFO, NAME, NATURE};
 
 const MAX_TAXES_BYTES: usize = 16 * 1024;
@@ -109,12 +108,6 @@ fn check_version(data: VersionData) -> Result<VersionData, DomainError> {
     })
 }
 
-fn check_written(data: VersionData) -> Result<VersionData, DomainError> {
-    let data = check_version(data)?;
-    RuleTaxes::check(&data.taxes)?;
-    Ok(data)
-}
-
 pub fn check_valid_from(
     valid_from: Option<NaiveDate>,
     today: NaiveDate,
@@ -167,7 +160,7 @@ impl TaxRuleVersion {
         rule_id: Uuid,
         data: VersionData,
     ) -> Result<Self, DomainError> {
-        let data = check_written(data)?;
+        let data = check_version(data)?;
         Ok(Self {
             id,
             company_id,
@@ -226,10 +219,6 @@ impl TaxRuleVersion {
         &self.taxes
     }
 
-    pub fn pending_taxes(&self) -> Vec<&'static str> {
-        RuleTaxes::pending_fields(&self.taxes)
-    }
-
     pub fn additional_info(&self) -> Option<&str> {
         self.additional_info.as_deref()
     }
@@ -258,7 +247,7 @@ impl TaxRuleVersion {
     }
 
     pub fn change(&mut self, data: VersionData) -> Result<(), DomainError> {
-        let data = check_written(data)?;
+        let data = check_version(data)?;
         self.valid_from = data.valid_from;
         self.nature = data.nature;
         self.cfop = data.cfop;
@@ -408,7 +397,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::application::usecases::fixtures::taxes;
 
     fn data(profile_id: Uuid, ncm: Option<&str>, cfop: &str) -> TaxRuleData {
         TaxRuleData {
@@ -421,7 +409,7 @@ mod tests {
             },
             nature: "Venda de produção".to_string(),
             cfop: Cfop::new(cfop).unwrap(),
-            taxes: taxes(),
+            taxes: json!({}),
             additional_info: None,
         }
     }
@@ -485,65 +473,31 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_is_written_only_with_its_taxes_filled() {
+    fn the_taxes_are_kept_as_given_but_must_be_an_object() {
         let profile_id = Uuid::now_v7();
-        let with = |taxes| {
-            TaxRule::new(
-                Uuid::now_v7(),
-                TaxRuleData {
-                    taxes,
-                    ..data(profile_id, None, "5101")
-                },
-            )
-        };
-
-        assert_eq!(with(taxes()).unwrap().version().unwrap().taxes(), &taxes());
-        for (refused, field) in [
-            (json!([1, 2]), "taxes"),
-            (json!({ "any": ["shape", 1] }), "taxes"),
-            (json!({}), "taxes.icms.cst"),
-        ] {
-            assert!(matches!(
-                with(refused),
-                Err(DomainError::Invalid { field: got, .. }) if got == field
-            ));
-        }
-    }
-
-    #[test]
-    fn a_version_stored_without_the_fields_reads_says_what_is_missing_and_is_not_written_again() {
-        let stored = version(None);
-        let mut old = TaxRuleVersion::restore(TaxRuleVersionRecord {
-            id: stored.id(),
-            company_id: stored.company_id(),
-            rule_id: stored.rule_id(),
-            data: VersionData {
-                taxes: json!({}),
-                ..stored.data()
+        let kept = TaxRule::new(
+            Uuid::now_v7(),
+            TaxRuleData {
+                taxes: json!({ "any": ["shape", 1] }),
+                ..data(profile_id, None, "5101")
             },
-            created_at: stored.created_at(),
-            deleted_at: None,
-        })
+        )
         .unwrap();
 
         assert_eq!(
-            old.pending_taxes(),
-            [
-                "taxes.icms.cst",
-                "taxes.icms.origin",
-                "taxes.pis.cst",
-                "taxes.cofins.cst"
-            ]
+            kept.version().unwrap().taxes(),
+            &json!({ "any": ["shape", 1] })
         );
         assert!(matches!(
-            old.change(old.data()),
-            Err(DomainError::Invalid {
-                field: "taxes.icms.cst",
-                ..
-            })
+            TaxRule::new(
+                Uuid::now_v7(),
+                TaxRuleData {
+                    taxes: json!([1, 2]),
+                    ..data(profile_id, None, "5101")
+                }
+            ),
+            Err(DomainError::Invalid { field: "taxes", .. })
         ));
-        old.change(stored.data()).unwrap();
-        assert!(old.pending_taxes().is_empty());
     }
 
     #[test]

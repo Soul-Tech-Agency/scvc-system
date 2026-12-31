@@ -40,7 +40,6 @@ type RegisterPath =
   | "/field-applications"
   | "/harvest-records"
   | "/contracts"
-  | "/contracts/{id}/advances"
   | "/partner-contracts"
   | "/service-contracts"
   | "/shareholder-reference-prices"

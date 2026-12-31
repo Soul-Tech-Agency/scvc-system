@@ -1,23 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { TextLink } from "@/components/shared/text-link";
 import { useCan } from "@/lib/account/active-company-context";
-import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
-import {
-  MoneyChoice,
-  REFUND_CHOICE_TEXTS,
-  REFUND_PROOF_CODES,
-  REFUND_PROOF_REQUIRED,
-  useRefundConfirmation,
-  type RefundProof,
-} from "../../documents/components/refund-proof";
 import { isNotFound } from "../../lib/page-errors";
-import { EXPLAINED_REVERSAL_REASON, REVERSAL_REASON } from "../../lib/reversal-reason";
 import { PERIOD_CLOSED } from "../../period-close/lib/errors";
 import { useRemoveIntercompanyPayment } from "../api/shared-accounts";
 import { payableSettlementHref, receivableSettlementHref } from "../intercompany";
@@ -32,7 +22,6 @@ export type ReverseIntercompanyProps = {
   description: string;
   notice?: ReactNode;
   confirmDisabled?: boolean;
-  proof?: RefundProof;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onReversed: () => void;
@@ -49,26 +38,13 @@ export function ReverseIntercompanyDialog({
   description,
   notice,
   confirmDisabled,
-  proof,
   open,
-  onOpenChange: changeOpen,
+  onOpenChange,
   onReversed,
   onRefresh,
   onCloseAutoFocus,
 }: ReverseIntercompanyProps) {
   const remove = useRemoveIntercompanyPayment(companyId);
-  const confirmation = useRefundConfirmation(proof);
-  const [mistake, setMistake] = useState(false);
-  const [proofRefused, setProofRefused] = useState(false);
-  const proofField = proof?.field ?? null;
-  const onOpenChange = (next: boolean) => {
-    if (!next) {
-      confirmation.reset();
-      setMistake(false);
-      setProofRefused(false);
-    }
-    changeOpen(next);
-  };
   const canSeeTitles = useCan("title:read");
   const expense = side === "expense";
   const settlementLink =
@@ -83,33 +59,16 @@ export function ReverseIntercompanyDialog({
       onOpenChange={onOpenChange}
       title={title}
       description={description}
-      notice={
-        notice ??
-        (proofField || proofRefused ? (
-          <MoneyChoice
-            legend={REFUND_CHOICE_TEXTS.legend}
-            options={[
-              { value: "given_back", label: REFUND_CHOICE_TEXTS.givenBack },
-              { value: "mistake", label: REFUND_CHOICE_TEXTS.mistake },
-            ]}
-            value={mistake ? "mistake" : "given_back"}
-            onChange={(next) => setMistake(next === "mistake")}
-          >
-            {mistake ? null : proofField}
-          </MoneyChoice>
-        ) : null)
-      }
-      confirmDisabled={confirmDisabled || (!mistake && proof?.preparing)}
+      notice={notice}
+      confirmDisabled={confirmDisabled}
       confirmLabel={expense ? REVERSE_TEXTS.expenseConfirm : REVERSE_TEXTS.accountConfirm}
       pendingLabel={REVERSE_TEXTS.pending}
       codes={[
         "forbidden",
         "conflict",
-        "invalid",
         "intercompany_title_has_settlements",
         "installment_marked_for_reimbursement",
         PERIOD_CLOSED,
-        ...REFUND_PROOF_CODES,
         ...(expense
           ? ["account_not_offered", "card_unavailable_in_other_company"]
           : ["card_bill_has_payment", "card_removed"]),
@@ -119,14 +78,11 @@ export function ReverseIntercompanyDialog({
         account_not_offered: otherOwnerHint(company),
       }}
       blockingCodes={{ intercompany_payment_side_purged: null, card_purchase_has_refund: null }}
-      reason={mistake ? EXPLAINED_REVERSAL_REASON : REVERSAL_REASON}
-      onConfirm={async (reason) => {
+      onConfirm={async () => {
         if (!paymentId) return;
         try {
-          if (mistake) await remove.mutateAsync({ id: paymentId, reason, no_money_moved: true });
-          else await confirmation.reverse((flag) => remove.mutateAsync({ id: paymentId, reason, ...flag }));
+          await remove.mutateAsync(paymentId);
         } catch (error) {
-          if (isApiError(error) && error.code === REFUND_PROOF_REQUIRED) setProofRefused(true);
           if (!isNotFound(error)) throw error;
           notify.info(expense ? REVERSE_TEXTS.expenseGone : REVERSE_TEXTS.accountGone);
           onRefresh();

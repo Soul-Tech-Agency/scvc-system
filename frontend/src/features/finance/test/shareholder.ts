@@ -52,7 +52,6 @@ export function aPaidBill(overrides: Partial<ShareholderPaidBillLine> = {}): Sha
   return {
     mark_id: "0c000000-0000-4000-8000-000000000020",
     title_id: "0c000000-0000-4000-8000-000000000021",
-    payee_id: "0c000000-0000-4000-8000-000000000022",
     payee_name: "Copel",
     description: "Energia fazenda",
     last_settled_on: "2026-08-10",

@@ -60,7 +60,6 @@ describe("TitlesPage: the filters", () => {
       "Em aberto",
       "Vencidas",
       "Pagas",
-      "Estornadas",
       "Todas",
     ]);
     await userEvent.click(screen.getByRole("option", { name: "Pagas" }));
@@ -93,17 +92,6 @@ describe("TitlesPage: the filters", () => {
 
     await waitFor(() => expect(lastQuery(titles).get("status")).toBe("reversed"));
     expect(screen.queryByText(/^Em aberto R\$/)).not.toBeInTheDocument();
-  });
-
-  it("filters a pagar by Estornadas, the bills of undone operations", async () => {
-    const titles = setup();
-    renderPage(<TitlesPage kind="payable" />);
-    await screen.findByRole("table");
-
-    await userEvent.click(screen.getByRole("combobox", { name: "Situação: Em aberto" }));
-    await userEvent.click(screen.getByRole("option", { name: "Estornadas" }));
-
-    await waitFor(() => expect(lastQuery(titles).get("status")).toBe("reversed"));
   });
 
   it("sends the due-date period as dates and explains it in the period popover", async () => {

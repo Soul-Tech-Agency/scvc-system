@@ -415,18 +415,18 @@ For employee i, competência M (user decision U-4 on the formula):
 | `payroll:read` | "Folha" | individual values: runs and lines, rubric lines, bases, per-employee reconciliation, provisions and cost per employee, earlier versions, imports and their files, guide components; also the **documents of titles whose category is flagged payroll** (attachments AC-48, the definition agreed with the Maestro) |
 | `payroll:create` | "Folha: lançar e corrigir" | record a run, a new version or a reversal, imports, link guides, create profile versions, rubrics, cost centers and allocations; **requires `payroll:read` as well** |
 | `payroll:update` | (same checkbox) | edit a rubric or a cost center, confirm a pending allocation or profile, unlink a guide |
-| `payroll_summary:read` | "Custos de pessoal (totais)" | aggregates only: per company and competência (totals, charges estimated and actual, provisions, employer cost), per cost center (for now `payroll:read`, A1-2), farm vs grain merchant comparison (**user decision U-2** on who sees aggregates) |
+| `payroll_summary:read` | "Custos de pessoal (totais)" | aggregates only: per company and competência (totals, charges estimated and actual, provisions, employer cost), per cost center, farm vs grain merchant comparison (**user decision U-2** on who sees aggregates) |
 
 - **Where it is defined.** `PAYROLL_READ` is ADR 0016's kernel constant (`shared_kernel::value_objects::permission`). The **`payroll` crate exports it** in its `PERMISSIONS` (with `payroll:create`, `payroll:update` and `payroll_summary:read`), which makes it grantable, and checks it as `actor.has(PAYROLL_READ)` (the owner passes). Actions are fixed to CRUD (`permission.rs` `ACTIONS`), so the aggregate permission is a separate resource. Wiring: `app` `permission_catalog()` and its count test; `auth` `assistant_scope.rs` puts `payroll:` in `NEVER_GRANTED` and `payroll_summary:read` in `READ_PERMISSIONS`; frontend `lib/permissions.ts` labels.
 - **Folha in the permissions screen.** "Folha" is one checkbox that grants `payroll:read` + `payroll:create` + `payroll:update` together (Q4: Folha holders record and correct). A read-only variant is possible later without a migration. The owner has everything.
 - **Payroll titles** follow ADR 0016's single definition: `origin = 'employee_payment' OR category.is_payroll` (`Title::is_payroll()`, view `finance.payroll_titles`). ADR 0016's migration adds the flag column, not this one. Their documents and audit values follow `PAYROLL_READ`, and the titles themselves stay visible to `title:read` (accepted residual).
-- **Aggregation guarantee.** The aggregate endpoints never return a row per employee. **Residual risk (documented to the user):** a cost center or month with a single employee reveals that person's cost to `payroll_summary:read` and `field_cost:read` holders. For now the cost per cost center is closed to `payroll_summary:read` (A1-2).
+- **Aggregation guarantee.** The aggregate endpoints never return a row per employee. **Residual risk (documented to the user):** a cost center or month with a single employee reveals that person's cost to `payroll_summary:read` and `field_cost:read` holders.
 - **Residuals the user accepted (Q2):**
   - `employee_payment:read` still shows the #74 scheduled salary amount.
   - `title:read` still shows salary payables and guide payables (#37).
 - **API.** Every individual route requires `payroll:read` and answers 403 without it. AC-30 is tested per route, per export file and per assistant operation.
 - **Assistant (MCP)** (AC-23):
-  - Aggregate read operations (`payroll_summary_get`, `payroll_cost_centers_get`, `payroll_comparison_get`) are in the `read` and `full` scopes and require `payroll_summary:read` (cost centers: for now `payroll:read`, A1-2).
+  - Aggregate read operations (`payroll_summary_get`, `payroll_cost_centers_get`, `payroll_comparison_get`) are in the `read` and `full` scopes and require `payroll_summary:read`.
   - Individual reads (`payroll_run_get`, `payroll_employee_costs_list`, `payroll_provisions_list`) are `full_read` only and require `payroll:read` on the member.
   - Every `payroll_*` write and the finance `replace-with-net` are `closed`, so the assistant never writes payroll data. The gate refuses them before any preview with "Folha de pagamento não pode ser lançada nem alterada pelo assistente. Use a tela Folha."
   - *Amendment (2026-12-10, #111 AC-8c, user decision P-016):* every `payroll_*` operation, reads included, is now `closed` for the assistant in every scope, except `payroll_charge_profile_list` and `payroll_cost_center_list`; the gate refuses them with "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema." (text by the user, 2026-12-12). The two bullets above stand as history.
@@ -502,7 +502,7 @@ CREATE TABLE payroll.import_mappings (         -- saved per company: source colu
   - CPF → partner (`PartnerDirectory`) → the staff employee record active in the competência (`EmployeeDirectory`). If none matches, the error is "CPF 123.***.***-09 sem funcionário cadastrado nesta empresa em 10/2026". CPFs are masked in errors.
   - The code → `payroll.rubrics`.
   - The cost center name → `payroll.cost_centers`, case-insensitive. An unknown name is an error.
-- **Excel parsing:** ~~`calamine`~~ `zip` and `roxmltree`, which the workspace already had (2026-12-30, FOL F19: no new dependency; see `crates/payroll/docs/import-template.md`). Limits: 5 MB, 5.000 rows, formulas read as cached values.
+- **Excel parsing:** `calamine` (pure Rust). Adding the dependency triggers the QA [Security] gate. Limits: 5 MB, 5.000 rows, formulas read as cached values.
 - **Phase 2 extension point** (designed, not built): a trait `RunSourceParser { fn parse(&self, bytes, mapping) -> Result<RunDraft, Vec<LineError>> }` with `CsvTemplateParser` and `XlsxTemplateParser` now, and `ExemploLayoutParser` and `PdfExtractionParser` later. Every parser produces the same `RunDraft`, and the same preview and confirm path records it, with `source` and `imports.format` already allowing the phase-2 values. PDF extraction always ends in the preview and never records directly.
 
 ## Decision 14: reports (all derived queries; no materialized views in phase 1)
@@ -510,7 +510,7 @@ CREATE TABLE payroll.import_mappings (         -- saved per company: source colu
 | Route | Permission | Content |
 |---|---|---|
 | `GET /payroll/reports/monthly?competence=` | `payroll_summary:read` | per company: proventos, descontos, líquido, charges estimated and actual (+ divergence), provisions, total employer cost, charges % of payroll (AC-20) |
-| `GET /payroll/reports/cost-centers?from=&to=` | for now `payroll:read` (A1-2) | cost per cost center per month (AC-21) |
+| `GET /payroll/reports/cost-centers?from=&to=` | `payroll_summary:read` | cost per cost center per month (AC-21) |
 | `GET /payroll/reports/comparison?from=&to=` | `payroll_summary:read` in **each** company | farm vs grain merchant side by side; only the companies of the member's session where he has the permission (multi-company read uses the existing company links; DBA/Architect check of the cross-company read path in S6) |
 | `GET /payroll/reports/employees?from=&to=` | `payroll:read` | cost per employee over time (AC-21) |
 | `GET /payroll/employees/{id}/provisions` | `payroll:read` | provision balances (AC-15) |
@@ -612,7 +612,6 @@ Source: `docs/delivery/decisions.md`, "User decisions (2026-11-05), payroll ADR 
 
 - `payroll_summary:read`, labelled "Custos de pessoal (totais)", stands as written.
 - With 2a the user took the recommendation, which included accepting risk R-3: a cost center with a single employee reveals that person's cost to holders of this permission and `field_cost:read`. The Maestro records it as an accepted risk.
-- **For now the cost per cost center opens only with `payroll:read` (the safe default while the owner's answer is open: question 5 of 2026-12-30).** The answer above wasn't changed. Hiding the amount of a one-person center doesn't protect it: this permission also reads the company's charges and rates, and they, the other centers and other months give that person's pay by subtraction. The company totals stay with `payroll_summary:read`.
 
 ### A1-3 (U-3a): the DARF broken down by revenue code; the Funrural part is a tax on sales (replaces `payroll.guides` / `payroll.guide_components` and the "Actual charges" bullets of Decision 5)
 
@@ -746,7 +745,7 @@ CREATE UNIQUE INDEX provision_openings_key ON payroll.provision_openings (compan
   "Pendente" is derived: it means case 4 applies. No row and no flag are stored.
 - **Removed from Decision 8:** the `origin` values `auto_reported_cost_center`/`auto_administrative`, and the `confirmed_at`/`confirmed_by` columns of `payroll.allocations`. The system creates nothing automatically, so `allocations.origin` keeps only `user` (and phase 2's `work_log` and `machine_hours`).
 - **Removed from Decision 4 and the import template:** `run_employees.cost_center_id` and the `centro_custo` column. The accountant's lotação is "CC 1/Depto 1/Filial 1" for everyone (user note), so it carries no information.
-- **Removing a cost center that is in use** (a staff field, a split or an override in effect now or later) answers 422 `cost_center_in_use` ("Há funcionários neste centro de custo. Troque o centro deles antes."). The staff side is checked through `EmployeeDirectory.count_with_cost_center`. *Correction (FOL F14):* an employee whose work ended, or who was removed, doesn't hold the center.
+- **Removing a cost center that is in use** (a staff field, a split or an override in effect now or later) answers 422 `cost_center_in_use` ("Há funcionários neste centro de custo. Troque o centro deles antes."). The staff side is checked through `EmployeeDirectory.count_with_cost_center`.
 - **Sequencing:** the `staff` slice (P8) edits `staff.employees`, the employee use cases, the DTOs and the employee form, all of which #74 is integrating now. **P8 starts only after #74 is integrated** and is owned by one Backend Developer for `staff` plus the Frontend Developer of the employee form. Until P8 lands, payroll falls back to case 4 or a payroll split. Nothing else waits on it.
 
 ### A1-8 (U-8a, refined): a registered list of cost centers with a type (replaces `payroll.cost_centers` of Decision 8)
@@ -810,14 +809,14 @@ Source: `build/design-payroll` `c63e79ed`, `frontend/docs/design/screens/payroll
 
 ### Corrections for the design
 
-- **Aggregates are gated by `payroll_summary:read`** ("Custos de pessoal (totais)", user U-2a), not `finance_report:read`. This applies to the cost-center screen (for now `payroll:read`, A1-2), the monthly summary and the comparison.
+- **Aggregates are gated by `payroll_summary:read`** ("Custos de pessoal (totais)", user U-2a), not `finance_report:read`. This applies to the cost-center screen, the monthly summary and the comparison.
 - **Q-PF6 is answered by U-3a** (A1-3):
   - The member types the DARF breakdown by revenue code.
   - **The divergence compares only the employer part:** estimated INSS patronal + RAT×FAP + terceiros against the breakdown's lines of those components. A guide without a breakdown uses the deduction, marked "guia sem discriminação".
   - Employee INSS and IRRF are withholdings, so they are not compared as charges. Their own check against the run's deductions is shown apart.
   - The Funrural goes to its own category and payable, outside payroll.
   - The design's recommended "whole guide" comparison is dropped.
-- **Q-PF2 is answered by U-2a.** Holders of "Custos de pessoal (totais)" see the totals even for a cost center with a single employee. The user accepted this, so nothing is hidden or merged. For now they don't open the cost per cost center (A1-2).
+- **Q-PF2 is answered by U-2a.** Holders of "Custos de pessoal (totais)" see the totals even for a cost center with a single employee. The user accepted this, so nothing is hidden or merged.
 - **The permissions screen** shows two resources in the generic grid:
   - "Folha" (`payroll`): Ver, Criar, Editar, and no Remover.
   - "Custos de pessoal (totais)" (`payroll_summary`): Ver.
@@ -877,7 +876,7 @@ Every route is company-scoped. The 403 descriptions follow `` Missing `perm` (`f
 | `POST /payroll/provision-openings` · `PATCH /{id}` | `payroll:create` · `payroll:update` | C | A1-6 |
 | `GET /payroll/allocations?competence=&view=month\|default&pending=` | `payroll:read` | FR | rows with the effective split, `source` (`month`, `default`, `employee_field`, `fallback`), derived `pending` |
 | `PUT /payroll/allocations/{employee_id}` · `POST /payroll/allocations/bulk` · `DELETE /payroll/allocations/{employee_id}/months/{competence}` | `payroll:create` | C | `{ scope, valid_from\|competence, lines[], version }`; 422 `allocation_sum`; bulk sets the same split on many employees; DELETE supersedes the month override |
-| `GET /payroll/reports/monthly` · `/cost-centers` · `/compare` | `payroll_summary:read` (cost-centers: for now `payroll:read`, A1-2; compare: in each company; a side without it is `forbidden: true`) | R | aggregates only; `/cost-centers` never returns `employees[]` to a caller without `payroll:read` |
+| `GET /payroll/reports/monthly` · `/cost-centers` · `/compare` | `payroll_summary:read` (compare: in each company; a side without it is `forbidden: true`) | R | aggregates only; `/cost-centers` never returns `employees[]` to a caller without `payroll:read` |
 | `GET /payroll/reports/employee-cost` | `payroll:read` | FR | |
 | report downloads (`?format=csv` on each report) | the report's permission | as the report | AC-30 |
 | staff (P8): `cost_center_id` on `POST/PATCH /employees`, and `cost_center_id`/`cost_center_name` on the employee | `employee:create`/`:update`/`:read` | staff's classes | A1-7 |

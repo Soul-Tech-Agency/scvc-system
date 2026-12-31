@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::post;
 use axum::{Extension, Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,6 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::intercompany_both_sides;
 use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::usecases::Repositories;
 use crate::application::usecases::intercompany::not_charged::KIND;
@@ -37,23 +36,22 @@ use crate::infra::database::repositories;
 #[derive(Clone)]
 pub struct OwnerDirectoryHandle(pub(super) Arc<dyn OwnerDirectory>);
 
-/// `None` until `app` calls `with_owner_directory`: `can_not_charge_pair` and
-/// `can_settle_both_sides` are then `false`.
+/// `None` until `app` calls `with_owner_directory`: `can_not_charge_pair` is then `false`.
 pub(super) type Owners = Option<Extension<OwnerDirectoryHandle>>;
 
-/// Lets the title read of a finance router say whether the caller may "Não cobrar" it, or pay it,
-/// in both companies.
+/// Lets the title read of a finance router say whether the caller may "Não cobrar" it in both
+/// companies.
 pub fn with_owner_directory(router: Router, owners: Arc<dyn OwnerDirectory>) -> Router {
     router.layer(Extension(OwnerDirectoryHandle(owners)))
 }
 
 pub struct IntercompanyNotChargedHttp {
-    pub(super) repositories: Repositories,
-    pub(super) owners: Arc<dyn OwnerDirectory>,
+    repositories: Repositories,
+    owners: Arc<dyn OwnerDirectory>,
     key: PreviewKey,
 }
 
-pub(super) type PairState = State<Arc<IntercompanyNotChargedHttp>>;
+type PairState = State<Arc<IntercompanyNotChargedHttp>>;
 
 /// `app` merges this router beside `sharing_router`, with the party ownership port and the same
 /// preview key as `not_charged_router`.
@@ -66,18 +64,6 @@ pub fn intercompany_not_charged_router(
         .route("/intercompany-settlements/preview", post(preview))
         .route("/intercompany-settlements", post(register))
         .route("/intercompany-settlements/{id}/reverse", post(reverse))
-        .route(
-            "/intercompany-settlements/both-sides",
-            get(intercompany_both_sides::terms).post(intercompany_both_sides::register),
-        )
-        .route(
-            "/intercompany-settlements/both-sides/{id}/reverse",
-            post(intercompany_both_sides::reverse),
-        )
-        .route(
-            "/intercompany-settlements/differing",
-            get(intercompany_both_sides::differing),
-        )
         .with_state(Arc::new(IntercompanyNotChargedHttp {
             repositories: repositories(&pool),
             owners,
@@ -244,7 +230,7 @@ impl IntercompanySettlementData {
         Self {
             id: pair.id,
             kind: KIND.to_string(),
-            offset_id: pair.record_of(company_id),
+            offset_id: pair.offset_of(company_id),
             other_company_name: pair.other_company_name(company_id).to_string(),
             amount: pair.amount,
             settled_on: pair.settled_on,
@@ -317,7 +303,6 @@ pub async fn preview(
             settled_on,
             reason,
             version,
-            reverse_commission: false,
         },
     )
     .await
@@ -387,7 +372,6 @@ pub async fn register(
                 settled_on,
                 reason,
                 version,
-                reverse_commission: false,
             },
             preview_token,
             retry,

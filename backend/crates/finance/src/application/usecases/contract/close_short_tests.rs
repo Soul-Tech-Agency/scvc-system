@@ -4,11 +4,8 @@ use uuid::Uuid;
 
 use super::close::{CloseContractRequest, CloseContractUseCase, ShortfallChargeInput};
 use super::figures::ContractView;
-use super::reopen::{ReopenContractRequest, ReopenContractUseCase};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::fixtures::{
-    Kit, assert_typed_text_sits_on_personal_paths, date, sacks,
-};
+use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
 use crate::application::usecases::purchase::ContractInput;
 use crate::application::usecases::purchase::register::{
@@ -20,12 +17,11 @@ use crate::application::usecases::shareholder::get_position::{
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::calendar::{first_of_month, today};
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_shortfall::{ContractShortfall, ShortfallDebtor};
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
-use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
@@ -55,18 +51,10 @@ fn lousa(kit: &Kit, price: i64) {
 }
 
 async fn receive(kit: &Kit, contract_id: Uuid, count: i64) {
-    kit.stock.set(
-        kit.company_id,
-        kit.soybean.id,
-        Some(kit.producer),
-        Some(kit.harvest.id),
-        sacks(10_000),
-    );
     RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             &kit.owner(),
             RegisterPurchaseRequest {
-                farm: false,
                 retry: None,
                 producer_id: kit.producer,
                 product_id: kit.soybean.id,
@@ -79,10 +67,9 @@ async fn receive(kit: &Kit, contract_id: Uuid, count: i64) {
                     contract_id,
                     board_price_id: None,
                 }),
-                producer_note: None,
                 withholding_tax_ids: Some(Vec::new()),
-                withholding_reason: None,
                 installments: None,
+                confirm_negative_balance: true,
             },
         )
         .await
@@ -392,21 +379,15 @@ fn shareholders(kit: &Kit, ids: Vec<Uuid>) {
 }
 
 async fn position(kit: &Kit) -> Result<ShareholderPosition, UseCaseError> {
-    GetShareholderPositionUseCase::new(
-        kit.repositories.clone(),
-        kit.ports.clone(),
-        std::sync::Arc::new(
-            crate::application::ports::fakes::owner_directory::FakeOwnerDirectory::default(),
-        ),
-    )
-    .handle(
-        &kit.owner(),
-        GetShareholderPositionRequest {
-            partner_id: kit.producer,
-        },
-    )
-    .await
-    .map(|response| response.data)
+    GetShareholderPositionUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            GetShareholderPositionRequest {
+                partner_id: kit.producer,
+            },
+        )
+        .await
+        .map(|response| response.data)
 }
 
 #[tokio::test]
@@ -439,144 +420,4 @@ async fn the_charge_is_in_the_position_only_while_the_producer_is_a_socio() {
     assert_eq!(settled.totals.shareholder_owes, 300_000);
     assert!(matches!(left, Err(UseCaseError::NotFound("partner"))));
     assert_eq!(charges(&kit)[0].open_amount(), 300_000);
-}
-
-async fn reopen(kit: &Kit, actor: &Actor, id: Uuid) -> Result<ContractView, UseCaseError> {
-    ReopenContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            actor,
-            ReopenContractRequest {
-                id,
-                reason: "Encerrado por engano.".to_string(),
-            },
-        )
-        .await
-        .map(|response| response.data)
-}
-
-#[tokio::test]
-async fn the_owner_reopens_and_the_unpaid_charge_stays_as_reversed() {
-    let kit = Kit::new();
-    lousa(&kit, 12_500);
-    let contract = purchase(&kit, PRICE);
-    receive(&kit, contract.id(), 700).await;
-    close(&kit, &kit.owner(), contract.id(), charge(400_000))
-        .await
-        .unwrap();
-
-    let member = reopen(&kit, &kit.member(&["contract:update"]), contract.id()).await;
-    let owner = kit.owner();
-    let reopened = reopen(&kit, &owner, contract.id()).await.unwrap();
-
-    assert!(matches!(member, Err(UseCaseError::Forbidden("owner"))));
-    assert!(reopened.contract.closed_at().is_none());
-    assert!(reopened.contract.shortfall().is_none());
-    let [charge_kept]: [Title; 1] = charges(&kit).try_into().unwrap();
-    assert!(charge_kept.is_reversed());
-    assert_eq!(charge_kept.open_amount(), 0);
-    assert_eq!(charge_kept.amount(), 400_000);
-    let reversal = kit.store.state().offsets[0].clone();
-    assert_eq!(
-        reversal.reason_code(),
-        Some(ReversalReason::ContractReopened)
-    );
-    assert_eq!(reversal.reason(), Some("Contrato reaberto"));
-    assert_eq!(reversal.created_by(), owner.user_id());
-    let actions = kit.store.actions();
-    let reopening = actions
-        .iter()
-        .find(|action| action.action == "finance.contract.reopen")
-        .unwrap();
-    assert_typed_text_sits_on_personal_paths(reopening, &["Encerrado por engano."]);
-    assert_eq!(reopening.read_permission.as_deref(), Some("contract:read"));
-}
-
-#[tokio::test]
-async fn a_reopened_contract_is_charged_again_in_a_new_account() {
-    let kit = Kit::new();
-    lousa(&kit, 12_500);
-    let contract = purchase(&kit, PRICE);
-    receive(&kit, contract.id(), 700).await;
-    for amount in [400_000, 300_000] {
-        close(&kit, &kit.owner(), contract.id(), charge(amount))
-            .await
-            .unwrap();
-        if amount == 400_000 {
-            reopen(&kit, &kit.owner(), contract.id()).await.unwrap();
-        }
-    }
-
-    let found: Vec<_> = charges(&kit)
-        .iter()
-        .map(|title| (title.amount(), title.is_reversed()))
-        .collect();
-    assert_eq!(found, [(400_000, true), (300_000, false)]);
-    let [first, second]: [Title; 2] = charges(&kit).try_into().unwrap();
-    assert_eq!(second.origin_seq(), first.origin_seq() + 1);
-}
-
-#[tokio::test]
-async fn a_closed_month_keeps_the_charge_due_in_it_and_takes_no_new_one() {
-    let kit = Kit::new();
-    lousa(&kit, 12_500);
-    let contract = purchase(&kit, PRICE);
-    receive(&kit, contract.id(), 700).await;
-    let closed = first_of_month(today());
-    let refused = |result: Result<ContractView, UseCaseError>| matches!(result, Err(UseCaseError::PeriodClosed { month, .. }) if month == closed);
-
-    kit.store.close_month(kit.company_id, closed);
-    assert!(refused(
-        close(&kit, &kit.owner(), contract.id(), charge(400_000)).await
-    ));
-    assert!(charges(&kit).is_empty());
-
-    kit.store.seed(|state| state.month_closes.clear());
-    close(&kit, &kit.owner(), contract.id(), charge(400_000))
-        .await
-        .unwrap();
-    kit.store.close_month(kit.company_id, closed);
-    assert!(refused(reopen(&kit, &kit.owner(), contract.id()).await));
-    assert_eq!(charges(&kit).len(), 1);
-}
-
-#[tokio::test]
-async fn a_contract_whose_charge_was_paid_stays_closed() {
-    let kit = Kit::new();
-    lousa(&kit, 12_500);
-    let contract = purchase(&kit, PRICE);
-    receive(&kit, contract.id(), 700).await;
-    close(&kit, &kit.owner(), contract.id(), charge(400_000))
-        .await
-        .unwrap();
-    kit.pay(&charges(&kit)[0], 100);
-
-    let refused = reopen(&kit, &kit.owner(), contract.id()).await;
-
-    let (code, message) = refusal(refused);
-    assert_eq!(code, "contract_shortfall_paid");
-    assert!(message.contains("Estorne o pagamento"), "{message}");
-    assert_eq!(charges(&kit).len(), 1);
-}
-
-#[tokio::test]
-async fn a_contract_whose_charge_was_partly_not_charged_stays_closed() {
-    let kit = Kit::new();
-    lousa(&kit, 12_500);
-    let contract = purchase(&kit, PRICE);
-    receive(&kit, contract.id(), 700).await;
-    close(&kit, &kit.owner(), contract.id(), charge(400_000))
-        .await
-        .unwrap();
-    not_charge(&kit, &charges(&kit)[0], 100_000).await;
-    let commits = kit.store.commits();
-
-    let refused = reopen(&kit, &kit.owner(), contract.id()).await;
-
-    let (code, message) = refusal(refused);
-    assert_eq!(code, "contract_shortfall_paid");
-    assert!(message.contains("a baixa"), "{message}");
-    assert_eq!(kit.store.commits(), commits);
-    let [kept]: [Title; 1] = charges(&kit).try_into().unwrap();
-    assert!(!kept.is_reversed());
-    assert_eq!(kept.open_amount(), 300_000);
 }

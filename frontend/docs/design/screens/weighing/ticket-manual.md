@@ -60,7 +60,7 @@ On a phone the mark goes with the badges at the bottom ("[No estoque] [Manual] [
 
 "Limpar filtros" clears Origem too. The list opens on "Últimos 7 dias": a retroactive manual ticket is found by the number in the search together with "Todo o período", and the form takes the person to the ticket itself after saving.
 
-No mark "Possível duplicado" on both tickets (S4, replaced by the user on 2026-12-29): the later of a typed and a weighed ticket of the same load waits for a person, "Conferir duplicado" (`ticket-do-not-post.md`).
+Room for S4: the "Possível duplicado" mark goes in the same wrapping marks row, and its filter in "Mais filtros"; nothing is drawn now.
 
 ### Row menu
 
@@ -92,7 +92,7 @@ A manual ticket is the same page with the scale taken out and the typing put in.
 
 ### Blocks that do not appear (AC-18)
 
-The scale block, the redo notice, "Excluído na balança" and its decisions, the badges of `ticket-scale-status.md`, the row "Balança", "ID na balança" and "Pesagem avulsa" of "O ticket", the "Na balança" column and every "Vincular" or "Trocar vínculo" button of "Produto e participantes", and the "Aguardando vínculo" block with its "Falta:" list and the bell sentence (AC-2).
+The scale block, the redo notice, "Excluído na balança" and its decisions, the badges of `ticket-scale-status.md`, the row "Balança", "ID na balança" and "Pesagem avulsa" of "O ticket", the "Na balança" column and every "Vincular" or "Trocar vínculo" button of "Produto e participantes", and the "Aguardando vínculo" block with its "Falta:" list and the 24-hour WhatsApp sentence (AC-2).
 
 ### The status block
 
@@ -104,13 +104,9 @@ The same table as `ticket.md`, with these changes:
 | Aguardando vínculo | never |
 | Recusado pelo estoque, `product_not_found` | "O produto do ticket não existe mais no estoque. Corrija o ticket, escolha outro produto e relance." Button "Corrigir ticket" (`default`) beside "Relançar no estoque" |
 | `product_unit_not_kilogram` | "O produto do ticket não é medido em quilos. Corrija o ticket, escolha um produto em quilos e relance." "Corrigir ticket" |
-| `application_required` | "Defensivo e fertilizante da companhia só saem por aplicação no talhão. Se for venda ou devolução ao fornecedor, corrija o ticket e informe o comprador; se foi usado na lavoura, registre a aplicação." "Corrigir ticket" |
 | `owner_not_found` | "O produtor do ticket não existe mais no sistema. Corrija o ticket, escolha outro produtor e relance." "Corrigir ticket" |
 | the others (`insufficient_stock`, `harvest_not_found`, `invalid`, any other) | as today; where today's text says "Vincule o código…", the manual wording is the one above |
-| Esperando aprovação | "Este ticket foi digitado à mão. Ele só entra no estoque depois que um responsável aprovar." Buttons "Aprovar" (`default`) and "Recusar ticket" (`outline`) for the owner and `manual_ticket:manage`; for the others, "Peça ao dono ou a quem tem a permissão «Aprovar ticket manual»." No "Relançar no estoque" |
-| Recusado na aprovação | "Um responsável recusou este ticket. Ele não entra no estoque.", "Recusado por" (name and time), "Motivo", "Quando alguém corrigir o ticket, ele volta a esperar aprovação."; "Aprovar" for who may |
-| Lançamento desfeito | as today. When it changed after the approval, one more line: "O ticket mudou e precisa de aprovação. Falta relançar: só depois disso um responsável pode aprovar." |
-| No estoque, Aguardando o estoque, Desfazendo | as today |
+| No estoque, Aguardando o estoque, Desfazendo, Lançamento desfeito | as today |
 
 ### New section "Lançamento manual" (AC-17)
 
@@ -120,9 +116,8 @@ Right under the status block, before "O ticket". A `dl` of `LabeledValue`:
 |---|---|---|
 | Lançado por | the person's name; "Ex-membro" when the user is no longer a member | `manual.created_by_name` |
 | Lançado em | `DateTime` | `created_at` |
-| Motivo | the reason's words ("Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel") or, for "Outro", "Outro: {texto}"; "Não informado" when nobody gave one (the API keeps `other` with that text; BAL-43) | `manual.reason`, `manual.reason_text` |
+| Motivo | the reason's words ("Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel") or, for "Outro", "Outro: {texto}" | `manual.reason`, `manual.reason_text` |
 | Nº do documento de origem | the text, or "—" with the hidden text "não informado" | `manual.source_document` |
-| Aprovado por | the name and the time, only on an approved ticket | `manual.approval` |
 
 The reason's text and the plates are personal fields: they are on this page only, never in a toast or a live message.
 
@@ -130,20 +125,17 @@ The reason's text and the plates are personal fields: they are on this page only
 
 | Part | Manual ticket |
 |---|---|
-| O ticket | "Número" (M-12), "Sentido", "1ª pesagem", "2ª pesagem" (when the 1ª was left empty it shows the same time as the 2ª, as the API stores it) and "Nota", as in `ticket.md`; the plates are in "Transporte" as in `ticket-scale-status.md` |
+| O ticket | "Número" (M-12), "Sentido", "1ª pesagem", "2ª pesagem" (when the 1ª was left empty it shows the same time as the 2ª, as the API stores it); the plates are in "Transporte" as in `ticket-scale-status.md` |
 | Pesos | as today (bruto, tara, líquido, descontos "0 kg", final, the badge "Peso do estoque"). The "Sacas" column follows the product's category |
-| Descontos | as today, with the five fixed kinds; "Medido" is always empty |
+| Descontos | absent in S1 (a manual ticket has none until S2) |
 | Produto e participantes | columns "Papel" and "No sistema" only: the product's and the partner's names as links (`/estoque/produtos/{id}`, `/parceiros/{id}`, with the read permissions), "Estoque da companhia" for the producer's own stock, "Parceiro removido" / "Produto removido" in `text-muted-foreground` when the record is gone; no "Sem vínculo" and no action column. The hidden `caption` stays "Produto e participantes do ticket" |
 
 ### Dialogs
 
 | Dialog | Manual ticket |
 |---|---|
-| Aprovar | `ConfirmDialog` "Aprovar o ticket manual M-12?": what the stock records, and the product, producer, customer, date, plates, weights, discounts and, only for grain, harvest to check against the paper. On an exit, who has `stock_balance:read` also sees "Saldo hoje" (of the harvest chosen for the ticket, or of sem safra; when the stock chooses, what it takes from: sem safra and the harvests that began by the day of the weighing, as "Saldo hoje, safras começadas até a pesagem", or, without `harvest:read`, "Saldo hoje, todas as safras") and "Depois desta saída", with "(negativo)" below zero, or, for a product of the company that isn't grain, which the stock refuses, "Falta saldo: o estoque vai recusar até a entrada ser lançada.": they are read as the window opens ("Carregando…"; "Não foi possível ler o saldo agora." when it fails) and never hold "Aprovar". `POST /manual-tickets/{id}/approve`. Toast "Ticket M-12 aprovado e enviado ao estoque." or, when it stops elsewhere, "Ticket M-12 aprovado. Situação do ticket: Conferir duplicado." |
-| Recusar ticket | `ConfirmDialog` "Recusar o ticket manual M-12?" with "Motivo da recusa", required. `POST /manual-tickets/{id}/refuse`. Toast "Ticket M-12 recusado." |
-| Both, answered 409 `conflict`, 422 `manual_ticket_not_waiting` or 404 | the message in the dialog, only "Fechar", and the page reads the ticket again. After deciding, focus goes to the situation's heading |
 | Desfazer lançamento | as today |
-| Relançar no estoque | as today (the safra picker, the weight line, the approval line of `ticket.md`) |
+| Relançar no estoque | as today (the safra picker, the weight line) |
 | Remover | text "Ele sai da lista de tickets e nunca entra no estoque. O número M-12 não será usado de novo. Esta ação não pode ser desfeita." (the sentence about the scale not sending it again is a scale ticket's); the rest as today |
 | Marcar como avulsa | not offered |
 
@@ -160,15 +152,14 @@ A manual ticket is corrected with the same page, the same reason, the same "Corr
 | Field | Manual ticket |
 |---|---|
 | Código do ticket | **not a field**: "Número M-12" as a `LabeledValue` with the helper "O número é do sistema e não muda." |
-| Nº do documento de origem (opcional) | `Input`, at most 60 characters, free in every situation (it does not move the stock); API `source_document` (ADR 0049 D12) |
-| Motivo do lançamento manual | never corrected (ADR 0049 D12): shown as a `LabeledValue` under the heading "Ticket" ("Lançado em {data}: Pesado em outra balança"; for "Outro" only the words "Outro", the text stays on the ticket's page; without a reason, "Não informado"), so the person sees why the ticket exists while changing it |
-| Placa do cavalo | free always. A ticket that has one keeps one (BAL-43): the label has no " (opcional)", the plate changes, and left empty the API's "Informe a placa do cavalo." shows under the field. An old ticket typed without a plate keeps " (opcional)" and is corrected as it is |
-| Sentido, Peso bruto, Tara, 1ª e 2ª pesagem, Placas da carreta | as today, locked the same way while the ticket is in the stock; the trailer plates are **at most 5** (the "Adicionar placa da carreta" button is disabled at 5, with "No máximo 5 placas da carreta.") |
+| Nº do documento de origem (opcional) | `Input`, at most 200 characters, free in every situation (it does not move the stock); API `source_document` (ADR 0049 D12) |
+| Motivo do lançamento manual | never corrected (ADR 0049 D12): shown as a `LabeledValue` under the heading "Ticket" ("Lançado em {data}: Pesado em outra balança"; for "Outro" only the words "Outro", the text stays on the ticket's page), so the person sees why the ticket exists while changing it |
+| Sentido, Peso bruto, Tara, 1ª e 2ª pesagem, Placa do cavalo, Placas da carreta | as today, locked the same way while the ticket is in the stock; the trailer plates are **at most 5** (the "Adicionar placa da carreta" button is disabled at 5, with "No máximo 5 placas da carreta.") |
 | Produto | `ProductCombobox` (kilograms only, as in the form), **required** (not clearable); moves the stock, so locked while it is in the stock. The messages: "Escolha o produto." · "O ticket só aceita produto medido em quilos." |
 | Produtor | `PartnerCombobox` with "Estoque da companhia" first; required; locked in the stock |
 | Cliente | `PartnerCombobox`, clearable; locked in the stock |
 | Transportadora, Motorista, Cerealista | `PartnerCombobox`, clearable; free always |
-| Descontos | the five percentages of `ticket-manual-form.md`, under the weights, on an Entrada only; locked with the weights while the ticket is in the stock, as one value ("Umidade 4%, Impureza 1%"). Changing a weight shows the new kilograms at once. A ticket changed to Saída loses its discounts, and the summary says so |
+| Descontos | **section absent** in S1 (S2) |
 | Pesagem avulsa | **absent** (AC-11) |
 
 The pickers never say "código", "Sem vínculo", or "Vincular": they pick records (6.12), and the placeholders are "Escolha o produto", "Escolha o produtor", "Escolha o cliente", "Escolha a transportadora", "Escolha o motorista", "Escolha a cerealista". Without `product:read` or `partner:read` the picker is replaced by the current value and "Você não tem permissão para ver os produtos." (or "os parceiros."), as 6.12 says. The names in the summary of "O que vai mudar" are the registry's: "Produtor: de João da Silva para Magno." (no "código"). The field registry of `ticket.md` gains `source_document` = "Nº do documento de origem".
@@ -209,4 +200,4 @@ Not a screen: AC-19 (other modules read it as a ticket), AC-20 (audit), AC-21 (e
 
 - Q-A1 (ADR 0049): whether the closed-safra refusal also holds on a correction and on a person's repost. Q-M6: whether the no-future-date rule holds on a correction.
 - The API names of this file are the ADR's (proposed) and wait for the built contract.
-- Slice S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in "Mais dados" of the form) adds to these places and is not designed.
+- Slices S2 (discounts: the section "Descontos" in the ticket, the correction and the form), S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in step 3 of the form), and S4 (the mark "Possível duplicado") add to these places and are not designed.

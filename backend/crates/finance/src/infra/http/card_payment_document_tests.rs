@@ -1,7 +1,6 @@
 use shared_kernel::{DomainError, UseCaseError};
 
 use super::*;
-use crate::application::usecases::card::get_bill::{GetCardBillRequest, GetCardBillUseCase};
 use crate::application::usecases::document::link::{
     LinkDocumentUseCase, UnlinkDocumentUseCase, UnlinkOutcome,
 };
@@ -215,7 +214,7 @@ async fn the_receipt_of_a_bill_with_a_payroll_purchase_is_restricted(pool: PgPoo
         .owner(Method::DELETE, &at("card-bill-payments", &paid), None)
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    api.ok(Method::DELETE, &at("settlements", &bought), reversal())
+    api.ok(Method::DELETE, &at("settlements", &bought), None)
         .await;
     let attaching = docs
         .create(
@@ -243,53 +242,6 @@ async fn the_receipt_of_a_bill_with_a_payroll_purchase_is_restricted(pool: PgPoo
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_receipt_of_a_bill_stays_restricted_when_its_payroll_purchase_changes_category(
-    pool: PgPool,
-) {
-    let api = api(&pool).await;
-    let docs = docs_of(&api).await;
-    let (bought, _, paid) = paid_bill(&api).await;
-    let receipt = docs
-        .attach(form(DocType::Comprovante, &[target(&paid)]), pdf("fatura"))
-        .await;
-    let title_id: Uuid = bought["title_id"].as_str().unwrap().parse().unwrap();
-    let ordinary: Uuid = sqlx::query_scalar("SELECT category_id FROM finance.titles WHERE id = $1")
-        .bind(title_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    sqlx::query(
-        "WITH folha AS (
-           INSERT INTO finance.categories (id, company_id, name, kind, is_payroll, created_at)
-           VALUES ($1, $2, 'Folha exemplo', 'expense', true, now()) RETURNING id)
-         UPDATE finance.titles SET category_id = folha.id FROM folha WHERE titles.id = $3",
-    )
-    .bind(Uuid::now_v7())
-    .bind(api.company_id)
-    .bind(title_id)
-    .execute(&pool)
-    .await
-    .unwrap();
-    assert_eq!(listed(&docs, docs.clerk(), &paid).await, 0);
-
-    api.ok(
-        Method::PATCH,
-        &format!("/titles/{title_id}"),
-        Some(json!({ "category_id": ordinary })),
-    )
-    .await;
-
-    assert_eq!(listed(&docs, docs.clerk(), &paid).await, 0);
-    assert_eq!(listed(&docs, docs.owner(), &paid).await, 1);
-    assert!(
-        find_payroll_record_ids(&pool, api.company_id)
-            .await
-            .unwrap()
-            .contains(&receipt.view.links[0].link.id)
-    );
-}
-
-#[sqlx::test(migrations = false)]
 async fn a_payroll_title_once_bought_by_card_keeps_the_bill_restricted(pool: PgPool) {
     let api = api(&pool).await;
     let docs = docs_of(&api).await;
@@ -312,7 +264,7 @@ async fn a_payroll_title_once_bought_by_card_keeps_the_bill_restricted(pool: PgP
     .await
     .unwrap();
     for bought in [&payroll, &ordinary] {
-        api.ok(Method::DELETE, &at("settlements", bought), reversal())
+        api.ok(Method::DELETE, &at("settlements", bought), None)
             .await;
     }
     let purge = |bought: &Value| format!("/titles/{}/purge", bought["title_id"].as_str().unwrap());
@@ -382,67 +334,6 @@ async fn a_payment_says_to_who_has_no_folha_that_its_documents_are_restricted(po
         .await;
     assert_eq!(restricted(Some(READS)).await, true);
     assert_eq!(restricted(None).await, false);
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_assistant_is_told_of_a_receipt_also_on_the_title_of_an_employee(pool: PgPool) {
-    let api = api(&pool).await;
-    let docs = docs_of(&api).await;
-    let (_, bill, paid) = paid_bill(&api).await;
-    let title = api
-        .created(
-            "/titles",
-            json!({
-                "kind": "payable", "description": "Outra conta", "partner_id": api.producer,
-                "category_id": api.category("Impostos").await,
-                "installments": [{ "due_on": "2026-04-10", "amount": 100 }]
-            }),
-        )
-        .await;
-    docs.kit
-        .partners
-        .set(api.company_id, api.producer, "Pessoa Exemplo");
-    let on_title = LinkTarget::Title(id(&title).parse().unwrap());
-    docs.attach(
-        form(DocType::Outro, &[target(&paid), on_title]),
-        pdf("fatura"),
-    )
-    .await;
-    let restricted = async |actor: Actor| {
-        GetCardBillUseCase::new(repositories(&pool), docs.kit.ports.clone())
-            .handle(
-                &actor,
-                GetCardBillRequest {
-                    id: id(&bill).parse().unwrap(),
-                },
-            )
-            .await
-            .unwrap()
-            .data
-            .payments[0]
-            .documents_restricted
-    };
-    let assistant = || {
-        Actor::assistant(
-            None,
-            api.user_id,
-            api.company_id,
-            true,
-            BTreeSet::new(),
-            shared_kernel::AssistantReach::Member,
-            Uuid::now_v7(),
-        )
-    };
-    assert!(!restricted(assistant()).await);
-
-    docs.kit.partners.set_types(
-        api.company_id,
-        api.producer,
-        &[shared_kernel::value_objects::PartnerType::Employee],
-    );
-
-    assert!(restricted(assistant()).await);
-    assert!(!restricted(docs.clerk()).await);
 }
 
 #[sqlx::test(migrations = false)]

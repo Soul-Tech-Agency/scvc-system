@@ -1,6 +1,7 @@
-//! AC-10 of #157 (purchase-above-balance): the preview of
-//! `finance_purchase_register` refuses a purchase above what the producer has,
-//! with the API's message; the balance is the preview's company's.
+//! AC-3b (H4b, negative-producer-balance): the preview of
+//! `finance_purchase_register` shows the negative-balance line when the
+//! purchase takes the producer below zero, and only then does the write carry
+//! `confirm_negative_balance`; the balance is the preview's company's.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -24,14 +25,13 @@ const STORED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b6";
 const CONTRACT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b7";
 const FIXED_CONTRACT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ba";
 const DENIED_CONTRACT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000bb";
+/// Its balance row carries no names (null), as F1 of the H4b QA.
+const NAMELESS_HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b8";
+/// Its balance row carries no names and the harvest record has none either.
+const UNNAMED_HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b9";
 const API_MESSAGE: &str =
-    "O produtor tem 50,00 sc (3.000 kg) nesta safra. A compra não pode passar disso.";
-const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
-const NOTE_UNANSWERED: &str = "Nota do produtor não informada: se a empresa retém imposto, a compra só é lançada com a resposta. O produtor tem nota, emitida ou a emitir?";
-const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
-const NOTE_MISSING: &str = "Nota do produtor não informada.";
-const DUE_UNREAD: &str = "Não consegui ver o vencimento; confira na conta depois de gravar.";
-const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele voltam a valer; se houver imposto retido, o valor a pagar diminui.";
+    "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
+const NEW_PREVIEW: &str = "A compra deixaria o saldo do produtor negativo, e a prévia não mostrou isso. Gere uma nova prévia; se o saldo não puder ser conferido, lance a compra pela tela.";
 
 const fn sc(sacks: i64) -> i64 {
     sacks * 60_000
@@ -44,6 +44,8 @@ struct Ledger {
     balances: HashMap<String, i64>,
     reads: Vec<(Option<String>, HashMap<String, String>)>,
     posted: Vec<Value>,
+    /// Every path the fake API was asked for, in order.
+    paths: Vec<String>,
 }
 
 type State = Arc<Mutex<Ledger>>;
@@ -64,6 +66,7 @@ async fn server() -> (super::Server, State) {
     }
     let reads = state.clone();
     let writes = state.clone();
+    let seen = state.clone();
     let server = server_with(move |resource| {
         write_api(resource, Shared::default())
             .route(
@@ -91,12 +94,17 @@ async fn server() -> (super::Server, State) {
                                 company.clone()
                             };
                             let quantity = ledger.balances.get(&company).copied().unwrap_or_default();
+                            let named = !matches!(
+                                harvest.as_deref(),
+                                Some(NAMELESS_HARVEST | UNNAMED_HARVEST)
+                            );
+                            let name = |name: &str| named.then(|| name.to_owned());
                             Json(json!({ "data": [{
-                                "company_id": owner, "product_id": PRODUCT, "product_name": "Soja",
+                                "company_id": owner, "product_id": PRODUCT, "product_name": name("Soja"),
                                 "category": "grain", "subcategory": "soybean", "unit": "kg",
-                                "owner_id": PRODUCER, "owner_name": "João Silva",
+                                "owner_id": PRODUCER, "owner_name": name("João Silva"),
                                 "harvest_id": harvest,
-                                "harvest_name": harvest.as_ref().map(|_| "2025/26"),
+                                "harvest_name": harvest.as_ref().and_then(|_| name("2025/26")),
                                 "quantity": quantity, "value": 0, "average_cost": null,
                                 "negative": quantity < 0,
                             }], "meta": { "page": 1, "per_page": 20, "total": 1 } }))
@@ -104,6 +112,19 @@ async fn server() -> (super::Server, State) {
                         }
                     },
                 ),
+            )
+            .route(
+                "/products/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": { "id": id, "name": "Milho" } }))
+                }),
+            )
+            .route(
+                "/harvests/{id}",
+                get(|Path(id): Path<String>| async move {
+                    let name = (id != UNNAMED_HARVEST).then_some("2024/25");
+                    Json(json!({ "data": { "id": id, "name": name } }))
+                }),
             )
             .route(
                 "/contracts/{id}",
@@ -133,22 +154,26 @@ async fn server() -> (super::Server, State) {
                         let quantity = body["quantity"].as_i64().unwrap_or_default();
                         let balance = ledger.balances.get(&company).copied().unwrap_or_default();
                         let after = balance - quantity;
-                        if after < 0 {
+                        if after < 0 && body["confirm_negative_balance"] != true {
                             return (
                                 StatusCode::UNPROCESSABLE_ENTITY,
                                 Json(json!({ "error": {
-                                    "code": "purchase_above_balance", "message": API_MESSAGE,
-                                    "field": "quantity",
+                                    "code": "negative_balance_unconfirmed", "message": API_MESSAGE,
                                 } })),
                             )
                                 .into_response();
                         }
                         ledger.balances.insert(company, after);
+                        let negative: Vec<Value> = if after < 0 {
+                            vec![json!({ "product_id": PRODUCT, "owner_id": PRODUCER, "quantity": after })]
+                        } else {
+                            vec![]
+                        };
                         (
                             StatusCode::CREATED,
                             Json(json!({
                                 "data": { "id": STORED, "quantity": quantity, "status": "pending" },
-                                "negative_balances": [],
+                                "negative_balances": negative,
                             })),
                         )
                             .into_response()
@@ -158,14 +183,21 @@ async fn server() -> (super::Server, State) {
             .route(
                 "/purchases/{id}",
                 get(|Path(id): Path<String>| async move {
-                    let note = (id == CONTRACT).then_some("without_note");
                     Json(json!({ "data": {
-                        "producer_note": note,
                         "id": id, "producer_id": PRODUCER, "product_id": PRODUCT,
                         "quantity": sc(30), "contract_id": null, "status": "priced", "version": 1,
                     } }))
                 }),
             )
+            .layer(axum::middleware::from_fn(
+                move |request: axum::extract::Request, next: axum::middleware::Next| {
+                    let seen = seen.clone();
+                    async move {
+                        seen.lock().unwrap().paths.push(request.uri().path().to_owned());
+                        next.run(request).await
+                    }
+                },
+            ))
     })
     .await;
     (server, state)
@@ -213,64 +245,79 @@ async fn apply_as(server: &super::Server, token: &str, shown: &Value) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-/// The line of a balance that couldn't be read (at most one).
+/// The item's balance line: the negative one or the fallback (at most one).
 fn balance_line(shown: &Value, index: usize) -> Option<String> {
     let lines: Vec<String> = shown["items"][index]["lines"]
         .as_array()
         .unwrap()
         .iter()
         .filter_map(Value::as_str)
-        .filter(|line| line.contains("saldo"))
+        .filter(|line| line.contains("saldo") || line.contains("Saldo"))
         .map(str::to_owned)
         .collect();
     assert!(lines.len() <= 1, "{shown}");
     lines.into_iter().next()
 }
 
-fn ready(shown: &Value, index: usize) -> bool {
-    shown["items"][index].get("check").is_none()
-}
-
-/// The message of an item refused for passing what the producer has; nothing can be applied.
-fn refused(shown: &Value, index: usize) -> String {
-    let item = &shown["items"][index];
-    assert_eq!(item["ready"], false, "{shown}");
-    assert_eq!(item["check"]["code"], "purchase_above_balance", "{shown}");
-    assert_eq!(item["check"]["hint"], Value::Null, "{shown}");
-    assert_eq!(shown["apply"], Value::Null, "{shown}");
-    item["check"]["message"].as_str().unwrap().to_owned()
-}
-
-fn only(amount: &str) -> String {
-    format!("O produtor tem {amount}. A compra não pode passar disso.")
-}
-
-#[tokio::test]
-async fn a_purchase_above_the_balance_is_not_ready_and_offers_no_confirmation() {
-    let (server, state) = server().await;
-    let fixation = json!({ "contract": { "contract_id": CONTRACT } });
-
-    for item in [
-        register(sc(130), Some(HARVEST)),
-        register_with(sc(101), Some(HARVEST), PRODUCT, fixation),
-    ] {
-        let shown = preview(&server, json!([item])).await;
-        assert_eq!(
-            refused(&shown, 0),
-            only("100,00 sc (6.000 kg) nesta safra"),
-            "{shown}"
-        );
-        assert_eq!(
-            shown["items"][0]["lines"],
-            json!(["Empresa: Fazenda Boa"]),
-            "{shown}"
-        );
+fn flagged(shown: &Value, index: usize) -> bool {
+    let body = &shown["apply"]["items"][index]["body"];
+    match body.get("confirm_negative_balance") {
+        None => false,
+        Some(Value::Bool(true)) => true,
+        other => panic!("unexpected flag {other:?} in {shown}"),
     }
-    assert!(state.lock().unwrap().posted.is_empty());
 }
 
+fn line(falta: &str, saldo: &str) -> String {
+    format!(
+        "Saldo negativo: esta compra deixa o saldo de João Silva em Soja, safra 2025/26, negativo em {falta} sc (hoje: {saldo} sc). Ao confirmar, a compra é lançada mesmo assim."
+    )
+}
+
+// AC-3b 1 and 2: the line, then the confirmed write carries the flag and is recorded in full.
 #[tokio::test]
-async fn a_balance_below_zero_or_with_no_row_sells_nothing() {
+async fn a_purchase_below_zero_shows_the_line_and_its_write_is_confirmed() {
+    let (server, state) = server().await;
+
+    let shown = preview(&server, json!([register(sc(130), Some(HARVEST))])).await;
+    assert_eq!(
+        balance_line(&shown, 0).as_deref(),
+        Some(line("30,00", "100,00").as_str())
+    );
+    assert_ne!(shown["items"][0]["ready"], false, "{shown}");
+    assert!(flagged(&shown, 0));
+
+    let answer = apply_as(&server, FULL, &shown).await;
+    assert_eq!(answer["items"][0]["status"], "done", "{answer}");
+    let ledger = state.lock().unwrap();
+    assert_eq!(ledger.posted.len(), 1);
+    assert_eq!(ledger.posted[0]["confirm_negative_balance"], true);
+    assert_eq!(ledger.posted[0]["quantity"], sc(130));
+    assert_eq!(ledger.balances[COMPANY], -sc(30));
+}
+
+// AC-3b 1: a contract fixation of a purchase contract is the same write.
+#[tokio::test]
+async fn a_purchase_contract_fixation_shows_the_line_too() {
+    let (server, _) = server().await;
+
+    let fixation = register_with(
+        sc(101),
+        Some(HARVEST),
+        PRODUCT,
+        json!({ "contract": { "contract_id": CONTRACT } }),
+    );
+    let shown = preview(&server, json!([fixation])).await;
+    assert_eq!(
+        balance_line(&shown, 0).as_deref(),
+        Some(line("1,00", "100,00").as_str())
+    );
+    assert!(flagged(&shown, 0));
+}
+
+// AC-3b 1: a balance already negative is shown with its minus sign; a balance with no row is zero.
+#[tokio::test]
+async fn the_balance_before_keeps_its_sign_and_no_row_reads_as_zero() {
     let (server, state) = server().await;
     state
         .lock()
@@ -278,14 +325,28 @@ async fn a_balance_below_zero_or_with_no_row_sells_nothing() {
         .balances
         .insert(COMPANY.to_owned(), -sc(5));
 
-    for (harvest, has) in [
-        (Some(HARVEST), "0,00 sc (0 kg) nesta safra"),
-        (Some(EMPTY_HARVEST), "0,00 sc (0 kg) nesta safra"),
-        (None, "0,00 sc (0 kg) sem safra"),
-    ] {
-        let shown = preview(&server, json!([register(sc(2), harvest)])).await;
-        assert_eq!(refused(&shown, 0), only(has), "{shown}");
-    }
+    let shown = preview(&server, json!([register(sc(10), Some(HARVEST))])).await;
+    assert_eq!(
+        balance_line(&shown, 0).as_deref(),
+        Some(line("15,00", "-5,00").as_str())
+    );
+
+    let shown = preview(&server, json!([register(sc(2), Some(EMPTY_HARVEST))])).await;
+    assert_eq!(
+        balance_line(&shown, 0).as_deref(),
+        Some(
+            "Saldo negativo: esta compra deixa o saldo de X em Milho, safra 2024/25, negativo em 2,00 sc (hoje: 0,00 sc). Ao confirmar, a compra é lançada mesmo assim."
+        )
+    );
+    assert!(flagged(&shown, 0));
+
+    let shown = preview(&server, json!([register(sc(10), None)])).await;
+    assert_eq!(
+        balance_line(&shown, 0).as_deref(),
+        Some(
+            "Saldo negativo: esta compra deixa o saldo de João Silva em Soja, sem safra, negativo em 15,00 sc (hoje: -5,00 sc). Ao confirmar, a compra é lançada mesmo assim."
+        )
+    );
     let reads = &state.lock().unwrap().reads;
     let without = &reads.last().unwrap().1;
     assert_eq!(
@@ -300,27 +361,47 @@ async fn a_balance_below_zero_or_with_no_row_sells_nothing() {
     );
 }
 
+// AC-3b 3: no negative, no line, no flag; a flag the model put in the body is dropped.
 #[tokio::test]
-async fn a_purchase_of_the_whole_balance_is_applied_and_carries_no_confirmation() {
+async fn a_purchase_the_balance_covers_has_no_line_and_no_flag() {
     let (server, state) = server().await;
 
-    let shown = preview(&server, json!([register(sc(100), Some(HARVEST))])).await;
-    assert!(ready(&shown, 0), "{shown}");
-    assert_eq!(balance_line(&shown, 0), None);
-
+    for item in [
+        register(sc(100), Some(HARVEST)),
+        register_with(
+            sc(40),
+            Some(HARVEST),
+            PRODUCT,
+            json!({ "confirm_negative_balance": true }),
+        ),
+    ] {
+        let shown = preview(&server, json!([item])).await;
+        assert_eq!(balance_line(&shown, 0), None, "{shown}");
+        assert!(!flagged(&shown, 0));
+        assert!(
+            shown["items"][0]["after"]
+                .get("confirm_negative_balance")
+                .is_none()
+        );
+    }
+    let shown = preview(&server, json!([register(sc(60), Some(HARVEST))])).await;
     let answer = apply_as(&server, FULL, &shown).await;
     assert_eq!(answer["items"][0]["status"], "done", "{answer}");
-    let ledger = state.lock().unwrap();
-    assert_eq!(ledger.balances[COMPANY], 0);
-    assert!(ledger.posted[0].get("confirm_negative_balance").is_none());
+    assert!(
+        state.lock().unwrap().posted[0]
+            .get("confirm_negative_balance")
+            .is_none()
+    );
 }
 
+// AC-3b 4: the balance changed after a preview without the line: nothing written, the API's
+// message, a new preview asked; the flag was never added.
 #[tokio::test]
-async fn a_balance_that_fell_after_the_preview_answers_the_apis_refusal() {
+async fn a_balance_that_fell_after_the_preview_fails_the_item_and_asks_a_new_preview() {
     let (server, state) = server().await;
 
     let shown = preview(&server, json!([register(sc(80), Some(HARVEST))])).await;
-    assert!(ready(&shown, 0), "{shown}");
+    assert_eq!(balance_line(&shown, 0), None);
     state
         .lock()
         .unwrap()
@@ -330,31 +411,112 @@ async fn a_balance_that_fell_after_the_preview_answers_the_apis_refusal() {
     let answer = apply_as(&server, FULL, &shown).await;
     let item = &answer["items"][0];
     assert_eq!(item["status"], "failed", "{answer}");
-    assert_eq!(item["code"], "purchase_above_balance");
+    assert_eq!(item["code"], "negative_balance_unconfirmed");
     assert_eq!(item["message"], API_MESSAGE);
-    assert_eq!(state.lock().unwrap().balances[COMPANY], sc(50));
+    assert_eq!(item["hint"], NEW_PREVIEW);
+    let ledger = state.lock().unwrap();
+    assert_eq!(ledger.balances[COMPANY], sc(50));
+    assert!(ledger.posted[0].get("confirm_negative_balance").is_none());
 }
 
+// AC-3b 5: the balance cannot be read: the fallback line and never the flag.
 #[tokio::test]
-async fn an_unreadable_balance_says_so_and_leaves_the_answer_to_the_api() {
-    let (server, _) = server().await;
+async fn an_unreadable_balance_shows_the_fallback_and_never_confirms() {
+    let (server, state) = server().await;
 
-    let item = register_with(sc(1_000), Some(HARVEST), BROKEN_PRODUCT, json!({}));
+    let item = register_with(
+        sc(1_000),
+        Some(HARVEST),
+        BROKEN_PRODUCT,
+        json!({ "confirm_negative_balance": true }),
+    );
     let shown = preview(&server, json!([item])).await;
     assert_eq!(
         balance_line(&shown, 0).as_deref(),
         Some(
-            "Não foi possível conferir o saldo de X agora. Se a compra passar do que ele tem, ela não será lançada."
+            "Não foi possível conferir o saldo de X agora. Se a compra deixar o saldo negativo, ela não será lançada."
         )
     );
-    assert!(ready(&shown, 0), "{shown}");
+    assert_ne!(shown["items"][0]["ready"], false, "{shown}");
+    assert!(!flagged(&shown, 0));
 
     let answer = apply_as(&server, FULL, &shown).await;
     assert_eq!(answer["items"][0]["status"], "failed", "{answer}");
-    assert_eq!(answer["items"][0]["code"], "purchase_above_balance");
+    assert_eq!(answer["items"][0]["hint"], NEW_PREVIEW, "{answer}");
+    assert!(
+        state.lock().unwrap().posted[0]
+            .get("confirm_negative_balance")
+            .is_none()
+    );
 }
 
-// The balance read is the preview company's; another company's row never counts.
+// F1 (H4b QA): a balance row without names never prints a placeholder; the
+// names come from the records, and a name still unreadable gives the fallback
+// line with no flag (AC-3b has no name fallback for the negative line).
+#[tokio::test]
+async fn a_row_without_names_takes_them_from_the_records_or_falls_back() {
+    let (server, state) = server().await;
+
+    let shown = preview(&server, json!([register(sc(102), Some(NAMELESS_HARVEST))])).await;
+    assert_eq!(
+        balance_line(&shown, 0).as_deref(),
+        Some(
+            "Saldo negativo: esta compra deixa o saldo de X em Milho, safra 2024/25, negativo em 2,00 sc (hoje: 100,00 sc). Ao confirmar, a compra é lançada mesmo assim."
+        ),
+        "{shown}"
+    );
+    assert!(flagged(&shown, 0));
+
+    let shown = preview(&server, json!([register(sc(102), Some(UNNAMED_HARVEST))])).await;
+    assert_eq!(
+        balance_line(&shown, 0).as_deref(),
+        Some(
+            "Não foi possível conferir o saldo de X agora. Se a compra deixar o saldo negativo, ela não será lançada."
+        ),
+        "{shown}"
+    );
+    assert!(!flagged(&shown, 0));
+    assert_ne!(shown["items"][0]["ready"], false, "{shown}");
+    assert!(!shown.to_string().contains('?'), "{shown}");
+    assert!(
+        state
+            .lock()
+            .unwrap()
+            .reads
+            .iter()
+            .all(|(company, _)| company.as_deref() == Some(COMPANY))
+    );
+}
+
+// L-3 (H4b Code Review): names are read only for the negative line; a purchase
+// the balance covers, on a nameless row whose record has no name either,
+// shows no line, reads no name and carries no flag.
+#[tokio::test]
+async fn a_covered_purchase_on_a_nameless_row_reads_no_name_and_shows_no_line() {
+    let (server, state) = server().await;
+
+    let shown = preview(&server, json!([register(sc(40), Some(UNNAMED_HARVEST))])).await;
+    assert_eq!(balance_line(&shown, 0), None, "{shown}");
+    assert!(!flagged(&shown, 0));
+    assert_ne!(shown["items"][0]["ready"], false, "{shown}");
+    let ledger = state.lock().unwrap();
+    assert!(
+        ledger.paths.iter().any(|path| path == "/stock-balances"),
+        "{:?}",
+        ledger.paths
+    );
+    assert!(
+        !ledger.paths.iter().any(|path| {
+            ["/partners/", "/products/", "/harvests/"]
+                .iter()
+                .any(|prefix| path.starts_with(prefix))
+        }),
+        "{:?}",
+        ledger.paths
+    );
+}
+
+// AC-3b 6: the balance read is the preview company's; another company's row never counts.
 #[tokio::test]
 async fn the_balance_is_the_preview_company_s_only() {
     let (server, state) = server().await;
@@ -367,10 +529,10 @@ async fn the_balance_is_the_preview_company_s_only() {
     )
     .await;
     assert_eq!(
-        refused(&shown, 0),
-        only("10,00 sc (600 kg) nesta safra"),
-        "{shown}"
+        balance_line(&shown, 0).as_deref(),
+        Some(line("10,00", "10,00").as_str())
     );
+    assert!(flagged(&shown, 0));
     {
         let ledger = state.lock().unwrap();
         assert!(!ledger.reads.is_empty());
@@ -383,8 +545,15 @@ async fn the_balance_is_the_preview_company_s_only() {
             ledger.reads
         );
     }
+    let answer = apply_as(&server, BOTH, &shown).await;
+    assert_eq!(answer["items"][0]["status"], "done", "{answer}");
+    {
+        let ledger = state.lock().unwrap();
+        assert_eq!(ledger.balances[COMPANY], sc(100));
+        assert_eq!(ledger.balances[COMPANY_B], -sc(10));
+    }
 
-    // COMPANY has 100 sc.
+    // COMPANY holds 100 sc, so 20 sc there is no negative.
     let shown = preview_as(
         &server,
         BOTH,
@@ -392,7 +561,7 @@ async fn the_balance_is_the_preview_company_s_only() {
         json!([register(sc(20), Some(HARVEST))]),
     )
     .await;
-    assert!(ready(&shown, 0), "{shown}");
+    assert_eq!(balance_line(&shown, 0), None);
 
     // An answer naming another company's balance is not read as this one's.
     let shown = preview(&server, json!([register(sc(500), Some(STRAY_HARVEST))])).await;
@@ -402,8 +571,10 @@ async fn the_balance_is_the_preview_company_s_only() {
             .starts_with("Não foi possível conferir o saldo"),
         "{shown}"
     );
+    assert!(!flagged(&shown, 0));
 }
 
+// AC-3b 6: other assistant writes are unchanged: a purchase update reads no balance.
 #[tokio::test]
 async fn a_purchase_update_reads_no_balance() {
     let (server, state) = server().await;
@@ -418,7 +589,7 @@ async fn a_purchase_update_reads_no_balance() {
     assert!(state.lock().unwrap().reads.is_empty());
 }
 
-// Items of one batch on the same balance count in sequence, but one refused takes nothing.
+// Items of one batch on the same balance count in sequence.
 #[tokio::test]
 async fn purchases_of_one_batch_count_in_sequence() {
     let (server, state) = server().await;
@@ -427,19 +598,22 @@ async fn purchases_of_one_batch_count_in_sequence() {
         &server,
         json!([
             register(sc(60), Some(HARVEST)),
-            register(sc(60), Some(HARVEST)),
-            register(sc(40), Some(HARVEST))
+            register(sc(60), Some(HARVEST))
         ]),
     )
     .await;
-    assert!(ready(&shown, 0), "{shown}");
+    assert_eq!(balance_line(&shown, 0), None);
+    assert!(!flagged(&shown, 0));
     assert_eq!(
-        refused(&shown, 1),
-        only("40,00 sc (2.400 kg) nesta safra"),
-        "{shown}"
+        balance_line(&shown, 1).as_deref(),
+        Some(line("20,00", "40,00").as_str())
     );
-    assert!(ready(&shown, 2), "{shown}");
-    assert!(state.lock().unwrap().posted.is_empty());
+    assert!(flagged(&shown, 1));
+
+    let answer = apply_as(&server, FULL, &shown).await;
+    assert_eq!(answer["items"][0]["status"], "done", "{answer}");
+    assert_eq!(answer["items"][1]["status"], "done", "{answer}");
+    assert_eq!(state.lock().unwrap().balances[COMPANY], -sc(20));
 }
 
 // #96 AC-12: the moment in Brasília, or that there is none; a named entry or a fixed
@@ -448,7 +622,7 @@ async fn purchases_of_one_batch_count_in_sequence() {
 async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
     let (server, state) = server().await;
     let agreed = "Compra feita em 10/03/2026 às 11:00";
-    let unknown = "Sem hora: vale a última lousa lançada.";
+    let unknown = "Sem hora: vale a lousa do fim do dia.";
 
     for (extra, expected) in [
         (
@@ -495,18 +669,7 @@ async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
     ] {
         let item = register_with(sc(10), Some(HARVEST), PRODUCT, extra.clone());
         let shown = preview(&server, json!([item])).await;
-        let due = if extra["spot_price"].is_null() {
-            vec![]
-        } else {
-            vec![DUE_UNREAD]
-        };
-        let expected = [
-            vec!["Empresa: Fazenda Boa"],
-            expected,
-            vec![NOTE_UNANSWERED],
-            due,
-        ]
-        .concat();
+        let expected = [vec!["Empresa: Fazenda Boa"], expected].concat();
         assert_eq!(shown["items"][0]["lines"], json!(expected), "{extra}");
         assert_eq!(
             shown["apply"]["items"][0]["body"]["purchased_at"],
@@ -515,94 +678,20 @@ async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
     }
 
     let item = register_with(
-        sc(100),
+        sc(130),
         Some(HARVEST),
         PRODUCT,
         json!({ "purchased_at": "2026-03-10T11:00:00-03:00" }),
     );
     let shown = preview(&server, json!([item])).await;
+    assert_eq!(
+        shown["items"][0]["lines"],
+        json!(["Empresa: Fazenda Boa", line("30,00", "100,00"), agreed])
+    );
     let answer = apply_as(&server, FULL, &shown).await;
     assert_eq!(answer["items"][0]["status"], "done", "{answer}");
     assert_eq!(
         state.lock().unwrap().posted[0]["purchased_at"],
         "2026-03-10T11:00:00-03:00"
     );
-}
-
-#[tokio::test]
-async fn a_purchases_preview_says_when_funrural_is_not_withheld_or_the_note_is_unanswered() {
-    let (server, _) = server().await;
-    let note_lines = |shown: &Value| -> Vec<String> {
-        shown["items"][0]["lines"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|line| {
-                line.contains("ota do produtor") || line.contains("impostos desta compra")
-            })
-            .map(str::to_owned)
-            .collect()
-    };
-    let update = |id: &str, body: Value| json!({ "operation_id": "finance_purchase_update", "path_params": { "id": id }, "body": body });
-    let register = |note: &str| {
-        register_with(
-            sc(10),
-            Some(HARVEST),
-            PRODUCT,
-            json!({ "producer_note": note }),
-        )
-    };
-
-    for (item, expected) in [
-        (register("without_note"), vec![WITHOUT_NOTE]),
-        (register("with_note"), vec![]),
-        (register("note_to_come"), vec![]),
-        (
-            register_with(
-                sc(10),
-                Some(HARVEST),
-                PRODUCT,
-                json!({ "withholding_tax_ids": [] }),
-            ),
-            vec![NOTE_UNANSWERED],
-        ),
-        (
-            update(STORED, json!({ "producer_note": "without_note" })),
-            vec![WITHOUT_NOTE],
-        ),
-        (
-            update(STORED, json!({ "withholding_tax_ids": [] })),
-            vec![NOTE_MISSING],
-        ),
-        (
-            update(
-                STORED,
-                json!({ "spot_price": { "board_price_id": STORED } }),
-            ),
-            vec![TAXES_KEPT],
-        ),
-        (
-            update(CONTRACT, json!({ "withholding_tax_ids": [] })),
-            vec![WITHOUT_NOTE],
-        ),
-        (
-            update(CONTRACT, json!({ "producer_note": "with_note" })),
-            vec![NOTE_BACK],
-        ),
-        (
-            update(CONTRACT, json!({ "producer_note": "note_to_come" })),
-            vec![NOTE_BACK],
-        ),
-        (
-            update(
-                CONTRACT,
-                json!({ "producer_note": "with_note", "withholding_tax_ids": [] }),
-            ),
-            vec![],
-        ),
-    ] {
-        let shown = preview(&server, json!([item])).await;
-        assert_eq!(note_lines(&shown), expected, "{item}");
-    }
 }

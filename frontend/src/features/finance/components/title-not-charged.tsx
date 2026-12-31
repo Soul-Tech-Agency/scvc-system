@@ -172,12 +172,7 @@ export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind, comp
   return {
     action,
     live,
-    removeHint:
-      live > 0 && !moneySettlements
-        ? isOwner
-          ? NOT_CHARGED_TEXTS.hasNotCharged
-          : NOT_CHARGED_TEXTS.hasNotChargedAsk
-        : null,
+    removeHint: live > 0 && !moneySettlements ? NOT_CHARGED_TEXTS.hasNotCharged : null,
     seal: live > 0 && title.status !== "not_charged" ? <NotChargedSealBadge kind={words} amount={live} /> : null,
     row:
       live > 0 ? (
@@ -203,7 +198,6 @@ export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind, comp
             description: title.description,
             company: title.counterpart_company_name,
             version: title.version,
-            loads: title.payment_loads,
           })
         }
       />

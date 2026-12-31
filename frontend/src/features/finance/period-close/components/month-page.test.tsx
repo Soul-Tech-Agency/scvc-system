@@ -71,7 +71,8 @@ describe("MonthPage", () => {
     expect(within(table).getByRole("link", { name: "Ver Caixa da balança em 07/2026" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "O que este mês trava" })).toBeInTheDocument();
     expect(screen.getByText("Funrural")).toBeInTheDocument();
-    expect(screen.getByText("O mês fechado ainda não trava o estoque.")).toBeInTheDocument();
+    expect(screen.queryByText("Estoque")).not.toBeInTheDocument();
+    expect(screen.getByText("Neste mês o estoque ainda não fica travado.")).toBeInTheDocument();
     expect(screen.getByText("Conta Caixa da balança reaberta")).toBeInTheDocument();
     expect(screen.getByText("Motivo: “Nota de julho chegou depois.”")).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
@@ -311,11 +312,11 @@ describe("MonthPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Reabrir Sicredi Principal em 07/2026?" });
     expect(within(dialog).getByText("Fechada em 03/08/2026 por Magno.")).toBeInTheDocument();
     expect(document.activeElement).toBe(within(dialog).getByLabelText("Motivo"));
-    expect(await within(dialog).findByText("O mês 07/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários)")).toBeInTheDocument();
+    expect(await within(dialog).findByText("O mês 07/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)")).toBeInTheDocument();
     expect(within(dialog).getByText("Sicredi Principal em 08/2026")).toBeInTheDocument();
-    expect(within(dialog).getByText("O mês 08/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários)")).toBeInTheDocument();
+    expect(within(dialog).getByText("O mês 08/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)")).toBeInTheDocument();
     expect(
-      await within(dialog).findByText("Os outros donos serão avisados aqui no sistema, com o seu nome e o motivo."),
+      await within(dialog).findByText("Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo."),
     ).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Motivo"), "curto");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir conta" }));
@@ -341,7 +342,7 @@ describe("MonthPage", () => {
     expect(within(dialog).getByText("Fica registrado quem reabriu e o motivo.")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        "Só o mês reabre: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários deste mês voltam a aceitar alterações. As contas continuam fechadas.",
+        "Só o mês reabre: notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias deste mês voltam a aceitar alterações. As contas continuam fechadas.",
       ),
     ).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Motivo"), "Nota atrasada de julho.");
@@ -358,7 +359,7 @@ describe("MonthPage", () => {
     const button = await screen.findByRole("button", { name: "Fechar mês" });
     expect(button).toBeDisabled();
     expect(text(document.getElementById(button.getAttribute("aria-describedby") ?? ""))).toBe("Falta fechar: Caixa da balança.");
-    expect(screen.getByText("Este mês está reaberto: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários voltam a aceitar alterações.")).toBeInTheDocument();
+    expect(screen.getByText("Este mês está reaberto: notas, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.")).toBeInTheDocument();
     expect(screen.queryByText("Funrural")).not.toBeInTheDocument();
     first.unmount();
 
@@ -375,12 +376,12 @@ describe("MonthPage", () => {
     renderPage(<MonthPage month={MONTH} />);
     expect(
       await screen.findByText(
-        "Este mês está reaberto: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários voltam a aceitar alterações.",
+        "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
       ),
     ).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Fechar mês" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Fechar o mês de julho de 2026?" });
-    expect(within(dialog).getByText("O mês volta a travar notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários. As contas continuam fechadas.")).toBeInTheDocument();
+    expect(within(dialog).getByText("O mês volta a travar notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias. As contas continuam fechadas.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
     expect(await within(dialog).findByText("Ainda há contas abertas neste mês: Caixa da balança.")).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Caixa da balança" })).toHaveAttribute(
@@ -452,36 +453,6 @@ describe("MonthPage", () => {
     expect(body).toEqual({ reason: "Nota atrasada de julho." });
   });
 
-  it.each([
-    { state: "open", stock: false },
-    { state: "open", stock: true },
-    { state: "closed", stock: false },
-    { state: "closed", stock: true },
-  ] as const)("lists what the server locks today: month $state, stock lock $stock", async ({ state, stock }) => {
-    serveMonth(() => aMonthDetail({ state, locks: { stock }, accounts: [aMonthAccount({ state })] }));
-    renderPage(<MonthPage month={MONTH} />);
-
-    const list = await screen.findByRole("region", { name: "O que este mês trava" });
-    const notYet = "Ainda não trava, mesmo com o mês fechado";
-    const closed = state === "closed";
-    const stockLine = closed
-      ? "Travado: entradas e saídas com data neste mês, inclusive de ticket, compra e aplicação"
-      : "Aberto: Trava quando o mês fecha";
-    expect(within(list).getAllByRole("listitem").map(text)).toEqual([
-      `Dinheiro das contas · ${closed ? "Travado: lançamentos, baixas e transferências de cada conta fechada" : "Aberto: Trava conta por conta, quando a conta fecha"}`,
-      `Valores não cobrados e contas pagas por outra pessoa · ${closed ? "Travado: com data neste mês" : "Aberto: Trava quando o mês fecha"}`,
-      `Notas fiscais recebidas · ${closed ? "Travado: notas deste mês; a que chega depois entra como atrasada" : "Aberto: Trava quando o mês fecha"}`,
-      `Compras e vendas de grão · ${closed ? "Travado: preço, fixação e cancelamento com data neste mês" : "Aberto: Trava quando o mês fecha"}`,
-      `Contas sem pagamento, fretes e serviços · ${closed ? "Travado: contas e fretes que vencem neste mês e serviços emitidos nele" : "Aberto: Trava quando o mês fecha"}`,
-      `Funrural · ${closed ? "Travado: retenções e guias desta competência" : "Aberto: Trava quando o mês fecha"}`,
-      `Folha de pagamento · ${closed ? "Travado: folhas, guias e rateios desta competência" : "Aberto: Trava quando o mês fecha"}`,
-      `Pagamentos a funcionários · ${closed ? "Travado: lançar e cancelar os deste mês; pagar continua livre" : "Aberto: Trava quando o mês fecha"}`,
-      `Compensações da troca por insumos · ${closed ? "Travado: com data neste mês" : "Aberto: Trava quando o mês fecha"}`,
-      `Pagamentos entre companhias · ${closed ? "Travado: com data neste mês, se o mês estiver fechado em qualquer uma das duas companhias" : "Aberto: Trava quando o mês fecha em qualquer uma das duas companhias"}`,
-      `Estoque · ${stock ? stockLine : notYet}`,
-    ]);
-  });
-
   it("shows the mark of a SEFAZ cancellation after the close (AC-39)", async () => {
     serveMonth(() =>
       aMonthDetail({
@@ -495,17 +466,8 @@ describe("MonthPage", () => {
     renderPage(<MonthPage month={MONTH} />);
     expect(await screen.findByRole("link", { name: "20/08/2026 · Nota 1234 cancelada na SEFAZ" })).toHaveAttribute("href", "/fiscal/notas/inv-1");
     expect(screen.getAllByText("Alterado após o fechamento").length).toBeGreaterThan(0);
-    expect(screen.queryByText(/ainda não trava/i)).not.toBeInTheDocument();
-  });
-
-  it("promises no notice to the other owners when only the month is reopened", async () => {
-    serveMonth(() => aMonthDetail({ state: "closed", closed_at: "2026-08-04T12:00:00Z", owner_count: 2, accounts: [aClosedAccount()] }));
-    const user = userEvent.setup();
-    renderPage(<MonthPage month={MONTH} />);
-    await user.click(await screen.findByRole("button", { name: "Reabrir mês" }));
-    const dialog = await screen.findByRole("dialog", { name: "Reabrir o mês de julho de 2026?" });
-    expect(within(dialog).getByText("Fica registrado quem reabriu e o motivo.")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/serão avisados/)).not.toBeInTheDocument();
+    expect(screen.getByText("Estoque")).toBeInTheDocument();
+    expect(screen.queryByText("Neste mês o estoque ainda não fica travado.")).not.toBeInTheDocument();
   });
 
   it("shows not found for a future or invalid month", () => {
@@ -545,24 +507,6 @@ describe("MonthPage", () => {
       expect(success).toHaveBeenCalledWith("Extrato enviado. 1 lançamento lido, 0 conciliados sozinhos.", expect.anything()),
     );
     expect(router.push).not.toHaveBeenCalled();
-  });
-
-  it.each(["open", "reconciled"])("lets who only uploads replace a wrong file of an account %s", async (state) => {
-    serveMonth(() => aMonthDetail({ accounts: [aMonthAccount({ state })] }));
-    serveUpload(() => ({
-      status: 201,
-      body: { data: aReconciliation(), replaced: true, lines_read: 1, auto_matched: 0, duplicates: 0, dropped_matches: [] },
-    }));
-    const success = vi.spyOn(notify, "success");
-    const user = userEvent.setup();
-    renderPage(<MonthPage month={MONTH} />, { membership: restrictedTo("account:read", "bank_statement:create") });
-    await user.click(await screen.findByRole("button", { name: "Substituir extrato Sicredi Principal em 07/2026" }));
-    const dialog = await screen.findByRole("dialog", { name: "Enviar extrato" });
-    await user.upload(within(dialog).getByLabelText("Arquivo do extrato"), sampleOfxFile());
-    await user.click(within(dialog).getByRole("button", { name: "Substituir extrato" }));
-    await waitFor(() =>
-      expect(success).toHaveBeenCalledWith("Extrato substituído. 1 lançamento lido, 0 conciliados sozinhos.", expect.anything()),
-    );
   });
 
   it("goes to the reconciliation after the owner's upload", async () => {

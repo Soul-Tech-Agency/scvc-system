@@ -216,13 +216,13 @@ fn header(page: &mut Page, data: &DanfeData, y: f32, sheet: usize, sheets: usize
 fn item_columns() -> [(f32, &'static str); 12] {
     [
         (50.0, "CÓDIGO"),
-        (143.0, "DESCRIÇÃO DO PRODUTO / SERVIÇO"),
+        (150.0, "DESCRIÇÃO DO PRODUTO / SERVIÇO"),
         (40.0, "NCM/SH"),
         (25.0, "O/CST"),
         (25.0, "CFOP"),
         (22.0, "UN"),
         (50.0, "QUANT"),
-        (52.0, "VALOR UNIT"),
+        (45.0, "VALOR UNIT"),
         (50.0, "VALOR TOTAL"),
         (45.0, "BC ICMS"),
         (35.0, "VALOR ICMS"),
@@ -515,17 +515,6 @@ mod tests {
             assert!(texts.iter().any(|text| text == expected), "{expected}");
         }
         assert!(pages[0].ops.iter().any(|op| matches!(op, Op::Bar { .. })));
-    }
-
-    #[test]
-    fn a_unit_price_with_ten_decimals_is_printed_whole() {
-        let xml = authorized_xml().replace("2.0000000000", "12.1666666667");
-
-        let pages = layout(&read(&xml).unwrap());
-
-        assert!(texts(&pages[0]).iter().any(|text| text == "12,1666666667"));
-        let width: f32 = item_columns().iter().map(|(width, _)| width).sum();
-        assert_eq!(width, WIDTH);
     }
 
     #[test]

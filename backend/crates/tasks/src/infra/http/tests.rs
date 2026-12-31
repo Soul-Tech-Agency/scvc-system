@@ -17,7 +17,6 @@ mod attachments;
 mod comments;
 mod e4_qa;
 mod files;
-mod notice;
 mod retries;
 mod steps;
 
@@ -1598,7 +1597,7 @@ fn every_operation_has_a_unique_tasks_id_the_company_header_and_a_500() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 42);
+    assert_eq!(ids.len(), 40);
 }
 
 #[test]

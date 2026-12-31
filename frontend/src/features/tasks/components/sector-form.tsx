@@ -35,6 +35,7 @@ import { tasksKeys } from "../api/keys";
 import { refOf, sameRef } from "../api/people";
 import {
   AREAS_PATH,
+  LONG_TEXT_MAX,
   REFRESH_LABEL,
   TEXT_MAX,
   auditHref,
@@ -171,7 +172,7 @@ function SectorFields({
         optional
         description={SECTOR_TEXTS.lookHelp}
         render={({ field, controlProps }) => (
-          <Textarea {...controlProps} {...field} rows={3} className="max-md:text-base" />
+          <Textarea {...controlProps} {...field} rows={3} maxLength={LONG_TEXT_MAX} className="max-md:text-base" />
         )}
       />
       <FormField

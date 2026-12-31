@@ -3,10 +3,9 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, TimeZone, Utc};
-use common::{FakeApi, FakeSource, brt, finished, open, scale_id, start, ticket};
+use common::{FakeApi, FakeSource, brt, finished, scale_id, start, ticket};
 use scale_core::api::TransportError;
 use scale_core::engine::{Engine, EngineConfig, SendStep};
-use scale_core::open_list;
 use scale_core::store::Store;
 
 fn now() -> DateTime<Utc> {
@@ -59,11 +58,9 @@ async fn logs_never_carry_names_plates_or_bodies() {
     e.resend("1", now()).await.unwrap();
     api.answer(Err(TransportError::Connect("dns".into())));
     drain(&mut e, now()).await;
-    e.open_list_answered(open_list::body(&[open(2)]), None, now());
 
     let log = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
     assert!(log.contains("ticket answered"), "logging works: {log}");
-    assert!(log.contains("open list answered"), "logging works: {log}");
     for secret in [
         "Magno",
         "ABC1D23",

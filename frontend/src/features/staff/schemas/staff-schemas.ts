@@ -4,18 +4,15 @@ import {
   dateSchema,
   documentSchema,
   moneySchema,
-  monthSchema,
   nameSchema,
   optionalPhoneSchema,
   phoneSchema,
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 
-import { ABSENCE_KINDS, DAY_MINUTES, parseHours } from "../lib/expected-hours";
 import { startsMessage } from "../lib/salary-change";
 
 export const TEXT_MAX_LENGTH = 200;
-const LONG_TEXT_MAX_LENGTH = 10_000;
 const REASON_MIN_LENGTH = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -23,15 +20,15 @@ export function textLength(text: string): number {
   return [...text.trim()].length;
 }
 
-function limitedText(requiredMessage: string | null, minLength = 1, max = LONG_TEXT_MAX_LENGTH) {
+function limitedText(requiredMessage: string | null, minLength = 1) {
   return z.string().transform((raw, context) => {
     const value = raw.trim();
     const length = textLength(value);
     const message =
       length === 0 || length < minLength
         ? requiredMessage
-        : length > max
-          ? `Use no máximo ${max.toLocaleString("pt-BR")} caracteres.`
+        : length > TEXT_MAX_LENGTH
+          ? "Use no máximo 200 caracteres."
           : null;
     if (length === 0 && requiredMessage === null) return null;
     if (message) {
@@ -101,9 +98,6 @@ const salaryShape = {
   salary: z.custom<NumberFieldValue>(),
   pay_day: z.string(),
   salary_category_id: z.string(),
-  previous_month_paid: z.enum(["paid", "unpaid"]),
-  expected_to_punch: z.boolean().nullable(),
-  cost_center_id: z.string().nullable(),
 };
 
 export function employeeSchema({ dayLaborer, found }: { dayLaborer: boolean; found: boolean }) {
@@ -115,7 +109,7 @@ export function employeeSchema({ dayLaborer, found }: { dayLaborer: boolean; fou
         ? z.string().nullable()
         : optionalPhoneSchema({ requiredMessage: "Confira o telefone. Exemplo: (14) 99999-9999." }),
       kind: z.enum(["registered", "contractor", "day_laborer"]),
-      job_title: limitedText("Informe a função.", 1, TEXT_MAX_LENGTH).pipe(z.string()),
+      job_title: limitedText("Informe a função.").pipe(z.string()),
       admitted_on: dateSchema({ requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão." }),
       notes: limitedText(null),
       ...salaryShape,
@@ -139,7 +133,7 @@ export function employeeEditSchema(options: {
   const dayLaborer = options.kind === "day_laborer";
   return z
     .object({
-      job_title: limitedText("Informe a função.", 1, TEXT_MAX_LENGTH).pipe(z.string()),
+      job_title: limitedText("Informe a função.").pipe(z.string()),
       admitted_on: dateSchema({ requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão." }),
       notes: limitedText(null),
       ...salaryShape,
@@ -176,56 +170,16 @@ export const terminateSchema = z.object({
 export type TerminateInput = z.input<typeof terminateSchema>;
 export type TerminateValues = z.output<typeof terminateSchema>;
 
-export const changeKindSchema = z
-  .object({
-    kind: z.enum(["registered", "contractor", "day_laborer"]),
-    starts_on: dateSchema({ requiredMessage: "Informe a partir de quando vale o novo tipo." }),
-    salary: salaryShape.salary,
-    pay_day: salaryShape.pay_day,
-    salary_category_id: salaryShape.salary_category_id,
-    previous_month_paid: salaryShape.previous_month_paid,
-  })
-  .transform((values, context) => ({ ...values, ...checkSalary(values.kind, values, context) }));
-
-export type ChangeKindInput = z.input<typeof changeKindSchema>;
-export type ChangeKindValues = z.output<typeof changeKindSchema>;
-
-export function closeSchema(today: () => string, { hasLongDays, hasRolesToCheck }: { hasLongDays: boolean; hasRolesToCheck: boolean }) {
+export function closeSchema(today: () => string) {
   return z.object({
     signed_on: dateSchema({ requiredMessage: "Informe a data da assinatura." }).superRefine(
       notFuture(today, "A data não pode ser no futuro."),
     ),
-    confirm_long_days: z
-      .boolean()
-      .refine((confirmed) => confirmed || !hasLongDays, "Confira essas jornadas e marque para fechar o mês."),
-    confirm_roles_to_check: z
-      .boolean()
-      .refine((confirmed) => confirmed || !hasRolesToCheck, "Confira as escolhas ou marque para fechar assim mesmo."),
-    long_nights: z.array(z.object({ punch_id: z.string(), reason: reasonSchema("Informe o motivo da jornada.") })),
   });
 }
 
-export type CloseInput = z.input<ReturnType<typeof closeSchema>>;
-export type CloseValues = z.output<ReturnType<typeof closeSchema>>;
-
-export const launchAmountSchema = z.object({
-  amount: moneySchema({ requiredMessage: "Informe o valor." }),
-  reason: reasonSchema("Informe o motivo da alteração."),
-});
-export type LaunchAmountInput = z.input<typeof launchAmountSchema>;
-export type LaunchAmountValues = z.output<typeof launchAmountSchema>;
-
-export const stopSalarySchema = z.object({
-  month: monthSchema(),
-  scope: z.enum(["onwards", "only"]),
-  reason: reasonSchema("Informe o motivo da parada."),
-});
-export type StopSalaryInput = z.input<typeof stopSalarySchema>;
-export type StopSalaryValues = z.output<typeof stopSalarySchema>;
-
-export const resumeSalarySchema = z.object({ month: monthSchema() });
-export type ResumeSalaryInput = z.input<typeof resumeSalarySchema>;
-export type ResumeSalaryValues = z.output<typeof resumeSalarySchema>;
+export type CloseInput = { signed_on: string };
+export type CloseValues = { signed_on: string };
 
 export const reopenSchema = z.object({ reason: reasonSchema("Informe o motivo da reabertura.") });
 
@@ -250,38 +204,3 @@ export type PunchInput = { date: string; time: string; reason: string };
 export type PunchValues = { date: string; time: string; reason: string };
 
 export const disregardSchema = z.object({ date: z.string(), time: z.string(), reason: reasonSchema() });
-
-const hoursSchema = z.string().transform((raw, context) => {
-  const minutes = parseHours(raw);
-  if (minutes !== null && minutes <= DAY_MINUTES) return minutes;
-  const message =
-    minutes !== null
-      ? "Informe de 0h00 a 24h00 em cada dia."
-      : raw.trim() === ""
-        ? "Informe as horas (use 0h00 para o dia sem trabalho)."
-        : "Use horas e minutos, como 7h30.";
-  context.addIssue({ code: "custom", message, input: raw });
-  return z.NEVER;
-});
-
-export const workScheduleSchema = z.object({
-  starts_on: dateSchema({ requiredMessage: "Informe a data." }),
-  hours: z.array(hoursSchema),
-});
-
-export type WorkScheduleInput = z.input<typeof workScheduleSchema>;
-export type WorkScheduleValues = z.output<typeof workScheduleSchema>;
-
-export const absenceSchema = z
-  .object({
-    kind: z.string().pipe(z.enum(ABSENCE_KINDS, { error: "Escolha o tipo." })),
-    starts_on: dateSchema({ requiredMessage: "Informe o primeiro dia." }),
-    ends_on: dateSchema({ requiredMessage: "Informe o último dia." }),
-  })
-  .superRefine(({ starts_on, ends_on }, context) => {
-    if (ends_on >= starts_on) return;
-    context.addIssue({ code: "custom", message: "O último dia não pode ser antes do primeiro.", path: ["ends_on"], input: ends_on });
-  });
-
-export type AbsenceInput = z.input<typeof absenceSchema>;
-export type AbsenceValues = z.output<typeof absenceSchema>;

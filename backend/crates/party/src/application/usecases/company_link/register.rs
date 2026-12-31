@@ -9,7 +9,6 @@ use crate::application::repositories::traits::company_link_repository::{
     CompanyLinkRepository, CompanyLinkView,
 };
 use crate::application::repositories::traits::company_repository::CompanyRepository;
-use crate::application::repositories::traits::partner_document_repository::PartnerDocumentRepository;
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::company_link::CompanyLink;
@@ -29,7 +28,6 @@ pub struct RegisterCompanyLinkUseCase {
     company_link_repository: Arc<dyn CompanyLinkRepository>,
     company_repository: Arc<dyn CompanyRepository>,
     partner_repository: Arc<dyn PartnerRepository>,
-    document_repository: Arc<dyn PartnerDocumentRepository>,
 }
 
 impl RegisterCompanyLinkUseCase {
@@ -37,13 +35,11 @@ impl RegisterCompanyLinkUseCase {
         company_link_repository: Arc<dyn CompanyLinkRepository>,
         company_repository: Arc<dyn CompanyRepository>,
         partner_repository: Arc<dyn PartnerRepository>,
-        document_repository: Arc<dyn PartnerDocumentRepository>,
     ) -> Self {
         Self {
             company_link_repository,
             company_repository,
             partner_repository,
-            document_repository,
         }
     }
 
@@ -72,11 +68,7 @@ impl RegisterCompanyLinkUseCase {
             .find_by_id(actor.company_id(), request.partner_id)
             .await?
             .ok_or(UseCaseError::NotFound("partner"))?;
-        let documents = self
-            .document_repository
-            .list_by_partner(actor.company_id(), partner.id(), false)
-            .await?;
-        let link = CompanyLink::new(&farm, &merchant, &partner, &documents, user_id)?;
+        let link = CompanyLink::new(&farm, &merchant, &partner, user_id)?;
 
         if self
             .company_link_repository
@@ -126,13 +118,11 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::company_link_repository::FakeCompanyLinkRepository;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
-    use crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository;
     use crate::application::repositories::fakes::partner_repository::FakePartnerRepository;
     use crate::application::usecases::company_link::{Sides, sides as new_sides};
-    use crate::application::usecases::fixtures::{no_documents, owner_of, partner, restricted_in};
+    use crate::application::usecases::fixtures::{owner_of, partner, restricted_in};
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::partner::Partner;
-    use crate::enterprise::entities::partner_document::{DocumentFields, PartnerDocument};
     use crate::enterprise::value_objects::member::role::Role;
 
     struct Setup {
@@ -150,12 +140,7 @@ mod tests {
         ]));
         let partners = Arc::new(FakePartnerRepository::with(vec![record.clone()]));
         Setup {
-            usecase: RegisterCompanyLinkUseCase::new(
-                links.clone(),
-                companies,
-                partners,
-                no_documents(),
-            ),
+            usecase: RegisterCompanyLinkUseCase::new(links.clone(), companies, partners),
             sides,
             record,
             links,
@@ -241,55 +226,6 @@ mod tests {
                 .handle(&owner(&setup), request(&setup))
                 .await
                 .is_ok()
-        );
-    }
-
-    #[tokio::test]
-    async fn a_partner_is_the_farm_by_any_of_his_active_cnpjs() {
-        let mut sides = new_sides();
-        sides.farm = Company::new(
-            "Fazenda Boa Vista",
-            Document::new("11444777000242").unwrap(),
-            CompanyKind::Farm,
-            sides.user_id,
-        )
-        .unwrap();
-        let mut record = partner(sides.merchant.id(), "Fazenda", "11444777000161");
-        record.change_document(None, None).unwrap();
-        let branch = |document: &str| {
-            PartnerDocument::new(
-                sides.merchant.id(),
-                record.id(),
-                DocumentFields {
-                    unit_name: None,
-                    document: Document::new(document).unwrap(),
-                    state_registration: None,
-                    address: None,
-                },
-            )
-        };
-        let first = branch("11444777000161");
-        let mut second = branch("11444777000242");
-        let mut setup = setup_with(sides, record.clone(), FakeCompanyLinkRepository::default());
-        setup.usecase.document_repository = Arc::new(FakePartnerDocumentRepository::with(vec![
-            first.clone(),
-            second.clone(),
-        ]));
-
-        let created = setup
-            .usecase
-            .handle(&owner(&setup), request(&setup))
-            .await
-            .unwrap()
-            .data;
-        assert_eq!(created.link.partner_id(), record.id());
-
-        second.remove();
-        setup.usecase.document_repository =
-            Arc::new(FakePartnerDocumentRepository::with(vec![first, second]));
-        assert_eq!(
-            rule_code(setup.usecase.handle(&owner(&setup), request(&setup)).await),
-            "link_partner_not_company"
         );
     }
 

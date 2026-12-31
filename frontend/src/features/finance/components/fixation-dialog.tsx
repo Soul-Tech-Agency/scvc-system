@@ -77,7 +77,6 @@ export type FixationContract = Pick<
   | "product_name"
   | "harvest_name"
   | "quantity"
-  | "delivered"
   | "fixed"
   | "unpriced_delivered"
   | "pricing"
@@ -105,15 +104,8 @@ function stopOuterSubmit(event: FormEvent) {
   event.stopPropagation();
 }
 
-type Fixable = { quantity: number | null; delivered: number; fixed: number };
-
-function fixableQuantity(contract: Fixable): number | null {
-  return contract.quantity === null ? null : Math.max(contract.quantity, contract.delivered);
-}
-
-export function remainingToFix(contract: Fixable): number | null {
-  const fixable = fixableQuantity(contract);
-  return fixable === null ? null : Math.max(0, fixable - contract.fixed);
+export function remainingToFix(contract: { quantity: number | null; fixed: number }): number | null {
+  return contract.quantity === null ? null : Math.max(0, contract.quantity - contract.fixed);
 }
 
 export function fixationDialogDescription(
@@ -385,7 +377,7 @@ export function FixationDialog({ open, onOpenChange, contract, onRegistered, onC
               <DialogTitle>{FIXATION_TEXTS.title}</DialogTitle>
               <DialogDescription className="wrap-anywhere">{fixationDialogDescription(contract)}</DialogDescription>
               <p className="text-sm tabular-nums">
-                <SackAbbr text={`Falta fixar ${leftOfText(remainingToFix(contract), fixableQuantity(contract))}.`} />
+                <SackAbbr text={`Falta fixar ${leftOfText(remainingToFix(contract), contract.quantity)}.`} />
               </p>
             </DialogHeader>
             <FixationForm

@@ -13,16 +13,10 @@ import {
 
 import { StatusBadge } from "@/components/shared/status-badge";
 
-import { useCanAll } from "../../lib/use-can-all";
 import { MOISTURE_TEXTS, SERVICE_BADGE_LABEL } from "../lib/names";
 
 export const CHANGED_AFTER_BILLING = "Ticket alterado depois da medição";
-const BILL_AGAIN = "Estorne a medição e cobre de novo.";
-const BILL_AGAIN_ASK = "Peça a quem pode estornar a medição e cobrar de novo.";
-
-export function useBillAgainText(): string {
-  return useCanAll("service_statement:delete", "service_statement:create") ? BILL_AGAIN : BILL_AGAIN_ASK;
-}
+export const CHANGED_AFTER_BILLING_TITLE = "Estorne a medição e cobre de novo.";
 
 export function ServiceBadge() {
   return <StatusBadge variant="outline" icon={Wrench} label={SERVICE_BADGE_LABEL} />;
@@ -64,13 +58,12 @@ export function NoMoistureBadge() {
 }
 
 export function ChangedAfterBillingBadge() {
-  const title = useBillAgainText();
   return (
     <StatusBadge
       variant="warning"
       icon={TriangleAlert}
       label={CHANGED_AFTER_BILLING}
-      title={title}
+      title={CHANGED_AFTER_BILLING_TITLE}
     />
   );
 }

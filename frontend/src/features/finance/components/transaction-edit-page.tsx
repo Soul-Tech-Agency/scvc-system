@@ -9,6 +9,7 @@ import { parseAsString, useQueryState } from "nuqs";
 import { useEffect, useId, useRef, useState } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
+import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -16,8 +17,9 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
-import { DateTime, Money } from "@/components/shared/formatted-values";
+import { Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { TextLink } from "@/components/shared/text-link";
@@ -29,27 +31,27 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
+import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useInitialFocus } from "@/lib/use-initial-focus";
 import { plantingKeys } from "@/lib/records/plantings";
 
+import { useAccount, useSavedAccountState, type Account } from "../api/accounts";
 import type { UpdateTransactionBody, VersionedTransaction } from "../api/correction-contract";
-import { categoryKeys } from "../api/keys";
+import { categoryKeys, financeAccountKeys } from "../api/keys";
 import { transactionQueryOptions, useTransaction, useUpdateTransaction } from "../api/transactions";
-import { ADVANCE_TEXTS, advanceOfEntry, entryAdvanceHint, type EntryAdvance } from "../lib/contract-advances";
-import { CATEGORIES_NO_PERMISSION, REMOVED_ACCOUNT_LABEL, REMOVED_CATEGORY_LABEL } from "../lib/labels";
+import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { FINANCE_PATHS, contractPath, historyPath, titlePath } from "../lib/paths";
-import { useCanAll } from "../lib/use-can-all";
+import { FINANCE_PATHS, historyPath, titlePath } from "../lib/paths";
 import { monthPeriodQuery } from "../lib/period";
 import {
   transactionFormSchema,
   type TransactionFormInput,
   type TransactionFormValues,
 } from "../schemas/transaction-schema";
+import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
-import { DoubleCountWarning } from "./double-count-warning";
 import { BlocksSkeleton, InfoNotice, RefreshAlert } from "./detail-parts";
 import { PlantingField, useShowsPlanting } from "./planting-field";
 import { MORE_DETAILS } from "./transaction-form";
@@ -65,14 +67,9 @@ export const TRANSACTION_EDIT_TEXTS = {
   kindLabel: "Tipo de lançamento",
   kinds: { entrada: "Entrada", saida: "Saída", transferencia: "Transferência entre contas" } as Record<EditKind, string>,
   kindHelp: {
-    entrada: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.",
-    saida: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.",
-    transferencia: "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados.",
-  } as Record<EditKind, string>,
-  kindAsk: {
-    entrada: "Conta, valor, data e tipo não mudam. Para corrigir, peça a quem pode estornar e lançar de novo.",
-    saida: "Conta, valor, data e tipo não mudam. Para corrigir, peça a quem pode estornar e lançar de novo.",
-    transferencia: "Contas, valor e data não mudam. Para corrigir, peça a quem pode estornar e lançar de novo. A descrição muda nos dois lados.",
+    entrada: "Para trocar entrada por saída, remova o lançamento e lance de novo.",
+    saida: "Para trocar saída por entrada, remova o lançamento e lance de novo.",
+    transferencia: "Os dois lados mudam juntos.",
   } as Record<EditKind, string>,
   submit: "Salvar",
   pending: "Salvando…",
@@ -83,8 +80,7 @@ export const TRANSACTION_EDIT_TEXTS = {
   conflict: "Este lançamento foi alterado por outra pessoa. Atualize e tente de novo.",
   transferConflict: "Esta transferência foi alterada por outra pessoa. Atualize e tente de novo.",
   conflictLoses: "Ao atualizar, o que você digitou é trocado pelo que está salvo.",
-  fromSettlement: "Este lançamento é de uma baixa: estorne a baixa e registre outra.",
-  fromSettlementAsk: "Este lançamento é de uma baixa: peça a quem pode estornar a baixa e registrar outra.",
+  fromSettlement: "Este lançamento é de uma baixa: corrija a baixa.",
   seeTitle: "Ver a conta",
   back: "Voltar",
   notFoundTitle: "Lançamento não encontrado",
@@ -92,21 +88,41 @@ export const TRANSACTION_EDIT_TEXTS = {
   goToList: "Ir para os lançamentos",
   history: "Ver histórico",
   plantingKept: "Esta saída está ligada a um talhão. Ela continua ligada.",
+  opening: (date: string) => `O saldo inicial desta conta é de ${formatCalendarDate(date)}.`,
+  removedLabel: (name: string | null) => (name ? `${name} (removida)` : "Conta removida"),
+  removedNotice: (name: string | null, transfer: boolean) =>
+    `${name ? `A conta ${name}` : "A conta"} foi removida. Você pode corrigir ${
+      transfer ? "a data e a descrição" : "a data, a descrição, a categoria e o talhão"
+    }. Para mudar o valor ou a conta, restaure a conta antes.`,
 };
 
 const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
   codes: {
     category_kind_mismatch: "category",
     transaction_from_settlement: "none",
-    transaction_edit_ended: "alert",
     transaction_on_card: "alert",
     transaction_of_card_bill: "alert",
-    transaction_of_contract_advance: "category",
     conflict: "none",
     not_found: "none",
     forbidden: "alert",
   },
   fields: {
+    amount: "amount",
+    account_id: "account",
+    from_account_id: "account",
+    to_account_id: "toAccount",
+    occurred_on: "date",
+    description: "description",
+    category_id: "category",
+    planting_id: "planting",
+  },
+};
+
+const REMOVED_API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
+  codes: API_ERRORS.codes,
+  fields: {
+    account_id: "account",
+    occurred_on: "date",
     description: "description",
     category_id: "category",
     planting_id: "planting",
@@ -134,6 +150,25 @@ function sidesOf(transaction: VersionedTransaction): Sides {
   return { from: from.id, to: to.id, fromName: from.name, toName: to.name };
 }
 
+function useRemovedSide(transaction: VersionedTransaction, enabled: boolean) {
+  const transfer = transaction.origin === "transfer";
+  const own = useSavedAccountState(transaction.account_id, { enabled });
+  const other = useSavedAccountState(transfer ? transaction.counterpart_account_id : null, { enabled });
+  if (own === "pending" || other === "pending") return { pending: true, removed: false, name: null, id: null };
+  if (own === "removed") {
+    return { pending: false, removed: true, name: transaction.account_name, id: transaction.account_id };
+  }
+  if (other === "removed") {
+    return {
+      pending: false,
+      removed: true,
+      name: transaction.counterpart_account_name,
+      id: transaction.counterpart_account_id,
+    };
+  }
+  return { pending: false, removed: false, name: null, id: null };
+}
+
 export function defaultsOf(transaction: VersionedTransaction): TransactionFormInput {
   const kind = kindOf(transaction);
   const sides = sidesOf(transaction);
@@ -152,16 +187,29 @@ export function defaultsOf(transaction: VersionedTransaction): TransactionFormIn
 export function transactionChanges(
   transaction: VersionedTransaction,
   values: TransactionFormValues,
-  sendsPlanting: boolean,
+  { removed, sendsPlanting }: { removed: boolean; sendsPlanting: boolean },
 ): Omit<UpdateTransactionBody, "version"> {
   const changes: Omit<UpdateTransactionBody, "version"> = {};
+  if (!removed && values.amount !== transaction.amount) changes.amount = values.amount;
+  if (values.date !== transaction.occurred_on) changes.occurred_on = values.date;
   if (values.description !== transaction.description) changes.description = values.description;
-  if (values.kind === "transferencia") return changes;
+  if (values.kind === "transferencia") {
+    const sides = sidesOf(transaction);
+    if (!removed && values.account !== sides.from) changes.from_account_id = values.account;
+    if (!removed && values.toAccount !== sides.to) changes.to_account_id = values.toAccount;
+    return changes;
+  }
+  if (!removed && values.account !== transaction.account_id) changes.account_id = values.account;
   if (values.category !== transaction.category_id) changes.category_id = values.category;
   if (sendsPlanting && values.kind === "saida" && values.planting !== transaction.planting_id) {
     changes.planting_id = values.planting;
   }
   return changes;
+}
+
+function laterOpening(a: Account | undefined, b: Account | undefined): string | undefined {
+  const dates = [a?.opening_on, b?.opening_on].filter((date): date is string => typeof date === "string");
+  return dates.sort().at(-1);
 }
 
 function MoreDetails({
@@ -174,7 +222,6 @@ function MoreDetails({
   const [opened, setOpened] = useState(startOpen);
   const { errors } = useFormState({ control: form.control, name: "planting" });
   const planting = useWatch({ control: form.control, name: "planting" });
-  const category = useWatch({ control: form.control, name: "category" });
   const open = opened || Boolean(errors.planting);
   return (
     <Collapsible open={open} onOpenChange={setOpened}>
@@ -184,14 +231,13 @@ function MoreDetails({
           {MORE_DETAILS}
         </Button>
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-4 pt-2">
+      <CollapsibleContent className="pt-2">
         <PlantingField
           control={form.control}
           name="planting"
           value={planting ?? null}
           onCleared={() => form.setValue("planting", null)}
         />
-        {planting ? <DoubleCountWarning categoryId={category ?? null} /> : null}
       </CollapsibleContent>
     </Collapsible>
   );
@@ -199,12 +245,6 @@ function MoreDetails({
 
 function KindValue({ kind }: { kind: EditKind }) {
   const helpId = useId();
-  const canRedo = useCanAll(
-    "transaction:delete",
-    "transaction:create",
-    "account:read",
-    ...(kind === "transferencia" ? [] : ["category:read"]),
-  );
   return (
     <div className="flex flex-col gap-1">
       <LabeledValueList>
@@ -214,25 +254,8 @@ function KindValue({ kind }: { kind: EditKind }) {
         />
       </LabeledValueList>
       <p id={helpId} className="text-sm text-muted-foreground">
-        {(canRedo ? TRANSACTION_EDIT_TEXTS.kindHelp : TRANSACTION_EDIT_TEXTS.kindAsk)[kind]}
+        {TRANSACTION_EDIT_TEXTS.kindHelp[kind]}
       </p>
-    </div>
-  );
-}
-
-function AdvanceCategory({ name, advance }: { name: string | null; advance: EntryAdvance }) {
-  const canSeeContracts = useCan("contract:read");
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <LabeledValueList className="w-full">
-        <LabeledValue label="Categoria" value={name ?? REMOVED_CATEGORY_LABEL} />
-      </LabeledValueList>
-      <p className="text-sm text-muted-foreground">{entryAdvanceHint(advance)}</p>
-      {canSeeContracts ? (
-        <TextLink href={contractPath(advance.contract_id)} className="text-sm">
-          {ADVANCE_TEXTS.seeContract}
-        </TextLink>
-      ) : null}
     </div>
   );
 }
@@ -251,40 +274,61 @@ function EditForm({
   const update = useUpdateTransaction(transaction.id);
   const kind = kindOf(transaction);
   const transfer = kind === "transferencia";
+  const canReadAccounts = useCan("account:read");
   const canReadCategories = useCan("category:read");
   const showsPlanting = useShowsPlanting();
   const canSeeHistory = useCan("change_record:read");
   const [saved, setSaved] = useState(transaction);
+  const side = useRemovedSide(saved, canReadAccounts);
+  const removed = side.removed;
+  const removedName = side.name;
   const form = useForm<TransactionFormInput, unknown, TransactionFormValues>({
     resolver: zodResolver(transactionFormSchema),
     mode: "onTouched",
     defaultValues: defaultsOf(transaction),
   });
+  const values = useWatch({ control: form.control });
+  const { errors } = useFormState({ control: form.control });
   const [conflict, setConflict] = useState(false);
+  const [removedRefusal, setRemovedRefusal] = useState<string | null>(null);
   const alertRef = useRef<HTMLDivElement>(null);
+  const fromAccount = useAccount(values.account ?? null, { enabled: canReadAccounts && Boolean(values.account) });
+  const toAccount = useAccount(values.toAccount ?? null, {
+    enabled: canReadAccounts && transfer && Boolean(values.toAccount),
+  });
+  const apiAlert = Boolean(errors.root?.api);
+  const sendsPlanting = showsPlanting;
   const plantingHidden = kind === "saida" && !showsPlanting && saved.planting_id !== null;
-  const advance = advanceOfEntry(saved);
-  const blockers = !transfer && !advance && !canReadCategories ? [CATEGORIES_NO_PERMISSION] : [];
+  const mustChooseAccount = !values.account || (transfer && !values.toAccount);
+  const accountsBlocked = !canReadAccounts && !removed && mustChooseAccount;
+  const notices = [
+    ...(canReadAccounts || removed ? [] : [ACCOUNTS_NO_PERMISSION]),
+    ...(!transfer && !canReadCategories ? [CATEGORIES_NO_PERMISSION] : []),
+  ];
+  const blockers = [
+    ...(accountsBlocked ? [ACCOUNTS_NO_PERMISSION] : []),
+    ...(!transfer && !canReadCategories ? [CATEGORIES_NO_PERMISSION] : []),
+  ];
   const sides = sidesOf(saved);
 
-  useInitialFocus(true, () => form.setFocus("description"));
+  useInitialFocus(!side.pending, () => form.setFocus(removed ? "date" : "amount"));
 
   useEffect(() => {
-    if (conflict) alertRef.current?.focus();
-  }, [conflict]);
+    if (conflict || removedRefusal) alertRef.current?.focus();
+  }, [conflict, removedRefusal]);
 
-  const leave = () => {
+  const leave = (date: string, account: string) => {
     if (back) {
       router.push(back);
       return;
     }
-    const period = monthPeriodQuery(saved.occurred_on, todayInBrasilia());
-    const account = transfer ? (sides.from ?? saved.account_id) : saved.account_id;
+    const period = monthPeriodQuery(date, todayInBrasilia());
     router.push(`${LIST_PATH}?conta=${account}${period ? `&${period}` : ""}`);
   };
 
   const refreshPickers = () =>
     Promise.all([
+      queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
       queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
       queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
     ]);
@@ -302,6 +346,7 @@ function EditForm({
     const fresh = await reread().catch(sayReadError);
     if (fresh === undefined) return;
     setConflict(false);
+    setRemovedRefusal(null);
     if (!fresh) {
       notify.info(TRANSACTION_EDIT_TEXTS.gone);
       router.push(back ?? LIST_PATH);
@@ -313,11 +358,13 @@ function EditForm({
 
   const onSubmit = async (valid: TransactionFormValues) => {
     setConflict(false);
+    setRemovedRefusal(null);
     if (blockers.length > 0) return;
-    const changes = transactionChanges(saved, valid, showsPlanting);
+    const changes = transactionChanges(saved, valid, { removed, sendsPlanting });
+    const account = transfer ? (sides.from ?? valid.account) : valid.account;
     if (Object.keys(changes).length === 0) {
       notify.info(TRANSACTION_EDIT_TEXTS.nothing);
-      leave();
+      leave(saved.occurred_on, account);
       return;
     }
     try {
@@ -327,6 +374,7 @@ function EditForm({
         if (error.code === "conflict") setConflict(true);
         if (error.code === "transaction_from_settlement") onFromSettlement();
         if (error.code === "category_kind_mismatch") void refreshPickers();
+        if (removed && error.code === "invalid" && error.field === "account_id") setRemovedRefusal(error.message);
         if (isNotFound(error)) {
           const fresh = await reread().catch(() => undefined);
           if (fresh === null) {
@@ -341,11 +389,45 @@ function EditForm({
       throw error;
     }
     notify.success(transfer ? TRANSACTION_EDIT_TEXTS.transferDone : TRANSACTION_EDIT_TEXTS.done);
-    leave();
+    leave(valid.date, valid.account);
   };
 
+  const opening = transfer
+    ? laterOpening(fromAccount.data, toAccount.data)
+    : fromAccount.data?.opening_on;
+
+  const sideLabel = (id: string | null, name: string | null) =>
+    name === null || id === side.id ? TRANSACTION_EDIT_TEXTS.removedLabel(name) : name;
+
+  if (side.pending) return <BlocksSkeleton blocks={5} />;
+
+  const lockedAccounts = (
+    <LabeledValueList>
+      {transfer ? (
+        <>
+          <LabeledValue
+            label="Sai da conta"
+            value={sideLabel(sides.from, sides.fromName)}
+          />
+          <LabeledValue
+            label="Entra na conta"
+            value={sideLabel(sides.to, sides.toName)}
+          />
+        </>
+      ) : (
+        <LabeledValue label="Conta" value={TRANSACTION_EDIT_TEXTS.removedLabel(removedName)} />
+      )}
+      <LabeledValue label="Valor" value={<Money value={saved.amount} />} />
+    </LabeledValueList>
+  );
+
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-4">
+    <Form
+      form={form}
+      onSubmit={onSubmit}
+      apiErrors={removed ? REMOVED_API_ERRORS : API_ERRORS}
+      className="gap-4"
+    >
       {conflict ? (
         <RefreshAlert
           alertRef={alertRef}
@@ -353,20 +435,101 @@ function EditForm({
           onRefresh={() => void refresh()}
         />
       ) : null}
-      <InfoNotice messages={blockers} />
+      {removedRefusal ? (
+        <RefreshAlert alertRef={alertRef} message={removedRefusal} onRefresh={() => void refresh()} />
+      ) : removed && !apiAlert ? (
+        <InfoNotice messages={[TRANSACTION_EDIT_TEXTS.removedNotice(removedName, transfer)]} />
+      ) : null}
+      <InfoNotice messages={notices} />
       <KindValue kind={kind} />
-      <LabeledValueList>
-        {transfer ? (
-          <>
-            <LabeledValue label="Sai da conta" value={sides.fromName ?? REMOVED_ACCOUNT_LABEL} />
-            <LabeledValue label="Entra na conta" value={sides.toName ?? REMOVED_ACCOUNT_LABEL} />
-          </>
-        ) : (
-          <LabeledValue label="Conta" value={saved.account_name ?? REMOVED_ACCOUNT_LABEL} />
+      {removed ? (
+        lockedAccounts
+      ) : transfer ? (
+        <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
+          <FormField
+            control={form.control}
+            name="account"
+            label="Sai da conta"
+            render={({ field, controlProps }) => (
+              <AccountSelect
+                {...controlProps}
+                ref={field.ref}
+                value={field.value}
+                onChange={(next) => {
+                  field.onChange(next);
+                  if (next !== null && form.getValues("toAccount") === next) form.setValue("toAccount", null);
+                }}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="toAccount"
+            label="Entra na conta"
+            render={({ field, controlProps }) => (
+              <AccountSelect
+                {...controlProps}
+                ref={field.ref}
+                value={field.value}
+                exclude={values.account ?? null}
+                onChange={(next) => field.onChange(next)}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+        </div>
+      ) : (
+        <FormField
+          control={form.control}
+          name="account"
+          label="Conta"
+          render={({ field, controlProps }) => (
+            <AccountSelect
+              {...controlProps}
+              ref={field.ref}
+              value={field.value}
+              onChange={(next) => field.onChange(next)}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+      )}
+      <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
+        {removed ? null : (
+          <FormField
+            control={form.control}
+            name="amount"
+            label="Valor"
+            render={({ field, controlProps }) => (
+              <MoneyInput
+                {...controlProps}
+                ref={field.ref}
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
         )}
-        <LabeledValue label="Valor" value={<Money value={saved.amount} />} />
-        <LabeledValue label="Data" value={<DateTime value={saved.occurred_on} format="date" />} />
-      </LabeledValueList>
+        <FormField
+          control={form.control}
+          name="date"
+          label="Data"
+          description={opening ? TRANSACTION_EDIT_TEXTS.opening(opening) : undefined}
+          render={({ field, controlProps }) => (
+            <DateInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+      </div>
       <FormField
         control={form.control}
         name="description"
@@ -375,8 +538,7 @@ function EditForm({
           <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
         )}
       />
-      {advance ? <AdvanceCategory name={saved.category_name} advance={advance} /> : null}
-      {transfer || advance ? null : (
+      {transfer ? null : (
         <FormField
           control={form.control}
           name="category"
@@ -416,14 +578,13 @@ function EditForm({
 function FromSettlement({ transaction, back }: { transaction: VersionedTransaction; back: string | null }) {
   const router = useRouter();
   const canSeeTitles = useCan("title:read");
-  const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
   const direction = transaction.direction === "in" ? "in" : "out";
   return (
     <div className="flex flex-col items-start gap-4">
       <Alert variant="info" role="status">
         <Info aria-hidden="true" />
         <AlertDescription className="flex flex-col items-start gap-1">
-          <p>{canRedo ? TRANSACTION_EDIT_TEXTS.fromSettlement : TRANSACTION_EDIT_TEXTS.fromSettlementAsk}</p>
+          <p>{TRANSACTION_EDIT_TEXTS.fromSettlement}</p>
           {canSeeTitles && transaction.title_id ? (
             <Link href={titlePath(transaction.title_id, direction)} className="font-medium">
               {TRANSACTION_EDIT_TEXTS.seeTitle}

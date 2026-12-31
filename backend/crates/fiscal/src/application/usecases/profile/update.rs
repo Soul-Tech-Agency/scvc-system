@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use chrono::Utc;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{Address, AddressFields, Document};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
@@ -9,7 +8,7 @@ use super::{PERSONAL_FIELDS, company_document, profile_json};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::repositories::traits::fiscal_profile_repository::{
     COUNTER_LOCKED_CONFLICT, CounterChanges, CounterLocks, FiscalProfileRepository,
-    NUMBER_BELOW_HIGHEST_CONFLICT, VOIDING_PENDING_CONFLICT,
+    NUMBER_BELOW_HIGHEST_CONFLICT,
 };
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::{invalid, rule};
@@ -17,7 +16,6 @@ use crate::enterprise::entities::fiscal_profile::{
     FiscalProfile, ProfileData, next_after_last, typed_series,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
-use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 
 #[derive(Default)]
@@ -30,7 +28,6 @@ pub struct UpdateProfileRequest {
     pub series: Option<i32>,
     pub last_homologation_number: Option<i64>,
     pub last_production_number: Option<i64>,
-    pub payment_means: Option<String>,
 }
 
 struct Numbering {
@@ -72,13 +69,6 @@ fn counter_locked() -> UseCaseError {
     )
 }
 
-fn voiding_pending() -> UseCaseError {
-    rule(
-        "voiding_pending",
-        "Há uma inutilização de números esperando a resposta da SEFAZ. O estado do endereço só pode mudar depois dela.",
-    )
-}
-
 fn grouped(number: i64) -> String {
     let digits = number.to_string();
     let mut text = String::new();
@@ -91,32 +81,16 @@ fn grouped(number: i64) -> String {
     text
 }
 
-fn field_and_name(environment: NfeEnvironment) -> (&'static str, &'static str) {
-    match environment {
+fn number_below_highest(environment: NfeEnvironment, highest: i64) -> UseCaseError {
+    let (field, name) = match environment {
         NfeEnvironment::Homologation => ("last_homologation_number", "homologação"),
         NfeEnvironment::Production => ("last_production_number", "produção"),
-    }
-}
-
-fn number_below_highest(environment: NfeEnvironment, highest: i64) -> UseCaseError {
-    let (field, name) = field_and_name(environment);
+    };
     invalid(
         field,
         &format!(
             "Este sistema já tem a nota nº {} nesta série em {name}. Informe um número igual ou maior.",
             grouped(highest)
-        ),
-    )
-}
-
-fn number_voided(environment: NfeEnvironment, next: i64, last_voided: i64) -> UseCaseError {
-    let (field, name) = field_and_name(environment);
-    invalid(
-        field,
-        &format!(
-            "O número {} desta série já foi inutilizado ou está sendo inutilizado em {name}. O último número usado precisa ser {} ou maior.",
-            grouped(next),
-            grouped(last_voided)
         ),
     )
 }
@@ -127,10 +101,6 @@ fn kept(series_changed: bool, counter: Option<i64>) -> Option<i64> {
 
 fn required<T>(value: Option<T>, field: &'static str, message: &str) -> Result<T, UseCaseError> {
     value.ok_or_else(|| invalid(field, message))
-}
-
-fn typed_payment_means(means: Option<String>) -> Result<Option<PaymentMeans>, UseCaseError> {
-    Ok(means.map(|means| means.parse()).transpose()?)
 }
 
 fn first_data(
@@ -159,7 +129,6 @@ fn first_data(
         series: numbering.series,
         next_number: numbering.next_number,
         next_production_number: numbering.next_production_number,
-        payment_means: typed_payment_means(request.payment_means)?,
     })
 }
 
@@ -176,7 +145,7 @@ impl UpdateProfileUseCase {
         }
     }
 
-    async fn check_next_number(
+    async fn above_every_note(
         &self,
         actor: &Actor,
         data: &ProfileData,
@@ -206,13 +175,6 @@ impl UpdateProfileUseCase {
                 .await?;
             if let Some(highest) = highest.filter(|highest| next <= *highest) {
                 return Err(number_below_highest(environment, highest));
-            }
-            let free = self
-                .invoice_repository
-                .next_free_number(actor.company_id(), environment, series, next)
-                .await?;
-            if free != next {
-                return Err(number_voided(environment, next, free - 1));
             }
         }
         Ok(())
@@ -278,7 +240,6 @@ impl UpdateProfileUseCase {
             next_production_number: numbering
                 .next_production_number
                 .or(kept(series_changed, current.next_production_number)),
-            payment_means: typed_payment_means(request.payment_means)?.or(current.payment_means),
         };
         let changes = CounterChanges {
             homologation: data.next_number != current.next_number
@@ -310,16 +271,7 @@ impl UpdateProfileUseCase {
                 }
             }
         }
-        self.check_next_number(actor, &data, changes).await?;
-        if data.address.state() != profile.address().state()
-            && !self
-                .invoice_repository
-                .sending_voidings(actor.company_id(), Utc::now())
-                .await?
-                .is_empty()
-        {
-            return Err(voiding_pending());
-        }
+        self.above_every_note(actor, &data, changes).await?;
         profile.change(data.clone())?;
 
         let after = profile_json(&profile);
@@ -350,11 +302,8 @@ impl UpdateProfileUseCase {
             Err(RepositoryError::Conflict(name)) if name == COUNTER_LOCKED_CONFLICT => {
                 return Err(counter_locked());
             }
-            Err(RepositoryError::Conflict(name)) if name == VOIDING_PENDING_CONFLICT => {
-                return Err(voiding_pending());
-            }
             Err(RepositoryError::Conflict(name)) if name == NUMBER_BELOW_HIGHEST_CONFLICT => {
-                self.check_next_number(actor, &data, changes).await?;
+                self.above_every_note(actor, &data, changes).await?;
                 return Err(RepositoryError::Conflict(name).into());
             }
             other => other?,
@@ -386,7 +335,6 @@ mod tests {
         COMPANY_CNPJ, document, member, owner, profile, ready_profile,
     };
     use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
-    use crate::enterprise::entities::number_voiding::{NumberRange, NumberVoiding};
 
     struct Setup {
         profiles: Arc<FakeFiscalProfileRepository>,
@@ -428,7 +376,6 @@ mod tests {
             series: Some(1),
             last_homologation_number: Some(500),
             last_production_number: None,
-            payment_means: None,
         }
     }
 
@@ -541,64 +488,6 @@ mod tests {
         let action = &setup.profiles.actions()[0];
         assert_eq!(action.before.as_ref().unwrap()["series"], 1);
         assert_eq!(action.after.as_ref().unwrap()["series"], 2);
-    }
-
-    #[tokio::test]
-    async fn the_payment_means_starts_empty_and_only_a_code_of_the_list_fills_it() {
-        let company_id = Uuid::now_v7();
-        let setup = setup(vec![], vec![], company_id);
-        let with = |means: &str| UpdateProfileRequest {
-            payment_means: Some(means.to_string()),
-            ..UpdateProfileRequest::default()
-        };
-
-        let created = setup
-            .usecase
-            .handle(&owner(company_id), whole())
-            .await
-            .unwrap()
-            .data;
-        assert_eq!(created.payment_means(), None);
-
-        match setup.usecase.handle(&owner(company_id), with("99")).await {
-            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
-                assert_eq!(field, "payment_means");
-                assert_eq!(message, "Escolha o meio de pagamento das parcelas.");
-            }
-            other => panic!("expected invalid, got {:?}", other.err()),
-        }
-        assert!(matches!(
-            setup
-                .usecase
-                .handle(&member(company_id, &[]), with("15"))
-                .await,
-            Err(UseCaseError::Forbidden("owner"))
-        ));
-
-        let filled = setup
-            .usecase
-            .handle(&owner(company_id), with("15"))
-            .await
-            .unwrap()
-            .data;
-        assert_eq!(filled.payment_means(), Some(PaymentMeans::BankSlip));
-        let kept = setup
-            .usecase
-            .handle(
-                &owner(company_id),
-                UpdateProfileRequest {
-                    trade_name: Some(None),
-                    ..UpdateProfileRequest::default()
-                },
-            )
-            .await
-            .unwrap()
-            .data;
-        assert_eq!(kept.payment_means(), Some(PaymentMeans::BankSlip));
-        let actions = setup.profiles.actions();
-        assert_eq!(actions.len(), 2);
-        assert!(actions[1].before.as_ref().unwrap()["payment_means"].is_null());
-        assert_eq!(actions[1].after.as_ref().unwrap()["payment_means"], "15");
     }
 
     #[tokio::test]
@@ -1339,62 +1228,6 @@ mod tests {
         ) -> Result<bool, RepositoryError> {
             self.0.warn(warned, previous, event, action).await
         }
-    }
-
-    #[tokio::test]
-    async fn the_state_changes_only_after_the_answer_of_a_voiding() {
-        let company_id = Uuid::now_v7();
-        let invoices = Arc::new(FakeInvoiceRepository::with(vec![]));
-        let usecase = UpdateProfileUseCase::new(
-            Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)])),
-            invoices.clone(),
-            Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
-        );
-        let owner = owner(company_id);
-        let mut voiding = NumberVoiding::send(
-            company_id,
-            NumberRange {
-                environment: NfeEnvironment::Production,
-                series: 1,
-                first: 1,
-                last: 1,
-            },
-            "Números pulados no sistema".to_string(),
-            None,
-            Utc::now(),
-        );
-        let action = ActionPerformed::new(&owner, "teste", "number_voiding", voiding.id);
-        invoices
-            .register_voiding(&voiding, "PR", &action)
-            .await
-            .unwrap();
-        let moved_to = async |state: &str| {
-            usecase
-                .handle(
-                    &owner,
-                    UpdateProfileRequest {
-                        address: Some(AddressFields {
-                            state: state.to_string(),
-                            ..address_fields()
-                        }),
-                        ..UpdateProfileRequest::default()
-                    },
-                )
-                .await
-        };
-
-        assert!(moved_to("PR").await.is_ok());
-        assert!(matches!(
-            moved_to("SP").await,
-            Err(UseCaseError::Domain(DomainError::Rule { code: "voiding_pending", message }))
-                if message == "Há uma inutilização de números esperando a resposta da SEFAZ. O estado do endereço só pode mudar depois dela."
-        ));
-        voiding.reject("241", "Recusada");
-        invoices
-            .save_voiding(&voiding, None, None, &[])
-            .await
-            .unwrap();
-        assert_eq!(moved_to("SP").await.unwrap().data.address().state(), "SP");
     }
 
     #[tokio::test]

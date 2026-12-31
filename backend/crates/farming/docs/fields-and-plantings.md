@@ -48,7 +48,6 @@ A plantio: one talhão in one safra (an `inventory` `Harvest`, which gives the c
 **Invariants:**
 - One crop per talhão per safra: a talhão has at most one plantio not removed in each safra (`planting_exists`). A talhão split between two crops is registered as two talhões.
 - A talhão in two safras of different crops or types (Soja 2025/26, then Milho safrinha 2026) has two plantios.
-- Plantios of different safras may add up to more than the talhão's area, even when the safras share dates: one crop may follow the other. The screen warns and never blocks (FAZ-01, 2026-12-29); the API answers as before.
 - Changing a talhão's area later doesn't change its plantios' `planted_area_m2`, nor the figures computed from them.
 
 ### Value objects

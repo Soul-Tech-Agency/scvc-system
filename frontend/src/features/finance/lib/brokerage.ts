@@ -6,13 +6,6 @@ import { CONTRACT_KIND_TEXTS, kindOfContract } from "./contracts";
 export const RATE_KINDS = ["per_sack", "percentage", "fixed"] as const;
 export type RateKind = (typeof RATE_KINDS)[number];
 
-export const LEFTOVER_BY_RATE_OFFERED: boolean = true;
-
-export const FIXED_PAID =
-  "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda.";
-export const FIXED_PAID_UNKNOWN =
-  "Você não vê os pagamentos do corretor. Se a comissão dele já tem pagamento, mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago, e a data não muda.";
-
 export function isRateKind(value: unknown): value is RateKind {
   return RATE_KINDS.some((kind) => kind === value);
 }
@@ -58,18 +51,15 @@ function deliveryWord(contractKind: string): string {
   return CONTRACT_KIND_TEXTS[kindOfContract(contractKind)].word;
 }
 
-export function rateInWords(terms: RateTerms, contractKind: string, onNet?: boolean): string {
+export function rateInWords(terms: RateTerms, contractKind: string): string {
   if (terms.kind === "per_sack") return `${formatMoney(terms.cents)} por saca de cada ${deliveryWord(contractKind)}`;
-  if (terms.kind === "percentage") {
-    const basis = contractKind === "purchase" && onNet !== undefined ? (onNet ? " líquido" : " bruto") : "";
-    return `${formatPercent(terms.percent)} do valor${basis} de cada ${deliveryWord(contractKind)}`;
-  }
+  if (terms.kind === "percentage") return `${formatPercent(terms.percent)} do valor de cada ${deliveryWord(contractKind)}`;
   return `${formatMoney(terms.cents)} por este contrato`;
 }
 
-export function rateText(rate: Rate, contractKind: string, onNet?: boolean): string {
+export function rateText(rate: Rate, contractKind: string): string {
   const terms = rateTerms(rate);
-  return terms ? rateInWords(terms, contractKind, onNet) : "";
+  return terms ? rateInWords(terms, contractKind) : "";
 }
 
 export function rateShort(rate: Rate): string {
@@ -85,15 +75,13 @@ export function commissionSentence({
   terms,
   contractKind,
   dueOn,
-  onNet,
 }: {
   broker: string;
   terms: RateTerms;
   contractKind: string;
   dueOn: string | null;
-  onNet?: boolean;
 }): string {
-  const earns = `O corretor ${broker} ganha ${rateInWords(terms, contractKind, onNet)}.`;
+  const earns = `O corretor ${broker} ganha ${rateInWords(terms, contractKind)}.`;
   if (dueOn) return `${earns} A companhia paga em ${formatCalendarDate(dueOn)}.`;
   const waits =
     terms.kind === "fixed" ? "a comissão fica a pagar, sem data." : "as comissões ficam a pagar, sem data.";

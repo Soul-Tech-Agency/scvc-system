@@ -8,7 +8,6 @@ use shared_kernel::storage::InMemoryFileStorage;
 use uuid::Uuid;
 
 use super::{Ports, Repositories};
-use crate::application::ports::fakes::fiscal_note_directory::FakeFiscalNoteDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
@@ -218,7 +217,6 @@ pub struct Kit {
     pub members: Arc<FakeMemberDirectory>,
     pub plantings: Arc<FakePlantingDirectory>,
     pub purchase_requests: Arc<FakePurchaseRequestDirectory>,
-    pub fiscal_notes: Arc<FakeFiscalNoteDirectory>,
     pub soybean: ProductInfo,
     pub corn: ProductInfo,
     pub diesel: ProductInfo,
@@ -252,7 +250,6 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         links: store.clone(),
         purchases: store.clone(),
         sales: store.clone(),
-        company_withdrawals: store.clone(),
         withdrawals: store.clone(),
         input_purchases: store.clone(),
         employee_payments: store.clone(),
@@ -363,7 +360,6 @@ impl Kit {
             members,
             plantings,
             purchase_requests,
-            fiscal_notes: Arc::new(FakeFiscalNoteDirectory::default()),
             partners,
             tickets,
             stock,
@@ -574,19 +570,9 @@ impl Kit {
     }
 
     pub fn board_price(&self, product_id: Uuid, effective_at: &str, price: i64) -> BoardPrice {
-        self.board_price_of(self.company_id, product_id, effective_at, price)
-    }
-
-    pub fn board_price_of(
-        &self,
-        company_id: Uuid,
-        product_id: Uuid,
-        effective_at: &str,
-        price: i64,
-    ) -> BoardPrice {
         let entry = BoardPrice::restore(BoardPriceRecord {
             id: Uuid::now_v7(),
-            company_id,
+            company_id: self.company_id,
             product_id,
             effective_at: moment(effective_at),
             price_per_sack: price,
@@ -844,20 +830,6 @@ impl Kit {
             state.settings.push(settings);
         });
     }
-
-    /// The business days buyers and producers have when there is no contract.
-    pub fn payment_terms(&self, buyer: Option<i32>, producer: Option<i32>) {
-        let mut settings =
-            crate::enterprise::entities::settings::Settings::defaults(self.company_id);
-        settings.set_buyer_payment_days(buyer).unwrap();
-        settings.set_producer_payment_days(producer).unwrap();
-        self.store.seed(|state| {
-            state
-                .settings
-                .retain(|stored| stored.company_id() != settings.company_id());
-            state.settings.push(settings);
-        });
-    }
 }
 
 impl Kit {
@@ -1004,7 +976,6 @@ impl Kit {
                 broker_id: self.broker,
                 rate,
                 due_on: due_on.map(date),
-                on_net: false,
             },
         );
         let fixed = Commission::fixed(&brokerage);
@@ -1013,31 +984,6 @@ impl Kit {
             state.commissions.extend(fixed);
         });
         brokerage
-    }
-
-    /// As if the broker had left at that moment, so a load may be dated before or after it.
-    pub fn end_brokerage(&self, id: Uuid, ended_at: &str) {
-        use crate::enterprise::entities::brokerage::{Brokerage, BrokerageRecord};
-
-        self.store.seed(|state| {
-            let old = state
-                .brokerages
-                .iter_mut()
-                .find(|brokerage| brokerage.id() == id)
-                .unwrap();
-            *old = Brokerage::restore(BrokerageRecord {
-                id,
-                company_id: old.company_id(),
-                contract_id: old.contract_id(),
-                broker_id: old.broker_id(),
-                rate: old.rate(),
-                due_on: old.due_on(),
-                ended_at: Some(moment(ended_at)),
-                created_at: old.created_at(),
-                on_net: old.on_net(),
-                leftover: old.leftover(),
-            });
-        });
     }
 
     pub fn brokerages(&self) -> Vec<crate::enterprise::entities::brokerage::Brokerage> {

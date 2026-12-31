@@ -248,10 +248,7 @@ mod tests {
         let (stored, [a, ..]) = kit.quoted();
 
         let result = usecase(&kit)
-            .handle(
-                &kit.owner(),
-                mark(stored.id(), a, Some(&"a".repeat(10_001))),
-            )
+            .handle(&kit.owner(), mark(stored.id(), a, Some(&"a".repeat(201))))
             .await;
 
         assert!(matches!(

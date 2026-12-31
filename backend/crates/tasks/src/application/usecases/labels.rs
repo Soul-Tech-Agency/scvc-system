@@ -58,7 +58,6 @@ pub struct Labels {
     employees: HashMap<Uuid, EmployeePerson>,
     partner_of: HashMap<Uuid, Uuid>,
     caller: Option<Uuid>,
-    new: HashSet<Uuid>,
 }
 
 impl Labels {
@@ -175,15 +174,6 @@ impl Labels {
     pub fn caller_is_responsible(&self, task: &Task) -> bool {
         self.me().is_some_and(|me| task.is_responsible(&me))
     }
-
-    /// Someone else gave the caller this task and he hasn't opened it.
-    pub fn is_new(&self, task: &Task) -> bool {
-        self.new.contains(&task.id())
-    }
-
-    pub fn mark_new(&mut self, task_ids: HashSet<Uuid>) {
-        self.new = task_ids;
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -223,7 +213,7 @@ impl Needs {
     }
 
     pub fn task(&mut self, task: &Task) -> &mut Self {
-        self.areas.extend(task.area_id());
+        self.areas.insert(task.area_id());
         self.sectors.extend(task.sector_id());
         self.people.insert(task.requester_id());
         for person in task.responsibles() {
@@ -372,7 +362,6 @@ impl Lookups {
             employees,
             partner_of,
             caller: needs.caller,
-            new: HashSet::new(),
         })
     }
 }

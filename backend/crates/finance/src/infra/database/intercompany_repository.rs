@@ -1,6 +1,6 @@
 //! ADR 0025 S1-B: the payment row shared by two companies, its reads per side, and the locks its
 //! commits take (Delta 3b, Delta 4).
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -8,12 +8,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
-use super::document_repository::is_payroll_payment;
-use super::payroll_records::is_intercompany_payroll_title;
 use crate::application::repositories::traits::credit_card_repository::REFUND_OVER_PURCHASE;
 use crate::application::repositories::traits::sharing_repository::{
-    BothSidesLabel, DifferingBalance, ExpenseView, LiveOffer, OfferState, PaymentFilter,
-    PaymentView,
+    ExpenseView, LiveOffer, OfferState, PaymentFilter, PaymentView,
 };
 use crate::application::repositories::traits::unit_of_work::{
     Changes, INTERCOMPANY_REFUND_GONE, INTERCOMPANY_SETTLEMENT_GONE, OFFER_GONE, OfferUse,
@@ -27,7 +24,7 @@ use crate::enterprise::entities::intercompany_refund::{
     IntercompanyRefund, RefundAccountSide, RefundExpenseSide, RefundReversal,
 };
 use crate::enterprise::entities::intercompany_settlement::{
-    IntercompanySettlement, PairKind, PairReversal, PairSide,
+    IntercompanySettlement, PairReversal, PairSide,
 };
 
 fn gone(name: &str) -> RepositoryError {
@@ -297,44 +294,6 @@ pub(super) async fn views_of(
         .into_iter()
         .map(|row| view_of(company_id, row))
         .collect())
-}
-
-pub(super) async fn payroll_of(
-    pool: &PgPool,
-    company_id: Uuid,
-    ids: &[Uuid],
-) -> Result<HashSet<Uuid>, RepositoryError> {
-    if ids.is_empty() {
-        return Ok(HashSet::new());
-    }
-    let found: Vec<Uuid> = sqlx::query_scalar(concat!(
-        "SELECT t.id FROM finance.titles t
-         WHERE t.company_id = $1 AND t.id = ANY($2) AND ",
-        is_intercompany_payroll_title!("t"),
-        " UNION ALL
-         SELECT m.id FROM finance.transactions m
-         LEFT JOIN finance.settlements s
-           ON m.origin = 'settlement' AND s.id = m.origin_id AND s.company_id = $1
-         LEFT JOIN finance.titles t ON t.id = s.title_id AND t.company_id = $1
-         LEFT JOIN finance.intercompany_payments pay
-           ON m.origin = 'intercompany' AND pay.id = m.origin_id
-         WHERE m.company_id = $1 AND m.id = ANY($2)
-           AND (",
-        is_intercompany_payroll_title!("t"),
-        " OR (pay.id IS NOT NULL AND ",
-        is_payroll_payment!(),
-        "))
-         UNION ALL
-         SELECT pay.id FROM finance.intercompany_payments pay
-         WHERE pay.id = ANY($2) AND (pay.expense_company_id = $1 OR pay.account_company_id = $1)
-           AND ",
-        is_payroll_payment!()
-    ))
-    .bind(company_id)
-    .bind(ids)
-    .fetch_all(pool)
-    .await?;
-    Ok(found.into_iter().collect())
 }
 
 const FILTER_VIEWS: &str = " WHERE (p.expense_company_id = $1 OR p.account_company_id = $1)
@@ -792,20 +751,18 @@ struct PairRow {
     reversal_reason: Option<String>,
 }
 
-impl PairRow {
-    fn into_pair(self, kind: PairKind) -> IntercompanySettlement {
-        let row = self;
-        let side = |company_id: Option<Uuid>, record_id: Option<Uuid>| {
+impl From<PairRow> for IntercompanySettlement {
+    fn from(row: PairRow) -> Self {
+        let side = |company_id: Option<Uuid>, offset_id: Option<Uuid>| {
             company_id
-                .zip(record_id)
-                .map(|(company_id, record_id)| PairSide {
+                .zip(offset_id)
+                .map(|(company_id, offset_id)| PairSide {
                     company_id,
-                    record_id,
+                    offset_id,
                 })
         };
-        IntercompanySettlement {
+        Self {
             id: row.id,
-            kind,
             link_id: row.link_id,
             initiator: side(row.initiator_company_id, row.initiator_record_id),
             initiator_company_name: row.initiator_company_name,
@@ -833,104 +790,20 @@ pub(super) async fn find_intercompany_settlement(
     pool: &PgPool,
     company_id: Uuid,
     id: Uuid,
-    kind: PairKind,
 ) -> Result<Option<IntercompanySettlement>, RepositoryError> {
     let row: Option<PairRow> = sqlx::query_as(
         "SELECT id, link_id, initiator_company_id, initiator_record_id, initiator_company_name,
                 counterpart_company_id, counterpart_record_id, counterpart_company_name, amount,
                 settled_on, reason, created_by, created_at, deleted_at, deleted_by, reversal_reason
          FROM finance.intercompany_settlements
-         WHERE id = $2 AND kind = $3
+         WHERE id = $2 AND kind = 'not_charged'
            AND (initiator_company_id = $1 OR counterpart_company_id = $1)",
     )
     .bind(company_id)
     .bind(id)
-    .bind(kind.as_str())
     .fetch_optional(pool)
     .await?;
-    Ok(row.map(|row| row.into_pair(kind)))
-}
-
-pub(super) async fn paid_on_both_sides(
-    pool: &PgPool,
-    company_id: Uuid,
-    settlement_ids: &[Uuid],
-) -> Result<HashMap<Uuid, BothSidesLabel>, RepositoryError> {
-    let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
-        "SELECT initiator_record_id, id, counterpart_company_name
-         FROM finance.intercompany_settlements
-         WHERE kind = 'payment' AND deleted_at IS NULL AND counterpart_company_id IS NOT NULL
-           AND initiator_company_id = $1 AND initiator_record_id = ANY($2)
-         UNION ALL
-         SELECT counterpart_record_id, id, initiator_company_name
-         FROM finance.intercompany_settlements
-         WHERE kind = 'payment' AND deleted_at IS NULL AND initiator_company_id IS NOT NULL
-           AND counterpart_company_id = $1 AND counterpart_record_id = ANY($2)",
-    )
-    .bind(company_id)
-    .bind(settlement_ids)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(settlement_id, pair_id, other_company_name)| {
-            let label = BothSidesLabel {
-                pair_id,
-                other_company_name,
-            };
-            (settlement_id, label)
-        })
-        .collect())
-}
-
-pub(super) async fn differing_balances(
-    pool: &PgPool,
-    company_id: Uuid,
-) -> Result<Vec<DifferingBalance>, RepositoryError> {
-    let rows: Vec<(Uuid, i64, Uuid, String, i64)> = sqlx::query_as(
-        "WITH pairs AS (
-           SELECT id, settled_on, payable_title_id AS title_id,
-                  receivable_title_id AS other_title_id, account_company_id AS other_company_id,
-                  account_company_name AS other_company_name
-           FROM finance.intercompany_payments
-           WHERE expense_company_id = $1 AND account_company_id IS NOT NULL
-             AND deleted_at IS NULL
-           UNION ALL
-           SELECT id, settled_on, receivable_title_id, payable_title_id, expense_company_id,
-                  expense_company_name
-           FROM finance.intercompany_payments
-           WHERE account_company_id = $1 AND expense_company_id IS NOT NULL
-             AND deleted_at IS NULL
-         ), balances AS (
-           SELECT p.*,
-                  (SELECT SUM(i.amount - i.settled)::bigint FROM finance.installments i
-                   WHERE i.title_id = p.title_id) AS open_amount,
-                  (SELECT SUM(i.amount - i.settled)::bigint FROM finance.installments i
-                   WHERE i.title_id = p.other_title_id) AS other_open_amount
-           FROM pairs p
-         )
-         SELECT title_id, open_amount, other_company_id, other_company_name, other_open_amount
-         FROM balances
-         WHERE open_amount <> other_open_amount
-         ORDER BY settled_on DESC, id",
-    )
-    .bind(company_id)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(title_id, open_amount, other_company_id, other_company_name, other_open_amount)| {
-                DifferingBalance {
-                    title_id,
-                    open_amount,
-                    other_company_id,
-                    other_company_name,
-                    other_open_amount,
-                }
-            },
-        )
-        .collect())
+    Ok(row.map(Into::into))
 }
 
 /// #140 A3.3: before any title, the payments whose titles a new pair closes, `FOR SHARE`, and the
@@ -985,16 +858,15 @@ pub(super) async fn write_intercompany_settlement(
                    (id, kind, link_id, initiator_company_id, initiator_record_id,
                     initiator_company_name, counterpart_company_id, counterpart_record_id,
                     counterpart_company_name, amount, settled_on, reason, created_by, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                 VALUES ($1, 'not_charged', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             )
             .bind(pair.id)
-            .bind(pair.kind.as_str())
             .bind(pair.link_id)
             .bind(initiator.map(|side| side.company_id))
-            .bind(initiator.map(|side| side.record_id))
+            .bind(initiator.map(|side| side.offset_id))
             .bind(&pair.initiator_company_name)
             .bind(counterpart.map(|side| side.company_id))
-            .bind(counterpart.map(|side| side.record_id))
+            .bind(counterpart.map(|side| side.offset_id))
             .bind(&pair.counterpart_company_name)
             .bind(pair.amount)
             .bind(pair.settled_on)

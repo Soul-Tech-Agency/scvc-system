@@ -4,7 +4,6 @@ import { formatDecimalQuantity } from "@/lib/units";
 import type { Choice, PurchaseRequest, Quote } from "../api/purchase-requests";
 
 export const TEXT_MAX = 200;
-export const LONG_TEXT_MAX = 10_000;
 
 export const PURCHASE_UNITS = [
   { value: "unit", label: "Unidade" },

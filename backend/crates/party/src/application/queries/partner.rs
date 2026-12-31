@@ -22,18 +22,6 @@ pub struct PartnerDocument {
     pub document: Option<Document>,
 }
 
-/// One of the fiscal documents a partner has or had.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FiscalDocument {
-    pub id: Uuid,
-    pub partner_id: Uuid,
-    pub unit_name: Option<String>,
-    pub document: Document,
-    pub state_registration: Option<String>,
-    pub address: Option<Address>,
-    pub removed: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartnerDetails {
     pub id: Uuid,

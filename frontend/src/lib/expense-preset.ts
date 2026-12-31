@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 
 import { isApiError } from "@/lib/api/api-error";
-import { formatMoney } from "@/lib/formatters";
 
 export type ExpensePreset = {
   requestId: string;
@@ -18,7 +17,6 @@ export type ExpensePreset = {
   unit: string;
   quantityText: string;
   change?: ExpenseChange | null;
-  approvalFrom?: number | null;
 };
 
 export type ExpenseChange = {
@@ -43,10 +41,4 @@ export function supplierHint(storeName: string): string {
 
 export function launchedHref(preset: ExpensePreset): string {
   return `${preset.requestHref}?despesa=lancada`;
-}
-
-export function overApprovalText(total: number | null, approvalFrom: number | null | undefined): string | null {
-  return total !== null && typeof approvalFrom === "number" && total >= approvalFrom
-    ? `Comprado sem aprovação: a despesa de ${formatMoney(total)} chega ao valor que pede aprovação (a partir de ${formatMoney(approvalFrom)}).`
-    : null;
 }

@@ -96,14 +96,13 @@ export function duplicateLines(
   if (!marked && ticket.stock_status === "skipped") return [];
   const inStock = ticket.stock_status === "posted" || ticket.stock_status === "requested";
   return (ticket.possible_duplicates ?? [])
-    .filter((other) => !(marked && other.do_not_post))
+    .filter((other) => other.do_not_post !== marked)
     .map((other) => {
       const code = other.scale_code;
       const deleted = other.removed_at_scale ? " e excluído na balança" : "";
-      const why = other.do_not_post ? "marcado «Não lançar»" : "do mesmo caminhão e dia, já no estoque";
       const text = marked
         ? `O ticket ${code}, da mesma carga, está indo ou já foi ao estoque. Se for a mesma carga, desfaça o lançamento dele.`
-        : `Possível duplicado do ticket ${code}, ${why}${deleted}. ${
+        : `Possível duplicado do ticket ${code}, marcado «Não lançar»${deleted}. ${
             inStock ? "Se for a mesma carga, desfaça o lançamento." : "Confira antes de lançar."
           }`;
       return { ticketId: other.ticket_id, code, text };

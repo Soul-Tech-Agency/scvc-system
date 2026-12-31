@@ -1,18 +1,19 @@
 use std::sync::Arc;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, ScaleReviewKind};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    SCALE_REMOVAL_PERSONAL_FIELDS, TicketAliasMap, TicketSources, review_notice, scale_removal_json,
+    SCALE_REMOVAL_PERSONAL_FIELDS, TicketAliasMap, TicketSources, review_notice,
+    scale_removal_action, scale_removal_json, stock_json, stock_requested,
 };
 use crate::application::repositories::traits::ticket_repository::{
-    PresenceVerdict, TicketRepository,
+    PresenceRepost, PresenceVerdict, Recorded, TicketRepository,
 };
-use crate::application::usecases::require_scale_sender;
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::presence::PresenceReport;
 use crate::enterprise::value_objects::scale_review::ReviewGates;
@@ -89,18 +90,60 @@ impl Failed {
     }
 }
 
+fn repost_on_return(
+    actor: &Actor,
+    ticket: &Ticket,
+    returned: &ScaleRemoval,
+    aliases: &TicketAliasMap,
+    now: DateTime<Utc>,
+) -> Result<Option<PresenceRepost>, UseCaseError> {
+    let system = Actor::system(actor.caller().request_id(), actor.company_id());
+    let mut reposted = ticket.clone();
+    let stock_before = stock_json(&reposted);
+    let Some(repost) = reposted.repost_returned(returned, &aliases.links(ticket), now)? else {
+        return Ok(None);
+    };
+    let events = repost
+        .request
+        .map(|request| stock_requested(&system, &reposted, request))
+        .into_iter()
+        .collect();
+    let records = vec![
+        Recorded {
+            action: ActionPerformed::new(&system, "weighing.ticket.repost", "ticket", ticket.id())
+                .before(stock_before)
+                .after(stock_json(&reposted)),
+            events,
+        },
+        Recorded::action(scale_removal_action(
+            &system,
+            "weighing.ticket.scale_removal_reposted",
+            &reposted,
+            &repost.change,
+            aliases,
+        )),
+    ];
+    Ok(Some(PresenceRepost {
+        ticket: reposted,
+        removal: repost.change.after,
+        records,
+    }))
+}
+
 fn verdict(
     actor: &Actor,
     scale: &Scale,
     ticket: &Ticket,
     step: PresenceStep,
     aliases: &TicketAliasMap,
-) -> PresenceVerdict {
+    now: DateTime<Utc>,
+) -> Result<PresenceVerdict, UseCaseError> {
     let record = |name: &str| {
         ActionPerformed::new(actor, name, "ticket", ticket.id())
             .subject_ids(aliases.partner_ids(ticket))
     };
     let mut events = Vec::new();
+    let mut repost = None;
     let action = match &step {
         PresenceStep::Opened { removal, .. } => {
             if removal.notified_at().is_some() {
@@ -118,13 +161,8 @@ fn verdict(
             )
         }
         PresenceStep::Returned { before, after, .. } => {
-            if after.notified_at() != before.notified_at() {
-                events.push(review_notice(
-                    actor,
-                    scale,
-                    ticket,
-                    ScaleReviewKind::Removal,
-                ));
+            if before.owes_repost_on_return() {
+                repost = repost_on_return(actor, ticket, after, aliases, now)?;
             }
             Some(
                 record("weighing.ticket.scale_return_detected")
@@ -133,19 +171,14 @@ fn verdict(
                     .personal_fields(SCALE_REMOVAL_PERSONAL_FIELDS),
             )
         }
-        PresenceStep::DeletedAgain { before, after, .. } => Some(
-            record("weighing.ticket.scale_removal_detected")
-                .before(scale_removal_json(before))
-                .after(scale_removal_json(after))
-                .personal_fields(SCALE_REMOVAL_PERSONAL_FIELDS),
-        ),
         PresenceStep::Ignored | PresenceStep::Limited | PresenceStep::Moved { .. } => None,
     };
-    PresenceVerdict {
+    Ok(PresenceVerdict {
         step,
         action,
         events,
-    }
+        repost,
+    })
 }
 
 impl ReportScalePresenceUseCase {
@@ -161,7 +194,7 @@ impl ReportScalePresenceUseCase {
         actor: &Actor,
         request: ReportScalePresenceRequest,
     ) -> Result<ReportScalePresenceResponse, UseCaseError> {
-        require_scale_sender(actor)?;
+        actor.require("ticket:create")?;
         let company_id = actor.company_id();
         let scale_id = request.scale_id;
 
@@ -257,7 +290,7 @@ impl ReportScalePresenceUseCase {
                     message: EPISODE_LIMIT.to_string(),
                 });
             }
-            Ok(verdict(actor, scale, ticket, step, &aliases))
+            verdict(actor, scale, ticket, step, &aliases, now)
         };
         let verdict = self
             .ticket_repository
@@ -284,7 +317,6 @@ impl ReportScalePresenceUseCase {
             PresenceStep::Moved { .. } => "moved",
             PresenceStep::Opened { .. } => "opened",
             PresenceStep::Returned { .. } => "returned",
-            PresenceStep::DeletedAgain { .. } => "deleted_again",
         };
         Ok(Done::new(outcome, ticket_id, clamped))
     }
@@ -296,11 +328,12 @@ mod tests {
     use shared_kernel::CallerKind;
 
     use super::*;
+    use shared_kernel::events::TicketStockRequested;
+
     use crate::application::usecases::fixtures::{World, integration, member, owner};
-    use crate::application::usecases::ticket::decide_manual::APPROVE_MANUAL_PERMISSION;
     use crate::enterprise::value_objects::deletion_reason::DeletionReason;
     use crate::enterprise::value_objects::scale_review::{
-        RemovalOutcome, ReviewReason, ScaleRemovalStatus,
+        RemovalEventKind, RemovalOutcome, ReviewReason, ScaleRemovalStatus,
     };
     use crate::enterprise::value_objects::stock_status::StockStatus;
     use shared_kernel::events::TicketScaleRemovalToReview;
@@ -411,7 +444,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_notice_goes_to_review_even_with_the_old_setting_on() {
+    async fn a_notice_past_every_gate_opens_for_the_resolver_without_a_message() {
         let (world, id) = imported().await;
         automatic_mode_on(&world, id);
 
@@ -424,12 +457,10 @@ mod tests {
             .pending_scale_removal()
             .cloned()
             .unwrap();
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
-        assert_eq!(
-            world.store.published::<TicketScaleRemovalToReview>().len(),
-            1
-        );
+        assert_eq!(removal.status(), ScaleRemovalStatus::Open);
+        assert!(removal.reasons().is_empty());
+        assert!(removal.notified_at().is_none());
+        assert!(world.store.events().is_empty());
     }
 
     #[tokio::test]
@@ -455,7 +486,7 @@ mod tests {
             world.detect_open_removal(id);
             world.store.update_ticket(id, |ticket| {
                 ticket
-                    .resolve_scale_removal(Vec::new(), &[], Utc::now())
+                    .resolve_scale_removal(Vec::new(), None, Utc::now())
                     .unwrap();
             });
         } else {
@@ -482,54 +513,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_ticket_reversed_by_the_system_that_comes_back_waits_for_a_person_in_review() {
+    async fn a_ticket_reversed_by_the_system_that_comes_back_is_reposted_by_the_system() {
         let (world, id) = reversed_then_deleted(true).await;
-        let version = world.store.ticket(id).unwrap().version();
 
         send(&world, true, 5).await.unwrap();
 
         let ticket = world.store.ticket(id).unwrap();
-        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
-        assert_eq!(ticket.version(), version + 1);
-        let removal = ticket.pending_scale_removal().unwrap();
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
-        assert!(removal.is_back_in_review());
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        let removal = ticket.latest_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::Returned);
+        assert_eq!(removal.outcome(), RemovalOutcome::ReturnedReposted);
+        assert!(removal.reposted_at().is_some());
         assert_eq!(
-            world.store.published::<TicketScaleRemovalToReview>().len(),
-            1
+            removal.events().last().unwrap().kind(),
+            RemovalEventKind::Reposted
         );
-        assert_eq!(world.store.events().len(), 1);
-        assert_eq!(actions(&world), ["weighing.ticket.scale_return_detected"]);
-
-        send(&world, true, 2).await.unwrap();
-
-        assert_eq!(actions(&world), ["weighing.ticket.scale_return_detected"]);
-        assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
+        assert_eq!(world.store.published::<TicketStockRequested>().len(), 1);
+        assert_eq!(
+            actions(&world),
+            [
+                "weighing.ticket.scale_return_detected",
+                "weighing.ticket.repost",
+                "weighing.ticket.scale_removal_reposted"
+            ]
+        );
+        assert!(matches!(world.store.actions()[1].actor, CallerKind::System));
     }
 
     #[tokio::test]
-    async fn a_new_deletion_after_the_return_is_recorded_once_without_another_message() {
-        let (world, id) = reversed_then_deleted(true).await;
-        send(&world, true, 15).await.unwrap();
-        let version = world.store.ticket(id).unwrap().version();
-        world.store.forget_writes();
-
-        send(&world, false, 10).await.unwrap();
-        send(&world, false, 5).await.unwrap();
-
-        let ticket = world.store.ticket(id).unwrap();
-        let removal = ticket.pending_scale_removal().unwrap();
-        assert!(!removal.is_back_in_review());
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(ticket.scale_removals().len(), 1);
-        assert_eq!(ticket.version(), version + 1);
-        assert_eq!(actions(&world), ["weighing.ticket.scale_removal_detected"]);
-        assert!(world.store.events().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_review_after_the_automatic_reversal_stays_open_when_the_ticket_comes_back() {
+    async fn a_review_for_a_link_after_the_automatic_reversal_closes_and_reposts_on_return() {
         let (world, id) = reversed_then_deleted(true).await;
         world.store.update_ticket(id, |ticket| {
             ticket.recheck_scale_removal_links(
@@ -538,7 +550,6 @@ mod tests {
                     reference: None,
                     record_id: None,
                     detail: None,
-                    allocated: false,
                 }],
                 Utc::now(),
             );
@@ -548,9 +559,13 @@ mod tests {
         send(&world, true, 5).await.unwrap();
 
         let ticket = world.store.ticket(id).unwrap();
-        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
-        assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
-        assert!(world.store.events().is_empty());
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        assert!(ticket.pending_scale_removal().is_none());
+        assert_eq!(
+            ticket.latest_scale_removal().unwrap().outcome(),
+            RemovalOutcome::ReturnedReposted
+        );
+        assert_eq!(world.store.published::<TicketStockRequested>().len(), 1);
     }
 
     #[tokio::test]
@@ -638,6 +653,27 @@ mod tests {
                 .reasons(),
             [ReviewReason::AutoOff]
         );
+    }
+
+    #[tokio::test]
+    async fn every_first_load_notice_goes_to_review_as_backlog_even_with_automatic_mode_on() {
+        let (world, id) = imported().await;
+        world.store.update_scale(world.scale.id(), |scale| {
+            scale.accept_first_presence_for_test(Utc::now() - Duration::hours(25));
+            scale.turn_auto_resolve_on_for_test(Utc::now() - Duration::seconds(60));
+        });
+
+        send(&world, false, 90).await.unwrap();
+
+        let removal = world
+            .store
+            .ticket(id)
+            .unwrap()
+            .pending_scale_removal()
+            .cloned()
+            .unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(removal.reasons(), [ReviewReason::Backlog]);
     }
 
     #[tokio::test]
@@ -808,7 +844,7 @@ mod tests {
         let (world, id) = imported().await;
         world
             .store
-            .update_ticket(id, |ticket| ticket.remove_for_test());
+            .update_ticket(id, |ticket| ticket.remove().unwrap());
 
         assert!(matches!(
             send(&world, false, 30).await,
@@ -888,42 +924,6 @@ mod tests {
                 .is_ok()
         );
         assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
-    }
-
-    #[tokio::test]
-    async fn a_person_sends_the_scale_s_notice_only_with_the_approver_s_permission() {
-        let (world, id) = imported().await;
-        let clerk = member(
-            world.company_id,
-            &["ticket:create", "ticket:read", "ticket:update"],
-        );
-        let approver = member(
-            world.company_id,
-            &["ticket:create", APPROVE_MANUAL_PERMISSION],
-        );
-
-        let deleted = usecase(&world)
-            .handle(&clerk, request(&world, false, 50))
-            .await;
-        assert_eq!(pending(&world, id), None);
-        send(&world, false, 40).await.unwrap();
-        let back = usecase(&world)
-            .handle(&clerk, request(&world, true, 30))
-            .await;
-
-        for refused in [deleted, back] {
-            assert!(matches!(
-                refused,
-                Err(UseCaseError::Forbidden(APPROVE_MANUAL_PERMISSION))
-            ));
-        }
-        assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
-
-        usecase(&world)
-            .handle(&approver, request(&world, true, 20))
-            .await
-            .unwrap();
-        assert_eq!(pending(&world, id), None);
     }
 
     #[tokio::test]

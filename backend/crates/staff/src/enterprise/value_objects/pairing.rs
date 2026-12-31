@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::entities::time_punch::TimePunch;
@@ -15,8 +14,6 @@ const LONG_MINUTES: i64 = 12 * 60;
 pub struct PunchMark {
     pub at: DateTime<Utc>,
     pub punch_id: Uuid,
-    /// Its role was picked by the employee, and the office hasn't checked it.
-    pub to_check: bool,
 }
 
 impl PunchMark {
@@ -24,7 +21,6 @@ impl PunchMark {
         Self {
             at: punch.punched_at(),
             punch_id: punch.id(),
-            to_check: punch.role_to_check(),
         }
     }
 }
@@ -35,26 +31,6 @@ pub enum PunchRole {
     Saida,
 }
 
-impl PunchRole {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Entrada => "entrada",
-            Self::Saida => "saida",
-        }
-    }
-
-    pub fn parse(text: &str) -> Result<Self, DomainError> {
-        match text {
-            "entrada" => Ok(Self::Entrada),
-            "saida" => Ok(Self::Saida),
-            _ => Err(DomainError::Invalid {
-                field: "role",
-                message: "Informe Entrada ou Saída.".to_string(),
-            }),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pair {
     entrada: PunchMark,
@@ -63,7 +39,6 @@ pub struct Pair {
     long: bool,
     in_progress: bool,
     incomplete: bool,
-    without_entrada: bool,
 }
 
 fn within_window(entrada: PunchMark, next: PunchMark) -> bool {
@@ -80,7 +55,6 @@ impl Pair {
             long: minutes > LONG_MINUTES,
             in_progress: false,
             incomplete: false,
-            without_entrada: false,
         }
     }
 
@@ -92,15 +66,6 @@ impl Pair {
             long: false,
             in_progress,
             incomplete: !in_progress,
-            without_entrada: false,
-        }
-    }
-
-    /// A Saída the employee picked with no Entrada to close: it stands in the Entrada's place.
-    fn lone_saida(saida: PunchMark) -> Self {
-        Self {
-            without_entrada: true,
-            ..Self::open(saida, false)
         }
     }
 
@@ -128,26 +93,13 @@ impl Pair {
         self.incomplete
     }
 
-    pub fn without_entrada(&self) -> bool {
-        self.without_entrada
-    }
-
     pub fn day(&self) -> NaiveDate {
         date_of(self.entrada.at)
     }
 
-    pub fn crosses_midnight(&self) -> bool {
-        self.saida
-            .is_some_and(|saida| date_of(saida.at) != self.day())
-    }
-
     pub fn role_of(&self, punch_id: Uuid) -> Option<PunchRole> {
         if self.entrada.punch_id == punch_id {
-            Some(if self.without_entrada {
-                PunchRole::Saida
-            } else {
-                PunchRole::Entrada
-            })
+            Some(PunchRole::Entrada)
         } else if self.saida.is_some_and(|saida| saida.punch_id == punch_id) {
             Some(PunchRole::Saida)
         } else {
@@ -197,7 +149,6 @@ impl ClosedMonths {
 struct Next {
     mark: PunchMark,
     created_at: DateTime<Utc>,
-    decided: Option<PunchRole>,
 }
 
 #[cfg(test)]
@@ -219,7 +170,6 @@ pub fn pair_punches<'a>(
         .map(|punch| Next {
             mark: PunchMark::of(punch),
             created_at: punch.created_at(),
-            decided: punch.decided_role(),
         })
         .collect();
     punches.sort_by_key(|next| {
@@ -235,21 +185,14 @@ pub fn pair_punches<'a>(
     for next in punches {
         let mark = next.mark;
         match open.take() {
-            Some(entrada)
-                if next.decided != Some(PunchRole::Entrada)
-                    && within_window(entrada, mark)
-                    && !closed.keeps_open(entrada, &next) =>
-            {
+            Some(entrada) if within_window(entrada, mark) && !closed.keeps_open(entrada, &next) => {
                 pairs.push(Pair::closed(entrada, mark));
             }
-            unclosed => {
-                pairs.extend(unclosed.map(|entrada| Pair::open(entrada, false)));
-                if next.decided == Some(PunchRole::Saida) {
-                    pairs.push(Pair::lone_saida(mark));
-                } else {
-                    open = Some(mark);
-                }
+            Some(entrada) => {
+                pairs.push(Pair::open(entrada, false));
+                open = Some(mark);
             }
+            None => open = Some(mark),
         }
     }
     if let Some(entrada) = open {
@@ -283,7 +226,6 @@ mod tests {
             punched_at: brasilia(at),
             origin: PunchOrigin::Employee,
             disregarded: false,
-            choice: None,
             version: 1,
             created_at: brasilia(at),
         })
@@ -403,7 +345,6 @@ mod tests {
 
         assert_eq!(pairs[0].minutes(), 14 * 60);
         assert!(pairs[0].long());
-        assert!(!pairs[0].crosses_midnight());
     }
 
     #[test]
@@ -425,8 +366,6 @@ mod tests {
         assert_eq!(pairs.len(), 1);
         assert_eq!(pairs[0].minutes(), 8 * 60);
         assert_eq!(pairs[0].day().to_string(), "2026-10-31");
-        assert!(pairs[0].crosses_midnight());
-        assert!(!pairs[0].long());
     }
 
     #[test]
@@ -678,84 +617,6 @@ mod tests {
         );
         assert_eq!(shown[0].saida(), None);
         assert!(shown[0].incomplete());
-    }
-
-    fn chosen(at: &str, role: PunchRole) -> TimePunch {
-        let mut punch = punch(at);
-        punch.choose_role(role);
-        punch
-    }
-
-    #[test]
-    fn a_chosen_entrada_leaves_the_open_one_incomplete_and_takes_the_next_saida() {
-        let punches = [
-            punch("2026-10-16T13:00:00"),
-            chosen("2026-10-17T07:00:00", PunchRole::Entrada),
-            punch("2026-10-17T11:00:00"),
-        ];
-
-        let pairs = pairs(&punches, brasilia("2026-10-17T12:00:00"));
-
-        assert_eq!(pairs.len(), 2);
-        assert!(pairs[0].incomplete());
-        assert_eq!(pairs[1].minutes(), 4 * 60);
-        assert!(pairs[1].entrada().to_check);
-        assert_eq!(role_of(&pairs, punches[1].id()), Some(PunchRole::Entrada));
-        assert_eq!(role_of(&pairs, punches[2].id()), Some(PunchRole::Saida));
-    }
-
-    #[test]
-    fn a_chosen_saida_without_an_entrada_counts_nothing_and_the_next_punch_starts_again() {
-        let punches = [
-            chosen("2026-10-16T12:00:00", PunchRole::Saida),
-            punch("2026-10-16T13:00:00"),
-            punch("2026-10-16T17:00:00"),
-        ];
-
-        let pairs = pairs(&punches, brasilia("2026-10-16T18:00:00"));
-
-        assert_eq!(pairs.len(), 2);
-        assert!(pairs[0].without_entrada() && pairs[0].incomplete());
-        assert_eq!((pairs[0].minutes(), pairs[0].saida()), (0, None));
-        assert_eq!(role_of(&pairs, punches[0].id()), Some(PunchRole::Saida));
-        assert_eq!(pairs[1].minutes(), 4 * 60);
-    }
-
-    #[test]
-    fn a_choice_the_office_undid_pairs_by_the_order_again() {
-        let mut second = chosen("2026-10-16T11:00:00", PunchRole::Entrada);
-        second
-            .check_role(
-                false,
-                Some("Era a saída"),
-                Uuid::nil(),
-                brasilia("2026-10-16T12:00:00"),
-            )
-            .unwrap();
-        let punches = [punch("2026-10-16T07:00:00"), second];
-
-        let pairs = pairs(&punches, brasilia("2026-10-16T12:00:00"));
-
-        assert_eq!(pairs.len(), 1);
-        assert_eq!(pairs[0].minutes(), 4 * 60);
-        assert_eq!(pairs[0].saida().map(|saida| saida.to_check), Some(false));
-    }
-
-    #[test]
-    fn a_chosen_saida_never_closes_the_entrada_of_a_closed_month() {
-        let entrada = punch("2026-10-31T22:00:00");
-        let saida = chosen("2026-11-01T06:00:00", PunchRole::Saida);
-
-        let pairs = pair_punches(
-            [&entrada, &saida],
-            &october_closed_at("2026-11-01T01:00:00"),
-            brasilia("2026-11-01T07:00:00"),
-        );
-
-        assert_eq!(pairs.len(), 2);
-        assert!(pairs[0].incomplete() && !pairs[0].without_entrada());
-        assert!(pairs[1].without_entrada());
-        assert_eq!(pairs[1].day().to_string(), "2026-11-01");
     }
 
     #[test]

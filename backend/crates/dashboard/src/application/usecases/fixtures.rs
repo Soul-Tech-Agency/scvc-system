@@ -188,7 +188,6 @@ impl World {
                 OpenContracts {
                     to_deliver: 150 * SACK,
                     to_receive: 10 * SACK,
-                    ..OpenContracts::default()
                 },
             );
             figures.positions.insert(

@@ -26,7 +26,6 @@ import { useFixation } from "./fixations";
 import { useFreights, useRegisterFreight, useRemoveFreight, useUpdateFreight } from "./freights";
 import { useInputPurchases, useRegisterInputPurchase } from "./input-purchases";
 import {
-  employeePaymentKeys,
   financeAccountKeys,
   fixationKeys,
   freightKeys,
@@ -145,16 +144,12 @@ describe("titles", () => {
 describe("settlements", () => {
   it("gives and estorna a baixa, refreshing the contas, the lançamentos and the accounts", async () => {
     const bodies: unknown[] = [];
-    const reversals: unknown[] = [];
     server.use(
       http.post("/settlements", async ({ request, response }) => {
         bodies.push(await request.json());
         return response(201).json({ data: aSettlement() });
       }),
-      http.delete("/settlements/{id}", async ({ params, request, response }) => {
-        reversals.push({ id: params.id, body: await request.json() });
-        return response(200).json({ data: aSettlement() });
-      }),
+      http.delete("/settlements/{id}", ({ response }) => response(200).json({ data: aSettlement() })),
     );
     const client = createTestQueryClient();
     const spy = vi.spyOn(client, "invalidateQueries");
@@ -169,20 +164,13 @@ describe("settlements", () => {
       version: 3,
     });
     expect(invalidatedKeys(spy)).toEqual(
-      expect.arrayContaining([
-        titleKeys.all,
-        transactionKeys.all,
-        financeAccountKeys.all,
-        purchaseKeys.all,
-        employeePaymentKeys.all,
-      ]),
+      expect.arrayContaining([titleKeys.all, transactionKeys.all, financeAccountKeys.all, purchaseKeys.all]),
     );
     spy.mockClear();
     const remove = renderHook(() => useRemoveSettlement(), { wrapper });
-    await remove.result.current.mutateAsync({ id: SETTLEMENT_ID, reason: "Lançada em duplicidade." });
+    await remove.result.current.mutateAsync(SETTLEMENT_ID);
     await waitFor(() => expect(invalidatedKeys(spy)).toContainEqual(transactionKeys.all));
     expect(bodies).toHaveLength(1);
-    expect(reversals).toEqual([{ id: SETTLEMENT_ID, body: { reason: "Lançada em duplicidade." } }]);
   });
 });
 

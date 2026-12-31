@@ -73,6 +73,7 @@ mod tests {
     use std::sync::Arc;
 
     use shared_kernel::Caller;
+    use shared_kernel::value_objects::Channel;
     use uuid::Uuid;
 
     use super::*;
@@ -82,7 +83,7 @@ mod tests {
     use crate::application::usecases::delivery::fixtures::{ana, bruno, member, owner};
 
     #[tokio::test]
-    async fn records_the_inbox_entry_and_sends_nothing() {
+    async fn sends_the_notice_once_and_records_the_inbox_entry() {
         let company_id = Uuid::now_v7();
         let (ana, bruno) = (ana(), bruno());
         let repository = Arc::new(FakeDeliveryRepository::default());
@@ -112,7 +113,10 @@ mod tests {
         subscriber.handle(&event).await.unwrap();
         subscriber.handle(&event).await.unwrap();
 
-        assert!(gateway.sent().is_empty());
+        let sent = gateway.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].channel, Channel::WhatsApp);
+        assert_eq!(sent[0].destination, "+5514999999999");
         assert!(repository.inbox_has(&InboxEntry {
             event_id: event.id,
             subscriber: "notification.ScaleAutoReversalsSummarized",

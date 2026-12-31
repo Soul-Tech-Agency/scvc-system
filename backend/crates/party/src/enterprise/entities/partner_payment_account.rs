@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::payment_account::holder::AccountHolder;
 use crate::enterprise::value_objects::payment_account::method::{PaymentDetails, PaymentMethod};
-use crate::enterprise::value_objects::payment_account::{notes, stored_notes};
+use crate::enterprise::value_objects::payment_account::notes;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartnerPaymentAccount {
@@ -67,7 +67,7 @@ impl PartnerPaymentAccount {
             partner_id: record.partner_id,
             details: record.details,
             holder: record.holder,
-            notes: stored_notes(record.notes.as_deref())?,
+            notes: notes(record.notes.as_deref())?,
             primary: record.primary,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
@@ -298,27 +298,5 @@ mod tests {
         .unwrap();
 
         assert_eq!(restored, source);
-    }
-
-    #[test]
-    fn restores_long_notes_it_would_not_write() {
-        let source = account(Uuid::now_v7(), pix("52998224725"));
-        let long = "é".repeat(10_000);
-
-        let mut restored = PartnerPaymentAccount::restore(PartnerPaymentAccountRecord {
-            id: source.id(),
-            company_id: source.company_id(),
-            partner_id: source.partner_id(),
-            details: source.details().clone(),
-            holder: source.holder().cloned(),
-            notes: Some(long.clone()),
-            primary: source.is_primary(),
-            created_at: source.created_at(),
-            deleted_at: None,
-        })
-        .unwrap();
-
-        assert_eq!(restored.notes(), Some(long.as_str()));
-        assert!(restored.change_notes(Some(&"a".repeat(201))).is_err());
     }
 }

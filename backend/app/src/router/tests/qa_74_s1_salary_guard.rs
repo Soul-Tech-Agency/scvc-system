@@ -71,8 +71,7 @@ async fn hire(api: &Running) -> Hired {
                 "job_title": "Operador de secador",
                 "admitted_on": "2020-01-06",
                 "salary": 300_000,
-                "salary_category_id": category_id,
-                "previous_month_paid": false
+                "salary_category_id": category_id
             })),
         )
         .await;
@@ -147,7 +146,7 @@ async fn set_salary(api: &Running, hired: &Hired) {
             &format!("/employees/{}", hired.employee_id),
             Some(&hired.token),
             Some(&hired.company),
-            Some(json!({ "salary": 300_000, "salary_category_id": hired.category_id, "previous_month_paid": false })),
+            Some(json!({ "salary": 300_000, "salary_category_id": hired.category_id })),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");

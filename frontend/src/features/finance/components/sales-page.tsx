@@ -12,7 +12,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 
@@ -31,45 +31,31 @@ import {
 } from "../lib/commercial";
 import { BY_VALUE_TEXTS } from "../lib/contracts-by-value";
 import { isForbidden } from "../lib/page-errors";
-import {
-  GRAIN_DEBT_HISTORY_PATH,
-  historyPath,
-  movementPath,
-  newMovementPath,
-  salePath,
-  saleSplitPath,
-  ticketPath,
-  titleHref,
-} from "../lib/paths";
-import { isSplitSale } from "../lib/sale-split";
+import { historyPath, movementPath, newMovementPath, salePath, ticketPath, titleHref } from "../lib/paths";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { RowActions, type RowAction } from "./row-actions";
-import { SALE_CONTRACTS_TEXTS, SaleContractsCell, useCanSplit } from "./sale-contracts-section";
 import { SalePriceDialog } from "./sale-price-dialog";
-import { SalesTabs } from "./sales-tabs";
 import { TextLink } from "@/components/shared/text-link";
 
 export const SALES_TEXTS = {
   title: "Vendas",
   description:
-    "Cada saída de grão do estoque da companhia vira uma venda aqui. A venda gera a conta a receber quando tem comprador e preço.",
+    "Cada saída do estoque da companhia com comprador vira uma venda aqui. A venda gera a conta a receber quando tem comprador e preço.",
   caption: "Lista de vendas",
   stripTitle: "Vendas que precisam de você",
   seePending: "Ver vendas",
   emptyTitle: "Nenhuma venda neste período",
   emptyText:
-    "As vendas nascem sozinhas das saídas de grão do estoque da companhia: um ticket de saída da balança, uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais.",
-  emptyTextFarm:
-    "As vendas nascem sozinhas das saídas de grão do estoque da companhia: uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais.",
+    "As vendas nascem sozinhas das saídas do estoque da companhia: um ticket de saída da balança, uma saída com comprador ou uma venda a um produtor. Escolha um período maior para ver mais.",
   changePeriod: "Mudar o período",
   registerExit: "Registrar saída",
   filteredText:
     "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
-  noPending: "Nenhuma venda está pendente no período e nos filtros escolhidos.",
+  noPending: "Nenhuma venda está pendente. Todas as saídas já têm comprador e preço.",
   various: "Vários preços",
   byFixation: "Por fixação",
   transfer: "Transferência",
@@ -88,15 +74,12 @@ function useSaleActions() {
   const canOpenTickets = useTicketLinks();
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
-  const canSeeDebts = useCan("stock_balance:read");
   const canSeeHistory = useCan("change_record:read");
-  const canSplit = useCanSplit();
   return (sale: Sale, handlers: { define: () => void; cancel: () => void; reverse: () => void }): RowAction[] => {
     const pending = sale.status === "pending";
-    const split = isSplitSale(sale);
-    const titleTarget = sale.title_id && !split
+    const titleTarget = sale.title_id
       ? titleHref(sale.title_id, "receivable")
-      : fixationReceivables(sale).length > 0 || (split && (sale.title_id || sale.allocations.some((part) => part.title_id)))
+      : fixationReceivables(sale).length > 0
         ? salePath(sale.id)
         : null;
     return [
@@ -104,18 +87,12 @@ function useSaleActions() {
       ...(canUpdate && pending
         ? [{ kind: "select" as const, label: "Definir comprador e preço", onSelect: handlers.define }]
         : []),
-      ...(canSplit(sale)
-        ? [{ kind: "link" as const, label: SALE_CONTRACTS_TEXTS.divide, href: saleSplitPath(sale.id) }]
-        : []),
       ...(canSeeTitles && titleTarget ? [{ kind: "link" as const, label: "Ver conta a receber", href: titleTarget }] : []),
       ...(canOpenTickets && sale.ticket_id
         ? [{ kind: "link" as const, label: "Ver ticket", href: ticketPath(sale.ticket_id) }]
         : []),
       ...(canSeeMovements ? [{ kind: "link" as const, label: "Ver movimento", href: movementPath(sale.movement_id) }] : []),
-      ...(canSeeDebts && sale.grain_debt_charge
-        ? [{ kind: "link" as const, label: "Ver o histórico das dívidas", href: GRAIN_DEBT_HISTORY_PATH }]
-        : []),
-      ...(canReverse && sale.movement_kind === "transfer" && sale.status === "priced" && !sale.grain_debt_charge
+      ...(canReverse && sale.movement_kind === "transfer" && sale.status === "priced"
         ? [{ kind: "select" as const, label: "Estornar venda", onSelect: handlers.reverse }]
         : []),
       ...(canSeeHistory ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("sale", sale.id) }] : []),
@@ -148,11 +125,7 @@ function PriceCell({ sale }: { sale: Sale }) {
   if (summary.kind === "fixation") {
     return (
       <span className="flex flex-col items-end">
-        <span>
-          {isSplitSale(sale) && !sale.allocations.some((part) => part.contract_pricing === "to_be_fixed")
-            ? SALES_TEXTS.various
-            : SALES_TEXTS.byFixation}
-        </span>
+        <span>{SALES_TEXTS.byFixation}</span>
         <span className="text-sm text-muted-foreground tabular-nums">{unpricedText(summary.unpriced)}</span>
       </span>
     );
@@ -191,7 +164,6 @@ function OriginCell({ sale }: { sale: Sale }) {
 type SaleDialog = { kind: "define" | "cancel"; sale: Sale };
 
 function SalesList() {
-  const isFarm = useActiveCompany()?.company.kind === "farm";
   const canMove = useCan("movement:create");
   const queryClient = useQueryClient();
   const list = useCommercialFilters("sale");
@@ -255,9 +227,6 @@ function SalesList() {
           <span className="text-sm lg:hidden">
             <OriginCell sale={info.row.original} />
           </span>
-          <span className="pt-1 xl:hidden">
-            <SaleContractsCell sale={info.row.original} />
-          </span>
         </span>
       ),
     }),
@@ -293,12 +262,6 @@ function SalesList() {
       cell: (info) => <ValueCell sale={info.row.original} />,
     }),
     helper.display({
-      id: "contract",
-      header: "Contrato",
-      meta: { className: "whitespace-normal max-xl:hidden" },
-      cell: (info) => <SaleContractsCell sale={info.row.original} />,
-    }),
-    helper.display({
       id: "origin",
       header: "Origem",
       meta: { className: "max-lg:hidden" },
@@ -327,7 +290,7 @@ function SalesList() {
     <EmptyState
       icon={BadgeDollarSign}
       title={SALES_TEXTS.emptyTitle}
-      description={isFarm ? SALES_TEXTS.emptyTextFarm : SALES_TEXTS.emptyText}
+      description={SALES_TEXTS.emptyText}
       action={
         <div className="flex flex-wrap justify-center gap-2">
           <Button type="button" variant="outline" onClick={list.openPeriod}>
@@ -352,7 +315,6 @@ function SalesList() {
         count={<ListCount text={total === undefined ? null : saleCountText(total)} />}
         description={SALES_TEXTS.description}
       />
-      <SalesTabs />
       <AttentionStrip title={SALES_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
       <div className="mb-4 flex min-w-0 flex-col gap-3">
         {list.filterArea(labels)}
@@ -401,7 +363,6 @@ function SalesList() {
             <span className="text-sm">
               <OriginCell sale={sale} />
             </span>
-            <SaleContractsCell sale={sale} />
           </div>
         )}
       />

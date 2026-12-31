@@ -98,10 +98,9 @@ impl ChangePunchUseCase {
                 .before(punch_json(&before, None))
                 .after(punch_json(&punch, Some(adjustment.reason())))
                 .personal_fields(["/reason"])
-                .read_permission("time_punch:read")
                 .subject_ids(subjects(&employee));
         self.time_punch_repository
-            .save(&punch, Some(&adjustment), &months, &action)
+            .save(&punch, &adjustment, &months, &action)
             .await?;
         punch.mark_saved();
 
@@ -111,8 +110,7 @@ impl ChangePunchUseCase {
             actor.company_id(),
             &[punch.id()],
         )
-        .await?
-        .of_the_change(actor, Some(&adjustment));
+        .await?;
         Ok(ChangePunchResponse {
             data: punch,
             labels,
@@ -177,45 +175,6 @@ mod tests {
             at(day, "07:50")
         );
         assert_eq!(world.store.actions()[0].action, "staff.time_punch.change");
-    }
-
-    #[tokio::test]
-    async fn earlier_reasons_are_answered_only_to_who_reads_the_punches() {
-        let world = World::new();
-        let punch = world.punch(&world.jose, at(days_ago(2), "07:58"));
-        let request = |time: &str, reason: &str| ChangePunchRequest {
-            id: punch.id(),
-            punched_at: Some(at(days_ago(2), time)),
-            reason: Some(reason.to_string()),
-            version: None,
-        };
-        let reasons = |response: &ChangePunchResponse| -> Vec<String> {
-            response
-                .labels
-                .adjustments_of(punch.id())
-                .iter()
-                .map(|adjustment| adjustment.reason().to_string())
-                .collect()
-        };
-        let only_update = world.manager(&["time_punch:update"]);
-        let reader = world.manager(&["time_punch:update", "time_punch:read"]);
-
-        usecase(&world)
-            .handle(&reader, request("07:50", "Atestado"))
-            .await
-            .unwrap();
-        let hidden = usecase(&world)
-            .handle(&only_update, request("07:51", "Relógio adiantado"))
-            .await
-            .unwrap();
-        let read = usecase(&world)
-            .handle(&reader, request("07:52", "Conferido"))
-            .await
-            .unwrap();
-
-        assert_eq!(reasons(&hidden), ["Relógio adiantado"]);
-        assert!(hidden.labels.adjusted(punch.id()));
-        assert_eq!(reasons(&read).len(), 3);
     }
 
     #[tokio::test]
@@ -357,7 +316,6 @@ mod tests {
         assert_eq!(after["punched_at"], serde_json::json!(at(day, "07:50")));
         assert_eq!(after["reason"], "Ajuste do gestor");
         assert_eq!(action.personal_fields, ["/reason"]);
-        assert_eq!(action.read_permission.as_deref(), Some("time_punch:read"));
         assert!(action.subject_ids.contains(&world.jose.partner_id()));
         assert!(action.subject_ids.contains(&world.jose_user));
     }

@@ -230,8 +230,7 @@ fn body(company: &Company, caller: &Caller) -> Json<CompanyBody> {
         (status = 403, description = "The caller is not a confirmed user (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The user no longer exists (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another company has this document (`company_document_in_use`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`), or this user already created 30 companies that aren't removed (`company_limit`)", body = ErrorBody),
-        (status = 429, description = "This user already created 5 companies in the last 24 hours, the removed ones included (`company_day_limit`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -433,7 +432,7 @@ pub async fn remove(
         (status = 404, description = "The company or the user does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "A purge of the company is already scheduled or started (`purge_already_scheduled`)", body = ErrorBody),
-        (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -506,7 +505,7 @@ pub async fn cancel_purge(
         (status = 404, description = "No removed company with this id of which the user is a member, or the user does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "A purge of the company is already scheduled or started (`purge_already_scheduled`)", body = ErrorBody),
-        (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

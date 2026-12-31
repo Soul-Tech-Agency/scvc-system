@@ -9,8 +9,8 @@ use crate::enterprise::value_objects::money::value_of;
 use crate::enterprise::value_objects::owner_group::OwnerGroup;
 use crate::enterprise::value_objects::surplus_status::SurplusStatus;
 
-const REASON_MIN: usize = 10;
-const REASON_MAX: usize = 10_000;
+const REASON_MIN: usize = 3;
+const REASON_MAX: usize = 500;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ClosingFigures {
@@ -59,7 +59,7 @@ pub struct ClosingSurplus {
 
 impl ClosingSurplus {
     pub fn quantity_of(tickets_quantity: i64, company_stock: i64) -> i64 {
-        tickets_quantity.saturating_sub(company_stock).max(0)
+        tickets_quantity.saturating_sub(company_stock.max(0)).max(0)
     }
 
     pub fn new(quantity: i64, price_per_sack: Option<i64>) -> Result<Self, DomainError> {
@@ -95,9 +95,6 @@ pub struct ClosingProduct {
     pub carried_surplus_quantity: i64,
     pub carried_surplus_value: i64,
     pub surplus: ClosingSurplus,
-    /// Grams beyond the company's stock left waiting for an entry; `None` when they were taken as
-    /// sobra técnica.
-    pub missing_quantity: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,23 +105,6 @@ pub struct ClosingOwner {
     pub group: OwnerGroup,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefusedLoad {
-    /// Beyond the stock: its entry is not recorded yet.
-    LacksEntry,
-    /// Unticked by the owner.
-    LeftOut,
-}
-
-impl RefusedLoad {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::LacksEntry => "lacks_entry",
-            Self::LeftOut => "left_out",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClosingTicket {
     pub ticket_id: Uuid,
@@ -132,8 +112,6 @@ pub struct ClosingTicket {
     pub quantity: i64,
     pub second_weighing_at: DateTime<Utc>,
     pub customer_id: Option<Uuid>,
-    /// Why the load stayed refused; `None` when posted again.
-    pub refused: Option<RefusedLoad>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -328,21 +306,14 @@ impl HarvestClosing {
         }
         let reason = reason.trim();
         let length = reason.chars().count();
-        if length > REASON_MAX {
-            return Err(DomainError::Invalid {
-                field: "reason",
-                message: "O motivo é longo demais. Resuma o texto.".to_string(),
-            });
-        }
-        if length < REASON_MIN
+        if !(REASON_MIN..=REASON_MAX).contains(&length)
             || reason
                 .chars()
                 .any(|char| char.is_control() && char != '\n' && char != '\r')
         {
             return Err(DomainError::Invalid {
                 field: "reason",
-                message: "Informe o motivo da reabertura, com pelo menos 10 caracteres."
-                    .to_string(),
+                message: "Informe o motivo da reabertura, de 3 a 500 caracteres.".to_string(),
             });
         }
         self.reopened_at = Some(at);
@@ -394,7 +365,6 @@ pub(crate) mod tests {
             carried_surplus_quantity: 0,
             carried_surplus_value: 0,
             surplus,
-            missing_quantity: None,
         }
     }
 
@@ -423,12 +393,6 @@ pub(crate) mod tests {
         );
         assert_eq!(ClosingSurplus::quantity_of(5_000_000, 6_000_000), 0);
         assert_eq!(ClosingSurplus::quantity_of(0, 0), 0);
-        assert_eq!(
-            ClosingSurplus::quantity_of(20_799_000, -6_000_000),
-            26_799_000,
-            "the company's own negative also went out beyond what there was"
-        );
-        assert_eq!(ClosingSurplus::quantity_of(0, -6_000_000), 6_000_000);
     }
 
     #[test]
@@ -529,9 +493,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_reason_needs_ten_to_five_hundred_characters_and_may_break_lines() {
+    fn a_reason_needs_three_to_five_hundred_characters_and_may_break_lines() {
         let mut closed = closing(Vec::new());
-        for reason in ["ab", "  Oito car ", &"a".repeat(10_001), "abc\u{0}"] {
+        for reason in ["ab", "  a ", &"a".repeat(501), "abc\u{0}"] {
             assert!(matches!(
                 closed.reopen(Uuid::now_v7(), reason, may_15()),
                 Err(DomainError::Invalid {
@@ -553,9 +517,7 @@ pub(crate) mod tests {
     #[test]
     fn a_reopened_closing_cannot_reopen_again() {
         let mut closed = closing(Vec::new());
-        closed
-            .reopen(Uuid::now_v7(), "Compra lançada depois", may_15())
-            .unwrap();
+        closed.reopen(Uuid::now_v7(), "Motivo", may_15()).unwrap();
 
         match closed.reopen(Uuid::now_v7(), "Outro motivo", may_15()) {
             Err(DomainError::Rule { code, message }) => {
@@ -581,9 +543,7 @@ pub(crate) mod tests {
             })
         ));
         assert!(closed.apply_surplus(SurplusAnswer::Rejected("product_not_found")));
-        closed
-            .reopen(Uuid::now_v7(), "Compra lançada depois", may_15())
-            .unwrap();
+        closed.reopen(Uuid::now_v7(), "Motivo", may_15()).unwrap();
     }
 
     #[test]

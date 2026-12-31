@@ -410,11 +410,6 @@ async fn commit(
                 write = None;
                 action = None;
             }
-            ItemOutcome::Committed(NoteOutcome::MonthClosed) => {
-                finish(&mut row, RowStatus::Skipped, Some(ResultCode::MonthClosed));
-                write = None;
-                action = None;
-            }
             ItemOutcome::Skipped | ItemOutcome::NotConfirming => return Ok(row),
         }
     }

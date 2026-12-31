@@ -19,10 +19,6 @@ export function paymentAccountPath(id: string, accountId: string): string {
   return `${partnerPaymentAccountsPath(id)}/${accountId}`;
 }
 
-export function partnerPositionPath(id: string): string {
-  return `${partnerPath(id)}/posicao`;
-}
-
 export function partnerWithholdingsPath(id: string): string {
   return `${partnerPath(id)}/impostos-retidos`;
 }

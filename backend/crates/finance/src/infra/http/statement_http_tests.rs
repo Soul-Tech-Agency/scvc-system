@@ -1647,7 +1647,7 @@ async fn the_month_detail_answers_the_contract_fields_and_its_statuses(pool: PgP
     assert_eq!(data["state"], "open");
     assert_eq!(data["changed_after_close"], false);
     assert!(data["closed_at"].is_null() && data["closed_by_name"].is_null());
-    assert_eq!(data["locks"], json!({"stock": true}));
+    assert_eq!(data["locks"], json!({"stock": false}));
     assert_eq!(data["marks"], json!([]));
     assert_eq!(data["owner_count"], 1);
     let account = &data["accounts"][0];

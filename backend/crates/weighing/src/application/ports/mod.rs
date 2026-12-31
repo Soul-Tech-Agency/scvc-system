@@ -1,5 +1,4 @@
 pub mod closed_harvests;
-pub mod closed_months;
 #[cfg(test)]
 pub(crate) mod fakes;
 pub mod harvest_catalog;

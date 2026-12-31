@@ -19,7 +19,6 @@ const MANUAL: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const EMPLOYEE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000013";
 pub(super) const SALARY_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c1";
 pub(super) const SALE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c2";
-pub(super) const UNDONE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c3";
 
 const PARTLY_SAVED: &str = "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta.";
 
@@ -242,7 +241,7 @@ pub(super) fn write_api(resource: String, ledger: Shared) -> Router {
             "/titles/{id}",
             get(|Path(id): Path<String>| async move {
                 let origin = match id.as_str() {
-                    GENERATED | UNDONE_TITLE => "purchase",
+                    GENERATED => "purchase",
                     SALARY_TITLE => "employee_payment",
                     SALE_TITLE => "sale",
                     _ => "manual",
@@ -250,7 +249,6 @@ pub(super) fn write_api(resource: String, ledger: Shared) -> Router {
                 let partner = if id == EMPLOYEE_TITLE { json!(EMPLOYEE) } else if id == QA_NOPAYEE { Value::Null } else { json!(PARTNER) };
                 Json(json!({ "data": {
                     "id": id, "origin": origin, "version": 3, "description": "Energia",
-                    "origin_status": (id == UNDONE_TITLE).then_some("reverted"),
                     "partner_id": partner, "partner_name": if id == QA_NOPAYEE { Value::Null } else { json!("Produtor") },
                     "installments": [{ "number": 1, "due_on": "2026-11-10", "amount": 1000, "open": 1000 }],
                 } }))

@@ -1,8 +1,8 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Info, TriangleAlert } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CircleAlert, Info } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
@@ -38,18 +38,15 @@ import {
   type PlantingFormInput,
   type PlantingFormValues,
 } from "@/lib/planting-form-schema";
-import { sharedAreaM2 } from "@/lib/planting-overlap";
 import { todayInBrasilia } from "@/lib/period";
 import { cropLabel } from "@/lib/product-categories";
 import { fieldKeys, type Field } from "@/lib/records/fields";
 import { harvestKeys, seasonLabel, type Harvest } from "@/lib/records/harvests";
 import { useRegisterPlanting, useUpdatePlanting } from "@/lib/records/planting-mutations";
 import {
-  PLANTING_PICKER_PAGE_SIZE,
   REMOVED_FIELD_LABEL,
   REMOVED_HARVEST_LABEL,
   plantingKeys,
-  plantingListQueryOptions,
   plantingQueryOptions,
   type Planting,
 } from "@/lib/records/plantings";
@@ -69,9 +66,6 @@ export const PLANTING_DIALOG_TEXTS = {
   taken: "Já tem plantio",
   editNote: "O talhão e a safra não podem ser trocados. Para isso, remova o plantio e adicione outro.",
   refresh: "Atualizar listas",
-  oneHarvestEach: "Cada cultura tem a própria safra. Para duas culturas no mesmo talhão, adicione um plantio em cada safra.",
-  overArea: (together: string, fieldArea: string) =>
-    `As culturas deste talhão somam ${together} no mesmo período, mais que a área dele (${fieldArea}). Se uma vem depois da outra, pode salvar.`,
 };
 
 export type PlantingDialogMode =
@@ -114,46 +108,6 @@ function description(mode: PlantingDialogMode): string {
   return `${mode.harvest.name} · ${formatCalendarPeriod(mode.harvest.starts_on, mode.harvest.ends_on)}`;
 }
 
-function OverAreaWarning({
-  planting,
-  fieldId,
-  fieldArea,
-  harvest,
-  area,
-}: {
-  planting: Planting | null;
-  fieldId: string | null;
-  fieldArea: number | null;
-  harvest: Pick<Harvest, "id" | "starts_on" | "ends_on"> | null;
-  area: PlantingFormInput["area"];
-}) {
-  const canRead = useCan("field:read");
-  const plantings = useQuery({
-    ...plantingListQueryOptions({ field_id: fieldId ?? "", per_page: PLANTING_PICKER_PAGE_SIZE }),
-    enabled: canRead && fieldId !== null,
-  });
-  const dates = planting ?? harvest;
-  if (!plantings.data || !dates || fieldArea === null || typeof area !== "number" || area > fieldArea) return null;
-  const harvestId = planting ? planting.harvest_id : harvest?.id;
-  const others = plantings.data.data.filter((each) => each.field_id === fieldId && each.harvest_id !== harvestId);
-  const together = sharedAreaM2(
-    { starts_on: dates.starts_on, ends_on: dates.ends_on, planted_area_m2: area },
-    others,
-  );
-  if (together <= fieldArea) return null;
-  return (
-    <Alert variant="warning" role="status">
-      <TriangleAlert aria-hidden="true" />
-      <AlertDescription>
-        {PLANTING_DIALOG_TEXTS.overArea(
-          formatArea(together, "alqueire_paulista"),
-          formatArea(fieldArea, "alqueire_paulista"),
-        )}
-      </AlertDescription>
-    </Alert>
-  );
-}
-
 function PlantingForm({
   mode,
   onDone,
@@ -178,10 +132,7 @@ function PlantingForm({
     mode: "onTouched",
     defaultValues: defaultsOf(mode),
   });
-  const [harvestId, fieldId, fieldArea, area] = useWatch({
-    control: form.control,
-    name: ["harvest", "field", "fieldArea", "area"],
-  });
+  const harvestId = useWatch({ control: form.control, name: "harvest" });
   const blockers = [
     ...(mode.kind === "from-field" && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : []),
     ...(mode.kind === "from-harvest" && !canReadFields ? [PLANTINGS_NO_PERMISSION] : []),
@@ -339,13 +290,6 @@ function PlantingForm({
           />
         )}
       />
-      <OverAreaWarning
-        planting={mode.kind === "edit" ? mode.planting : null}
-        fieldId={fieldId}
-        fieldArea={fieldArea}
-        harvest={chosenHarvest}
-        area={area}
-      />
       <FormField
         control={form.control}
         name="plantedOn"
@@ -415,9 +359,7 @@ export function PlantingDialog({
                   {loading ? <Skeleton data-testid="planting-dialog-skeleton" className="h-4 w-48" /> : description(mode)}
                   {mode.kind === "edit" ? (
                     <span className="mt-1 block">{PLANTING_DIALOG_TEXTS.editNote}</span>
-                  ) : (
-                    <span className="mt-1 block">{PLANTING_DIALOG_TEXTS.oneHarvestEach}</span>
-                  )}
+                  ) : null}
                 </div>
               </DialogDescription>
             </DialogHeader>

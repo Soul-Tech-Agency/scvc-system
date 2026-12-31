@@ -36,6 +36,10 @@ pub fn report(
             ));
             out.push(format!("Início: {} ({})", s.start_date, s.time_zone.name()));
             out.push(format!("Janela de edição: {} dias", s.window_days));
+            out.push(format!(
+                "Tolerância do peso final: {} kg",
+                crate::settings::format_final_weight_tolerance(s.final_weight_tolerance_kg)
+            ));
         }
         None => out.push("Não configurado".into()),
     }

@@ -9,20 +9,6 @@ use crate::application::repositories::traits::credential_repository::{
     CredentialCount, CredentialRepository, StaleBefore,
 };
 
-type Counts = (i64, i64, i64, i64, i64);
-
-fn count_of(
-    (sessions, login_codes, login_code_attempts, login_activity, login_notices): Counts,
-) -> CredentialCount {
-    CredentialCount {
-        sessions,
-        login_codes,
-        login_code_attempts,
-        login_activity,
-        login_notices,
-    }
-}
-
 pub struct PgCredentialRepository {
     pool: PgPool,
 }
@@ -36,18 +22,20 @@ impl PgCredentialRepository {
 #[async_trait]
 impl CredentialRepository for PgCredentialRepository {
     async fn count_of_user(&self, user_id: Uuid) -> Result<CredentialCount, RepositoryError> {
-        let counts: Counts = sqlx::query_as(
+        let (sessions, login_codes, login_code_attempts): (i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM auth.sessions WHERE user_id = $1),
                     (SELECT count(*) FROM auth.login_codes WHERE user_id = $1),
-                    (SELECT count(*) FROM auth.login_code_attempts WHERE user_id = $1),
-                    (SELECT count(*) FROM auth.login_activity WHERE user_id = $1),
-                    (SELECT count(*) FROM auth.login_notices WHERE user_id = $1)",
+                    (SELECT count(*) FROM auth.login_code_attempts WHERE user_id = $1)",
         )
         .bind(user_id)
         .fetch_one(&self.pool)
         .await?;
 
-        Ok(count_of(counts))
+        Ok(CredentialCount {
+            sessions,
+            login_codes,
+            login_code_attempts,
+        })
     }
 
     async fn purge_user(
@@ -75,36 +63,29 @@ impl CredentialRepository for PgCredentialRepository {
             .bind(user_id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM auth.login_activity WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM auth.login_notices WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(true)
     }
 
     async fn count_stale(&self, before: &StaleBefore) -> Result<CredentialCount, RepositoryError> {
-        let counts: Counts = sqlx::query_as(
+        let (sessions, login_codes, login_code_attempts): (i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM auth.sessions
                      WHERE ended_at < $2 OR expires_at < $2),
                     (SELECT count(*) FROM auth.login_codes WHERE created_at < $1),
-                    (SELECT count(*) FROM auth.login_code_attempts WHERE attempted_at < $3),
-                    (SELECT count(*) FROM auth.login_activity WHERE occurred_at < $4),
-                    (SELECT count(*) FROM auth.login_notices WHERE notified_at < $4)",
+                    (SELECT count(*) FROM auth.login_code_attempts WHERE attempted_at < $3)",
         )
         .bind(before.login_codes)
         .bind(before.sessions)
         .bind(before.login_code_attempts)
-        .bind(before.login_activity)
         .fetch_one(&self.pool)
         .await?;
 
-        Ok(count_of(counts))
+        Ok(CredentialCount {
+            sessions,
+            login_codes,
+            login_code_attempts,
+        })
     }
 
     async fn clean_up(
@@ -123,14 +104,6 @@ impl CredentialRepository for PgCredentialRepository {
             .await?;
         sqlx::query("DELETE FROM auth.login_code_attempts WHERE attempted_at < $1")
             .bind(before.login_code_attempts)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM auth.login_activity WHERE occurred_at < $1")
-            .bind(before.login_activity)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM auth.login_notices WHERE notified_at < $1")
-            .bind(before.login_activity)
             .execute(&mut *tx)
             .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
@@ -221,37 +194,6 @@ mod tests {
         .unwrap();
     }
 
-    async fn insert_login_activity(pool: &PgPool, user_id: Uuid, hours_ago: i64) {
-        sqlx::query(
-            "INSERT INTO auth.login_activity (id, kind, account_key, user_id, occurred_at)
-             VALUES ($1, 'login_try', 'k', $2, $3)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(user_id)
-        .bind(Utc::now() - TimeDelta::hours(hours_ago))
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-
-    async fn insert_login_notice(pool: &PgPool, user_id: Uuid, hours_ago: i64) {
-        sqlx::query("INSERT INTO auth.login_notices (user_id, notified_at) VALUES ($1, $2)")
-            .bind(user_id)
-            .bind(Utc::now() - TimeDelta::hours(hours_ago))
-            .execute(pool)
-            .await
-            .unwrap();
-    }
-
-    async fn users_left(pool: &PgPool) -> (Vec<Uuid>, Vec<Uuid>) {
-        let activity = sqlx::query_scalar("SELECT user_id FROM auth.login_activity");
-        let notices = sqlx::query_scalar("SELECT user_id FROM auth.login_notices");
-        (
-            activity.fetch_all(pool).await.unwrap(),
-            notices.fetch_all(pool).await.unwrap(),
-        )
-    }
-
     async fn counts(pool: &PgPool) -> (i64, i64) {
         sqlx::query_as(
             "SELECT (SELECT count(*) FROM auth.sessions), (SELECT count(*) FROM auth.login_codes)",
@@ -279,11 +221,6 @@ mod tests {
         insert_try(&pool, user_id, 5).await;
         insert_try(&pool, user_id, 4).await;
         insert_try(&pool, stranger, 5).await;
-        insert_login_activity(&pool, user_id, 1).await;
-        insert_login_activity(&pool, user_id, 0).await;
-        insert_login_activity(&pool, stranger, 1).await;
-        insert_login_notice(&pool, user_id, 1).await;
-        insert_login_notice(&pool, stranger, 1).await;
         let entry = InboxEntry {
             event_id: Uuid::now_v7(),
             subscriber: "auth.UserPurged",
@@ -294,9 +231,7 @@ mod tests {
             CredentialCount {
                 sessions: 1,
                 login_codes: 1,
-                login_code_attempts: 2,
-                login_activity: 2,
-                login_notices: 1
+                login_code_attempts: 2
             }
         );
         assert!(
@@ -322,7 +257,6 @@ mod tests {
         .unwrap();
         assert!(expired);
         assert_eq!(tries(&pool).await, 1);
-        assert_eq!(users_left(&pool).await, (vec![stranger], vec![stranger]));
         assert_eq!(outbox_types(&pool).await, ["ActionPerformed"]);
     }
 
@@ -438,7 +372,6 @@ mod tests {
             login_codes: now - TimeDelta::hours(24),
             login_code_attempts: now - TimeDelta::hours(24),
             sessions: now - TimeDelta::days(30),
-            login_activity: now - TimeDelta::hours(24),
         };
         credentials.clean_up(&before, &action()).await.unwrap();
         assert_eq!(counts(&pool).await.1, 1);
@@ -464,17 +397,11 @@ mod tests {
         insert_session(&pool, user_id, 10, Some(31)).await;
         insert_session(&pool, user_id, 10, Some(29)).await;
         insert_session(&pool, user_id, 10, None).await;
-        let recent = Uuid::now_v7();
-        insert_login_activity(&pool, user_id, 25).await;
-        insert_login_activity(&pool, recent, 23).await;
-        insert_login_notice(&pool, user_id, 25).await;
-        insert_login_notice(&pool, recent, 23).await;
         let now = Utc::now();
         let before = StaleBefore {
             login_codes: now - TimeDelta::hours(24),
             login_code_attempts: now - TimeDelta::hours(24),
             sessions: now - TimeDelta::days(30),
-            login_activity: now - TimeDelta::hours(24),
         };
 
         let stale = repository.count_stale(&before).await.unwrap();
@@ -485,14 +412,11 @@ mod tests {
             CredentialCount {
                 sessions: 2,
                 login_codes: 1,
-                login_code_attempts: 1,
-                login_activity: 1,
-                login_notices: 1
+                login_code_attempts: 1
             }
         );
         assert_eq!(counts(&pool).await, (3, 1));
         assert_eq!(tries(&pool).await, 1);
-        assert_eq!(users_left(&pool).await, (vec![recent], vec![recent]));
         assert!(repository.count_stale(&before).await.unwrap().is_zero());
     }
 }

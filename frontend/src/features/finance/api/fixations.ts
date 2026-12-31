@@ -43,8 +43,8 @@ export async function registerFixation(
   return { fixation: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
-export async function removeFixation({ id, reason }: { id: string; reason: string }): Promise<Fixation> {
-  return dataOf(await api.DELETE("/fixations/{id}", { params: { path: { id } }, body: { reason } })).data;
+export async function removeFixation(id: string): Promise<Fixation> {
+  return dataOf(await api.DELETE("/fixations/{id}", { params: { path: { id } } })).data;
 }
 
 export function fixationQueryOptions(id: string) {

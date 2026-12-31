@@ -229,49 +229,6 @@ describe("ContactChangeDialog", { timeout: 20_000 }, () => {
     expect(screen.getByRole("dialog", { name: "Confirme o novo e-mail" })).toBeInTheDocument();
   });
 
-  it("says that a slow check goes on, and why the refusal took long", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const answer = Promise.withResolvers<void>();
-    let received = false;
-    serveRequest();
-    server.use(
-      http.post("/auth/contact-changes", async ({ response }) => {
-        received = true;
-        await answer.promise;
-        return response(422).json(
-          errorBody(
-            "invalid_code",
-            "Código incorreto ou vencido. Confira os números ou peça um novo código.",
-          ),
-        );
-      }),
-    );
-    renderWithProviders(
-      <Harness channel="email" current="ana@fazenda.com.br" onConfirmed={vi.fn()} />,
-    );
-    await user.click(screen.getByRole("button", { name: "Abrir" }));
-    await user.type(newEmail(), "nova@fazenda.com.br");
-    await user.click(screen.getByRole("button", { name: "Receber código" }));
-    await screen.findByRole("dialog", { name: "Confirme o novo e-mail" });
-
-    await user.type(codeInput(), "111111");
-    await waitFor(() => expect(received).toBe(true));
-    await act(() => vi.advanceTimersByTimeAsync(100));
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(codeInput()).toHaveAccessibleDescription(
-      "Conferindo o código. Isso pode levar até 30 segundos.",
-    );
-    answer.resolve();
-
-    await waitFor(() =>
-      expect(codeInput()).toHaveAccessibleDescription(
-        expect.stringContaining("A resposta demora quando há muitas tentativas com código errado."),
-      ),
-    );
-    await waitFor(() => expect(codeInput()).toHaveFocus());
-  });
-
   it("goes back to correct the e-mail, keeping what was typed", async () => {
     serveRequest();
     await openDialog();
@@ -333,7 +290,7 @@ describe("ContactChangeDialog", { timeout: 20_000 }, () => {
     );
     expect(bodies).toEqual([{ email: "nova@fazenda.com.br" }, { email: "nova@fazenda.com.br" }]);
     expect(
-      screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato e 20 por dia no mesmo aparelho ou na mesma internet."),
+      screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato."),
     ).toBeInTheDocument();
   });
 

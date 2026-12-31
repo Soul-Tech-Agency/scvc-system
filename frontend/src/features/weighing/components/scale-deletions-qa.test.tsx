@@ -23,7 +23,7 @@ const SECOND_SCALE = "01960000-0000-7000-8000-000000000f09";
 function serveSummary() {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) =>
-      response(200).json({ data: { removals: 1, changes: 0, reasons_pending: 1, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
+      response(200).json({ data: { removals: 1, changes: 0, reasons_pending: 1, can_decide: true } }),
     ),
   );
 }
@@ -51,12 +51,12 @@ describe("Scale deletions, QA checks", () => {
 
     await screen.findByRole("region", { name: "Ticket 48213" });
     expect(await seriousAxeViolations(container)).toEqual([]);
-    await userEvent.click(screen.getByRole("button", { name: "Aceitar: ticket 48213" }));
-    await screen.findByRole("dialog", { name: "Aceitar a exclusão e desfazer o lançamento do ticket 48213?" });
+    await userEvent.click(screen.getByRole("button", { name: "Estornar do estoque: ticket 48213" }));
+    await screen.findByRole("dialog", { name: "Estornar o ticket 48213 do estoque?" });
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
 
-  it("offers the seven reasons and asks at least 10 characters for Outro, with no limit shown", async () => {
+  it("offers the seven reasons and asks 10 to 500 characters for Outro", async () => {
     serveSummary();
     serveScales([aScale()]);
     serveTickets(() => [linkedTicket()]);
@@ -80,8 +80,8 @@ describe("Scale deletions, QA checks", () => {
     await userEvent.type(note, "curto");
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar motivo" }));
     expect(await within(dialog).findByText("Descreva o motivo com pelo menos 10 caracteres.")).toBeInTheDocument();
-    expect(note).not.toHaveAttribute("maxlength");
-    expect(within(dialog).queryByText(/^5\//)).not.toBeInTheDocument();
+    expect(note).toHaveAttribute("maxlength", "500");
+    expect(within(dialog).getByText("5/500")).toBeInTheDocument();
   });
 
   it("writes the tab, the Mostrar view and the scale to the address and sends scale_id", async () => {

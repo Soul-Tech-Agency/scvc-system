@@ -1,9 +1,9 @@
 //! Wave 0 (tests first) of #82, negative manual movements: a `Correction`
 //! transfer and a decrease adjustment may take a partner below zero with
 //! `confirm_negative_balance`; without it the refusal carries the current and
-//! resulting balance; the company's own grain follows the same rule (EST-10).
-//! Black box through the HTTP router with Postgres. The error payload's field
-//! names (`error.balance.*`) follow ADR 0031 D3.
+//! resulting balance; the company's own stock never goes negative. Black box
+//! through the HTTP router with Postgres. The error payload's field names
+//! (`error.balance.*`) follow ADR 0031 D3.
 
 use super::*;
 
@@ -44,7 +44,6 @@ impl NegativeStockWorld<'_> {
         confirm: Option<bool>,
     ) -> Value {
         let mut body = self.transfer("correction", from, to, quantity);
-        body["reason"] = json!("Acerto");
         match confirm {
             Some(confirm) => body["confirm_negative_balance"] = json!(confirm),
             None => {
@@ -221,7 +220,7 @@ async fn ac3_without_the_flag_a_correction_or_decrease_is_refused_with_the_curre
 }
 
 #[sqlx::test]
-async fn ac4_the_company_grain_is_corrected_or_decreased_below_zero_only_once_confirmed(
+async fn ac4_company_stock_refuses_a_correction_or_decrease_beyond_its_balance_even_confirmed(
     pool: PgPool,
 ) {
     let api = Running::start(pool).await;
@@ -231,15 +230,14 @@ async fn ac4_the_company_grain_is_corrected_or_decreased_below_zero_only_once_co
         .await;
     let before = world.movement_count().await;
 
-    for confirm in [None, Some(false)] {
+    for confirm in [None, Some(false), Some(true)] {
         for body in [
             world.correction(None, Some(&b), MOVED, confirm),
             world.decrease(None, MOVED, confirm),
         ] {
-            let refused = world.refused_as(body, "negative_balance_unconfirmed").await;
+            let refused = world.refused_as(body, "insufficient_stock").await;
             assert_eq!(
-                refused["error"]["message"],
-                "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo.",
+                refused["error"]["message"], "Saldo insuficiente no estoque da companhia.",
                 "{refused}"
             );
             let balance = &refused["error"]["balance"];
@@ -252,17 +250,6 @@ async fn ac4_the_company_grain_is_corrected_or_decreased_below_zero_only_once_co
     assert_eq!(world.movement_count().await, before);
     assert_eq!(world.balance_of(None).await, 0);
     assert_eq!(world.balance_of(Some(&b)).await, 0);
-
-    for body in [
-        world.correction(None, Some(&b), MOVED, Some(true)),
-        world.decrease(None, MOVED, Some(true)),
-    ] {
-        let (status, out) = world.call("POST", "/movements", Some(body)).await;
-        assert_eq!(status, StatusCode::CREATED, "{out}");
-        assert_eq!(out["negative_balances"][0]["owner_id"], Value::Null);
-    }
-    assert_eq!(world.balance_of(None).await, -2 * MOVED);
-    assert_eq!(world.balance_of(Some(&b)).await, MOVED);
 }
 
 #[sqlx::test]
@@ -582,16 +569,13 @@ async fn s2_ac14_a_batch_whose_last_item_fails_writes_nothing(pool: PgPool) {
             BATCH,
             vec![
                 world.increase(Some(&b), MOVED),
-                world.decrease(None, MOVED, None),
+                world.decrease(None, MOVED, Some(true)),
             ],
         )
         .await;
 
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(
-        refused["error"]["code"], "negative_balance_unconfirmed",
-        "{refused}"
-    );
+    assert_eq!(refused["error"]["code"], "insufficient_stock", "{refused}");
     assert_eq!(refused["error"]["index"], 1, "{refused}");
     assert_eq!(refused["error"]["field"], "lines.0.quantity", "{refused}");
     assert_eq!(refused["error"]["balance"]["index"], 1, "{refused}");
@@ -804,7 +788,6 @@ async fn s2_ac21_ac23_the_preview_refuses_what_the_write_would_with_the_item_ind
         .await;
     let mut long = world.increase(Some(&b), 1_000);
     long["reason"] = json!("a".repeat(201));
-    let loss = json!({ "kind": "loss", "reason": "Quebra", "confirm_negative_balance": true, "lines": [{ "product_id": world.soy, "owner_id": b, "harvest_id": world.harvest, "quantity": MOVED }] });
 
     for path in [BATCH_PREVIEW, BATCH] {
         let (status, refused) = world
@@ -819,11 +802,13 @@ async fn s2_ac21_ac23_the_preview_refuses_what_the_write_would_with_the_item_ind
             "{refused}"
         );
 
-        let (status, refused) = world.batch(path, vec![loss.clone()]).await;
+        let (status, refused) = world
+            .batch(path, vec![world.decrease(None, MOVED, Some(true))])
+            .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path} {refused}");
         assert_eq!(refused["error"]["code"], "insufficient_stock", "{refused}");
         assert_eq!(
-            refused["error"]["message"], "Saldo insuficiente.",
+            refused["error"]["message"], "Saldo insuficiente no estoque da companhia.",
             "{refused}"
         );
         assert_eq!(refused["error"]["balance"]["current"], 0, "{refused}");

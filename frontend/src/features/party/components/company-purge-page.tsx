@@ -585,7 +585,6 @@ function CodeStep({
           name="code"
           verb="confirmamos"
           onComplete={submit}
-          checking={confirm.isPending}
           wrongAttempts={wrongAttempts}
           resent={resent}
         />

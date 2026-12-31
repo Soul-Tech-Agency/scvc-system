@@ -10,7 +10,6 @@
 -- A key column with a default takes a parent row that has that value.
 -- The second account is a card's, so a credit card finds one.
 -- A ticket marked "Não lançar" never has a negative balance, so the seeded one, which has it, isn't marked.
--- A payment's gross amount is a salary's and its deduction an advance's, so the seeded ones have neither.
 -- What could not be seeded is listed in ci_gate.seed_report (status <> 'seeded').
 -- Last, a few domain invariants production data always holds are applied to the generated rows, so the
 -- new migrations' guards see data like production's: every note with an issue record is an issued NF-e
@@ -147,10 +146,9 @@ BEGIN
   END IF;
 
   IF tbl = 'weighing.ticket_stock' AND col ~ '^(not_posted|covered)_' THEN out := '{}'; END IF;
-  IF tbl = 'finance.employee_payments' AND col ~ '^(gross_amount|deducted_)' THEN out := '{}'; END IF;
   IF out IS NULL THEN out := '{}'; END IF;
   SELECT coalesce(array_agg('(' || x || ')::' || col_type ORDER BY o), '{}') INTO out FROM unnest(out) WITH ORDINALITY AS u(x, o);
-  IF NOT a.attnotnull THEN out := out || ('NULL::' || col_type); END IF;
+  IF NOT a.attnotnull THEN out := out || 'NULL'::text; END IF;
   FOR chk IN
     SELECT regexp_replace(regexp_replace(pg_get_constraintdef(con.oid), '^CHECK ', ''), ' NOT VALID$', '') AS expr
     FROM pg_constraint con

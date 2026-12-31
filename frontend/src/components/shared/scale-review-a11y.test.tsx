@@ -1,5 +1,4 @@
 import { screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -13,7 +12,7 @@ import { resetNavigation } from "@/test/navigation";
 import { renderInCompany } from "@/test/render";
 
 import { AppSidebar } from "./app-sidebar";
-import { NoticeBell } from "./notice-bell";
+import { ScaleReviewBanners } from "./scale-review-banners";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -22,26 +21,22 @@ const CLERK: Membership = { role: "restricted", permissions: ["ticket:read", "ti
 function serveSummary() {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) =>
-      response(200).json({ data: { removals: 3, changes: 1, reasons_pending: 2, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
+      response(200).json({ data: { removals: 3, changes: 1, reasons_pending: 2, can_decide: true } }),
     ),
   );
 }
 
-describe("scale review notices and menu entry accessibility", () => {
+describe("scale review banners and menu entry accessibility", () => {
   beforeEach(() => resetNavigation());
 
-  it("has no serious axe violations in the bell, closed and open", async () => {
+  it("has no serious axe violations in the banners", async () => {
     serveSummary();
-    renderInCompany(<NoticeBell kind="grain_merchant" membership={CLERK} />, {
+    const { container } = renderInCompany(<ScaleReviewBanners kind="grain_merchant" membership={CLERK} />, {
       company: aCompany({ kind: "grain_merchant" }),
     });
-    const bell = await screen.findByRole("button", { name: "Avisos: 2" });
-    expect(await seriousAxeViolations(document.body)).toEqual([]);
+    await screen.findByRole("group", { name: "Avisos da balança" });
 
-    await userEvent.click(bell);
-
-    expect(screen.getByRole("dialog", { name: "Avisos" })).toBeInTheDocument();
-    expect(await seriousAxeViolations(document.body)).toEqual([]);
+    expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
   it("has no serious axe violations in the menu with the counter, and the dot has no own name", async () => {

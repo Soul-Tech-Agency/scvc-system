@@ -99,8 +99,9 @@ variable_keys! {
     DocumentNumber => Document, "document.number",
 }
 
-/// Going back is only to a version that reads the key, or it finds templates it can't read.
-const QUANTITY_OR_VALUE_OPEN: bool = true;
+/// Turned on one release after the first that reads the key, so that going back a release
+/// always finds templates it can read.
+const QUANTITY_OR_VALUE_OPEN: bool = false;
 
 impl VariableKey {
     /// A key that isn't open is read and printed, but in no catalog and refused in a template.
@@ -147,9 +148,14 @@ mod tests {
     }
 
     #[test]
-    fn knows_the_forty_two_keys_of_slice_one_and_the_quantity_or_value_all_open() {
+    fn knows_the_forty_two_keys_of_slice_one_and_one_not_open_yet() {
+        let closed: Vec<&str> = VariableKey::ALL
+            .iter()
+            .filter(|key| !key.is_open())
+            .map(|key| key.as_str())
+            .collect();
         assert_eq!(VariableKey::ALL.len(), 43);
-        assert!(VariableKey::ALL.iter().all(|key| key.is_open()));
+        assert_eq!(closed, ["contract.quantity_or_value"]);
     }
 
     #[test]

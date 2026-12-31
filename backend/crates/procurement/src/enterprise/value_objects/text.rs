@@ -1,7 +1,7 @@
 use shared_kernel::DomainError;
 
 const MAX_LENGTH: usize = 200;
-const LONG_LENGTH: usize = 10_000;
+const MAX_LINES_LENGTH: usize = 2_000;
 
 pub struct TextRules {
     pub field: &'static str,
@@ -28,7 +28,7 @@ pub const NOTES: TextRules = TextRules {
     field: "notes",
     missing: "Informe as observações.",
     invalid: "As observações têm caracteres inválidos.",
-    too_long: "As observações devem ter no máximo 10.000 caracteres.",
+    too_long: "As observações devem ter no máximo 200 caracteres.",
 };
 
 pub const STORE_NAME: TextRules = TextRules {
@@ -49,14 +49,14 @@ pub const QUOTE_NOTES: TextRules = TextRules {
     field: "notes",
     missing: "Informe a anotação.",
     invalid: "A anotação tem caracteres inválidos.",
-    too_long: "A anotação deve ter no máximo 10.000 caracteres.",
+    too_long: "A anotação deve ter no máximo 2.000 caracteres.",
 };
 
 pub const CHOICE_REASON: TextRules = TextRules {
     field: "reason",
     missing: "Informe por que não escolheu o menor preço.",
     invalid: "O motivo tem caracteres inválidos.",
-    too_long: "O motivo deve ter no máximo 10.000 caracteres.",
+    too_long: "O motivo deve ter no máximo 200 caracteres.",
 };
 
 pub const BOUGHT_BY: TextRules = TextRules {
@@ -70,14 +70,14 @@ pub const APPROVAL_NOTE: TextRules = TextRules {
     field: "note",
     missing: "Informe a observação.",
     invalid: "A observação tem caracteres inválidos.",
-    too_long: "A observação deve ter no máximo 10.000 caracteres.",
+    too_long: "A observação deve ter no máximo 200 caracteres.",
 };
 
 pub const CANCEL_REASON: TextRules = TextRules {
     field: "reason",
     missing: "Informe o motivo do cancelamento.",
     invalid: "O motivo tem caracteres inválidos.",
-    too_long: "O motivo deve ter no máximo 10.000 caracteres.",
+    too_long: "O motivo deve ter no máximo 200 caracteres.",
 };
 
 impl TextRules {
@@ -107,16 +107,12 @@ impl TextRules {
     }
 
     pub fn optional(&self, input: Option<&str>) -> Result<Option<String>, DomainError> {
-        let max = match self.field {
-            "notes" | "note" | "reason" => LONG_LENGTH,
-            _ => MAX_LENGTH,
-        };
-        self.checked(input, max, char::is_control)
+        self.checked(input, MAX_LENGTH, char::is_control)
     }
 
     pub fn optional_lines(&self, input: Option<&str>) -> Result<Option<String>, DomainError> {
         let text = input.map(|text| text.replace("\r\n", "\n"));
-        self.checked(text.as_deref(), LONG_LENGTH, |character| {
+        self.checked(text.as_deref(), MAX_LINES_LENGTH, |character| {
             character.is_control() && character != '\n'
         })
     }
@@ -203,20 +199,21 @@ mod tests {
             for invalid in [Some("   "), None, Some("linha\nquebrada"), Some("com\ttab")] {
                 assert_eq!(message(rule.required(invalid).unwrap_err()).0, field);
             }
-            let past = if ["notes", "note", "reason"].contains(&field) {
-                "a".repeat(10_001)
-            } else {
-                "a".repeat(201)
-            };
-            assert_eq!(message(rule.required(Some(&past)).unwrap_err()).0, field);
+            assert_eq!(
+                message(rule.required(Some(&"a".repeat(201))).unwrap_err()).0,
+                field
+            );
             assert_eq!(rule.optional(Some("  ")).unwrap(), None);
             assert_eq!(rule.optional(None).unwrap(), None);
-            assert_eq!(message(rule.optional(Some(&past)).unwrap_err()).0, field);
+            assert_eq!(
+                message(rule.optional(Some(&"a".repeat(201))).unwrap_err()).0,
+                field
+            );
         }
     }
 
     #[test]
-    fn a_text_with_lines_takes_line_breaks_and_10000_characters() {
+    fn a_text_with_lines_takes_line_breaks_and_2000_characters() {
         assert_eq!(
             QUOTE_NOTES
                 .optional_lines(Some(" Entrega em 5 dias\r\nGarantia de 1 ano\n"))
@@ -224,12 +221,8 @@ mod tests {
                 .as_deref(),
             Some("Entrega em 5 dias\nGarantia de 1 ano")
         );
-        assert!(
-            QUOTE_NOTES
-                .optional_lines(Some(&"é".repeat(10_000)))
-                .is_ok()
-        );
-        for invalid in ["a".repeat(10_001), "com\ttab".to_string()] {
+        assert!(QUOTE_NOTES.optional_lines(Some(&"é".repeat(2_000))).is_ok());
+        for invalid in ["a".repeat(2_001), "com\ttab".to_string()] {
             assert_eq!(
                 message(QUOTE_NOTES.optional_lines(Some(&invalid)).unwrap_err()).0,
                 "notes"

@@ -17,23 +17,10 @@ pub struct TitlesTotals {
     pub payable_overdue: i128,
 }
 
-/// What the payments carried besides the bills' own amount: paid and obtained on what the company
-/// owes, received and given on what it is owed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct InterestAndDiscounts {
-    pub interest_paid: i128,
-    pub interest_received: i128,
-    pub discount_obtained: i128,
-    pub discount_given: i128,
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OpenContracts {
     pub to_deliver: i128,
     pub to_receive: i128,
-    /// An open contract by value, which has no sacks to count: this one and the next.
-    pub to_deliver_by_value: bool,
-    pub to_receive_by_value: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -133,8 +120,6 @@ pub struct CategoryAmount {
     pub month: NaiveDate,
     pub payroll: bool,
     pub amount: i128,
-    /// The part of `amount` settled by an encontro de contas.
-    pub encontro: i128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,8 +138,6 @@ pub type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
 pub struct PartnerAmount {
     pub partner_id: Option<Uuid>,
     pub amount: i128,
-    /// The part of `amount` settled by an encontro de contas.
-    pub encontro: i128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,14 +163,6 @@ pub trait FinanceFigures: Send {
 
     /// What the credit cards owe, card by card, never below zero.
     async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError>;
-
-    /// Of the payments made in the window and not undone, those of payroll only when asked.
-    async fn interest_and_discounts(
-        &mut self,
-        call: SourceCall,
-        window: MonthWindow,
-        with_payroll: bool,
-    ) -> Result<InterestAndDiscounts, UseCaseError>;
 
     /// One not removed, whether or not it owes.
     async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError>;
@@ -321,12 +296,11 @@ pub trait FinanceFigures: Send {
         window: MonthWindow,
     ) -> Result<Vec<MonthAmount>, UseCaseError>;
 
-    /// The cents of the expenses of each plantio that has one; the payroll ones only `with_payroll`.
+    /// The cents of the expenses of each plantio that has one.
     async fn planting_expenses(
         &mut self,
         call: SourceCall,
         planting_ids: &[Uuid],
-        with_payroll: bool,
     ) -> Result<HashMap<Uuid, i128>, UseCaseError>;
 
     async fn withdrawn_by_month(

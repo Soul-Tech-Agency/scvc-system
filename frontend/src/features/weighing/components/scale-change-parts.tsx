@@ -2,7 +2,6 @@
 
 import { FileDiff, Replace } from "lucide-react";
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -14,6 +13,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
 import {
+  candidatesOf,
   changeOf,
   isChangeInReview,
   redosOf,
@@ -22,27 +22,19 @@ import {
   type ScaleRedo,
 } from "../api/scale-changes";
 import { linksOf } from "../api/scale-removals";
-import { useTicketLinks, type Ticket } from "../api/tickets";
+import type { Ticket } from "../api/tickets";
 import { REFRESH_LABEL, correctionHref, ticketHref } from "../lib/labels";
 import {
   CHANGE_IN_REVIEW,
   changeLines,
+  differenceText,
   lineSummary,
   linksStayText,
   redoMarkText,
   redoNoticeParts,
 } from "../lib/scale-change";
-import {
-  ACCEPT_LABEL,
-  KEEP_LABEL,
-  LINKS_NOT_READ,
-  OUT_OF_STOCK,
-  isOutOfStock,
-  linksNotRead,
-  stayingText,
-} from "../lib/scale-removal";
+import { stayingText } from "../lib/scale-removal";
 import { INBOUND_REVIEW_FINANCE, NfeWarning, OUTBOUND_REVIEW_FINANCE } from "./scale-removal-dialogs";
-import { NoteStays, RefusedInReview, isUndoRefused, type LinksQuery } from "./undo-links";
 
 export function ScaleChangeBadge({ ticket }: { ticket: Pick<Ticket, "corrections"> }) {
   if (!isChangeInReview(ticket)) return null;
@@ -68,6 +60,7 @@ export function orderedRedos(ticket: Ticket): ScaleRedo[] {
 export type RedoActions = {
   onConfirm: (redo: ScaleRedo) => void;
   onReject: (redo: ScaleRedo) => void;
+  onChoose: () => void;
   rejecting?: string | null;
 };
 
@@ -126,15 +119,52 @@ function RedoNotice({
   );
 }
 
+function CandidatesNotice({ ticket, onChoose, canUpdate }: { ticket: Ticket; onChoose: () => void; canUpdate: boolean }) {
+  const candidates = candidatesOf(ticket);
+  return (
+    <Alert variant="info">
+      <Replace aria-hidden="true" />
+      <AlertDescription className="flex flex-col gap-2 text-sm">
+        <p>
+          {"Possíveis substitutos: "}
+          {candidates.map((candidate, index) => (
+            <span key={candidate.ticket_id}>
+              {index > 0 ? ", " : null}
+              <TextLink href={ticketHref(candidate.ticket_id)}>{candidate.scale_code}</TextLink>
+              <span className="text-muted-foreground">{` (${differenceText(candidate.difference_kg)})`}</span>
+            </span>
+          ))}
+          .
+        </p>
+        {canUpdate ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-start text-foreground max-sm:h-11 max-sm:w-full"
+            onClick={onChoose}
+          >
+            Escolher
+          </Button>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export function RedoNotices({ ticket, actions, roles }: { ticket: Ticket; actions: RedoActions; roles?: "old" }) {
   const canUpdate = useCan("ticket:update");
   const redos = orderedRedos(ticket).filter((redo) => !roles || redo.role === roles);
-  if (redos.length === 0) return null;
+  const hasOld = redos.some((redo) => redo.role === "old");
+  const removal = ticket.scale_removal;
+  const showCandidates = !hasOld && candidatesOf(ticket).length > 0 && removal !== null && removal.status !== "returned";
+  if (redos.length === 0 && !showCandidates) return null;
   return (
     <div className="flex flex-col gap-2">
       {redos.map((redo) => (
         <RedoNotice key={redo.id} ticket={ticket} redo={redo} actions={actions} canUpdate={canUpdate} />
       ))}
+      {showCandidates ? <CandidatesNotice ticket={ticket} onChoose={actions.onChoose} canUpdate={canUpdate} /> : null}
     </div>
   );
 }
@@ -143,18 +173,15 @@ export type ChangeMode = "apply" | "decline" | "decline-correct";
 
 const REFRESH_CODES = ["scale_change_not_in_review", "conflict", "ticket_not_posted", "ticket_removed_at_scale", "not_found"];
 
-function ApplyNotice({ ticket, linkedNow }: { ticket: Ticket; linkedNow: LinksQuery }) {
+function ApplyNotice({ ticket }: { ticket: Ticket }) {
   const links = changeOf(ticket)?.links ?? [];
-  const isOut = isOutOfStock(ticket, changeOf(ticket));
   const staying = ticket.direction === "inbound" ? stayingText(links) : null;
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p>O sistema aplica a versão da balança e relança o ticket no estoque.</p>
-      {isOut ? null : <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>}
+      <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>
       {staying ? <p>{staying}</p> : null}
       <NfeWarning links={links} />
-      <NoteStays links={linkedNow} />
-      {linksNotRead(changeOf(ticket)) ? <p>{LINKS_NOT_READ}</p> : null}
     </div>
   );
 }
@@ -179,8 +206,6 @@ export function ScaleChangeDialog({
   const router = useRouter();
   const apply = useApplyScaleChange();
   const decline = useDeclineScaleChange();
-  const linkedNow = useTicketLinks(ticket.id, open && mode === "apply");
-  const refused = mode === "apply" && isUndoRefused(linkedNow);
   const code = ticket.scale_code;
   const summary = lineSummary(changeLines(changeOf(ticket)?.changes ?? []));
   const refreshHint = (
@@ -198,15 +223,15 @@ export function ScaleChangeDialog({
   );
   const hints = Object.fromEntries(REFRESH_CODES.map((each) => [each, refreshHint]));
 
-  const confirm = async (reason: string) => {
+  const confirm = async () => {
     if (mode === "apply") {
-      const next = await apply.mutateAsync({ id: ticket.id, reason });
-      const message = `Alteração aceita no ticket ${code}. O estoque está sendo refeito.`;
+      const next = await apply.mutateAsync(ticket.id);
+      const message = `Alteração aplicada no ticket ${code}. O estoque está sendo refeito.`;
       notify.success(message);
       onDone?.(next, message);
       return;
     }
-    const next = await decline.mutateAsync({ id: ticket.id, reason });
+    const next = await decline.mutateAsync(ticket.id);
     if (mode === "decline-correct") {
       const message = `Ticket ${code} mantido no sistema. Corrija o que for preciso.`;
       notify.success(message);
@@ -214,44 +239,37 @@ export function ScaleChangeDialog({
       router.push(correctionHref(ticket.id));
       return;
     }
-    const message = `Ticket ${code} mantido como está.`;
+    const message = `Versão do sistema mantida no ticket ${code}.`;
     notify.success(message);
     onDone?.(next, message);
   };
 
-  const isOut = isOutOfStock(ticket, changeOf(ticket));
-  const outNote = isOut ? ` ${OUT_OF_STOCK}` : "";
-
   const texts =
     mode === "apply"
       ? {
-          title: `Aceitar a alteração da balança no ticket ${code}?`,
-          description: isOut
-            ? `O ticket já está fora do estoque. A versão da balança será aplicada e ele será lançado de novo: ${summary}.`
-            : `O estoque do ticket será estornado e a versão da balança será aplicada: ${summary}.`,
-          confirm: ACCEPT_LABEL,
-          pending: "Aceitando…",
+          title: `Aplicar a alteração da balança no ticket ${code}?`,
+          description: `O estoque do ticket será estornado e a versão da balança será aplicada: ${summary}.`,
+          confirm: "Aplicar alteração",
+          pending: "Aplicando…",
           variant: "destructive" as const,
         }
       : mode === "decline-correct"
         ? {
             title: `Manter a versão do sistema do ticket ${code} e corrigi-lo?`,
-            description: `Para corrigir o ticket, a versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para a lista de revisão.${outNote}`,
+            description:
+              "Para corrigir o ticket, a versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para a lista de revisão.",
             confirm: "Manter e corrigir",
             pending: "Mantendo…",
             variant: "default" as const,
           }
         : {
-            title: `Manter o ticket ${code} como está?`,
-            description: `O ticket continua como está. A versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para esta lista.${outNote}`,
-            confirm: KEEP_LABEL,
+            title: `Manter a versão do sistema no ticket ${code}?`,
+            description:
+              "O ticket continua como está. A versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para esta lista.",
+            confirm: "Manter versão do sistema",
             pending: "Mantendo…",
             variant: "default" as const,
           };
-
-  let notice: ReactNode;
-  if (refused) notice = <RefusedInReview links={linkedNow} />;
-  else if (mode === "apply") notice = <ApplyNotice ticket={ticket} linkedNow={linkedNow} />;
 
   return (
     <ConfirmDialog
@@ -262,16 +280,12 @@ export function ScaleChangeDialog({
       confirmLabel={texts.confirm}
       pendingLabel={texts.pending}
       variant={texts.variant}
-      refused={refused}
-      notice={notice}
-      reason={{ label: "Motivo", required: "Informe o motivo." }}
+      notice={mode === "apply" ? <ApplyNotice ticket={ticket} /> : undefined}
       codes={REFRESH_CODES}
       codeHints={hints}
       onConfirm={confirm}
-      onError={async (error) => {
-        if (!isApiError(error) || error.status !== 403) return;
-        if (mode === "apply" && (await linkedNow.refetch()).data?.undo_refused) return;
-        onOpenChange(false);
+      onError={(error) => {
+        if (isApiError(error) && error.status === 403) onOpenChange(false);
       }}
       onCloseAutoFocus={onCloseAutoFocus}
     />
