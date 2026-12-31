@@ -31,18 +31,29 @@ impl Case {
             .unwrap()
     }
 
-    /// The purchase's tax goes from R$ 163,00 to R$ 195,60, past the use case that refuses it.
+    /// The purchase's tax goes from R$ 163,00 to R$ 195,60. No route does it yet.
     async fn raise(
         &self,
         purchase: &Purchase,
         month: &str,
     ) -> Result<bool, shared_kernel::RepositoryError> {
-        sqlx::query("UPDATE finance.purchase_withholdings SET amount = $2 WHERE purchase_id = $1")
-            .bind(purchase.id())
-            .bind(RAISED)
-            .execute(self.pool())
-            .await
-            .unwrap();
+        self.raise_by(purchase, month, RAISED - E).await
+    }
+
+    async fn raise_by(
+        &self,
+        purchase: &Purchase,
+        month: &str,
+        delta: i64,
+    ) -> Result<bool, shared_kernel::RepositoryError> {
+        sqlx::query(
+            "UPDATE finance.purchase_withholdings SET amount = amount + $2 WHERE purchase_id = $1",
+        )
+        .bind(purchase.id())
+        .bind(delta)
+        .execute(self.pool())
+        .await
+        .unwrap();
         let month = MonthlyWithholding::new(&self.funrural, date(month));
         let mut changes = Changes::audited(ActionPerformed::new(
             &Caller::system(None),
@@ -53,7 +64,7 @@ impl Case {
         changes.monthly_withholdings.push(MonthlyWithholdingChange {
             purchase_id: purchase.id(),
             month,
-            delta: RAISED - E,
+            delta,
             payable: Some(MonthPayable {
                 description: describe("Funrural", month.month()),
                 category_id: self.category().await,
@@ -407,7 +418,7 @@ async fn a_due_day_change_moves_only_the_guides_with_nothing_paid(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_tax_that_grows_never_changes_a_paid_guide_nor_moves_to_another(pool: PgPool) {
+async fn a_tax_that_grows_puts_only_the_difference_on_another_guide(pool: PgPool) {
     let case = Case::opening(&pool).await;
     for (month, days, paid, next_open) in [
         ("2026-07-01", ["2026-07-06", "2026-07-07"], E, true),
@@ -416,19 +427,25 @@ async fn a_tax_that_grows_never_changes_a_paid_guide_nor_moves_to_another(pool: 
     ] {
         let raised = case.purchase_withholding(days[0], E).await;
         case.settle_month(month, paid).await;
-        if next_open {
+        let first = case.month(month).await.unwrap();
+        let entered = if next_open {
             case.purchase_withholding(days[1], C).await;
-        }
-        let before = case.figures().await;
+            C
+        } else {
+            0
+        };
 
-        let refused = case.raise(&raised, month).await;
+        assert!(case.raise(&raised, month).await.unwrap());
 
-        assert!(matches!(
-            refused,
-            Err(shared_kernel::RepositoryError::Conflict(_))
-        ));
-        assert_eq!(case.figures().await, before);
+        assert_eq!(case.title(first.id()).await, first);
         assert_eq!(case.guide_kept(&raised).await, None);
+        let stored = case.stored(&raised).await;
+        let pieces = stored.withholdings()[0].by_guide();
+        assert_eq!(pieces[0], (None, E));
+        assert_eq!((pieces.len(), pieces[1].1), (2, RAISED - E));
+        let second = case.title(pieces[1].0.unwrap()).await;
+        assert_eq!(second.amount(), entered + RAISED - E);
+        assert_eq!(second.origin(), first.origin());
     }
 }
 

@@ -1740,6 +1740,7 @@ async fn write_purchase_withholdings(
         .bind(purchase.id())
         .execute(&mut *conn)
         .await?;
+    write_kept_parts(conn, purchase).await?;
     let withholdings = purchase.withholdings();
     if withholdings.is_empty() {
         return Ok(());
@@ -1789,6 +1790,55 @@ async fn write_purchase_withholdings(
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
+    Ok(())
+}
+
+/// The parts the purchase no longer has are erased and the smaller ones written: only
+/// `apply_months` adds to one. They never pass the amount they are in.
+async fn write_kept_parts(
+    conn: &mut PgConnection,
+    purchase: &Purchase,
+) -> Result<(), RepositoryError> {
+    let mut tax_ids = Vec::new();
+    let mut guides = Vec::new();
+    let mut amounts = Vec::new();
+    for withholding in purchase.withholdings() {
+        let mut own = withholding.amount().unwrap_or_default();
+        for part in withholding.parts() {
+            own -= part.amount;
+            tax_ids.push(withholding.tax_id());
+            guides.push(part.guide_title_id);
+            amounts.push(part.amount);
+        }
+        if own < 0 {
+            return Err(conflict("purchase_withholdings"));
+        }
+    }
+    sqlx::query(
+        "DELETE FROM finance.purchase_withholding_parts h
+         WHERE h.purchase_id = $1
+           AND (h.tax_id, h.guide_title_id) NOT IN (SELECT * FROM unnest($2::uuid[], $3::uuid[]))",
+    )
+    .bind(purchase.id())
+    .bind(&tax_ids)
+    .bind(&guides)
+    .execute(&mut *conn)
+    .await?;
+    if tax_ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE finance.purchase_withholding_parts h SET amount = k.amount
+         FROM unnest($2::uuid[], $3::uuid[], $4::bigint[]) AS k (tax_id, guide_title_id, amount)
+         WHERE h.purchase_id = $1 AND h.tax_id = k.tax_id
+           AND h.guide_title_id = k.guide_title_id AND h.amount <> k.amount",
+    )
+    .bind(purchase.id())
+    .bind(&tax_ids)
+    .bind(&guides)
+    .bind(&amounts)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -1949,19 +1999,19 @@ pub(super) async fn withheld_on(
 }
 
 /// The purchases of these changes that already had an amount on a guide of the month, and only have a
-/// larger one, with the guide they name.
+/// larger one, with the guide they name and by how much.
 async fn grown_amounts(
     conn: &mut PgConnection,
     tax_id: Uuid,
     changes: &[&MonthlyWithholdingChange],
-) -> Result<Vec<(Uuid, Option<Uuid>)>, RepositoryError> {
+) -> Result<Vec<(Uuid, Option<Uuid>, i64)>, RepositoryError> {
     let (purchase_ids, deltas): (Vec<Uuid>, Vec<i64>) = changes
         .iter()
         .filter(|change| change.delta > 0)
         .map(|change| (change.purchase_id, change.delta))
         .unzip();
     Ok(sqlx::query_as(
-        "SELECT w.purchase_id, w.guide_title_id
+        "SELECT w.purchase_id, w.guide_title_id, k.delta
          FROM finance.purchase_withholdings w
          JOIN unnest($2::uuid[], $3::bigint[]) AS k (purchase_id, delta)
            ON k.purchase_id = w.purchase_id
@@ -1974,7 +2024,33 @@ async fn grown_amounts(
     .await?)
 }
 
-/// Names the guide the amounts that enter a month are on. The month's first one is not named.
+/// Puts on `guide` only what these amounts grew.
+async fn add_parts(
+    conn: &mut PgConnection,
+    purchase_ids: &[Uuid],
+    amounts: &[i64],
+    tax_id: Uuid,
+    guide: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO finance.purchase_withholding_parts AS h
+           (purchase_id, tax_id, guide_title_id, amount)
+         SELECT purchase_id, $3, $4, amount
+         FROM unnest($1::uuid[], $2::bigint[]) AS k (purchase_id, amount)
+         ON CONFLICT (purchase_id, tax_id, guide_title_id)
+         DO UPDATE SET amount = h.amount + EXCLUDED.amount",
+    )
+    .bind(purchase_ids)
+    .bind(amounts)
+    .bind(tax_id)
+    .bind(guide)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
+/// Names the guide the amounts that enter a month are on, whole. The month's first one is not named.
 async fn name_guide(
     conn: &mut PgConnection,
     purchase_ids: &[Uuid],
@@ -1991,6 +2067,14 @@ async fn name_guide(
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
+    sqlx::query(
+        "DELETE FROM finance.purchase_withholding_parts
+         WHERE purchase_id = ANY($1) AND tax_id = $2",
+    )
+    .bind(purchase_ids)
+    .bind(tax_id)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -2003,8 +2087,9 @@ async fn name_guide(
 /// nothing paid, whose amount stays, written before the rest: one it empties receives nothing more.
 /// What enters the month goes to its [`receiving_guide`]. With none in force, or only ones with a
 /// payment while `second_guide`, the next guide opens: with none in force, for all the month
-/// withheld; else, only for what enters. An amount already on a guide that grows stays on it, and
-/// is a conflict when that guide no longer grows: `changed` refuses it.
+/// withheld; else, only for what enters. An amount already on a guide that grows stays on it; when
+/// that guide no longer grows, only the difference goes to the one that receives, as a part
+/// (FIN-P7).
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
     changes: &[MonthlyWithholdingChange],
@@ -2123,17 +2208,20 @@ pub(super) async fn apply_months(
         }
         let first = guides.first().map(|guide| guide.title.id());
         let grown = grown_amounts(conn, month.tax_id(), &of_month).await?;
-        if grown.iter().any(|(_, on)| {
-            guides.iter().any(|guide| {
-                Some(guide.title.id()) == on.or(first) && guide.is_followed(second_guide)
+        let (apart, differences): (Vec<Uuid>, Vec<i64>) = grown
+            .iter()
+            .filter(|(_, on, _)| {
+                guides.iter().any(|guide| {
+                    Some(guide.title.id()) == on.or(first)
+                        && (guide.title.is_reversed() || guide.is_followed(second_guide))
+                })
             })
-        }) {
-            return Err(conflict("titles"));
-        }
+            .map(|(purchase_id, _, delta)| (*purchase_id, *delta))
+            .unzip();
         let (entering, amounts): (Vec<Uuid>, Vec<i64>) = of_month
             .iter()
             .filter(|change| {
-                change.delta > 0 && !grown.iter().any(|(id, _)| *id == change.purchase_id)
+                change.delta > 0 && !grown.iter().any(|(id, ..)| *id == change.purchase_id)
             })
             .map(|change| (change.purchase_id, change.delta))
             .unzip();
@@ -2144,7 +2232,7 @@ pub(super) async fn apply_months(
         let opening: i64 = if receiving.is_some() {
             0
         } else if in_force.is_some() {
-            amounts.iter().sum()
+            amounts.iter().chain(&differences).sum()
         } else {
             withheld_on(conn, company_id, month.tax_id(), month.month(), first, None)
                 .await?
@@ -2196,6 +2284,10 @@ pub(super) async fn apply_months(
         };
         let named = receiving.filter(|guide| first.is_some_and(|first| first != *guide));
         name_guide(conn, &entering, month.tax_id(), named).await?;
+        if !apart.is_empty() {
+            let guide = receiving.ok_or_else(|| conflict("titles"))?;
+            add_parts(conn, &apart, &differences, month.tax_id(), guide).await?;
+        }
         let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
         for guide in guides {
             if guide.title.is_reversed() {

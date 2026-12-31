@@ -560,76 +560,76 @@ async fn an_amount_leaves_only_its_own_guide_and_a_reversal_there_is_no_payment(
 }
 
 #[tokio::test]
-async fn a_tax_that_grows_on_a_guide_with_a_payment_is_refused_while_the_second_guide_is_on() {
-    for (paid, next_open, second_guide, refused) in [
-        (16_300, true, true, true),
-        (16_300, false, true, true),
-        (1, false, true, true),
-        (0, true, true, false),
-        (16_300, false, false, false),
-    ] {
+async fn a_tax_that_grows_is_saved_whatever_its_guide_has_paid() {
+    for paid in [16_300, 1, 0] {
         let kit = Kit::new();
         let funrural = kit.withholding_tax("Funrural", 163, true);
         let taxes = std::slice::from_ref(&funrural);
         let first = guide(&kit, &funrural, "2026-11-01", 16_300);
-        if next_open {
-            next_guide(&kit, &first, 1, 9_780);
-        }
         if paid > 0 {
             kit.pay(&first, paid);
         }
         let before = priced(draft(&kit, "2026-11-05", 100, None, taxes));
         let mut after = priced(draft(&kit, "2026-11-05", 120, None, taxes));
 
-        let answer = changed(&kit.repositories, &before, &mut after, false, second_guide).await;
+        let (deltas, left) = changed(&kit.repositories, &before, &mut after, false)
+            .await
+            .unwrap();
 
-        match answer {
-            Ok((deltas, _)) => {
-                assert!(!refused, "{paid} {next_open}");
-                assert_eq!(deltas, [(funrural.id(), 3_260)]);
-            }
-            Err(error) => {
-                assert!(refused, "{paid} {next_open} {second_guide}");
-                assert!(matches!(
-                    error,
-                    UseCaseError::Domain(DomainError::Rule {
-                        code: "withholding_month_settled",
-                        ..
-                    })
-                ));
-            }
-        }
+        assert_eq!(deltas, [(funrural.id(), 3_260)]);
+        assert!(left.is_empty());
     }
 }
 
-#[tokio::test]
-async fn an_amount_on_two_guides_reads_on_each_and_does_not_change_yet() {
-    let kit = Kit::new();
+/// R$ 163,00 on guide 1, with `paid` there, and R$ 32,60 on guide 2, with nothing paid.
+fn split(kit: &Kit, paid: i64) -> (Purchase, [Title; 2]) {
     let funrural = kit.withholding_tax("Funrural", 163, true);
-    let first = guide(&kit, &funrural, "2026-11-01", 16_300);
-    let second = next_guide(&kit, &first, 1, 3_260);
-    kit.pay(&first, 16_300);
+    let first = guide(kit, &funrural, "2026-11-01", 32_600);
+    let second = next_guide(kit, &first, 1, 3_260);
+    if paid > 0 {
+        kit.pay(&first, paid);
+    }
     let mut split = priced(draft(
-        &kit,
+        kit,
         "2026-11-05",
         120,
         None,
         std::slice::from_ref(&funrural),
     ));
     split.put_part_on_guide(second.id(), 3_260);
-    store(&kit, split.clone());
+    store(kit, split.clone());
+    (split, [first, second])
+}
 
-    let listed = withheld(&kit, None, None).await;
-
-    assert_eq!(
-        split.withholdings()[0].by_guide(),
-        [(None, 16_300), (Some(second.id()), 3_260)]
-    );
-    assert_eq!(listed.data.len(), 2);
-
+#[tokio::test]
+async fn a_tax_taken_off_leaves_the_unpaid_guide_and_stays_on_the_paid_one() {
+    let kit = Kit::new();
+    let (split, [_, second]) = split(&kit, 1);
+    let tax_id = split.withholdings()[0].tax_id();
+    assert_eq!(withheld(&kit, None, None).await.data.len(), 2);
     let mut without_tax = split.clone();
     without_tax.withhold(&[]).unwrap();
-    let refused = changed(&kit.repositories, &split, &mut without_tax, true, true).await;
+
+    let (deltas, left) = changed(&kit.repositories, &split, &mut without_tax, true)
+        .await
+        .unwrap();
+
+    assert_eq!(deltas, [(tax_id, -3_260)]);
+    assert_eq!(left[&tax_id], [(second.id(), 3_260)]);
+    let kept = &without_tax.withholdings()[0];
+    assert_eq!(kept.status(), WithholdingStatus::Reverted);
+    assert_eq!(kept.by_guide(), [(None, 16_300)]);
+}
+
+#[tokio::test]
+async fn a_tax_is_not_taken_off_when_one_of_its_guides_is_paid_in_full() {
+    let kit = Kit::new();
+    let (split, _) = split(&kit, 32_600);
+    let mut without_tax = split.clone();
+    without_tax.withhold(&[]).unwrap();
+
+    let refused = changed(&kit.repositories, &split, &mut without_tax, true).await;
+
     assert!(matches!(
         refused,
         Err(UseCaseError::Domain(DomainError::Rule {
@@ -637,22 +637,43 @@ async fn an_amount_on_two_guides_reads_on_each_and_does_not_change_yet() {
             ..
         }))
     ));
+    assert!(without_tax.withholdings().is_empty());
+}
 
-    let mut undone = split.clone();
-    undone.undo(false, None);
-    let mut changes = Changes::default();
-    let months = cancel(
-        &kit.repositories,
-        &kit.system(),
-        &mut undone,
-        asked_by(&kit.system(), ReversalReason::PurchaseUndone),
-        true,
-        &mut changes,
-    )
-    .await
-    .unwrap();
-    assert!(months.is_empty() && changes.offsets.is_empty());
-    assert_eq!(undone.withholdings(), split.withholdings());
-    let pending = undone.competence().pending().unwrap();
-    assert_eq!(pending.reason().as_str(), "held_leaving_settled");
+#[tokio::test]
+async fn an_undone_purchase_leaves_each_of_its_guides_by_the_rule_of_that_guide() {
+    for (paid, status, pieces) in [
+        (32_600, WithholdingStatus::Reverted, vec![(None, 16_300)]),
+        (0, WithholdingStatus::Canceled, vec![(None, 19_560)]),
+    ] {
+        let kit = Kit::new();
+        let (split, [first, second]) = split(&kit, paid);
+        let mut undone = split.clone();
+        undone.undo(false, None);
+        let mut changes = Changes::default();
+
+        let months = cancel(
+            &kit.repositories,
+            &kit.system(),
+            &mut undone,
+            asked_by(&kit.system(), ReversalReason::PurchaseUndone),
+            true,
+            &mut changes,
+        )
+        .await
+        .unwrap();
+
+        let left: Vec<_> = months
+            .iter()
+            .map(|change| (change.exit.as_ref().unwrap().guide_id, change.delta))
+            .collect();
+        if paid > 0 {
+            assert_eq!(left, [(second.id(), -3_260)]);
+        } else {
+            assert_eq!(left, [(first.id(), -16_300), (second.id(), -3_260)]);
+        }
+        assert_eq!(undone.withholdings()[0].status(), status);
+        assert_eq!(undone.withholdings()[0].by_guide(), pieces);
+        assert_eq!(undone.competence().pending(), None);
+    }
 }

@@ -27,7 +27,8 @@ pub struct PurchaseWithholding {
     parts: Vec<WithheldPart>,
 }
 
-/// What a withheld amount has on a guide of the month besides its own.
+/// What a withheld amount has on a guide of the month besides its own. `amount` is the whole, and
+/// what isn't in a part is on its own guide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WithheldPart {
     pub guide_title_id: Uuid,
@@ -82,10 +83,41 @@ impl PurchaseWithholding {
         Self { parts, ..self }
     }
 
-    /// Whether it is on more than its own guide: `amount` is the whole, and what isn't in a part is
-    /// on its own.
-    pub fn has_parts(&self) -> bool {
-        !self.parts.is_empty()
+    /// What it has on each guide, its own first and then the older parts; `None` is the month's first
+    /// guide.
+    pub fn by_guide(&self) -> Vec<(Option<Uuid>, i64)> {
+        let Some(amount) = self.amount else {
+            return Vec::new();
+        };
+        let own = amount - self.parts.iter().map(|part| part.amount).sum::<i64>();
+        (self.parts.is_empty() || own > 0)
+            .then_some((self.guide_title_id, own))
+            .into_iter()
+            .chain(
+                self.parts
+                    .iter()
+                    .map(|part| (Some(part.guide_title_id), part.amount)),
+            )
+            .collect()
+    }
+
+    /// Without what left each of these guides, out of `amount` and of the parts alike.
+    pub fn less(&self, left: &[(Option<Uuid>, i64)]) -> Self {
+        let mut kept = self.clone();
+        for (guide, value) in left {
+            kept.amount = kept.amount.map(|amount| amount - value);
+            for part in &mut kept.parts {
+                if *guide == Some(part.guide_title_id) {
+                    part.amount -= value;
+                }
+            }
+        }
+        kept.parts.retain(|part| part.amount > 0);
+        kept
+    }
+
+    pub fn parts(&self) -> &[WithheldPart] {
+        &self.parts
     }
 
     /// The month's payable (guia) it is on; `None` on the month's first one.
@@ -652,9 +684,24 @@ impl Purchase {
             .sort_by(|a, b| (&a.name, a.tax_id).cmp(&(&b.name, b.tax_id)));
     }
 
+    /// What of this tax is still on its guides, after some of it left them.
+    pub fn keep_on_guides(&mut self, kept: &PurchaseWithholding) {
+        for withholding in &mut self.withholdings {
+            if withholding.tax_id == kept.tax_id {
+                withholding.amount = kept.amount;
+                withholding.parts = kept.parts.clone();
+            }
+        }
+    }
+
+    /// A `Reverted` amount is what stayed on a guide, whatever the price.
     fn compute_withholdings(&mut self) -> Result<(), DomainError> {
         let gross = self.item.value;
-        for withholding in &mut self.withholdings {
+        for withholding in self
+            .withholdings
+            .iter_mut()
+            .filter(|withholding| withholding.status != WithholdingStatus::Reverted)
+        {
             withholding.amount = match gross {
                 Some(gross) => Some(withholding.rate.amount_of(gross)?),
                 None => None,
@@ -685,6 +732,7 @@ impl Purchase {
             withholding.status = if reverted.contains(&withholding.tax_id) {
                 WithholdingStatus::Reverted
             } else {
+                withholding.parts.clear();
                 WithholdingStatus::Canceled
             };
         }
@@ -857,26 +905,6 @@ impl Purchase {
 
     pub fn record_movement(&mut self, movement_id: Uuid) {
         self.stock_movement_id = Some(movement_id);
-    }
-}
-
-#[cfg(test)]
-impl PurchaseWithholding {
-    /// What it has on each guide, its own first; `None` is the month's first guide.
-    pub fn by_guide(&self) -> Vec<(Option<Uuid>, i64)> {
-        let Some(amount) = self.amount else {
-            return Vec::new();
-        };
-        let own = amount - self.parts.iter().map(|part| part.amount).sum::<i64>();
-        (self.parts.is_empty() || own > 0)
-            .then_some((self.guide_title_id, own))
-            .into_iter()
-            .chain(
-                self.parts
-                    .iter()
-                    .map(|part| (Some(part.guide_title_id), part.amount)),
-            )
-            .collect()
     }
 }
 
@@ -1496,6 +1524,44 @@ mod tests {
             [WithholdingStatus::Reverted, WithholdingStatus::Canceled]
         );
         assert_eq!(purchase.withheld_value(), Some(54_900));
+    }
+
+    #[test]
+    fn what_leaves_a_guide_leaves_the_amount_and_its_part_and_never_comes_back_by_itself() {
+        let funrural = tax("Funrural", 163);
+        let mut purchase = priced_at_60(500);
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        let [second, third] = [(); 2].map(|()| Uuid::now_v7());
+        purchase.put_part_on_guide(second, 3_260);
+        purchase.put_part_on_guide(third, 1_000);
+        let split = purchase.withholdings()[0].clone();
+        assert_eq!(
+            split.by_guide(),
+            [(None, 44_640), (Some(second), 3_260), (Some(third), 1_000)]
+        );
+
+        assert_eq!(
+            split
+                .less(&[(Some(third), 1_000), (Some(second), 260)])
+                .by_guide(),
+            [(None, 44_640), (Some(second), 3_000)]
+        );
+        let kept = split.less(&[(None, 44_640), (Some(third), 1_000)]);
+        assert_eq!(kept.by_guide(), [(Some(second), 3_260)]);
+        purchase.withhold(&[]).unwrap();
+        purchase.keep_reverted(&kept);
+        purchase.withhold(&[tax("Senar", 20)]).unwrap();
+        assert_eq!(purchase.withholdings()[0], {
+            let mut reverted = kept.clone();
+            reverted.status = WithholdingStatus::Reverted;
+            reverted
+        });
+
+        purchase.withhold(&[funrural]).unwrap();
+        assert_eq!(
+            purchase.withholdings()[0].by_guide(),
+            [(None, 45_640), (Some(second), 3_260)]
+        );
     }
 
     #[test]

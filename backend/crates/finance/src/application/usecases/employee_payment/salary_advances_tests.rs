@@ -8,7 +8,7 @@ use super::deduct_advances::{DeductAdvancesRequest, DeductAdvancesUseCase};
 use super::get::{GetEmployeePaymentRequest, GetEmployeePaymentUseCase};
 use super::register::{RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase};
 use super::scheduled_salary::{
-    CancelScheduledSalaryOutcome, CancelScheduledSalaryRequest, CancelScheduledSalaryUseCase,
+    CancelScheduledSalaryRequest, CancelScheduledSalaryUseCase,
     ChangeScheduledSalaryAmountOutcome, ChangeScheduledSalaryAmountRequest,
     ChangeScheduledSalaryAmountUseCase, RegisterScheduledSalaryOutcome,
     RegisterScheduledSalaryRequest, RegisterScheduledSalaryUseCase,

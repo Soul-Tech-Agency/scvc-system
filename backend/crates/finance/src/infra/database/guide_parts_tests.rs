@@ -1,5 +1,4 @@
-//! #155, FIN-P7, against Postgres: a purchase with its amount on two guides of a month. No version
-//! writes it yet, so it is made here by hand.
+//! #155, FIN-P7, against Postgres: a purchase with its amount on two guides of a month.
 use super::*;
 
 const PART: i64 = RAISED - E;
@@ -23,24 +22,7 @@ impl Case {
         let payment = self.docs.settle(&first, E, 0, 0).await;
         let entered = self.purchase_withholding("2026-09-06", C).await;
         let second = self.guide_kept(&entered).await.unwrap();
-        for sql in [
-            "UPDATE finance.purchase_withholdings SET amount = amount + $3
-             WHERE purchase_id = $1 AND $2::uuid IS NOT NULL",
-            "INSERT INTO finance.purchase_withholding_parts
-               (purchase_id, tax_id, guide_title_id, amount)
-             SELECT purchase_id, tax_id, $2, $3 FROM finance.purchase_withholdings
-             WHERE purchase_id = $1",
-            "UPDATE finance.installments SET amount = amount + $3
-             WHERE title_id = $2 AND $1::uuid IS NOT NULL",
-        ] {
-            sqlx::query(sql)
-                .bind(raised.id())
-                .bind(second)
-                .bind(PART)
-                .execute(self.pool())
-                .await
-                .unwrap();
-        }
+        assert!(self.raise(&raised, "2026-09-01").await.unwrap());
         Split {
             raised,
             entered,
@@ -197,16 +179,14 @@ async fn a_split_amount_never_changes_month_while_one_of_its_guides_is_paid(pool
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_split_amount_keeps_its_guides_when_the_purchase_is_changed_or_undone(pool: PgPool) {
+async fn a_split_purchase_undone_leaves_the_unpaid_guide_and_never_the_paid_one(pool: PgPool) {
     let case = Case::opening(&pool).await;
     let split = case.split().await;
-    let before = case.figures().await;
-    let on_each = [(split.guides[0], E), (split.guides[1], PART)];
-
-    let refused = case.set_taxes(&split.raised, vec![]).await;
+    let [first, second] = split.guides;
+    let paid = case.title(first).await;
 
     assert!(matches!(
-        refused,
+        case.set_taxes(&split.raised, vec![]).await,
         Err(shared_kernel::UseCaseError::Domain(
             shared_kernel::DomainError::Rule {
                 code: "withholding_month_settled",
@@ -214,21 +194,153 @@ async fn a_split_amount_keeps_its_guides_when_the_purchase_is_changed_or_undone(
             }
         ))
     ));
-    assert_eq!(case.on_each_guide(&split.raised).await, on_each);
+    assert_eq!(
+        case.on_each_guide(&split.raised).await,
+        [(first, E), (second, PART)]
+    );
 
     case.leave(&split.raised).await.unwrap();
-    case.recompute_forced().await;
 
-    assert_eq!(case.figures().await, before);
-    assert_eq!(case.on_each_guide(&split.raised).await, on_each);
+    assert_eq!(case.title(first).await, paid);
+    assert_eq!(
+        case.figures().await,
+        [
+            (first, 1, [E, E, 0, E], "settled"),
+            (second, 2, [C + PART, PART, PART, 0], "open")
+        ]
+    );
+    assert_eq!(case.on_each_guide(&split.raised).await, [(first, E)]);
+    assert_eq!(
+        case.tax_status(&split.raised).await,
+        WithholdingStatus::Reverted
+    );
+    assert_eq!(parts_kept(&pool).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_taken_off_and_put_back_opens_a_guide_with_what_had_left(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    let split = case.split().await;
+    let [first, second] = split.guides;
+    case.docs.reverse(&split.payment).await;
+    let guide = case.title(second).await;
+    case.docs.settle(&guide, 1, 0, 0).await;
+    let paid = case.title(second).await;
+
+    case.set_taxes(&split.raised, vec![]).await.unwrap();
+
+    assert!(case.title(first).await.is_reversed());
+    assert_eq!(case.on_each_guide(&split.raised).await, [(second, PART)]);
+    assert_eq!(
+        case.tax_status(&split.raised).await,
+        WithholdingStatus::Reverted
+    );
+
+    let (put_back, entered) = tokio::join!(
+        case.set_taxes(&split.raised, vec![case.funrural.id()]),
+        case.purchase_withholding("2026-09-08", C)
+    );
+    put_back.unwrap();
+
+    assert_eq!(case.title(second).await, paid);
+    let pieces = case.stored(&split.raised).await.withholdings()[0].by_guide();
+    let third = pieces[1].0.unwrap();
+    assert_eq!(pieces, [(Some(second), PART), (Some(third), E - PART)]);
+    assert_eq!(case.guide_kept(&entered).await, Some(third));
+    assert_eq!(case.title(third).await.amount(), C + E - PART);
     assert_eq!(
         case.tax_status(&split.raised).await,
         WithholdingStatus::Withheld
     );
-    assert_eq!(
-        case.pending_reason(&split.raised).await,
-        "held_leaving_settled"
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_that_grows_twice_adds_to_the_part_or_opens_the_next_guide(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    let split = case.split().await;
+    let [first, second] = split.guides;
+
+    assert!(
+        case.raise_by(&split.raised, "2026-09-01", 100)
+            .await
+            .unwrap()
     );
+
+    assert_eq!(
+        case.on_each_guide(&split.raised).await,
+        [(first, E), (second, PART + 100)]
+    );
+    let guide = case.title(second).await;
+    assert_eq!(guide.amount(), C + PART + 100);
+
+    case.docs.settle(&guide, 1, 0, 0).await;
+    let paid = case.title(second).await;
+    assert!(
+        case.raise_by(&split.raised, "2026-09-01", 50)
+            .await
+            .unwrap()
+    );
+
+    assert_eq!(case.title(second).await, paid);
+    let figures = case.figures().await;
+    assert_eq!(figures.len(), 3);
+    assert_eq!((figures[2].1, figures[2].2), (3, [50, 0, 0, 0]));
+    let (_, rows) = case.withheld_rows(period("2026-09-01", "2026-09-30")).await;
+    assert_eq!(
+        rows.iter().map(|row| row.amount).sum::<i64>(),
+        figures.iter().map(|row| row.2[0]).sum::<i64>()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn parts_above_the_amount_are_never_saved(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    let split = case.split().await;
+    let before = case.figures().await;
+    let mut purchase = case.stored(&split.raised).await;
+    purchase.put_part_on_guide(split.guides[0], RAISED);
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &Caller::system(None),
+        "finance.test",
+        "test",
+        purchase.id(),
+    ));
+    changes.purchases.push(Stored::Changed(purchase));
+
+    let refused = case.docs.repositories.unit_of_work.commit(changes).await;
+
+    assert!(matches!(
+        refused,
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    assert_eq!(case.figures().await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_split_purchase_undone_in_a_closed_month_waits_on_both_guides(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    let split = case.split().await;
+    let before = case.figures().await;
+    case.close("2026-09-01").await;
+
+    case.leave(&split.raised).await.unwrap();
+
+    assert_eq!(case.figures().await, before);
+    assert_eq!(
+        case.on_each_guide(&split.raised).await,
+        [(split.guides[0], E), (split.guides[1], PART)]
+    );
+    assert_eq!(
+        case.tax_status(&split.raised).await,
+        WithholdingStatus::Withheld
+    );
+}
+
+async fn parts_kept(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM finance.purchase_withholding_parts")
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 #[sqlx::test(migrations = false)]
@@ -265,9 +377,5 @@ async fn the_parts_migration_changes_no_row_and_its_down_loses_none(pool: PgPool
     )
     .await
     .unwrap();
-    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.purchase_withholding_parts")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(left, 0);
+    assert_eq!(parts_kept(&pool).await, 0);
 }
