@@ -88,7 +88,7 @@ The observation's page leads here on its day ("Ver no relatório do dia", `obser
 |---|---|
 | Loading, first | the real header and date control; the skeleton of `LoadingState` |
 | Changing the day | the blocks of the day before at `opacity-60`, `aria-busy`, until the new ones come; today always starts from the skeleton, so yesterday's never stay under today's date |
-| The day turns with the page open on today | by itself, as on Hoje (`today.md`): the new date and the skeleton. A day chosen in the control stays |
+| The day turns with the page open on today | by itself, as on Hoje (`today.md`): the new date and the skeleton. A day chosen in the control stays; with a photo or a video open, the day turns when it is closed |
 | Offline, with a day that was not read yet | the shell's banner, and `Alert` (destructive) "Sem conexão com o servidor. Confira a internet e tente de novo." with "Tentar de novo" in the place of the skeleton, or over the blocks of the day before; the day is read by itself when the connection is back |
 | A day with no observation | under "Setores visitados", an `Alert` (info) "Nenhuma vistoria registrada neste dia."; "Falta visitar" and "Rotinas" still show |
 | Nothing missing | under "Falta visitar" the line "Nenhum setor ficou sem visita." |
