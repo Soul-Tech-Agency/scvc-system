@@ -34,17 +34,18 @@ function copy(n: number, overrides: Partial<Attachment> = {}): Attachment {
 
 const PDF = { name: "scan-do-cartorio.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") };
 
-function detail(world: World, attachments: Attachment[]) {
+function detail(world: World, attachments: Attachment[], closed = false) {
   return {
     ...world.purchaseFixed,
+    ...(closed ? { status: "closed", closed_at: "2026-11-20T12:00:00Z" } : {}),
     signed: attachments.some((each) => each.removed_at === null),
     attachments,
   };
 }
 
-function handlersFor(state: { attachments: Attachment[]; uploads: number; removed: string[]; failUploads?: boolean }) {
+function handlersFor(state: { attachments: Attachment[]; uploads: number; removed: string[]; failUploads?: boolean; closed?: boolean }) {
   return (world: World): Handlers => ({
-    "GET /contracts/*": () => ({ status: 200, body: { data: detail(world, state.attachments) } }),
+    "GET /contracts/*": () => ({ status: 200, body: { data: detail(world, state.attachments, state.closed) } }),
     "POST /contracts/*/attachments": () => {
       state.uploads += 1;
       const added = copy(state.attachments.length + 1, { id: id(400 + state.uploads) });
@@ -144,6 +145,17 @@ test.describe("Vias assinadas do contrato", () => {
     await page.getByRole("alertdialog").getByRole("button", { name: "Remover" }).click();
     await expect.poll(() => state.removed).toEqual([copy(1).id]);
     await expect(page.getByText(/Via removida por Ana em/)).toBeVisible();
+  });
+
+  test("leaves to the owner the removal on a closed contract", { tag: "@visual" }, async ({ page }) => {
+    const state = { attachments: [copy(1)], uploads: 0, removed: [] as string[], closed: true };
+    await goToContract(page, state, memberWith("contract:read", "contract:update"));
+    await expect(page.getByText("Contrato encerrado: só o dono remove uma via assinada.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Adicionar vias" })).toBeEnabled();
+    await expectAccessible(page);
+    await page.getByRole("button", { name: "Ações da via contrato-004-2026-1.pdf" }).click();
+    await expect(page.getByRole("menuitem", { name: "Baixar" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Remover" })).toHaveCount(0);
   });
 
   test("shows a member who can only read the copies without add or remove", async ({ page }) => {

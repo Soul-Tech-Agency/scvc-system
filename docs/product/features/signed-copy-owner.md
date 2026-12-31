@@ -1,6 +1,6 @@
 # Only the owner removes the signed copy of a closed contract (backlog #120, which already exists)
 
-**Status:** specified (2026-12-30), no open question · **Track:** Full (authorization) · **Modules:** `finance` (owner), frontend · **Company kinds:** farm and grain merchant (service contracts: grain merchant) · **Input:** user, 2026-11-27 (row P-114 answered NO: "owner only, audited"; the same day moved to the security items, 2.10). PER-35 repeats it and was left without an answer on 2026-12-29, so it stands · **Replaces:** "also on a closed contract" in [contract-attachments.md](../../../backend/crates/finance/docs/contract-attachments.md) (Removal) and in AC-42 of [contract-and-partner-improvements.md](contract-and-partner-improvements.md) · **Rules:** those and [service-contracts.md](../../../backend/crates/finance/docs/service-contracts.md) (Number and signed copy) · **Fits with:** [contract-by-mistake.md](contract-by-mistake.md) (#162)
+**Status:** specified (2026-12-30), no open question; slice 2 (the screens) in code (2026-12-31), to go out with slice 1 · **Track:** Full (authorization) · **Modules:** `finance` (owner), frontend · **Company kinds:** farm and grain merchant (service contracts: grain merchant) · **Input:** user, 2026-11-27 (row P-114 answered NO: "owner only, audited"; the same day moved to the security items, 2.10). PER-35 repeats it and was left without an answer on 2026-12-29, so it stands · **Replaces:** "also on a closed contract" in [contract-attachments.md](../../../backend/crates/finance/docs/contract-attachments.md) (Removal) and in AC-42 of [contract-and-partner-improvements.md](contract-and-partner-improvements.md) · **Rules:** those and [service-contracts.md](../../../backend/crates/finance/docs/service-contracts.md) (Number and signed copy) · **Fits with:** [contract-by-mistake.md](contract-by-mistake.md) (#162)
 
 All names and figures here are invented.
 
@@ -31,7 +31,8 @@ Contract 901/2026 was closed in March. In July Ana, who may edit contracts, remo
 |---|---|---|
 | A copy, contract open (or reopened) | removes, as today | removes |
 | A copy, contract closed | refused | removes, on the screen |
-| A copy, contract removed (#162) | nobody: it is read only and has to be brought back first | the same |
+| A copy, contract removed (#162) while open | removes, on the contract's page: a request to erase somebody's data doesn't wait for the contract to come back | removes |
+| A copy, contract removed (#162) after it was closed | refused, as on a closed one | removes, on the screen |
 | The whole closed contract with copies, where that erases them (service contracts; purchase and sale until slice 1 of #162) | refused | accepted, on the screen |
 | The whole closed contract with copies, after slice 1 of #162 (purchase and sale) | accepted with `contract:delete`: the copies are kept | accepted |
 
