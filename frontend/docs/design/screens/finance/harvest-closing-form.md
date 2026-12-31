@@ -109,6 +109,14 @@ Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and
 
 **Manual tickets waiting for approval.** When `tickets_awaiting_approval` is above 0, the same kind of line follows: "{n} tickets manuais desta safra esperam aprovação. Se você fechar agora, eles ficam fora do fechamento e só podem ser aprovados se um dono reabrir a safra." (one: "1 ticket manual desta safra espera aprovação. Se você fechar agora, ele fica fora do fechamento e só pode ser aprovado se um dono reabrir a safra."), with the same link words, to `/balanca/tickets?situacao=esperando_aprovacao&periodo=todos` (every harvest's: the list has no harvest filter). It blocks nothing.
 
+**The company's grain outside this harvest** (`outside_stock` of each product). While the checked loads went beyond the stock and the list isn't empty, one `Alert` warning (`role="status"`) comes right above the sums, "Grão da companhia fora desta safra". It says how much there is and where, and never changes the sums, blocks the closing, or suggests letting the stock choose the harvest.
+
+- Sem safra and earlier harvests (`earlier`): one line each, "Sem safra: {100,00 sc}" or "{Soja 2024/25}: {40,00 sc}", then "A conta abaixo não usa este grão. Se ele saiu nesta safra, passe para ela antes de fechar: o que saiu além do estoque diminui."
+  - Who can register the correction (`movement:create`, with `product:read` and `harvest:read`) has, on each line, the link "Registrar correção de safra", in a new tab, to `/estoque/movimentos/novo?tipo=transfer&produto={id}&dono=companhia&safra={id}` (`sem-safra` without one), and reads "No movimento, escolha «Correção de dono ou safra» e, em «Para», a safra {Soja 2025/26}. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza." When a line has a harvest: "Se a safra de origem já foi fechada, o fechamento dela vai aparecer como desatualizado." (a closed harvest takes the correction without being reopened: `backend/crates/inventory/docs/movements.md`, Closed harvests).
+  - The others read "Peça a quem pode corrigir o estoque para passar este grão para a safra {Soja 2025/26}."
+- Harvests that started later: one line each, with no link, then "De safra que começou depois: não passe para esta, a não ser que as cargas sejam desse grão."
+- `null` (no `stock_balance:read`): nothing.
+
 ## The confirmation
 
 `ConfirmDialog` (`simple`, an `AlertDialog`: it closes only by its buttons and Esc) opens from "Fechar safra". Its title and its list depend on the case; the buttons are always "Cancelar" and "Fechar safra" (`default`, not destructive: nothing is removed), pending "Fechando…" with both disabled.

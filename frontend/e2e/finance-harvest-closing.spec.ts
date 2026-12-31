@@ -13,6 +13,7 @@ const harvest = aHarvest({ id: POSITION_HARVEST_ID, name: "Soja 2025/26" });
 
 const withOwners = aPreviewProduct({
   bought_unpriced: 300 * SACK,
+  outside_stock: [{ harvest_id: null, harvest_name: null, quantity: 100 * SACK, earlier: true }],
   owners: [
     { product_id: POSITION_PRODUCT_ID, group: "house", owner_id: null, owner_name: null, quantity: 1_000 * SACK },
     { product_id: POSITION_PRODUCT_ID, group: "third_party", owner_id: "j1", owner_name: "João da Silva", quantity: 800 * SACK },
@@ -94,6 +95,7 @@ test.describe("Os números da safra em 360 px", () => {
     expect(bare).toMatchObject({ table: 0, rows: 0, cells: 0, groups: 0, heads: 0 });
     await expectTouchTarget(page, page.getByRole("link", { name: "Mudar os sócios" }));
     await expectTouchTarget(page, page.getByRole("link", { name: "Ver compras sem preço", exact: true }));
+    await expectTouchTarget(page, page.getByRole("link", { name: /^Registrar correção de safra/ }));
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 });
