@@ -88,6 +88,21 @@ export const ADVANCE_TEXTS = {
   billValue: "Valor da conta",
   billOpen: "Em aberto",
   noBill: "Sem conta ainda",
+  giveBack: "Registrar devolução",
+  givingBack: "Registrando…",
+  givenBack: "Devolução registrada.",
+  returnAmount: "Valor devolvido",
+  balanceChanged: "O saldo mudou agora. Atualize e confira.",
+  reverseReturn: "Estornar devolução",
+  returnReversed: "Devolução estornada.",
+  returnAlreadyReversed: "Essa devolução já foi estornada.",
+  staysOnContract:
+    "O saldo fica no contrato até ser devolvido. Não vira conta nem passa para outro contrato.",
+  balanceNotRead: "Não foi possível conferir o adiantamento.",
+  onlyWithBalance: "Adiantamento",
+  withBalance: "Com saldo",
+  stripTitle: "Contratos que precisam de você",
+  seeWithBalance: "Ver contratos",
 };
 
 export const OWED_ON_BILL_TEXTS: Readonly<Record<TitleKind, { label: string; left: string }>> = {
@@ -309,4 +324,43 @@ export function otherDeductions(
     .flatMap((advance) => advance.moves)
     .filter((move) => move.kind === "deduction" && !move.reversal && move.title_id === title_id && move.id !== id)
     .reduce((total, move) => total + move.amount, 0);
+}
+
+export function oldestToReturn({ items }: Pick<ContractAdvances, "items">): ContractAdvance | null {
+  return items.find((advance) => !advance.reversal && advance.balance > 0) ?? null;
+}
+
+export function balanceText(balance: number): string {
+  return `Saldo: ${formatMoney(balance)}`;
+}
+
+export function returnLeavesText(balance: number): string {
+  return `Ficam ${formatMoney(balance)} de saldo.`;
+}
+
+export function severalToReturnText({ paid_on, balance }: Pick<ContractAdvance, "paid_on" | "balance">): string {
+  return `Cada devolução é de um adiantamento, começando pelo mais antigo: o de ${formatDate(paid_on)}, com ${formatMoney(balance)} de saldo.`;
+}
+
+export function reverseReturnName({ moved_on, amount }: Pick<ContractAdvanceMove, "moved_on" | "amount">): string {
+  return `Estornar a devolução de ${formatDate(moved_on)} de ${formatMoney(amount)}`;
+}
+
+export function reverseReturnTitle({ amount }: Pick<ContractAdvanceMove, "amount">): string {
+  return `Estornar a devolução de ${formatMoney(amount)}?`;
+}
+
+export function reverseReturnDescription({
+  moved_on,
+  account_name,
+}: Pick<ContractAdvanceMove, "moved_on" | "account_name">): string {
+  return `O lançamento de ${formatDate(moved_on)} sai da conta${account_name ? ` ${account_name}` : ""} e o saldo do adiantamento volta.`;
+}
+
+export function leftOverText(balance: number): string {
+  return `Sobram ${formatMoney(balance)} de adiantamento.`;
+}
+
+export function closedWithBalanceText(count: number): string {
+  return `Contratos encerrados com saldo de adiantamento: ${formatCount(count)}`;
 }

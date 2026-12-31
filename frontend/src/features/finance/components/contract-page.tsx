@@ -29,7 +29,7 @@ import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import type { AdvanceOpenTitle, ContractAdvance } from "../api/contract-advances";
+import type { AdvanceOpenTitle, ContractAdvance, ContractAdvanceMove } from "../api/contract-advances";
 import { useContractLinks, type ContractLink } from "../api/contract-links";
 import {
   RemovedContractError,
@@ -115,6 +115,7 @@ import {
 import { FixationDialog } from "./fixation-dialog";
 import { LinkAdvanceDialog } from "./link-advance-dialog";
 import { RestoreContractDialog } from "./restore-contract-dialog";
+import { ReturnAdvanceDialog, ReverseReturnDialog } from "./return-advance-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 import { isSigned } from "../api/contract-attachments-contract";
@@ -680,7 +681,9 @@ type Opened =
   | { kind: "link-advance" }
   | { kind: "reverse-advance"; advance: ContractAdvance }
   | { kind: "deduct"; titleId: string; bills: readonly AdvanceOpenTitle[] }
-  | { kind: "undo-deduction"; deduction: DeductionToUndo };
+  | { kind: "undo-deduction"; deduction: DeductionToUndo }
+  | { kind: "return-advance" }
+  | { kind: "reverse-return"; move: ContractAdvanceMove };
 
 function ContractView({ contract, query }: { contract: Contract; query: ReturnType<typeof useContract> }) {
   const router = useRouter();
@@ -917,8 +920,14 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
             ? () => show({ kind: "deduct", titleId: billsToDeduct[0].title_id, bills: billsToDeduct })
             : null
         }
+        onReturn={
+          CONTRACT_ADVANCES_OFFERED && can.pay && can.readAccounts && contract.advances.balance > 0
+            ? () => show({ kind: "return-advance" })
+            : null
+        }
         onReverse={can.reverse ? (advance) => show({ kind: "reverse-advance", advance }) : null}
         onUndoDeduction={can.reverse ? (deduction) => show({ kind: "undo-deduction", deduction }) : null}
+        onReverseReturn={can.reverse ? (move) => show({ kind: "reverse-return", move }) : null}
       />
     ) : null;
 
@@ -1134,6 +1143,25 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
         onUndone={() => {
           focusAfter.current = "advances";
         }}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <ReturnAdvanceDialog
+        contract={contract}
+        open={visible && opened?.kind === "return-advance"}
+        onOpenChange={changeVisible}
+        onReturned={() => {
+          focusAfter.current = "advances";
+        }}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <ReverseReturnDialog
+        target={opened?.kind === "reverse-return" ? opened.move : null}
+        open={visible && opened?.kind === "reverse-return"}
+        onOpenChange={changeVisible}
+        onReversed={() => {
+          focusAfter.current = "advances";
+        }}
+        onRefresh={() => void query.refetch()}
         onCloseAutoFocus={closeAutoFocus}
       />
       <RemoveLinkDialog

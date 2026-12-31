@@ -8,9 +8,9 @@ Feature: `docs/product/features/contract-advances.md` (its 2026-12-30 decisions 
 
 **API names of slices 9 and later are proposals**; those of slices 1 to 8 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
 
-**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal), with one part waiting for the API: the strip of section 9; **and the first part of slice 6** (sections 5 and 6, except the undo of a load); **and slice 7** (section 11). The wireframes show the buttons of every slice; only those of a built slice are drawn.
+**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal); **the first part of slice 6** (sections 5 and 6, except the undo of a load); **slice 7** (section 11); **and slice 8** (sections 7 and 8). The wireframes show the buttons of every slice; only those of a built slice are drawn.
 
-**Switch:** "Registrar adiantamento", "Ligar lançamento que já existe" and everything of "Abater adiantamento" (the dialog, its buttons, the notice, the warning in "Dar baixa") are offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar" or "Desligar do contrato", which the server accepts either way; a deduction that exists keeps its row and its "Desfazer abatimento".
+**Switch:** "Registrar adiantamento", "Ligar lançamento que já existe" and everything of "Abater adiantamento" (the dialog, its buttons, the notice, the warning in "Dar baixa"), "Registrar devolução" and the strip of section 9 are offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar" or "Desligar do contrato", and the "Estornar" of a return, which the server accepts either way; a deduction that exists keeps its row and its "Desfazer abatimento".
 
 ## Slices
 
@@ -282,17 +282,17 @@ Entra na conta Banco Exemplo: R$ 8.000,00. Ficam R$ 0,00 de saldo.
 
 | Label | Required | Default | Validation message | API field |
 |---|---|---|---|---|
-| Valor devolvido | yes | the whole balance | "Informe um valor maior que zero." · "O valor passa do saldo do adiantamento." | `amount` |
-| Data | yes | today | as in section 2 | `returned_on` |
+| Valor devolvido | yes | what is left of the oldest advance with a balance | "Informe um valor maior que zero." · "O valor passa do saldo do adiantamento." · above the oldest one's balance: "Cada devolução é de um adiantamento, começando pelo mais antigo, que tem R$ 5.000,00 de saldo. Registre esse valor e depois o resto em outra devolução." | `amount` |
+| Data | yes | today | as in section 2 · before that advance: "O adiantamento é de 05/02/2027, e a devolução não pode ser antes dele. Confira a data." | `returned_on` |
 | Recebido na conta (sale: Pago com a conta) | yes | the only account | "Escolha a conta." | `account_id` |
 
-`POST /contracts/{id}/advance-returns` with `Idempotency-Key`. Success "Devolução registrada." Errors as in section 2; 409: "O saldo mudou agora. Atualize e confira." with "Atualizar". The advances it is taken from are the API's choice.
+`POST /contracts/{id}/advance-returns` with `Idempotency-Key`. Success "Devolução registrada." Errors as in section 2; 409: "O saldo mudou agora. Atualize e confira." with "Atualizar", which reads the balance again and keeps what was typed. One return is of one advance, the oldest with a balance (the API's rule); when more than one has a balance, under "Saldo": "Cada devolução é de um adiantamento, começando pelo mais antigo: o de 05/02/2027, com R$ 5.000,00 de saldo." Asks for no comprovante. The button needs a balance, `settlement:create` and `account:read`, on an open or closed contract, and the switch on.
 
-**Estornar devolução:** `ConfirmDialog` with "Motivo do estorno"; title "Estornar a devolução de R$ 3.000,00?", text "O lançamento sai da conta Banco Exemplo e o saldo do adiantamento volta." Closed month: API's message. `POST /contract-advance-returns/{id}/reverse`.
+**Estornar devolução:** "Estornar" on the return's line in the block (name "Estornar a devolução de 20/02/2027 de R$ 3.000,00"; `settlement:delete`; also with the switch off). `ConfirmDialog` with "Motivo do estorno"; title "Estornar a devolução de R$ 3.000,00?", text "O lançamento de 20/02/2027 sai da conta Banco Exemplo e o saldo do adiantamento volta." Success "Devolução estornada."; already undone: "Essa devolução já foi estornada." Closed month: API's message. `POST /contract-advance-returns/{id}/reverse`.
 
 ## 8. Encerrar e reabrir (slice 8)
 
-`CloseContractDialog` adds, above its closing text and in the same style as "Faltaram … sc": "Sobram R$ 8.000,00 de adiantamento." and "O saldo fica no contrato até ser devolvido. Não vira conta nem passa para outro contrato." When the short-close charge exists, both lines show and neither is subtracted from the other (AC-46); the charge's own text stays, with "Adiantamentos já pagos não são descontados aqui." It never blocks closing. The balance is read with the contract (`staleTime` 0, as today); if that read fails, the dialog's confirm stays disabled with "Não foi possível conferir o adiantamento." and "Tentar de novo".
+`CloseContractDialog` adds, above its closing text and in the same style as "Faltaram … sc": "Sobram R$ 8.000,00 de adiantamento." and "O saldo fica no contrato até ser devolvido. Não vira conta nem passa para outro contrato." When the short-close charge exists, both lines show and neither is subtracted from the other (AC-46); the charge's own text stays, with "Adiantamentos já pagos não são descontados aqui." It never blocks closing. The balance is read with the contract (`staleTime` 0, as today); if that read fails, the dialog's confirm stays disabled with "Não foi possível conferir o adiantamento." and "Tentar de novo" (only with `title:read`, and with the switch on or a balance already known).
 
 A closed contract keeps the block, "Abater adiantamento" on its existing bills and "Registrar devolução"; no "Registrar adiantamento" or "Ligar". Reopening changes nothing in the block (AC-47).
 
@@ -303,7 +303,7 @@ Under the partner and number, one line with tabular money, only with `contract:r
 - open: "Adiantamento a abater: R$ 20.000,00"
 - closed: "Saldo do produtor: R$ 8.000,00" (sale: "Saldo do comprador: …")
 
-Same line in the phone item. No new column. Above the list, the attention strip (6.16) "Contratos encerrados com saldo de adiantamento: N", with a button that filters them. **Not built:** `GET /contracts` has no filter for it (proposal: `advance_balance=true`; the count is its `meta.total` with `status=closed`).
+Same line in the phone item. No new column. Above the list, the attention strip (6.16) "Contratos encerrados com saldo de adiantamento: N", under the title "Contratos que precisam de você", with the button "Ver contratos", which clears the other filters and leaves `situacao=closed&adiantamento=com-saldo` (`advance_balance=true`). The count is the `meta.total` of `GET /contracts?status=closed&advance_balance=true&per_page=1`. Only with `title:read` and the switch on; otherwise nothing is asked and the URL's `adiantamento` is ignored. While filtered, the strip leaves, a chip "Adiantamento: Com saldo" shows, and "Totais dos contratos" is hidden, because the totals don't take this filter.
 
 "Remover" in the row's menu says to undo the advance first while `advance_balance` is above 0 (`contract-by-mistake.md`). An advance deducted to the last cent is not told by the list: there the API's `contract_in_use` leads to the same window.
 
