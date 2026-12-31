@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
 import { ADVANCE_USE, CREDIT_USE, CUSTOMER_CREDIT_TEXTS } from "../lib/customer-credit-texts";
+import { ADVANCE_TEXTS } from "../lib/contract-advances";
 import { ENCONTRO_LABEL } from "../lib/encontro-texts";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
@@ -123,6 +124,7 @@ import { ENCONTRO_SETTLED } from "../lib/encontro-texts";
 import { useTitleEncontros } from "./title-encontros";
 import { useTitleNotCharged } from "./title-not-charged";
 import { TitleReversals } from "./title-reversals";
+import { useTitleAdvance } from "./title-advance";
 import {
   installmentMoney,
   installmentNotCharged,
@@ -794,6 +796,7 @@ function SettlementsSection({
   canRedo,
   headingRef,
   onReverse,
+  onUndoDeduction,
   onRedo,
   companyId,
   onRefund,
@@ -808,6 +811,7 @@ function SettlementsSection({
   canRedo: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onReverse: (settlement: Settlement) => void;
+  onUndoDeduction: ((settlement: Settlement) => void) | null;
   onRedo: (settlement: Settlement) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 1280px)", true);
@@ -818,6 +822,19 @@ function SettlementsSection({
   const canReadPayments = useCan("settlement:read");
   const showsReceiptLine = (settlement: Settlement) =>
     !restrictedDocuments && settlement.offset === null && !movesNoMoney(settlement.offset_purpose) && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
+  const undoDeductionButton = (settlement: Settlement, wide: boolean) =>
+    onUndoDeduction && settlement.offset_purpose === ADVANCE_USE ? (
+      <Button
+        type="button"
+        variant="outline"
+        size={wide ? "default" : "sm"}
+        aria-label={settlementActionName(ADVANCE_TEXTS.undoDeduction, settlement, title.settlements)}
+        onClick={() => onUndoDeduction(settlement)}
+        className={cn(wide && "flex-1")}
+      >
+        {ADVANCE_TEXTS.undoDeduction}
+      </Button>
+    ) : null;
   const reverseButton = (settlement: Settlement, wide: boolean) =>
     canReverse && !movesNoMoney(settlement.offset_purpose) && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
@@ -957,6 +974,7 @@ function SettlementsSection({
                   <TableCell className="px-2 text-right">
                     <span className="flex justify-end gap-2">
                       {redoButton(settlement, false)}
+                      {undoDeductionButton(settlement, false)}
                       {actionsMenu(settlement) ?? reverseButton(settlement, false)}
                     </span>
                   </TableCell>
@@ -1046,6 +1064,7 @@ function SettlementsSection({
               {(canRedo && canRedoSettlement(settlement)) || (canReverse && !actionsMenu(settlement)) ? (
                 <div className="flex gap-2">
                   {redoButton(settlement, true)}
+                  {undoDeductionButton(settlement, true)}
                   {actionsMenu(settlement) ? null : reverseButton(settlement, true)}
                 </div>
               ) : null}
@@ -1136,6 +1155,7 @@ function TitleView({
   const shareholderMark = useTitleShareholderMark(title);
   const notCharged = useTitleNotCharged(title, kind, companyId);
   const encontros = useTitleEncontros(title, kind, settlementsHeading);
+  const advance = useTitleAdvance(title, companyId, settlementsHeading);
   const [markingOther, setMarkingOther] = useState(false);
   const [undoing, setUndoing] = useState<UndoTarget | null>(null);
   const [confirmingUndo, setConfirmingUndo] = useState(false);
@@ -1226,6 +1246,7 @@ function TitleView({
                 {TITLE_PAGE_TEXTS.settle}
               </Button>
             ) : null}
+            {advance.button}
             {encontros.button}
             {title.can_settle_both_sides ? (
               <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setSettlingBoth(true)}>
@@ -1243,6 +1264,7 @@ function TitleView({
       />
       <OriginNotices title={title} />
       <CustomerCreditNotice title={title} companyId={companyId} />
+      {advance.notice}
       <section aria-labelledby="a-conta" className="flex flex-col gap-3">
         <SectionHeading id="a-conta">{TITLE_PAGE_TEXTS.about}</SectionHeading>
         <LabeledValueList>
@@ -1306,11 +1328,12 @@ function TitleView({
           ) : null}
           <LabeledValue
             label={texts.settledAmount}
-            value={<Money value={title.settled_amount - (title.encontro_amount ?? 0)} />}
+            value={<Money value={title.settled_amount - (title.encontro_amount ?? 0) - advance.deducted} />}
           />
           {title.encontro_amount ? (
             <LabeledValue label={ENCONTRO_SETTLED[kind]} value={<Money value={title.encontro_amount} />} />
           ) : null}
+          {advance.row}
           {notCharged.row}
           <LabeledValue
             label={guideFigures ? GUIDES_TEXTS.open : "Em aberto"}
@@ -1349,6 +1372,7 @@ function TitleView({
             setReversing(settlement);
           }
         }}
+        onUndoDeduction={advance.onUndo}
         onRedo={askRedo}
         companyId={companyId}
         onRefund={(payment) => {
@@ -1370,6 +1394,7 @@ function TitleView({
         </TextLink>
       ) : null}
       {encontros.dialogs}
+      {advance.dialogs}
       <SettlementDialog
         open={settling !== null && !stillListed}
         onOpenChange={(open) => {

@@ -11,6 +11,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
+import { arrivalOffer } from "../lib/advance-offers";
 import {
   BOARD_PRICE_ID,
   CONTRACT_ID,
@@ -164,6 +165,7 @@ describe("PurchaseFormPage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/comercial/compras/${PURCHASE_ID}`));
+    expect(arrivalOffer(PURCHASE_ID)).toEqual({ bills: [], waiting: true });
     expect(success).toHaveBeenCalledWith("Compra registrada.");
     expect(bodies).toEqual([
       {

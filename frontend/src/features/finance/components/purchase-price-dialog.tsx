@@ -114,7 +114,7 @@ function PriceForm({
 }: {
   purchase: Purchase;
   update: ReturnType<typeof useUpdatePurchase>;
-  onDone: () => void;
+  onDone: (priced: Purchase) => void;
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -204,21 +204,22 @@ function PriceForm({
     if (closes) onCancel();
   };
 
-  const save = async (body: PurchasePriceValues, left: number | null): Promise<void> => {
+  const save = async (body: PurchasePriceValues, left: number | null): Promise<Purchase> => {
     try {
-      await update.mutateAsync(body);
+      return await update.mutateAsync(body);
     } catch (refusal) {
       if (!isOverContract(refusal)) throw refusal;
       const seen = await overContract.ask(refusal, form.getValues(), purchase.quantity, { left });
       if (!seen) throw refusal;
-      await save({ ...body, ...seen.price, confirm_over_contract: true }, seen.remaining ?? left);
+      return save({ ...body, ...seen.price, confirm_over_contract: true }, seen.remaining ?? left);
     }
   };
 
   const onSubmit = async (body: PurchasePriceValues) => {
     setBlocking(null);
+    let priced: Purchase;
     try {
-      await save(due.standard ? { due_on: due.standard, ...body } : body, remaining);
+      priced = await save(due.standard ? { due_on: due.standard, ...body } : body, remaining);
     } catch (error) {
       if (isApiError(error)) {
         if (error.code === "purchase_not_pending") setBlocking({ message: error.message, closes: true });
@@ -238,7 +239,7 @@ function PriceForm({
       throw error;
     }
     notify.success(PURCHASE_PRICE_DIALOG_TEXTS.done);
-    onDone();
+    onDone(priced);
   };
 
   return (
@@ -301,7 +302,7 @@ export function PurchasePriceDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   purchase: Purchase | null;
-  onPriced?: () => void;
+  onPriced?: (priced: Purchase) => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const returnFocus = useReturnFocus(onCloseAutoFocus);
@@ -343,9 +344,9 @@ export function PurchasePriceDialog({
               key={`${purchase.id}-${opening}`}
               purchase={purchase}
               update={update}
-              onDone={() => {
+              onDone={(priced) => {
                 onOpenChange(false);
-                onPriced?.();
+                onPriced?.(priced);
               }}
               onCancel={() => onOpenChange(false)}
             />

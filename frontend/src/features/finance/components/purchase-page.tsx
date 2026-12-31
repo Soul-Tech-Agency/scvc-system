@@ -76,6 +76,7 @@ import {
   monthWithholdingsPath,
   withholdingLabel,
 } from "../lib/withholdings";
+import { DeductAdvanceButton, useAdvanceOffers } from "./advance-offers";
 import { TitleSkeleton } from "./detail-parts";
 import { CommercialStatusBadge, WithholdingStatusBadge, commercialStatusLabel } from "./finance-badges";
 import { LateNoteAlert } from "./late-note-alert";
@@ -558,11 +559,23 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
   );
 }
 
-function MoneyAndStock({ purchase }: { purchase: Purchase }) {
+function MoneyAndStock({
+  purchase,
+  onDeduct,
+}: {
+  purchase: Purchase;
+  onDeduct: ((titleId: string) => void) | null;
+}) {
   const canSeeMovements = useCan("movement:read");
   let title: ReactNode;
   if (purchase.status === "canceled" && purchase.title_id === null) title = PURCHASE_TEXTS.canceledNoTitle;
-  else if (purchase.title_id) title = <TitleSummary record={purchase} kind="payable" reverted={purchase.status === "reverted"} />;
+  else if (purchase.title_id)
+    title = (
+      <span className="flex flex-col gap-2">
+        <TitleSummary record={purchase} kind="payable" reverted={purchase.status === "reverted"} />
+        <DeductAdvanceButton bill={purchase} onDeduct={onDeduct} />
+      </span>
+    );
   else if (purchase.status === "pending") title = PURCHASE_TEXTS.noTitleYet;
   else title = null;
   let movement: ReactNode = null;
@@ -703,6 +716,7 @@ function PurchaseView({
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const finished = useRef(false);
   const [pricing, setPricing] = useState(false);
+  const advances = useAdvanceOffers(purchase);
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const title = operationTitle("Compra", purchase.product_name);
   const description = `${purchase.producer_name ?? REMOVED_PRODUCER_LABEL} · ${purchaseMomentText(purchase)}`;
@@ -801,7 +815,7 @@ function PurchaseView({
       </DetailSection>
       <ValuesSection purchase={purchase} />
       <WithholdingsSection purchase={purchase} />
-      <MoneyAndStock purchase={purchase} />
+      <MoneyAndStock purchase={purchase} onDeduct={advances.onDeduct} />
       <OperationInvoices
         operation="purchase"
         operationId={purchase.id}
@@ -818,11 +832,13 @@ function PurchaseView({
         open={pricing}
         onOpenChange={setPricing}
         purchase={purchase}
-        onPriced={() => {
+        onPriced={(priced) => {
           finished.current = true;
+          advances.saved(priced);
         }}
         onCloseAutoFocus={focusStatus}
       />
+      {advances.dialog}
       <OperationReverse
         target={reversing}
         onClose={() => setReversing(null)}

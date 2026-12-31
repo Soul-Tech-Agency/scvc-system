@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, CircleCheck, Clock, TriangleAlert, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -82,6 +82,7 @@ import {
 } from "../lib/sale-split";
 import { useSettlementAdvice } from "../lib/settlement-advice";
 import { useSaleHasNote } from "../lib/use-sale-has-note";
+import { DeductAdvanceButton, useAdvanceOffers } from "./advance-offers";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useTicketLinks } from "./commercial-filters";
@@ -566,7 +567,7 @@ function FixationReceivableLine({ sale, receivable }: { sale: Sale; receivable: 
   );
 }
 
-function MoneyAndStock({ sale }: { sale: Sale }) {
+function MoneyAndStock({ sale, onDeduct }: { sale: Sale; onDeduct: ((titleId: string) => void) | null }) {
   const canSeeMovements = useCan("movement:read");
   const canOpenTickets = useTicketLinks();
   const receivables = fixationReceivables(sale);
@@ -575,7 +576,10 @@ function MoneyAndStock({ sale }: { sale: Sale }) {
     title = (
       <span className="flex flex-col gap-1">
         {saleParts(sale).map((part) => (
-          <TitleSummary key={part.id} record={part} kind="receivable" show="amount" />
+          <Fragment key={part.id}>
+            <TitleSummary record={part} kind="receivable" show="amount" />
+            <DeductAdvanceButton bill={part} onDeduct={onDeduct} />
+          </Fragment>
         ))}
         {receivables.map((receivable) => (
           <FixationReceivableLine key={receivable.id} sale={sale} receivable={receivable} />
@@ -584,7 +588,12 @@ function MoneyAndStock({ sale }: { sale: Sale }) {
       </span>
     );
   } else if (sale.title_id) {
-    title = <TitleSummary record={sale} kind="receivable" show="amount" reverted={sale.status === "reverted"} />;
+    title = (
+      <span className="flex flex-col gap-2">
+        <TitleSummary record={sale} kind="receivable" show="amount" reverted={sale.status === "reverted"} />
+        <DeductAdvanceButton bill={sale} onDeduct={onDeduct} />
+      </span>
+    );
   } else if (receivables.length > 0) {
     title = (
       <span className="flex flex-col gap-1">
@@ -771,6 +780,7 @@ function SaleView({
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const finished = useRef(false);
   const [dialog, setDialog] = useState<SaleDialog>(null);
+  const advances = useAdvanceOffers(sale);
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const title = operationTitle("Venda", sale.product_name);
   const description = `${buyerName(sale)} · ${formatCalendarDate(sale.sold_on)}`;
@@ -866,7 +876,7 @@ function SaleView({
         <SaleContractsSection sale={sale} />
       ) : null}
       <ValuesSection sale={sale} />
-      <MoneyAndStock sale={sale} />
+      <MoneyAndStock sale={sale} onDeduct={advances.onDeduct} />
       <OperationInvoices
         operation="sale"
         operationId={sale.id}
@@ -897,11 +907,13 @@ function SaleView({
         open={dialog === "define"}
         onOpenChange={(open) => setDialog(open ? "define" : null)}
         sale={sale}
-        onDone={() => {
+        onDone={(updated) => {
           finished.current = true;
+          if (updated) advances.saved(updated);
         }}
         onCloseAutoFocus={focusStatus}
       />
+      {advances.dialog}
       <CancelSaleDialog
         sale={sale}
         open={dialog === "cancel"}
