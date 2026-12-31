@@ -310,7 +310,7 @@ impl GrainDebtRepository for PgGrainDebtRepository {
             RepositoryError::Unexpected("the staged charge registered no movement".into())
         })?;
         Ok(ChargeOutcome::Charged(
-            movement,
+            Box::new(movement),
             negatives.into_iter().next().map(Box::new),
         ))
     }
@@ -436,7 +436,7 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         let movement = settled.into_iter().next().ok_or_else(|| {
             RepositoryError::Unexpected("the staged offset registered no movement".into())
         })?;
-        Ok(ChargeOutcome::Charged(movement, None))
+        Ok(ChargeOutcome::Charged(Box::new(movement), None))
     }
 
     async fn forget_waiver_reasons(
@@ -2223,7 +2223,7 @@ mod tests {
         let ChargeOutcome::Charged(movement, _) = outcome else {
             panic!("unexpected {outcome:?}");
         };
-        movement
+        *movement
     }
 
     #[sqlx::test(migrations = false)]

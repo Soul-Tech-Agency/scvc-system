@@ -203,7 +203,7 @@ export function useUpdateDiscountAlias() {
     mutationKey: discountAliasKeys.all,
     mutationFn: ({ id, body }: { id: string; body: DiscountMark }) => updateDiscountAlias(id, body),
     onMutate: async ({ id, body }) => {
-      void queryClient.cancelQueries({ queryKey: discountAliasKeys.received(id) });
+      if ("moisture" in body) void queryClient.cancelQueries({ queryKey: discountAliasKeys.received(id) });
       await queryClient.cancelQueries({ queryKey: discountAliasKeys.lists() });
       queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
         withMarks(page, id, body),

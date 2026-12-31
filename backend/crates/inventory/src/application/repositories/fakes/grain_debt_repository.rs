@@ -226,7 +226,10 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
             .lock()
             .unwrap()
             .push((action.clone(), settled.clone()));
-        Ok(ChargeOutcome::Charged(settled, negative.map(Box::new)))
+        Ok(ChargeOutcome::Charged(
+            Box::new(settled),
+            negative.map(Box::new),
+        ))
     }
 
     async fn positive_balances(
@@ -304,7 +307,7 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
             .lock()
             .unwrap()
             .push((action.clone(), settled.clone()));
-        Ok(ChargeOutcome::Charged(settled, None))
+        Ok(ChargeOutcome::Charged(Box::new(settled), None))
     }
 
     /// The keys are tested with Postgres (`grain_debt_retry_tests`).
