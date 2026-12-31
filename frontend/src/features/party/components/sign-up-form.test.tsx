@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Activity, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PublicFlowProvider } from "@/lib/public-flow";
+import { PublicFlowProvider, usePublicFlow, type PublicFlow } from "@/lib/public-flow";
 import { seriousAxeViolations } from "@/test/axe";
 import { aUser, errorBody } from "@/test/factories";
 import { FlowProbe, flowOf } from "@/test/flow-probe";
@@ -16,14 +17,49 @@ import { SignUpForm } from "./sign-up-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-function renderForm(returnPath: string | null = null) {
+function renderForm(returnPath: string | null = null, flow: PublicFlow | null = null) {
   return renderWithProviders(
-    <PublicFlowProvider>
+    <PublicFlowProvider initialFlow={flow}>
       <SignUpForm returnPath={returnPath} />
       <FlowProbe />
     </PublicFlowProvider>,
   );
 }
+
+function KeptPage() {
+  const [shown, setShown] = useState(true);
+  const { setFlow } = usePublicFlow();
+  return (
+    <>
+      <button type="button" onClick={() => setShown((now) => !now)}>
+        Outra página
+      </button>
+      <button type="button" onClick={() => setFlow(null)}>
+        Começar outro cadastro
+      </button>
+      <button
+        type="button"
+        onClick={() => setFlow({ contact: "jose@exemplo.com.br", purpose: "login", codeRequestedAt: Date.now() })}
+      >
+        Pedir código para entrar
+      </button>
+      <Activity mode={shown ? "visible" : "hidden"}>
+        <SignUpForm returnPath={null} />
+      </Activity>
+      <FlowProbe />
+    </>
+  );
+}
+
+async function leaveAndComeBack(meanwhile?: () => Promise<void>) {
+  await userEvent.click(screen.getByRole("button", { name: "Outra página" }));
+  expect(screen.queryByRole("textbox", { name: "Nome completo" })).not.toBeInTheDocument();
+  await meanwhile?.();
+  await userEvent.click(screen.getByRole("button", { name: "Outra página" }));
+}
+
+const showTabAgain = () => act(() => void document.dispatchEvent(new Event("visibilitychange")));
+const bringPageBack = () => act(() => void window.dispatchEvent(new Event("pageshow")));
 
 const field = (name: string) => screen.getByRole("textbox", { name });
 const EMAIL = "E-mail (opcional)";
@@ -34,6 +70,19 @@ async function fillValid() {
   await userEvent.type(field(EMAIL), "Ana@Fazenda.com.br");
   await userEvent.type(field("Celular"), "14999991111");
 }
+
+const BEFORE: PublicFlow = {
+  contact: "+5514999992222",
+  purpose: "sign_up",
+  codeRequestedAt: Date.now(),
+  typed: {
+    name: "Ana Souza",
+    document: "52998224725",
+    email: "Ana@Fazenda.com.br",
+    phone: "+5514999992222",
+    confirmation_channel: "whatsapp",
+  },
+};
 
 function registering() {
   const sent: unknown[] = [];
@@ -46,8 +95,15 @@ function registering() {
   return sent;
 }
 
+function expectEmpty() {
+  for (const name of ["Nome completo", "CPF ou CNPJ", "Celular", EMAIL]) expect(field(name)).toHaveValue("");
+}
+
 describe("SignUpForm", () => {
   beforeEach(() => resetNavigation());
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("shows the fields with their helpers and WhatsApp chosen", () => {
     renderForm("/parceiros");
@@ -116,6 +172,13 @@ describe("SignUpForm", () => {
       contact: "+5514999999999",
       purpose: "sign_up",
       codeRequestedAt: 0,
+      typed: {
+        name: "José Lima",
+        document: "52998224725",
+        email: "",
+        phone: "+5514999999999",
+        confirmation_channel: "whatsapp",
+      },
     });
   });
 
@@ -178,7 +241,7 @@ describe("SignUpForm", () => {
     expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
   });
 
-  it("creates the account and goes to /confirmar with only the chosen contact", async () => {
+  it("creates the account and goes to /confirmar with the chosen contact and what was typed", async () => {
     const sent = registering();
     renderForm("/parceiros");
 
@@ -199,6 +262,13 @@ describe("SignUpForm", () => {
       contact: "+5514999991111",
       purpose: "sign_up",
       codeRequestedAt: 0,
+      typed: {
+        name: "Ana Souza",
+        document: "52998224725",
+        email: "Ana@Fazenda.com.br",
+        phone: "+5514999991111",
+        confirmation_channel: "whatsapp",
+      },
     });
   });
 
@@ -230,7 +300,223 @@ describe("SignUpForm", () => {
     await waitFor(() => expect(field(label)).toHaveFocus());
     expect(field(label)).toHaveAttribute("aria-invalid", "true");
     expect(field(label)).toHaveAccessibleDescription(
-      `${message} Se a conta é sua e ainda não foi confirmada, use Entrar com o contato pelo qual escolheu receber o código.`,
+      `${message} Se a conta é sua, use Entrar com o contato pelo qual escolheu receber o código.`,
+    );
+  });
+
+  it("comes back filled to correct the number, and says how to go on with the e-mail the sign-up before holds", async () => {
+    const message = "Este e-mail já está em uso por outra conta.";
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/users", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return bodies.length === 1
+          ? response(409).json(errorBody("email_in_use", message))
+          : response(201).json({ data: aUser({ confirmed_at: null }) });
+      }),
+    );
+    renderForm(null, BEFORE);
+
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+    expect(field("CPF ou CNPJ")).toHaveValue("529.982.247-25");
+    expect(field(EMAIL)).toHaveValue("Ana@Fazenda.com.br");
+    expect(field("Celular")).toHaveValue("(14) 99999-2222");
+    await userEvent.clear(field("Celular"));
+    await userEvent.type(field("Celular"), "14999991111");
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() =>
+      expect(field(EMAIL)).toHaveAccessibleDescription(
+        `${message} Ele ficou no seu cadastro anterior, ainda sem confirmar. Deixe em branco agora e inclua depois, em Meu perfil.`,
+      ),
+    );
+    await userEvent.clear(field(EMAIL));
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
+    expect(bodies[1]).toEqual({
+      name: "Ana Souza",
+      document: "52998224725",
+      phone: "+5514999991111",
+      confirmation_channel: "whatsapp",
+    });
+  });
+
+  it("forgets what was typed 30 minutes after the code, and never empties the form in use", async () => {
+    const minute = 60_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderWithProviders(
+      <PublicFlowProvider initialFlow={{ ...BEFORE, codeRequestedAt: now - 29 * minute }}>
+        <KeptPage />
+      </PublicFlowProvider>,
+    );
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+
+    vi.setSystemTime(now + minute);
+    await userEvent.type(field("Nome completo"), " Lima");
+    expect(field("Nome completo")).toHaveValue("Ana Souza Lima");
+    expect(field("Celular")).toHaveValue("(14) 99999-2222");
+
+    await leaveAndComeBack();
+    expectEmpty();
+    expect(flowOf(screen.getByTestId("flow"))).toEqual({ contact: BEFORE.contact, purpose: "sign_up", codeRequestedAt: 0 });
+  });
+
+  it("forgets what was typed and never sent 30 minutes after the last typing, and leaves a login's code alone", async () => {
+    const minute = 60_000;
+    const login: PublicFlow = { contact: "jose@exemplo.com.br", purpose: "login", codeRequestedAt: 0 };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderWithProviders(
+      <PublicFlowProvider initialFlow={login}>
+        <KeptPage />
+      </PublicFlowProvider>,
+    );
+    await userEvent.type(field("Nome completo"), "Maria");
+    vi.setSystemTime(now + 29 * minute);
+    await leaveAndComeBack();
+    await userEvent.type(field("Nome completo"), " Exemplo");
+
+    vi.setSystemTime(now + 58 * minute);
+    await leaveAndComeBack();
+    expect(field("Nome completo")).toHaveValue("Maria Exemplo");
+
+    vi.setSystemTime(now + 59 * minute);
+    await leaveAndComeBack();
+    expectEmpty();
+    expect(flowOf(screen.getByTestId("flow"))).toEqual(login);
+  });
+
+  it("counts from the code, not from the typing, what was sent long after it was typed", async () => {
+    registering();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderWithProviders(
+      <PublicFlowProvider>
+        <KeptPage />
+      </PublicFlowProvider>,
+    );
+    await fillValid();
+    vi.setSystemTime(now + 40 * 60_000);
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
+
+    await leaveAndComeBack();
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+  });
+
+  it.each([
+    ["the tab left open is shown again", showTabAgain],
+    ["the browser brings the page back", bringPageBack],
+  ])("forgets what was typed and never sent also when %s", async (_case, show) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderForm();
+    await userEvent.type(field("Nome completo"), "Maria");
+
+    vi.setSystemTime(now + 29 * 60_000);
+    show();
+    expect(field("Nome completo")).toHaveValue("Maria");
+
+    vi.setSystemTime(now + 30 * 60_000);
+    show();
+    expectEmpty();
+  });
+
+  it("doesn't empty, on a change of tab, a form in use 30 minutes after the code", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderForm(null, { ...BEFORE, codeRequestedAt: now - 29 * 60_000 });
+    await userEvent.type(field("Nome completo"), " Lima");
+
+    vi.setSystemTime(now + 29 * 60_000);
+    showTabAgain();
+    expect(field("Nome completo")).toHaveValue("Ana Souza Lima");
+
+    vi.setSystemTime(now + 30 * 60_000);
+    showTabAgain();
+    expectEmpty();
+  });
+
+  it("keeps on a change of tab the form just sent, and its refusal, however long ago it was typed", async () => {
+    server.use(
+      http.post("/users", ({ response }) =>
+        response(429).json(errorBody("too_many_requests", "Muitas tentativas. Aguarde um minuto.")),
+      ),
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderForm();
+    await fillValid();
+    vi.setSystemTime(now + 40 * 60_000);
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Muitas tentativas. Aguarde um minuto.");
+
+    showTabAgain();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+  });
+
+  it("opens empty from Corrigir os dados 30 minutes after the code", () => {
+    renderForm(null, { ...BEFORE, codeRequestedAt: Date.now() - 30 * 60_000 });
+
+    expectEmpty();
+  });
+
+  it("shows what was sent again on Voltar, until it is forgotten", async () => {
+    registering();
+    renderWithProviders(
+      <PublicFlowProvider>
+        <KeptPage />
+      </PublicFlowProvider>,
+    );
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
+
+    await leaveAndComeBack();
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+    expect(field("Celular")).toHaveValue("(14) 99999-1111");
+
+    await leaveAndComeBack(() => userEvent.click(screen.getByRole("button", { name: "Começar outro cadastro" })));
+    expectEmpty();
+  });
+
+  it.each(["Começar outro cadastro", "Pedir código para entrar"])(
+    "keeps on Voltar what was typed and never sent, until somebody goes on with %s",
+    async (another) => {
+      renderWithProviders(
+        <PublicFlowProvider>
+          <KeptPage />
+        </PublicFlowProvider>,
+      );
+      await userEvent.type(field("Nome completo"), "Maria Exemplo");
+      await userEvent.type(field("CPF ou CNPJ"), "529.982.247-25");
+
+      await leaveAndComeBack();
+      expect(field("Nome completo")).toHaveValue("Maria Exemplo");
+
+      await leaveAndComeBack(() => userEvent.click(screen.getByRole("button", { name: another })));
+      expectEmpty();
+    },
+  );
+
+  it("sends whoever kept the number of the sign-up before to type its code", async () => {
+    const message = "Este telefone já está em uso por outra conta.";
+    server.use(http.post("/users", ({ response }) => response(409).json(errorBody("phone_in_use", message))));
+    renderForm("/parceiros", BEFORE);
+
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() =>
+      expect(field("Celular")).toHaveAccessibleDescription(
+        `${message} Ele ficou no seu cadastro anterior, ainda sem confirmar. Se o código chegou, digite o código. Se não, use outro celular ou espere até 2 dias.`,
+      ),
+    );
+    expect(screen.getByRole("link", { name: "digite o código" })).toHaveAttribute(
+      "href",
+      "/confirmar?retorno=%2Fparceiros",
     );
   });
 

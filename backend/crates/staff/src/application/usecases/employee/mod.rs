@@ -1,3 +1,4 @@
+pub mod change_kind;
 pub mod clear_purged_partner;
 pub mod get;
 pub mod get_own;
@@ -14,11 +15,12 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use serde_json::{Value, json};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{conflict, rule, unique};
 use crate::application::ports::clock::Clock;
+use crate::application::ports::cost_center_directory::CostCenterDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::membership_directory::{DirectoryMember, MembershipDirectory};
 use crate::application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
@@ -197,6 +199,8 @@ pub fn employee_json(employee: &Employee) -> Value {
         "admitted_on": employee.admitted_on(),
         "terminated_on": employee.terminated_on(),
         "notes": employee.notes(),
+        "expected_to_punch": employee.expected_to_punch(),
+        "cost_center_id": employee.cost_center_id(),
         "deleted_at": employee.deleted_at(),
     })
 }
@@ -212,6 +216,22 @@ pub(crate) async fn punch_span(
             first: date_of(span.first),
             last: date_of(span.last),
         }))
+}
+
+pub(crate) async fn check_cost_center(
+    cost_centers: Option<&dyn CostCenterDirectory>,
+    company_id: Uuid,
+    cost_center_id: Uuid,
+) -> Result<(), UseCaseError> {
+    let exists = match cost_centers {
+        Some(directory) => directory.exists(company_id, cost_center_id).await?,
+        None => false,
+    };
+    if exists {
+        Ok(())
+    } else {
+        Err(UseCaseError::NotFound("cost_center"))
+    }
 }
 
 pub(crate) fn employee_exists() -> UseCaseError {
@@ -241,6 +261,18 @@ pub(crate) async fn check_account(
         ));
     }
     check_account_free(employees, employee).await
+}
+
+const ACCOUNT_KEY: &str = "employees_user_key";
+
+/// The answer of `check_account_free` when another write linked the account after the check.
+pub(crate) fn account_taken(error: UseCaseError) -> UseCaseError {
+    match error {
+        UseCaseError::Repository(RepositoryError::Conflict(key)) if key == ACCOUNT_KEY => {
+            conflict("employee_account_in_use", ACCOUNT_IN_USE)
+        }
+        other => other,
+    }
 }
 
 pub(crate) async fn check_account_free(

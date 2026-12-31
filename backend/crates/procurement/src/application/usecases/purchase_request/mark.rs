@@ -61,7 +61,7 @@ impl MarkQuoteUseCase {
                 .read_permission("quote:read");
             self.repositories
                 .requests
-                .save(&purchase_request, &action, &[])
+                .save(&purchase_request, &action)
                 .await?;
             purchase_request.saved();
         }
@@ -129,7 +129,6 @@ mod tests {
             b.to_string()
         );
         assert!(action.personal_fields.contains(&"/mark/reason".to_string()));
-        assert!(kit.store.events().is_empty());
     }
 
     #[tokio::test]
@@ -248,7 +247,10 @@ mod tests {
         let (stored, [a, ..]) = kit.quoted();
 
         let result = usecase(&kit)
-            .handle(&kit.owner(), mark(stored.id(), a, Some(&"a".repeat(201))))
+            .handle(
+                &kit.owner(),
+                mark(stored.id(), a, Some(&"a".repeat(10_001))),
+            )
             .await;
 
         assert!(matches!(

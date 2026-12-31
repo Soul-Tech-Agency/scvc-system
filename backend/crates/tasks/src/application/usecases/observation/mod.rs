@@ -13,6 +13,7 @@ use crate::application::repositories::traits::observation_repository::Observatio
 use crate::application::repositories::traits::unit_of_work::TaskToNumber;
 use crate::application::usecases::labels::{Labels, Lookups, Needs};
 use crate::application::usecases::responsibles;
+use crate::application::usecases::routine_run::visible_run;
 use crate::application::usecases::task::{
     PERSONAL_FIELDS as TASK_PERSONAL_FIELDS, task_state, visible_task,
 };
@@ -24,6 +25,7 @@ use crate::enterprise::value_objects::observation_situation::ObservationSituatio
 use crate::enterprise::value_objects::people::{ACTION_RESPONSIBLE_IDS, ACTION_RESPONSIBLES};
 use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
+use crate::enterprise::value_objects::record_of::RecordOf;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
 use crate::enterprise::value_objects::text::ACTION_TITLE;
 
@@ -112,11 +114,11 @@ async fn open_task(
     opening: Opening<'_>,
 ) -> Result<TaskToNumber, UseCaseError> {
     let company_id = actor.company_id();
-    let area_id = opening
-        .sector
-        .map(Sector::area_id)
-        .or(opening.record_task.map(Task::area_id))
-        .ok_or_else(|| invalid("sector_id", "Escolha o setor."))?;
+    let area_id = match (opening.sector, opening.record_task) {
+        (Some(sector), _) => Some(sector.area_id()),
+        (None, Some(task)) => task.area_id(),
+        (None, None) => return Err(invalid("sector_id", "Escolha o setor.")),
+    };
     let today = today();
     let choice = responsibles::choice(
         opening.action.responsibles.clone(),
@@ -189,9 +191,12 @@ async fn may_see(lookups: &Lookups, actor: &Actor, observation: &Observation) ->
     if actor.user_id() == Some(observation.author_id()) {
         return true;
     }
-    match observation.record_of().task_id() {
-        Some(task_id) => visible_task(lookups, actor, task_id).await.is_ok(),
-        None => false,
+    match observation.record_of() {
+        RecordOf::Inspection => false,
+        RecordOf::Task(task_id) => visible_task(lookups, actor, task_id).await.is_ok(),
+        RecordOf::RoutineRun(run_id) => visible_run(lookups, actor, run_id, "observation:read")
+            .await
+            .is_ok(),
     }
 }
 

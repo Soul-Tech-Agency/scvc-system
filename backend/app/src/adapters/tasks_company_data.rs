@@ -20,6 +20,10 @@ impl CompanyDataSource for TasksCompanyData {
         "tarefas"
     }
 
+    async fn count_rows(&self, company_id: Uuid) -> Result<i64, UseCaseError> {
+        Ok(tasks::count_export_rows(&self.pool, company_id).await?)
+    }
+
     async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
         let (entries, has_more) = tasks::export_company_page(&self.pool, company_id, page).await?;
         Ok(ExportBatch { entries, has_more })

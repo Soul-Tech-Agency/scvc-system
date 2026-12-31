@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{get, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -18,8 +18,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::gateways::staged_uploads::{
-    NewUpload, OpenedUpload, PART_SIZE, PgStagedUploads, UploadOwner, UploadPart, UploadSession,
-    other_content,
+    BYTES_IN_FLIGHT, LiveUpload, NewUpload, OpenedUpload, PART_SIZE, PgStagedUploads, UploadOwner,
+    UploadPart, UploadSession, other_content,
 };
 use crate::middleware::company_kind::ActiveCompanyKind;
 
@@ -42,7 +42,9 @@ pub fn router(staged: PgStagedUploads, prechecks: UploadPrechecks) -> Router {
     Router::new()
         .route(
             "/uploads",
-            post(open).layer(DefaultBodyLimit::max(OPEN_BODY_LIMIT)),
+            get(list)
+                .post(open)
+                .layer(DefaultBodyLimit::max(OPEN_BODY_LIMIT)),
         )
         .route("/uploads/{id}", get(find).delete(cancel))
         .route("/uploads/{id}/parts/{n}", put(put_part))
@@ -61,7 +63,9 @@ fn company_kinds(purpose: UploadPurpose) -> &'static [CompanyKind] {
         | UploadPurpose::FinancePartnerContractAttachment => finance::COMPANY_KINDS,
         UploadPurpose::FinanceServiceContractAttachment => finance::SERVICE_COMPANY_KINDS,
         UploadPurpose::PayrollRunDocument => payroll::COMPANY_KINDS,
-        UploadPurpose::TasksTaskFile => tasks::COMPANY_KINDS,
+        UploadPurpose::TasksTaskFile | UploadPurpose::TasksObservationAttachment => {
+            tasks::COMPANY_KINDS
+        }
         UploadPurpose::ProcurementQuoteFile => procurement::COMPANY_KINDS,
     }
 }
@@ -75,7 +79,8 @@ pub struct UploadOpenInput {
     /// "card_bill_payment", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
     /// `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
     /// attachments, `{ run_id }` for `payroll_run_document`, `{ task_id }` for `tasks_task_file`,
-    /// and `{ request_id, quote_id }` for `procurement_quote_file`
+    /// `{ request_id, quote_id }` for `procurement_quote_file`, and `{ observation_id }` for
+    /// `tasks_observation_attachment`
     #[schema(value_type = Object)]
     target: serde_json::Value,
     #[schema(minimum = 1, maximum = 62_914_560, example = 7_340_032)]
@@ -120,6 +125,52 @@ impl From<UploadSession> for UploadSessionData {
 #[derive(Serialize, ToSchema)]
 pub struct UploadSessionBody {
     data: UploadSessionData,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct LiveUploadData {
+    id: Uuid,
+    purpose: UploadPurpose,
+    size_bytes: u64,
+    /// The bytes of the parts already stored
+    received_bytes: u64,
+    /// `open`, `complete` or `claimed` (its file is being attached: it can't be canceled)
+    #[schema(example = "open")]
+    state: String,
+    /// When its last part arrived, or its opening while it has none
+    last_activity_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+}
+
+impl From<LiveUpload> for LiveUploadData {
+    fn from(upload: LiveUpload) -> Self {
+        Self {
+            id: upload.id,
+            purpose: upload.purpose,
+            size_bytes: upload.size_bytes,
+            received_bytes: upload.received_bytes,
+            state: upload.state.as_str().to_string(),
+            last_activity_at: upload.last_activity_at,
+            expires_at: upload.expires_at,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct LiveUploadListMeta {
+    /// The most that the member's uploads hold together, in every company
+    #[schema(example = 104_857_600)]
+    limit_bytes: u64,
+    /// What the member's uploads in this company hold of the limit
+    held_bytes: u64,
+    /// What the member's uploads in other companies hold of the limit
+    held_elsewhere_bytes: u64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct LiveUploadListBody {
+    data: Vec<LiveUploadData>,
+    meta: LiveUploadListMeta,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -201,7 +252,7 @@ fn content_length(headers: &HeaderMap) -> Option<u64> {
         (status = 403, description = "Not a user session, or the target route's own refusal (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The purpose's module does not serve the company's kind, or the target route's own refusal (`not_found`)", body = ErrorBody),
         (status = 422, description = "An unknown purpose, a size above the purpose's largest limit or a malformed digest (`invalid`), or the target route's own refusal", body = ErrorBody),
-        (status = 429, description = "More than 60 uploads opened in an hour or 120 requests in 10 minutes (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`)", body = ErrorBody),
+        (status = 429, description = "More than 200 uploads opened in an hour or 120 requests in 10 minutes (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Another upload of the member is being opened (`busy`)", body = ErrorBody),
     )
@@ -256,6 +307,36 @@ async fn open_upload(
     uploads.staged.open(owner, &upload).await
 }
 
+#[utoipa::path(
+    get,
+    path = "/uploads",
+    operation_id = "app_upload_list",
+    tag = "app",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The member's own live uploads in this company, the largest first and at most 100, and what the member's uploads hold of the limit", body = LiveUploadListBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a user session (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(uploads): State<Uploads>,
+    actor: Actor,
+) -> Result<Json<LiveUploadListBody>, UseCaseError> {
+    let owner = UploadOwner::of(&actor)?;
+    let (live, room) = uploads.staged.live(owner).await?;
+    Ok(Json(LiveUploadListBody {
+        data: live.into_iter().map(LiveUploadData::from).collect(),
+        meta: LiveUploadListMeta {
+            limit_bytes: BYTES_IN_FLIGHT,
+            held_bytes: room.here,
+            held_elsewhere_bytes: room.elsewhere,
+        },
+    }))
+}
+
 async fn owned(
     uploads: &Uploads,
     owner: UploadOwner,
@@ -302,7 +383,7 @@ pub async fn find(
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The upload's id")),
     responses(
-        (status = 204, description = "Canceled, or already ended"),
+        (status = 204, description = "Canceled, or already ended; its parts are deleted at once, or within a few minutes when the storage fails"),
         (status = 400, description = "A malformed id (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a user session (`forbidden`)", body = ErrorBody),

@@ -1,12 +1,18 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { financeAccountKeys } from "@/features/finance/api/keys";
-import { fetchTransactions, type TransactionPage } from "@/features/finance/api/transactions";
+import { FINANCE_SCOPE, financeAccountKeys } from "@/features/finance/api/keys";
+import { fetchTransactions, refreshAfterMoney, type TransactionPage } from "@/features/finance/api/transactions";
+import { useCan } from "@/lib/account/active-company-context";
+import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, useRegisterKeys } from "@/lib/api/register-key";
 import { singleUpload, uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
+import { CHANGED_MONTHS_KEY } from "@/lib/records/changed-months";
 
+import { lineCannotBePosted } from "../lib/errors";
+import { previewFunrural, type FunruralPreview, type RecomputePlan, type RecomputeTarget } from "../lib/funrural";
 import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
 import { periodCloseKeys } from "./keys";
 import type {
@@ -17,6 +23,7 @@ import type {
   MonthDetail,
   MonthSummary,
   BillToClose,
+  PostStatementLineBody,
   Reconciliation,
   ReopenedMonths,
   StatementUploadResult,
@@ -115,6 +122,21 @@ export async function createMatch({
   ).data;
 }
 
+export const POST_LINE_PATH = "/accounts/{id}/reconciliations/{month}/lines/{line_id}/transaction";
+
+export async function postStatementLine(
+  { accountId, month, lineId, body }: AccountMonth & { lineId: string; body: PostStatementLineBody },
+  key: string,
+  companyId?: string,
+): Promise<{ data: Reconciliation | null; alreadySaved: boolean }> {
+  const result = await api.POST(POST_LINE_PATH, {
+    params: { path: { id: accountId, month, line_id: lineId } },
+    body,
+    headers: { ...companyHeaders(companyId), "Idempotency-Key": key },
+  });
+  return { data: dataOf(result).data, alreadySaved: result.response.status === 200 };
+}
+
 export async function removeMatch({
   accountId,
   month,
@@ -198,6 +220,21 @@ export function useCloseMonths(year: number, { enabled = true }: { enabled?: boo
   });
 }
 
+export function useClosedMonths(months: readonly string[]): (month: string) => boolean | undefined {
+  const canRead = useCan("account:read");
+  const years = canRead ? [...new Set(months.map((month) => Number(month.slice(0, 4))))] : [];
+  const reads = useQueries({
+    queries: years.map((year) => ({
+      queryKey: periodCloseKeys.monthsOfYear(year),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchCloseMonths(year, signal),
+    })),
+  });
+  return (month) =>
+    reads[years.indexOf(Number(month.slice(0, 4)))]?.data?.some(
+      (row) => row.month === month.slice(0, 7) && row.state === "closed",
+    );
+}
+
 export function useCloseMonth(month: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: periodCloseKeys.month(month),
@@ -250,7 +287,22 @@ function refreshEverything(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: periodCloseKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+    queryClient.invalidateQueries({ queryKey: CHANGED_MONTHS_KEY }),
   ]);
+}
+
+async function showReconciliation(
+  queryClient: QueryClient,
+  { accountId, month }: AccountMonth,
+  data: Reconciliation | null,
+) {
+  const key = periodCloseKeys.reconciliation(accountId, month);
+  if (!data) {
+    return Promise.all([queryClient.invalidateQueries({ queryKey: key }), refreshSummaries(queryClient, month)]);
+  }
+  await queryClient.cancelQueries({ queryKey: key });
+  queryClient.setQueryData(key, data);
+  return refreshSummaries(queryClient, month);
 }
 
 function useReconciliationWrite<TInput extends AccountMonth>(write: (input: TInput) => Promise<Reconciliation | null>) {
@@ -258,15 +310,7 @@ function useReconciliationWrite<TInput extends AccountMonth>(write: (input: TInp
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
-    onSuccess: async (data, { accountId, month }) => {
-      const key = periodCloseKeys.reconciliation(accountId, month);
-      if (!data) {
-        return Promise.all([queryClient.invalidateQueries({ queryKey: key }), refreshSummaries(queryClient, month)]);
-      }
-      await queryClient.cancelQueries({ queryKey: key });
-      queryClient.setQueryData(key, data);
-      return refreshSummaries(queryClient, month);
-    },
+    onSuccess: (data, input) => showReconciliation(queryClient, input, data),
   });
 }
 
@@ -289,6 +333,28 @@ export function useCreateMatch() {
 
 export function useRemoveMatch() {
   return useReconciliationWrite(removeMatch);
+}
+
+export function usePostStatementLine() {
+  const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(POST_LINE_PATH);
+  return useMutation({
+    mutationKey: periodCloseKeys.writes(),
+    mutationFn: (input: Parameters<typeof postStatementLine>[0]) => {
+      const { companyId, send } = keyOf(input.lineId);
+      return send((key) => postStatementLine(input, key, companyId));
+    },
+    onSuccess: ({ data }, input) =>
+      Promise.all([showReconciliation(queryClient, input, data), refreshAfterMoney(queryClient)]),
+    onError: (error, input) => {
+      if (lineCannotBePosted(error)) return showReconciliation(queryClient, input, null);
+      if (mayHaveBeenSaved(error)) {
+        void showReconciliation(queryClient, input, null);
+        void refreshAfterMoney(queryClient);
+      }
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
+  });
 }
 
 export function useUploadStatement() {
@@ -346,6 +412,7 @@ function useMonthWrite<TInput>(
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.months() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.reconciliations() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.lastClosedAll() }),
+        queryClient.invalidateQueries({ queryKey: CHANGED_MONTHS_KEY }),
       ]);
     },
   });
@@ -361,6 +428,44 @@ export function useReopenMonth(companyId?: string) {
     ({ month }) => month,
     companyId,
   );
+}
+
+async function recomputeFunrural(
+  body: { mode: "dry_run" | "apply"; purchase_ids?: string[]; plan_digest?: string },
+  companyId?: string,
+): Promise<RecomputePlan> {
+  return dataOf(
+    await api.POST("/purchase-withholdings/recompute-competence", { body, headers: companyHeaders(companyId) }),
+  ).data;
+}
+
+export type FunruralSimulation = FunruralPreview & { companyId?: string };
+
+export function useSimulateFunrural() {
+  return useMutation({
+    mutationFn: async (target: RecomputeTarget): Promise<FunruralSimulation> => {
+      const companyId = getActiveCompanyId() ?? undefined;
+      const preview = await previewFunrural(target, (purchaseIds) =>
+        recomputeFunrural({ mode: "dry_run", purchase_ids: purchaseIds }, companyId),
+      );
+      return { ...preview, companyId };
+    },
+  });
+}
+
+export function useApplyFunrural() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: periodCloseKeys.writes(),
+    mutationFn: async ({ purchaseIds, planDigest, companyId }: FunruralSimulation) => {
+      if (planDigest === null || purchaseIds.length === 0) return null;
+      return recomputeFunrural({ mode: "apply", purchase_ids: purchaseIds, plan_digest: planDigest }, companyId);
+    },
+    onSettled: (_plan, error) => {
+      const reading = queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
+      return error ? undefined : reading;
+    },
+  });
 }
 
 export function useSaveCloseSettings() {

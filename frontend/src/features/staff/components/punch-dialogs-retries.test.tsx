@@ -58,6 +58,12 @@ afterEach(() => vi.restoreAllMocks());
 
 describeRegisterRetries([addPunch]);
 
+it("asks beside the reason not to write about health", () => {
+  open(addPunch.page);
+
+  expect(screen.getByRole("textbox", { name: "Motivo" })).toHaveAccessibleDescription("Não escreva sobre doença ou saúde.");
+});
+
 it("keeps the key of a lost punch for its employee only", async () => {
   const world = serveRegister(addPunch.path, addPunch.data);
   const first = open(addPunch.page);

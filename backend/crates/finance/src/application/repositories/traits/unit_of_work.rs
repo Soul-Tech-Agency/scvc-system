@@ -4,22 +4,28 @@ use shared_kernel::idempotency::Attempt;
 use shared_kernel::{PeriodScope, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::bank_statement_repository::NewMatch;
 use crate::application::repositories::traits::credit_card_repository::CreditChanges;
+use crate::application::repositories::traits::document_repository::RefundFile;
 use crate::application::repositories::traits::paid_by_other_repository::PaidByOtherChanges;
 use crate::application::repositories::traits::service_contract_repository::ServiceChanges;
 use crate::application::repositories::traits::shareholder_repository::ShareholderChanges;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::account_offer::AccountOffer;
+use crate::enterprise::entities::bank_statement::BankStatement;
 use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::commission::CommissionMark;
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
+use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
 use crate::enterprise::entities::contract::Contract;
-use crate::enterprise::entities::contract_attachment::ContractAttachment;
+use crate::enterprise::entities::contract_advance::ContractAdvance;
 use crate::enterprise::entities::contract_link::ContractLink;
-use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentOrigin};
+use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
@@ -30,10 +36,13 @@ use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
+use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
+use crate::enterprise::entities::partner_credit::{PartnerCredit, PartnerCreditMove};
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
+use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::settlement::Settlement;
@@ -41,8 +50,11 @@ use crate::enterprise::entities::sharing_link::SharingLink;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::entities::withholding_notice::WithholdingNotice;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
+use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonthPayable {
@@ -113,6 +125,19 @@ pub const TITLE_HAS_CARD_HISTORY: &str = "finance.title_has_card_history";
 /// The conflict a commit answers when, under the lock of the purchase request a new expense names,
 /// another live expense already names it.
 pub const PURCHASE_REQUEST_HAS_EXPENSE: &str = "finance.purchase_request_has_expense";
+
+/// The conflict a commit answers when, under the harvest's lock, a new purchase names a harvest
+/// with a closing in force.
+pub const HARVEST_CLOSED: &str = "finance.harvest_closed";
+
+/// The conflict a commit answers when, under the lock of one producer's grain, another purchase of
+/// it was saved after the use case read them. Not an HTTP code: the use case decides again.
+pub const PRODUCER_GRAIN_CHANGED: &str = "finance.producer_grain_changed";
+
+/// The conflicts a commit with a `statement_match` answers when, under the statement's lock, the
+/// line is no longer in it, or another match took the line.
+pub const STATEMENT_LINE_GONE: &str = "finance.statement_line_gone";
+pub const STATEMENT_LINE_MATCHED: &str = "finance.statement_line_matched";
 
 /// ADR 0045 D3: inside the unit of work, a refused period travels as this conflict, followed by
 /// the trigger's detail (`:account:<account id>:<yyyy-mm>` or `:month:<yyyy-mm>`). `commit` turns
@@ -186,7 +211,7 @@ pub struct CardMark {
     pub card_id: Option<Uuid>,
 }
 
-/// What a use case that creates a Salário payment saw of that employee's reference month. The
+/// What a use case that creates a Salário payment, or takes an advance off one, saw of that employee's reference month. The
 /// unit of work takes the month's advisory lock first, re-reads these facts and refuses the commit
 /// with `SALARY_MONTH_CHANGED` if they differ.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,33 +221,67 @@ pub struct SalaryMonthGuard {
     pub reference_month: chrono::NaiveDate,
     /// `(id, version)` of the registered `scheduled_salary` Salário payments, ordered by id.
     pub scheduled: Vec<(Uuid, i64)>,
+    /// `(id, version)` of the registered advances, ordered by id.
+    pub advances: Vec<(Uuid, i64)>,
     pub manual_registered: bool,
 }
 
 impl SalaryMonthGuard {
-    /// From the registered Salário payments of the month.
+    /// From the registered Salário payments and advances of the month.
     pub fn new(
         company_id: Uuid,
         employee_id: Uuid,
         reference_month: chrono::NaiveDate,
         registered: &[EmployeePayment],
     ) -> Self {
-        let mut scheduled: Vec<(Uuid, i64)> = registered
-            .iter()
-            .filter(|payment| matches!(payment.origin(), EmployeePaymentOrigin::ScheduledSalary(_)))
-            .map(|payment| (payment.id(), payment.version()))
-            .collect();
-        scheduled.sort();
+        let versions = |wanted: fn(&EmployeePayment) -> bool| {
+            let mut found: Vec<(Uuid, i64)> = registered
+                .iter()
+                .filter(|payment| wanted(payment))
+                .map(|payment| (payment.id(), payment.version()))
+                .collect();
+            found.sort();
+            found
+        };
         Self {
             company_id,
             employee_id,
             reference_month,
-            scheduled,
-            manual_registered: registered
-                .iter()
-                .any(|payment| matches!(payment.origin(), EmployeePaymentOrigin::Manual)),
+            scheduled: versions(EmployeePayment::is_scheduled_salary),
+            advances: versions(|payment| payment.kind() == EmployeePaymentKind::Advance),
+            manual_registered: registered.iter().any(|payment| {
+                payment.kind() == EmployeePaymentKind::Salary && !payment.is_scheduled_salary()
+            }),
         }
     }
+}
+
+pub fn launches_salary(changes: &Changes) -> bool {
+    changes
+        .employee_payments
+        .iter()
+        .any(|change| matches!(change, Stored::New(payment) if payment.is_scheduled_salary()))
+}
+
+/// The employee's repeating lines a decision was made on. The unit of work takes their lock before
+/// the salary month's and refuses the commit with `SALARY_MONTH_CHANGED` when they are no longer
+/// at `version` (`None`: the employee had none).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatingLinesGuard {
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    pub version: Option<i64>,
+    pub change: Option<RepeatingLinesChange>,
+}
+
+/// The new repeating lines. A salary launched meanwhile from `first_month` on, not in `launched`,
+/// refuses the commit too.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatingLinesChange {
+    pub lines: RepeatingSalaryLines,
+    pub first_month: chrono::NaiveDate,
+    /// The registered automatic salaries seen, ordered by id.
+    pub launched: Vec<Uuid>,
 }
 
 /// A tax whose due day or adjustment changed, with the months and the live month payables its
@@ -247,6 +306,50 @@ pub struct UnsettledTitles {
 pub struct SettingsChange {
     pub before: Settings,
     pub after: Settings,
+}
+
+/// Sets or, with no stamp, takes back the tolerated difference of a contract.
+#[derive(Debug, Clone, Copy)]
+pub struct ContractTolerance {
+    pub company_id: Uuid,
+    pub contract_id: Uuid,
+    /// Who and when, with the difference accepted.
+    pub tolerated: Option<(Stamp, i64)>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TolerancePercent {
+    pub company_id: Uuid,
+    pub contract_id: Uuid,
+    pub hundredths: Option<i32>,
+}
+
+/// A closed contract opened again; `contract` already is as it stays.
+#[derive(Debug, Clone)]
+pub struct ContractReopening {
+    pub contract: Contract,
+    pub by: Uuid,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum ContractMark {
+    /// Nobody in `by` when an integration key removed it.
+    Removed {
+        by: Option<Uuid>,
+        reason: String,
+    },
+    RemovalSeen,
+    /// Grams above the contract, or outside its period, that someone already saw.
+    OverSeen(i64),
+    OutsideSeen(i64),
+}
+
+#[derive(Debug, Clone)]
+pub struct ContractNoticeMark {
+    pub company_id: Uuid,
+    pub contract_id: Uuid,
+    pub mark: ContractMark,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -278,6 +381,9 @@ pub struct Changes {
     /// reversal, its row locked `FOR UPDATE` before any title.
     pub intercompany_settlements: Vec<Stored<IntercompanySettlement>>,
     pub accounts: Vec<Stored<Account>>,
+    /// An owner confirmed removing an account with closed months; otherwise the commit refuses a
+    /// removal when a close appeared before the account's row lock.
+    pub closed_months_confirmed: bool,
     pub purged_accounts: Vec<Account>,
     /// ADR 0053 D4, step 4 of the lock order: after the name key, before any other row.
     pub cards: Vec<Stored<Card>>,
@@ -288,8 +394,12 @@ pub struct Changes {
     /// ADR 0053 D9: the labels of other people's cards and what is owed to who paid.
     pub paid_by_other: PaidByOtherChanges,
     pub transactions: Vec<Stored<Transaction>>,
+    /// The match of a statement's line with one of the new `transactions`, written after them.
+    pub statement_match: Option<(BankStatement, NewMatch)>,
     pub categories: Vec<Stored<Category>>,
     pub titles: Vec<Stored<Title>>,
+    /// Written after the settlements they belong to.
+    pub commission_marks: Vec<CommissionMark>,
     pub purged_titles: Vec<Title>,
     /// The document links of `purged_titles` the use case audited (DBA L-4): only these are
     /// deleted; any other link committed meanwhile makes the purge a conflict.
@@ -298,21 +408,38 @@ pub struct Changes {
     /// live mark refuses the purge (`TITLE_HAS_SHAREHOLDER_MARK`), any other mark is a conflict.
     pub purged_title_marks: Vec<Uuid>,
     pub settlements: Vec<Stored<Settlement>>,
+    pub refund_proofs: Vec<HeldRefundProof>,
+    /// Insert only, each after the reversal of the payment it came from.
+    pub partner_credits: Vec<PartnerCredit>,
+    /// Written under their credit's lock, which refuses what passes of its balance and a proof
+    /// another return already used.
+    pub partner_credit_moves: Vec<Stored<PartnerCreditMove>>,
+    /// A new one goes with its contract in `touched_contracts`, which refuses it on a contract
+    /// closed, removed or given a broker meanwhile.
+    pub contract_advances: Vec<Stored<ContractAdvance>>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,
     pub settings: Option<SettingsChange>,
     pub contracts: Vec<Stored<Contract>>,
+    pub tolerances: Vec<ContractTolerance>,
+    pub reopenings: Vec<ContractReopening>,
+    pub contract_marks: Vec<ContractNoticeMark>,
+    pub tolerance_percents: Vec<TolerancePercent>,
     pub suggested_numbers: Vec<uuid::Uuid>,
     pub touched_contracts: Vec<Contract>,
-    pub removed_attachments: Vec<ContractAttachment>,
     pub removed_partner_attachments: Vec<PartnerContractAttachment>,
     pub fixations: Vec<Fixation>,
     pub deleted_fixations: Vec<Fixation>,
     pub links: Vec<Stored<ContractLink>>,
     pub deleted_links: Vec<ContractLink>,
     pub purchases: Vec<Stored<Purchase>>,
+    /// The grain a new purchase buys from and how many purchases of it the use case read: locked
+    /// after the harvest, another count refuses the commit (`PRODUCER_GRAIN_CHANGED`).
+    pub grain_bought: Option<(ProducerGrain, i64)>,
     pub sales: Vec<Stored<Sale>>,
+    /// Written right after the sales: a sale's cancel and what stands of its grain are one commit.
+    pub company_withdrawals: Vec<Stored<CompanyWithdrawal>>,
     pub unsettled_titles: Option<UnsettledTitles>,
     pub withdrawals: Vec<Stored<Withdrawal>>,
     pub input_purchases: Vec<Stored<InputPurchase>>,
@@ -322,6 +449,7 @@ pub struct Changes {
     /// The stored copies of the `Changed` taxes the use case read: the unit of work locks each
     /// row `FOR UPDATE` and refuses the commit as a conflict when it differs from its copy.
     pub withholding_taxes_read: Vec<WithholdingTax>,
+    pub withholding_notices: Vec<WithholdingNotice>,
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub cleared_producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholdingChange>,
@@ -335,6 +463,8 @@ pub struct Changes {
     pub commission_reversals: Vec<CommissionReversal>,
     /// Inserted after the reversals they name.
     pub broker_debit_proposals: Vec<BrokerDebitProposal>,
+    /// Inserted after the bills.
+    pub broker_debit_events: Vec<BrokerDebitEvent>,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<Stored<HarvestClosing>>,
@@ -344,10 +474,15 @@ pub struct Changes {
     pub service: ServiceChanges,
     /// ADR 0042 D8.2: the sócio's reference prices (insert only) and bill marks.
     pub shareholder: ShareholderChanges,
+    /// ADR 0048 D9.1: `(company, partner)` whose reasons of encontros, and of payments reversed
+    /// into a credit, are replaced; text only, so no
+    /// month is touched.
+    pub forgotten_encontros: Option<(Uuid, Uuid)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,
     pub salary_month: Option<SalaryMonthGuard>,
+    pub repeating_lines: Option<RepeatingLinesGuard>,
 }
 
 impl Changes {
@@ -381,7 +516,7 @@ impl Changes {
     /// The salary-month guard and the #78 lock prefixes never share a transaction (DBA M1 on the
     /// #74 S1b + #78 merge). Their lock orders conflict both ways (guard: payment, then payable;
     /// reversal: inter-company payment, then titles), so no order of the two in `apply` would be
-    /// safe. Only the two Salário writers set the guard and none of them sets a #78 part; a
+    /// safe. Only the writers of a Salário and of an advance set the guard and none sets a #78 part; a
     /// commit that combines them is a programming error, refused before any lock or write.
     pub fn check_salary_month_disjoint(&self) -> Result<(), RepositoryError> {
         if self.salary_month.is_none() {
@@ -422,6 +557,22 @@ impl Changes {
         named.sort();
         named.dedup();
         named
+    }
+
+    /// The (company, harvest) pairs of the new purchases, sorted: the unit of work refuses the
+    /// commit (`HARVEST_CLOSED`) when one has a closing in force.
+    pub fn harvests_bought(&self) -> Vec<(Uuid, Uuid)> {
+        let mut bought: Vec<(Uuid, Uuid)> = self
+            .purchases
+            .iter()
+            .filter_map(|change| match change {
+                Stored::New(purchase) => Some((purchase.company_id(), purchase.harvest_id()?)),
+                Stored::Changed(_) => None,
+            })
+            .collect();
+        bought.sort();
+        bought.dedup();
+        bought
     }
 
     /// The companies whose rows this commit writes or whose periods it touches, sorted.
@@ -466,6 +617,14 @@ impl Changes {
             ..Self::default()
         }
     }
+}
+
+/// The files a settlement is reversed on: the commit refuses when they are no longer the same.
+#[derive(Debug, Clone)]
+pub struct HeldRefundProof {
+    pub company_id: Uuid,
+    pub settlement_id: Uuid,
+    pub files: Vec<RefundFile>,
 }
 
 #[async_trait]

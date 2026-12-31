@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, Info } from "lucide-react";
 import { useId, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -33,8 +33,6 @@ import { NETWORK_TEXT, REFRESH_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { missingLinks, stockWeightOf } from "../lib/ticket-view";
 import {
-  REASON_MAX_LENGTH,
-  reasonLength,
   thirdPartySchema,
   type ThirdPartyInput,
   type ThirdPartyValues,
@@ -50,13 +48,13 @@ export function thirdPartyPreview(
   if (mark) {
     switch (ticket.stock_status) {
       case "awaiting_links":
-        return "Ao salvar, o ticket fica «Fora do estoque» e deixa de esperar vínculo. Não gera aviso para o responsável da balança.";
+        return "Ao salvar, o ticket fica “Fora do estoque” e deixa de esperar vínculo. Não gera aviso para o responsável da balança.";
       case "rejected":
-        return "Ao salvar, o ticket fica «Fora do estoque». O motivo da recusa do estoque deixa de aparecer.";
+        return "Ao salvar, o ticket fica “Fora do estoque”. O motivo da recusa do estoque deixa de aparecer.";
       case "reverted":
-        return "Ao salvar, o ticket fica «Fora do estoque» e não volta para o estoque.";
+        return "Ao salvar, o ticket fica “Fora do estoque” e não volta para o estoque.";
       default:
-        return "Ao salvar, o ticket continua «Fora do estoque», agora como pesagem avulsa.";
+        return "Ao salvar, o ticket continua “Fora do estoque”, agora como pesagem avulsa.";
     }
   }
   if (ticket.product === null) {
@@ -115,7 +113,6 @@ export function ThirdPartyDialog({
     mode: "onTouched",
     defaultValues: { reason: "" },
   });
-  const reason = useWatch({ control: form.control, name: "reason" });
   const reasonError = form.formState.errors.reason?.message;
   const pending = update.isPending;
 
@@ -239,9 +236,6 @@ export function ThirdPartyDialog({
                 aria-describedby={reasonError ? errorId : helpId}
                 className="min-h-11 max-md:text-base"
               />
-              <p aria-hidden="true" className="text-right text-sm text-muted-foreground tabular-nums">
-                {`${reasonLength(reason)}/${REASON_MAX_LENGTH}`}
-              </p>
               {reasonError ? (
                 <FieldErrorMessage id={errorId} message={reasonError} />
               ) : (

@@ -48,7 +48,7 @@ pub struct QuoteData {
     quantity: Option<String>,
     #[schema(minimum = 0, example = 8_000)]
     freight: i64,
-    #[schema(required = true, max_length = 2_000)]
+    #[schema(required = true, max_length = 10_000)]
     notes: Option<String>,
     #[schema(example = 43_000)]
     total: i64,
@@ -182,6 +182,7 @@ pub struct PurchaseRequestData {
     #[schema(example = "quoting")]
     status: String,
     pending_expense: bool,
+    approval_refused: bool,
     #[schema(required = true)]
     quotes: Option<Vec<QuoteData>>,
     #[schema(required = true, example = 41_000)]
@@ -227,6 +228,7 @@ pub struct PurchaseRequestListItemData {
     #[schema(example = "quoting")]
     status: String,
     pending_expense: bool,
+    approval_refused: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Vec<QuoteData>>, required = false)]
     quotes: Option<Option<Vec<QuoteData>>>,
@@ -366,6 +368,7 @@ impl PurchaseRequestData {
             notes: request.notes().map(str::to_string),
             status: request.status().as_str().to_string(),
             pending_expense: request.pending_expense(),
+            approval_refused: request.approval_refused(),
             quotes: prices.then(|| quotes_data(request)),
             lowest_total: request.lowest_total().filter(|_| prices),
             mark: mark_data(request, labels).filter(|_| prices),
@@ -400,6 +403,7 @@ impl PurchaseRequestListItemData {
             notes: request.notes().map(str::to_string),
             status: request.status().as_str().to_string(),
             pending_expense: request.pending_expense(),
+            approval_refused: request.approval_refused(),
             quotes: with_quotes.then(|| prices.then(|| quotes_data(request))),
             quotes_count: prices.then(|| request.quotes().len()),
             lowest_total: request.lowest_total().filter(|_| prices),
@@ -439,4 +443,4 @@ pub struct NamesBody {
     pub data: Vec<String>,
 }
 
-pub const REQUEST: &str = "The whole request: `task` (the task it was born in, `null` without one; its `title` is `null` for who can't open the task), `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked \"Escolhida\", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense` (its `payment`, read from the account to pay each time, is `open` with nothing paid, `partial`, or `paid` only when it is fully settled; what was not charged or forgiven doesn't count as paid, what was settled in a barter does; `null` when the expense was undone or its account isn't found). For a caller without `quote:read` who isn't, now, a responsible of its task, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them";
+pub const REQUEST: &str = "The whole request: `task` (the task it was born in, `null` without one; its `title` is `null` for who can't open the task), `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (`quantity` is `null` for the request's; `total` is the quantity times both unit prices plus the freight; `lowest` marks the lowest total, any model, every tie marked), `lowest_total`, `mark` (the quote marked \"Escolhida\"; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense` (its `payment`, read from the account to pay each time, is `open`, `partial`, or `paid` only when fully settled; what was not charged or forgiven doesn't count as paid, what was settled in a barter does; `null` when the expense was undone). For a caller without `quote:read` who isn't, now, a responsible of its task, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`";

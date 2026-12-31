@@ -24,6 +24,7 @@ import {
   aContractLink,
   aSaleContract,
   aTitle,
+  anInstallment,
   sacks,
 } from "../test/factories";
 import {
@@ -216,9 +217,20 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     expect(sentence.textContent).not.toMatch(/R\$/);
   });
 
-  it("offers the change to a member without commission:read whenever there is a date, since he cannot tell if there is a payment", async () => {
+  it.each([
+    [
+      "per saca",
+      { kind: "per_sack" as const, value: 10 },
+      "A conta a pagar do corretor, se houver e ainda não tiver pagamento, passa a vencer em 31/07/2026. Se já tiver, a data nova vale só para as cargas com data a partir de hoje.",
+    ],
+    [
+      "of a fixed amount",
+      { kind: "fixed" as const, value: 50_000 },
+      "A conta a pagar do corretor, se houver e ainda não tiver pagamento, passa a vencer em 31/07/2026. Se já tiver, a data não muda.",
+    ],
+  ])("offers the change of a commission %s without commission:read, and says what a payment already made would mean", async (_which, rate, text) => {
     const hidden = { commissions_total: null, title_id: null, title_amount: null, title_status: null, title_has_settlements: null };
-    serveContractPage(aSaleContract({ brokerage: aBrokerage({ ...hidden }) }));
+    serveContractPage(aSaleContract({ brokerage: aBrokerage({ ...hidden, rate }) }));
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />, {
       membership: restrictedTo("contract:read", "contract:update", "contract_link:read"),
     });
@@ -228,9 +240,7 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Mudar a data de pagamento" });
     await userEvent.clear(within(dialog).getByRole("textbox", { name: "Data de pagamento" }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Data de pagamento" }), "31072026");
-    expect(
-      (await within(dialog).findAllByText("A conta a pagar do corretor, se houver, passa a vencer em 31/07/2026.")).length,
-    ).toBeGreaterThan(0);
+    expect((await within(dialog).findAllByText(text)).length).toBeGreaterThan(0);
   });
 
   it("does not offer the date to a member who may not update the contract, nor after a payment", async () => {
@@ -248,7 +258,7 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     expect(screen.queryByRole("button", { name: "Mudar a data" })).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        "A conta do corretor já tem pagamento. Se o corretor, o valor ou a data mudarem, a mudança vale só para as entregas daqui em diante.",
+        "A conta do corretor já tem pagamento. Se o valor ou a data mudarem, a mudança vale só para as cargas com data a partir de hoje.",
       ),
     ).toBeInTheDocument();
   });
@@ -283,6 +293,78 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     await waitFor(() => expect(patches).toEqual([{ brokerage: { due_on: null } }]));
   });
 
+  it("asks about a percentage not priced yet and, without a date, the current broker's", async () => {
+    const patches = editSetup(
+      aSaleContract({ brokerage: aBrokerage({ ...noDate, rate: { kind: "percentage", value: "0.50" }, commissions_total: 0 }) }),
+    );
+    servePartners([
+      aPartner({ id: BROKER_ID, name: "Valdemar", types: ["broker"] }),
+      aPartner({ id: "01960000-0000-7000-8000-0000000000ba", name: "Marcos", types: ["broker"] }),
+    ]);
+    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+    await screen.findByRole("textbox", { name: /Percentual da comissão/ });
+    await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Marcos/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("radio", { name: /^Troca: / }));
+    const date = screen.getByRole("textbox", { name: "Data de pagamento a Valdemar" });
+    await userEvent.type(date, "3006");
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+    await userEvent.type(date, "2026");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ brokerage: { applies_to: "new_loads", previous_due_on: "2026-06-30" } });
+  });
+
+  it("does not hold the button for a date when nothing was earned yet, and shows the refusal when it was needed", async () => {
+    const patches = editSetup(
+      aSaleContract({ brokerage: aBrokerage({ ...noDate, rate: { kind: "percentage", value: "0.50" }, commissions_total: 0 }) }),
+    );
+    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+    const rate = await screen.findByRole("textbox", { name: /Percentual da comissão/ });
+    await userEvent.clear(rate);
+    await userEvent.type(rate, "0,75");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Só para as cargas com data a partir de hoje" }));
+    expect(screen.getByRole("textbox", { name: "Data de pagamento a Valdemar" })).toHaveValue("");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await waitFor(() =>
+      expect(patches).toEqual([{ brokerage: { rate: { kind: "percentage", value: "0.75" }, applies_to: "new_loads" } }]),
+    );
+  });
+
+  it("shows the API's refusal when the date left empty was needed", async () => {
+    const needed = "O corretor atual ainda não tem data de pagamento. Informe quando ele recebe as comissões que já são dele.";
+    editSetup(
+      aSaleContract({ brokerage: aBrokerage({ ...noDate, rate: { kind: "percentage", value: "0.50" }, commissions_total: 0 }) }),
+    );
+    server.use(
+      http.patch("/contracts/{id}", ({ response }) =>
+        response(422).json(errorBody("invalid", needed, "brokerage_previous_due_on")),
+      ),
+    );
+    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+    const rate = await screen.findByRole("textbox", { name: /Percentual da comissão/ });
+    await userEvent.clear(rate);
+    await userEvent.type(rate, "0,75");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Só para as cargas com data a partir de hoje" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText(needed)).toBeInTheDocument();
+  });
+
+  it("still requires the date when the current broker has earned something", async () => {
+    editSetup(aSaleContract({ brokerage: aBrokerage(noDate) }));
+    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+    const rate = await screen.findByRole("textbox", { name: /Comissão por saca/ });
+    await userEvent.clear(rate);
+    await userEvent.type(rate, "12");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Só para as cargas com data a partir de hoje" }));
+    expect(screen.getByRole("textbox", { name: "Data de pagamento a Valdemar" })).toBeRequired();
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  });
+
   it("sends the new broker with the rate and the date on screen", async () => {
     const patches = editSetup(aSaleContract({ brokerage: aBrokerage() }));
     servePartners([
@@ -294,6 +376,8 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
     await userEvent.click(await screen.findByRole("option", { name: /^Marcos/ }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("radio", { name: /^Troca: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     await waitFor(() =>
       expect(patches).toEqual([
         {
@@ -301,6 +385,7 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
             broker_id: "01960000-0000-7000-8000-0000000000ba",
             rate: { kind: "per_sack", value: 10 },
             due_on: "2026-06-30",
+            applies_to: "new_loads",
           },
         },
       ]),
@@ -316,7 +401,11 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     expect(await screen.findByText("Informe a comissão do corretor.")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Percentual da comissão/ }), "0,5");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect(patches).toEqual([{ brokerage: { rate: { kind: "percentage", value: "0.50" } } }]));
+    await userEvent.click(await screen.findByRole("radio", { name: "Também para as antigas ainda não pagas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await waitFor(() =>
+      expect(patches).toEqual([{ brokerage: { rate: { kind: "percentage", value: "0.50" }, applies_to: "unpaid" } }]),
+    );
   });
 
   it("asks the commission above 100 percent and with three decimals in the words of the API", async () => {
@@ -333,15 +422,22 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     }
   });
 
-  it("still lets a date change after a payment when the commission is not a fixed amount, and says it applies from now on", async () => {
+  it.each([
+    [
+      "who chooses about what is left",
+      undefined,
+      "A comissão deste corretor já tem pagamento. Mudar o valor ou a data vale para as cargas com data a partir de hoje. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta pagar a ele.",
+    ],
+    [
+      "who can't read his bill",
+      restrictedTo("contract:read", "contract:update", "harvest:read", "product:read", "partner:read", "commission:read"),
+      "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
+    ],
+  ])("lets %s change the date after a payment when the commission is not a fixed amount", async (_, membership, notice) => {
     const paid = aSaleContract({ brokerage: aBrokerage({ title_has_settlements: true, title_status: "partial" }) });
     const patches = editSetup(paid);
-    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
-    expect(
-      await screen.findByText(
-        "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
-      ),
-    ).toBeInTheDocument();
+    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />, { membership });
+    expect(await screen.findByText(notice)).toBeInTheDocument();
     const date = screen.getByRole("textbox", { name: /Data de pagamento ao corretor/ });
     await userEvent.clear(date);
     await userEvent.type(date, "31072026");
@@ -373,7 +469,7 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     await screen.findByRole("textbox", { name: /Valor da comissão/ });
     expect(
       screen.getByText(
-        "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
+        "Você não vê os pagamentos do corretor. Se a comissão dele já tem pagamento, mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago, e a data não muda.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Data de pagamento ao corretor/ })).toBeInTheDocument();
@@ -396,6 +492,215 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(await screen.findByText("A conta já tem baixas. Estorne as baixas antes.")).toBeInTheDocument();
     expect(date).toHaveAttribute("aria-invalid", "true");
+  });
+
+  describe("a broker who was paid in part leaves", () => {
+    const MARCOS_ID = "01960000-0000-7000-8000-0000000000ba";
+    const paid = (overrides: Parameters<typeof aBrokerage>[0] = {}) =>
+      aSaleContract({
+        brokerage: aBrokerage({
+          rate: { kind: "fixed", value: 100_000 },
+          title_has_settlements: true,
+          title_status: "partial",
+          ...overrides,
+        }),
+      });
+    const aBill = (amount: number, open: number) =>
+      aTitle({ amount, installments: [anInstallment({ amount, settled: amount - open, open })] });
+
+    async function replaceWithMarcos() {
+      servePartners([
+        aPartner({ id: BROKER_ID, name: "Valdemar", types: ["broker"] }),
+        aPartner({ id: MARCOS_ID, name: "Marcos", types: ["broker"] }),
+      ]);
+      await userEvent.click(await screen.findByRole("combobox", { name: /^Corretor/ }));
+      await userEvent.click(await screen.findByRole("option", { name: /^Marcos/ }));
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    }
+
+    async function passToMarcos() {
+      await replaceWithMarcos();
+      await userEvent.click(await screen.findByRole("radio", { name: "Passar para o novo corretor" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Saiu");
+      await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    }
+
+    it("passes what is left, from the total of his bill, and keeps the new broker's own commission", async () => {
+      const patches = editSetup(paid());
+      serveTitle(() => aBill(104_000, 74_000));
+      renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+      await passToMarcos();
+
+      await waitFor(() =>
+        expect(patches).toEqual([
+          {
+            brokerage: { broker_id: MARCOS_ID, rate: { kind: "fixed", value: 100_000 }, due_on: "2026-06-30" },
+            brokerage_leftover: { keeps: 30_000, passes: 74_000, reason: "Saiu" },
+          },
+        ]),
+      );
+    });
+
+    it("sends the choice with the broker taken out, and nothing when there is nothing left", async () => {
+      let open = 70_000;
+      const patches = editSetup(paid());
+      serveTitle(() => aBill(100_000, open));
+      const first = renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+      const takeOut = async () => {
+        await userEvent.click(await screen.findByRole("button", { name: "Limpar corretor" }));
+        await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      };
+      await takeOut();
+      expect(await screen.findByRole("radio", { name: "Não pagar" })).toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: "Passar para o novo corretor" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      await waitFor(() =>
+        expect(patches).toEqual([
+          { brokerage: null, brokerage_leftover: { keeps: 100_000, passes: null, reason: "Pagar ao corretor atual" } },
+        ]),
+      );
+      first.unmount();
+
+      open = 0;
+      renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+      await takeOut();
+      await screen.findByText("Valdemar ainda tem R$ 0,00 a receber neste contrato.");
+      await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      await waitFor(() => expect(patches[1]).toEqual({ brokerage: null }));
+    });
+
+    it.each([{ kind: "per_sack", value: 10 }, { kind: "percentage", value: "0.50" }])(
+      "passes what is left of a commission $kind too, beside the new broker's own rate",
+      async (rate) => {
+        const patches = editSetup(paid({ rate }));
+        serveTitle(() => aBill(9_575, 4_575));
+        serveCommissions(() => []);
+        renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+        await passToMarcos();
+
+        await waitFor(() =>
+          expect(patches).toEqual([
+            {
+              brokerage: { broker_id: MARCOS_ID, rate, due_on: "2026-06-30" },
+              brokerage_leftover: { keeps: 5_000, passes: 4_575, reason: "Saiu" },
+            },
+          ]),
+        );
+      },
+    );
+
+    it("asks nothing of who reads bills but not commissions, and sends the change without a choice", async () => {
+      const patches = editSetup(paid({ rate: { kind: "per_sack", value: 10 } }));
+      renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />, {
+        membership: restrictedTo(
+          "contract:read",
+          "contract:update",
+          "harvest:read",
+          "product:read",
+          "partner:read",
+          "title:read",
+        ),
+      });
+      expect(await screen.findByText(/^Você não vê as comissões nem os pagamentos do corretor\./)).toBeInTheDocument();
+      await replaceWithMarcos();
+
+      await waitFor(() =>
+        expect(patches).toEqual([
+          { brokerage: { broker_id: MARCOS_ID, rate: { kind: "per_sack", value: 10 }, due_on: "2026-06-30" } },
+        ]),
+      );
+    });
+
+    it.each([
+      ["keeps", "O corretor fica com no mínimo o que já recebeu e no máximo o valor combinado."],
+      ["passes", "Só dá para passar ao novo corretor o que o atual deixa de receber."],
+    ])("shows a refusal of %s under the broker and asks again with what is left now", async (field, message) => {
+      let open = 70_000;
+      editSetup(paid());
+      serveTitle(() => aBill(100_000, open));
+      server.use(
+        http.patch("/contracts/{id}", ({ response }) => {
+          open = 20_000;
+          return response(422).json(errorBody("invalid", message, field));
+        }),
+      );
+      renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+      await passToMarcos();
+
+      expect(
+        await screen.findByText(`${message} Salve de novo para escolher sobre o que falta agora.`),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: /^Corretor/ })).toHaveAttribute("aria-invalid", "true");
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      expect(await screen.findByText("Valdemar ainda tem R$ 200,00 a receber neste contrato.")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["2026-06", "O mês 06/2026 está fechado no financeiro. Informe outra data para pagar o novo corretor.", true],
+      [
+        "2026-03",
+        "O mês 03/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
+        false,
+      ],
+    ])("asks another date only when the closed month %s is the one of the new broker's date", async (month, text, asksDate) => {
+      editSetup(paid());
+      serveTitle(() => aBill(100_000, 70_000));
+      const message = `O mês ${month.slice(5)}/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.`;
+      server.use(
+        http.patch("/contracts/{id}", ({ response }) =>
+          response.untyped(
+            Response.json({ error: { code: "period_closed", message, scope: "month", month } }, { status: 422 }),
+          ),
+        ),
+      );
+      renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+      await passToMarcos();
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      const date = screen.getByRole("textbox", { name: /Data de pagamento ao corretor/ });
+      expect(date.getAttribute("aria-invalid") === "true").toBe(asksDate);
+    });
+
+    it("offers to update when he was paid after the form was opened, only to who may choose", async () => {
+      const mayChoose =
+        "O corretor atual já recebeu parte. Escolha o que fazer com o que falta. Se a pergunta não apareceu, atualize a página.";
+      const mayNot =
+        "O corretor atual já recebeu parte. Quem tem acesso às contas e às comissões precisa decidir o que fazer com o que falta.";
+      let message = mayChoose;
+      editSetup(paid({ title_has_settlements: false, title_status: "open" }));
+      server.use(
+        http.patch("/contracts/{id}", ({ response }) =>
+          response(422).json(errorBody("invalid", message, "brokerage_leftover")),
+        ),
+      );
+      const refuse = async () => {
+        await replaceWithMarcos();
+        await userEvent.click(await screen.findByRole("radio", { name: /^Troca: / }));
+        await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      };
+      const first = renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+      await refuse();
+      expect(
+        await screen.findByText(`${mayChoose} Ao atualizar, o que você digitou se perde.`),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+      first.unmount();
+
+      message = mayNot;
+      renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />, {
+        membership: restrictedTo(
+          "contract:read",
+          "contract:update",
+          "harvest:read",
+          "product:read",
+          "partner:read",
+          "commission:read",
+        ),
+      });
+      await refuse();
+      expect(await screen.findByText(mayNot)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument();
+    });
   });
 
   it("asks before discarding what was changed and goes back to the contract when the person agrees", async () => {
@@ -546,7 +851,7 @@ describe("The margin after the commission (AC-12)", () => {
     );
     renderPage(<ContractPage id={CONTRACT_ID} />);
     const broker = (await screen.findByRole("heading", { level: 2, name: "Corretor e comissão" })).closest("section") as HTMLElement;
-    expect(plain(broker)).toContain("Comissão0,50% do valor de cada compra");
+    expect(plain(broker)).toContain("Comissão0,50% do valor bruto de cada compra");
   });
 });
 

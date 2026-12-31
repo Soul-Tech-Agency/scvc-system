@@ -60,7 +60,7 @@ describe("AppShell with the keyboard", () => {
     const user = userEvent.setup();
 
     const order: string[] = [];
-    for (let step = 0; step < 18; step += 1) {
+    for (let step = 0; step < 20; step += 1) {
       await user.tab();
       const focused = document.activeElement;
       order.push(
@@ -75,7 +75,9 @@ describe("AppShell with the keyboard", () => {
       "Dívidas de grão",
       "Movimentos",
       "Produtos",
+      "Resíduo da limpeza",
       "Safras",
+      "Hoje",
       "Minhas tarefas",
       "Parceiros",
       "Dados da companhia",

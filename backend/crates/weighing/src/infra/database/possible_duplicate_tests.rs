@@ -8,12 +8,14 @@ use uuid::Uuid;
 
 use super::do_not_post::hold_load;
 use super::do_not_post_tests::{job, mark, waiting_with_links};
+use super::manual_ticket_tests::{create, manual};
 use crate::application::repositories::traits::ticket_repository::{
     PossibleDuplicate, TicketRepository,
 };
 use crate::application::usecases::fixtures::owner;
 use crate::application::usecases::ticket::list::{ListTicketsRequest, ListTicketsUseCase};
 use crate::application::usecases::ticket::register::RegisterTicketRequest;
+use crate::application::usecases::ticket::register_manual::RegisterManualTicketRequest;
 use crate::application::usecases::ticket::repost::{RepostTicketRequest, RepostTicketUseCase};
 use crate::application::usecases::ticket::repost_due::{
     RepostDueTicketsRequest, RepostDueTicketsUseCase,
@@ -26,7 +28,7 @@ use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::infra::database::testing::{PgWorld, action, actions, published};
 
 const WARNING: &str =
-    "Possível duplicado do ticket 48213, marcado «Não lançar». Confira antes de lançar.";
+    "Possível duplicado do ticket 48213, marcado “Não lançar”. Confira antes de lançar.";
 
 async fn marked(pg: &PgWorld) -> Ticket {
     let ticket = waiting_with_links(pg).await;
@@ -43,6 +45,17 @@ fn another(pg: &PgWorld) -> RegisterTicketRequest {
     }
 }
 
+async fn with_linked_codes(pool: &PgPool) -> PgWorld {
+    let pg = PgWorld::new(pool.clone()).await;
+    pg.import(RegisterTicketRequest {
+        tractor_plate: None,
+        ..pg.request()
+    })
+    .await;
+    pg.link().await;
+    pg
+}
+
 fn assert_waits(ticket: &Ticket) {
     assert_eq!(ticket.stock().status(), StockStatus::Rejected);
     assert_eq!(ticket.stock().rejection(), Some(POSSIBLE_DUPLICATE));
@@ -56,6 +69,7 @@ async fn repost(pg: &PgWorld, id: Uuid, post_anyway: bool) -> Result<Ticket, Use
                 id,
                 harvest_id: None,
                 post_anyway,
+                reason: None,
             },
         )
         .await
@@ -289,7 +303,7 @@ async fn the_warning_says_when_the_marked_ticket_is_deleted_at_the_scale(pool: P
 
     assert_refused(
         repost(&pg, ticket.id(), false).await,
-        "Possível duplicado do ticket 48213, marcado «Não lançar» e excluído na balança. \
+        "Possível duplicado do ticket 48213, marcado “Não lançar” e excluído na balança. \
          Confira antes de lançar.",
     );
 }
@@ -423,4 +437,216 @@ async fn a_decision_on_a_deletion_answers_the_ticket_as_it_was_saved(pool: PgPoo
 
     assert_waits(&saved.unwrap());
     assert_waits(&pg.stored(waiting.id()).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_scale_ticket_of_a_truck_already_typed_waits_until_a_person_posts_it(pool: PgPool) {
+    let pg = with_linked_codes(&pool).await;
+    let typed = create(&pg, manual(&pg)).await;
+    assert_eq!(typed.stock().status(), StockStatus::Requested);
+
+    let ticket = pg.import(another(&pg)).await;
+
+    assert_waits(&ticket);
+    assert_waits(&pg.stored(ticket.id()).await);
+    assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
+    assert_eq!(
+        pg.tickets()
+            .possible_duplicates(pg.company_id(), &[ticket.id(), typed.id()])
+            .await
+            .unwrap(),
+        [PossibleDuplicate {
+            ticket_id: ticket.id(),
+            other_id: typed.id(),
+            other_code: "M-1".to_string(),
+            other_do_not_post: false,
+            other_removed_at_scale: false,
+        }]
+    );
+    assert_refused(
+        repost(&pg, ticket.id(), false).await,
+        "Possível duplicado do ticket M-1, do mesmo caminhão e dia, já no estoque. \
+         Confira antes de lançar.",
+    );
+
+    let posted = repost(&pg, ticket.id(), true).await.unwrap();
+
+    assert_eq!(posted.stock().status(), StockStatus::Requested);
+    assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 2);
+    let recorded = actions(&pool, "weighing.ticket.repost").await;
+    assert_eq!(
+        recorded[0]["after"]["possible_duplicates"][0]["ticket_id"],
+        serde_json::json!(typed.id())
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_manual_ticket_of_a_truck_already_weighed_waits_and_is_counted(pool: PgPool) {
+    let pg = with_linked_codes(&pool).await;
+    let weighed = pg.import(another(&pg)).await;
+    assert_eq!(weighed.stock().status(), StockStatus::Requested);
+
+    let typed = create(&pg, manual(&pg)).await;
+
+    assert_waits(&typed);
+    assert_waits(&pg.stored(typed.id()).await);
+    assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
+    let recorded = actions(&pool, "weighing.ticket.possible_duplicate").await;
+    assert_eq!(
+        recorded[0]["after"]["possible_duplicates"][0]["ticket_id"],
+        serde_json::json!(weighed.id())
+    );
+    let summary = pg
+        .tickets()
+        .scale_review_summary(pg.company_id(), &[])
+        .await
+        .unwrap();
+    assert_eq!((summary.possible_duplicates, summary.rejected), (1, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn removing_the_other_ticket_of_the_truck_lets_the_waiting_one_go(pool: PgPool) {
+    let pg = with_linked_codes(&pool).await;
+    let typed = create(&pg, manual(&pg)).await;
+    let ticket = pg.import(another(&pg)).await;
+    assert_waits(&ticket);
+    sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+        .bind(typed.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let posted = repost(&pg, ticket.id(), false).await.unwrap();
+
+    assert_eq!(posted.stock().status(), StockStatus::Requested);
+}
+
+#[sqlx::test(migrations = false)]
+async fn once_the_weighed_twin_is_removed_the_next_trips_of_the_truck_go_to_the_stock(
+    pool: PgPool,
+) {
+    let pg = with_linked_codes(&pool).await;
+    create(&pg, manual(&pg)).await;
+    let trip = |external_id: &str| RegisterTicketRequest {
+        external_id: external_id.to_string(),
+        ..another(&pg)
+    };
+    let twin = pg.import(trip("9002")).await;
+    let second = pg.import(trip("9003")).await;
+    assert_waits(&twin);
+    assert_waits(&second);
+    sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+        .bind(twin.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let third = pg.import(trip("9004")).await;
+    let second = repost(&pg, second.id(), false).await.unwrap();
+
+    assert_eq!(third.stock().status(), StockStatus::Requested);
+    assert_eq!(second.stock().status(), StockStatus::Requested);
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_rejection = 'insufficient_stock'
+         WHERE ticket_id = $1",
+    )
+    .bind(twin.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_waits(&pg.import(trip("9005")).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_removed_for_another_reason_does_not_free_the_next_trip(pool: PgPool) {
+    let pg = with_linked_codes(&pool).await;
+    let trip = |external_id: &str| RegisterTicketRequest {
+        external_id: external_id.to_string(),
+        ..another(&pg)
+    };
+    let before = pg.import(trip("9002")).await;
+    sqlx::query(
+        "UPDATE weighing.ticket_stock
+         SET stock_status = 'rejected', stock_rejection = 'possible_duplicate'
+         WHERE ticket_id = $1",
+    )
+    .bind(before.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let remove = async |id: Uuid, minutes: i32| {
+        sqlx::query(
+            "UPDATE weighing.tickets SET deleted_at = now() + make_interval(mins => $2)
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(minutes)
+        .execute(&pool)
+        .await
+        .unwrap();
+    };
+    remove(before.id(), -60).await;
+    create(&pg, manual(&pg)).await;
+    let tried = pg.import(trip("9003")).await;
+    assert_waits(&tried);
+
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, detected_at, reason, reason_set_at, created_at)
+         VALUES ($1, $2, 'in_review', now(), 'test', now(), now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tried.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    remove(tried.id(), 0).await;
+    assert_waits(&pg.import(trip("9004")).await);
+
+    sqlx::query(
+        "UPDATE weighing.ticket_scale_removals SET reason = 'duplicate' WHERE ticket_id = $1",
+    )
+    .bind(tried.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let next = pg.import(trip("9005")).await;
+    assert_eq!(next.stock().status(), StockStatus::Requested);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_typed_ticket_without_a_plate_of_another_day_or_company_holds_nothing(pool: PgPool) {
+    let elsewhere = with_linked_codes(&pool).await;
+    create(&elsewhere, manual(&elsewhere)).await;
+    let pg = with_linked_codes(&pool).await;
+    let day_later = chrono::Duration::days(1);
+    let typed_before_the_rule = create(&pg, manual(&pg)).await;
+    sqlx::query("UPDATE weighing.tickets SET tractor_plate = NULL WHERE id = $1")
+        .bind(typed_before_the_rule.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let another_day = create(
+        &pg,
+        RegisterManualTicketRequest {
+            second_weighing_at: manual(&pg).second_weighing_at + day_later,
+            ..manual(&pg)
+        },
+    )
+    .await;
+    for typed in [typed_before_the_rule, another_day] {
+        assert_eq!(typed.stock().status(), StockStatus::Requested);
+    }
+
+    let ticket = pg.import(another(&pg)).await;
+    let without_plate = pg
+        .import(RegisterTicketRequest {
+            external_id: "9003".to_string(),
+            tractor_plate: None,
+            ..another(&pg)
+        })
+        .await;
+
+    assert_eq!(ticket.stock().status(), StockStatus::Requested);
+    assert_eq!(without_plate.stock().status(), StockStatus::Requested);
 }

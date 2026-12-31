@@ -1,5 +1,7 @@
 import type { Responsible } from "../api/people";
 import type { Observation } from "../api/observations";
+import type { RoutineRun } from "../api/routine-runs";
+import type { Routine } from "../api/routines";
 import type { Task, TaskSummary } from "../api/tasks";
 import type { TaskFile } from "../api/files";
 import type { TimelineEntry } from "../api/timeline";
@@ -8,6 +10,7 @@ import type { components } from "@/lib/api/schema";
 
 type AreaData = components["schemas"]["AreaData"];
 type PersonData = components["schemas"]["PersonData"];
+type AttachmentData = components["schemas"]["AttachmentData"];
 type ObservationData = components["schemas"]["ObservationData"];
 type TaskStepData = components["schemas"]["TaskStepData"];
 type FiguresData = components["schemas"]["FiguresData"];
@@ -20,6 +23,8 @@ export const AREA_ID = "01960000-0000-7000-8000-00000000a001";
 export const SECTOR_ID = "01960000-0000-7000-8000-00000000b001";
 export const TASK_ID = "01960000-0000-7000-8000-00000000c001";
 export const OBSERVATION_ID = "01960000-0000-7000-8000-00000000d001";
+export const ROUTINE_ID = "01960000-0000-7000-8000-00000000e001";
+export const RUN_ID = "01960000-0000-7000-8000-00000000e101";
 
 export function aPerson(overrides: Partial<Responsible> = {}): Responsible & PersonData {
   const userId = overrides.user_id ?? JOAO_ID;
@@ -85,6 +90,7 @@ export function aTask(overrides: Partial<Task> = {}): Task {
     requester: ANA,
     responsibles: [EMPLOYEE_JOAO, EMPLOYEE_PEDRO],
     caller_is_responsible: false,
+    is_new: false,
     priority: "high",
     deadline: "2026-10-20",
     status: "to_do",
@@ -94,6 +100,59 @@ export function aTask(overrides: Partial<Task> = {}): Task {
     cancel_reason: null,
     origin: { kind: "manual", observation_id: null },
     created_at: "2026-10-17T11:00:00Z",
+    ...overrides,
+  };
+}
+
+export function aRoutine(overrides: Partial<Routine> = {}): Routine {
+  return {
+    id: ROUTINE_ID,
+    title: "Tratar as galinhas",
+    area: { id: AREA_ID, name: "Silos e Armazenagem" },
+    sector: null,
+    responsibles: [aResponsible({ name: "João" })],
+    recurrence: { kind: "daily", every_days: null, weekdays: [] },
+    start_date: "2026-10-01",
+    items: [
+      { id: "item-racao", text: "Ração" },
+      { id: "item-agua", text: "Água" },
+      { id: "item-ovos", text: "Ovos" },
+    ],
+    created_at: "2026-10-01T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aRoutineRun(overrides: Partial<RoutineRun> = {}): RoutineRun {
+  const { title, area, sector, responsibles, items } = aRoutine();
+  return {
+    id: RUN_ID,
+    routine_id: ROUTINE_ID,
+    day: "2026-10-17",
+    title,
+    area,
+    sector,
+    responsibles,
+    items: items.map((item) => ({ item_id: item.id, text: item.text, checked: false })),
+    status: "pending",
+    not_done: false,
+    late: false,
+    concluded_by: null,
+    concluded_at: null,
+    caller_is_responsible: true,
+    ...overrides,
+  };
+}
+
+export function concludedRun(run: RoutineRun, checked: readonly string[], overrides: Partial<RoutineRun> = {}): RoutineRun {
+  return {
+    ...run,
+    items: run.items.map((item) => ({ ...item, checked: checked.includes(item.item_id) })),
+    status: "done",
+    not_done: false,
+    concluded_by: { user_id: ME_ID, name: "João", member: true },
+    concluded_at: "2026-10-17T11:12:00Z",
     ...overrides,
   };
 }
@@ -146,6 +205,20 @@ export function aComment(id: string, text: string, overrides: Partial<TimelineEn
 
 export function theComment({ id, at, author, comment }: TimelineEntry) {
   return { id, at, author, text: "", edited_at: null, editable: false, ...comment };
+}
+
+export function anAttachment(overrides: Partial<AttachmentData> = {}): AttachmentData {
+  return {
+    id: "attachment-1",
+    kind: "photo",
+    content_type: "image/jpeg",
+    size_bytes: 1_887_437,
+    uploaded_by: ANA,
+    uploaded_at: "2026-10-17T11:33:00Z",
+    removed_by: null,
+    removed_at: null,
+    ...overrides,
+  };
 }
 
 export function anObservation(overrides: Partial<ObservationData> = {}): ObservationData {

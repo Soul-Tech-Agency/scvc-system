@@ -68,9 +68,11 @@ async fn issue(world: &World, vehicles: Vec<VehicleInput>) -> Result<Invoice, Us
             &actor(world),
             IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles,
+                confirm_second_note: false,
             },
         )
         .await
@@ -86,8 +88,10 @@ async fn preview(
             &actor(world),
             PreviewInvoiceRequest::Issue {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 vehicles,
+                confirm_second_note: false,
             },
         )
         .await
@@ -402,6 +406,7 @@ async fn a_retry_sends_the_plates_with_the_ufs_of_the_first_issue() {
                 id: rejected.id(),
                 additional_info: None,
                 document_sha256: None,
+                confirm_second_note: false,
             },
         )
         .await
@@ -421,6 +426,7 @@ async fn a_retry_sends_the_plates_with_the_ufs_of_the_first_issue() {
             PreviewInvoiceRequest::Retry {
                 id: retried.id(),
                 additional_info: None,
+                confirm_second_note: false,
             },
         )
         .await

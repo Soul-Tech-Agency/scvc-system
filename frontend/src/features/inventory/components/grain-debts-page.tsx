@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useId, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 
 import { type MenuEntry, ActionsMenu } from "@/components/shared/actions-menu";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
@@ -34,6 +34,7 @@ import {
 import {
   GRAIN_DEBTS_TITLE,
   GRAIN_DEBT_TEXTS,
+  OFFSET_TEXTS,
   chargedStatusText,
   debtKey,
   debtName,
@@ -43,12 +44,15 @@ import {
   openTabName,
   partnerName,
   productHarvestText,
+  waiveTexts,
   type PartialCharge,
 } from "../lib/grain-debts";
 import { isForbidden } from "../lib/page-errors";
 import { balanceQuery } from "../lib/stock-params";
 import { GrainDebtChargeDialog } from "./grain-debt-charge-dialog";
 import { GrainDebtHistory } from "./grain-debt-history";
+import { GrainDebtOffsetDialog } from "./grain-debt-offset-dialog";
+import { GrainDebtWaiveDialog } from "./grain-debt-waive-dialog";
 import { OwnerName, PartnerFilter } from "./grain-debt-parts";
 import { GrainDebtSummary } from "./grain-debt-summary";
 import { HarvestFilter, ProductFilter } from "./stock-filters";
@@ -114,26 +118,6 @@ function ResidueNote() {
   );
 }
 
-function ShareholderAction({ full }: { full: boolean }) {
-  const id = useId();
-  return (
-    <span className="flex flex-col items-end gap-1">
-      <Button
-        type="button"
-        variant="outline"
-        disabled
-        aria-describedby={id}
-        className={full ? "w-full" : undefined}
-      >
-        {GRAIN_DEBT_TEXTS.shareholderAccount}
-      </Button>
-      <span id={id} className="text-xs text-muted-foreground">
-        {GRAIN_DEBT_TEXTS.shareholderUnavailable}
-      </span>
-    </span>
-  );
-}
-
 function InlineAction({
   debt,
   canCharge,
@@ -145,9 +129,8 @@ function InlineAction({
   full: boolean;
   onCharge: (debt: GrainDebt) => void;
 }) {
-  if (debt.owner_is_shareholder) return <ShareholderAction full={full} />;
-  if (debt.is_residue) return <ResidueNote />;
-  if (!canCharge || !debt.actions.charge) return null;
+  if (!canCharge) return null;
+  if (!debt.actions.charge) return debt.is_residue ? <ResidueNote /> : null;
   return (
     <Button
       type="button"
@@ -161,12 +144,47 @@ function InlineAction({
   );
 }
 
-function useMenuEntries() {
+function OffsetAction({
+  debt,
+  full,
+  onOffset,
+}: {
+  debt: GrainDebt;
+  full: boolean;
+  onOffset: (debt: GrainDebt) => void;
+}) {
+  if (!debt.actions.offset || debt.offset_sources.length === 0) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      aria-label={`${OFFSET_TEXTS.action}: ${debtName(debt)}`}
+      className={full ? "flex-1" : undefined}
+      onClick={() => onOffset(debt)}
+    >
+      {OFFSET_TEXTS.action}
+    </Button>
+  );
+}
+
+function OtherBalance({ debt }: { debt: GrainDebt }) {
+  if (debt.offset_sources.length === 0) return null;
+  return (
+    <span className="text-sm text-muted-foreground">
+      {debt.actions.offset ? OFFSET_TEXTS.hasBalance : OFFSET_TEXTS.ownerDecides}
+    </span>
+  );
+}
+
+function useMenuEntries(onWaive: (debt: GrainDebt) => void) {
   const canSeeBalances = useCan("stock_balance:read");
   const canSeeMovements = useCan("movement:read");
   return (debt: GrainDebt): MenuEntry[] => {
     const query = balanceQuery(debt);
     return [
+      ...(debt.actions.waive
+        ? [{ kind: "action" as const, label: waiveTexts(debt).action, onSelect: () => onWaive(debt) }]
+        : []),
       ...(canSeeBalances
         ? [{ kind: "link" as const, label: GRAIN_DEBT_TEXTS.seeBalance, href: `/estoque/saldos?${query}` }]
         : []),
@@ -204,18 +222,21 @@ function OpenDebts({
   const debtsError = usePageError(debts);
   const ownerName = usePartnerChipName(filters.dono);
   const harvestName = useHarvestChipName(filters.safra);
-  const menuFor = useMenuEntries();
+  const [waiving, setWaiving] = useState<GrainDebt | null>(null);
+  const menuFor = useMenuEntries(setWaiving);
   const list = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const [charging, setCharging] = useState<{ debt: GrainDebt; index: number } | null>(null);
   const [open, setOpen] = useState(false);
   const [charged, setCharged] = useState(false);
+  const [offsetting, setOffsetting] = useState<GrainDebt | null>(null);
 
   if (isForbidden(debtsError)) return <ForbiddenState />;
 
   const rows = debts.data?.data;
   const currentRows = () => queryClient.getQueryData<GrainDebtPage>(grainDebtKeys.list(params))?.data ?? [];
   const isFiltered = activeKeys.length > 0;
+  const waivingNow = waiving && (rows?.find((row) => debtKey(row) === debtKey(waiving)) ?? waiving);
 
   const startCharge = (debt: GrainDebt) => {
     setCharged(false);
@@ -241,6 +262,7 @@ function OpenDebts({
   const actionsCell = (debt: GrainDebt, full: boolean) => (
     <div data-debt-actions="" className={full ? "flex items-center gap-2" : "flex items-center justify-end gap-2"}>
       <InlineAction debt={debt} canCharge={isOwner} full={full} onCharge={startCharge} />
+      <OffsetAction debt={debt} full={full} onOffset={setOffsetting} />
       <ActionsMenu label={menuLabel(debt)} entries={menuFor(debt)} className={full ? "size-11" : undefined} />
     </div>
   );
@@ -266,7 +288,12 @@ function OpenDebts({
       id: "product",
       header: "Produto · Safra",
       meta: { className: "whitespace-normal max-lg:hidden" },
-      cell: (info) => productHarvestText(info.row.original),
+      cell: (info) => (
+        <span className="flex flex-col gap-1">
+          <span>{productHarvestText(info.row.original)}</span>
+          <OtherBalance debt={info.row.original} />
+        </span>
+      ),
     }),
     helper.display({
       id: "owes",
@@ -354,6 +381,7 @@ function OpenDebts({
               <OpenBadge />
             </div>
             <span className="text-sm text-muted-foreground">{productHarvestText(debt)}</span>
+            <OtherBalance debt={debt} />
             <span className="flex items-baseline gap-1">
               <span aria-hidden="true">Deve</span>
               <OwesQuantity debt={debt} layout="inline" />
@@ -362,6 +390,8 @@ function OpenDebts({
           </div>
         )}
       />
+      {waivingNow ? <GrainDebtWaiveDialog debt={waivingNow} onClose={() => setWaiving(null)} /> : null}
+      {offsetting ? <GrainDebtOffsetDialog debt={offsetting} onClose={() => setOffsetting(null)} /> : null}
       <GrainDebtChargeDialog
         open={open}
         onOpenChange={setOpen}

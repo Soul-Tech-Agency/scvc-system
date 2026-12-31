@@ -56,6 +56,7 @@ async fn allocate(
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                due_on: None,
                 version: None,
                 confirm_end_allocations: None,
                 confirm_over_contract: None,
@@ -148,6 +149,35 @@ impl UnitOfWork for RefusingUnitOfWork {
             return Err(RepositoryError::Conflict("contract".to_string()));
         }
         UnitOfWork::commit(self.store.as_ref(), changes).await
+    }
+}
+
+#[tokio::test]
+async fn a_load_of_a_closed_month_waits_and_is_priced_after_the_reopen() {
+    for (closed, of) in [("2026-03-01", "the load"), ("2026-04-01", "its bill")] {
+        let kit = Kit::new();
+        let contract = at_the_lousa(&kit);
+        kit.board_price(kit.soybean.id, "2026-03-01T11:00:00Z", 6_000);
+        let waiting = left_waiting(&kit, &contract, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date(closed));
+        let usecase = PriceWaitingLoadsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let system = Actor::system(None, kit.company_id);
+
+        let priced = usecase
+            .handle(&system, PriceWaitingLoadsRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(priced.data, 0, "{of}");
+        assert_eq!(kit.store.state().sales, [waiting]);
+
+        kit.store.seed(|state| state.month_closes.clear());
+        let priced = usecase
+            .handle(&system, PriceWaitingLoadsRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(priced.data, 1, "{of}");
     }
 }
 

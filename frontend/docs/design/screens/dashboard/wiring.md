@@ -21,7 +21,7 @@ Hours are of one agent, with its tests and GitHub runs, without review rounds. T
 
 | Slice | Ready | To do | Files | Waits for | Alone in a publish? | Hours |
 |---|---|---|---|---|---|---|
-| **G3b** "Editar" | **done**: `home.md`, "Editar" | nothing | `components/edit-grid.tsx`, `lib/grid/use-draft.ts`, `lib/use-leave-guard.ts` | G1 and G2 in production | only together with G3a | |
+| **G3b** "Editar" | **done**: `home.md`, "Editar" | nothing | `components/edit-grid.tsx`, `lib/grid/use-draft.ts`, `src/lib/use-leave-guard.ts` | G1 and G2 in production | only together with G3a | |
 | **G4** dragging on the grid | **done**: `home.md`, "Editar". Dragging from the gallery comes with G5 | nothing | `components/use-drag.ts` | G3b | with G3b | |
 | **G5** gallery | **done**: `home.md`, "Editar". A new kind joins with its items in `galleryGroups`, and its options beside `CardPanel` in `edit-grid.tsx` | nothing | `lib/gallery.ts`, `components/gallery.tsx`, `components/card-panel.tsx` | G3b; G4 for the drag from the gallery | yes | 2.5 |
 | **G6** phone | **done**: `home.md`, "Editar", "On the phone" | nothing | `lib/use-wide-grid.ts`, `components/edit-grid.tsx` | G5 | yes | |

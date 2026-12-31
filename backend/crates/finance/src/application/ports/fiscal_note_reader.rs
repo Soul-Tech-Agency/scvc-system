@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::UseCaseError;
-use shared_kernel::nfe::{CompanyRole, Duplicata};
+use shared_kernel::nfe::{CompanyRole, Duplicata, NoteReading};
 use uuid::Uuid;
 
 /// The finance operation a note is linked to in `fiscal.invoice_operations`.
@@ -43,10 +43,14 @@ pub struct NoteForTitle {
     /// The note's number (`nNF`), for the default description.
     pub number: String,
     pub issued_on: NaiveDate,
+    /// The month a late note was recorded in, instead of its own, which was closed.
+    pub recorded_month: Option<NaiveDate>,
     /// The note's total in cents.
     pub total: i64,
     /// `Recipient` makes a payable, `Issuer` a receivable.
     pub company_role: CompanyRole,
+    /// A CT-e, a transport note.
+    pub cte: bool,
     /// The company's partner, not removed, whose document is the note's counterpart (the issuer
     /// when the company is the recipient, the recipient otherwise). `app` resolves it from the
     /// counterpart document through `party` (ADR 0018 S4); `None` answers `partner_missing`.
@@ -56,12 +60,37 @@ pub struct NoteForTitle {
     pub duplicatas: Vec<Duplicata>,
     pub operation: Option<(NoteOperationKind, Uuid)>,
     pub mark: NoteMark,
+    /// The digest of the kept XML, which tells that it is still the file `reading` read.
+    pub xml_sha256: Option<String>,
     /// `false` for a removed note: finance treats it as not found.
     pub active: bool,
 }
 
-/// The read port finance calls for "Criar conta a pagar/receber a partir das duplicatas";
-/// `app` implements it over a fiscal public query plus `party` (ADR 0018 slice S5).
+impl NoteForTitle {
+    pub fn month(&self) -> NaiveDate {
+        self.recorded_month.unwrap_or(self.issued_on)
+    }
+
+    /// The purchase the note is linked to, whatever its status.
+    pub fn linked_purchase(&self) -> Option<Uuid> {
+        self.operation
+            .filter(|(kind, _)| *kind == NoteOperationKind::Purchase)
+            .map(|(_, id)| id)
+    }
+
+    /// With `purchase`, the one that uses the note, in place of the link: the link may be to a
+    /// canceled purchase, or not have arrived yet.
+    pub fn used_by(mut self, purchase: Option<Uuid>) -> Self {
+        if self.operation.is_none() || self.linked_purchase().is_some() {
+            self.operation = purchase.map(|id| (NoteOperationKind::Purchase, id));
+        }
+        self
+    }
+}
+
+/// The read port finance calls for "Criar conta a pagar/receber a partir das duplicatas" and for
+/// the purchase opened from a note; `app` implements it over a fiscal public query plus `party`
+/// (ADR 0018 slice S5).
 #[async_trait]
 pub trait FiscalNoteReader: Send + Sync {
     /// The note of `invoice_id` in `company_id`, or `None` (unknown, or of another company).
@@ -70,4 +99,13 @@ pub trait FiscalNoteReader: Send + Sync {
         company_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<Option<NoteForTitle>, UseCaseError>;
+
+    /// Whether the note is an entry (`tpNF` 0) or an exit, and one of a sale for future delivery or
+    /// not, from its kept XML; `None` when the file can't be read any more. It reads the file
+    /// storage, so never call it under a lock.
+    async fn reading(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<NoteReading>, UseCaseError>;
 }

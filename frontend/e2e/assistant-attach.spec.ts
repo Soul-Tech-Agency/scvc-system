@@ -111,7 +111,7 @@ test.describe("Anexar pelo assistente", () => {
     await page.locator("input[type=file]").setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
     await page.getByRole("button", { name: "Anexar 1 arquivo" }).click();
     await expect(page.getByText("Nada foi guardado deste arquivo.")).toBeVisible();
-    await page.getByRole("button", { name: "Tentar de novo os 1" }).click();
+    await page.getByRole("button", { name: "Tentar de novo", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).toBeVisible();
   });
 

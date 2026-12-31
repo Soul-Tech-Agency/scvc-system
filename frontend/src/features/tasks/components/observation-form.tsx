@@ -3,19 +3,23 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCheck, CheckCircle2, ChevronRight, CircleAlert, OctagonAlert, TriangleAlert, type LucideIcon } from "lucide-react";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useRouter } from "next/navigation";
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
+import { Controller, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DISCARD_CHANGES } from "@/components/shared/form-actions";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
+import { UploadAnnouncer } from "@/components/shared/upload-announcer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,12 +42,15 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
+import { plainView } from "@/lib/upload-view";
 import { useFormRouter } from "@/lib/use-form-router";
+import { LEAVE_WHILE_SAVING, useLeaveGuard } from "@/lib/use-leave-guard";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
-import { fetchSector, useSectors, type Sector } from "../api/areas";
+import { fetchSector, useSectors, type Sector, type SectorPage } from "../api/areas";
 import { sectorKeys, tasksKeys } from "../api/keys";
 import {
   useObservation,
@@ -55,12 +62,19 @@ import {
   type RegisterObservationBody,
   type UpdateObservationBody,
 } from "../api/observations";
+import { routineRunQueryOptions, type RoutineRun } from "../api/routine-runs";
 import { taskQueryOptions, type Task } from "../api/tasks";
+import { chosenMedia, mediaName, useReducedPhotos, type ChosenMedia } from "../lib/chosen-media";
+import { keepFilesToSend } from "../lib/files-to-send";
+import { roundParams, roundUrl, type RoundView } from "../lib/inspection-round";
 import {
+  INSPECTION_PATH,
   OBSERVATIONS_PATH,
   OBSERVATION_SITUATION_LABELS,
   PRIORITY_LABELS,
+  TODAY_PATH,
   observationHref,
+  routineRunHref,
   taskHref,
 } from "../lib/labels";
 import {
@@ -78,10 +92,11 @@ import { TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { refOf, type Responsible } from "../api/people";
 import { defaultResponsibles } from "../lib/caretakers";
 import { personLabel, responsiblesText } from "../lib/person-label";
+import { forgetRunChecks, unrecordedItems } from "../lib/run-checks";
+import { MediaChooser } from "./media-chooser";
 import { ResponsibleCombobox } from "./responsible-combobox";
 import { TextLink } from "@/components/shared/text-link";
 
-export const INSPECTION_RETURN_PATH = "/tarefas/vistoria";
 export const NEW_TITLE = "Nova observação";
 export const EDIT_TITLE = "Editar observação";
 export const INSPECTION_LINE = "Na vistoria de hoje";
@@ -93,6 +108,12 @@ export const OPENED_TASK_NOTE = "Mudar a situação da observação não muda a 
 export const REFRESH_LISTS = "Atualizar listas";
 export const SAVED_TOAST = "Observação registrada.";
 export const EDITED_TOAST = "Alterações salvas.";
+export const FILES_STEP = "Fotos e vídeos";
+export const FILES_READY = { photo: "Pronta", video: "Pronto" };
+export const FILES_SENT_LATER = "As fotos e os vídeos são enviados quando você registrar a observação.";
+export const FILES_NOT_SENT =
+  "As fotos e os vídeos da observação ainda não foram enviados. Abra a observação para enviar.";
+export const OPEN_OBSERVATION = "Abrir observação";
 
 export const SITUATION_HELP: Record<ObservationSituation, string> = {
   ok: "OK: o que está bom.",
@@ -523,10 +544,60 @@ function emptyAction(): ObservationFormInput["action"] {
 }
 
 const urlParsers = {
-  setor: parseAsString,
+  ...roundParams,
   tarefa: parseAsString,
+  execucao: parseAsString,
+  fiz: parseAsArrayOf(parseAsString),
   situacao: parseAsStringLiteral(SITUATION_VALUES),
 };
+
+type RecordedOn = {
+  id: string;
+  href: string;
+  formId: string;
+  line: string;
+  seeLabel: string;
+  body: Pick<RegisterObservationBody, "task_id" | "routine_run_id">;
+  sector: { id: string; name: string } | null;
+  sectorRequired: boolean;
+  situation: ObservationSituation | "";
+  text: string;
+};
+
+function onTask(task: Task): RecordedOn {
+  return {
+    id: task.id,
+    href: taskHref(task.id),
+    formId: `observacao:tarefa:${task.id}`,
+    line: `Na tarefa nº ${task.number}: ${task.title}`,
+    seeLabel: "Ver a tarefa",
+    body: { task_id: task.id },
+    sector: task.sector,
+    sectorRequired: false,
+    situation: "",
+    text: "",
+  };
+}
+
+function onRun(run: RoutineRun, sectors: SectorPage | undefined, marked: readonly string[]): RecordedOn {
+  const alsoDone = unrecordedItems(run, marked).map((item) => item.text);
+  const wasRemoved =
+    sectors !== undefined &&
+    sectors.data.length >= sectors.meta.total &&
+    !sectors.data.some((sector) => sector.id === run.sector?.id);
+  return {
+    id: run.id,
+    href: routineRunHref(run.id),
+    formId: `observacao:execucao:${run.id}`,
+    line: `Na rotina ${run.title}, ${formatCalendarDate(run.day)}`,
+    seeLabel: "Ver a rotina",
+    body: { routine_run_id: run.id },
+    sector: wasRemoved ? null : run.sector,
+    sectorRequired: true,
+    situation: "done",
+    text: alsoDone.length > 0 ? `Fiz também: ${alsoDone.join(", ")}` : "",
+  };
+}
 
 export function NewObservationPage() {
   return <NewObservation key={useActiveCompany()?.company.id} />;
@@ -535,20 +606,35 @@ export function NewObservationPage() {
 function NewObservation() {
   const [url] = useQueryStates(urlParsers);
   const canCreate = useCan("observation:create");
+  const sectors = useSectors();
   const task = useQuery({ ...taskQueryOptions(url.tarefa ?? ""), enabled: url.tarefa !== null });
+  const run = useQuery({ ...routineRunQueryOptions(url.execucao ?? ""), enabled: Boolean(url.execucao) });
+  const record = url.tarefa ? task : run;
 
-  if (!url.tarefa) return canCreate ? <NewObservationForm task={null} sectorPreset={url.setor} situationPreset={url.situacao} /> : <ForbiddenState />;
-  if (task.isLoadingError && isApiError(task.error) && task.error.status === 403) return <ForbiddenState />;
-  if (task.isLoadingError && isApiError(task.error) && task.error.status === 404) return <NotFoundState listName="Tarefas" listHref="/tarefas/minhas" />;
-  if (task.isLoadingError) {
+  if (!url.tarefa && !url.execucao) {
+    return canCreate ? (
+      <NewObservationForm parent={null} sectorPreset={url.setor} situationPreset={url.situacao} roundView={url.ver} />
+    ) : (
+      <ForbiddenState />
+    );
+  }
+  if (record.isLoadingError && isApiError(record.error) && record.error.status === 403) return <ForbiddenState />;
+  if (record.isLoadingError && isApiError(record.error) && record.error.status === 404) {
+    return url.tarefa ? (
+      <NotFoundState listName="Tarefas" listHref="/tarefas/minhas" />
+    ) : (
+      <NotFoundState listName="Hoje" listHref={TODAY_PATH} />
+    );
+  }
+  if (record.isLoadingError) {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
         <PageHeader title={NEW_TITLE} />
-        <ErrorAlert message={task.error.message} onRetry={() => void task.refetch()} />
+        <ErrorAlert message={record.error.message} onRetry={() => void record.refetch()} />
       </div>
     );
   }
-  if (!task.data) {
+  if (!record.data || (run.data && sectors.isPending)) {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
         <PageHeader title={NEW_TITLE} />
@@ -556,52 +642,102 @@ function NewObservation() {
       </div>
     );
   }
-  const responsible = task.data.caller_is_responsible;
-  if (!canCreate && !responsible) return <ForbiddenState />;
-  return <NewObservationForm task={task.data} sectorPreset={url.setor} situationPreset={url.situacao} />;
+  if (!canCreate && !record.data.caller_is_responsible) return <ForbiddenState />;
+  const parent = task.data ? onTask(task.data) : run.data ? onRun(run.data, sectors.data, url.fiz ?? []) : null;
+  return (
+    <NewObservationForm parent={parent} sectorPreset={url.setor} situationPreset={url.situacao} roundView={url.ver} />
+  );
+}
+
+const LEAVE_UNSAVED = {
+  title: "Sair sem registrar a observação?",
+  files: "As fotos e os vídeos que você escolheu serão perdidos.",
+  textAndFiles: "O que você digitou e as fotos e os vídeos que você escolheu serão perdidos.",
+};
+
+const OBSERVATION_FIELDS = ["sector_id", "point", "situation", "text", "date"] as const;
+
+function LeaveQuestion({ form, hasDraft, isSaving }: { form: Form; hasDraft: boolean; isSaving: boolean }) {
+  const { dirtyFields } = useFormState({ control: form.control });
+  const files = useWatch({ control: form.control, name: "files" });
+  const losesText = !hasDraft && OBSERVATION_FIELDS.some((name) => dirtyFields[name]);
+  const losesFiles = files.some(({ view }) => view.status !== "refused");
+  const guard = useLeaveGuard(losesText || losesFiles);
+  const filesLost = losesText ? LEAVE_UNSAVED.textAndFiles : LEAVE_UNSAVED.files;
+  const question = isSaving
+    ? LEAVE_WHILE_SAVING
+    : {
+        title: LEAVE_UNSAVED.title,
+        description: losesFiles ? filesLost : DISCARD_CHANGES.description,
+        confirm: UPLOAD_TEXTS.leave,
+        cancel: DISCARD_CHANGES.cancel,
+      };
+
+  return (
+    <ConfirmDialog
+      open={guard.asking}
+      onOpenChange={(open) => (open ? undefined : guard.stay())}
+      title={question.title}
+      description={question.description}
+      confirmLabel={question.confirm}
+      cancelLabel={question.cancel}
+      onConfirm={guard.leave}
+    />
+  );
 }
 
 function NewObservationForm({
-  task,
+  parent,
   sectorPreset,
   situationPreset,
+  roundView,
 }: {
-  task: Task | null;
+  parent: RecordedOn | null;
   sectorPreset: string | null;
   situationPreset: ObservationSituation | null;
+  roundView: RoundView | null;
 }) {
   const router = useFormRouter();
+  const { push } = useRouter();
   const queryClient = useQueryClient();
-  const register = useRegisterObservation(task?.id);
-  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_OBSERVATION_PATH, task?.id);
+  const active = useActiveCompany();
+  const register = useRegisterObservation(parent?.id);
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_OBSERVATION_PATH, parent?.id);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
   const canRead = useCan("observation:read");
   const [today] = useState(() => todayInBrasilia());
-  const [locked, setLocked] = useState(sectorPreset !== null && task === null);
+  const [locked, setLocked] = useState(sectorPreset !== null && parent === null);
   const [top, setTop] = useState<TopAlert | null>(null);
   const lockedSector = useQuery({
     queryKey: sectorKeys.detail(sectorPreset ?? ""),
     queryFn: ({ signal }) => fetchSector(sectorPreset ?? "", signal),
-    enabled: sectorPreset !== null && task === null,
+    enabled: sectorPreset !== null && parent === null,
   });
   const sectors = useSectors();
-  const inspection = task === null;
-  const cancelPath = task ? taskHref(task.id) : OBSERVATIONS_PATH;
+  const sectorRequired = parent?.sectorRequired ?? true;
+  const backHref = (sectorId: string | null) =>
+    parent?.href ?? roundUrl(INSPECTION_PATH, { setor: sectorId, ver: roundView });
+  const hasPreset = sectorPreset !== null || parent !== null || situationPreset !== null;
   const form = useForm<ObservationFormInput>({
-    resolver: zodResolver(observationSchema({ today, sectorRequired: inspection })),
+    resolver: zodResolver(observationSchema({ today, sectorRequired })),
     mode: "onTouched",
     defaultValues: {
-      sector_id: sectorPreset ?? task?.sector?.id ?? null,
+      sector_id: sectorPreset ?? parent?.sector?.id ?? null,
       point: "",
-      situation: situationPreset ?? "",
-      text: "",
+      situation: situationPreset ?? parent?.situation ?? "",
+      text: parent?.text ?? "",
       date: today,
       openTask: false,
       action: { ...emptyAction(), priority: situationPreset ? SUGGESTED_PRIORITY[situationPreset] : "" },
+      files: [],
     },
   });
   const finding = useFindingBehavior(form, [], false);
+  const files = useWatch({ control: form.control, name: "files" });
+  const setFiles = (next: (now: ChosenMedia[]) => ChosenMedia[]) =>
+    form.setValue("files", next(form.getValues("files")), { shouldDirty: true });
+  useReducedPhotos(files, (photo) => setFiles((now) => now.map((each) => (each.key === photo.key ? photo : each))));
   const sectorId = useWatch({ control: form.control, name: "sector_id" });
   const current = sectors.data?.data.find((sector) => sector.id === sectorId) ?? (lockedSector.data?.id === sectorId ? lockedSector.data : null);
   const seenSector = useRef<string | null>(null);
@@ -614,7 +750,7 @@ function NewObservationForm({
   }, [current, finding]);
 
   if (locked && lockedSector.isLoadingError && isApiError(lockedSector.error) && lockedSector.error.status === 404) {
-    return <NotFoundState listName="Observações" listHref={OBSERVATIONS_PATH} />;
+    return <NotFoundState listName="Vistoria" listHref={INSPECTION_PATH} />;
   }
 
   const onSubmit = async (values: ObservationFormInput) => {
@@ -625,19 +761,32 @@ function NewObservationForm({
       ...(values.sector_id ? { sector_id: values.sector_id } : {}),
       ...(values.point.trim() ? { point: values.point.trim() } : {}),
       ...(values.date !== today ? { date: values.date } : {}),
-      ...(task ? { task_id: task.id } : {}),
+      ...parent?.body,
       ...(opensTask(values) ? { action: actionBody(values.action) } : {}),
     };
     try {
       const { observation, alreadySaved } = await register.mutateAsync({ ...body, answerLost: answerLost.current });
       answerLost.current = false;
       outcome.saved(alreadySaved, savedToast(observation));
+      if (parent?.text) forgetRunChecks(active, parent.id);
+      const isFromRound = parent === null && sectorPreset !== null;
+      const href = roundUrl(
+        observationHref(observation.id),
+        isFromRound ? { setor: observation.sector?.id ?? null, ver: roundView } : {},
+      );
+      const toSend = form.getValues("files").filter(({ view }) => view.status !== "refused");
+      if (toSend.length > 0) keepFilesToSend(observation.id, toSend);
       const activeCompanyId = getActiveCompanyId();
-      if (activeCompanyId && activeCompanyId !== companyId) {
+      const isElsewhere = activeCompanyId !== null && activeCompanyId !== companyId;
+      if (toSend.length > 0 && outcome.hasLeft() && !outcome.signedOut()) {
+        const openIt = { label: OPEN_OBSERVATION, onClick: () => push(href) };
+        notify.error(FILES_NOT_SENT, isElsewhere ? {} : { action: openIt });
+      }
+      if (isElsewhere) {
         router.push(OBSERVATIONS_PATH);
         return;
       }
-      router.push(task ? taskHref(task.id) : observationHref(observation.id));
+      router.push(toSend.length > 0 ? href : backHref(observation.sector?.id ?? null));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error) && error.status === 404) setTop({ message: error.message, refresh: true });
@@ -649,15 +798,14 @@ function NewObservationForm({
 
   const earlierRecordActions = (
     <EarlierRecordActions
-      href={task ? taskHref(task.id) : canRead ? OBSERVATIONS_PATH : undefined}
-      label={task ? "Ver a tarefa" : "Ver observações"}
+      href={parent?.href ?? (canRead ? OBSERVATIONS_PATH : undefined)}
+      label={parent?.seeLabel ?? "Ver observações"}
       onRegisterAsNew={() => {
         renewKey();
         answerLost.current = false;
       }}
     />
   );
-  const contextLine = task ? `Na tarefa nº ${task.number}: ${task.title}` : INSPECTION_LINE;
   const action = (
     <ActionFields
       form={form}
@@ -674,7 +822,7 @@ function NewObservationForm({
     {
       id: "observacao",
       title: "A observação",
-      fields: ["sector_id", "point", "situation", "text", "date"],
+      fields: OBSERVATION_FIELDS,
       render: () => (
         <>
           {earlierRecordActions}
@@ -686,11 +834,11 @@ function NewObservationForm({
             sector={
               <SectorField
                 form={form}
-                required={inspection}
+                required={sectorRequired}
                 locked={locked ? (lockedSector.data ?? null) : null}
                 lockedLoading={locked && lockedSector.isPending}
                 onUnlock={() => setLocked(false)}
-                selectedLabel={current?.name ?? task?.sector?.name ?? null}
+                selectedLabel={current?.name ?? parent?.sector?.name ?? null}
                 onSector={finding.applySector}
               />
             }
@@ -724,11 +872,38 @@ function NewObservationForm({
         </>
       ),
     },
+    {
+      id: "arquivos",
+      title: FILES_STEP,
+      optional: true,
+      fields: ["files"],
+      sensitive: [{ name: "files", label: "fotos e vídeos", file: true }],
+      render: () => (
+        <>
+          {earlierRecordActions}
+          <MediaChooser
+            items={files}
+            waitingText={FILES_READY}
+            onFiles={(added) => setFiles((now) => [...now, ...chosenMedia(added, now)])}
+            onRetry={(key) =>
+              setFiles((now) =>
+                now.map((each) => (each.key === key ? { ...each, view: plainView("preparing", each.file.size) } : each)),
+              )
+            }
+            onRemove={(key) => setFiles((now) => now.filter((each) => each.key !== key))}
+          />
+          <p className="text-sm text-muted-foreground">{FILES_SENT_LATER}</p>
+          {files.length > 0 ? (
+            <UploadAnnouncer uploads={files.map((item) => ({ key: item.key, name: mediaName(item), view: item.view }))} />
+          ) : null}
+        </>
+      ),
+    },
   ];
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <PageHeader title={NEW_TITLE} description={contextLine} />
+      <PageHeader title={NEW_TITLE} description={parent?.line ?? INSPECTION_LINE} />
       {top ? (
         <TopAlertView
           alert={top}
@@ -742,16 +917,17 @@ function NewObservationForm({
         form={form}
         steps={steps}
         mode="steps"
-        formId={task ? `observacao:tarefa:${task.id}` : "observacao:vistoria"}
+        formId={parent?.formId ?? "observacao:vistoria"}
         draftVersion={1}
         submitLabel="Registrar observação"
         pendingLabel="Registrando…"
         onSubmit={onSubmit}
-        onCancel={() => router.push(cancelPath)}
+        onCancel={() => router.push(backHref(sectorPreset))}
         apiErrors={API_ERRORS}
-        hasPreset={sectorPreset !== null || task !== null || situationPreset !== null}
+        hasPreset={hasPreset}
         filledByForm={["action.responsibles", "action.priority"]}
       />
+      {register.isSuccess ? null : <LeaveQuestion form={form} hasDraft={!hasPreset} isSaving={register.isPending} />}
     </div>
   );
 }
@@ -793,6 +969,7 @@ function inputOf(observation: Observation): ObservationFormInput {
     date: observation.date,
     openTask: false,
     action: { ...emptyAction(), priority: SUGGESTED_PRIORITY[observation.situation] },
+    files: [],
   };
 }
 
@@ -837,14 +1014,16 @@ function EditObservationForm({ observation }: { observation: Observation }) {
   const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdateObservation(observation.id);
+  const [round] = useQueryStates(roundParams);
   const [today] = useState(() => todayInBrasilia());
   const [top, setTop] = useState<string | null>(null);
   const sectors = useSectors();
+  const sectorRequired = observation.record_of.kind !== "task";
   const form = useForm<ObservationFormInput>({
     resolver: zodResolver(
       observationSchema({
         today,
-        sectorRequired: observation.record_of.kind === "inspection",
+        sectorRequired,
         withAction: observation.opened_task === null,
       }),
     ),
@@ -854,7 +1033,7 @@ function EditObservationForm({ observation }: { observation: Observation }) {
   const finding = useFindingBehavior(form, [], false);
   const sectorId = useWatch({ control: form.control, name: "sector_id" });
   const current = sectors.data?.data.find((sector) => sector.id === sectorId) ?? null;
-  const leave = () => router.push(observationHref(observation.id));
+  const leave = () => router.push(roundUrl(observationHref(observation.id), round));
 
   const onSubmit = async (values: ObservationFormInput) => {
     setTop(null);
@@ -887,7 +1066,7 @@ function EditObservationForm({ observation }: { observation: Observation }) {
           sector={
             <SectorField
               form={form}
-              required={observation.record_of.kind === "inspection"}
+              required={sectorRequired}
               locked={null}
               lockedLoading={false}
               onUnlock={() => undefined}

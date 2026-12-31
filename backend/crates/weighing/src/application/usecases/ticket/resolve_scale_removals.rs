@@ -2,22 +2,23 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{
-    ActionPerformed, EventEnvelope, ScaleReviewKind, TicketStockReversalRequested,
-};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, ScaleReviewKind};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
-use super::{AliasReaders, TicketAliasMap, review_notice, scale_removal_action, stock_json};
+use super::repost_due::root_cause;
+use super::{
+    AliasReaders, LastTried, TicketAliasMap, reversal_requested, review_notice,
+    scale_removal_action, stock_json,
+};
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    CapNotice, DueRemoval, Recorded, ReversalCap, TicketKey, TicketRepository,
+    CapNotice, Recorded, ReversalCap, TicketKey, TicketRepository,
 };
 use crate::application::usecases::require_system_caller;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::ticket::{RemovalChange, Ticket};
 use crate::enterprise::value_objects::scale_review::{ReviewReason, ScaleRemovalStatus, daily_cap};
-use crate::enterprise::value_objects::ticket_link::blocking;
 use crate::enterprise::value_objects::weights::moment;
 use shared_kernel::events::ScaleAutoReversalCapReached;
 
@@ -25,7 +26,9 @@ const BATCH: i64 = 100;
 const PAGES_PER_RUN: usize = 10;
 const CAUSE: &str = "scale_removal";
 
-pub struct ResolveScaleRemovalsRequest;
+pub struct ResolveScaleRemovalsRequest<'a> {
+    pub last_tried: &'a LastTried,
+}
 
 pub struct ResolveScaleRemovalsResponse {
     pub data: Vec<Ticket>,
@@ -48,6 +51,9 @@ struct Resolution {
 
 fn action_name(change: &RemovalChange) -> &'static str {
     match change.after.status() {
+        ScaleRemovalStatus::InReview if change.before.status() == ScaleRemovalStatus::InReview => {
+            "weighing.ticket.scale_removal_links_checked"
+        }
         ScaleRemovalStatus::InReview => "weighing.ticket.scale_removal_to_review",
         ScaleRemovalStatus::Reverting => "weighing.ticket.scale_removal_reversal_requested",
         ScaleRemovalStatus::Excluded if change.before.status() == ScaleRemovalStatus::Open => {
@@ -78,21 +84,22 @@ impl ResolveScaleRemovalsUseCase {
     pub async fn handle(
         &self,
         caller: &Caller,
-        _request: ResolveScaleRemovalsRequest,
+        request: ResolveScaleRemovalsRequest<'_>,
     ) -> Result<ResolveScaleRemovalsResponse, UseCaseError> {
         require_system_caller(caller)?;
 
         let mut resolved = Vec::new();
-        let mut after: Option<DueRemoval> = None;
         for _ in 0..PAGES_PER_RUN {
             let due = self
                 .ticket_repository
-                .scale_removals_due(after, BATCH)
+                .scale_removals_due(request.last_tried.get(), BATCH)
                 .await?;
-            let Some(last) = due.last().copied() else {
+            if due.is_empty() {
+                request.last_tried.set(None);
                 break;
-            };
-            for removal in &due {
+            }
+            for removal in due {
+                request.last_tried.set(Some(removal));
                 let key = removal.key;
                 match self.resolve(caller, &key).await {
                     Ok(Some(ticket)) => resolved.push(ticket),
@@ -100,12 +107,11 @@ impl ResolveScaleRemovalsUseCase {
                     Err(error) => tracing::error!(
                         ticket_id = %key.id,
                         company_id = %key.company_id,
-                        %error,
+                        error = %root_cause(&error),
                         "the scale removal could not be resolved; it is tried again next run"
                     ),
                 }
             }
-            after = Some(last);
         }
         Ok(ResolveScaleRemovalsResponse { data: resolved })
     }
@@ -139,18 +145,13 @@ impl ResolveScaleRemovalsUseCase {
             return Ok(None);
         }
         let switched_off = !rechecking && !scale.auto_reversal_covers(pending.detected_at());
-        let read = if switched_off {
-            Ok(Vec::new())
-        } else {
-            self.links.links(key.company_id, key.id).await
-        };
-        let links = match read {
-            Ok(links) => blocking(links, ticket.direction()),
+        let links = match self.links.links(key.company_id, key.id).await {
+            Ok(links) => links,
             Err(error) => {
                 tracing::warn!(
                     ticket_id = %key.id,
                     company_id = %key.company_id,
-                    %error,
+                    error = %root_cause(&error),
                     "the ticket's links could not be read; the episode waits for the next run"
                 );
                 return Ok(None);
@@ -171,18 +172,24 @@ impl ResolveScaleRemovalsUseCase {
                 daily_cap: 0,
             }
         } else {
-            let (daily_cap, cap_reached) = if !switched_off && links.is_empty() {
+            let month_closed =
+                ticket.stock().status().holds_movement() && aliases.closed_month(&ticket).is_some();
+            let free = !switched_off && !month_closed && links.is_empty();
+            let (daily_cap, cap_reached) = if free {
                 self.cap(&scale, now).await?
             } else {
                 (0, false)
             };
-            let gate = if switched_off {
-                Some(ReviewReason::AutoOff)
-            } else {
-                cap_reached.then_some(ReviewReason::DailyCap)
-            };
+            let gates: Vec<ReviewReason> = [
+                (switched_off, ReviewReason::AutoOff),
+                (month_closed, ReviewReason::MonthClosed),
+                (cap_reached, ReviewReason::DailyCap),
+            ]
+            .into_iter()
+            .filter_map(|(holds, reason)| holds.then_some(reason))
+            .collect();
             let stock_before = stock_json(&ticket);
-            let Some(reversal) = ticket.resolve_scale_removal(links, gate, now)? else {
+            let Some(reversal) = ticket.resolve_scale_removal(links, &gates, now)? else {
                 return Ok(None);
             };
             let mut records = Vec::new();
@@ -201,15 +208,7 @@ impl ResolveScaleRemovalsUseCase {
                 }
                 records.push(Recorded {
                     action,
-                    events: vec![EventEnvelope::new(
-                        &actor,
-                        &TicketStockReversalRequested {
-                            residue_movement_id: None,
-                            ticket_id: ticket.id(),
-                            company_id: ticket.company_id(),
-                            movement_id,
-                        },
-                    )],
+                    events: vec![reversal_requested(&actor, &ticket, movement_id)],
                 });
             }
             let cap_notice = (cap_reached && scale.cap_notice_due(now)).then_some(CapNotice {
@@ -256,7 +255,8 @@ impl ResolveScaleRemovalsUseCase {
             daily_cap,
         } = resolution;
         let mut events = Vec::new();
-        if ticket.notify_scale_review(now) {
+        if change.before.status() != ScaleRemovalStatus::InReview && ticket.notify_scale_review(now)
+        {
             events.push(review_notice(
                 actor,
                 scale,
@@ -312,12 +312,12 @@ mod tests {
     use crate::application::usecases::ticket::apply_stock_result::{
         ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
     };
-    use crate::enterprise::value_objects::scale_review::{EventActorKind, RemovalOutcome};
+    use crate::enterprise::value_objects::scale_review::RemovalOutcome;
     use crate::enterprise::value_objects::stock_status::StockStatus;
     use crate::enterprise::value_objects::ticket_link::{
         TicketLink, TicketLinkDetail, TicketLinkKind, TitleRole,
     };
-    use shared_kernel::events::TicketScaleRemovalToReview;
+    use shared_kernel::events::{TicketScaleRemovalToReview, TicketStockReversalRequested};
 
     struct Bench {
         world: World,
@@ -354,7 +354,12 @@ mod tests {
 
         async fn run(&self) -> Vec<Ticket> {
             self.usecase()
-                .handle(&system_caller(), ResolveScaleRemovalsRequest)
+                .handle(
+                    &system_caller(),
+                    ResolveScaleRemovalsRequest {
+                        last_tried: &LastTried::default(),
+                    },
+                )
                 .await
                 .unwrap()
                 .data
@@ -379,6 +384,7 @@ mod tests {
                     reference: Some("123".to_string()),
                     record_id: Some(Uuid::now_v7()),
                     detail,
+                    allocated: false,
                 },
             );
         }
@@ -390,6 +396,15 @@ mod tests {
                 .into_iter()
                 .map(|action| action.action)
                 .collect()
+        }
+
+        /// The state a version with the automatic reversal left while the stock answered.
+        fn reversing_by_the_system(&self, ticket: &Ticket) {
+            self.world.store.update_ticket(ticket.id(), |ticket| {
+                ticket
+                    .resolve_scale_removal(Vec::new(), &[], Utc::now())
+                    .unwrap();
+            });
         }
 
         async fn answer_reversed(&self, ticket: &Ticket) {
@@ -412,59 +427,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_posted_ticket_with_nothing_linked_is_reverted_by_the_system() {
+    async fn a_posted_ticket_waits_for_a_person_even_with_the_old_setting_on() {
         let bench = Bench::new();
         let ticket = bench.deleted_in(StockStatus::Posted).await;
-        let movement_id = ticket.stock().movement_id().unwrap();
 
-        let resolved = bench.run().await;
+        assert_eq!(bench.run().await.len(), 1);
+        assert!(bench.run().await.is_empty());
 
-        assert_eq!(resolved.len(), 1);
         let stored = bench.stored(&ticket);
-        assert_eq!(stored.stock().status(), StockStatus::ReversalRequested);
+        assert_eq!(stored.stock().status(), StockStatus::Posted);
         let removal = stored.pending_scale_removal().unwrap();
-        assert_eq!(removal.status(), ScaleRemovalStatus::Reverting);
-        assert!(removal.automatic());
-        assert_eq!(
-            removal.events().last().unwrap().actor().kind,
-            EventActorKind::System
-        );
-        assert_eq!(
-            bench
-                .world
-                .store
-                .published::<TicketStockReversalRequested>(),
-            [TicketStockReversalRequested {
-                residue_movement_id: None,
-                ticket_id: ticket.id(),
-                company_id: ticket.company_id(),
-                movement_id,
-            }]
-        );
-        assert_eq!(
-            bench.actions(),
-            [
-                "weighing.ticket.scale_removal_reversal_requested",
-                "weighing.ticket.revert"
-            ]
-        );
-        let revert = &bench.world.store.actions()[1];
-        assert_eq!(revert.after.as_ref().unwrap()["cause"], "scale_removal");
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
+        assert!(!removal.automatic());
         assert!(
             bench
                 .world
                 .store
-                .published::<TicketScaleRemovalToReview>()
+                .published::<TicketStockReversalRequested>()
                 .is_empty()
         );
+        assert_eq!(bench.actions(), ["weighing.ticket.scale_removal_to_review"]);
     }
 
     #[tokio::test]
-    async fn a_ticket_out_of_the_stock_is_excluded_without_a_reversal() {
-        for (status, outcome) in [
-            (StockStatus::Rejected, RemovalOutcome::NotInStock),
-            (StockStatus::Reverted, RemovalOutcome::AlreadyReversed),
-        ] {
+    async fn a_ticket_out_of_the_stock_waits_for_a_person_too() {
+        for status in [StockStatus::Rejected, StockStatus::Reverted] {
             let bench = Bench::new();
             let ticket = bench.deleted_in(status).await;
 
@@ -472,18 +460,11 @@ mod tests {
 
             let stored = bench.stored(&ticket);
             assert_eq!(stored.stock().status(), status);
-            let removal = stored.pending_scale_removal().unwrap();
-            assert_eq!(removal.status(), ScaleRemovalStatus::Excluded);
-            assert_eq!(removal.outcome(), outcome);
-            assert!(stored.held_by_scale_removal());
-            assert!(
-                bench
-                    .world
-                    .store
-                    .published::<TicketStockReversalRequested>()
-                    .is_empty()
+            assert_eq!(
+                stored.pending_scale_removal().unwrap().status(),
+                ScaleRemovalStatus::InReview
             );
-            assert_eq!(bench.actions(), ["weighing.ticket.scale_removal_excluded"]);
+            assert_eq!(bench.actions(), ["weighing.ticket.scale_removal_to_review"]);
         }
     }
 
@@ -518,7 +499,10 @@ mod tests {
         assert_eq!(stored.stock().status(), StockStatus::Posted);
         let removal = stored.pending_scale_removal().unwrap();
         assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.reasons(), [ReviewReason::Linked]);
+        assert_eq!(
+            removal.reasons(),
+            [ReviewReason::AutoOff, ReviewReason::Linked]
+        );
         assert_eq!(removal.links().len(), 1);
         assert_eq!(removal.links()[0].kind, TicketLinkKind::Nfe);
         assert!(
@@ -544,29 +528,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sale_or_withdrawal_without_contract_fixation_or_title_does_not_block() {
-        let bench = Bench::new();
-        let ticket = bench.deleted_in(StockStatus::Posted).await;
-        bench.link(&ticket, TicketLinkKind::Sale, None);
-        bench.link(
-            &ticket,
-            TicketLinkKind::Withdrawal,
-            Some(TicketLinkDetail::default()),
-        );
-
-        bench.run().await;
-
-        assert_eq!(
-            bench
-                .stored(&ticket)
-                .pending_scale_removal()
-                .unwrap()
-                .status(),
-            ScaleRemovalStatus::Reverting
-        );
-    }
-
-    #[tokio::test]
     async fn a_failing_link_read_leaves_the_episode_open_for_the_next_run() {
         let bench = Bench::new();
         let ticket = bench.deleted_in(StockStatus::Posted).await;
@@ -584,7 +545,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn beyond_the_daily_cap_it_goes_to_review_and_the_owners_are_told_once() {
+    async fn no_number_of_deletions_reverses_one_or_tells_the_owners_of_a_cap() {
         let bench = Bench::new();
         let mut tickets = Vec::new();
         for index in 0..5 {
@@ -600,47 +561,20 @@ mod tests {
 
         bench.run().await;
 
-        let statuses: Vec<_> = tickets
-            .iter()
-            .map(|ticket| {
-                bench
-                    .stored(ticket)
-                    .pending_scale_removal()
-                    .unwrap()
-                    .status()
-            })
-            .collect();
-        assert_eq!(
-            statuses,
-            [
-                ScaleRemovalStatus::Reverting,
-                ScaleRemovalStatus::Reverting,
-                ScaleRemovalStatus::Reverting,
-                ScaleRemovalStatus::InReview,
+        for ticket in &tickets {
+            let stored = bench.stored(ticket);
+            assert_eq!(stored.stock().status(), StockStatus::Posted);
+            assert_eq!(
+                stored.pending_scale_removal().unwrap().status(),
                 ScaleRemovalStatus::InReview
-            ]
-        );
-        let capped = bench.stored(&tickets[3]);
-        assert_eq!(
-            capped.pending_scale_removal().unwrap().reasons(),
-            [ReviewReason::DailyCap]
-        );
-        assert_eq!(
-            bench.world.store.published::<ScaleAutoReversalCapReached>(),
-            [ScaleAutoReversalCapReached {
-                company_id: bench.world.company_id,
-                scale_id: bench.world.scale.id(),
-                scale_name: "Balança da matriz".to_string(),
-                daily_cap: 3,
-            }]
-        );
-        assert_eq!(
+            );
+        }
+        assert!(
             bench
                 .world
                 .store
-                .published::<TicketScaleRemovalToReview>()
-                .len(),
-            2
+                .published::<ScaleAutoReversalCapReached>()
+                .is_empty()
         );
     }
 
@@ -648,7 +582,7 @@ mod tests {
     async fn a_link_found_after_the_automatic_reversal_sends_it_back_to_review() {
         let bench = Bench::new();
         let ticket = bench.deleted_in(StockStatus::Posted).await;
-        bench.run().await;
+        bench.reversing_by_the_system(&ticket);
         bench.answer_reversed(&ticket).await;
         assert_eq!(
             bench
@@ -681,26 +615,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_clean_check_after_the_automatic_reversal_keeps_it_excluded_and_runs_once() {
+    async fn a_reversal_under_way_when_the_version_changed_ends_in_review_reversed() {
         let bench = Bench::new();
         let ticket = bench.deleted_in(StockStatus::Posted).await;
-        bench.run().await;
+        bench.reversing_by_the_system(&ticket);
+        assert!(bench.run().await.is_empty());
         bench.answer_reversed(&ticket).await;
         bench.world.store.forget_writes();
 
         assert_eq!(bench.run().await.len(), 1);
         assert!(bench.run().await.is_empty());
 
-        let removal = bench
-            .stored(&ticket)
-            .pending_scale_removal()
-            .unwrap()
-            .clone();
-        assert_eq!(removal.status(), ScaleRemovalStatus::Excluded);
-        assert_eq!(removal.outcome(), RemovalOutcome::ReversedBySystem);
+        let stored = bench.stored(&ticket);
+        assert_eq!(stored.stock().status(), StockStatus::Reverted);
+        let removal = stored.pending_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(removal.outcome(), RemovalOutcome::Pending);
+        assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
+        assert!(removal.reversed_at().is_some());
+        assert_eq!(bench.actions(), ["weighing.ticket.scale_removal_to_review"]);
         assert_eq!(
-            bench.actions(),
-            ["weighing.ticket.scale_removal_links_checked"]
+            bench
+                .world
+                .store
+                .published::<TicketScaleRemovalToReview>()
+                .len(),
+            1
         );
     }
 
@@ -746,18 +686,19 @@ mod tests {
                 reference: None,
                 record_id: None,
                 detail: None,
+                allocated: false,
             },
         );
 
         bench.run().await;
 
-        assert_eq!(
+        assert!(
             bench
                 .stored(&ticket)
                 .pending_scale_removal()
                 .unwrap()
-                .status(),
-            ScaleRemovalStatus::Reverting
+                .links()
+                .is_empty()
         );
     }
 
@@ -773,76 +714,10 @@ mod tests {
         let removal = stored.pending_scale_removal().unwrap();
         assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
         assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
-        assert_eq!(bench.links.calls(), 0);
     }
 
     #[tokio::test]
-    async fn a_second_run_changes_nothing_while_the_reversal_is_in_flight() {
-        let bench = Bench::new();
-        let ticket = bench.deleted_in(StockStatus::Posted).await;
-
-        assert_eq!(bench.run().await.len(), 1);
-        let actions = bench.actions().len();
-        let events = bench.world.store.events().len();
-
-        assert!(bench.run().await.is_empty());
-
-        assert_eq!(bench.actions().len(), actions);
-        assert_eq!(bench.world.store.events().len(), events);
-        assert_eq!(
-            bench
-                .stored(&ticket)
-                .pending_scale_removal()
-                .unwrap()
-                .status(),
-            ScaleRemovalStatus::Reverting
-        );
-    }
-
-    #[tokio::test]
-    async fn exclusions_without_a_reversal_do_not_use_the_daily_cap() {
-        let bench = Bench::new();
-        let mut rejected = Vec::new();
-        for index in 0..5 {
-            let mut request = bench.world.request();
-            request.external_id = format!("90{index}");
-            let ticket = bench.world.import_request(request).await;
-            bench.world.store.update_ticket(ticket.id(), |ticket| {
-                if index < 4 {
-                    ticket.record_rejected("insufficient_stock");
-                } else {
-                    ticket.record_posted(Uuid::now_v7(), None);
-                }
-            });
-            bench.world.detect_open_removal(ticket.id());
-            rejected.push(ticket);
-        }
-        let posted = rejected.pop().unwrap();
-
-        bench.run().await;
-
-        for ticket in &rejected {
-            assert_eq!(
-                bench
-                    .stored(ticket)
-                    .pending_scale_removal()
-                    .unwrap()
-                    .status(),
-                ScaleRemovalStatus::Excluded
-            );
-        }
-        assert_eq!(
-            bench
-                .stored(&posted)
-                .pending_scale_removal()
-                .unwrap()
-                .status(),
-            ScaleRemovalStatus::Reverting
-        );
-    }
-
-    #[tokio::test]
-    async fn an_incoming_tickets_purchase_fixation_funrural_and_payable_title_do_not_block() {
+    async fn an_incoming_tickets_purchase_and_payable_title_are_shown_to_the_reviewer() {
         let bench = Bench::new();
         let ticket = bench.deleted_in(StockStatus::Posted).await;
         assert_eq!(
@@ -861,13 +736,19 @@ mod tests {
 
         bench.run().await;
 
+        let stored = bench.stored(&ticket);
+        let removal = stored.pending_scale_removal().unwrap();
         assert_eq!(
-            bench
-                .stored(&ticket)
-                .pending_scale_removal()
-                .unwrap()
-                .status(),
-            ScaleRemovalStatus::Reverting
+            removal.reasons(),
+            [ReviewReason::AutoOff, ReviewReason::Linked]
+        );
+        assert_eq!(
+            removal
+                .links()
+                .iter()
+                .map(|link| link.kind)
+                .collect::<Vec<_>>(),
+            [TicketLinkKind::Purchase, TicketLinkKind::Title]
         );
     }
 
@@ -893,29 +774,10 @@ mod tests {
             .unwrap()
             .clone();
         assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.reasons(), [ReviewReason::Linked]);
-    }
-
-    #[tokio::test]
-    async fn a_switch_turned_off_and_on_again_after_the_detection_still_sends_it_to_review() {
-        let bench = Bench::new();
-        let ticket = bench.deleted_in(StockStatus::Posted).await;
-        bench
-            .world
-            .store
-            .update_scale(bench.world.scale.id(), |scale| {
-                scale.turn_auto_reversal(false, Uuid::now_v7(), Utc::now());
-                scale.turn_auto_reversal(true, Uuid::now_v7(), Utc::now());
-            });
-
-        bench.run().await;
-
-        let stored = bench.stored(&ticket);
-        assert_eq!(stored.stock().status(), StockStatus::Posted);
-        let removal = stored.pending_scale_removal().unwrap();
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
-        assert_eq!(bench.links.calls(), 0);
+        assert_eq!(
+            removal.reasons(),
+            [ReviewReason::AutoOff, ReviewReason::Linked]
+        );
     }
 
     #[tokio::test]
@@ -964,8 +826,47 @@ mod tests {
                 .pending_scale_removal()
                 .unwrap()
                 .status(),
-            ScaleRemovalStatus::Reverting
+            ScaleRemovalStatus::InReview
         );
+    }
+
+    #[tokio::test]
+    async fn a_run_goes_on_after_the_episode_the_one_before_it_was_cut_at() {
+        let bench = Bench::new();
+        let unanswered = bench.deleted_in(StockStatus::Posted).await;
+        bench.links.hang_for(unanswered.id());
+        let mut request = bench.world.request();
+        request.external_id = "9002".to_string();
+        let next = bench.world.import_request(request).await;
+        bench.world.store.update_ticket(next.id(), |ticket| {
+            ticket.record_posted(Uuid::now_v7(), None);
+        });
+        bench.world.detect_open_removal(next.id());
+        let last_tried = LastTried::default();
+        let run = async || {
+            let usecase = bench.usecase();
+            let request = ResolveScaleRemovalsRequest {
+                last_tried: &last_tried,
+            };
+            tokio::time::timeout(
+                std::time::Duration::ZERO,
+                usecase.handle(&system_caller(), request),
+            )
+            .await
+            .is_ok()
+        };
+        let status = |ticket: &Ticket| {
+            let stored = bench.stored(ticket);
+            stored.pending_scale_removal().unwrap().status()
+        };
+
+        let first_ended = run().await;
+        let second_ended = run().await;
+
+        assert_eq!((first_ended, second_ended), (false, true));
+        assert_eq!(status(&unanswered), ScaleRemovalStatus::Open);
+        assert_eq!(status(&next), ScaleRemovalStatus::InReview);
+        assert_eq!(last_tried.get(), None);
     }
 
     #[tokio::test]
@@ -974,7 +875,7 @@ mod tests {
         let ticket = bench.deleted_in(StockStatus::Posted).await;
         let mut resolved = ticket.clone();
         resolved
-            .resolve_scale_removal(Vec::new(), None, Utc::now())
+            .resolve_scale_removal(Vec::new(), &[], Utc::now())
             .unwrap();
         let removal = resolved.pending_scale_removal().unwrap().clone();
 
@@ -1006,15 +907,95 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_episode_in_review_is_never_resolved_by_the_system() {
+    async fn an_episode_in_review_gets_its_links_once_and_nothing_else() {
         let bench = Bench::new();
         let ticket = bench.world.ticket_in(StockStatus::Posted).await;
         bench.world.detect_removal(ticket.id());
+        bench.link(&ticket, TicketLinkKind::Nfe, None);
+
+        assert_eq!(bench.run().await.len(), 1);
+        assert!(bench.run().await.is_empty());
+
+        let stored = bench.stored(&ticket);
+        assert_eq!(stored.stock().status(), StockStatus::Posted);
+        let removal = stored.pending_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(removal.links()[0].kind, TicketLinkKind::Nfe);
+        assert!(removal.reasons().contains(&ReviewReason::Linked));
+        assert_eq!(
+            bench.actions(),
+            ["weighing.ticket.scale_removal_links_checked"]
+        );
+        assert!(bench.world.store.events().is_empty());
+    }
+
+    fn october() -> chrono::NaiveDate {
+        "2026-10-01".parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_deletion_in_a_closed_month_undoes_nothing_and_goes_to_review() {
+        for bench in [Bench::new(), Bench::switched_off()] {
+            let ticket = bench.deleted_in(StockStatus::Posted).await;
+            bench
+                .world
+                .closed_months
+                .close(bench.world.company_id, october());
+
+            bench.run().await;
+            bench
+                .world
+                .closed_months
+                .reopen(bench.world.company_id, october());
+            assert!(bench.run().await.is_empty());
+
+            let stored = bench.stored(&ticket);
+            assert_eq!(stored.stock().status(), StockStatus::Posted);
+            assert_eq!(
+                stored.pending_scale_removal().unwrap().reasons(),
+                [ReviewReason::AutoOff, ReviewReason::MonthClosed]
+            );
+            assert!(
+                bench
+                    .world
+                    .store
+                    .published::<TicketStockReversalRequested>()
+                    .is_empty()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_deleted_ticket_out_of_the_stock_does_not_wait_for_the_closed_month() {
+        let bench = Bench::new();
+        let ticket = bench.deleted_in(StockStatus::Rejected).await;
+        bench
+            .world
+            .closed_months
+            .close(bench.world.company_id, october());
+
+        bench.run().await;
+
+        let stored = bench.stored(&ticket);
+        assert_eq!(
+            stored.pending_scale_removal().unwrap().reasons(),
+            [ReviewReason::AutoOff]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_episode_in_review_stays_there_while_its_links_cannot_be_read() {
+        let bench = Bench::new();
+        let ticket = bench.world.ticket_in(StockStatus::Posted).await;
+        bench.world.detect_removal(ticket.id());
+        bench.links.fail_for(ticket.id());
 
         assert!(bench.run().await.is_empty());
 
-        assert_eq!(bench.stored(&ticket).stock().status(), StockStatus::Posted);
-        assert!(bench.world.store.events().is_empty());
+        let stored = bench.stored(&ticket);
+        let removal = stored.pending_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert!(removal.owes_links_recheck());
     }
 
     #[tokio::test]
@@ -1026,7 +1007,9 @@ mod tests {
                 .usecase()
                 .handle(
                     owner(bench.world.company_id).caller(),
-                    ResolveScaleRemovalsRequest
+                    ResolveScaleRemovalsRequest {
+                        last_tried: &LastTried::default(),
+                    },
                 )
                 .await,
             Err(UseCaseError::Forbidden(_))

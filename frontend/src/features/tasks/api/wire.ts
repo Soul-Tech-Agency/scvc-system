@@ -12,7 +12,12 @@ type ObservationData = components["schemas"]["ObservationData"];
 type ObservationListBody = components["schemas"]["ObservationListBody"];
 type SectorData = components["schemas"]["SectorData"];
 type SectorListBody = components["schemas"]["SectorListBody"];
+type RoutineData = components["schemas"]["RoutineData"];
+type RoutineListBody = components["schemas"]["RoutineListBody"];
+type RoutineRunData = components["schemas"]["RoutineRunData"];
+type RoutineRunListBody = components["schemas"]["RoutineRunListBody"];
 type OpenedTaskData = components["schemas"]["OpenedTaskData"];
+type DailyReportData = components["schemas"]["DailyReportData"];
 
 const taskExtras = z.object({
   responsibles: z.array(responsibleSchema),
@@ -40,6 +45,38 @@ export function toSector(raw: SectorData): Sector {
 
 export function toSectorPage(raw: SectorListBody): SectorPage {
   return { ...raw, data: raw.data.map(toSector) };
+}
+
+export type Routine = Omit<RoutineData, "responsibles"> & { responsibles: Responsible[] };
+export type RoutinePage = Omit<RoutineListBody, "data"> & { data: Routine[] };
+
+const routineExtras = z.object({ responsibles: z.array(responsibleSchema) });
+
+export function toRoutine(raw: RoutineData): Routine {
+  return { ...raw, ...routineExtras.parse(raw) };
+}
+
+export function toRoutinePage(raw: RoutineListBody): RoutinePage {
+  return { ...raw, data: raw.data.map(toRoutine) };
+}
+
+export type RoutineRun = Omit<RoutineRunData, "responsibles"> & { responsibles: Responsible[] };
+export type RoutineRunPage = Omit<RoutineRunListBody, "data"> & { data: RoutineRun[] };
+
+export function toRoutineRun(raw: RoutineRunData): RoutineRun {
+  return { ...raw, ...routineExtras.parse(raw) };
+}
+
+export function toRoutineRunPage(raw: RoutineRunListBody): RoutineRunPage {
+  return { ...raw, data: raw.data.map(toRoutineRun) };
+}
+
+export type DailyReport = Omit<DailyReportData, "routines"> & {
+  routines: (Omit<DailyReportData["routines"][number], "responsibles"> & { responsibles: Responsible[] })[];
+};
+
+export function toDailyReport(raw: DailyReportData): DailyReport {
+  return { ...raw, routines: raw.routines.map((run) => ({ ...run, ...routineExtras.parse(run) })) };
 }
 
 export function toTask(raw: TaskData): Task {

@@ -34,7 +34,10 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             employee_salaries,
             salary_launches,
             write_idempotency,
-        ): (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            time_clock_invitations,
+            work_schedules,
+            absences,
+        ): (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM staff.employees WHERE company_id = $1),
                (SELECT count(*) FROM staff.time_punches WHERE company_id = $1),
@@ -42,7 +45,10 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM staff.time_sheet_closings WHERE company_id = $1),
                (SELECT count(*) FROM staff.employee_salaries WHERE company_id = $1),
                (SELECT count(*) FROM staff.salary_launches WHERE company_id = $1),
-               (SELECT count(*) FROM staff.write_idempotency WHERE company_id = $1)",
+               (SELECT count(*) FROM staff.write_idempotency WHERE company_id = $1),
+               (SELECT count(*) FROM staff.time_clock_invitations WHERE company_id = $1),
+               (SELECT count(*) FROM staff.work_schedules WHERE company_id = $1),
+               (SELECT count(*) FROM staff.absences WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -55,6 +61,9 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             employee_salaries,
             salary_launches,
             write_idempotency,
+            time_clock_invitations,
+            work_schedules,
+            absences,
         })
     }
 
@@ -79,8 +88,10 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             "DELETE FROM staff.time_punches WHERE company_id = $1",
             "DELETE FROM staff.time_sheet_closings WHERE company_id = $1",
             "DELETE FROM staff.salary_launches WHERE company_id = $1",
+            "DELETE FROM staff.salary_stops WHERE company_id = $1",
             "DELETE FROM staff.employee_salary_history WHERE company_id = $1",
             "DELETE FROM staff.employee_salaries WHERE company_id = $1",
+            "DELETE FROM staff.time_clock_invitations WHERE company_id = $1",
             "DELETE FROM staff.employees WHERE company_id = $1",
         ] {
             sqlx::query(statement)
@@ -130,6 +141,16 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         // The terms go (nothing more is launched); the ledger stays as history, as
         // finance keeps the titles (ADR 0015, Decision 6).
         sqlx::query(
+            "DELETE FROM staff.salary_stops s
+             USING staff.employees e
+             WHERE s.employee_id = e.id AND s.company_id = e.company_id
+               AND e.company_id = $1 AND e.partner_id = $2",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
             "DELETE FROM staff.employee_salary_history h
              USING staff.employees e
              WHERE h.employee_id = e.id AND h.company_id = e.company_id
@@ -149,6 +170,32 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(partner_id)
         .execute(&mut *tx)
         .await?;
+        sqlx::query(
+            "DELETE FROM staff.time_clock_invitations i
+             USING staff.employees e
+             WHERE i.employee_id = e.id AND i.company_id = e.company_id
+               AND e.company_id = $1 AND e.partner_id = $2",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .execute(&mut *tx)
+        .await?;
+        for statement in [
+            "DELETE FROM staff.work_schedules s
+             USING staff.employees e
+             WHERE s.employee_id = e.id AND s.company_id = e.company_id
+               AND e.company_id = $1 AND e.partner_id = $2 AND s.removed_at IS NOT NULL",
+            "DELETE FROM staff.absences a
+             USING staff.employees e
+             WHERE a.employee_id = e.id AND a.company_id = e.company_id
+               AND e.company_id = $1 AND e.partner_id = $2 AND a.removed_at IS NOT NULL",
+        ] {
+            sqlx::query(statement)
+                .bind(company_id)
+                .bind(partner_id)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query(
             "UPDATE staff.employees SET job_title = '', notes = NULL
              WHERE company_id = $1 AND partner_id = $2",

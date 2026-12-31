@@ -15,6 +15,7 @@ import {
   Coins,
   CreditCard,
   HandCoins,
+  Info,
   Landmark,
   Lock,
   PencilLine,
@@ -28,6 +29,8 @@ import {
 } from "lucide-react";
 
 import { StatusBadge } from "@/components/shared/status-badge";
+import { useActiveCompany } from "@/lib/account/active-company-context";
+import { formatMoney } from "@/lib/formatters";
 import { formatQuantity } from "@/lib/units";
 
 import {
@@ -36,9 +39,12 @@ import {
   TO_BE_FIXED_LABEL,
   kindOfContract,
 } from "../lib/contracts";
+import { COMPANY_WITHDRAWAL_STATUS_TEXTS } from "../lib/company-withdrawals";
+import { byEncontro } from "../lib/encontro-texts";
 import { ALLOCATION_STATUS_TEXTS, type AllocationStatus } from "../lib/sale-split";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
 import { NOT_CHARGED_KIND_TEXTS, notChargedSeal, notChargedWordsOf } from "../lib/not-charged-texts";
+import { WITHDRAWAL_WAIVER_TEXTS, grainToBuy } from "../lib/withdrawal-waiver";
 import type { Withdrawal } from "../api/withdrawals";
 import {
   FREIGHT_TERMS_TEXTS,
@@ -91,7 +97,33 @@ export function TitleKindBadge({ kind }: { kind: TitleKind }) {
   );
 }
 
-export function TitleStatusBadge({ status, kind, origin }: { status: string; kind: TitleKind; origin?: string }) {
+export function TitleStatusBadge({
+  offsetAmount = 0,
+  ...props
+}: Parameters<typeof StatusOfTitle>[0] & { offsetAmount?: number }) {
+  if (props.offsetOnly || !offsetAmount) return <StatusOfTitle {...props} />;
+  return (
+    <>
+      <StatusOfTitle {...props} />
+      <span className="text-xs text-muted-foreground tabular-nums">{byEncontro(offsetAmount)}</span>
+    </>
+  );
+}
+
+function StatusOfTitle({
+  status,
+  kind,
+  origin,
+  offsetOnly = false,
+}: {
+  status: string;
+  kind: TitleKind;
+  origin?: string;
+  offsetOnly?: boolean;
+}) {
+  if (status === "settled" && offsetOnly) {
+    return <StatusBadge variant="success" icon={ArrowLeftRight} label="Compensada" />;
+  }
   if (status === "settled") {
     return <StatusBadge variant="success" icon={CircleCheck} label={TITLE_KIND_TEXTS[kind].settled} />;
   }
@@ -105,7 +137,7 @@ export function TitleStatusBadge({ status, kind, origin }: { status: string; kin
       />
     );
   }
-  if (status === "reversed") return <StatusBadge variant="secondary" icon={Undo2} label="Estornado" />;
+  if (status === "reversed") return <StatusBadge variant="secondary" icon={Undo2} label="Estornada" />;
   if (status === "open") return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
   return <StatusBadge variant="outline" icon={CircleHelp} label={status} />;
 }
@@ -141,24 +173,41 @@ export function RevertedBadge() {
   return <StatusBadge variant="secondary" icon={Undo2} label="Desfeita" />;
 }
 
+export function DifferenceBadge({ amount }: { amount: number | null | undefined }) {
+  if (!amount) return null;
+  return <StatusBadge variant="outline" icon={TriangleAlert} label={`${formatMoney(amount)} a mais`} />;
+}
+
 export function TitleBadges({
   status,
   overdue,
+  difference,
   kind,
   reverted = false,
   notChargedAmount = 0,
   origin,
+  offsetOnly,
+  offsetAmount,
 }: {
   status: string;
   overdue: boolean;
+  difference?: number | null;
   kind: TitleKind;
   reverted?: boolean;
   notChargedAmount?: number;
   origin?: string;
+  offsetOnly?: boolean;
+  offsetAmount?: number;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <TitleStatusBadge status={status} kind={kind} origin={origin} />
+      <TitleStatusBadge
+        status={status}
+        kind={kind}
+        origin={origin}
+        offsetOnly={offsetOnly}
+        offsetAmount={offsetAmount}
+      />
       {notChargedAmount > 0 && status !== "not_charged" ? (
         <StatusBadge
           variant="secondary"
@@ -166,6 +215,7 @@ export function TitleBadges({
           label={notChargedSeal(notChargedWordsOf(kind, origin), notChargedAmount)}
         />
       ) : null}
+      <DifferenceBadge amount={difference} />
       {overdue ? <OverdueBadge /> : null}
       {reverted ? <RevertedBadge /> : null}
     </span>
@@ -316,12 +366,42 @@ export function CommercialStatusBadge({
   return <StatusBadge variant="outline" icon={CircleDashed} label={status} />;
 }
 
+export function WithdrawalStatusBadge({ status }: { status: string }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  return isFarm ? <InputPurchaseStatusBadge status={status} /> : <CommercialStatusBadge status={status} record="withdrawal" />;
+}
+
+export function CompanyWithdrawalStatusBadge({ status }: { status: string }) {
+  if (status === "answered") return null;
+  if (status === "waiting") {
+    return <StatusBadge variant="warning" icon={TriangleAlert} label={COMPANY_WITHDRAWAL_STATUS_TEXTS.waiting} />;
+  }
+  if (status === "sold") {
+    return <StatusBadge variant="outline" icon={BadgeDollarSign} label={COMPANY_WITHDRAWAL_STATUS_TEXTS.sold} />;
+  }
+  if (status === "undone") return <RevertedBadge />;
+  return <StatusBadge variant="outline" icon={CircleDashed} label={status} />;
+}
+
 export function ShareholderBadge({ withdrawal }: { withdrawal: Pick<Withdrawal, "fee_exemption" | "charge"> }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const kind = shareholderCase(withdrawal);
-  if (kind === null) return null;
+  if (isFarm || kind === null) return null;
   return kind === "manual" ? (
     <StatusBadge variant="outline" icon={PencilLine} label={SHAREHOLDER_TEXTS.manualBadge} />
   ) : (
     <StatusBadge variant="outline" icon={UserRound} label={SHAREHOLDER_TEXTS.feeFreeBadge} />
   );
+}
+
+export function GrainToBuyBadge({
+  withdrawal,
+}: {
+  withdrawal: Pick<Withdrawal, "status" | "quantity" | "uncovered_quantity">;
+}) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const label = isFarm ? WITHDRAWAL_WAIVER_TEXTS.beyondBalance : WITHDRAWAL_WAIVER_TEXTS.toBuy;
+  return grainToBuy(withdrawal) === withdrawal.quantity ? (
+    <StatusBadge variant="outline" icon={Info} label={label} />
+  ) : null;
 }

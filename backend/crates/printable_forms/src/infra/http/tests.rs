@@ -208,6 +208,29 @@ impl Api {
         .await
     }
 
+    async fn open_draft(&self, who: As, id: Uuid) -> i64 {
+        let uri = format!("/printable-forms/templates/{id}/draft");
+        let opened = self.call(who, Method::POST, &uri, None).await;
+        assert_eq!(opened.status, StatusCode::CREATED, "{:?}", opened.body);
+        opened.data()["draft"]["row_version"].as_i64().unwrap()
+    }
+
+    async fn discard_draft(&self, who: As, id: Uuid) {
+        let uri = format!("/printable-forms/templates/{id}/draft");
+        let discarded = self.call(who, Method::DELETE, &uri, None).await;
+        assert_eq!(discarded.status, StatusCode::NO_CONTENT);
+    }
+
+    async fn publish(&self, who: As, id: Uuid, row_version: i64) -> Reply {
+        self.call(
+            who,
+            Method::POST,
+            &format!("/printable-forms/templates/{id}/publish"),
+            Some(json!({ "row_version": row_version })),
+        )
+        .await
+    }
+
     async fn publishable(&self, name: &str) -> Uuid {
         let id = self.create(name).await;
         let mut definition = document_definition_json(&ac_71(DataSource::PurchaseContract));
@@ -517,8 +540,8 @@ async fn the_success_shapes_are_data_and_data_with_meta(pool: PgPool) {
         .flat_map(|group| group["variables"].as_array().unwrap())
         .map(|variable| &variable["key"])
         .collect();
-    assert_eq!(offered.len(), 42);
-    assert!(!offered.contains(&&json!("contract.quantity_or_value")));
+    assert_eq!(offered.len(), 43);
+    assert!(offered.contains(&&json!("contract.quantity_or_value")));
 }
 
 #[sqlx::test(migrations = false)]
@@ -613,6 +636,37 @@ async fn a_never_published_template_is_404_for_read_and_issue_and_200_for_manage
         read.data()["required_permissions"],
         json!(["contract:read", "partner:read"])
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_template_with_a_draft_this_release_cannot_read_opens_but_is_never_edited(pool: PgPool) {
+    let api = api(pool.clone()).await;
+    let id = api.publishable("Contrato").await;
+    let uri = format!("/printable-forms/templates/{id}");
+    let started = api
+        .call(As::Manager, Method::POST, &format!("{uri}/draft"), None)
+        .await;
+    assert!(started.status.is_success());
+    sqlx::query(
+        "UPDATE printable_forms.template_versions
+         SET definition = '{\"format\": 99, \"kind\": \"document\", \"data_source\": \"none\"}'
+         WHERE status = 'draft'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for who in [As::Manager, As::Reader, As::Issuer] {
+        let reply = api.call(who, Method::GET, &uri, None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{who:?}");
+        assert_eq!(reply.data()["has_draft"], true);
+        assert_eq!(reply.data()["draft"], Value::Null);
+        assert_eq!(reply.data()["published"]["number"], 1);
+    }
+    let edited = api
+        .call(As::Manager, Method::POST, &format!("{uri}/draft"), None)
+        .await;
+    assert_eq!(edited.status, StatusCode::INTERNAL_SERVER_ERROR);
 }
 
 #[sqlx::test(migrations = false)]
@@ -791,6 +845,69 @@ async fn a_draft_save_with_a_stale_row_version_is_409_conflict(pool: PgPool) {
         .save(id, text_document(vec![paragraph("Terceira")]), bumped)
         .await;
     assert_eq!(ok.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_page_open_on_a_discarded_draft_is_409_and_never_touches_the_one_opened_after(
+    pool: PgPool,
+) {
+    let api = api(pool).await;
+    let id = api.publishable("Contrato").await;
+    let template = format!("/printable-forms/templates/{id}");
+    let seen_by_ana = api.open_draft(As::Manager, id).await;
+    api.discard_draft(As::Owner, id).await;
+    let opened_by_joao = api.open_draft(As::Owner, id).await;
+
+    let saved = api
+        .call(
+            As::Manager,
+            Method::PUT,
+            &format!("{template}/draft"),
+            Some(json!({
+                "definition": text_document(vec![paragraph("Da Ana")]),
+                "row_version": seen_by_ana
+            })),
+        )
+        .await;
+    let published = api.publish(As::Manager, id, seen_by_ana).await;
+
+    for refused in [saved, published] {
+        assert_eq!(refused.status, StatusCode::CONFLICT, "{:?}", refused.body);
+        assert_eq!(refused.code(), "conflict");
+        assert_eq!(
+            refused.body["error"]["message"],
+            "Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual."
+        );
+    }
+    let current = api.call(As::Owner, Method::GET, &template, None).await;
+    assert_eq!(current.data()["published_version"], 1);
+    assert_eq!(current.data()["draft"]["row_version"], opened_by_joao);
+    assert_eq!(
+        current.data()["draft"]["definition"],
+        current.data()["published"]["definition"]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_draft_opened_again_is_saved_and_published_as_any_other(pool: PgPool) {
+    let api = api(pool).await;
+    let id = api.publishable("Contrato").await;
+    api.open_draft(As::Owner, id).await;
+    api.discard_draft(As::Owner, id).await;
+    let opened = api.open_draft(As::Owner, id).await;
+    assert!(opened < 1 << 53, "the screen holds it exactly");
+    let mut definition = document_definition_json(&ac_71(DataSource::PurchaseContract));
+    definition["partner_role"] = json!("seller");
+
+    let saved = api.save(id, definition, opened).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.body);
+    assert_eq!(saved.data()["draft"]["row_version"], opened + 1);
+    let published = api.publish(As::Owner, id, opened + 1).await;
+
+    assert_eq!(published.status, StatusCode::OK, "{:?}", published.body);
+    assert_eq!(published.data()["published_version"], 2);
+    let next = api.open_draft(As::Owner, id).await;
+    assert!(next > opened + 1, "a page still on version 2 never matches");
 }
 
 #[sqlx::test(migrations = false)]
@@ -1380,7 +1497,7 @@ async fn a_published_template_cannot_be_deleted_and_the_only_draft_cannot_be_dis
     assert_eq!(discard.code(), "invalid");
     assert_eq!(
         discard.body["error"]["message"],
-        "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo."
+        "Este modelo ainda não foi publicado. Para descartá-lo, use Remover modelo."
     );
 }
 
@@ -1499,6 +1616,7 @@ fn the_answer_holds_a_stored_definition_as_it_was() {
             ..draft.clone()
         };
         let answer = serde_json::to_value(TemplateData::new(&TemplateDetails {
+            draft_unreadable: false,
             state: TemplateState {
                 template: Template::new(
                     Uuid::from_u128(6),

@@ -76,7 +76,9 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
-    use crate::application::usecases::fixtures::{code_secret, sent_hours_ago};
+    use crate::application::usecases::fixtures::{
+        code_secret, code_sent_hours_ago, codes_sent_by_email, sent_hours_ago,
+    };
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 
     fn request(user_id: Uuid, channel: Channel, destination: &str) -> SendContactChangeCodeRequest {
@@ -310,6 +312,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn with_the_protection_on_the_users_login_codes_no_longer_hold_a_contact_change_back() {
+        for (sent, issued) in [
+            (LoginCodePurpose::Login, true),
+            (LoginCodePurpose::ContactChange, false),
+        ] {
+            let user_id = Uuid::now_v7();
+            let sent = (1..=20).map(|hours| code_sent_hours_ago(user_id, sent, hours));
+            let codes = FakeLoginCodeRepository::with(sent.collect()).protected_by(Arc::default());
+            let repository = Arc::new(codes);
+
+            let response = usecase(&repository)
+                .handle(
+                    &Caller::system(None),
+                    request(user_id, Channel::Email, "nova@example.com"),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.is_some(), issued);
+        }
+    }
+
+    #[tokio::test]
     async fn a_user_at_the_failed_try_cap_is_not_sent_a_code_and_the_inbox_entry_is_recorded() {
         let user_id = Uuid::now_v7();
         let repository = Arc::new(FakeLoginCodeRepository::default());
@@ -350,6 +375,44 @@ mod tests {
         assert!(repository.events().is_empty());
         assert!(repository.actions().is_empty());
         assert!(repository.inbox_contains(&inbox));
+    }
+
+    #[tokio::test]
+    async fn the_101st_contact_change_code_in_24_hours_is_not_sent_and_records_the_inbox_entry() {
+        let repository = Arc::new(FakeLoginCodeRepository::with(codes_sent_by_email(
+            LoginCodePurpose::ContactChange,
+            100,
+        )));
+        let limited = request(Uuid::now_v7(), Channel::WhatsApp, "+5514977776666");
+        let inbox = limited.inbox;
+
+        let response = usecase(&repository)
+            .handle(&Caller::system(None), limited)
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert_eq!(repository.all().len(), 100);
+        assert!(repository.events().is_empty());
+        assert!(repository.inbox_contains(&inbox));
+    }
+
+    #[tokio::test]
+    async fn the_sign_up_codes_at_their_limit_do_not_hold_back_a_contact_change() {
+        let repository = Arc::new(FakeLoginCodeRepository::with(codes_sent_by_email(
+            LoginCodePurpose::SignUp,
+            100,
+        )));
+
+        let response = usecase(&repository)
+            .handle(
+                &Caller::system(None),
+                request(Uuid::now_v7(), Channel::Email, "nova@example.com"),
+            )
+            .await
+            .unwrap();
+
+        assert!(response.data.is_some());
     }
 
     #[tokio::test]

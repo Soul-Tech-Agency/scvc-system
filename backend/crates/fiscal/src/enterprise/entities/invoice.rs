@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::Document;
 use uuid::Uuid;
 
+use crate::enterprise::entities::number_voiding::NumberRange;
 use crate::enterprise::value_objects::access_key::AccessKey;
 use crate::enterprise::value_objects::invoice::{
     InvoiceDirection, InvoiceKind, InvoiceOperation, IssueStatus, SefazStep,
@@ -488,6 +489,12 @@ impl Invoice {
         self
     }
 
+    /// The document of the customer the note is built for again: it may have been corrected.
+    pub fn with_recipient(mut self, document: Document) -> Self {
+        self.recipient_document = Some(document);
+        self
+    }
+
     pub fn rule_revision(&self) -> Option<i64> {
         self.rule_revision
     }
@@ -516,6 +523,29 @@ impl Invoice {
         self.access_key = None;
         self.issued_on = issued_on;
         self.rule_revision = Some(rule_revision);
+        Ok(())
+    }
+
+    /// The number an issued note holds in its environment and series.
+    pub fn number_range(&self) -> Option<NumberRange> {
+        let number = self.number.parse().ok()?;
+        Some(NumberRange {
+            environment: self.issue()?.environment,
+            series: self.series()?.parse().ok()?,
+            first: number,
+            last: number,
+        })
+    }
+
+    pub fn void(&mut self) -> Result<(), DomainError> {
+        let issue = self.issue_mut()?;
+        if issue.status != IssueStatus::Rejected {
+            return Err(rule(
+                "invoice_not_rejected",
+                "Só o número de uma nota rejeitada pela SEFAZ pode ser inutilizado.",
+            ));
+        }
+        issue.status = IssueStatus::Voided;
         Ok(())
     }
 

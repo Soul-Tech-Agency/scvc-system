@@ -4,30 +4,31 @@ import { formatDecimalQuantity } from "@/lib/units";
 import type { Choice, PurchaseRequest, Quote } from "../api/purchase-requests";
 
 export const TEXT_MAX = 200;
+export const LONG_TEXT_MAX = 10_000;
 
 export const PURCHASE_UNITS = [
-  { value: "unit", label: "Unidade" },
-  { value: "piece", label: "Peça" },
-  { value: "pair", label: "Par" },
-  { value: "set", label: "Jogo" },
-  { value: "box", label: "Caixa" },
-  { value: "pack", label: "Pacote" },
-  { value: "bale", label: "Fardo" },
-  { value: "bag", label: "Saco" },
-  { value: "roll", label: "Rolo" },
-  { value: "bar", label: "Barra" },
-  { value: "can", label: "Lata" },
-  { value: "gallon", label: "Galão" },
-  { value: "bucket", label: "Balde" },
-  { value: "meter", label: "Metro linear" },
-  { value: "square_meter", label: "m²" },
-  { value: "cubic_meter", label: "m³" },
-  { value: "liter", label: "Litro" },
-  { value: "kilogram", label: "Quilo" },
-  { value: "ton", label: "Tonelada" },
-  { value: "hour", label: "Hora" },
-  { value: "day", label: "Diária" },
-  { value: "service", label: "Serviço" },
+  { value: "unit", label: "Unidade", plural: "unidades" },
+  { value: "piece", label: "Peça", plural: "peças" },
+  { value: "pair", label: "Par", plural: "pares" },
+  { value: "set", label: "Jogo", plural: "jogos" },
+  { value: "box", label: "Caixa", plural: "caixas" },
+  { value: "pack", label: "Pacote", plural: "pacotes" },
+  { value: "bale", label: "Fardo", plural: "fardos" },
+  { value: "bag", label: "Saco", plural: "sacos" },
+  { value: "roll", label: "Rolo", plural: "rolos" },
+  { value: "bar", label: "Barra", plural: "barras" },
+  { value: "can", label: "Lata", plural: "latas" },
+  { value: "gallon", label: "Galão", plural: "galões" },
+  { value: "bucket", label: "Balde", plural: "baldes" },
+  { value: "meter", label: "Metro linear", plural: "metros lineares" },
+  { value: "square_meter", label: "m²", plural: "m²" },
+  { value: "cubic_meter", label: "m³", plural: "m³" },
+  { value: "liter", label: "Litro", plural: "litros" },
+  { value: "kilogram", label: "Quilo", plural: "quilos" },
+  { value: "ton", label: "Tonelada", plural: "toneladas" },
+  { value: "hour", label: "Hora", plural: "horas" },
+  { value: "day", label: "Diária", plural: "diárias" },
+  { value: "service", label: "Serviço", plural: "serviços" },
 ] as const;
 
 export type RequestStatus =
@@ -71,8 +72,10 @@ export function perUnit(unit: string): string {
   return `por ${unitLabel(unit).toLocaleLowerCase("pt-BR")}`;
 }
 
-export function quantityText(request: Pick<PurchaseRequest, "quantity" | "unit">): string {
-  return formatDecimalQuantity(request.quantity, unitLabel(request.unit));
+export function quantityText({ quantity, unit }: Pick<PurchaseRequest, "quantity" | "unit">): string {
+  const known = PURCHASE_UNITS.find((option) => option.value === unit);
+  const name = Number(quantity) < 2 ? known?.label.toLocaleLowerCase("pt-BR") : known?.plural;
+  return formatDecimalQuantity(quantity, name ?? unit);
 }
 
 export function requestSummary(request: Pick<PurchaseRequest, "number" | "quantity" | "unit" | "item">): string {

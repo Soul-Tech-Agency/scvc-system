@@ -12,6 +12,10 @@ type WithheldTotalData = components["schemas"]["WithheldTotalData"];
 type ProducerWithholdingTaxData = components["schemas"]["ProducerWithholdingTaxData"];
 type ProducerWithholdingsData = components["schemas"]["ProducerWithholdingsData"];
 type PurchaseWithholdingData = components["schemas"]["PurchaseWithholdingData"];
+type WithholdingGuideData = components["schemas"]["WithholdingGuideData"];
+type GuideWaitingForNoteData = components["schemas"]["GuideWaitingForNoteData"];
+type GuideWaitingForNoteListMeta = components["schemas"]["GuideWaitingForNoteListMeta"];
+type PurchaseWaitingForNoteData = components["schemas"]["PurchaseWaitingForNoteData"];
 
 export const FUNRURAL_ID = "01960000-0000-7000-8000-0000000004a1";
 export const PIS_ID = "01960000-0000-7000-8000-0000000004a2";
@@ -98,11 +102,103 @@ export function aPurchaseWithholding(overrides: Partial<PurchaseWithholdingData>
   return { tax_id: FUNRURAL_ID, name: "Funrural", rate: "1.63", amount: 48_900, status: "withheld", ...overrides };
 }
 
+export function aWithholdingGuide(overrides: Partial<WithholdingGuideData> = {}): WithholdingGuideData {
+  return {
+    title_id: MONTH_TITLE_ID,
+    description: "Funrural retido em 11/2026",
+    tax_name: "Funrural",
+    competence: "2026-11-01",
+    number: 1,
+    due_on: "2026-12-18",
+    original: 48_900,
+    reversed: 0,
+    paid: 0,
+    open: 48_900,
+    difference: 0,
+    status: "open",
+    overdue: false,
+    ...overrides,
+  };
+}
+
+export function aGuideWaitingForNote(overrides: Partial<GuideWaitingForNoteData> = {}): GuideWaitingForNoteData {
+  return {
+    title_id: MONTH_TITLE_ID,
+    title_description: "Funrural retido em 11/2026",
+    due_on: "2026-12-18",
+    guide_paid: false,
+    purchases_count: 3,
+    amount: 58_680,
+    ...overrides,
+  };
+}
+
+export function aPurchaseWaitingForNote(
+  overrides: Partial<PurchaseWaitingForNoteData> = {},
+): PurchaseWaitingForNoteData {
+  return {
+    purchase_id: "01960000-0000-7000-8000-0000000002e1",
+    producer_name: "Pedro",
+    purchased_on: "2026-11-03",
+    product_name: "Soja",
+    gross_value: 2_000_000,
+    tax_name: "Funrural",
+    rate: "1.63",
+    amount: 32_600,
+    producer_note: "with_note",
+    ...overrides,
+  };
+}
+
 function served(): Served {
   return { queries: [], bodies: [] };
 }
 
+export function serveWaitingForNote(
+  read: (query: URLSearchParams) => GuideWaitingForNoteData[] = () => [],
+  {
+    meta = {},
+    purchases = () => [],
+  }: {
+    meta?: Partial<GuideWaitingForNoteListMeta>;
+    purchases?: (titleId: string) => PurchaseWaitingForNoteData[];
+  } = {},
+): { guides: URLSearchParams[]; purchases: URLSearchParams[] } {
+  const guidesAsked: URLSearchParams[] = [];
+  const purchasesAsked: URLSearchParams[] = [];
+  server.use(
+    http.get("/purchase-withholdings/waiting-for-note", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      guidesAsked.push(query);
+      const data = read(query);
+      return response(200).json({
+        data,
+        meta: {
+          purchases_count: data.reduce((sum, guide) => sum + guide.purchases_count, 0),
+          amount: data.reduce((sum, guide) => sum + guide.amount, 0),
+          months: ["2026-12-01", "2026-11-01"],
+          paid_purchases_count: 0,
+          ...meta,
+        },
+      });
+    }),
+    http.get("/purchase-withholdings/waiting-for-note/purchases", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      purchasesAsked.push(query);
+      const rows = purchases(query.get("title_id") ?? "");
+      const page = Number(query.get("page") ?? 1);
+      const perPage = Number(query.get("per_page") ?? 20);
+      return response(200).json({
+        data: rows.slice((page - 1) * perPage, page * perPage),
+        meta: { page, per_page: perPage, total: rows.length },
+      });
+    }),
+  );
+  return { guides: guidesAsked, purchases: purchasesAsked };
+}
+
 export function serveWithholdingTaxes(rows: WithholdingTaxData[]): Served {
+  serveWaitingForNote();
   const record = served();
   server.use(
     http.get("/withholding-taxes", ({ request, response }) => {
@@ -140,6 +236,30 @@ export function servePurchaseWithholdings(
           per_page: Number(query.get("per_page") ?? 20),
           total: rows.length,
           totals: rows.length > 0 ? totals : [],
+        },
+      });
+    }),
+  );
+  return record;
+}
+
+export function serveWithholdingGuides(read: (query: URLSearchParams) => WithholdingGuideData[]): Served {
+  const record = served();
+  server.use(
+    http.get("/purchase-withholdings/guides", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const data = read(query);
+      const sum = (amountOf: (guide: WithholdingGuideData) => number) =>
+        data.reduce((total, guide) => total + amountOf(guide), 0);
+      return response(200).json({
+        data,
+        meta: {
+          in_force: sum((guide) => guide.original - guide.reversed),
+          paid: sum((guide) => guide.paid),
+          open: sum((guide) => guide.open),
+          count: data.length,
+          reversed_count: data.filter((guide) => guide.status === "reversed").length,
         },
       });
     }),

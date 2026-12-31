@@ -42,7 +42,7 @@ impl UndoBuyUseCase {
         let action = change_action(actor, "undo_buy", &before, &purchase_request);
         self.repositories
             .requests
-            .save(&purchase_request, &action, &[])
+            .save(&purchase_request, &action)
             .await?;
         purchase_request.saved();
 

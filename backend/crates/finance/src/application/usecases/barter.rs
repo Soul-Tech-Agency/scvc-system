@@ -18,6 +18,7 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 use crate::enterprise::value_objects::money::cents;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,6 +255,9 @@ pub async fn offset_sale(
     changes
         .titles
         .extend(payables.into_iter().map(Stored::Changed));
+    changes
+        .periods
+        .push(PeriodTouch::month(company_id, planned.offset.settled_on()));
     changes.offsets.push(Stored::New(planned.offset));
     changes
         .settlements
@@ -281,11 +285,15 @@ async fn title_in<'a>(
     }
 }
 
+/// The reason kept when the barter comes back with its sale, with nobody asked for one.
+const SALE_UNDONE: &str = "A venda foi desfeita e a compensação da troca voltou junto.";
+
 async fn reverse(
     repositories: &Repositories,
     ports: Option<&Ports>,
     actor: &Actor,
     mut offset: Offset,
+    reason: &str,
     titles: &mut BTreeMap<Uuid, Title>,
     changes: &mut Changes,
 ) -> Result<(), UseCaseError> {
@@ -304,7 +312,7 @@ async fn reverse(
         }
         title.unsettle(settlement.installment_number(), settlement.amount())?;
         partner_ids.extend(title.partner_id());
-        settlement.remove();
+        settlement.remove(reason);
         removed.push(settlement);
     }
     offset.remove();
@@ -316,7 +324,10 @@ async fn reverse(
             .after(json!({
                 "offset": offset_json(&offset),
                 "settlements": removed.iter().map(settlement_json).collect::<Vec<_>>(),
+                "reversal_reason": reason,
             }))
+            .personal_fields(["/reversal_reason"])
+            .read_permission("title:read")
             .subject_ids(partner_ids),
     );
     changes.offsets.push(Stored::Changed(offset));
@@ -331,6 +342,7 @@ pub async fn reverse_offset(
     ports: &Ports,
     actor: &Actor,
     offset_id: Uuid,
+    reason: &str,
     changes: &mut Changes,
 ) -> Result<Vec<Title>, UseCaseError> {
     let offset = repositories
@@ -345,12 +357,16 @@ pub async fn reverse_offset(
             .await?;
         changes.touched_contracts.extend(contract);
     }
+    changes
+        .periods
+        .push(PeriodTouch::month(actor.company_id(), offset.settled_on()));
     let mut titles = BTreeMap::new();
     reverse(
         repositories,
         Some(ports),
         actor,
         offset,
+        reason,
         &mut titles,
         changes,
     )
@@ -425,7 +441,16 @@ pub async fn undo_offsets(
         changes.touched_contracts.extend(contract);
     }
     for offset in offsets {
-        reverse(repositories, None, actor, offset, &mut titles, changes).await?;
+        reverse(
+            repositories,
+            None,
+            actor,
+            offset,
+            SALE_UNDONE,
+            &mut titles,
+            changes,
+        )
+        .await?;
     }
     for receivable in receivables.iter_mut() {
         if let Some(title) = titles.remove(&receivable.id()) {
@@ -575,6 +600,7 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    due_on: None,
                     version: None,
                     confirm_end_allocations: None,
                     confirm_over_contract: None,
@@ -628,6 +654,33 @@ mod tests {
             Some(UseCaseError::Forbidden(_)) => "forbidden",
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_closed_month_refuses_the_offset_and_writes_nothing() {
+        let kit = Kit::new();
+        let (contract, _) = with_barter(&kit).await;
+        let sale = kit.sale(kit.buyer, 600, "2026-03-20T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        let refused = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: sale.id(),
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(contract.id()),
+                    due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
+                },
+            )
+            .await;
+
+        assert!(matches!(refused, Err(UseCaseError::PeriodClosed { .. })));
+        assert!(kit.store.state().offsets.is_empty());
     }
 
     #[tokio::test]
@@ -851,6 +904,7 @@ mod tests {
                 &kit.member(&["settlement:delete"]),
                 RemoveSettlementRequest {
                     id: payable_side.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await
@@ -890,7 +944,13 @@ mod tests {
 
         for side in sides {
             let refused = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.owner(), RemoveSettlementRequest { id: side.id() })
+                .handle(
+                    &kit.owner(),
+                    RemoveSettlementRequest {
+                        id: side.id(),
+                        reason: "Lançada em duplicidade.".to_string(),
+                    },
+                )
                 .await;
             assert_eq!(code_of(refused), "installment_marked_for_reimbursement");
         }
@@ -1115,7 +1175,10 @@ mod tests {
         let response = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["settlement:delete"]),
-                RemoveSettlementRequest { id: side.id() },
+                RemoveSettlementRequest {
+                    id: side.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
             )
             .await
             .unwrap();
@@ -1137,7 +1200,18 @@ mod tests {
         assert_eq!(action.action, "finance.offset.remove");
         assert_eq!(action.subject_ids, [kit.buyer]);
         assert!(action.before.as_ref().unwrap()["deleted_at"].is_null());
-        assert!(!action.after.as_ref().unwrap()["offset"]["deleted_at"].is_null());
+        let after = action.after.as_ref().unwrap();
+        assert!(!after["offset"]["deleted_at"].is_null());
+        assert_eq!(after["reversal_reason"], "Lançada em duplicidade.");
+        assert_eq!(action.personal_fields, ["/reversal_reason"]);
+        assert_eq!(action.read_permission.as_deref(), Some("title:read"));
+        assert!(
+            state
+                .settlements
+                .iter()
+                .filter(|settlement| settlement.offset_id() == side.offset_id())
+                .all(|settlement| settlement.reversal_reason() == Some("Lançada em duplicidade."))
+        );
     }
 
     #[tokio::test]
@@ -1150,7 +1224,10 @@ mod tests {
         let result = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["settlement:read"]),
-                RemoveSettlementRequest { id: side.id() },
+                RemoveSettlementRequest {
+                    id: side.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
             )
             .await;
 
@@ -1171,7 +1248,13 @@ mod tests {
         assert_eq!(
             code_of(
                 RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                    .handle(&stranger, RemoveSettlementRequest { id: side.id() })
+                    .handle(
+                        &stranger,
+                        RemoveSettlementRequest {
+                            id: side.id(),
+                            reason: "Lançada em duplicidade.".to_string()
+                        }
+                    )
                     .await
             ),
             "settlement"

@@ -11,12 +11,16 @@ use uuid::Uuid;
 use super::contract_attachment::bad_request;
 use super::reconciliation::{BalancesData, CanCloseData, ReopenedMonthsData, refused};
 use super::statement::{StatementsState, month};
+use crate::application::repositories::traits::month_close_repository::MonthMarkEntry;
 use crate::application::usecases::period_close::month::{
     CloseMonthRequest, CloseMonthUseCase, ReopenMonthRequest, ReopenMonthUseCase,
 };
 use crate::application::usecases::period_close::months::{
     GetMonthRequest, GetMonthUseCase, HistoryEntry, ListMonthsRequest, ListMonthsUseCase,
     MonthAccountView, MonthDetail, MonthSummary,
+};
+use crate::application::usecases::period_close::reopened::{
+    ListChangedUseCase, ListReopenedUseCase, ReopenedPeriod,
 };
 
 fn yyyy_mm(month: NaiveDate) -> String {
@@ -153,6 +157,65 @@ impl MonthAccountData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct ReopenedPeriodData {
+    /// Null when only the month was reopened
+    #[schema(required = true)]
+    account_name: Option<String>,
+    /// `yyyy-MM`, ascending
+    months: Vec<String>,
+    reopened_at: DateTime<Utc>,
+    #[schema(required = true)]
+    reopened_by_name: Option<String>,
+    /// Personal field
+    reason: String,
+}
+
+impl ReopenedPeriodData {
+    fn of(period: &ReopenedPeriod) -> Self {
+        Self {
+            account_name: period.account_name.clone(),
+            months: period.months.iter().copied().map(yyyy_mm).collect(),
+            reopened_at: period.reopened_at,
+            reopened_by_name: period.reopened_by_name.clone(),
+            reason: period.reason.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReopenedPeriodsBody {
+    /// Newest first
+    data: Vec<ReopenedPeriodData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/period-closes/reopened",
+    operation_id = "finance_reopened_periods",
+    tag = "finance",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Accounts and months reopened by another owner: every one not closed again, and those closed again in the last 7 days. Not paged", body = ReopenedPeriodsBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner, signed in (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reopened(State(statements): StatementsState, actor: Actor) -> Response {
+    match ListReopenedUseCase::new(statements.reader.clone(), statements.months.clone())
+        .handle(&actor)
+        .await
+    {
+        Ok(response) => Json(ReopenedPeriodsBody {
+            data: response.data.iter().map(ReopenedPeriodData::of).collect(),
+        })
+        .into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct MonthLocksData {
     /// False until the stock lock ships (Q-21 (a)); the screen then shows the notice
     stock: bool,
@@ -167,6 +230,67 @@ pub struct MonthMarkData {
     #[schema(required = true)]
     invoice_number: Option<i64>,
     occurred_at: DateTime<Utc>,
+}
+
+impl MonthMarkData {
+    fn of(mark: &MonthMarkEntry) -> Self {
+        Self {
+            kind: "sefaz_cancellation",
+            invoice_id: mark.invoice_id,
+            invoice_number: mark.invoice_number,
+            occurred_at: mark.occurred_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ChangedMonthData {
+    #[schema(example = "2026-11")]
+    month: String,
+    invoice_id: Uuid,
+    #[schema(required = true)]
+    invoice_number: Option<i64>,
+    occurred_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ChangedMonthsBody {
+    data: Vec<ChangedMonthData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/period-closes/changed",
+    operation_id = "finance_changed_months",
+    tag = "finance",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Notes canceled at SEFAZ in the last 7 days whose month is still closed, newest first. Not paged", body = ChangedMonthsBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner, signed in (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn changed(State(statements): StatementsState, actor: Actor) -> Response {
+    match ListChangedUseCase::new(statements.months.clone())
+        .handle(&actor)
+        .await
+    {
+        Ok(marks) => Json(ChangedMonthsBody {
+            data: marks
+                .iter()
+                .map(|mark| ChangedMonthData {
+                    month: yyyy_mm(mark.month),
+                    invoice_id: mark.invoice_id,
+                    invoice_number: mark.invoice_number,
+                    occurred_at: mark.occurred_at,
+                })
+                .collect(),
+        })
+        .into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -194,7 +318,7 @@ impl MonthHistoryData {
             by_name: entry.by_name.clone(),
             account_name: entry.account_name.clone(),
             reason: entry.reason.clone(),
-            invoice_number: None,
+            invoice_number: entry.invoice_number,
         }
     }
 }
@@ -261,7 +385,7 @@ impl MonthDetailData {
             locks: MonthLocksData {
                 stock: detail.stock_locked,
             },
-            marks: Vec::new(),
+            marks: detail.marks.iter().map(MonthMarkData::of).collect(),
             accounts: detail.accounts.iter().map(MonthAccountData::of).collect(),
             history: detail.history.iter().map(MonthHistoryData::of).collect(),
             owner_count: detail.owner_count,

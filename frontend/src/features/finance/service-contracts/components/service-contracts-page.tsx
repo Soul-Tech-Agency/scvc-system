@@ -14,7 +14,6 @@ import { Money } from "@/components/shared/formatted-values";
 import { GrainMerchantOnly } from "@/components/shared/grain-merchant-only";
 import { HarvestSelect } from "@/components/shared/harvest-select";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
-import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
@@ -28,7 +27,7 @@ import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
-import { ContractsTabs } from "../../components/contracts-tabs";
+import { ContractsHeader } from "../../components/contracts-tabs";
 import { RowActions, type RowAction } from "../../components/row-actions";
 import { SignedBadge } from "../../components/signed-badge";
 import { useHarvestChipName, usePartnerChipName, useProductChipName } from "../../lib/filter-names";
@@ -58,6 +57,7 @@ import {
   RemoveServiceContractDialog,
   ReopenServiceContractDialog,
 } from "./service-contract-dialogs";
+import { byEncontro } from "../../lib/encontro-texts";
 
 export const SERVICE_CONTRACTS_TEXTS = {
   title: "Contratos de prestação de serviço",
@@ -70,7 +70,7 @@ export const SERVICE_CONTRACTS_TEXTS = {
   noneText:
     "Cadastre aqui a limpeza e a secagem que a companhia faz no grão de um cliente. Você escolhe os serviços, digita os preços e cobra por medição.",
   noOpenTitle: "Nenhum contrato de serviço aberto",
-  noOpenText: "Os encerrados aparecem em «Situação: Todos».",
+  noOpenText: "Os encerrados aparecem em “Situação: Todos”.",
   filteredText:
     "Nenhum contrato de serviço corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   allSigned: "Todos os contratos desta lista têm via assinada.",
@@ -373,6 +373,11 @@ function ServiceContractsList() {
       cell: (info) => (
         <span className="flex flex-col items-end gap-1">
           <Money value={info.row.original.figures.received} />
+          {info.row.original.figures.received_by_encontro ? (
+            <span className="text-sm text-muted-foreground">
+              {byEncontro(info.row.original.figures.received_by_encontro)}
+            </span>
+          ) : null}
           <span className="text-sm text-muted-foreground 2xl:hidden">
             {"A receber "}
             <Money value={info.row.original.figures.open} />
@@ -492,13 +497,12 @@ function ServiceContractsList() {
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col">
-      <PageHeader
+      <ContractsHeader
         title={SERVICE_CONTRACTS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : countText(total)} />}
         description={SERVICE_CONTRACTS_TEXTS.description}
         primaryAction={createLink}
       />
-      <ContractsTabs />
       <div className="mb-4">
         <FilterBar<FilterValues>
           search={search}
@@ -617,6 +621,11 @@ function ServiceContractsList() {
               <dt className="text-muted-foreground">Recebido</dt>
               <dd className="text-right">
                 <Money value={contract.figures.received} />
+                {contract.figures.received_by_encontro ? (
+                  <span className="block text-muted-foreground">
+                    {byEncontro(contract.figures.received_by_encontro)}
+                  </span>
+                ) : null}
               </dd>
               <dt className="text-muted-foreground">A receber</dt>
               <dd className="text-right">

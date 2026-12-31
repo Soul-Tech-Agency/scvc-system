@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { components } from "@/lib/api/schema";
 import { DATE_MESSAGES, dateSchema, isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
 import { GRAMS_PER_KG } from "@/lib/units";
 
@@ -15,14 +16,17 @@ export const HARVEST_RECORD_MESSAGES = {
   weightMax: "O peso não pode passar de 100 toneladas.",
   finalAboveNet: "O peso final não pode passar do peso líquido.",
   ticketCode: "Use no máximo 200 caracteres.",
-  notes: "Use no máximo 200 caracteres.",
+  notes: "Use no máximo 10.000 caracteres.",
 };
 
 export const TICKET_CODE_MAX_LENGTH = 200;
 export const MAX_NET_GRAMS = 100 * 1_000 * GRAMS_PER_KG;
+export const CONFIRM_FROM_NET_GRAMS = 60 * 1_000 * GRAMS_PER_KG;
 
 export const WEIGHT_UNITS = ["kg", "sc"] as const;
 export type WeightUnit = (typeof WEIGHT_UNITS)[number];
+
+export type ChosenTicket = Omit<components["schemas"]["HarvestRecordTicketData"], "state"> & { id?: string };
 
 export type HarvestRecordFormInput = {
   harvest: string | null;
@@ -30,6 +34,7 @@ export type HarvestRecordFormInput = {
   harvestedOn: string;
   destination: string | null;
   ticketCode: string;
+  ticket: ChosenTicket | null;
   netWeight: NumberFieldValue;
   netUnit: WeightUnit;
   finalWeight: NumberFieldValue;
@@ -42,6 +47,7 @@ export type HarvestRecordFormValues = {
   harvested_on: string;
   destination_id: string | null;
   ticket_code: string | null;
+  ticket: ChosenTicket | null;
   net_grams: number;
   final_grams: number;
   notes: string | null;
@@ -61,7 +67,8 @@ export function discountText(net: NumberFieldValue, final: NumberFieldValue): nu
   return net - final;
 }
 
-export function harvestRecordFormSchema(today: string, { editing = false }: { editing?: boolean } = {}) {
+export function harvestRecordFormSchema(today: string, { savedNetGrams }: { savedNetGrams?: number } = {}) {
+  const editing = savedNetGrams !== undefined;
   return z
     .object({
       harvest: z.string().nullable(),
@@ -69,6 +76,7 @@ export function harvestRecordFormSchema(today: string, { editing = false }: { ed
       harvestedOn: z.string(),
       destination: z.string().nullable(),
       ticketCode: z.string(),
+      ticket: z.custom<ChosenTicket | null>(),
       netWeight: z.custom<NumberFieldValue>(),
       netUnit: z.enum(WEIGHT_UNITS),
       finalWeight: z.custom<NumberFieldValue>(),
@@ -90,7 +98,11 @@ export function harvestRecordFormSchema(today: string, { editing = false }: { ed
       else if (date.data > today) add("harvestedOn", HARVEST_RECORD_MESSAGES.future);
       const netIssue = weightIssue(values.netWeight);
       if (netIssue) add("netWeight", netIssue);
-      else if (typeof values.netWeight === "number" && values.netWeight > MAX_NET_GRAMS) {
+      else if (
+        typeof values.netWeight === "number" &&
+        values.netWeight > MAX_NET_GRAMS &&
+        values.netWeight !== savedNetGrams
+      ) {
         add("netWeight", HARVEST_RECORD_MESSAGES.weightMax);
       }
       const finalIssue = weightIssue(values.finalWeight);
@@ -112,6 +124,7 @@ export function harvestRecordFormSchema(today: string, { editing = false }: { ed
         harvested_on: date.data,
         destination_id: values.destination,
         ticket_code: ticketCode || null,
+        ticket: values.ticket,
         net_grams: typeof values.netWeight === "number" ? values.netWeight : 0,
         final_grams: typeof values.finalWeight === "number" ? values.finalWeight : 0,
         notes: notes || null,

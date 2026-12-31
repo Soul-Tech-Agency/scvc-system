@@ -7,8 +7,11 @@ use shared_kernel::storage::{ByteStream, FileStorage, MediaType};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Meter, attachment_state, taken};
-use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
+use super::precheck::{room, sender};
+use super::{Meter, attachment_state};
+use crate::application::repositories::traits::attachment_repository::{
+    Added, AttachmentRepository,
+};
 use crate::application::repositories::traits::observation_repository::ObservationRepository;
 use crate::application::usecases::labels::{Labels, Lookups, Needs};
 use crate::enterprise::entities::attachment::{Attachment, AttachmentUpload};
@@ -20,8 +23,8 @@ use shared_kernel::photo::preview;
 const SNIFF_BYTES: usize = 64;
 
 pub struct SendPermit {
-    observation: Observation,
-    uploaded_by: Uuid,
+    pub(super) observation: Observation,
+    pub(super) uploaded_by: Uuid,
 }
 
 pub struct SendAttachmentRequest {
@@ -34,6 +37,7 @@ pub struct SendAttachmentResponse {
     pub labels: Labels,
 }
 
+#[derive(Clone)]
 pub struct SendAttachmentUseCase {
     lookups: Lookups,
     observation_repository: Arc<dyn ObservationRepository>,
@@ -161,34 +165,24 @@ impl SendAttachmentUseCase {
         actor: &Actor,
         observation_id: Uuid,
     ) -> Result<SendPermit, UseCaseError> {
-        let uploaded_by = actor.caller().require_user()?;
-        let may_send = |observation: &Observation| {
-            actor.has("observation:update") || observation.author_id() == uploaded_by
-        };
-        let observation = match self
-            .observation_repository
-            .find(actor.company_id(), observation_id)
-            .await?
-        {
-            Some(observation) if may_send(&observation) => observation,
-            None if actor.has("observation:update") => {
-                return Err(UseCaseError::NotFound("observation"));
-            }
-            _ => return Err(UseCaseError::Forbidden("observation:update")),
-        };
-        let mut full = None;
-        for kind in [AttachmentKind::Video, AttachmentKind::Photo] {
-            if taken(self.attachments(), actor.company_id(), observation_id, kind).await?
-                < kind.limit()
-            {
-                return Ok(SendPermit {
-                    observation,
-                    uploaded_by,
-                });
-            }
-            full = Some(kind);
-        }
-        Err(full.unwrap_or(AttachmentKind::Photo).limit_reached().into())
+        let permit = sender(&*self.observation_repository, actor, observation_id).await?;
+        room(
+            self.attachments(),
+            &permit.observation,
+            &[AttachmentKind::Video, AttachmentKind::Photo],
+        )
+        .await?;
+        Ok(permit)
+    }
+
+    pub(super) async fn labels(&self, attachment: &Attachment) -> Result<Labels, UseCaseError> {
+        self.lookups
+            .labels(
+                attachment.company_id(),
+                Needs::default().person(attachment.uploaded_by()),
+                today(),
+            )
+            .await
     }
 
     async fn store(
@@ -222,6 +216,19 @@ impl SendAttachmentUseCase {
         actor: &Actor,
         request: SendAttachmentRequest,
     ) -> Result<SendAttachmentResponse, UseCaseError> {
+        let (data, _) = self.save(actor, request, None).await?;
+        let labels = self.labels(&data).await?;
+        Ok(SendAttachmentResponse { data, labels })
+    }
+
+    /// Stores the file and saves its attachment. `declared` is the SHA-256 of a file that came in
+    /// parts: the same bytes, not removed, are then answered (`true`) instead of attached again.
+    pub(super) async fn save(
+        &self,
+        actor: &Actor,
+        request: SendAttachmentRequest,
+        declared: Option<&str>,
+    ) -> Result<(Attachment, bool), UseCaseError> {
         let SendPermit {
             observation,
             uploaded_by,
@@ -239,13 +246,18 @@ impl SendAttachmentUseCase {
         let media = MediaType::sniff(&head)?;
         let upload =
             AttachmentUpload::new(actor.company_id(), observation.id(), media, uploaded_by)?;
-        if taken(
-            self.attachments(),
-            actor.company_id(),
-            observation.id(),
-            upload.kind(),
-        )
-        .await?
+        let mut kept = self
+            .attachments()
+            .of_observations(actor.company_id(), &[observation.id()])
+            .await?;
+        kept.retain(|kept| !kept.is_removed());
+        if let Some(same) = kept.iter().find(|kept| declared == Some(kept.sha256())) {
+            return Ok((same.clone(), true));
+        }
+        if kept
+            .iter()
+            .filter(|kept| kept.kind() == upload.kind())
+            .count()
             >= upload.kind().limit()
         {
             return Err(upload.kind().limit_reached().into());
@@ -278,30 +290,30 @@ impl SendAttachmentUseCase {
             attachment.id(),
         )
         .after(attachment_state(&attachment));
-        match self.attachments().add(&attachment, action).await {
-            Ok(true) => unsaved.saved(),
-            Ok(false) => {
+        let added = if declared.is_some() {
+            self.attachments().add_once(&attachment, action).await
+        } else {
+            let saved = self.attachments().add(&attachment, action).await;
+            saved.map(|saved| if saved { Added::Saved } else { Added::Full })
+        };
+        match added {
+            Ok(Added::Saved) => {
+                unsaved.saved();
+                Ok((attachment, false))
+            }
+            Ok(Added::Same(same)) => {
                 unsaved.discard().await;
-                return Err(attachment.kind().limit_reached().into());
+                Ok((same, true))
+            }
+            Ok(Added::Full) => {
+                unsaved.discard().await;
+                Err(attachment.kind().limit_reached().into())
             }
             Err(error) => {
                 unsaved.discard_unless_saved().await;
-                return Err(error.into());
+                Err(error.into())
             }
         }
-
-        let labels = self
-            .lookups
-            .labels(
-                actor.company_id(),
-                Needs::default().person(uploaded_by),
-                today(),
-            )
-            .await?;
-        Ok(SendAttachmentResponse {
-            data: attachment,
-            labels,
-        })
     }
 }
 
@@ -810,6 +822,14 @@ mod tests {
                     Err(lost_answer())
                 }
             }
+        }
+
+        async fn add_once(
+            &self,
+            attachment: &Attachment,
+            action: ActionPerformed,
+        ) -> Result<Added, shared_kernel::RepositoryError> {
+            self.0.add_once(attachment, action).await
         }
 
         async fn mark_removed(

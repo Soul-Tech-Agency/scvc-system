@@ -4,7 +4,7 @@ use shared_kernel::UseCaseError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::PartyOwnerDirectory;
+use super::{PartyCompanyDirectory, PartyOwnerDirectory};
 
 pub struct FinanceCompanyData {
     pool: PgPool,
@@ -22,9 +22,15 @@ impl CompanyDataSource for FinanceCompanyData {
         "financeiro"
     }
 
+    async fn count_rows(&self, company_id: Uuid) -> Result<i64, UseCaseError> {
+        Ok(finance::count_export_rows(&self.pool, company_id).await?)
+    }
+
     async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
+        let companies = PartyCompanyDirectory::new(self.pool.clone());
+        let kind = payroll::CompanyDirectory::kind(&companies, company_id).await?;
         let (mut entries, has_more) =
-            finance::export_company_page(&self.pool, company_id, page).await?;
+            finance::export_company_page(&self.pool, company_id, kind, page).await?;
         if page == FIRST_PAGE {
             let owners = PartyOwnerDirectory::new(self.pool.clone());
             entries.extend(finance::export_sharing(&self.pool, &owners, company_id).await?);
@@ -68,6 +74,7 @@ mod tests {
 
     #[sqlx::test]
     async fn hands_the_finance_files_at_once_in_its_folder(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
         finance::migrate(&pool).await.unwrap();
         let source = FinanceCompanyData::new(pool);
 
@@ -84,6 +91,7 @@ mod tests {
 
     #[sqlx::test]
     async fn hands_only_the_company_asked_for_and_nothing_on_a_later_page(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
         finance::migrate(&pool).await.unwrap();
         let company_id = Uuid::now_v7();
         let other_id = Uuid::now_v7();
@@ -157,6 +165,7 @@ mod tests {
 
     #[sqlx::test]
     async fn a_company_without_links_gets_the_two_files_with_their_header_only(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
         finance::migrate(&pool).await.unwrap();
         let source = FinanceCompanyData::new(pool);
 
@@ -165,6 +174,71 @@ mod tests {
         for path in SHARED {
             assert_eq!(text_of(&batch, path).lines().count(), 1, "{path}");
         }
+    }
+
+    #[sqlx::test]
+    async fn only_a_grain_merchants_withdrawal_speaks_of_a_fee(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        finance::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let grain = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let farm = company_of(&pool, ana, "11.222.333/0002-62").await;
+        sqlx::query("UPDATE party.companies SET kind = 'farm' WHERE id = $1")
+            .bind(farm)
+            .execute(&pool)
+            .await
+            .unwrap();
+        for company in [grain, farm] {
+            sqlx::query(
+                "INSERT INTO finance.withdrawals
+                   (id, company_id, movement_id, producer_id, product_id, quantity, withdrawn_on,
+                    status, created_at)
+                 VALUES ($1, $2, $3, $4, $5, 1000, '2026-03-05', 'pending', now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company)
+            .bind(Uuid::now_v7())
+            .bind(Uuid::now_v7())
+            .bind(Uuid::now_v7())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let source = FinanceCompanyData::new(pool);
+
+        for (company, status) in [(grain, ";Sem taxa;"), (farm, ";Registrada;")] {
+            let batch = source.files(company, FIRST_PAGE).await.unwrap();
+
+            let withdrawals = text_of(&batch, "financeiro/retiradas.csv");
+            assert!(withdrawals.contains(status), "{withdrawals}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_two_finance_sources_together_count_each_row_of_the_company_once(pool: PgPool) {
+        finance::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let keep = chrono::NaiveDate::from_ymd_opt(2031, 1, 1).unwrap();
+        for company in [company_id, Uuid::now_v7()] {
+            let statement_id = statement_of(&pool, company, month(6), keep).await;
+            sqlx::query(
+                "INSERT INTO finance.bank_statement_lines
+                   (id, company_id, statement_id, position, posted_on, amount, fitid, memo)
+                 SELECT gen_random_uuid(), $1, $2, n, DATE '2026-06-05', -100, 'FIT-' || n,
+                        'Tarifa'
+                 FROM generate_series(1, 3) AS n",
+            )
+            .bind(company)
+            .bind(statement_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let finance = FinanceCompanyData::new(pool.clone());
+        let statements = FinanceStatementsData::new(pool);
+
+        assert_eq!(finance.count_rows(company_id).await.unwrap(), 3);
+        assert_eq!(statements.count_rows(company_id).await.unwrap(), 0);
     }
 
     #[sqlx::test]
@@ -184,6 +258,7 @@ mod tests {
     async fn the_two_finance_sources_together_give_unique_paths_all_in_the_finance_folder(
         pool: PgPool,
     ) {
+        party::migrate(&pool).await.unwrap();
         finance::migrate(&pool).await.unwrap();
         let company_id = Uuid::now_v7();
         let other_id = Uuid::now_v7();

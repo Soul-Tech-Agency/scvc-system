@@ -3,11 +3,13 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::answer::{self, Outcome, PauseCause, PresenceOutcome};
-use crate::api::TicketApi;
+use crate::answer::{self, ApiAnswer, Outcome, PauseCause, PresenceOutcome};
+use crate::api::{TicketApi, TransportError};
 use crate::body;
+use crate::open_list::{self, OPEN_LIST_ROOM, OpenList};
 use crate::presence;
 use crate::source::{
     ChangeKind, ChangeMark, ReadNote, ScaleSource, SkipReason, SourceError, SourceRead,
@@ -15,13 +17,20 @@ use crate::source::{
 use crate::start::{ReadPosition, StartPoint};
 use crate::store::{
     Activity, Counts, ItemState, LastSent, ListKind, Offer, OfferResult, PresenceCounts,
-    PresenceItem, Removal, Store, StoreError,
+    PresenceItem, Removal, Store, StoreError, waits,
 };
 use crate::texts;
 
 pub const PAGE_SIZE: u32 = 200;
 pub const READ_EVERY: Duration = Duration::from_secs(10);
+/// The last days are read again this often, for a change that leaves no row in the scale's log.
+pub const RECENT_EVERY: Duration = Duration::from_secs(30);
+pub const RECENT_DAYS: i64 = 2;
+/// A read of the last days that takes longer than this skips the next one.
+pub const RECENT_SLOW: Duration = Duration::from_secs(2);
 pub const SCAN_EVERY: Duration = Duration::from_secs(5 * 60);
+/// Also the wait before the first one, so an item already past the queue's limit when the app
+/// starts is tried again before it leaves the queue.
 pub const HOUSEKEEPING_EVERY: Duration = Duration::from_secs(60 * 60);
 pub const DEFAULT_WINDOW_DAYS: i64 = 30;
 /// An open ticket weighed this long ago that still waits for the scale to close it is
@@ -259,6 +268,7 @@ pub struct Engine {
     space: Option<SpaceProbe>,
     stopped: bool,
     change_log: Option<bool>,
+    open_list: OpenList,
 }
 
 pub type SpaceProbe = Box<dyn Fn() -> Option<u64> + Send + Sync>;
@@ -286,6 +296,7 @@ impl Engine {
             space: None,
             stopped: false,
             change_log: None,
+            open_list: OpenList::default(),
         }
     }
 
@@ -357,6 +368,7 @@ impl Engine {
     }
 
     pub async fn read_cycle(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
+        self.open_list.read(None);
         if self.disk_low(now)? {
             return Ok(());
         }
@@ -449,6 +461,7 @@ impl Engine {
                     .iter()
                     .map(|i| i.external_id().to_string())
                     .collect();
+                self.open_list.read(Some(open_list::body(&batch.items)));
                 for item in batch.items {
                     self.seen(item, now, false)?;
                 }
@@ -475,34 +488,68 @@ impl Engine {
         }
     }
 
+    /// The whole window again, and the only scan that looks for tickets deleted at the scale.
     pub async fn edit_scan(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
-        if self.store.low_disk()? {
+        if !self.can_rescan()? {
             return Ok(());
         }
-        if !matches!(self.store.read_position()?, ReadPosition::Following { .. }) {
+        let started = Instant::now();
+        let since = self.days_back(now, self.config.window_days);
+        let returned = match self.rescan(since, now).await {
+            Ok(returned) => returned,
+            Err(e) => {
+                if let EngineError::Source(e) = &e {
+                    self.store.record_read(now, Some(&texts::source_error(e)))?;
+                }
+                return Err(e);
+            }
+        };
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        tracing::info!(read = returned.len(), elapsed_ms, "edit scan");
+        self.absence_scan(since, &returned, now).await?;
+        self.reconcile_presence(now)?;
+        Ok(())
+    }
+
+    /// The last `RECENT_DAYS` again. It sees only part of the window, so a ticket it does not
+    /// return is never taken as deleted. A failure is not shown: the 10-second read and the scan
+    /// of the whole window say when the scale can't be read.
+    pub async fn recent_scan(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
+        if !self.can_rescan()? {
             return Ok(());
         }
-        let since =
-            (now - chrono::Duration::days(self.config.window_days)).max(self.config.start.since());
+        let since = self.days_back(now, RECENT_DAYS.min(self.config.window_days));
+        let returned = self.rescan(since, now).await?;
+        tracing::debug!(read = returned.len(), "recent scan");
+        self.reconcile_presence(now)
+    }
+
+    /// No rescan with the disk low or before the first backlog is read.
+    fn can_rescan(&self) -> Result<bool, EngineError> {
+        Ok(!self.store.low_disk()?
+            && matches!(self.store.read_position()?, ReadPosition::Following { .. }))
+    }
+
+    fn days_back(&self, now: DateTime<Utc>, days: i64) -> DateTime<Utc> {
+        (now - chrono::Duration::days(days)).max(self.config.start.since())
+    }
+
+    /// Reads again every ticket finished since `since`, queues the edited ones, and returns the
+    /// ids it read.
+    async fn rescan(
+        &mut self,
+        since: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Result<std::collections::HashSet<String>, EngineError> {
         let mut after: Option<String> = None;
-        let mut total = 0usize;
         let mut returned = std::collections::HashSet::new();
         let count_edits = self.change_log == Some(true);
         loop {
-            let page = match self
+            let page = self
                 .source
                 .read_window(since, self.config.page_size, after.as_deref())
                 .await
-            {
-                Ok(page) => page,
-                Err(e) => {
-                    tracing::warn!(error = e.kind(), "edit scan failed");
-                    self.store
-                        .record_read(now, Some(&texts::source_error(&e)))?;
-                    return Err(e.into());
-                }
-            };
-            total += page.items.len();
+                .inspect_err(|e| tracing::warn!(error = e.kind(), "edit scan failed"))?;
             for item in page.items {
                 let id = item.external_id().to_string();
                 let handled = self.seen(item, now, false)?;
@@ -520,13 +567,9 @@ impl Engine {
             }
             match page.next_after {
                 Some(next) => after = Some(next),
-                None => break,
+                None => return Ok(returned),
             }
         }
-        tracing::info!(read = total, "edit scan");
-        self.absence_scan(since, &returned, now).await?;
-        self.reconcile_presence(now)?;
-        Ok(())
     }
 
     fn handle(
@@ -539,6 +582,7 @@ impl Engine {
             SourceRead::Open {
                 external_id,
                 closing_since,
+                ..
             } => {
                 self.store.mark_open(
                     &external_id,
@@ -1247,7 +1291,7 @@ impl Engine {
                     false,
                     now,
                 )?;
-                self.store.hold_presence(until)?;
+                self.store.hold_presence(until, now)?;
                 Ok(SendStep::Answered)
             }
             PresenceOutcome::PauseQueue(cause) => {
@@ -1334,7 +1378,7 @@ impl Engine {
 
     pub async fn send_next(&mut self, now: DateTime<Utc>) -> Result<SendStep, EngineError> {
         let state = self.store.sender_state()?;
-        if state.manual_pause || state.paused_until.is_some_and(|until| until > now) {
+        if state.manual_pause || state.paused_until.is_some_and(|until| waits(until, now)) {
             return Ok(SendStep::Paused);
         }
         if let Some(report) = self.store.next_presence_due(now)? {
@@ -1628,33 +1672,53 @@ impl Engine {
         status_of(&self.store, now)
     }
 
+    /// The pace never follows the computer's date and time: with a clock set back the reads
+    /// would stop until it reached the old time again.
     pub async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
-        let mut next_read = Utc::now();
-        let mut next_scan = later(Utc::now(), SCAN_EVERY);
-        let mut next_housekeeping = Utc::now();
+        let started = Instant::now();
+        let mut next_read = started;
+        let mut next_recent = started + RECENT_EVERY;
+        let mut next_scan = started + SCAN_EVERY;
+        let mut next_housekeeping = started + HOUSEKEEPING_EVERY;
         loop {
             if self.stopped {
                 tracing::error!("sender stopped: local database corrupt");
                 return;
             }
             if std::mem::take(&mut self.read_now) {
-                next_read = Utc::now();
+                next_read = Instant::now();
             }
             let now = Utc::now();
-            if now >= next_read {
+            let tick = Instant::now();
+            let mut read = false;
+            if tick >= next_read {
                 let result = self.read_cycle(now).await;
+                read = result.is_ok();
                 self.note("read", result, true);
-                next_read = later(Utc::now(), READ_EVERY);
+                next_read = Instant::now() + READ_EVERY;
             }
-            if now >= next_scan {
+            if tick >= next_scan {
                 let result = self.edit_scan(now).await;
                 self.note("edit_scan", result, false);
-                next_scan = later(Utc::now(), SCAN_EVERY);
+                next_scan = Instant::now() + SCAN_EVERY;
+                next_recent = Instant::now() + RECENT_EVERY;
+            } else if read && Instant::now() >= next_recent {
+                let began = Instant::now();
+                let result = self.recent_scan(now).await;
+                self.note("recent_scan", result, false);
+                let took = began.elapsed();
+                next_recent = if took > RECENT_SLOW {
+                    let elapsed_ms = took.as_millis() as u64;
+                    tracing::info!(elapsed_ms, "slow recent scan: the next one is skipped");
+                    Instant::now() + RECENT_EVERY * 2
+                } else {
+                    began + RECENT_EVERY
+                };
             }
-            if now >= next_housekeeping {
+            if tick >= next_housekeeping {
                 let result = self.housekeeping(now);
                 self.note("housekeeping", result, false);
-                next_housekeeping = later(now, HOUSEKEEPING_EVERY);
+                next_housekeeping = Instant::now() + HOUSEKEEPING_EVERY;
             }
             loop {
                 match commands.try_recv() {
@@ -1670,7 +1734,9 @@ impl Engine {
                     Err(mpsc::error::TryRecvError::Disconnected) => return,
                 }
                 let now = Utc::now();
-                if self.stopped || now >= next_read || self.send_hold_until.is_some_and(|h| h > now)
+                if self.stopped
+                    || Instant::now() >= next_read
+                    || self.send_hold_until.is_some_and(|h| h > now)
                 {
                     break;
                 }
@@ -1690,6 +1756,13 @@ impl Engine {
                 return;
             }
             let wait = self.wait_until(next_read);
+            let list = if wait >= OPEN_LIST_ROOM {
+                self.open_list_due(Utc::now())
+            } else {
+                None
+            };
+            let (api, scale_id) = (&self.api, self.config.scale_id);
+            let sending = list.clone();
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(command) => {
@@ -1699,9 +1772,49 @@ impl Engine {
                     }
                     None => return,
                 },
-                _ = tokio::time::sleep(wait) => {}
+                result = async {
+                    match &sending {
+                        Some(list) => api.put_open_tickets(scale_id, list).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Some(list) = list {
+                        self.open_list_answered(list, Some(result), Utc::now());
+                    }
+                }
+                _ = tokio::time::sleep(wait) => {
+                    if let Some(list) = list {
+                        self.open_list_answered(list, None, Utc::now());
+                    }
+                }
             }
         }
+    }
+
+    /// The list of open tickets to send now, only while nothing else holds the sending.
+    pub fn open_list_due(&self, now: DateTime<Utc>) -> Option<Value> {
+        let state = self.store.sender_state().ok()?;
+        if state.manual_pause || state.paused_until.is_some_and(|until| waits(until, now)) {
+            return None;
+        }
+        self.open_list.due(now).cloned()
+    }
+
+    /// Takes the answer (`None`: cut by the next read or the next ticket). It never touches the
+    /// queue, its pauses, or the status screen.
+    pub fn open_list_answered(
+        &mut self,
+        list: Value,
+        result: Option<Result<ApiAnswer, TransportError>>,
+        now: DateTime<Utc>,
+    ) {
+        let answer = result.and_then(Result::ok);
+        tracing::info!(
+            tickets = list["tickets"].as_array().map_or(0, Vec::len),
+            status = answer.as_ref().map_or(0, |answer| answer.status),
+            "open list answered"
+        );
+        self.open_list.answered(list, answer.as_ref(), now);
     }
 
     fn after_send(&mut self, now: DateTime<Utc>, result: Result<(), EngineError>) {
@@ -1732,25 +1845,22 @@ impl Engine {
         self.after_send(now, result);
     }
 
-    fn wait_until(&self, next_read: DateTime<Utc>) -> Duration {
+    fn wait_until(&self, next_read: Instant) -> Duration {
         let now = Utc::now();
-        let mut target = next_read;
+        let mut wait = next_read.saturating_duration_since(Instant::now());
         if let Ok(state) = self.store.sender_state()
             && !state.manual_pause
         {
-            let after_pause = state.paused_until.filter(|u| *u > now);
-            let ticket = self.store.next_attempt_at().ok().flatten();
-            let report = self.store.next_presence_at().ok().flatten();
+            let after_pause = state.paused_until.filter(|u| waits(*u, now));
+            let ticket = self.store.next_attempt_at(now).ok().flatten();
+            let report = self.store.next_presence_at(now).ok().flatten();
             if let Some(due) = ticket.into_iter().chain(report).min() {
                 let due = after_pause.map_or(due, |p| p.max(due));
                 let due = self.send_hold_until.map_or(due, |h| h.max(due));
-                target = target.min(due);
+                wait = wait.min((due - now).to_std().unwrap_or_default());
             }
         }
-        (target - now)
-            .to_std()
-            .unwrap_or(Duration::from_millis(50))
-            .max(Duration::from_millis(50))
+        wait.max(Duration::from_millis(50))
     }
 
     async fn command(&mut self, command: Command) -> bool {
@@ -1837,7 +1947,7 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
         });
     }
     errors.reverse();
-    let paused = state.paused_until.is_some_and(|until| until > now);
+    let paused = state.paused_until.is_some_and(|until| waits(until, now));
     let pause_cause = state.pause_cause.filter(|_| paused);
     let overall = if state.manual_pause {
         Overall::Paused(texts::pause(PauseCause::Manual).into())
@@ -1885,7 +1995,7 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
             .is_some_and(|s| s.abs() > CLOCK_TOLERANCE_SECONDS),
         manual_pause: state.manual_pause,
         pause_cause,
-        paused_until: state.paused_until.filter(|until| *until > now),
+        paused_until: state.paused_until.filter(|until| waits(*until, now)),
         low_disk: store.low_disk()?,
         recreated_at: store.recreated_at()?,
         expiring: store.ageing(now)?,

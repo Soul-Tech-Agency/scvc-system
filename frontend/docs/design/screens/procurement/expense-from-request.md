@@ -12,6 +12,8 @@ A request that was bought has to become an expense in the finance module. The cl
 
 **There are two kinds of expense and either is valid for any request** (the user's decision; `finance` checks nothing against the item): an **input purchase** puts the items into the stock, a **plain payable** does not. Gasoline poured into the farm's tank is an input purchase, because it enters the stock; gasoline put straight into a car is a plain payable, because it does not. The screen **suggests the input purchase when the request names a stock product and the payable when it does not**, says in its own words when each fits, and lets the clerk switch.
 
+**A bill may be born with the purchase** (#181, `choose-buy-dialog.md`): who buys gives the supplier, the category and the due date there. This hand-off is for what is still missing, for several installments, card or already paid, and for the inputs.
+
 Why the finance forms and not a new one: the expense follows `finance`'s rules and permissions exactly as today (AC-26). Nothing in the finance forms changes except what a request fills and shows.
 
 ## The flow
@@ -41,7 +43,9 @@ flowchart TD
 |---|---|
 | The request's page, block "A despesa" | the button "Lançar despesa" (the suggested kind) and, beside it, the `link` button of the other kind: "Lançar como conta a pagar" or "Lançar como compra de insumos" (`purchase-request.md`) |
 | The list's row menu | the item "Lançar despesa" (the suggested kind; `purchase-requests.md`) |
+| The notice of a purchase whose bill was not created | "Lançar despesa" opens the payable's form (`choose-buy-dialog.md`) |
 | The list, filtered by "Falta lançar" | the clerk's queue: each row opens the request or launches directly |
+| The bell | the card "Falta lançar a despesa" leads to that list, with every period (`design-system.md`, app shell, Avisos) |
 
 "Lançar despesa" is the suggested kind when the member may register it, otherwise the other kind when he may; the `link` button shows only the other kind and only when he may register it too. With neither `input_purchase:create` nor `title:create` nothing is drawn (AC-26). The finance module's own pages ("Registrar compra de insumos", "Nova conta a pagar") do not change for someone who comes without a request.
 
@@ -68,7 +72,7 @@ On opening, the form reads the request (`GET /purchase-requests/{id}`) and decid
 | Loading | the page header and the skeleton of the form |
 | Comprado, `pending_expense` true | the form below |
 | Not Comprado | an `Alert` (warning) in place of the form: title "O pedido ainda não foi comprado", text "Marque a compra no pedido antes de lançar a despesa." and the button "Ver o pedido" |
-| Comprado with an expense recorded | an `Alert` (info): title "Este pedido já tem despesa lançada", text "Só pode haver uma despesa por pedido. Se ela foi lançada errado, desfaça-a e lance de novo." and the button "Ver o pedido" |
+| Comprado with an expense recorded | an `Alert` (info): title "Este pedido já tem despesa lançada", text "Só pode haver uma despesa por pedido. Se ela foi lançada errado, desfaça-a e lance de novo." and the button "Ver o pedido". Who can't undo it (`title:delete` for a conta a pagar, `movement:create` for a compra de insumos; both when the request doesn't say which it is) reads "… peça a quem pode desfazê-la e lançar de novo." |
 | 404 `not_found` | the not-found state of 6.7, button "Voltar para pedidos de compra" |
 | The request changed while the form is open | the form keeps what was typed, the values and the notice of the first read, and the link to the request, also when the read answers 403; "Este pedido já tem despesa lançada" or "O pedido ainda não foi comprado" shows above the form, with the same text and button |
 | The purchase undone and redone while the form is open: another product, item, quantity, amount, store, model, or date | an `Alert` (warning) above the form, title "O pedido mudou enquanto você preenchia", text "Agora ele diz: {quantidade} de {item}. Comprado: {loja}, {valor}, em {data}." and "Para registrar, escolha entre os valores novos e o que está no formulário."; the submit button is disabled until the clerk chooses. "Usar os valores novos" fills the amount and the date (a due date only while it is still the old purchase date, and on an input purchase only the line that came from the request), says at once when several installments no longer add up, empties the supplier when the store changed and the product when it changed, and keeps a description he typed. "Manter o que digitei" keeps the form, and the `Alert` says "Você manteve o que está no formulário."; another change asks again. Both leave the focus in the amount |
@@ -81,13 +85,13 @@ The API checks again when the form is saved (AC-23).
 
 `{número}` is `012/2026`; the quantity is written with a decimal comma and without trailing zeros; **the value is what was bought** (`choice.amount`): the chosen quote's total, or, for a purchase without a quote, the value typed (AC-20). Without `quote:read` the value and the store are `null` and the fields they fill stay empty, the notice below omits them, and the clerk types the value from the supplier's paper.
 
-**The notice** (both forms): an `Alert` (info, `role="status"`) right under the page header, above the form, on every step: title "Despesa do pedido 012/2026", text "10 Saco de Cimento CP-II 50 kg. Comprado: Loja B, R$ 410,00, em 14/10/2026." (a purchase without a quote ends "… · sem cotação."; without `quote:read`: "10 Saco de Cimento CP-II 50 kg. Comprado em 14/10/2026."). It has no link; "Cancelar" returns to the request.
+**The notice** (both forms): an `Alert` (info, `role="status"`) right under the page header, above the form, on every step: title "Despesa do pedido 012/2026", text "10 sacos de Cimento CP-II 50 kg. Comprado: Loja B, R$ 410,00, em 14/10/2026." (a purchase without a quote ends "… · sem cotação."; without `quote:read`: "10 sacos de Cimento CP-II 50 kg. Comprado em 14/10/2026."). It has no link; "Cancelar" returns to the request.
 
 **Conta a pagar** (`title-form.md`):
 
 | Field | What it receives |
 |---|---|
-| Descrição | "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg" (`Pedido {número}: {quantidade} {unidade} {item}`; at 200 characters the item is cut with "…"); editable |
+| Descrição | "Pedido 012/2026: 10 sacos Cimento CP-II 50 kg" (`Pedido {número}: {quantidade} {unidade} {item}`; at 200 characters the item is cut with "…"); editable |
 | Pagar a | empty, required; the picker puts suppliers first (`typeFirst="supplier"`) and its search starts with the store's name ("Loja B"); under the field "Na compra, a loja foi “Loja B”. Procure o fornecedor com esse nome ou cadastre um novo." The clerk chooses: the system never picks a supplier by the name alone |
 | Categoria | empty, required |
 | Valor total | R$ 410,00; editable (the expense may differ from the quote: AC-22) |
@@ -101,7 +105,7 @@ The API checks again when the form is saved (AC-23).
 | Data da compra | the purchase date (14/10/2026); not in the future |
 | Nota, Categoria | empty (the category is required) |
 | Item 1, Produto | the request's product when it names one (its name is read from `GET /products/{id}`; a product the stock no longer finds leaves the field empty with the `Alert` (warning) "O produto do pedido não existe mais. Escolha o produto."); empty when the request names none, and the clerk chooses it |
-| Item 1, Quantidade | empty, in the product's unit (L, kg, or un), with the line "O pedido foi de 2 Galão. Digite a quantidade na unidade do estoque: litros." ("quilos", "unidades") (AC-21). When the request's unit is the product's own (Litro with a liter product, Quilo with a kilogram one, Unidade with a unit one) the quantity is prefilled with the request's number, editable |
+| Item 1, Quantidade | empty, in the product's unit (L, kg, or un), with the line "O pedido foi de 2 galões. Digite a quantidade na unidade do estoque: litros." ("quilos", "unidades") (AC-21). When the request's unit is the product's own (Litro with a liter product, Quilo with a kilogram one, Unidade with a unit one) the quantity is prefilled with the request's number, editable |
 | Item 1, Custo total | R$ 410,00 (the value bought); editable |
 | Como foi pago | "A pagar", one parcela due on the purchase date |
 
@@ -153,7 +157,7 @@ As each form. The notice and the kind `Alert` are full-width `Alert`s above the 
 
 | AC | Where |
 |---|---|
-| AC-20 (the payable form opens with the description "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg", the value bought, the purchase date, and the supplier's search filled with "Loja B"; saved, the request shows "Despesa lançada: R$ 410,00" with a link and leaves "Falta lançar") | "What the request fills"; the return to the request |
+| AC-20 (the payable form opens with the description "Pedido 012/2026: 10 sacos Cimento CP-II 50 kg", the value bought, the purchase date, and the supplier's search filled with "Loja B"; saved, the request shows "Despesa lançada: R$ 410,00" with a link and leaves "Falta lançar") | "What the request fills"; the return to the request |
 | AC-21 (a stock product: the input purchase form opens with the product, the cost, and the date; the quantity is typed in liters) | the table of the purchase of supplies |
 | AC-21a (the clerk chooses a plain payable for a stock product, or an input purchase for a request without one: accepted) | "Entry points": the suggested kind, the other button, the kind `Alert` |
 | AC-22, AC-22a (the expense's state with the quote used, or "sem cotação") | the value is editable; the request shows the line of `purchase-request.md` |

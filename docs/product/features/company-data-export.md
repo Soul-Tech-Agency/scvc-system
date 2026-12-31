@@ -74,6 +74,7 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 - **AC-19** The .zip file is kept for 30 days after the first recorded download, then deleted (replaces "30 days" from the building).
 - **AC-20** Given the .zip stays undownloaded, then the company's owners get a reminder at **7, 30 and 60 days** after the .zip is saved, and at **90 days** the platform owner gets a notice; the platform owner decides (purge anyway, or keep waiting) and the decision is audited; there is no automatic purge at 90 days and no automatic keep-forever.
 - **AC-21** Given the retained documents of [document-attachments](document-attachments.md) (invoices, boletos, receipts and the signed contracts' files), then they go in the same .zip and the 5-year legal duty passes to the company with the delivered .zip; the platform keeps no fiscal document after the purge.
+- **AC-22** (2026-12-31) Given a company with more data than one file takes (500,000 rows, a row of more than 1 KB counting once for each KB), or whose build did not end 5 times in a row, then the file is neither built nor tried again, nothing is deleted, and "Dados exportados" tells the owner what happened and to talk to the support ([data_export](../../../backend/crates/data_export/docs/building.md#how-an-export-works)).
 
 ## Open points of this change
 

@@ -14,7 +14,7 @@ use super::reallocation::{
 use super::{label_ids, sale_json};
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::unit_of_work::{Stored, UnsettledTitles};
-use crate::application::usecases::brokerage::{books_json, brokers, write_books};
+use crate::application::usecases::brokerage::{books_json, write_books};
 use crate::application::usecases::reversal::reversals_json;
 use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels, rule};
 use crate::enterprise::entities::sale::{RemainderPricing, Sale};
@@ -169,6 +169,7 @@ impl SetSaleAllocationsUseCase {
                 lines: &request.allocations,
                 remainder,
                 confirm_over_contract: request.confirm_over_contract,
+                due_on: None,
                 paths: true,
                 change: AllocationChange {
                     reason,
@@ -224,17 +225,19 @@ impl SetSaleAllocationsUseCase {
             });
         }
         let books = done.books;
-        let mut subjects: Vec<Uuid> = stored
-            .buyer_id()
-            .into_iter()
-            .chain(done.contracts.iter().flat_map(|contract| {
-                std::iter::once(contract.partner_id())
-                    .chain(contract.additional_buyer_ids().iter().copied())
-            }))
-            .chain(brokers(&books))
+        let contract_ids: Vec<Uuid> = done
+            .contracts
+            .iter()
+            .map(|contract| contract.id())
             .collect();
-        subjects.sort();
-        subjects.dedup();
+        let mut people = self
+            .repositories
+            .contracts
+            .people(actor.company_id(), &contract_ids)
+            .await?;
+        people.extend(stored.buyer_id());
+        people.sort();
+        people.dedup();
         let (action, personal) = match reason {
             EndReason::Corrected => ("finance.sale.allocations.correct", Some("/correction/note")),
             EndReason::Replaced => ("finance.sale.allocations.set", None),
@@ -250,11 +253,13 @@ impl SetSaleAllocationsUseCase {
                     "over_contract": over_contract_json(&done.over_contract),
                     "created_title_ids": done.created_title_ids,
                     "reversed_title_ids": done.reversed_title_ids,
+                    "remainder_due_on": done.remainder_due_on,
                     "commissions": books_json(&books),
                     "reversals": reversals_json(&changes),
                 }))
                 .personal_fields(personal)
-                .subject_ids(subjects),
+                .read_permission("sale:read")
+                .subject_ids(people),
         );
         write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
@@ -292,13 +297,14 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::enterprise::entities::contract::Contract;
-    use crate::enterprise::entities::title::Title;
+    use crate::enterprise::entities::title::{InstallmentDraft, Title};
     use crate::enterprise::value_objects::calendar::today;
     use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
     use crate::enterprise::value_objects::commission_rate::CommissionRate;
     use crate::enterprise::value_objects::commission_status::CommissionStatus;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::payment_terms::add_business_days;
     use crate::enterprise::value_objects::pricing::Pricing;
     use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -716,6 +722,8 @@ mod tests {
         let twin = contract(12_000, PaymentModality::OnDelivery, None);
         let dearer = contract(12_500, PaymentModality::OnDelivery, None);
         let later = contract(12_000, PaymentModality::Term, Some(30));
+        let left = kit.brokerage(&first, CommissionRate::PerSack(10), None);
+        kit.end_brokerage(left.id(), "2026-01-15T15:00:00Z");
         let sale = kit.sale(kit.buyer, 100, "2026-03-05T15:00:00Z");
         let whole = |contract: &Contract| vec![line(contract, sacks(100))];
         let priced = set(&kit, request(&sale, whole(&first))).await.unwrap();
@@ -752,10 +760,15 @@ mod tests {
         let action = actions.last().unwrap();
         assert_eq!(action.action, "finance.sale.allocations.correct");
         assert_eq!(action.personal_fields, ["/correction/note"]);
+        assert_eq!(action.read_permission.as_deref(), Some("sale:read"));
         assert_eq!(
             action.after.as_ref().unwrap()["correction"]["note"],
             "Contrato trocado na digitação"
         );
+        assert!(kit.commissions().is_empty());
+        let mut named = vec![kit.buyer, kit.broker];
+        named.sort();
+        assert_eq!(action.subject_ids, named);
     }
 
     #[tokio::test]
@@ -904,6 +917,7 @@ mod tests {
                     lines: &[line(&contract, sacks(60))],
                     remainder: RemainderPricing::Unpriced,
                     confirm_over_contract: false,
+                    due_on: None,
                     paths: true,
                     change: AllocationChange::replaced(None),
                 },
@@ -1270,6 +1284,62 @@ mod tests {
         assert_eq!(cleared.contract_id(), None);
     }
 
+    fn to_be_fixed(kit: &Kit) -> Contract {
+        kit.contract(
+            ContractKind::Sale,
+            2_000,
+            Pricing::ToBeFixed,
+            PaymentModality::Term,
+            Some(30),
+            None,
+        )
+    }
+
+    #[tokio::test]
+    async fn a_load_put_on_a_fixation_due_in_a_closed_month_is_refused() {
+        let kit = Kit::new();
+        let contract = to_be_fixed(&kit);
+        kit.fixation(&contract, 600, 13_000, "2026-03-10");
+        let sale = kit.sale(kit.buyer, 600, "2026-03-05T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+        let commits = kit.store.commits();
+
+        let refused = set(&kit, request(&sale, vec![line(&contract, sacks(600))])).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+        ));
+        assert_eq!(kit.store.commits(), commits);
+    }
+
+    #[tokio::test]
+    async fn an_older_installment_of_a_closed_month_does_not_stop_a_new_load() {
+        let kit = Kit::new();
+        let contract = to_be_fixed(&kit);
+        let fixation = kit.fixation(&contract, 600, 13_000, "2026-02-10");
+        for (sold_at, closed) in [
+            ("2026-02-05T15:00:00Z", Some("2026-03-01")),
+            ("2026-04-05T15:00:00Z", None),
+        ] {
+            let sale = kit.sale(kit.buyer, 300, sold_at);
+            set(&kit, request(&sale, vec![line(&contract, sacks(300))]))
+                .await
+                .unwrap();
+            if let Some(month) = closed {
+                kit.store.close_month(kit.company_id, date(month));
+            }
+        }
+
+        let receivable = receivable_of(&kit, TitleOrigin::Fixation(fixation.id())).unwrap();
+        let dues: Vec<NaiveDate> = receivable
+            .installments()
+            .iter()
+            .map(|installment| installment.due_on())
+            .collect();
+        assert_eq!(dues, [date("2026-03-12"), date("2026-05-05")]);
+    }
+
     #[tokio::test]
     async fn a_share_a_fixar_takes_its_contracts_fixations_and_waits_for_the_rest() {
         let kit = Kit::new();
@@ -1393,6 +1463,150 @@ mod tests {
         );
     }
 
+    fn with_price(change: SetSaleAllocationsRequest, price: i64) -> SetSaleAllocationsRequest {
+        SetSaleAllocationsRequest {
+            remainder_price_per_sack: Some(price),
+            ..change
+        }
+    }
+
+    fn remainder_due(kit: &Kit, sale: &Sale) -> NaiveDate {
+        receivable_of(kit, TitleOrigin::Sale(sale.id()))
+            .unwrap()
+            .installments()[0]
+            .due_on()
+    }
+
+    #[tokio::test]
+    async fn a_remainder_follows_the_term_and_keeps_its_bills_date_when_it_is_redone() {
+        let t = two_part_load();
+        t.kit.payment_terms(Some(2), None);
+        let part = || vec![line(&t.c031, 17_219_400)];
+
+        let split = set(&t.kit, with_price(request(&t.sale, part()), 6_000))
+            .await
+            .unwrap();
+        assert_eq!(
+            remainder_due(&t.kit, &split),
+            add_business_days(today(), 2),
+            "a price agreed today counts the term from today"
+        );
+
+        t.kit.store.seed(|state| {
+            let bill = state
+                .titles
+                .iter_mut()
+                .find(|title| title.origin() == TitleOrigin::Sale(split.id()))
+                .unwrap();
+            let amount = bill.amount();
+            bill.replace_installments(vec![InstallmentDraft {
+                due_on: date("2026-03-31"),
+                amount,
+            }])
+            .unwrap();
+        });
+        let repriced = set(&t.kit, with_price(priced_change(&split, part()), 6_100))
+            .await
+            .unwrap();
+        assert_eq!(remainder_due(&t.kit, &repriced), date("2026-03-31"));
+
+        let whole = set(
+            &t.kit,
+            with_price(priced_change(&repriced, Vec::new()), 6_100),
+        )
+        .await
+        .unwrap();
+        assert_eq!(remainder_due(&t.kit, &whole), date("2026-03-31"));
+        let after = t.kit.store.actions().pop().unwrap().after.unwrap();
+        assert_eq!(after["remainder_due_on"], "2026-03-31");
+    }
+
+    #[tokio::test]
+    async fn only_a_contract_that_leaves_the_sale_gives_its_date_and_two_dates_give_none() {
+        type Lines = fn(&TwoPartLoad) -> Vec<LineRequest>;
+        let scenarios: [(Lines, Option<&str>); 3] = [
+            (|t| vec![line(&t.c032, 57_780_600)], Some("2026-03-05")),
+            (
+                |t| vec![line(&t.c031, 10_000_000), line(&t.c032, 57_780_600)],
+                None,
+            ),
+            (|_| Vec::new(), None),
+        ];
+        for (lines, kept) in scenarios {
+            let t = two_part_load();
+            t.kit.payment_terms(Some(2), None);
+            let priced = priced_in_two(&t).await;
+
+            let changed = set(&t.kit, with_price(priced_change(&priced, lines(&t)), 6_000))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                remainder_due(&t.kit, &changed),
+                kept.map_or_else(|| add_business_days(today(), 2), date)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_contract_taken_off_an_invoiced_sale_leaves_its_date_to_the_new_bill() {
+        let kit = Kit::new();
+        kit.payment_terms(Some(5), None);
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let sale = kit.sale(kit.buyer, 100, "2026-03-05T15:00:00Z");
+        let priced = set(&kit, request(&sale, vec![line(&contract, sacks(100))]))
+            .await
+            .unwrap();
+        kit.fiscal_notes.issue_for_sale(kit.company_id, sale.id());
+
+        let corrected = set(
+            &kit,
+            SetSaleAllocationsRequest {
+                correction: Some("Contrato posto por engano".to_string()),
+                ..with_price(priced_change(&priced, Vec::new()), 12_000)
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(corrected.contract_id(), None);
+        assert_eq!(corrected.value(), priced.value());
+        assert_eq!(remainder_due(&kit, &corrected), date("2026-03-05"));
+    }
+
+    #[tokio::test]
+    async fn a_split_neither_creates_nor_reverses_a_bill_due_in_a_closed_month() {
+        let t = two_part_load();
+        let priced = priced_in_two(&t).await;
+        let other = t.kit.sale(t.kit.buyer, 100, "2026-03-06T15:00:00Z");
+        t.kit
+            .store
+            .close_month(t.kit.company_id, date("2026-04-01"));
+        let commits = t.kit.store.commits();
+
+        for change in [
+            request(&other, vec![line(&t.c032, sacks(100))]),
+            priced_change(&priced, vec![line(&t.c031, 17_219_400)]),
+        ] {
+            let refused = set(&t.kit, change).await;
+            assert!(
+                matches!(
+                    refused,
+                    Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+                ),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(t.kit.store.commits(), commits);
+    }
+
     #[tokio::test]
     async fn an_omitted_remainder_price_stays_while_the_remainder_keeps_its_grams() {
         let t = two_part_load();
@@ -1476,6 +1690,26 @@ mod tests {
         let confirmed = set(&kit, priced_change(&first, lines)).await.unwrap();
         assert_eq!(confirmed.price_per_sack(), None);
         assert!(receivable_of(&kit, TitleOrigin::Sale(sale.id())).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_load_sold_in_a_closed_month_is_not_split() {
+        let t = two_part_load();
+        t.kit
+            .store
+            .close_month(t.kit.company_id, date("2026-03-01"));
+
+        let result = set(&t.kit, request(&t.sale, vec![line(&t.c031, 17_219_400)])).await;
+
+        assert!(
+            matches!(
+                result,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+            ),
+            "{result:?}"
+        );
+        assert_eq!(t.kit.store.state().sales, [t.sale]);
+        assert!(t.kit.store.titles().is_empty());
     }
 
     #[tokio::test]

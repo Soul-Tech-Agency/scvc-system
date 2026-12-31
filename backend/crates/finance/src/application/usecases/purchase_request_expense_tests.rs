@@ -42,9 +42,11 @@ fn payable(kit: &Kit, request: Uuid) -> RegisterTitleRequest {
         category_id: kit.expense().id(),
         installments: installments(TOTAL),
         planting_id: None,
+        machine_id: None,
         purchase_request_id: Some(request),
         purchase_request_version: None,
         retry: None,
+        confirm_duplicate: true,
     }
 }
 
@@ -111,6 +113,7 @@ async fn register_purchase_with(
                 }],
                 installments: Some(installments(TOTAL)),
                 paid_from: None,
+                freight: None,
                 purchase_request_id: Some(request),
                 purchase_request_version: version,
                 retry: None,
@@ -132,6 +135,7 @@ async fn reverse_entries(kit: &Kit, purchase: Uuid) {
                     residue_of_ticket_id: None,
                     reverses_transfer_purpose: None,
                     actor_user_id: None,
+                    covered_quantity: None,
                     movement_id: Uuid::now_v7(),
                     company_id: kit.company_id,
                     product_id: kit.diesel.id,
@@ -167,6 +171,7 @@ async fn update(kit: &Kit, title: Uuid, amount: Option<i64>, description: Option
                 category_id: None,
                 installments: amount.map(installments),
                 planting_id: None,
+                machine_id: None,
                 partner_id: None,
             },
         )
@@ -360,6 +365,7 @@ async fn categorize(kit: &Kit, title: Uuid, category_id: Uuid) -> Result<(), Use
                 category_id: Some(category_id),
                 installments: None,
                 planting_id: None,
+                machine_id: None,
                 partner_id: None,
             },
         )

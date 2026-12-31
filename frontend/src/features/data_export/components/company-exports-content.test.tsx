@@ -15,6 +15,9 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
+const REFUSAL =
+  "Esta companhia tem dados demais para um arquivo só, por isso ele não foi montado. Nada foi apagado. Fale com o suporte.";
+
 async function rowOf(name: string) {
   const table = await screen.findByRole("table", { name: "Arquivos de dados das companhias apagadas" });
   const row = within(table)
@@ -170,6 +173,30 @@ describe("CompanyExportsPage odd rows", () => {
     expect(item).not.toHaveTextContent("Disponível até");
     expect(within(item).queryByRole("link")).not.toBeInTheDocument();
     expect(within(item).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("says why a file is not going to be built, instead of that it is being prepared", async () => {
+    serveExports([exportsPage([aBuildingExport({ refusal: REFUSAL })])]);
+    renderExportsPage(<CompanyExportsPage />);
+
+    const row = await rowOf("Fazenda Santa Luzia");
+    expect(within(row).getByText("Não montado")).toBeInTheDocument();
+    expect(within(row).getByText(REFUSAL)).toBeInTheDocument();
+    expect(row).not.toHaveTextContent("Preparando");
+    expect(row).not.toHaveTextContent("Isso pode levar alguns minutos");
+    expect(within(row).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("says why a file is not going to be built on a phone too", async () => {
+    setViewportWidth(360);
+    serveExports([exportsPage([aBuildingExport({ refusal: REFUSAL })])]);
+    renderExportsPage(<CompanyExportsPage />);
+
+    const list = await screen.findByRole("list", { name: "Arquivos de dados das companhias apagadas" });
+    const item = within(list).getByRole("listitem");
+    expect(item).toHaveTextContent("Não montado");
+    expect(item).toHaveTextContent(REFUSAL);
+    expect(item).not.toHaveTextContent("Preparando");
   });
 
   it("writes a company name as plain text, never as markup", async () => {

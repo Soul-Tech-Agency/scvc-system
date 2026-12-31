@@ -29,16 +29,17 @@ struct EntityChangeRow {
     occurred_at: DateTime<Utc>,
 }
 
+fn actor(kind: &str, id: Option<Uuid>) -> Result<CallerKind, RepositoryError> {
+    kind.parse::<ActorKind>()
+        .and_then(|kind| kind.with_id(id))
+        .map_err(corrupt)
+}
+
 impl EntityChangeRow {
     fn into_change(self) -> Result<EntityChange, RepositoryError> {
-        let actor = self
-            .actor_kind
-            .parse::<ActorKind>()
-            .and_then(|kind| kind.with_id(self.actor_id))
-            .map_err(corrupt)?;
         Ok(EntityChange {
             action: self.action,
-            actor,
+            actor: actor(&self.actor_kind, self.actor_id)?,
             by_assistant: self.by_assistant,
             before: self.before,
             after: self.after,
@@ -88,6 +89,132 @@ pub async fn entity_changes(
     .fetch_one(pool)
     .await?;
 
+    Ok(Page { items, total })
+}
+
+/// The company's newest `limit` changes since `since` whose action is one of `actions` and whose
+/// `after` contains one of `shapes`, newest first, without what `except_user_id` did, and how many
+/// there are in all.
+pub async fn changes_by_others(
+    pool: &PgPool,
+    company_id: Uuid,
+    actions: &[&str],
+    shapes: &[serde_json::Value],
+    since: DateTime<Utc>,
+    except_user_id: Uuid,
+    limit: i64,
+) -> Result<Page<EntityChange>, RepositoryError> {
+    let items = sqlx::query_as::<_, EntityChangeRow>(
+        "SELECT action, actor_kind, actor_id, assistant_connection_id IS NOT NULL AS by_assistant,
+                before, after, occurred_at
+         FROM audit.change_records
+         WHERE company_id = $1 AND occurred_at >= $2 AND action = ANY($3)
+           AND after @> ANY($4::jsonb[]) AND actor_id IS DISTINCT FROM $5
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT $6",
+    )
+    .bind(company_id)
+    .bind(since)
+    .bind(actions)
+    .bind(shapes)
+    .bind(except_user_id)
+    .bind(limit.min(MAX_PER_PAGE))
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(EntityChangeRow::into_change)
+    .collect::<Result<_, _>>()?;
+
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit.change_records
+         WHERE company_id = $1 AND occurred_at >= $2 AND action = ANY($3)
+           AND after @> ANY($4::jsonb[]) AND actor_id IS DISTINCT FROM $5",
+    )
+    .bind(company_id)
+    .bind(since)
+    .bind(actions)
+    .bind(shapes)
+    .bind(except_user_id)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(Page { items, total })
+}
+
+/// What one author did to one entity: the state his newest change left, and whether he is the one
+/// who registered it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LatestChange {
+    pub entity_id: Uuid,
+    pub registered: bool,
+    pub actor: CallerKind,
+    pub after: serde_json::Value,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(FromRow)]
+struct LatestChangeRow {
+    entity_id: Uuid,
+    registered: bool,
+    actor_kind: String,
+    actor_id: Option<Uuid>,
+    after: serde_json::Value,
+    occurred_at: DateTime<Utc>,
+    total: i64,
+}
+
+/// The company's changes since `since` to the entities of a kind, one per entity and author, newest
+/// first, and how many there are in all. They are grouped before `limit`, so repeating a change
+/// never pushes another one out. A change from a `before` to an `after` that contain the two shapes
+/// of `except` doesn't count.
+pub async fn latest_changes_by_author(
+    pool: &PgPool,
+    company_id: Uuid,
+    entity: &str,
+    actions: &[&str],
+    except: (&serde_json::Value, &serde_json::Value),
+    since: DateTime<Utc>,
+    limit: i64,
+) -> Result<Page<LatestChange>, RepositoryError> {
+    let rows = sqlx::query_as::<_, LatestChangeRow>(
+        "SELECT entity_id, registered, actor_kind, actor_id, after, occurred_at,
+                count(*) OVER () AS total
+         FROM (
+           SELECT DISTINCT ON (entity_id, actor_kind, actor_id)
+                  id, entity_id, actor_kind, actor_id, after, occurred_at,
+                  bool_or(before IS NULL)
+                    OVER (PARTITION BY entity_id, actor_kind, actor_id) AS registered
+           FROM audit.change_records
+           WHERE company_id = $1 AND entity = $2 AND action = ANY($3) AND occurred_at >= $4
+             AND after IS NOT NULL AND (before @> $5 AND after @> $6) IS NOT TRUE
+           ORDER BY entity_id, actor_kind, actor_id, occurred_at DESC, id DESC
+         ) AS latest
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT $7",
+    )
+    .bind(company_id)
+    .bind(entity)
+    .bind(actions)
+    .bind(since)
+    .bind(except.0)
+    .bind(except.1)
+    .bind(limit.clamp(1, MAX_PER_PAGE))
+    .fetch_all(pool)
+    .await?;
+
+    let total = rows.first().map_or(0, |row| row.total);
+    let items = rows
+        .into_iter()
+        .map(|row| {
+            Ok(LatestChange {
+                entity_id: row.entity_id,
+                registered: row.registered,
+                actor: actor(&row.actor_kind, row.actor_id)?,
+                after: row.after,
+                at: row.occurred_at,
+            })
+        })
+        .collect::<Result<_, RepositoryError>>()?;
     Ok(Page { items, total })
 }
 

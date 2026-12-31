@@ -2,16 +2,18 @@ import { configure, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { aPurchase, aSale, aWithdrawal, aBoardPrice, aContract } from "../test/factories";
+import { aPurchase, aSale, aWithdrawal, aBoardPrice, aCompanyWithdrawal, aContract } from "../test/factories";
 import {
   renderPage,
   serveBoardPrices,
+  serveCompanyWithdrawals,
   serveContracts,
   servePurchases,
   serveSales,
   serveWithdrawals,
 } from "../test/helpers";
 import { BoardPricesPage } from "./board-prices-page";
+import { CompanyWithdrawalsPage } from "./company-withdrawals-page";
 import { ContractsPage } from "./contracts-page";
 import { PurchasesPage } from "./purchases-page";
 import { SalesPage } from "./sales-page";
@@ -86,6 +88,12 @@ const PAGES: Page[] = [
     heading: "Retiradas",
     element: () => <WithdrawalsPage />,
     serve: () => serveWithdrawals(() => [aWithdrawal()]),
+  },
+  {
+    name: "Retiradas da companhia",
+    heading: "Retiradas da companhia",
+    element: () => <CompanyWithdrawalsPage />,
+    serve: () => serveCompanyWithdrawals(() => [aCompanyWithdrawal()]),
   },
 ];
 

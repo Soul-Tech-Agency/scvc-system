@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::Actor;
-use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, error_response};
+use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, IdempotentJson, error_response};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -13,6 +13,9 @@ use super::contract_attachment::bad_request;
 use super::statement::{StatementsState, month};
 use crate::application::usecases::bank_statement::matches::{
     CreateMatchRequest, CreateMatchUseCase, RemoveMatchRequest, RemoveMatchUseCase,
+};
+use crate::application::usecases::bank_statement::post_line::{
+    PostStatementLineRequest, PostStatementLineUseCase,
 };
 use crate::application::usecases::bank_statement::read_gate::is_busy;
 use crate::application::usecases::bank_statement::reconciliation::{
@@ -81,10 +84,12 @@ pub struct SystemRowData {
     /// Signed: in +, out -
     #[schema(example = -4700)]
     amount_cents: i64,
-    /// `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill) or `card_refund` (a refund on a credit card)
+    /// `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill), `card_refund` (a refund on a credit card) or `credit_return` (a customer's credit given back)
     #[schema(example = "settlement")]
     origin: &'static str,
     description: String,
+    #[schema(required = true)]
+    partner_id: Option<Uuid>,
     #[schema(required = true)]
     partner_name: Option<String>,
     /// Transfer rows: the other side's account, also when removed; null otherwise
@@ -106,6 +111,7 @@ impl SystemRowData {
             amount_cents: row.entry.amount,
             origin: row.entry.origin.as_str(),
             description: row.entry.description.clone(),
+            partner_id: row.entry.partner_id.filter(|_| row.partner_name.is_some()),
             partner_name: row.partner_name.clone(),
             counterpart_account_id: row.entry.counterpart_account_id,
             counterpart_account_name: row.entry.counterpart_account_name.clone(),
@@ -443,6 +449,15 @@ pub struct CreateStatementMatchBody {
     transaction_ids: Vec<Uuid>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PostStatementLineBody {
+    category_id: Uuid,
+    #[schema(example = "TARIFA PACOTE")]
+    description: String,
+    planting_id: Option<Uuid>,
+}
+
 #[utoipa::path(
     get,
     path = "/accounts/{id}/reconciliations/{month}",
@@ -483,6 +498,73 @@ pub async fn get(
         .await
     {
         Ok(response) => Json(StatementReconciliationBody::of(&response.data)).into_response(),
+        Err(error) => refused(error),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/reconciliations/{month}/lines/{line_id}/transaction",
+    operation_id = "finance_statement_line_post",
+    tag = "finance",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The account's id"),
+        ("month" = String, Path, description = "The month, `yyyy-MM`", example = "2026-07"),
+        ("line_id" = Uuid, Path, description = "The statement line's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per line, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing"),
+    ),
+    request_body = PostStatementLineBody,
+    responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the reconciliation as it is now; nothing is saved. `data` is null when it could not be read (busy, too large)", body = StatementMatchResultBody),
+        (status = 201, description = "The reconciliation after the entry and its match, saved together; `data` is null when it could not be read after the write (busy, too large)", body = StatementMatchResultBody),
+        (status = 400, description = "A malformed month, body or `Idempotency-Key` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `bank_statement:reconcile`, `transaction:create`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such live account, category or plantio in the company, or no statement for the month (`not_found`); the line is not in the month's statement (`statement_line_gone`)", body = ErrorBody),
+        (status = 409, description = "The line already in a match, by hand or automatic (`already_matched`); an entry taken off this line by an undo, of any kind, day or value, while nothing matches it (`line_already_posted`); the account or the category removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`period_closed`; an income category on an out line, or an expense one on an in line (`category_kind_mismatch`); a date before the account's opening or invalid data (`invalid`, with `field`), such as a plantio on an in line (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the entry was removed since (`idempotency_record_removed`); `reconciliation_too_large`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`)", body = ErrorBody),
+    )
+)]
+pub async fn post_line(
+    State(statements): StatementsState,
+    actor: Actor,
+    ApiPath((id, month_text, line_id)): ApiPath<(Uuid, String, Uuid)>,
+    IdempotentJson(body, retry): IdempotentJson<PostStatementLineBody>,
+) -> Response {
+    let Some(month) = month(&month_text) else {
+        return bad_request();
+    };
+    match PostStatementLineUseCase::new(
+        statements.repositories.clone(),
+        statements.plantings.clone(),
+        statements.reader.clone(),
+    )
+    .handle(
+        &actor,
+        PostStatementLineRequest {
+            account_id: id,
+            month,
+            line_id,
+            category_id: body.category_id,
+            description: body.description,
+            planting_id: body.planting_id,
+            retry,
+        },
+    )
+    .await
+    {
+        Ok(response) => (
+            if response.replayed {
+                StatusCode::OK
+            } else {
+                StatusCode::CREATED
+            },
+            Json(StatementMatchResultBody::of(response.data.as_ref())),
+        )
+            .into_response(),
         Err(error) => refused(error),
     }
 }
@@ -601,6 +683,33 @@ mod tests {
         let mut names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn a_row_gives_the_partners_id_only_beside_the_name() {
+        use crate::application::repositories::traits::bank_statement_repository::{
+            SystemEntry, SystemOrigin,
+        };
+
+        let partner_id = Uuid::now_v7();
+        let mut row = SystemRow {
+            entry: SystemEntry {
+                id: Uuid::now_v7(),
+                occurred_on: NaiveDate::from_ymd_opt(2026, 7, 27).unwrap(),
+                amount: 900,
+                origin: SystemOrigin::Settlement,
+                description: "Recebimento".to_string(),
+                category_name: None,
+                counterpart_account_id: None,
+                counterpart_account_name: None,
+                title_id: None,
+                partner_id: Some(partner_id),
+            },
+            partner_name: Some("Cooperativa".to_string()),
+        };
+        assert_eq!(SystemRowData::of(&row).partner_id, Some(partner_id));
+        row.partner_name = None;
+        assert_eq!(SystemRowData::of(&row).partner_id, None);
     }
 
     #[tokio::test]
@@ -729,6 +838,7 @@ mod tests {
                 "amount_cents",
                 "origin",
                 "description",
+                "partner_id",
                 "partner_name",
                 "counterpart_account_id",
                 "counterpart_account_name",

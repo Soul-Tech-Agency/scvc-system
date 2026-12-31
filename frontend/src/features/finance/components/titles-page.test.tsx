@@ -2,6 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { aMachine, serveMachines } from "@/features/farming/test/helpers";
 import { notify } from "@/lib/notify";
 import { aHarvest, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
@@ -116,6 +117,15 @@ describe("TitlesPage", () => {
     expect(within(dialog).getByText(/^Parcela 2 de 2 · vence 10\/11\/2026/)).toBeInTheDocument();
   });
 
+  it("sends who can't reverse a baixa to who can, on Remover", async () => {
+    setup([aTitle({ has_settlements: true, status: "partial" })]);
+    renderPage(<TitlesPage kind="payable" />, { membership: restrictedTo("title:read", "title:delete") });
+    const menu = await openMenu("Energia de setembro");
+    expect(within(menu).getByRole("menuitem", { name: /Remover/ })).toHaveAccessibleDescription(
+      "Peça a quem pode estornar as baixas antes.",
+    );
+  });
+
   it("shows 'Sem favorecido' on a payee-less conta", async () => {
     setup([aTitle({ partner_id: null, partner_name: null, category_name: "Energia" })]);
     renderPage(<TitlesPage kind="payable" />);
@@ -181,7 +191,7 @@ describe("TitlesPage", () => {
     expect(await screen.findByRole("heading", { name: "Nenhuma conta em aberto" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em «Situação: Recebidas».",
+        "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em “Situação: Recebidas”.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Nova conta a receber/ })).not.toBeInTheDocument();
@@ -216,6 +226,67 @@ describe("TitlesPage", () => {
     expect(await screen.findByRole("link", { name: "Compra de Soja em 14/10/2026" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Filtros/ })).toBeInTheDocument();
     expect(plain(screen.getByText(/^Vence\s+· Parcela 2 de 2$/))).toBe("Vence 10/11/2026 · Parcela 2 de 2");
+  });
+
+  describe("a month's guide (#155, AC-35)", () => {
+    const guide = aTitle({
+      description: "Funrural retido em 11/2026 (guia 3)",
+      origin: "monthly_withholding",
+      amount: 29_340,
+      reversed_amount: 9_780,
+      open_amount: 19_560,
+      installments: [anInstallment({ amount: 29_340, settled: 9_780, reversed: 9_780, open: 19_560 })],
+    });
+
+    it("says what left it by estorno under the total and what it has a mais beside the situation", async () => {
+      setup([guide, { ...soy, status: "settled", open_amount: 0, difference_amount: 16_300 }, energy]);
+      renderPage(<TitlesPage kind="payable" />);
+
+      const table = await screen.findByRole("table", { name: "Lista de contas a pagar" });
+      const [, reduced, paid, ordinary] = within(table).getAllByRole("row");
+      const [total, open] = within(reduced).getAllByText("Estornado R$ 97,80");
+      expect(plain(total.closest("td") as HTMLElement)).toBe("R$ 293,40Estornado R$ 97,80");
+      expect(plain(open.closest("td") as HTMLElement)).toBe("R$ 195,60de R$ 293,40Estornado R$ 97,80");
+      expect(within(reduced).getByText("Em aberto")).toBeInTheDocument();
+      expect(within(paid).getByText("R$ 163,00 a mais")).toBeInTheDocument();
+      expect(plain(ordinary)).not.toMatch(/Estornado|a mais/);
+    });
+
+    it("offers Editar while something is to pay, and never once it is Estornada", async () => {
+      const emptied = aTitle({
+        id: "01960000-0000-7000-8000-0000000001a3",
+        description: "Funrural retido em 11/2026 (guia 2)",
+        origin: "monthly_withholding",
+        status: "reversed",
+        amount: 16_300,
+        reversed_amount: 16_300,
+        open_amount: 0,
+        next_due_on: null,
+        installments: [
+          anInstallment({ amount: 16_300, settled: 16_300, reversed: 16_300, open: 0, status: "reversed" }),
+        ],
+      });
+      setup([guide, emptied]);
+      renderPage(<TitlesPage kind="payable" />);
+
+      const reduced = await openMenu(guide.description);
+      expect(within(reduced).getByRole("menuitem", { name: "Editar" })).toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+      const closed = await openMenu(emptied.description);
+      expect(within(closed).getByRole("menuitem", { name: "Ver conta" })).toBeInTheDocument();
+      expect(within(closed).queryByRole("menuitem", { name: "Editar" })).not.toBeInTheDocument();
+      expect(within(closed).queryByRole("menuitem", { name: /Dar baixa/ })).not.toBeInTheDocument();
+    });
+
+    it("shows both as lines of the block on a phone", async () => {
+      setViewportWidth(360);
+      setup([{ ...guide, difference_amount: 16_300 }]);
+      renderPage(<TitlesPage kind="payable" />);
+      await screen.findByRole("link", { name: guide.description });
+      expect(screen.getByText("Estornado R$ 97,80")).toBeInTheDocument();
+      expect(screen.getByText("R$ 163,00 a mais")).toBeInTheDocument();
+    });
   });
 
   it("shows the forbidden state without title:read", () => {
@@ -276,5 +347,65 @@ describe("TitlesPage talhão", () => {
     renderPage(<TitlesPage kind="receivable" />, { company: farmCompany });
     await screen.findByRole("table", { name: "Lista de contas a receber" });
     expect(screen.queryByRole("combobox", { name: /^Talhão/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("TitlesPage máquina", () => {
+  const tractor = aMachine();
+  const truck = aMachine({ id: "01960000-0000-7000-8000-000000000b32", name: "Caminhão velho", active: false });
+
+  it("filters a farm's contas a pagar by a machine, a turned off one too", async () => {
+    const titles = setup();
+    const machines = serveMachines([truck, tractor]);
+    renderPage(<TitlesPage kind="payable" />, { company: farmCompany });
+    await screen.findByRole("table", { name: "Lista de contas a pagar" });
+    expect(machines.queries).toEqual([]);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
+    await userEvent.click(await screen.findByRole("combobox", { name: "Máquina: Todas" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Caminhão velho" }));
+    await waitFor(() => expect(titles.queries.map((query) => query.get("machine_id"))).toContain(truck.id));
+    expect(
+      await screen.findByRole("button", { name: "Máquina: Caminhão velho (remover filtro)" }),
+    ).toBeInTheDocument();
+    expect(machines.queries.every((query) => query.get("active") === null)).toBe(true);
+  });
+
+  it("opened from the machine, lists its contas in any situation, with a chip that takes the filter away", async () => {
+    const titles = setup();
+    serveMachines([tractor]);
+    renderPage(<TitlesPage kind="payable" />, {
+      company: farmCompany,
+      searchParams: `?maquina=${tractor.id}&situacao=todas`,
+    });
+    const ofTractor = () => titles.queries.find((query) => query.get("machine_id") === tractor.id);
+    await waitFor(() => expect(ofTractor()).toBeDefined());
+    expect(ofTractor()?.get("status")).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Máquina: Trator azul (remover filtro)" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Máquina: / })).not.toBeInTheDocument());
+    await waitFor(() => expect(lastQuery(titles).get("machine_id")).toBeNull());
+  });
+
+  it("ignores ?maquina= for a grain merchant and on contas a receber", async () => {
+    const titles = setup();
+    const machines = serveMachines([tractor]);
+    const searchParams = `?maquina=${tractor.id}`;
+    const { unmount } = renderPage(<TitlesPage kind="payable" />, { searchParams });
+    await screen.findByRole("table", { name: "Lista de contas a pagar" });
+    unmount();
+    renderPage(<TitlesPage kind="receivable" />, { company: farmCompany, searchParams });
+    await screen.findByRole("table", { name: "Lista de contas a receber" });
+    expect(machines.queries).toEqual([]);
+    expect(titles.queries.filter((query) => query.get("machine_id") !== null)).toEqual([]);
+  });
+
+  it("offers no machine filter while the farm has none", async () => {
+    setup();
+    const machines = serveMachines([]);
+    renderPage(<TitlesPage kind="payable" />, { company: farmCompany });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
+    await waitFor(() => expect(machines.queries).toHaveLength(1));
+    expect(await screen.findByRole("combobox", { name: "Origem: Todas" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Máquina/ })).not.toBeInTheDocument();
   });
 });

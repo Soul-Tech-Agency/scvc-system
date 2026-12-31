@@ -143,4 +143,4 @@ Fixation rules: the sum of a contract's fixations never exceeds its quantity (`f
 ## Open points
 
 - `unpriced_delivered` (Q42, answered) makes the line exact; the due date when a fixed date has passed (Q40) is previewed as the default of that question.
-- A fixation removed later (`contract.md`) takes its receivable with it, and only if no sale ever used it: the share of an undone sale stays reversed on that receivable.
+- A fixation can be removed later (`contract.md`), also after loads used it: they go back to waiting for a price. Money received on its receivable, an encontro or a Não cobrado in force, and a closed month refuse it. The receivable goes with it, or stays as Estornada when it has a history.

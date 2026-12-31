@@ -22,7 +22,7 @@ A task without quotes shows one short card in the place of Cotações; on the de
 ## Rules of the screen
 
 - **One green button.** While a chosen quote waits for its next step, that step is the green one and "Concluir" is neutral. Otherwise "Iniciar" or "Concluir" is green.
-- **The next step of the chosen quote:** "Transformar em compra", or "Enviar para aprovação"; then "Marcar compra" once approved; then "Lançar despesa"; then the expense's state, "Despesa lançada", "Pago em parte" or "Pago", with the link to the account (here and in Pedidos de compra; spec AC-14c). Each is shown only to who may do it; the others see the state.
+- **The next step of the chosen quote:** "Transformar em compra", or "Enviar para aprovação" when a purchase of that total needs approval (every one, or from the amount in the settings on); then "Marcar compra" once approved; then "Lançar despesa"; then the expense's state, "Despesa lançada", "Pago em parte" or "Pago", with the link to the account (here and in Pedidos de compra; spec AC-14c). The window of the purchase may create the bill too (#181, `../procurement/choose-buy-dialog.md`). Each is shown only to who may do it; the others see the state.
 - **Quotes** are ordered by total. "Menor preço" and "Escolhida" are badges with icon and word. The comparison is inside the model (spec AC-4): with a model in the filter, "Menor preço" and "{valor} a mais" look only at it; with "Todos os modelos" and more than one model, the lowest of each has "Menor preço do modelo". The confirmation of the choice and the purchase compare with the lowest of the item, any model, because that is what asks for the reason, and they name the cheaper quote. **The pilot still compares across models;** this is to be built from this text, not from the pilot.
 - **The quote form** asks store, link, model, price and freight; the rest is in "Mais campos". The total updates while typing. The first quote of an item also asks what, how many and the unit.
 - **A quote on the phone** opens in a sheet with every field and its actions. On the desktop, the row has "Escolher" and the link; the store's name opens the same sheet.
@@ -31,7 +31,7 @@ A task without quotes shows one short card in the place of Cotações; on the de
 - **The mark** falls when the chosen quote's store or total changes; the message says to choose again.
 - **Several items:** one card per item, in the order they were created.
 - **Steps** are checkboxes; the new step field keeps the focus after "Adicionar". A rename or a move sends what the screen showed; when it changed meanwhile, nothing is saved, the API's message shows and the list is read again. Who may put the steps in order keeps the block after removing the last one.
-- **Notice:** a count on Tarefas in the menu and in the phone's bar, and lines in the Avisos of Resumo and on top of Minhas tarefas.
+- **Notice:** what is new is a card in the bell, with a toast and the sound (BAL-52, user, 2026-12-29); what is due today or late, lines on top of "Minhas tarefas", which has the count of both in the menu and in the phone's bar. The entry is the one every member has, and it opens those tasks (**proposal**; AC-30 says Tarefas). "Avisos" left Resumo on 2026-12-26 (`../dashboard/home.md`), so the lines stay out of it.
 - **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409). When sending a quote gets no answer, the dialog says so and the same quote may be sent again (`../procurement/quote-dialog.md`, "Sending again").
 - **Accessibility:** the filter pills are pressed buttons; the total is announced politely; a dialog returns the focus to its button; nothing depends on color alone; no sideways scroll at 320 px.
 
@@ -99,10 +99,10 @@ Approved by the user with the design. What is not here already exists in the sys
 | O que precisa ser feito | Nova tarefa | Exemplo dentro do campo |
 | Criar tarefa | Nova tarefa | Botão |
 | Sem área | Tarefa e Resumo do mês | Tarefa ainda sem área |
-| {n} tarefa nova para você / tarefas novas para você | Resumo e Minhas tarefas | Aviso |
-| {n} tarefa sua vence hoje / tarefas suas vencem hoje | Resumo e Minhas tarefas | Aviso |
-| {n} tarefa sua está atrasada / tarefas suas estão atrasadas | Resumo e Minhas tarefas | Aviso |
-| Ver minhas tarefas | Resumo | Link do aviso |
+| Tarefa nova para você · Abra a tarefa para ver o que fazer / Tarefas novas para você · Abra cada uma para ver o que fazer | Sino | Aviso (the toast is the title) |
+| {n} tarefa sua vence hoje / tarefas suas vencem hoje | Minhas tarefas | Aviso |
+| {n} tarefa sua está atrasada / tarefas suas estão atrasadas | Minhas tarefas | Aviso |
+| Ver minhas tarefas | Not used: it was the link of the notice in Resumo | Link do aviso |
 | Nova | Minhas tarefas | Selo até a pessoa abrir a tarefa |
-| {n} precisa de você / precisam de você | Leitor de tela | Número ao lado de Tarefas |
-| Cotação adicionada. · Cotação corrigida. · Cotação removida. · Cotação escolhida. · Escolha retirada. · Enviado para aprovação. · Compra marcada. · Despesa lançada. · Arquivo adicionado. · Foto adicionada. · Comentário adicionado. · Tarefa criada. | Avisos rápidos | Confirmam a ação |
+| {n} precisa de você / precisam de você | Leitor de tela | Número ao lado de Minhas tarefas |
+| Cotação adicionada. · Cotação corrigida. · Cotação removida. · Cotação escolhida. · Escolha retirada. · Enviado para aprovação. · Compra marcada. · Compra marcada e conta criada. · Despesa lançada. · Arquivo adicionado. · Foto adicionada. · Comentário adicionado. · Tarefa criada. | Avisos rápidos | Confirmam a ação |

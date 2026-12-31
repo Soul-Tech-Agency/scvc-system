@@ -2,7 +2,7 @@
 
 import { Split } from "lucide-react";
 import Link from "next/link";
-import { useId, type ReactNode, type RefObject } from "react";
+import { type ReactNode, type RefObject } from "react";
 
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
@@ -35,6 +35,7 @@ import {
   ToBeFixedBadge,
   UnpricedMarginBadge,
 } from "./finance-badges";
+import { PurchasePrice } from "./operation-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -47,7 +48,6 @@ export const SECTION_TEXTS = {
   noFixations: "Nenhuma fixação ainda.",
   noDeliveries: "Nenhuma entrega ainda.",
   noLinks: "Nenhuma ligação.",
-  fixationUsed: "Uma venda usa esta fixação.",
   register: "Registrar fixação",
   splitTicket: "Dividir ticket",
   planning: "A ligação é só de planejamento: não muda estoque, compras, vendas nem contas.",
@@ -238,7 +238,7 @@ function ReceivableCell({ fixation }: { fixation: Fixation }) {
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
       {canOpen ? <TextLink href={titleHref(fixation.receivable_id, "receivable")}>{amount}</TextLink> : amount}
-      {fixation.receivable_status ? <TitleStatusBadge status={fixation.receivable_status} kind="receivable" /> : null}
+      {fixation.receivable_status ? <TitleStatusBadge status={fixation.receivable_status} kind="receivable" offsetOnly={fixation.receivable_offset_only} offsetAmount={fixation.receivable_encontro_amount} /> : null}
     </span>
   );
 }
@@ -252,8 +252,6 @@ function RemoveFixationButton({
   wide: boolean;
   onRemove: () => void;
 }) {
-  const hintId = useId();
-  const used = fixation.used_quantity > 0;
   return (
     <span className={cn("inline-flex flex-col gap-1", wide ? "items-stretch" : "items-end")}>
       <Button
@@ -261,20 +259,10 @@ function RemoveFixationButton({
         variant={wide ? "outline" : "ghost"}
         size={wide ? "default" : "sm"}
         aria-label={`Remover a fixação de ${formatCalendarDate(fixation.fixed_on)}`}
-        aria-disabled={used || undefined}
-        aria-describedby={used ? hintId : undefined}
-        onClick={() => {
-          if (!used) onRemove();
-        }}
-        className={cn(used && "cursor-not-allowed opacity-60")}
+        onClick={onRemove}
       >
         Remover
       </Button>
-      {used ? (
-        <span id={hintId} className="text-xs text-muted-foreground">
-          {SECTION_TEXTS.fixationUsed}
-        </span>
-      ) : null}
     </span>
   );
 }
@@ -482,7 +470,7 @@ export function DeliveriesSection({
           },
         ]
       : []),
-    { header: "Preço", align: "right", cell: (row) => <Money value={row.items[0]?.price_per_sack ?? null} per="sc" /> },
+    { header: "Preço", align: "right", cell: (row) => <PurchasePrice purchase={row} /> },
     { header: "Valor", align: "right", cell: (row) => <Money value={row.value} /> },
     { header: "Situação", cell: (row) => <CommercialStatusBadge status={row.status} record="purchase" /> },
   ];
@@ -522,7 +510,7 @@ export function DeliveriesSection({
                       { label: "Adicional", value: <Money value={purchasePremium(row)} per="sc" /> },
                     ]
                   : []),
-                { label: "Preço", value: <Money value={row.items[0]?.price_per_sack ?? null} per="sc" /> },
+                { label: "Preço", value: <PurchasePrice purchase={row} /> },
                 { label: "Valor", value: <Money value={row.value} /> },
               ]}
             />

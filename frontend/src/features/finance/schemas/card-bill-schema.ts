@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-import { dateSchema, moneySchema, optionalMoneySchema, type NumberFieldValue } from "@/lib/form-schemas";
+import { moneySchema, optionalMoneySchema, type NumberFieldValue } from "@/lib/form-schemas";
+
+import { paymentDateSchema } from "./payment-date";
 
 export const CARD_BILL_MESSAGES = {
   account: "Escolha a conta.",
@@ -25,7 +27,7 @@ export function cardBillPaymentSchema(open: number) {
       amount: moneySchema({ requiredMessage: CARD_BILL_MESSAGES.amount }).refine((amount) => amount <= open, {
         error: CARD_BILL_MESSAGES.overpaid,
       }),
-      date: dateSchema({ requiredMessage: CARD_BILL_MESSAGES.date }),
+      date: paymentDateSchema(CARD_BILL_MESSAGES.date),
       interest: optionalMoneySchema({ positive: false }).transform((interest) => interest ?? 0),
       interest_category: z.string().nullable(),
     })

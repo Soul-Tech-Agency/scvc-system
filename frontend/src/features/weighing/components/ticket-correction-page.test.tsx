@@ -126,6 +126,46 @@ describe("TicketCorrectionPage", () => {
     expect(reposts).toEqual([{}]);
   });
 
+  it("asks to confirm 60.000 kg or more on a scale ticket and refuses above 100.000 kg", async () => {
+    serveTicket(aTicket({ stock_status: "reverted", stock_movement_id: null }));
+    const bodies = capturePatch();
+    renderPage(<TicketCorrectionPage id={TICKET_ID} />);
+
+    const gross = await screen.findByRole("textbox", { name: "Peso bruto" });
+    await userEvent.clear(gross);
+    await userEvent.type(gross, "100001");
+    await typeReason("Conferido no papel");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+    expect(await screen.findByText("O peso bruto não pode passar de 100.000 kg.")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await userEvent.clear(gross);
+    await userEvent.type(gross, "100000");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /Confirmar o peso bruto de 100\.000\skg\?/ });
+    expect(dialog).toHaveTextContent("O limite é 100.000 kg.");
+    expect(bodies).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar e salvar" }));
+
+    await waitFor(() =>
+      expect(bodies).toEqual([{ gross_weight_kg: 100_000, reason: "Conferido no papel", weight_confirmed: true }]),
+    );
+  });
+
+  it("corrects the plate of a scale ticket already above 100.000 kg", async () => {
+    serveTicket(aTicket({ stock_status: "reverted", stock_movement_id: null, gross_weight_kg: 120_000 }));
+    const bodies = capturePatch();
+    renderPage(<TicketCorrectionPage id={TICKET_ID} />);
+
+    const plate = await screen.findByRole("textbox", { name: "Placa do cavalo (opcional)" });
+    await userEvent.clear(plate);
+    await userEvent.type(plate, "abc-1d24");
+    await typeReason("Placa digitada errada");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ tractor_plate: "ABC1D24", reason: "Placa digitada errada" }]));
+  });
+
   it("rejects discounts above the net weight", async () => {
     serveTicket(aTicket({ stock_status: "skipped" }));
     renderPage(<TicketCorrectionPage id={TICKET_ID} />);
@@ -176,7 +216,7 @@ describe("TicketCorrectionPage", () => {
 
     const avulsa = await screen.findByRole("checkbox", { name: "Esta é uma pesagem avulsa" });
     await userEvent.click(avulsa);
-    expect(screen.getByText("Ao salvar, o ticket sai do estoque e fica como «Fora do estoque».")).toBeInTheDocument();
+    expect(screen.getByText("Ao salvar, o ticket sai do estoque e fica como “Fora do estoque”.")).toBeInTheDocument();
     await typeReason("Caminhão de terceiros");
     await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
 

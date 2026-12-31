@@ -54,7 +54,7 @@ impl PurgeScaleUseCase {
         {
             return Err(rule(
                 "scale_has_tickets",
-                "A balança tem tickets e não pode ser apagada. Apague os tickets dela antes.",
+                "A balança tem tickets e não pode ser apagada de vez. Use Remover.",
             ));
         }
         let labels = ScaleLabels::load(

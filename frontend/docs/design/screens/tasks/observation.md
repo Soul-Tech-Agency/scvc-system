@@ -25,16 +25,20 @@ Read one observation in full: where it was, how serious, what was seen, who reco
 | Tarefa aberta                                                                |
 | nº 12 · Fixar a escada · [A fazer] · João Silva · prazo 18/10/2026 · Ver tarefa |
 |                                                                              |
-| Fotos e vídeos (3)                          [ + Adicionar fotos e vídeos ]   |
-| [ img ] [ img ] [ ▶ ]                                                         |
-| Ana · 08:32  Ana · 08:33  Ana · 08:35                                        |
+| Fotos e vídeos (3)                                                           |
+| [ img ]    [ img ]    [ ▶ ]                                                  |
+| Ana        Ana        Ana · 12,4 MB                                          |
+| 08:32 [⋯]  08:33 [⋯]  08:35 [⋯]                                              |
 | (ImageOff) Foto removida por Pedro em 17/10/2026.                            |
+| Fotos: 2 de 10 · Vídeos: 1 de 3                                              |
+| [ Escolher arquivos ]                                                        |
+| Fotos até 10 MB. Vídeos até 60 MB, cerca de 30 segundos.                     |
 +------------------------------------------------------------------------------+
 ```
 
 `max-w-3xl`. The `h1` is "Observação de {data}" and so is the `<title>` ("Observação de 17/10/2026 · SCVC Sistemas"); the text is in the body, so no free text goes into the title of the browser tab. On a phone the data is a stacked `dl`, the gallery a 3-column grid, and the actions are in the menu.
 
-The menu `⋯` ("Mais ações"): Editar (also as the visible `outline` button on desktop), Ver no relatório do dia (owner or `observation:read`; `/tarefas/relatorio?dia={date}`), Ver histórico (owner or `change_record:read`; `/auditoria/alteracoes?entidade=observation&registro={id}`). There is no removal: observations are never deleted.
+The menu `⋯` ("Mais ações"): Editar (also as the visible `outline` button on desktop), Ver no relatório do dia (owner or `observation:read`, and only when the observation has a sector, because the report shows sectors; `/tarefas/relatorio?dia={date}`), Ver histórico (owner or `change_record:read`; `/auditoria/alteracoes?entidade=observation&registro={id}`). There is no removal: observations are never deleted.
 
 ## What the page shows
 
@@ -47,7 +51,7 @@ The menu `⋯` ("Mais ações"): Editar (also as the visible `outline` button on
 | Feita em | "Vistoria", "Tarefa nº 7" (a link for who can read it), or "Rotina {título}, {dd/mm/aaaa}" (a link to the run for who can read it) | `record_of` |
 | O que foi visto | the text, line breaks kept | `text` |
 | Tarefa aberta | present when `opened_task` is not null: "nº 12 · {título}", the task's status badge and situation (as they are now), the responsibles, the deadline, and the link "Ver tarefa" (for who can read that task; plain text for the others). The line "Mudar a situação desta observação não muda a tarefa." sits under it for who can edit | `opened_task` |
-| Fotos e vídeos | `AttachmentGallery` (`attachments.md`) | `attachments` |
+| Fotos e vídeos | `ObservationFiles` (`attachments.md`): the saved ones, the removed ones, and the choice of more | `attachments` |
 
 A grave observation with no `opened_task` (an observation that was Leve and became Grave later) shows an `Alert` (warning) "Esta observação é grave e ainda não abriu uma tarefa." with the button "Abrir tarefa" for who may edit (it goes to the edit page's task section).
 
@@ -56,19 +60,21 @@ A grave observation with no `opened_task` (an observation that was Leve and beca
 | Action | What it does | Call |
 |---|---|---|
 | Open | reads the observation with its attachments | `GET /observations/{id}` (`tasks_observation_get`) |
-| Editar (owner or `observation:update`) | goes to `/tarefas/observacoes/{id}/editar` | none |
-| Adicionar fotos e vídeos (the author, an owner, or `observation:update`) | the sheet of `attachments.md` | `POST /observations/{id}/attachments` per file |
+| Editar (owner or `observation:update`) | goes to `/tarefas/observacoes/{id}/editar`, with the `setor` and the `ver` of the address, so that "Voltar para a vistoria" is still there after the edit | none |
+| Add photos and videos (the author, an owner, or `observation:update`) | the choice under the gallery; each file goes as soon as it is chosen (`attachments.md`) | `POST /observations/{id}/attachments` per file |
 | Open / remove a file | the viewer and the removal of `attachments.md` | `GET .../attachments/{attachment_id}`, `DELETE ...` |
+| Voltar para a vistoria (`observation:create`, only for who came from the round: the address has `setor`) | an `outline` button under "Fotos e vídeos", to `/tarefas/vistoria` with the `setor` and the `ver` of the address; while files are being sent it asks before leaving (`attachments.md`) | none |
 
 ## States and texts
 
 | State | What the user sees |
 |---|---|
-| Loading | skeleton lines for the data and 3 square skeletons for the gallery |
-| Error | `Alert` (destructive) with the API's message and "Tentar de novo" |
+| Loading | skeleton lines for the data |
+| Coming from the form with photos | the page opens at "Fotos e vídeos" and sends them (`attachments.md`, Sending) |
+| Error | `Alert` (destructive) with the API's message and "Tentar de novo"; when only a new reading fails, the page stays as it was |
 | 403 | `ForbiddenState` (the API answers 403 for an observation the person cannot read) |
 | 404 | `Not found`: "Registro não encontrado" with "Voltar para Observações" (or for the task / run it came from) |
-| No files | "Nenhuma foto ou vídeo." and, for who may, the add button |
+| No files | "Nenhuma foto ou vídeo." and, for who may, the choice |
 | Offline | the shell's banner |
 
 ## Accessibility

@@ -108,6 +108,7 @@ fn draft() -> ReversalDraft {
         created_by: None,
         sale_id: None,
         amount: None,
+        due_on: None,
     }
 }
 
@@ -172,7 +173,7 @@ async fn up_down_up_keeps_every_title_and_the_down_restores_b3s_view(pool: PgPoo
     let repositories = seeded(&pool, &kit).await;
     stored(&repositories, &kit, TitleOrigin::Sale(Uuid::now_v7())).await;
     stored(&repositories, &kit, TitleOrigin::Manual).await;
-    let snapshot = "SELECT (to_jsonb(t) - 'origin_seq' - 'reversed_by_offset_id')::text
+    let snapshot = "SELECT jsonb_strip_nulls(to_jsonb(t) - 'origin_seq')::text
                     FROM finance.titles t ORDER BY id";
     let before: Vec<String> = sqlx::query_scalar(snapshot).fetch_all(&pool).await.unwrap();
     let mut conn = pool.acquire().await.unwrap();

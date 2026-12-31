@@ -1,5 +1,6 @@
 import { isApiError } from "@/lib/api/api-error";
 import { isGrain } from "@/lib/product-categories";
+import { harvestText } from "@/lib/records/harvests";
 import type {
   ManualReversal,
   Movement,
@@ -17,7 +18,8 @@ export const MANUAL_REVERSE_TEXTS = {
   increase:
     "O ajuste tinha aumentado o saldo: ao estornar, essa quantidade sai do estoque. O movimento original continua no histórico e um movimento de estorno é criado.",
   withdrawal:
-    "O financeiro cancela a retirada e a conta a receber da taxa dela. Se a conta já tem baixa, ela é mantida e a retirada fica como «Desfeita».",
+    "O financeiro cancela a retirada e a conta a receber da taxa dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
+  farmWithdrawal: "O financeiro cancela a retirada.",
   summary: "O que é desfeito",
   reason: "Motivo do estorno",
   reasonHint: "Fica registrado no estorno e no histórico do movimento.",
@@ -28,11 +30,7 @@ export const MANUAL_REVERSE_TEXTS = {
   close: "Fechar",
   back: "Voltar",
   confirmNegative: "Estornar assim",
-  negativeTitle: "O saldo do produtor vai ficar negativo",
-  negativeQuestion: "Estornar assim? Depois, faça uma transferência para ele.",
   companyStockLacks: "O estoque já não tem a quantidade que este ajuste adicionou.",
-  closingLink: "Ver a safra",
-  ownerReopens: "Só o dono da companhia pode reabrir o fechamento.",
   network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
 } as const;
 
@@ -64,14 +62,17 @@ export function manualReverseSentences(
   kind: ManualReversal,
   movement: Pick<Movement, "used_in_harvest_name">,
   line: MovementLine | null,
+  isFarm: boolean,
 ): string[] {
   const sentences: string[] = [
     isIncreaseAdjustment(kind, line) ? MANUAL_REVERSE_TEXTS.increase : MANUAL_REVERSE_TEXTS.stock,
   ];
   if (kind !== "adjustment" && movement.used_in_harvest_name) {
-    sentences.push(`O custo sai da safra ${movement.used_in_harvest_name}.`);
+    sentences.push(`O custo sai da ${harvestText(movement.used_in_harvest_name)}.`);
   }
-  if (isWithdrawal(kind, line)) sentences.push(MANUAL_REVERSE_TEXTS.withdrawal);
+  if (isWithdrawal(kind, line)) {
+    sentences.push(isFarm ? MANUAL_REVERSE_TEXTS.farmWithdrawal : MANUAL_REVERSE_TEXTS.withdrawal);
+  }
   return sentences;
 }
 
@@ -126,6 +127,24 @@ function quantityText(value: number, line: MovementLine | null, unit: QuantityUn
   return grainUnit(line) ? grainQuantity(value) : formatQuantity(value, unit);
 }
 
+function isCompanyStock(line: MovementLine | null): boolean {
+  return line !== null && line.owner_id === null;
+}
+
+function balanceName(line: MovementLine | null): string {
+  return isCompanyStock(line) ? "O estoque da companhia" : `O saldo de ${partnerName(line)}`;
+}
+
+export function negativeTitle(line: MovementLine | null): string {
+  return `${isCompanyStock(line) ? "O estoque da companhia" : "O saldo do produtor"} vai ficar negativo`;
+}
+
+function negativeQuestion(line: MovementLine | null): string {
+  return isCompanyStock(line)
+    ? "Estornar assim? Depois, registre a entrada ou a transferência que falta."
+    : "Estornar assim? Depois, faça uma transferência para ele.";
+}
+
 export function negativeConfirmText(
   refusal: unknown,
   balance: ErrorBalance | null,
@@ -134,16 +153,16 @@ export function negativeConfirmText(
   const resulting = balance?.resulting ?? null;
   if (balance === null || resulting === null) {
     const message = isApiError(refusal) ? refusal.message : "";
-    return [message, MANUAL_REVERSE_TEXTS.negativeQuestion].filter(Boolean).join(" ");
+    return [message, negativeQuestion(line)].filter(Boolean).join(" ");
   }
   const product = line?.product_name ?? "este produto";
   const unit = unitOf(line, "un");
   const where = grainUnit(line)
     ? line?.harvest_id
-      ? `${product} na safra ${line.harvest_name ?? ""}`.trimEnd()
+      ? `${product} na ${harvestText(line.harvest_name ?? "")}`.trimEnd()
       : `${product} sem safra`
     : product;
-  return `O saldo de ${partnerName(line)} em ${where} vai ficar em ${quantityText(resulting, line, unit)}. ${MANUAL_REVERSE_TEXTS.negativeQuestion}`;
+  return `${balanceName(line)} em ${where} vai ficar em ${quantityText(resulting, line, unit)}. ${negativeQuestion(line)}`;
 }
 
 export function companyStockNumbers(balance: ErrorBalance | null, line: MovementLine | null): string | null {
@@ -154,15 +173,17 @@ export function companyStockNumbers(balance: ErrorBalance | null, line: Movement
   return `Hoje: ${quantityText(current, line, unit)}. Depois do estorno ficaria em ${quantityText(resulting, line, unit)}.`;
 }
 
+export function balanceLeftText(done: string, negative: NegativeBalance, line: MovementLine | null): string {
+  if (negative.quantity === null) return `${done} ${balanceName(line)} ficou negativo.`;
+  const unit = grainUnit(line) ? "sc" : unitOf(line, "un");
+  return `${done} ${balanceName(line)} ficou em ${formatQuantity(negative.quantity, unit)}.`;
+}
+
 export function manualReverseSuccess(
   kind: ManualReversal,
   negatives: readonly NegativeBalance[],
   line: MovementLine | null,
 ): string {
   const negative = negatives[0];
-  if (!negative) return SUCCESS[kind];
-  const name = partnerName(line);
-  if (negative.quantity === null) return `${SUCCESS[kind]} O saldo de ${name} ficou negativo.`;
-  const unit = grainUnit(line) ? "sc" : unitOf(line, "un");
-  return `${SUCCESS[kind]} O saldo de ${name} ficou em ${formatQuantity(negative.quantity, unit)}.`;
+  return negative ? balanceLeftText(SUCCESS[kind], negative, line) : SUCCESS[kind];
 }

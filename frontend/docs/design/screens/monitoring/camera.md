@@ -69,7 +69,7 @@ Phone (360 px):
 
 **With `camera:watch`:** `LivePlayer` for the camera, which starts by itself when the page opens (`live-player.md`).
 
-**Without `camera:watch`** (a member with `camera:read` only): no player and no token request. In the player's box, centered on `bg-muted`: icon `EyeOff`, "Você pode ver o status desta câmera, mas não pode assistir.", and "Peça a um dono da companhia para liberar «Assistir às câmeras ao vivo»." (the label of the permission, 6.10).
+**Without `camera:watch`** (a member with `camera:read` only): no player and no token request. In the player's box, centered on `bg-muted`: icon `EyeOff`, "Você pode ver o status desta câmera, mas não pode assistir.", and "Peça a um dono da companhia para liberar “Assistir às câmeras ao vivo”." (the label of the permission, 6.10).
 
 **The column "Transmissão"** (`dl` of `LabeledValue`s), for everyone who opens the page:
 

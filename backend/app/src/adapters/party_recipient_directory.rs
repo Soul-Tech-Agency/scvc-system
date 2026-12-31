@@ -51,6 +51,13 @@ impl notification::RecipientDirectory for PartyRecipientDirectory {
             .map(recipient)
             .collect())
     }
+
+    async fn company_name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
+        Ok(party::find_companies(&self.pool, &[company_id])
+            .await?
+            .pop()
+            .map(|company| company.name))
+    }
 }
 
 fn recipient(user: party::UserContact) -> notification::Recipient {
@@ -79,10 +86,18 @@ mod tests {
 
     async fn call(pool: &PgPool, request: Request<Body>) -> Value {
         let guard = crate::adapters::partner_purge_guard(pool);
-        let response = party::router(pool.clone(), party::PERMISSIONS.into(), guard)
-            .oneshot(request)
-            .await
-            .unwrap();
+        let response = party::router(
+            pool.clone(),
+            party::PERMISSIONS.into(),
+            guard,
+            std::sync::Arc::new(crate::adapters::AuditPaymentAccountChanges::new(
+                pool.clone(),
+            )),
+            std::sync::Arc::new(crate::adapters::PartyEmployeeHistory::new(pool.clone())),
+        )
+        .oneshot(request)
+        .await
+        .unwrap();
         let status = response.status();
         let body: Value =
             serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())

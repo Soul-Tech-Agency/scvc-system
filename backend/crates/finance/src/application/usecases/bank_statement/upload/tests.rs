@@ -10,6 +10,7 @@ use super::*;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::owner_count::FakeOwnerCount;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+use crate::application::repositories::fakes::FakeFinance;
 use crate::application::repositories::fakes::bank_statement_repository::{
     FakeBankStatementRepository, FakeMatch,
 };
@@ -36,6 +37,7 @@ pub(crate) struct Bench {
     pub partners: Arc<FakePartnerDirectory>,
     pub members: Arc<FakeMemberDirectory>,
     pub owners: Arc<FakeOwnerCount>,
+    pub sharing: Arc<FakeFinance>,
 }
 
 pub(crate) fn sample() -> String {
@@ -102,6 +104,7 @@ impl Bench {
             partners: Arc::new(FakePartnerDirectory::default()),
             members: Arc::new(FakeMemberDirectory::default()),
             owners: Arc::new(FakeOwnerCount::default()),
+            sharing: Arc::new(FakeFinance::default()),
         }
     }
 
@@ -111,6 +114,7 @@ impl Bench {
             self.partners.clone(),
             self.members.clone(),
             self.owners.clone(),
+            self.sharing.clone(),
         ))
     }
 

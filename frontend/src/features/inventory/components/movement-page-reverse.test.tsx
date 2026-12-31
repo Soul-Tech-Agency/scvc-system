@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aCompany, aMovement, aMovementLine, errorBody, pageOf } from "@/test/factories";
+import { aMovement, aMovementLine, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -74,7 +74,7 @@ describe("MovementPage estorno", () => {
       "O estoque volta ao que era antes. O movimento original continua no histórico e um movimento de estorno é criado.",
     );
     expect(dialog).toHaveTextContent(
-      "O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
+      "O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
     );
     expect(within(dialog).queryByRole("textbox")).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus();
@@ -115,7 +115,7 @@ describe("MovementPage estorno", () => {
 
     expect(await screen.findByText("Objetivo")).toBeInTheDocument();
     const dialog = await openDialog("Estornar a venda de Soja?");
-    expect(dialog).toHaveTextContent("O financeiro cancela a venda, e a conta a receber dela fica no histórico como «Estornado».");
+    expect(dialog).toHaveTextContent("O financeiro cancela a venda, e a conta a receber dela fica no histórico como “Estornada”.");
     expect(dialog).toHaveTextContent("a quantidade volta a ficar livre nas fixações");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
@@ -398,9 +398,7 @@ describe("MovementPage states and facts", () => {
   });
 
   it("reads a transfer between companies from the destination company's side", async () => {
-    const origin = aCompany({ id: "c2", name: "Cerealista Filial" });
     server.use(
-      http.get("/companies", ({ response }) => response(200).json(pageOf([aCompany(), origin]))),
       http.get("/movements/{id}", ({ response }) =>
         response(200).json({
           data: aMovement({
@@ -412,10 +410,13 @@ describe("MovementPage states and facts", () => {
               aMovementLine({
                 line: 1,
                 company_id: "c2",
+                company_name: "Cerealista Filial",
+                product_id: null,
                 product_name: null,
                 category: null,
                 subcategory: null,
                 unit: null,
+                harvest_id: null,
                 harvest_name: null,
                 quantity: -5_000_000,
               }),
@@ -429,6 +430,7 @@ describe("MovementPage states and facts", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Transferência de Soja" })).toBeInTheDocument();
     const rows = within(await screen.findByRole("table", { name: "Linhas do movimento" })).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("Cerealista Filial");
     expect(rows[1]).toHaveTextContent("Produto de outra companhia");
     expect(rows[1]).toHaveTextContent("−5.000 kg");
     expect(rows[2]).toHaveTextContent("Cerealista Boa Safra");
@@ -437,9 +439,8 @@ describe("MovementPage states and facts", () => {
     expect(screen.queryByRole("button", { name: "Estornar" })).toBeNull();
   });
 
-  it("names a company the person is not a member of as Outra companhia", async () => {
+  it("names a removed company as Outra companhia", async () => {
     server.use(
-      http.get("/companies", ({ response }) => response(200).json(pageOf([aCompany()]))),
       http.get("/movements/{id}", ({ response }) =>
         response(200).json({
           data: aMovement({
@@ -448,7 +449,7 @@ describe("MovementPage states and facts", () => {
             transfer_purpose: null,
             lines: [
               aMovementLine({ line: 1, quantity: -5_000_000 }),
-              aMovementLine({ line: 2, company_id: "c9", product_name: null, category: null, unit: null, harvest_name: null, quantity: 5_000_000 }),
+              aMovementLine({ line: 2, company_id: "c9", product_id: null, product_name: null, category: null, subcategory: null, unit: null, harvest_id: null, harvest_name: null, quantity: 5_000_000 }),
             ],
           }),
         }),
@@ -457,7 +458,7 @@ describe("MovementPage states and facts", () => {
     renderPage(<MovementPage id="m1" />);
 
     const rows = within(await screen.findByRole("table", { name: "Linhas do movimento" })).getAllByRole("row");
-    expect(rows[2]).toHaveTextContent("Outra companhia");
+    expect(within(rows[2]).getByRole("cell", { name: "Outra companhia" })).toBeInTheDocument();
     expect(rows[2]).toHaveTextContent("Produto de outra companhia");
   });
 

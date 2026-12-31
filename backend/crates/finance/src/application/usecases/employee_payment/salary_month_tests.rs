@@ -2,7 +2,7 @@
 //! launches of its month, and an automatic launch is refused while a manual Salário is registered.
 
 use shared_kernel::events::{Event, ScheduledSalaryRejected, ScheduledSalaryReplacedByManual};
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::register::{
@@ -17,6 +17,8 @@ use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+
+mod two_launches;
 
 struct Launched {
     launch_id: Uuid,
@@ -93,22 +95,39 @@ async fn manual_as(
     month: &str,
 ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
     RegisterEmployeePaymentUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &kit.member(granted),
-            RegisterEmployeePaymentRequest {
-                retry: None,
-                employee_id: employee,
-                kind: Some(kind.to_string()),
-                reference_month: Some(month.to_string()),
-                amount: 250_000,
-                days: (kind == "daily_wage").then(|| rust_decimal::Decimal::new(2, 0)),
-                category_id: kit.category("Salários").id(),
-                notes: None,
-                due_on: Some(date("2026-10-05")),
-                paid_from: None,
-            },
-        )
+        .confirming_smaller_salary(true)
+        .handle(&kit.member(granted), typed(kit, employee, kind, month))
         .await
+}
+
+fn typed(kit: &Kit, employee: Uuid, kind: &str, month: &str) -> RegisterEmployeePaymentRequest {
+    RegisterEmployeePaymentRequest {
+        retry: None,
+        employee_id: employee,
+        kind: Some(kind.to_string()),
+        reference_month: Some(month.to_string()),
+        amount: 250_000,
+        days: (kind == "daily_wage").then(|| rust_decimal::Decimal::new(2, 0)),
+        category_id: kit.category("Salários").id(),
+        notes: None,
+        due_on: Some(date("2026-10-05")),
+        paid_from: None,
+    }
+}
+
+/// What a Salário of October is answered without the yes, when its automatic one has a payment.
+async fn asked(kit: &Kit, actor: &Actor, employee: Uuid) -> String {
+    let answer = RegisterEmployeePaymentUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(actor, typed(kit, employee, "salary", "2026-10"))
+        .await
+        .map(|response| response.data.id());
+    match answer {
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "salary_month_already_paid",
+            message,
+        })) => message,
+        other => panic!("{other:?}"),
+    }
 }
 
 async fn settle(kit: &Kit, title_id: Uuid, amount: i64) {
@@ -248,8 +267,60 @@ async fn a_clerk_without_employee_payment_read_sees_the_outcome_but_not_the_canc
     assert_eq!(replaced_events(&kit).len(), 1);
 }
 
+/// #183, AC-18: to a person and to an integration key.
 #[tokio::test]
-async fn a_launch_with_a_partial_settlement_is_only_a_warning() {
+async fn a_second_salary_of_a_month_already_paid_is_saved_only_when_confirmed() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let launch = launched(&kit, jose, "2026-10-01").await;
+    let granted = ["employee_payment:create", "employee_payment:read"];
+    let clerk = kit.member(&granted);
+    let key = Actor::integration(
+        None,
+        Uuid::now_v7(),
+        kit.company_id,
+        granted.map(str::to_string).into(),
+    );
+
+    for (paid, question) in [
+        (
+            100_000,
+            "O salário de 10/2026 já tem R$ 1.000,00 pagos e R$ 1.500,00 em aberto. Este pagamento seria mais um salário do mesmo mês.",
+        ),
+        (
+            150_000,
+            "O salário de 10/2026 já foi pago: R$ 2.500,00. Este pagamento seria mais um salário do mesmo mês.",
+        ),
+    ] {
+        settle(&kit, launch.title_id, paid).await;
+        let commits = kit.store.commits();
+        for actor in [&clerk, &key] {
+            assert_eq!(asked(&kit, actor, jose).await, question);
+        }
+        assert_eq!(kit.store.commits(), commits);
+    }
+
+    manual(&kit, jose, "salary", "2026-10").await.unwrap();
+}
+
+#[tokio::test]
+async fn the_question_about_a_paid_month_hides_the_amounts_without_permission() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let launch = launched(&kit, jose, "2026-10-01").await;
+    let clerk = kit.member(&["employee_payment:create"]);
+
+    for paid in [100_000, 150_000] {
+        settle(&kit, launch.title_id, paid).await;
+        assert_eq!(
+            asked(&kit, &clerk, jose).await,
+            "O salário de 10/2026 já tem pagamento. Este pagamento seria mais um salário do mesmo mês."
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_confirmed_second_salary_cancels_nothing_and_warns() {
     let kit = Kit::new();
     let jose = kit.employee("José");
     let launch = launched(&kit, jose, "2026-10-01").await;
@@ -278,8 +349,13 @@ async fn canceled_wins_when_the_month_has_a_settled_and_an_unsettled_launch() {
     let kit = Kit::new();
     let jose = kit.employee("José");
     let settled = launched(&kit, jose, "2026-10-01").await;
-    settle(&kit, settled.title_id, 250_000).await;
+    let from_before_the_refusal = kit.store.state().employee_payments.pop().unwrap();
     let open = launched(&kit, jose, "2026-10-01").await;
+    kit.store
+        .state()
+        .employee_payments
+        .push(from_before_the_refusal);
+    settle(&kit, settled.title_id, 250_000).await;
 
     let response = manual(&kit, jose, "salary", "2026-10").await.unwrap();
 
@@ -326,6 +402,35 @@ async fn a_second_manual_salary_finds_nothing_left_to_replace() {
 
     assert_eq!(second.salary_duplicate, None);
     assert_eq!(replaced_events(&kit).len(), 1);
+}
+
+#[tokio::test]
+async fn a_launch_is_refused_while_another_automatic_salary_of_its_month_has_a_payment() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let old = launched(&kit, jose, "2026-10-01").await;
+    settle(&kit, old.title_id, 1_000).await;
+    let payments = kit.store.state().employee_payments.len();
+
+    let refused = launch(&kit, jose, "2026-10-01").await.unwrap();
+
+    assert_eq!(
+        refused,
+        RegisterScheduledSalaryOutcome::Rejected {
+            code: "another_salary_paid".to_string()
+        }
+    );
+    assert_eq!(kit.store.state().employee_payments.len(), payments);
+    kit.store.close_month(kit.company_id, date("2026-10-01"));
+    assert_eq!(
+        launch(&kit, jose, "2026-10-01").await.unwrap(),
+        RegisterScheduledSalaryOutcome::Rejected {
+            code: "period_closed".to_string()
+        }
+    );
+    kit.store.seed(|state| state.month_closes.clear());
+    launched(&kit, jose, "2026-11-01").await;
+    launched(&kit, kit.employee("Maria"), "2026-10-01").await;
 }
 
 #[tokio::test]

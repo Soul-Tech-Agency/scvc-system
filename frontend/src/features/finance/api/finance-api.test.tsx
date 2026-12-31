@@ -132,7 +132,7 @@ describe("accounts api", () => {
     expect(query).toBe("?page=1&per_page=100");
     await registerAccount({ name: "Caixa", kind: "cash", opening_balance: -500, opening_on: "2026-10-01" });
     await expect(updateAccount("a1", { name: "Sicredi" })).resolves.toMatchObject({ name: "Sicredi" });
-    await expect(removeAccount("a1")).resolves.toMatchObject({ deleted_at: "2026-10-15T10:00:00Z" });
+    await expect(removeAccount({ id: "a1" })).resolves.toMatchObject({ deleted_at: "2026-10-15T10:00:00Z" });
     await expect(
       transferBetweenAccounts(
         "a1",
@@ -169,7 +169,7 @@ describe("accounts api", () => {
         ),
       ),
     );
-    await expect(removeAccount("a1")).rejects.toMatchObject({ status: 422, code: "account_has_balance" });
+    await expect(removeAccount({ id: "a1" })).rejects.toMatchObject({ status: 422, code: "account_has_balance" });
   });
 
   it("reads the list and one account, and refreshes what each change touches", async () => {
@@ -219,7 +219,7 @@ describe("accounts api", () => {
 
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveAccount(), { wrapper });
-    await remove.result.current.mutateAsync("a1");
+    await remove.result.current.mutateAsync({ id: "a1" });
     expect(invalidatedKeys(invalidate)).toEqual([financeAccountKeys.lists(), removedAccountKeys.all]);
 
     invalidate.mockClear();
@@ -270,7 +270,10 @@ describe("transactions api", () => {
         bodies.push(await request.json());
         return response(201).json({ data: aTransaction() });
       }),
-      http.delete("/transactions/{id}", ({ response }) => response(200).json({ data: aTransaction() })),
+      http.delete("/transactions/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aTransaction() });
+      }),
     );
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
@@ -314,7 +317,8 @@ describe("transactions api", () => {
 
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveTransaction(), { wrapper });
-    await remove.result.current.mutateAsync("t1");
+    await remove.result.current.mutateAsync({ id: "t1", reason: "Lançada em duplicidade." });
+    expect(bodies.at(-1)).toEqual({ reason: "Lançada em duplicidade." });
     expect(invalidatedKeys(invalidate)).toEqual([
       cardKeys.all,
       cardBillKeys.all,
@@ -339,7 +343,9 @@ describe("transactions api", () => {
         ),
       ),
     );
-    await expect(removeTransaction("t1")).rejects.toMatchObject({ code: "transaction_from_settlement" });
+    await expect(removeTransaction({ id: "t1", reason: "Lançada em duplicidade." })).rejects.toMatchObject({
+      code: "transaction_from_settlement",
+    });
     await expect(
       registerTransaction(
         {
@@ -418,7 +424,7 @@ describe("settings api", () => {
       ),
       http.patch("/finance/settings", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: someSettings() });
+        return response(200).json({ data: someSettings(), meta: { withdrawals_in_closed_months: 0 } });
       }),
       http.get("/withdrawals", ({ request, response }) => {
         withdrawalQuery = new URL(request.url).search;

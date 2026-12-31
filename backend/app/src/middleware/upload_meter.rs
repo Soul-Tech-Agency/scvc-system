@@ -20,6 +20,7 @@ pub enum TargetRoute {
     PartnerContractAttachments,
     ServiceContractAttachments,
     PayrollRunDocuments,
+    ObservationAttachments,
 }
 
 /// What the part pool did since its last log line (ADR 0029 D6), and how many requests still
@@ -29,7 +30,7 @@ pub struct UploadMeter {
     peak: AtomicU64,
     busy: AtomicU64,
     parts: AtomicU64,
-    single_requests: [AtomicU64; 6],
+    single_requests: [AtomicU64; 7],
     since: Mutex<Option<Instant>>,
 }
 
@@ -41,7 +42,7 @@ pub struct Window {
     pub peak: u64,
     pub busy: u64,
     pub parts: u64,
-    single_requests: [u64; 6],
+    single_requests: [u64; 7],
 }
 
 impl Window {
@@ -65,7 +66,7 @@ impl UploadMeter {
             peak: AtomicU64::new(0),
             busy: AtomicU64::new(0),
             parts: AtomicU64::new(0),
-            single_requests: [const { AtomicU64::new(0) }; 6],
+            single_requests: [const { AtomicU64::new(0) }; 7],
             since: Mutex::new(None),
         }
     }
@@ -134,6 +135,11 @@ fn target_route(method: &Method, path: &str) -> Option<TargetRoute> {
             "/payroll/runs/",
             "/documents",
             TargetRoute::PayrollRunDocuments,
+        ),
+        (
+            "/observations/",
+            "/attachments",
+            TargetRoute::ObservationAttachments,
         ),
     ]
     .into_iter()
@@ -281,6 +287,10 @@ mod tests {
                 format!("/payroll/runs/{ID}/documents"),
                 TargetRoute::PayrollRunDocuments,
             ),
+            (
+                format!("/observations/{ID}/attachments"),
+                TargetRoute::ObservationAttachments,
+            ),
         ] {
             assert_eq!(target_route(&Method::POST, &path), Some(route), "{path}");
             assert_eq!(target_route(&Method::GET, &path), None, "{path}");
@@ -330,6 +340,6 @@ mod tests {
         send(meter, "/invoices", &["name=\"file\""]).await;
 
         let window = meter.take_window(Duration::ZERO);
-        assert_eq!(window.single_requests, [0; 6]);
+        assert_eq!(window.single_requests, [0; 7]);
     }
 }

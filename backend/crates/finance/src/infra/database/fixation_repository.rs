@@ -145,6 +145,9 @@ impl FixationRepository for PgFixationRepository {
              FROM finance.sale_items i
              JOIN finance.sales s ON s.id = i.sale_id
              WHERE s.company_id = $1 AND s.status <> 'canceled' AND i.fixation_id = ANY($2)
+               AND (s.status <> 'reverted' OR EXISTS (
+                 SELECT 1 FROM finance.sale_allocations a
+                 WHERE a.id = i.allocation_id AND a.ended_at IS NULL AND a.quantity < s.quantity))
              GROUP BY i.fixation_id",
         )
         .bind(company_id)

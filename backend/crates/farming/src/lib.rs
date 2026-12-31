@@ -6,17 +6,21 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::finance_directory::{FinanceDirectory, PlantingExpense};
+pub use application::ports::grain_merchant_tickets::{
+    GrainMerchantTickets, LinkedMerchant, MerchantTicket,
+};
 pub use application::ports::harvest_catalog::{CatalogHarvest, HarvestCatalog};
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 pub use application::ports::stock_directory::StockDirectory;
+pub use application::queries::machine::MachineSummary;
 pub use application::queries::planting::{PlantingCost, PlantingSummary, PlantingYield};
 pub use infra::database::dashboard_queries::{
     find_harvested_by_month, find_planting_costs, find_planting_yields,
 };
 pub use infra::database::export::export_company;
 pub use infra::database::payroll_queries::{PayrollField, find_field};
-pub use infra::database::queries::find_plantings;
+pub use infra::database::queries::{find_machines, find_plantings};
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, Ports, router};

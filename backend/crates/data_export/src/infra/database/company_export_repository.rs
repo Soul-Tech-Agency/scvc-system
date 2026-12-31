@@ -9,6 +9,7 @@ use super::{INBOX, corrupt};
 use crate::application::repositories::traits::company_export_repository::CompanyExportRepository;
 use crate::enterprise::entities::company_export::{CompanyExport, CompanyExportRecord};
 use crate::enterprise::value_objects::company_export::export_file::ExportFile;
+use crate::enterprise::value_objects::company_export::refusal::Refusal;
 
 macro_rules! select_exports {
     ($rest:literal) => {
@@ -186,9 +187,11 @@ impl CompanyExportRepository for PgCompanyExportRepository {
             sqlx::query_as(select_exports!(
                 "WHERE e.status = 'building'
                    AND (e.next_attempt_at IS NULL OR e.next_attempt_at <= $1)
+                   AND COALESCE(e.last_error, '') <> ALL($2)
                  ORDER BY e.created_at, e.id"
             ))
             .bind(now)
+            .bind(Refusal::ALL.map(Refusal::key).to_vec())
             .fetch_all(&self.pool)
             .await?,
         )
@@ -679,6 +682,32 @@ mod tests {
             .collect();
 
         assert_eq!(due, [older.id(), newer.id(), waited.id()]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_refused_export_is_due_again_only_under_another_ceiling(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCompanyExportRepository::new(pool.clone());
+        let long_ago = Utc::now() - TimeDelta::days(30);
+        let mut ids = Vec::new();
+        for error in [
+            Refusal::TooLarge.key(),
+            Refusal::Interrupted.key(),
+            "refused_at_1/too_large".to_string(),
+        ] {
+            let mut export = new_export(Uuid::now_v7());
+            registered(&repository, &export).await;
+            export.record_failure(&error, long_ago).unwrap();
+            repository.save_failure(&export, None).await.unwrap();
+            ids.push(export.id());
+        }
+
+        let due = repository.list_due_for_build(Utc::now()).await.unwrap();
+
+        assert_eq!(
+            due.iter().map(CompanyExport::id).collect::<Vec<_>>(),
+            ids[2..]
+        );
     }
 
     #[sqlx::test(migrations = false)]

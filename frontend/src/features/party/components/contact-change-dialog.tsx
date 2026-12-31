@@ -250,6 +250,11 @@ function ContactChangeFlow({
   });
   const requesting = useFormState({ control: requestForm.control }).isSubmitting;
   const confirming = useFormState({ control: confirmForm.control }).isSubmitting;
+  const busy = requesting || confirming || request.isPending;
+
+  const close = () => {
+    if (!busy) onOpenChange(false);
+  };
 
   const onRequest = async (values: ContactRequestValues) => {
     const change = await request.mutateAsync({ channel, contact: values.contact });
@@ -390,6 +395,7 @@ function ContactChangeFlow({
         name="code"
         verb="confirmamos"
         onComplete={submitCode}
+        checking={confirm.isPending}
         wrongAttempts={wrongAttempts}
         resent={resent}
         autoFocus={false}
@@ -415,7 +421,7 @@ function ContactChangeFlow({
   return (
     <TwoStepDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={close}
       step={step}
       title={step === 1 ? texts.title : texts.confirmTitle}
       description={
@@ -431,11 +437,7 @@ function ContactChangeFlow({
       }
       footer={
         <>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-          >
+          <Button type="button" variant="outline" disabled={busy} onClick={close}>
             Cancelar
           </Button>
           {step === 1 ? (

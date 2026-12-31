@@ -12,6 +12,7 @@ use super::{
 };
 use crate::application::repositories::traits::document_repository::Saved;
 use crate::application::usecases::conflict;
+use crate::application::usecases::refund_proof;
 use crate::enterprise::entities::document::{FieldInput, Satellite, description};
 use crate::enterprise::value_objects::calendar::today;
 
@@ -47,6 +48,7 @@ impl UpdateDocumentUseCase {
         require_manage(actor)?;
         let company_id = actor.company_id();
         let view = seen_view(&self.documents, actor, request.id).await?;
+        refund_proof::refuse_kept(&view, None)?;
         let targets: Vec<_> = view.visible_links().map(|link| link.link.target).collect();
         let infos = self
             .documents
@@ -89,12 +91,13 @@ impl UpdateDocumentUseCase {
             .as_ref()
             .and_then(Satellite::access_key)
             .filter(|key| Some(*key) != view.satellite.as_ref().and_then(Satellite::access_key));
+        let hidden_partners = self.documents.hidden_partners(actor).await?;
         if let Some(key) = new_key
             && let Some(holder) = self
                 .documents
                 .repositories
                 .documents
-                .by_access_key(company_id, key.as_str())
+                .by_access_key(company_id, key.as_str(), &hidden_partners)
                 .await?
             && holder.document_id != view.document.id()
         {
@@ -137,12 +140,7 @@ impl UpdateDocumentUseCase {
     }
 
     async fn answer(&self, actor: &Actor, id: Uuid) -> Result<DocumentAnswer, UseCaseError> {
-        let views = self
-            .documents
-            .repositories
-            .documents
-            .views(actor.company_id(), &[id])
-            .await?;
+        let views = self.documents.views(actor, &[id]).await?;
         answers(&self.documents, actor, views, true)
             .await?
             .into_iter()

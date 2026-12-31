@@ -35,6 +35,7 @@ import { SEARCH_DEBOUNCE_MS } from "@/components/shared/search-input";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 import { normalizeSearch } from "@/lib/normalize-search";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useSpendPressesOutside } from "@/lib/use-spend-presses-outside";
 import { cn } from "@/lib/utils";
 
 export const COMBOBOX_LOAD_ERROR = "Não foi possível carregar. Tentar de novo.";
@@ -198,6 +199,8 @@ export function AsyncCombobox({
     }
   };
 
+  const { field, panel: list } = useSpendPressesOutside(open && isDesktop, () => changeOpen(false));
+
   const choose = (option: ComboboxOption) => {
     onChange(option);
     if (closeOnSelect) changeOpen(false);
@@ -258,12 +261,10 @@ export function AsyncCombobox({
       title={label ?? undefined}
       {...aria}
       data-active={active}
-      data-clearable={clearable || undefined}
       className={cn(
         "w-full min-w-0 justify-between font-normal",
         "h-11 border-input bg-transparent px-3 shadow-none md:h-10 dark:bg-input/30",
         "aria-invalid:border-destructive hover:bg-muted aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:border-muted-foreground dark:hover:bg-input/30 dark:aria-expanded:bg-input/30",
-        clearable && "pr-12",
       )}
     >
       {selectedLoading && !label ? (
@@ -276,7 +277,7 @@ export function AsyncCombobox({
           />
         </span>
       ) : (
-        <span className="flex min-w-0 flex-1 items-center gap-1">
+        <span className={cn("flex min-w-0 flex-1 items-center gap-1", clearable && "mr-9 md:mr-7")}>
           <span className={cn("min-w-0 truncate", !label && "text-muted-foreground")}>
             {label ?? placeholder}
           </span>
@@ -386,7 +387,10 @@ export function AsyncCombobox({
         variant="ghost"
         size="icon-sm"
         aria-label={clearLabel}
-        onClick={() => onChange(null)}
+        onClick={() => {
+          trigger.current?.focus();
+          onChange(null);
+        }}
         className="absolute top-1/2 right-8 -translate-y-1/2 max-md:size-11 max-md:right-7"
       >
         <X aria-hidden="true" />
@@ -398,7 +402,12 @@ export function AsyncCombobox({
       <div className={cn("relative min-w-0", fit ? "w-full md:w-auto" : "w-full", className)}>
         <Sheet open={open} onOpenChange={changeOpen}>
           <SheetTrigger asChild>{triggerButton}</SheetTrigger>
-          <SheetContent side="bottom" className="max-h-svh">
+          <SheetContent
+            side="bottom"
+            closesAtOnce
+            onCloseAutoFocus={keepFocusElsewhere}
+            className="max-h-svh"
+          >
             <SheetHeader>
               <SheetTitle>{title}</SheetTitle>
               <SheetDescription className="sr-only">{COMBOBOX_SHEET_DESCRIPTION}</SheetDescription>
@@ -419,12 +428,14 @@ export function AsyncCombobox({
   }
 
   return (
-    <div className={cn("relative min-w-0", fit ? "w-full md:w-auto" : "w-full", className)}>
+    <div ref={field} className={cn("relative min-w-0", fit ? "w-full md:w-auto" : "w-full", className)}>
       <Popover open={open} onOpenChange={changeOpen}>
         <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
         <PopoverContent
+          ref={list}
           aria-label={title}
           align="start"
+          closesAtOnce
           onCloseAutoFocus={keepFocusElsewhere}
           className="w-(--radix-popover-trigger-width) min-w-72 p-1"
         >

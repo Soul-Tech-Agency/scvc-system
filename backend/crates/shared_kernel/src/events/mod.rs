@@ -26,7 +26,6 @@ mod finance;
 mod fiscal;
 mod inventory;
 mod party;
-mod procurement;
 mod staff;
 mod weighing;
 
@@ -45,10 +44,10 @@ pub use fiscal::{CertificateExpiryDetected, FiscalNoteChanged};
 pub use inventory::{
     BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
     FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,
-    HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, MovementRegistered,
-    ORIGIN_GRAIN_DEBT, ProductPurged, PurchaseRejected, ResidueSkipped, TicketNegativeBalance,
-    TicketStockPosted, TicketStockRejected, TicketStockResidue, TicketStockReversalRejected,
-    TicketStockReversed,
+    HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, InputReceiptRejected,
+    MovementRegistered, ORIGIN_GRAIN_DEBT, ProductPurged, PurchaseRejected, ResidueSkipped,
+    TicketNegativeBalance, TicketStockPosted, TicketStockRejected, TicketStockResidue,
+    TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{
     CompanyAssistantDisabled, CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested,
@@ -56,13 +55,12 @@ pub use party::{
     MemberRemoved, PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered,
     UserRemoved,
 };
-pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
 pub use staff::{
     EmployeeSalaryLaunchAmountChanged, EmployeeSalaryLaunchRequested,
     EmployeeSalaryLaunchWithdrawn, EmployeeTerminated, ScheduledSalaryAmountChangeRefused,
     ScheduledSalaryAmountChanged, ScheduledSalaryCancelRefused, ScheduledSalaryCanceled,
     ScheduledSalaryRegistered, ScheduledSalaryRejected, ScheduledSalaryReplacedByManual,
-    ScheduledSalarySettled,
+    ScheduledSalarySettled, TimeClockReleased,
 };
 pub use weighing::{
     AwaitingSummaryReason, MissingProducer, MissingProduct, ScaleAutoReversalCapReached,
@@ -85,6 +83,9 @@ pub struct EventEnvelope {
     pub actor: CallerKind,
     pub sensitive: bool,
     pub payload: serde_json::Value,
+    /// The tries that failed before this one, filled by the outbox's `claim`; never stored.
+    #[serde(skip)]
+    pub attempts: i32,
 }
 
 impl EventEnvelope {
@@ -106,6 +107,7 @@ impl EventEnvelope {
             actor,
             sensitive: E::SENSITIVE,
             payload: serde_json::to_value(event).unwrap_or(serde_json::Value::Null),
+            attempts: 0,
         }
     }
 }
@@ -541,6 +543,7 @@ mod tests {
         assert_event(
             &TicketStockRequested {
                 impurity_grams: None,
+                without_harvest: false,
                 ticket_id: id(),
                 company_id: id(),
                 kind: TicketStockKind::Entry,
@@ -564,6 +567,7 @@ mod tests {
                 "quantity_grams",
                 "occurred_at",
                 "impurity_grams",
+                "without_harvest",
             ],
         );
         assert_event(
@@ -635,10 +639,11 @@ mod tests {
                 ticket_id: id(),
                 company_id: id(),
                 code: text(),
+                title_id: None,
             },
             "TicketStockReversalRejected",
             false,
-            &["ticket_id", "company_id", "code"],
+            &["ticket_id", "company_id", "code", "title_id"],
         );
         assert_event(
             &TicketsAwaitingStockDetected {
@@ -737,6 +742,7 @@ mod tests {
                 residue_of_ticket_id: None,
                 reverses_transfer_purpose: None,
                 actor_user_id: None,
+                covered_quantity: None,
                 movement_id: id(),
                 company_id: id(),
                 product_id: id(),
@@ -774,6 +780,7 @@ mod tests {
                 "residue_of_ticket_id",
                 "reverses_transfer_purpose",
                 "actor_user_id",
+                "covered_quantity",
             ],
         );
         assert_event(
@@ -785,6 +792,7 @@ mod tests {
                 harvest_id: None,
                 quantity: 1,
                 occurred_at: now(),
+                fiscal_invoice_id: Some(id()),
             },
             "PurchaseRegistered",
             false,
@@ -796,6 +804,7 @@ mod tests {
                 "harvest_id",
                 "quantity",
                 "occurred_at",
+                "fiscal_invoice_id",
             ],
         );
         assert_event(
@@ -809,15 +818,38 @@ mod tests {
             &["purchase_id", "company_id", "code"],
         );
         assert_event(
+            &InputReceiptRejected {
+                company_id: id(),
+                input_purchase_id: id(),
+                input_receipt_id: id(),
+                code: text(),
+            },
+            "InputReceiptRejected",
+            false,
+            &[
+                "company_id",
+                "input_purchase_id",
+                "input_receipt_id",
+                "code",
+            ],
+        );
+        assert_event(
             &InputPurchaseRegistered {
                 input_purchase_id: id(),
+                input_receipt_id: None,
                 company_id: id(),
                 occurred_at: now(),
                 items: Vec::new(),
             },
             "InputPurchaseRegistered",
             false,
-            &["input_purchase_id", "company_id", "occurred_at", "items"],
+            &[
+                "input_purchase_id",
+                "input_receipt_id",
+                "company_id",
+                "occurred_at",
+                "items",
+            ],
         );
         assert_event(
             &WithholdingTaxPaymentChanged {
@@ -869,68 +901,6 @@ mod tests {
                 "origin_id",
                 "amount",
                 "recorded",
-            ],
-        );
-        assert_event(
-            &PurchaseApprovalRequested {
-                company_id: id(),
-                company_name: text(),
-                purchase_request_id: id(),
-                number: "012/2026".to_string(),
-                item: text(),
-                store_name: text(),
-                amount: 1,
-                quote_count: 0,
-                lowest: None,
-                reason: None,
-                chosen_by: None,
-                recipient_ids: vec![id()],
-            },
-            "PurchaseApprovalRequested",
-            false,
-            &[
-                "company_id",
-                "company_name",
-                "purchase_request_id",
-                "number",
-                "item",
-                "store_name",
-                "amount",
-                "quote_count",
-                "lowest",
-                "reason",
-                "chosen_by",
-                "recipient_ids",
-            ],
-        );
-        assert_event(
-            &PurchaseApprovalDecided {
-                company_id: id(),
-                company_name: text(),
-                purchase_request_id: id(),
-                number: "012/2026".to_string(),
-                item: text(),
-                store_name: text(),
-                amount: 1,
-                decision: "approved".to_string(),
-                note: None,
-                decided_by: id(),
-                recipient_id: id(),
-            },
-            "PurchaseApprovalDecided",
-            false,
-            &[
-                "company_id",
-                "company_name",
-                "purchase_request_id",
-                "number",
-                "item",
-                "store_name",
-                "amount",
-                "decision",
-                "note",
-                "decided_by",
-                "recipient_id",
             ],
         );
         assert_event(
@@ -1005,6 +975,7 @@ mod tests {
                 residue_of_ticket_id: None,
                 reverses_transfer_purpose: None,
                 actor_user_id: None,
+                covered_quantity: None,
                 movement_id: Uuid::now_v7(),
                 company_id,
                 product_id: Uuid::now_v7(),
@@ -1030,6 +1001,7 @@ mod tests {
             &Caller::system(None),
             &InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id,
                 occurred_at: Utc::now(),
                 items: vec![InputPurchaseItem {
@@ -1085,6 +1057,7 @@ mod tests {
         assert_eq!(ticket.harvest_id, None);
         assert_eq!(movement.transfer_purpose, None);
         assert_eq!(movement.reverses_id, None);
+        assert_eq!(movement.covered_quantity, None);
         assert_eq!(movement.changes[0].owner_id, None);
         assert_eq!(movement.changes[0].harvest_id, None);
         assert_eq!(purchase.harvest_id, None);

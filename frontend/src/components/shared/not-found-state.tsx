@@ -1,5 +1,6 @@
 import { SearchX } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import {
   EmptyState,
@@ -16,11 +17,13 @@ export function NotFoundState({
   listHref,
   headingLevel = 1,
   className,
+  children,
 }: {
   listName: string;
   listHref: string;
   headingLevel?: HeadingLevel;
   className?: string;
+  children?: ReactNode;
 }) {
   return (
     <EmptyState
@@ -30,9 +33,12 @@ export function NotFoundState({
       headingLevel={headingLevel}
       className={className}
       action={
-        <Button asChild>
-          <Link href={listHref}>{`Voltar para ${listName}`}</Link>
-        </Button>
+        <>
+          <Button asChild>
+            <Link href={listHref}>{`Voltar para ${listName}`}</Link>
+          </Button>
+          {children}
+        </>
       }
     />
   );

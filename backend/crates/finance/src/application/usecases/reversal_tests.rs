@@ -28,7 +28,7 @@ use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
-fn to_be_fixed(kit: &Kit) -> Contract {
+pub(super) fn to_be_fixed(kit: &Kit) -> Contract {
     kit.contract(
         ContractKind::Sale,
         2_000,
@@ -56,18 +56,19 @@ async fn update(
                 version: None,
                 confirm_end_allocations: None,
                 confirm_over_contract: None,
+                due_on: None,
             },
         )
         .await
         .map(|response| response.data)
 }
 
-async fn delivered(kit: &Kit, contract: &Contract, sacks_count: i64) -> Sale {
+pub(super) async fn delivered(kit: &Kit, contract: &Contract, sacks_count: i64) -> Sale {
     let sale = kit.sale(kit.buyer, sacks_count, "2026-03-10T15:00:00Z");
     update(kit, &sale, Some(contract), None).await.unwrap()
 }
 
-async fn cancel(kit: &Kit, sale: &Sale) -> Result<Sale, UseCaseError> {
+pub(super) async fn cancel(kit: &Kit, sale: &Sale) -> Result<Sale, UseCaseError> {
     CancelSaleUseCase::new(kit.repositories.clone())
         .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
         .await
@@ -138,7 +139,7 @@ async fn pricing_again_after_a_reversal_leaves_one_active_receivable_numbered_af
     reverse_title(
         first,
         asked_by(&kit.owner(), ReversalReason::RemainderRepriced),
-        sale.id(),
+        Some(sale.id()),
         None,
         &mut changes,
     )
@@ -251,28 +252,32 @@ async fn a_member_cannot_reverse_money_in_a_closed_month() {
 }
 
 #[tokio::test]
-async fn a_fixation_with_a_reversed_share_is_kept_for_its_history() {
+async fn a_fixation_whose_loads_were_all_undone_goes_and_its_receivable_stays() {
     let kit = Kit::new();
     let contract = to_be_fixed(&kit);
     let fixation = kit.fixation(&contract, 600, 13_000, "2026-03-10");
     let sale = delivered(&kit, &contract, 900).await;
     cancel(&kit, &sale).await.unwrap();
 
-    let refused = RemoveFixationUseCase::new(kit.repositories.clone())
-        .handle(&kit.owner(), RemoveFixationRequest { id: fixation.id() })
+    RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
         .await
-        .map(|_| ());
+        .unwrap();
 
-    assert!(
-        matches!(
-            refused,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "title_has_offset_history",
-                ..
-            }))
-        ),
-        "{refused:?}"
-    );
+    assert!(kit.store.state().fixations.is_empty());
+    let receivable = kit
+        .store
+        .live_titles()
+        .into_iter()
+        .find(|title| title.origin() == TitleOrigin::Fixation(fixation.id()))
+        .unwrap();
+    assert_eq!(receivable.open_amount(), 0);
 }
 
 #[tokio::test]
@@ -372,7 +377,7 @@ async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid() {
     );
 }
 
-async fn undoing(kit: &Kit, sale: &Sale) -> Changes {
+pub(super) async fn undoing(kit: &Kit, sale: &Sale) -> Changes {
     let mut books: Vec<Book> = undo(
         &kit.repositories,
         kit.company_id,
@@ -450,6 +455,7 @@ async fn a_brokerage_with_a_reversed_commission_is_ended_and_keeps_it() {
         &kit.owner(),
         &contract,
         &BrokeragePatch::Remove,
+        None,
     )
     .await
     .unwrap();

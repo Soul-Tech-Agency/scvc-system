@@ -1,7 +1,9 @@
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
+import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { isApiError } from "@/lib/api/api-error";
 import { formatMoney } from "@/lib/formatters";
 import type { ReversibleRecord } from "@/lib/records/movements";
 
@@ -34,6 +36,19 @@ export function settledTitleSentence(record: ReversibleRecord, amount: number | 
 
 export function titleHref(record: ReversibleRecord, titleId: string): string {
   return `/financeiro/${BY_RECORD[record].path}/${titleId}`;
+}
+
+export const TITLE_HAS_SETTLEMENTS = "title_has_settlements";
+
+export function RefusedTitleLink({ error }: { error: unknown }) {
+  const details = isApiError(error) ? error.details.details : null;
+  if (!Array.isArray(details)) return null;
+  const found = new Map((details as { path?: unknown; message?: unknown }[]).map((item) => [item?.path, item?.message]));
+  const id = found.get("title_id");
+  const kind = found.get("title_kind");
+  if (typeof id !== "string" || (kind !== "payable" && kind !== "receivable")) return null;
+  const title = kind === "payable" ? PAYABLE : RECEIVABLE;
+  return <TextLink href={`/financeiro/${title.path}/${encodeURIComponent(id)}`}>{title.link}</TextLink>;
 }
 
 export function SettledTitleNotice({

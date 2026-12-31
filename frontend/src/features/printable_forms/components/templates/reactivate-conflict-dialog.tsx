@@ -42,12 +42,16 @@ export type ReactivateConflict = { id: string; name: string; conflictingId: stri
 function RenameStep({
   conflict,
   target,
+  pending,
+  onPending,
   onBack,
   onRenamed,
   onDone,
 }: {
   conflict: ReactivateConflict;
   target: string;
+  pending: boolean;
+  onPending: (pending: boolean) => void;
   onBack: () => void;
   onRenamed: (error: string) => void;
   onDone: () => void;
@@ -64,12 +68,17 @@ function RenameStep({
       apiErrors={{ codes: { template_name_in_use: "name" } }}
       className="gap-4"
       onSubmit={async ({ name }) => {
-        await renameTemplate(target, name);
+        onPending(true);
         try {
-          await reactivateTemplate(conflict.id);
-          onDone();
-        } catch (error) {
-          onRenamed(errorMessage(error));
+          await renameTemplate(target, name);
+          try {
+            await reactivateTemplate(conflict.id);
+            onDone();
+          } catch (error) {
+            onRenamed(errorMessage(error));
+          }
+        } finally {
+          onPending(false);
         }
       }}
     >
@@ -84,7 +93,7 @@ function RenameStep({
         render={({ field, controlProps }) => <Input {...controlProps} {...field} autoFocus autoComplete="off" className="max-sm:h-11" />}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onBack}>
+        <Button type="button" variant="outline" disabled={pending} onClick={onBack}>
           {REACTIVATE_TEXTS.back}
         </Button>
         <SubmitButton pendingLabel={DIALOG_TEXTS.renaming}>
@@ -112,7 +121,7 @@ export function ReactivateConflictDialog({ conflict, onClose }: { conflict: Reac
   };
   const title = failure ? REACTIVATE_TEXTS.renamedPending : target ? DIALOG_TEXTS.renameTitle : REACTIVATE_TEXTS.title;
   return (
-    <Dialog open={conflict !== null} onOpenChange={(open) => !open && close()}>
+    <Dialog open={conflict !== null} onOpenChange={(open) => !open && !pending && close()}>
       <DialogContent className="sm:max-w-md" onSubmit={(event: FormEvent) => event.stopPropagation()}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -125,7 +134,7 @@ export function ReactivateConflictDialog({ conflict, onClose }: { conflict: Reac
               <AlertDescription>{failure}</AlertDescription>
             </Alert>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={close}>
+              <Button type="button" variant="outline" disabled={pending} onClick={close}>
                 {CANCEL_LABEL}
               </Button>
               <PendingButton
@@ -149,7 +158,15 @@ export function ReactivateConflictDialog({ conflict, onClose }: { conflict: Reac
             </DialogFooter>
           </div>
         ) : conflict && target ? (
-          <RenameStep conflict={conflict} target={target} onBack={() => setTarget(null)} onRenamed={setFailure} onDone={done} />
+          <RenameStep
+            conflict={conflict}
+            target={target}
+            pending={pending}
+            onPending={setPending}
+            onBack={() => setTarget(null)}
+            onRenamed={setFailure}
+            onDone={done}
+          />
         ) : conflict ? (
           <div className="flex flex-col gap-3">
             <Button type="button" variant="outline" className="h-auto min-h-11 justify-start whitespace-normal" autoFocus onClick={() => setTarget(conflict.id)}>

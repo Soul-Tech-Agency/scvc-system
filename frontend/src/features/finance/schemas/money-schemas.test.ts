@@ -55,6 +55,7 @@ describe("titleFormSchema", () => {
     total: null,
     installments: [{ due_on: "2026-10-16", amount: null }],
     planting: null,
+    machine: null,
   };
 
   it("asks for what a new conta needs", () => {
@@ -94,6 +95,7 @@ describe("titleFormSchema", () => {
       total: 184_000,
       installments: [{ due_on: "2026-11-02", amount: 184_000 }],
       planting: null,
+      machine: null,
     });
   });
 
@@ -174,6 +176,10 @@ describe("inputPurchaseFormSchema", () => {
     invoice: " 123456 ",
     category: "c",
     items: [{ product: "p", unit: "L", quantity: 2_000_000, cost: 1_200_000 }],
+    freight: "none",
+    freightValue: null,
+    freightCarrier: null,
+    freightDueOn: "",
     payment: "installments",
     installments: [{ due_on: "2026-10-14", amount: 1_200_000 }],
     paidAccount: null,
@@ -189,6 +195,30 @@ describe("inputPurchaseFormSchema", () => {
       category: "c",
       items: [{ product_id: "p", quantity: 2_000_000, cost: 1_200_000 }],
       payment: { mode: "installments", installments: [{ due_on: "2026-10-14", amount: 1_200_000 }] },
+    });
+  });
+
+  it("adds the freight of the same nota to the parcelas, and a carrier's freight apart", () => {
+    const note = { ...base, freight: "note" as const, freightValue: 100_000 };
+    expect(messages(schema.safeParse(note))).toEqual({
+      "installments.root": "A soma das parcelas deve ser igual a R$ 13.000,00.",
+    });
+    expect(
+      schema.safeParse({ ...note, installments: [{ due_on: "2026-10-14", amount: 1_300_000 }] }).data?.freight,
+    ).toEqual({ value: 100_000 });
+    expect(
+      schema.safeParse({ ...note, freight: "carrier", freightCarrier: "t", freightDueOn: "2026-10-20" }).data?.freight,
+    ).toEqual({ value: 100_000, carrier_id: "t", due_on: "2026-10-20" });
+  });
+
+  it("asks for the value, the carrier and the due date of a freight", () => {
+    expect(messages(schema.safeParse({ ...base, freight: "carrier" }))).toEqual({
+      freightValue: "Informe o valor do frete.",
+      freightCarrier: "Escolha a transportadora.",
+      freightDueOn: "Informe o vencimento do frete.",
+    });
+    expect(messages(schema.safeParse({ ...base, freight: "note", freightValue: 0 }))).toEqual({
+      freightValue: "O valor do frete deve ser maior que zero.",
     });
   });
 
@@ -299,4 +329,13 @@ describe("freightFormSchema", () => {
     const result = freightFormSchema({ paymentLocked: true }).safeParse({ ...base, method: null, rate: null });
     expect(result.data?.payment).toBeNull();
   });
+});
+
+it("asks why a payment has interest or discount", () => {
+  const schema = settlementFormSchema({ owedOf: () => 1_000, direction: "in", asksReason: () => true });
+  const typed = { installment: "1", account: "a", amount: 1_000, date: "2026-01-02", interest: 5, discount: 0 };
+
+  expect(schema.safeParse(typed).success).toBe(false);
+  expect(schema.safeParse({ ...typed, reason: " Peso " }).data).toMatchObject({ reason: "Peso" });
+  expect(schema.safeParse({ ...typed, interest: 0 }).success).toBe(true);
 });

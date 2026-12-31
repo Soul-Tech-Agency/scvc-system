@@ -9,8 +9,10 @@ use uuid::Uuid;
 
 use crate::application::gateways::certificate_cipher::SecretField;
 use crate::application::gateways::fakes::certificate_cipher::FakeCertificateCipher;
-use crate::application::ports::finance_directory::{InstallmentInfo, SaleInfo, SaleItemInfo};
-use crate::application::ports::partner_directory::PartnerInfo;
+use crate::application::ports::finance_directory::{
+    InstallmentInfo, PurchaseRef, SaleInfo, SaleItemInfo,
+};
+use crate::application::ports::partner_directory::{PartnerDocument, PartnerInfo};
 use crate::enterprise::entities::certificate::{Certificate, CertificateRecord};
 use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
 use crate::enterprise::entities::fiscal_profile::{FiscalProfile, ProfileData};
@@ -23,6 +25,7 @@ use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{InvoiceKind, InvoiceOperation};
 use crate::enterprise::value_objects::ncm::Ncm;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::sealed_secret::SealedSecret;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 
@@ -105,6 +108,7 @@ pub fn profile_data() -> ProfileData {
         series: Some(1),
         next_number: Some(1),
         next_production_number: Some(1),
+        payment_means: Some(PaymentMeans::BankSlip),
     }
 }
 
@@ -164,6 +168,19 @@ pub fn without_document(mut partner: PartnerInfo) -> PartnerInfo {
     partner
 }
 
+/// One of the branches of a customer who has several (#139).
+pub fn branch(partner_id: Uuid, unit_name: &str, cnpj: &str, state: &str) -> PartnerDocument {
+    PartnerDocument {
+        id: Uuid::now_v7(),
+        partner_id,
+        unit_name: Some(unit_name.to_string()),
+        document: document(cnpj),
+        state_registration: Some("9012345678".to_string()),
+        address: Some(address(state)),
+        removed: false,
+    }
+}
+
 pub fn sale(id: Uuid, buyer_id: Uuid, product_id: Uuid) -> SaleInfo {
     SaleInfo {
         id,
@@ -197,6 +214,14 @@ pub fn tax_profile(company_id: Uuid, name: &str) -> CustomerTaxProfile {
     CustomerTaxProfile::new(company_id, name).unwrap()
 }
 
+pub fn taxes() -> serde_json::Value {
+    json!({
+        "icms": { "cst": "41", "origin": "0" },
+        "pis": { "cst": "07" },
+        "cofins": { "cst": "07" }
+    })
+}
+
 pub fn rule_data(
     profile_id: Uuid,
     destination: Destination,
@@ -213,7 +238,7 @@ pub fn rule_data(
         },
         nature: "Venda de produção do estabelecimento".to_string(),
         cfop: Cfop::new(cfop).unwrap(),
-        taxes: json!({ "accountant": cfop }),
+        taxes: taxes(),
         additional_info: Some(format!("Texto legal {cfop}")),
     }
 }
@@ -245,6 +270,16 @@ pub fn received_data(seed: u64) -> ReceivedData {
         recipient_document: Some(document(COMPANY_CNPJ)),
         issued_on: date("2026-10-01"),
         total: 2_196_000,
+    }
+}
+
+/// A purchase as finance answers it for a note.
+pub fn purchase(id: Uuid, status: &str, opened_from_note: bool) -> PurchaseRef {
+    PurchaseRef {
+        id,
+        purchased_on: date("2026-10-28"),
+        status: status.to_string(),
+        opened_from_note,
     }
 }
 

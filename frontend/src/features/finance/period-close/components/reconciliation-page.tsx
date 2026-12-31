@@ -16,7 +16,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { NumberFieldValue } from "@/lib/form-schemas";
@@ -67,13 +67,14 @@ import { CashMovements } from "./cash-movements";
 import { CashFigures, StatementFigures } from "./reconciliation-figures";
 import { LinesPane, MatchBar, MatchedSection, RowsPane, type PaneFocus, type PaneScroll } from "./reconciliation-lists";
 import { ReopenAccountDialog } from "./reopen-dialogs";
+import { StatementPostDialog } from "./statement-post-dialog";
 import { StatementUploadDialog } from "./statement-upload-dialog";
 
 const PHONE_LISTS = ["extrato", "sistema", "conciliados"] as const;
 type PhoneList = (typeof PHONE_LISTS)[number];
 const DESKTOP_QUERY = "(min-width: 768px)";
 
-type DialogKind = "upload" | "close" | "reopen" | "settings";
+type DialogKind = "upload" | "close" | "reopen" | "settings" | "post";
 
 function ReconciliationSkeleton() {
   return (
@@ -225,8 +226,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const isOwner = useIsOwner();
   const canUpload = useCan("bank_statement:create");
   const canReconcile = useCan("bank_statement:reconcile");
-  const company = useActiveCompany();
-  const withFunrural = company?.company.kind === "grain_merchant";
+  const canPost = useCan("transaction:create");
   const isDesktop = useMediaQuery(DESKTOP_QUERY, true);
   const query = useReconciliation(accountId, month);
   const monthDetail = useCloseMonth(month);
@@ -238,10 +238,12 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const linesHeading = useRef<HTMLHeadingElement>(null);
   const rowsPane = useRef<PaneScroll>(null);
   const linesPane = useRef<PaneFocus>(null);
+  const postedAt = useRef<number | null>(null);
 
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [posting, setPosting] = useState<{ line: StatementLine; index: number } | null>(null);
   const [focusHeading, setFocusHeading] = useState(false);
   const [counted, setCounted] = useState<NumberFieldValue>(null);
   const [printed, setPrinted] = useState<PrintedTotal>(NO_PRINTED_TOTAL);
@@ -434,6 +436,33 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
     }
   };
 
+  const openPost = (line: StatementLine, index: number) => {
+    postedAt.current = null;
+    setAnnouncement("");
+    setPosting({ line, index });
+    openDialog("post");
+  };
+
+  const onPosted = (text: string) => {
+    postedAt.current = posting?.index ?? null;
+    setAnnouncement(text);
+    setDialogOpen(false);
+  };
+
+  const onPostRefused = (error: unknown) => {
+    setDialogOpen(false);
+    handleWriteError(error);
+  };
+
+  const onPostCloseAutoFocus = (event: Event) => {
+    const at = postedAt.current;
+    if (at === null) return;
+    event.preventDefault();
+    if (linesPane.current?.focusPost(at)) return;
+    if (linesHeading.current) linesHeading.current.focus();
+    else focusPageHeading();
+  };
+
   const onUploaded = (result: StatementUploadResult) => {
     setSelection(EMPTY_SELECTION);
     setOutcome(result.data ? result : null);
@@ -523,6 +552,12 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
       {!isDesktop ? (
         <PhoneToggle value={phoneList} onChange={(value) => void setPhoneParam(value)} data={reconciliation} />
       ) : null}
+      {editable && bothEmpty && reconciliation.balances.difference_cents ? (
+        <Alert variant="info" role="note">
+          <Info aria-hidden="true" />
+          <AlertDescription>{RECONCILIATION_TEXTS.checkBalances}</AlertDescription>
+        </Alert>
+      ) : null}
       {allDone ? (
         <Alert variant="success" role="status">
           <CheckCircle2 aria-hidden="true" />
@@ -538,6 +573,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
               editable={editable}
               onToggle={(id) => changeSelection((current) => ({ ...current, lines: toggle(current.lines, id) }))}
               onSuggestions={showSuggestions}
+              onPost={editable && canPost ? openPost : undefined}
               headingRef={linesHeading}
               paneRef={linesPane}
             />
@@ -675,6 +711,20 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           onCloseAutoFocus={onCloseAutoFocus}
         />
       ) : null}
+      {dialog === "post" && posting ? (
+        <StatementPostDialog
+          key={posting.line.id}
+          line={posting.line}
+          accountId={accountId}
+          accountName={accountName}
+          month={month}
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          onPosted={onPosted}
+          onRefused={onPostRefused}
+          onCloseAutoFocus={onPostCloseAutoFocus}
+        />
+      ) : null}
       {dialog === "close" ? (
         <CloseAccountDialog
           open={dialogOpen}
@@ -687,7 +737,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           countedCents={countedCents ?? undefined}
           countedSummary={hasBills ? BILL_TEXTS.summary : undefined}
           isLastAccount={isLastOpenAccount(detail, accountId)}
-          withFunrural={withFunrural}
           stockLocked={stockLocked}
           onClosed={() => {
             setCounted(null);
@@ -724,8 +773,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           closedAt={reconciliation.close?.closed_at ?? null}
           closedByName={reconciliation.close?.closed_by_name ?? null}
           preview={reconciliation.reopen_preview}
+          stockLocked={stockLocked}
           ownerCount={reconciliation.owner_count}
-          withFunrural={withFunrural}
           onReopened={() => {
             setLock(null);
             setFocusHeading(true);

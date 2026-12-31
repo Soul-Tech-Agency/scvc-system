@@ -22,22 +22,31 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAll, useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarPeriod } from "@/lib/formatters";
+import { REGISTER_APPLICATION, REGISTER_MOVEMENT } from "@/lib/permissions";
 import { productCategoryText } from "@/lib/product-categories";
+import { harvestText } from "@/lib/records/harvests";
 import { productUnitSymbol } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useHarvest, useHarvestCosts, type HarvestCostItem } from "../api/harvests";
+import { NEW_APPLICATION_PATH } from "../lib/application-only";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { withQuery } from "../lib/stock-params";
 import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/estoque/safras";
+const COMPARISON_PATH = "/lavoura/comparacao";
 const REMOVED_PRODUCT = "Produto removido";
 const COSTS_NOTE =
   "Saídas e perdas marcadas como usadas nesta safra, menos os estornos. O custo de cada uma é o custo médio do produto na hora em que saiu do estoque.";
+const FARM_COSTS_NOTE = "As aplicações nos talhões entram aqui; as canceladas não.";
+const EMPTY_TEXT =
+  "Quando você registrar uma saída ou uma perda de insumo dizendo que foi usado nesta safra, o custo aparece aqui.";
+const FARM_EMPTY_TEXT =
+  "Quando você registrar uma aplicação no talhão, ou uma saída ou perda de outro insumo dizendo que foi usado nesta safra, o custo aparece aqui.";
 
 function usageHref(harvestId: string) {
   return withQuery("/estoque/movimentos/novo", { tipo: "exit", usada_na_safra: harvestId });
@@ -99,7 +108,7 @@ function CostsTable({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   if (!isDesktop) {
     return (
-      <ul aria-label={`Insumos usados na safra ${harvestName}`} className="divide-y surface">
+      <ul aria-label={`Insumos usados na ${harvestText(harvestName)}`} className="divide-y surface">
         {items.map((item) => (
           <li key={item.product_id} className="flex min-h-14 flex-col gap-1 p-3">
             <ProductCell item={item} harvestId={harvestId} />
@@ -119,7 +128,7 @@ function CostsTable({
   return (
     <div className="surface">
       <Table>
-        <caption className="sr-only">{`Insumos usados na safra ${harvestName}`}</caption>
+        <caption className="sr-only">{`Insumos usados na ${harvestText(harvestName)}`}</caption>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col" className="bg-muted px-3 first:rounded-tl-lg">
@@ -166,7 +175,10 @@ function CostsTable({
 function HarvestCosts({ id }: { id: string }) {
   const harvest = useHarvest(id);
   const costs = useHarvestCosts(id);
-  const canRegister = useCan("movement:create");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
+  const canApply = useCanAll(REGISTER_APPLICATION);
+  const canCompareFields = useCan("field_cost:read");
+  const isFarm = useActiveCompany()?.company.kind === "farm";
 
   if (isForbidden(harvest.error) || isForbidden(costs.error)) return <ForbiddenState />;
   if (isNotFound(harvest.error) || isNotFound(costs.error)) {
@@ -174,7 +186,7 @@ function HarvestCosts({ id }: { id: string }) {
   }
 
   const name = harvest.data?.name ?? null;
-  const title = name ? `Custos da safra ${name}` : "Custos da safra";
+  const title = name ? `Custos da ${harvestText(name)}` : "Custos da safra";
   const trail = name
     ? ([
         { label: "Safras", href: LIST_PATH },
@@ -199,8 +211,16 @@ function HarvestCosts({ id }: { id: string }) {
         <EmptyState
           icon={Receipt}
           title="Nenhum insumo usado nesta safra"
-          description="Quando você registrar uma saída ou uma perda de insumo dizendo que foi usado nesta safra, o custo aparece aqui."
-          action={usage}
+          description={isFarm ? FARM_EMPTY_TEXT : EMPTY_TEXT}
+          action={
+            isFarm && canApply ? (
+              <Button asChild variant="outline">
+                <Link href={NEW_APPLICATION_PATH}>Registrar aplicação</Link>
+              </Button>
+            ) : (
+              usage
+            )
+          }
         />
       </div>
     );
@@ -220,7 +240,14 @@ function HarvestCosts({ id }: { id: string }) {
             harvestId={id}
             harvestName={harvest.data.name}
           />
-          <p className="max-w-prose text-sm text-muted-foreground">{COSTS_NOTE}</p>
+          <p className="max-w-prose text-sm text-muted-foreground">
+            {isFarm ? `${COSTS_NOTE} ${FARM_COSTS_NOTE}` : COSTS_NOTE}
+          </p>
+          {isFarm && canCompareFields ? (
+            <Button asChild variant="link" className="self-start px-0 max-md:h-11 max-md:w-full">
+              <Link href={withQuery(COMPARISON_PATH, { safra: id })}>Ver o custo por talhão</Link>
+            </Button>
+          ) : null}
         </div>
       </div>
     );

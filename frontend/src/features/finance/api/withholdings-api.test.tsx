@@ -106,7 +106,10 @@ describe("withholding writes", () => {
         bodies.push(await request.json());
         return response(200).json(anUpdate(aWithholdingTax({ active: false })));
       }),
-      http.delete("/withholding-taxes/{id}", ({ response }) => response(200).json({ data: aWithholdingTax() })),
+      http.delete("/withholding-taxes/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aWithholdingTax() });
+      }),
     );
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
@@ -125,8 +128,8 @@ describe("withholding writes", () => {
     expect(client.getQueryData(withholdingTaxKeys.detail(FUNRURAL_ID))).toMatchObject({ name: "Funrural" });
     await result.current.update.mutateAsync({ id: FUNRURAL_ID, body: { active: false } });
     expect(client.getQueryData(withholdingTaxKeys.detail(FUNRURAL_ID))).toMatchObject({ active: false });
-    await result.current.remove.mutateAsync(FUNRURAL_ID);
-    expect(bodies[1]).toEqual({ active: false });
+    await result.current.remove.mutateAsync({ id: FUNRURAL_ID, reason: "Cadastrado em dobro" });
+    expect(bodies.slice(1)).toEqual([{ active: false }, { reason: "Cadastrado em dobro" }]);
     expect(invalidatedKeys(invalidate)).toEqual(
       expect.arrayContaining([withholdingTaxKeys.lists(), producerWithholdingKeys.all, purchaseWithholdingKeys.all]),
     );

@@ -282,7 +282,9 @@ impl Assistant {
         let mut shown = Vec::with_capacity(items.len());
         let mut batch = Batch::default();
         for (index, item) in items.iter().enumerate() {
-            let at = |message: &str| ToolFailure::new(format!("Item {index}: {message}"));
+            let at = |message: &str| {
+                ToolFailure::new(format!("Item {index}: {}", employees.masked(message)))
+            };
             let body = item
                 .get("body")
                 .filter(|body| body.is_object())
@@ -307,10 +309,20 @@ impl Assistant {
             {
                 return Err(at(privacy::UNAVAILABLE));
             }
+            if privacy::carries_mark(body) {
+                return Err(at(privacy::MARKED));
+            }
             match item["action"].as_str() {
                 Some("create") => {
                     let (method, path, _) =
                         operation(tool.create).ok_or_else(|| at("operação indisponível."))?;
+                    let mut body = body.clone();
+                    let repeated = if tool.create == TITLES.create {
+                        self.repeated_title(identity, &employees, &mut body, &mut batch)
+                            .await
+                    } else {
+                        None
+                    };
                     writes.push(json!({ "method": method, "path": path, "body": body }));
                     let mut entry = json!({ "index": index, "action": "create", "after": body });
                     let mut lines = self
@@ -323,7 +335,8 @@ impl Assistant {
                         .await
                         .map_err(|failure| at(&failure.message))?
                         .lines;
-                    lines.extend(enrichers::incomplete_line(tool.create, body, None));
+                    lines.extend(repeated);
+                    lines.extend(enrichers::incomplete_line(tool.create, &body, None));
                     if !lines.is_empty() {
                         entry["lines"] = json!(lines);
                     }
@@ -334,16 +347,26 @@ impl Assistant {
                         .as_str()
                         .and_then(|id| Uuid::parse_str(id).ok())
                         .ok_or_else(|| at("informe o id do registro."))?;
-                    let (current, body) = self
+                    let (current, removed, body) = self
                         .current(identity, tool, id, body, &employees)
                         .await
                         .map_err(|failure| at(&failure.message))?;
+                    if privacy::replaces_mark(&body, &current) {
+                        return Err(at(privacy::MARKED));
+                    }
                     let before: Map<String, Value> = body
                         .as_object()
                         .into_iter()
                         .flatten()
                         .filter(|(key, _)| key.as_str() != "version")
-                        .map(|(key, _)| (key.clone(), shown_value(key, &current[key])))
+                        .map(|(key, _)| {
+                            let value = if removed.contains(key) {
+                                json!(privacy::MARK)
+                            } else {
+                                shown_value(key, &current[key])
+                            };
+                            (key.clone(), value)
+                        })
                         .collect();
                     let (method, _, _) =
                         operation(tool.update).ok_or_else(|| at("operação indisponível."))?;
@@ -375,8 +398,9 @@ impl Assistant {
             }
         }
         let mut shown = json!({ "items": shown });
+        privacy::check_preview(&mut shown, &employees).map_err(ToolFailure::new)?;
         let unchanged = shown.clone();
-        if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
+        if privacy::minimize("", &mut shown).is_err() || shown != unchanged {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
         let issued = self
@@ -454,7 +478,7 @@ impl Assistant {
         id: Uuid,
         body: &Value,
         employees: &Employees,
-    ) -> Result<(Value, Value), ToolFailure> {
+    ) -> Result<(Value, Vec<String>, Value), ToolFailure> {
         if employees.mentioned_in(&Map::from_iter([("id".into(), id.to_string().into())])) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
@@ -475,6 +499,7 @@ impl Assistant {
         } else {
             "finance_title_get"
         };
+        let removed = employees.removed_fields(&current["data"]);
         privacy::apply(get, &mut current, employees).map_err(ToolFailure::new)?;
         let current = current["data"].take();
         let mut body = body.clone();
@@ -486,7 +511,7 @@ impl Assistant {
                 body["version"] = current["version"].clone();
             }
         }
-        Ok((current, body))
+        Ok((current, removed, body))
     }
 
     /// ADR 0031 D4: the one write of a stock batch, answered per movement.
@@ -576,7 +601,7 @@ impl Assistant {
             ));
         }
         let error: Value = serde_json::from_slice(&response.body).unwrap_or_default();
-        let (code, message) = refusal(&response);
+        let (code, message) = refusal(&response, employees);
         let results = match (status, code.as_deref()) {
             (StatusCode::UNAUTHORIZED, _) => {
                 return Err(ToolFailure::new(
@@ -655,9 +680,6 @@ impl Assistant {
         let mut results = Vec::with_capacity(items.len());
         let mut stopped: Option<Value> = None;
         let mut unknown = false;
-        let titles = crate::corrections::titles_of(items).ok_or_else(|| {
-            ToolFailure::new("O lote mudou depois da prévia. Gere uma nova prévia.")
-        })?;
         for (index, item) in items.iter().enumerate() {
             if unknown {
                 let (method, path) = route(item);
@@ -670,21 +692,6 @@ impl Assistant {
             }
             if let Some(rest) = &stopped {
                 results.push(indexed(index, rest));
-                continue;
-            }
-            // A correction of a title whose earlier item was not applied would
-            // go without the title's version, over a title the preview did not see.
-            if let Some(title) = titles[index]
-                && let Some(earlier) = (0..index).find(|earlier| {
-                    titles[*earlier] == Some(title) && results[*earlier]["status"] != "done"
-                })
-            {
-                let stopped = if results[earlier]["code"] == EXPIRED {
-                    results[earlier].clone()
-                } else {
-                    json!({ "status": "pending", "message": crate::corrections::STOPPED_TITLE })
-                };
-                results.push(indexed(index, &stopped));
                 continue;
             }
             let method = item["method"]
@@ -721,7 +728,6 @@ impl Assistant {
             }
             let header = format!("{confirmation}; item={index}; batch={batch}");
             let invoice = invoice_write(&method, path);
-            let purchase = purchase_write(&method, path);
             let reverse = reverse_write(&method, path);
             let timeout = write_timeout(&method, path);
             let unconfirmed = || unconfirmed_item(index, invoice, path, &item["body"]);
@@ -758,7 +764,7 @@ impl Assistant {
                 results.push(done);
                 continue;
             }
-            let (code, message) = refusal(&response);
+            let (code, message) = refusal(&response, &employees);
             let url = response.error_field("url");
             match (status, code.as_deref()) {
                 (StatusCode::UNAUTHORIZED, _) => {
@@ -808,16 +814,18 @@ impl Assistant {
                 (status, _) if status.is_server_error() => {
                     results.push(unconfirmed());
                 }
-                (_, Some(code)) if purchase && code == enrichers::NEGATIVE_UNCONFIRMED => {
-                    results.push(json!({
-                        "index": index, "status": "failed", "code": code, "message": message,
-                        "hint": enrichers::NEW_PREVIEW,
-                    }));
-                }
                 (_, Some(code)) if reverse && code == enrichers::NEGATIVE_UNCONFIRMED => {
                     results.push(json!({
                         "index": index, "status": "failed", "code": code, "message": message,
                         "hint": enrichers::REVERSE_ON_SCREEN,
+                    }));
+                }
+                (_, Some(code))
+                    if response.error_field("field").as_deref() == Some("to_correct") =>
+                {
+                    results.push(json!({
+                        "index": index, "status": "failed", "code": code, "message": message,
+                        "hint": enrichers::REVERSAL_MUST_SAY,
                     }));
                 }
                 (_, code) => {
@@ -841,11 +849,7 @@ impl Assistant {
                     .cloned()
             })
             .collect();
-        let outcome = crate::corrections::outcome(items, &results);
         let mut answer = json!({ "items": results });
-        if let Some(outcome) = outcome {
-            answer["outcome"] = json!(outcome);
-        }
         if !previewed.is_empty() {
             answer["previewed"] = Value::Array(previewed);
         }
@@ -856,7 +860,6 @@ impl Assistant {
 const ALREADY_WRITTEN: &str = "Já gravado.";
 pub const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
 const LIMITED: &str = "Muitas solicitações do assistente. Espere {tempo} e envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
-const RESEND: &str = "envie de novo o lote inteiro";
 const SENT_BEFORE: &str = "Se este item já tinha sido enviado, confira na tela.";
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
 const CANCEL_UNREAD: &str =
@@ -888,13 +891,6 @@ fn wait(seconds: Option<u64>) -> String {
     }
 }
 
-/// Whether an item's own message already says to send the whole batch again.
-pub fn asks_to_resend(result: &Value) -> bool {
-    result["message"]
-        .as_str()
-        .is_some_and(|message| message.contains(RESEND))
-}
-
 /// What the stop held back may have been written by an earlier send.
 fn restarting() -> Value {
     json!({ "status": "unconfirmed", "message": RESTARTING })
@@ -908,7 +904,7 @@ fn written(response: &ApiResponse) -> Option<Value> {
     serde_json::from_slice(&response.body).ok()
 }
 
-fn refusal(response: &ApiResponse) -> (Option<String>, String) {
+fn refusal(response: &ApiResponse, employees: &Employees) -> (Option<String>, String) {
     let (code, message) = response.error();
     let message = match message {
         Some(message) if response.status == StatusCode::FORBIDDEN => {
@@ -917,20 +913,7 @@ fn refusal(response: &ApiResponse) -> (Option<String>, String) {
         Some(message) => message,
         None => UNCONFIRMED.to_owned(),
     };
-    (code, message)
-}
-
-/// `POST /purchases` or `PATCH /purchases/{id}`: the purchase writes, whose
-/// `negative_balance_unconfirmed` gets the apply hint (AC-3b).
-fn purchase_write(method: &Method, path: &str) -> bool {
-    let path = path.split_once('?').map_or(path, |(path, _)| path);
-    match *method {
-        Method::POST => path == "/purchases",
-        Method::PATCH => path
-            .strip_prefix("/purchases/")
-            .is_some_and(|id| Uuid::parse_str(id).is_ok()),
-        _ => false,
-    }
+    (code, employees.masked(&message))
 }
 
 /// ADR 0032 D6: `POST /movements/{id}/reverse`.
@@ -1058,28 +1041,5 @@ pub(crate) mod tests_support {
 
     pub fn unconfirmed(index: usize, invoice: Option<&str>, path: &str, body: &Value) -> Value {
         super::unconfirmed_item(index, invoice, path, body)
-    }
-}
-
-#[cfg(test)]
-mod purchase_write_tests {
-    use reqwest::Method;
-
-    use super::purchase_write;
-
-    #[test]
-    fn only_a_purchase_register_or_update_is_a_purchase_write() {
-        let id = "0190a8a8-7b1c-7c3e-8f00-000000000073";
-        assert!(purchase_write(&Method::POST, "/purchases"));
-        assert!(purchase_write(&Method::PATCH, &format!("/purchases/{id}")));
-        assert!(purchase_write(
-            &Method::PATCH,
-            &format!("/purchases/{id}?version=2")
-        ));
-        assert!(!purchase_write(&Method::PATCH, "/purchases/x"));
-        assert!(!purchase_write(&Method::POST, &format!("/purchases/{id}")));
-        assert!(!purchase_write(&Method::POST, "/movements"));
-        assert!(!purchase_write(&Method::PATCH, &format!("/titles/{id}")));
-        assert!(!purchase_write(&Method::POST, "/purchase-requests"));
     }
 }

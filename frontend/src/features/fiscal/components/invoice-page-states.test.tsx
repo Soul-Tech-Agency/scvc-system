@@ -559,6 +559,30 @@ describe("InvoicePage retry refusals", () => {
     expect(within(alert).queryByRole("link")).toBeNull();
   });
 
+  it("asks before another note beside one issued outside, and only then sends the yes", async () => {
+    const message = "Esta venda já tem a nota 1203, emitida fora do sistema. Confirme para emitir outra.";
+    const bodies: string[] = [];
+    serveInvoice(rejected);
+    server.use(
+      http.post("/invoices/{id}/retry", async ({ request, response }) => {
+        bodies.push(await request.text());
+        return bodies.length === 1
+          ? response(422).json(errorBody("sale_has_outside_note", message))
+          : response(200).json({ data: processing });
+      }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    await clickRetry();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    await userEvent.click(within(alert).getByRole("button", { name: "Emitir outra nota" }));
+
+    expect(await screen.findByRole("heading", { name: "Situação: Processando" })).toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(bodies).toEqual(["", JSON.stringify({ confirm_second_note: true })]);
+  });
+
   it("shows a 404 of the retry as the same alert with the API's message", async () => {
     serveInvoice(rejected);
     retryRefusal("not_found", "A venda não foi encontrada.", 404);
@@ -957,8 +981,38 @@ describe("InvoicePage downloads", () => {
     expect(screen.queryByRole("button", { name: "Remover nota" })).toBeNull();
     expect(
       screen.getByText(
-        "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam: para trocar um arquivo, remova a nota e anexe de novo.",
+        "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Se é a nota errada, remova-a e anexe a certa.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it.each(["invoice:create", "invoice_import:create"])("leads who has %s to the import of an XML", async (permission) => {
+    serveInvoice(
+      anInvoice({ id: ID, direction: "received", number: "4821", issue: null, operation: null, operation_id: null }),
+    );
+    renderPage(<InvoicePage id={ID} />, { membership: restrictedTo("invoice:read", permission) });
+
+    const link = await screen.findByRole("link", { name: "Importar notas" });
+    expect(link).toHaveAttribute("href", "/fiscal/importar");
+    expect(link.parentElement).toHaveTextContent(
+      "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa.",
+    );
+  });
+
+  it.each<[string, Partial<Invoice>]>([
+    ["a paper note without an access key", { kind: "other", access_key: null }],
+    ["a CT-e", { kind: "cte" }],
+  ])("doesn't send the owner to the import for %s, which it can't complete", async (_case, note) => {
+    serveInvoice(
+      anInvoice({ id: ID, direction: "received", number: "4821", issue: null, operation: null, operation_id: null, ...note }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(
+      await screen.findByText(
+        "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Se é a nota errada, remova-a e anexe a certa.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Importar notas" })).toBeNull();
   });
 });

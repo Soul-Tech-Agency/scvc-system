@@ -51,6 +51,16 @@ const saleTitle = aTitle({
   ],
   settlements: [settlement],
 });
+const reopened = aTitle({
+  ...saleTitle,
+  settled_amount: 0,
+  open_amount: 5_000_000,
+  status: "open",
+  has_settlements: false,
+  version: 5,
+  installments: [anInstallment({ due_on: "2026-09-30", amount: 5_000_000, settled: 0, open: 5_000_000 })],
+  settlements: [],
+});
 
 const manual = {
   ...aTransaction({
@@ -118,20 +128,26 @@ async function expectAccessible(page: Page) {
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 }
 
-test.describe("Editar a baixa (S2)", () => {
+test.describe("Estornar e lançar de novo", () => {
   for (const width of [1280, 1440]) {
-    test(`shows Editar before Estornar in the Baixas table at ${width} px and corrects a baixa`, { tag: "@visual" }, async ({ page }, info) => {
+    test(`shows Corrigir before Estornar in the Baixas table at ${width} px, reverses and pays again`, { tag: "@visual" }, async ({ page }, info) => {
       test.skip(info.project.name !== "desktop", "desktop widths only");
       await page.setViewportSize({ width, height: 900 });
+      let reason: unknown = null;
       let body: unknown = null;
       await open(page, `/financeiro/contas-a-receber/${TITLE_ID}`, {
-        "PATCH /settlements/*": async (request) => {
+        "GET /titles/*": () => ({ status: 200, body: { data: reason === null ? saleTitle : reopened } }),
+        "DELETE /settlements/*": (request) => {
+          reason = request.postDataJSON();
+          return { status: 200, body: { data: settlement } };
+        },
+        "POST /settlements": (request) => {
           body = request.postDataJSON();
-          return { status: 200, body: { data: { ...settlement, account_id: ACCOUNT_ID, account_name: "Sicredi PJ" } } };
+          return { status: 201, body: { data: { ...settlement, account_id: ACCOUNT_ID, account_name: "Sicredi PJ" } } };
         },
       });
       const table = page.getByRole("region", { name: "Baixas da conta" });
-      await expect(table.getByRole("button", { name: "Editar a baixa de 25/09/2026" })).toBeVisible();
+      await expect(table.getByRole("button", { name: "Corrigir a baixa de 25/09/2026" })).toBeVisible();
       await expect(table.getByRole("button", { name: "Estornar a baixa de 25/09/2026" })).toBeVisible();
       const sizes = await table.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
       expect(sizes.scroll).toBe(sizes.client);
@@ -140,86 +156,49 @@ test.describe("Editar a baixa (S2)", () => {
       expect(area && reverse && reverse.x + reverse.width <= area.x + area.width).toBe(true);
       await expectAccessible(page);
 
-      await table.getByRole("button", { name: "Editar a baixa de 25/09/2026" }).click();
-      const dialog = page.getByRole("dialog", { name: "Editar a baixa de 25/09/2026" });
-      await expect(dialog.getByText("Hoje: R$ 48.000,00 em 25/09/2026, na conta Banco do Brasil PF")).toBeVisible();
+      await table.getByRole("button", { name: "Corrigir a baixa de 25/09/2026" }).click();
+      const confirm = page.getByRole("alertdialog", { name: "Estornar a baixa de 25/09/2026 e lançar de novo?" });
+      await confirm.getByRole("textbox", { name: "Motivo do estorno" }).fill("Conta errada");
+      await expectAccessible(page);
+      await confirm.getByRole("button", { name: "Estornar e lançar de novo" }).click();
+      const dialog = page.getByRole("dialog", { name: "Dar baixa em Venda soja TX" });
+      await expect(dialog.getByText(/^A baixa de 25\/09\/2026 já foi estornada\./)).toBeVisible();
       await expect(dialog.getByRole("combobox", { name: "Receber na conta" })).toContainText("Banco do Brasil PF");
       await expectAccessible(page);
       await dialog.getByRole("combobox", { name: "Receber na conta" }).click();
       await page.getByRole("option", { name: /^Sicredi PJ/ }).click();
       const value = dialog.getByRole("textbox", { name: "Valor recebido" });
+      await expect(value).toHaveValue("48.000,00");
       await value.fill("");
       await value.pressSequentially("5000000");
       const date = dialog.getByRole("textbox", { name: "Data da baixa" });
-      await date.fill("");
-      await date.pressSequentially("03102026");
+      await expect(date).toHaveValue("25/09/2026");
       await date.press("Enter");
-      await expect(page.getByText("Baixa corrigida.")).toBeVisible();
-      expect(body).toEqual({ account_id: ACCOUNT_ID, amount: 5_000_000, settled_on: "2026-10-03", version: 4 });
-      await expect(table.getByRole("button", { name: "Editar a baixa de 25/09/2026" })).toBeFocused();
+      await expect(page.getByText("Baixa registrada.")).toBeVisible();
+      expect(reason).toEqual({ reason: "Conta errada", to_correct: true });
+      expect(body).toMatchObject({ account_id: ACCOUNT_ID, amount: 5_000_000, settled_on: "2026-09-25", version: 5 });
+      await expect(page.getByRole("heading", { level: 2, name: "Parcelas" })).toBeFocused();
     });
   }
 
-  test("below 1280 px the baixa block has Editar and Estornar side by side, 44 px tall", { tag: "@visual" }, async ({ page }, info) => {
+  test("below 1280 px the baixa block has Corrigir and Estornar side by side, 44 px tall", { tag: "@visual" }, async ({ page }, info) => {
     test.skip(info.project.name !== "mobile", "phone only");
     await open(page, `/financeiro/contas-a-receber/${TITLE_ID}`);
     const block = page.getByRole("list", { name: "Baixas da conta" });
-    const edit = block.getByRole("button", { name: "Editar a baixa de 25/09/2026" });
+    const redo = block.getByRole("button", { name: "Corrigir a baixa de 25/09/2026" });
     const reverse = block.getByRole("button", { name: "Estornar a baixa de 25/09/2026" });
-    await expect(edit).toBeVisible();
-    const [a, b] = [await edit.boundingBox(), await reverse.boundingBox()];
+    await expect(redo).toBeVisible();
+    const [a, b] = [await redo.boundingBox(), await reverse.boundingBox()];
     expect(a && b && a.height >= 43.99 && b.height >= 43.99 && Math.abs(a.y - b.y) < 2 && a.x < b.x).toBe(true);
-    await edit.click();
-    await expect(page.getByRole("dialog", { name: "Editar a baixa de 25/09/2026" })).toBeVisible();
+    await redo.click();
+    await expect(page.getByRole("alertdialog", { name: "Estornar a baixa de 25/09/2026 e lançar de novo?" })).toBeVisible();
     await expectAccessible(page);
   });
 
-  for (const { state, listed, account, field, keys, typed } of [
-    { state: "saved", listed: accounts, account: bb, field: "Valor recebido", keys: "4500000", typed: "45.000,00" },
-    {
-      state: "removed",
-      listed: [sicredi, caixa],
-      account: { ...bb, deleted_at: "2026-10-20T12:00:00Z" },
-      field: "Data da baixa",
-      keys: "03102026",
-      typed: "03/10/2026",
-    },
-  ]) {
-    test(`AC-19: Atualizar leaves the focus in ${field} when the account is ${state}`, async ({ page }) => {
-      let title = saleTitle;
-      await open(page, `/financeiro/contas-a-receber/${TITLE_ID}?baixa=${SETTLEMENT_ID}`, {
-        "GET /accounts": () => ({ status: 200, body: pageOf(listed) }),
-        "GET /accounts/*": () => ({ status: 200, body: { data: account } }),
-        "GET /titles/*": () => ({ status: 200, body: { data: title } }),
-        "PATCH /settlements/*": () => {
-          title = { ...saleTitle, version: 5, settlements: [{ ...settlement, amount: 4_700_000, net: 4_700_000, settled_on: "2026-09-28" }] };
-          return {
-            status: 409,
-            body: { error: { code: "conflict", message: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." } },
-          };
-        },
-      });
-      const dialog = page.getByRole("dialog", { name: /^Editar a baixa de/ });
-      const date = dialog.getByRole("textbox", { name: "Data da baixa" });
-      await expect(date).toBeVisible();
-      await expect(dialog.getByRole("textbox", { name: "Valor recebido" })).toHaveCount(state === "saved" ? 1 : 0);
-      await date.fill("");
-      await date.pressSequentially("01102026");
-      await dialog.getByRole("button", { name: "Salvar" }).click();
-      await dialog.getByRole("button", { name: "Atualizar" }).click();
-      await expect(date).toHaveValue("28/09/2026");
-      const focused = dialog.getByRole("textbox", { name: field });
-      await expect(focused).toBeFocused();
-      if (state === "removed") await page.keyboard.press("ControlOrMeta+a");
-      await page.keyboard.type(keys);
-      await expect(focused).toHaveValue(typed);
-    });
-  }
-
-  test("opens from the extrato's Editar a baixa (?baixa=)", async ({ page }, info) => {
+  test("opens from the extrato's Corrigir a baixa (?baixa=)", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "desktop only");
     await open(page, `/financeiro/contas-a-receber/${TITLE_ID}?baixa=${SETTLEMENT_ID}`);
-    await expect(page.getByRole("dialog", { name: "Editar a baixa de 25/09/2026" })).toBeVisible();
+    await expect(page.getByRole("alertdialog", { name: "Estornar a baixa de 25/09/2026 e lançar de novo?" })).toBeVisible();
   });
 });
 
@@ -264,22 +243,21 @@ test.describe("Editar lançamento (S1)", () => {
     await open(page, "/financeiro/lancamentos", {
       "PATCH /transactions/*": async (request) => {
         body = request.postDataJSON();
-        return { status: 200, body: { data: { ...manual, amount: 58_000, version: 1 } } };
+        return { status: 200, body: { data: { ...manual, description: "Energia de outubro", version: 1 } } };
       },
     });
     await page.getByRole("button", { name: "Ações do lançamento Conta de energia" }).first().click();
     await page.getByRole("menuitem", { name: "Editar" }).click();
     await page.waitForURL(`**/financeiro/lancamentos/${TX_ID}/editar?voltar=*`);
-    const value = page.getByRole("textbox", { name: "Valor" });
-    await expect(value).toBeFocused();
-    await expect(page.getByText("Para trocar saída por entrada, remova o lançamento e lance de novo.")).toBeVisible();
+    const description = page.getByRole("textbox", { name: "Descrição" });
+    await expect(description).toBeFocused();
+    await expect(page.getByText("Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.")).toBeVisible();
     await expectAccessible(page);
-    await value.fill("");
-    await value.pressSequentially("58000");
-    await value.press("Enter");
+    await description.fill("Energia de outubro");
+    await description.press("Enter");
     await expect(page.getByText("Lançamento corrigido.")).toBeVisible();
     await page.waitForURL("**/financeiro/lancamentos");
-    expect(body).toEqual({ version: 0, amount: 58_000 });
+    expect(body).toEqual({ version: 0, description: "Energia de outubro" });
   });
 
   test("corrects a transfer opened from its In side", { tag: "@visual" }, async ({ page }, info) => {
@@ -291,13 +269,11 @@ test.describe("Editar lançamento (S1)", () => {
         return { status: 200, body: { data: { ...transferIn, version: 1 } } };
       },
     });
-    await expect(page.getByRole("combobox", { name: "Sai da conta" })).toContainText("Sicredi PJ");
-    await expect(page.getByRole("combobox", { name: "Entra na conta" })).toContainText("Caixa");
+    await expect(page.getByText("Contas, valor e data não mudam.")).toBeVisible();
     await expectAccessible(page);
-    await page.getByRole("combobox", { name: "Entra na conta" }).click();
-    await page.getByRole("option", { name: /^Banco do Brasil PF/ }).click();
+    await page.getByRole("textbox", { name: "Descrição" }).fill("Retirada");
     await page.getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByText("Transferência corrigida.")).toBeVisible();
-    expect(body).toEqual({ version: 0, to_account_id: BB_ID });
+    expect(body).toEqual({ version: 0, description: "Retirada" });
   });
 });

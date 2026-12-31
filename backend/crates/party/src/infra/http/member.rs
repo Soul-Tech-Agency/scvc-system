@@ -181,7 +181,7 @@ impl From<&MemberDetails> for MemberDetailsData {
         (status = 201, description = "The person, found by e-mail or phone, is now a member", body = MemberBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `member:create`, granting a permission the caller lacks, or adding an owner without being one (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `member:create`, granting a permission the caller lacks, or adding an owner without being one; or permissions that show each person's pay, given by who does not see it, whose `message` says why (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "The person is already a member (`member_already_exists`)", body = ErrorBody),
         (status = 422, description = "No confirmed account with this contact (`user_not_found`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
@@ -339,7 +339,7 @@ pub async fn get(
         (status = 200, description = "The member with the new role and permissions", body = MemberBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `member:update`, granting a permission the caller lacks, or changing or making an owner without being one (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `member:update`, granting a permission the caller lacks, or changing or making an owner without being one; or permissions that start to show each person's pay, left by who does not see it, the member included, whose `message` says why (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such member in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The stored values are not `current_role` or `current_permissions`, or the company was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The company would have no owner (`last_owner`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
@@ -416,7 +416,7 @@ pub async fn remove(
         (status = 403, description = "Only an owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such member in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The company would have no owner (`last_owner`)", body = ErrorBody),
+        (status = 422, description = "The company would have no owner (`last_owner`), or it is who created the company, less than 24 hours ago (`company_too_recent`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

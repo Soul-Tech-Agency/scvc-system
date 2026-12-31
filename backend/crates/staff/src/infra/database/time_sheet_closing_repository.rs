@@ -2,11 +2,14 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{RepositoryError, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{conflict, corrupt, lock_employee};
-use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use super::{absence_repository, conflict, corrupt, lock_employee, work_schedule_repository};
+use crate::application::repositories::traits::time_punch_repository::OWN_CHANGES_MAX;
+use crate::application::repositories::traits::time_sheet_closing_repository::{
+    SheetRead, TimeSheetClosingRepository,
+};
 use crate::enterprise::entities::time_sheet_closing::{TimeSheetClosing, TimeSheetClosingRecord};
 use crate::enterprise::value_objects::month::Month;
 
@@ -60,6 +63,31 @@ impl PgTimeSheetClosingRepository {
     }
 }
 
+async fn sheet_read(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> Result<SheetRead, RepositoryError> {
+    let (employee_version, punches, punch_versions) = sqlx::query_as(
+        "SELECT (SELECT version FROM staff.employees WHERE id = $2 AND company_id = $1),
+                count(*), COALESCE(sum(version), 0)::bigint
+         FROM staff.time_punches
+         WHERE company_id = $1 AND employee_id = $2",
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let ids = [employee_id];
+    Ok(SheetRead {
+        employee_version,
+        punches,
+        punch_versions,
+        schedules: work_schedule_repository::of_employees(&mut *conn, company_id, &ids).await?,
+        absences: absence_repository::of_employees(&mut *conn, company_id, &ids).await?,
+    })
+}
+
 #[async_trait]
 impl TimeSheetClosingRepository for PgTimeSheetClosingRepository {
     async fn open_of(
@@ -100,25 +128,49 @@ impl TimeSheetClosingRepository for PgTimeSheetClosingRepository {
         .transpose()
     }
 
+    async fn own_closings(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<TimeSheetClosing>, RepositoryError> {
+        sqlx::query_as::<_, ClosingRow>(concat!(
+            select_closings!(),
+            " WHERE company_id = $1 AND created_at >= $2
+                AND EXISTS (SELECT 1 FROM staff.employees e
+                            WHERE e.id = time_sheet_closings.employee_id AND e.company_id = $1
+                              AND e.user_id = time_sheet_closings.closed_by)
+              ORDER BY created_at DESC, id DESC
+              LIMIT $3"
+        ))
+        .bind(company_id)
+        .bind(since)
+        .bind(OWN_CHANGES_MAX as i64)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(ClosingRow::into_closing)
+        .collect()
+    }
+
+    async fn sheet_read(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<SheetRead, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        sheet_read(&mut conn, company_id, employee_id).await
+    }
+
     async fn register(
         &self,
         closing: &TimeSheetClosing,
+        read: SheetRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         lock_employee(&mut tx, closing.company_id(), closing.employee_id()).await?;
-        let punched_since: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-               SELECT 1 FROM staff.time_punches
-               WHERE company_id = $1 AND employee_id = $2 AND created_at >= $3)",
-        )
-        .bind(closing.company_id())
-        .bind(closing.employee_id())
-        .bind(closing.created_at())
-        .fetch_one(&mut *tx)
-        .await?;
-        if punched_since {
-            return Err(conflict("staff.time_punches"));
+        if sheet_read(&mut tx, closing.company_id(), closing.employee_id()).await? != read {
+            return Err(conflict("staff.time_sheet_closings"));
         }
         sqlx::query(
             "INSERT INTO staff.time_sheet_closings
@@ -175,12 +227,26 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
+    use crate::application::repositories::traits::absence_repository::AbsenceRepository;
     use crate::application::repositories::traits::employee_repository::EmployeeRepository;
     use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-    use crate::application::usecases::fixtures::{World, date};
+    use crate::application::repositories::traits::work_schedule_repository::{
+        ExpectedHoursRead, WorkScheduleRepository,
+    };
+    use crate::application::usecases::fixtures::{FULL_WEEK, World, at, date};
     use crate::enterprise::entities::time_sheet_closing::NewClosing;
+    use crate::infra::database::absence_repository::PgAbsenceRepository;
     use crate::infra::database::employee_repository::PgEmployeeRepository;
     use crate::infra::database::testing::{action, migrate};
+    use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
+
+    const NO_PUNCHES: SheetRead = SheetRead {
+        employee_version: Some(1),
+        punches: 0,
+        punch_versions: 0,
+        schedules: Vec::new(),
+        absences: Vec::new(),
+    };
 
     fn october(world: &World) -> TimeSheetClosing {
         TimeSheetClosing::new(
@@ -197,7 +263,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_closing_is_refused_when_a_punch_was_recorded_after_its_time(pool: PgPool) {
+    async fn a_closing_is_refused_when_a_punch_was_recorded_after_the_sheet_was_read(pool: PgPool) {
         migrate(&pool).await;
         let world = World::new();
         PgEmployeeRepository::new(pool.clone())
@@ -213,6 +279,7 @@ mod tests {
                 punched_at: closing.created_at(),
                 origin: crate::enterprise::value_objects::punch_origin::PunchOrigin::Employee,
                 disregarded: false,
+                choice: None,
                 version: 1,
                 created_at: closing.created_at(),
             },
@@ -223,13 +290,202 @@ mod tests {
             .await
             .unwrap();
         let repository = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = repository
+            .sheet_read(world.company_id, world.jose.id())
+            .await
+            .unwrap();
 
-        let refused = repository.register(&closing, &action(closing.id())).await;
-        let later = october(&world);
-        let accepted = repository.register(&later, &action(later.id())).await;
+        let refused = repository
+            .register(&closing, NO_PUNCHES, &action(closing.id()))
+            .await;
+        let accepted = repository
+            .register(&closing, read, &action(closing.id()))
+            .await;
 
         assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
         assert!(accepted.is_ok());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closing_is_refused_when_a_schedule_an_absence_or_his_record_was_saved_meanwhile(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let world = World::new();
+        let jose = &world.jose;
+        let employees = PgEmployeeRepository::new(pool.clone());
+        employees.register(jose, &action(jose.id())).await.unwrap();
+        let closing = october(&world);
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = async || {
+            closings
+                .sheet_read(world.company_id, jose.id())
+                .await
+                .unwrap()
+        };
+        let nothing = ExpectedHoursRead {
+            employee_version: jose.version(),
+            ..ExpectedHoursRead::default()
+        };
+        let empty = read().await;
+        let schedule = world.schedule(jose, "2026-10-01", FULL_WEEK);
+        PgWorkScheduleRepository::new(pool.clone())
+            .save(&schedule, world.manager_user, &nothing, &action(jose.id()))
+            .await
+            .unwrap();
+        let scheduled = read().await;
+        let expected = ExpectedHoursRead {
+            schedules: vec![schedule],
+            ..nothing
+        };
+        PgAbsenceRepository::new(pool.clone())
+            .register(
+                &world.absence(jose, "vacation", "2026-10-19", "2026-10-30"),
+                world.manager_user,
+                &expected,
+                &action(jose.id()),
+            )
+            .await
+            .unwrap();
+
+        let absent = read().await;
+        let mut ended = jose.clone();
+        ended.change_termination(Some(date("2026-10-30")));
+        employees.save(&ended, &action(jose.id())).await.unwrap();
+
+        for before in [empty, scheduled, absent] {
+            let refused = closings
+                .register(&closing, before, &action(closing.id()))
+                .await;
+            assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        }
+        let now = read().await;
+        let accepted = closings
+            .register(&closing, now, &action(closing.id()))
+            .await;
+        assert!(accepted.is_ok());
+    }
+
+    /// The adjustment takes its time first and commits after the closing read the sheet: the lock
+    /// puts one after the other, and the second is refused, whichever it is.
+    #[sqlx::test(migrations = false)]
+    async fn an_adjustment_and_a_closing_at_the_same_instant_never_both_stand(pool: PgPool) {
+        use crate::enterprise::entities::time_punch::TimePunch;
+        use crate::enterprise::entities::time_punch_adjustment::{Adjustment, TimePunchAdjustment};
+        use crate::enterprise::value_objects::punch_origin::PunchOrigin;
+        use crate::infra::database::time_punch_repository::PgTimePunchRepository;
+
+        migrate(&pool).await;
+        let world = World::new();
+        let employees = PgEmployeeRepository::new(pool.clone());
+        let punches = PgTimePunchRepository::new(pool.clone());
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        for (employee, closing_first) in [(&world.jose, false), (&world.maria, true)] {
+            employees
+                .register(employee, &action(employee.id()))
+                .await
+                .unwrap();
+            let mut saida = TimePunch::new(
+                employee,
+                PunchOrigin::Employee,
+                None,
+                at(date("2026-10-16"), "17:30"),
+            )
+            .unwrap();
+            punches
+                .register(&saida, None, Some(&[][..]), None, &action(saida.id()))
+                .await
+                .unwrap();
+            saida.disregard().unwrap();
+            let adjustment = TimePunchAdjustment::new(
+                &saida,
+                Adjustment::Disregard,
+                Some("Duplicada"),
+                world.manager_user,
+            )
+            .unwrap();
+            let closing = TimeSheetClosing::new(
+                NewClosing {
+                    company_id: world.company_id,
+                    employee_id: employee.id(),
+                    month: Month::parse("2026-10").unwrap(),
+                    signed_on: Some(date("2026-11-03")),
+                    closed_by: world.manager_user,
+                },
+                date("2026-11-03"),
+            )
+            .unwrap();
+            assert!(adjustment.created_at() <= closing.created_at());
+            let read = closings
+                .sheet_read(world.company_id, employee.id())
+                .await
+                .unwrap();
+            let adjust_action = action(saida.id());
+            let close_action = action(closing.id());
+            let adjust = punches.save(&saida, Some(&adjustment), &[], &adjust_action);
+            let close = closings.register(&closing, read, &close_action);
+
+            let (first, second) = if closing_first {
+                (close.await, adjust.await)
+            } else {
+                (adjust.await, close.await)
+            };
+
+            assert!(first.is_ok());
+            assert!(matches!(second, Err(RepositoryError::Conflict(_))));
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn own_closings_are_only_those_the_employees_own_user_made(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        let repository = PgTimeSheetClosingRepository::new(pool.clone());
+        for (employee, by) in [
+            (&world.jose, world.jose_user),
+            (&world.maria, world.manager_user),
+        ] {
+            PgEmployeeRepository::new(pool.clone())
+                .register(employee, &action(employee.id()))
+                .await
+                .unwrap();
+            let closing = TimeSheetClosing::restore(TimeSheetClosingRecord {
+                id: Uuid::now_v7(),
+                company_id: world.company_id,
+                employee_id: employee.id(),
+                month: date("2026-10-01"),
+                signed_on: date("2026-11-03"),
+                closed_by: by,
+                created_at: at(date("2026-11-03"), "10:00"),
+                reopened_at: None,
+                reopened_by: None,
+                reopen_reason: None,
+            })
+            .unwrap();
+            repository
+                .register(&closing, NO_PUNCHES, &action(closing.id()))
+                .await
+                .unwrap();
+        }
+        let since = at(date("2026-11-03"), "09:00");
+
+        let own = repository
+            .own_closings(world.company_id, since)
+            .await
+            .unwrap();
+        let later = repository
+            .own_closings(world.company_id, at(date("2026-11-04"), "09:00"))
+            .await
+            .unwrap();
+        let elsewhere = repository
+            .own_closings(Uuid::now_v7(), since)
+            .await
+            .unwrap();
+
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].employee_id(), world.jose.id());
+        assert!(later.is_empty());
+        assert!(elsewhere.is_empty());
     }
 
     #[sqlx::test(migrations = false)]
@@ -255,7 +511,7 @@ mod tests {
         .unwrap();
 
         let result = PgTimeSheetClosingRepository::new(pool.clone())
-            .register(&closing, &action(closing.id()))
+            .register(&closing, NO_PUNCHES, &action(closing.id()))
             .await;
 
         assert!(result.is_ok());
@@ -293,6 +549,7 @@ mod tests {
                 punched_at: closing.created_at(),
                 origin: crate::enterprise::value_objects::punch_origin::PunchOrigin::Employee,
                 disregarded: false,
+                choice: None,
                 version: 1,
                 created_at: closing.created_at(),
             },
@@ -318,12 +575,12 @@ mod tests {
         let repository = PgTimeSheetClosingRepository::new(pool.clone());
         let mut first = october(&world);
         repository
-            .register(&first, &action(first.id()))
+            .register(&first, NO_PUNCHES, &action(first.id()))
             .await
             .unwrap();
 
         let twice = repository
-            .register(&october(&world), &action(Uuid::now_v7()))
+            .register(&october(&world), NO_PUNCHES, &action(Uuid::now_v7()))
             .await;
         let found = repository
             .find_open(
@@ -341,7 +598,7 @@ mod tests {
         let again = repository.save(&first, &action(first.id())).await;
         let reclosed = october(&world);
         repository
-            .register(&reclosed, &action(reclosed.id()))
+            .register(&reclosed, NO_PUNCHES, &action(reclosed.id()))
             .await
             .unwrap();
         let open = repository
@@ -386,7 +643,7 @@ mod tests {
         let others = closing(world.maria.id(), "2026-10");
         for closing in [&october, &september, &others] {
             repository
-                .register(closing, &action(closing.id()))
+                .register(closing, NO_PUNCHES, &action(closing.id()))
                 .await
                 .unwrap();
         }
@@ -435,7 +692,7 @@ mod tests {
         employees.save(&jose, &action(jose.id())).await.unwrap();
 
         let result = PgTimeSheetClosingRepository::new(pool.clone())
-            .register(&october(&world), &action(Uuid::now_v7()))
+            .register(&october(&world), NO_PUNCHES, &action(Uuid::now_v7()))
             .await;
 
         assert!(matches!(result, Err(RepositoryError::Conflict(_))));

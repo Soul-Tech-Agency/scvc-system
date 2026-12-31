@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::postgres::PgArguments;
@@ -49,7 +49,8 @@ macro_rules! list_filter {
 macro_rules! request_columns {
     () => {
         "r.id, r.company_id, r.task_id, r.year, r.sequence, r.requested_on, r.item, r.product_id,
-         r.quantity, r.unit, r.requested_by, r.notes, r.status, r.version, r.created_at"
+         r.quantity, r.unit, r.requested_by, r.notes, r.status, r.version, r.created_at,
+         r.approval_refused"
     };
 }
 
@@ -110,6 +111,7 @@ pub(super) struct RequestRow {
     status: String,
     version: i64,
     created_at: DateTime<Utc>,
+    approval_refused: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -363,6 +365,7 @@ async fn load(
                 mark,
                 choice: choice_of.remove(&row.id),
                 approval: approval_of.remove(&row.id),
+                approval_refused: row.approval_refused,
                 bought: bought_of.remove(&row.id),
                 cancellation: cancellation_of.remove(&row.id),
                 expense: expense_of.remove(&row.id),
@@ -381,8 +384,8 @@ async fn insert_request(
     sqlx::query(
         "INSERT INTO procurement.purchase_requests
            (id, company_id, year, sequence, requested_on, item, product_id, quantity, unit,
-            requested_by, notes, status, version, created_at, task_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+            requested_by, notes, status, version, created_at, task_id, approval_refused)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(request.id())
     .bind(request.company_id())
@@ -399,6 +402,7 @@ async fn insert_request(
     .bind(request.version())
     .bind(request.created_at())
     .bind(request.task_id())
+    .bind(request.approval_refused())
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -411,7 +415,8 @@ async fn update_request(
     let updated = sqlx::query(
         "UPDATE procurement.purchase_requests SET
            requested_on = $4, item = $5, product_id = $6, quantity = $7, unit = $8,
-           requested_by = $9, notes = $10, status = $11, version = version + 1
+           requested_by = $9, notes = $10, status = $11, approval_refused = $12,
+           version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $3",
     )
     .bind(request.id())
@@ -425,6 +430,7 @@ async fn update_request(
     .bind(request.requested_by())
     .bind(request.notes())
     .bind(request.status().as_str())
+    .bind(request.approval_refused())
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() == 0 {
@@ -824,12 +830,11 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
         &self,
         request: &PurchaseRequest,
         action: &ActionPerformed,
-        events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         update_request(&mut tx, request).await?;
         write_parts(&mut tx, request).await?;
-        outbox::enqueue(&mut tx, action, events).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
     }

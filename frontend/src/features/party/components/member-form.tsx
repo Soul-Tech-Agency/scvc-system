@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { RoleBadge } from "@/components/shared/company-badges";
@@ -24,19 +24,25 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PermissionsField } from "@/components/shared/permissions-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { FieldLegend, FieldSet } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCanAny } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { errorMessage, isApiError, isExplainedRefusal } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { usePermissionCatalog } from "@/lib/permission-catalog";
 import { useSharingLinks } from "@/lib/sharing-links";
 import { SharedAccountUseField } from "@/components/shared/shared-account-use-field";
 import {
-  MANUAL_TICKET_CREATE,
+  ACCOUNTANT_PERMISSIONS,
+  BANK_STATEMENT_PERMISSIONS,
+  FISCAL_OWNER_GRANTED,
+  LINKED_TICKET_UNDO_PERMISSION,
+  MANUAL_TICKET_APPROVE_PERMISSION,
   MANUAL_TICKET_PERMISSION,
+  PAYROLL_GUIDE_PERMISSION,
   SHARED_ACCOUNT_USE,
   SHAREHOLDER_PERMISSIONS,
   hasPermission,
@@ -67,6 +73,10 @@ import { RadioChoice } from "./radio-choice";
 export const ADD_MEMBER_TITLE = "Adicionar membro";
 export const READ_ONLY_TEXT = "Você pode ver estes dados, mas não pode alterá-los.";
 export const OWNER_ONLY_TEXT = "Só um dono pode tornar alguém dono.";
+export const ACCOUNTANT_LABEL = "Contador";
+export const ACCOUNTANT_HELP =
+  "Marca o que o contador precisa para configurar os impostos: regras fiscais, perfis fiscais de cliente e dados fiscais dos produtos, além de ver os produtos e o perfil fiscal. Não desmarca nada, e você pode mudar depois.";
+export const ACCOUNTANT_ANNOUNCEMENT = "Permissões do contador marcadas.";
 export const OWNERS_HAVE_ALL = "Donos têm todas as permissões.";
 const CONTACT_HELP =
   "A pessoa precisa ter uma conta confirmada. Se ainda não tem, peça para ela se cadastrar primeiro. Quem não tem e-mail usa só o celular.";
@@ -89,7 +99,7 @@ const API_ERRORS: ApiErrorOptions<MemberFormInput> = {
 
 const TRAIL = [{ label: "Membros", href: MEMBERS_PATH }] as const;
 
-type Problem = { code: string; message: string };
+type Problem = { code: string; message: string; aboutPermissions: boolean };
 
 function defaultsOf(member: Member | null): MemberFormInput {
   return {
@@ -163,8 +173,24 @@ function MemberForm({ member }: { member: Member | null }) {
       ? SHAREHOLDER_PERMISSIONS.filter((permission) => permissionCatalog.includes(permission.code))
       : [];
   const hasSharedAccount = Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE));
-  const ownerOnlyPermissions =
-    isOwner && permissionCatalog?.includes(MANUAL_TICKET_CREATE) ? [MANUAL_TICKET_PERMISSION] : [];
+  const ownerGrantedPermissions = [
+    ...shareholderPermissions,
+    ...[
+      ...BANK_STATEMENT_PERMISSIONS,
+      MANUAL_TICKET_PERMISSION,
+      MANUAL_TICKET_APPROVE_PERMISSION,
+      LINKED_TICKET_UNDO_PERMISSION,
+      PAYROLL_GUIDE_PERMISSION,
+    ].filter((permission) => permissionCatalog?.includes(permission.code)),
+  ];
+  const canOfferAccountant =
+    isOwner && ACCOUNTANT_PERMISSIONS.every((code) => permissionCatalog?.includes(code));
+  const accountantHelpId = useId();
+  const grantable = isOwner
+    ? "all"
+    : (membership?.effective_permissions ?? membership?.permissions ?? []).filter(
+        (code) => !FISCAL_OWNER_GRANTED.includes(code) || base?.permissions.includes(code),
+      );
   const links = useSharingLinks({ enabled: isOwner && Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE)) });
 
   const reload = async () => {
@@ -207,9 +233,10 @@ function MemberForm({ member }: { member: Member | null }) {
       }
     } catch (error) {
       if (isApiError(error) && PROBLEM_CODES.includes(error.code)) {
-        setProblem({ code: error.code, message: error.message });
+        const aboutPermissions = values.role === "restricted" && isExplainedRefusal(error);
+        setProblem({ code: error.code, message: error.message, aboutPermissions });
         if (error.code === "last_owner") form.setValue("role", "owner");
-        if (error.code === "forbidden" && base) void reload().catch(() => undefined);
+        if (error.code === "forbidden" && base && !aboutPermissions) void reload().catch(() => undefined);
       }
       throw error;
     }
@@ -219,7 +246,7 @@ function MemberForm({ member }: { member: Member | null }) {
 
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS}>
-      {problem ? (
+      {problem && !problem.aboutPermissions ? (
         <FocusedAlert
           message={problem.message}
           action={
@@ -296,6 +323,7 @@ function MemberForm({ member }: { member: Member | null }) {
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
+      {problem?.aboutPermissions ? <FocusedAlert message={problem.message} /> : null}
       {role === "owner" ? (
         <Alert variant="info" role="note">
           <Info aria-hidden="true" />
@@ -306,51 +334,74 @@ function MemberForm({ member }: { member: Member | null }) {
           control={form.control}
           name="permissions"
           render={({ field, fieldState }) => (
-            <PermissionsField
-              ref={field.ref}
-              catalog={permissionCatalog}
-              implied={catalog.data?.implied}
-              notConfigured={catalog.data?.not_configured}
-              value={field.value}
-              onChange={field.onChange}
-              grantable={isOwner ? "all" : (membership?.effective_permissions ?? membership?.permissions ?? [])}
-              error={fieldState.error?.message}
-              footer={
-                hasSharedAccount || shareholderPermissions.length > 0 || ownerOnlyPermissions.length > 0 ? (
-                  <>
-                    {hasSharedAccount ? (
-                      <SharedAccountUseField
-                        checked={field.value.includes(SHARED_ACCOUNT_USE)}
-                        canGrant={isOwner}
-                        noLink={isOwner && links.isSuccess && links.data.length === 0}
-                        onChange={(checked) =>
-                          field.onChange(
-                            checked
-                              ? [...field.value, SHARED_ACCOUNT_USE]
-                              : field.value.filter((code) => code !== SHARED_ACCOUNT_USE),
-                          )
-                        }
-                      />
-                    ) : null}
-                    {[...shareholderPermissions, ...ownerOnlyPermissions].map((permission) => (
-                      <OwnerGrantedField
-                        key={permission.code}
-                        permission={permission}
-                        checked={field.value.includes(permission.code)}
-                        canGrant={isOwner}
-                        onChange={(checked) =>
-                          field.onChange(
-                            checked
-                              ? [...field.value, permission.code]
-                              : field.value.filter((code) => code !== permission.code),
-                          )
-                        }
-                      />
-                    ))}
-                  </>
-                ) : null
-              }
-            />
+            <div className="flex flex-col gap-4">
+              {canOfferAccountant ? (
+                <div className="flex flex-col items-start gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-describedby={accountantHelpId}
+                    className="max-md:h-11 max-md:w-full"
+                    onClick={() => {
+                      const chosen = new Set([...field.value, ...ACCOUNTANT_PERMISSIONS]);
+                      field.onChange([
+                        ...(permissionCatalog ?? []).filter((code) => chosen.has(code)),
+                        ...field.value.filter((code) => !permissionCatalog?.includes(code)),
+                      ]);
+                      setAnnouncement(ACCOUNTANT_ANNOUNCEMENT);
+                    }}
+                  >
+                    {ACCOUNTANT_LABEL}
+                  </Button>
+                  <FieldDescription id={accountantHelpId}>{ACCOUNTANT_HELP}</FieldDescription>
+                </div>
+              ) : null}
+              <PermissionsField
+                ref={field.ref}
+                catalog={permissionCatalog}
+                implied={catalog.data?.implied}
+                notConfigured={catalog.data?.not_configured}
+                value={field.value}
+                onChange={field.onChange}
+                grantable={grantable}
+                error={fieldState.error?.message}
+                footer={
+                  hasSharedAccount || ownerGrantedPermissions.length > 0 ? (
+                    <>
+                      {hasSharedAccount ? (
+                        <SharedAccountUseField
+                          checked={field.value.includes(SHARED_ACCOUNT_USE)}
+                          canGrant={isOwner}
+                          noLink={isOwner && links.isSuccess && links.data.length === 0}
+                          onChange={(checked) =>
+                            field.onChange(
+                              checked
+                                ? [...field.value, SHARED_ACCOUNT_USE]
+                                : field.value.filter((code) => code !== SHARED_ACCOUNT_USE),
+                            )
+                          }
+                        />
+                      ) : null}
+                      {ownerGrantedPermissions.map((permission) => (
+                        <OwnerGrantedField
+                          key={permission.code}
+                          permission={permission}
+                          checked={field.value.includes(permission.code)}
+                          canGrant={isOwner}
+                          onChange={(checked) =>
+                            field.onChange(
+                              checked
+                                ? [...field.value, permission.code]
+                                : field.value.filter((code) => code !== permission.code),
+                            )
+                          }
+                        />
+                      ))}
+                    </>
+                  ) : null
+                }
+              />
+            </div>
           )}
         />
       ) : catalog.isPending ? (

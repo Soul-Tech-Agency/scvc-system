@@ -54,6 +54,7 @@ impl ListInputPurchasesUseCase {
             status: parse(request.status.as_deref())?,
             period: DatePeriod::new(request.from, request.to)?,
             in_barter: request.in_barter,
+            ..InputPurchaseFilter::default()
         };
 
         let purchases = self

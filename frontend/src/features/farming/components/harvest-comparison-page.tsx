@@ -19,17 +19,23 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAll } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { todayInBrasilia } from "@/lib/period";
 import { useDefaultHarvest } from "@/lib/harvest-filter";
-import { harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
+import { REGISTER_APPLICATION } from "@/lib/permissions";
+import { harvestListQueryOptions, harvestText, type Harvest } from "@/lib/records/harvests";
 import { plantingQueryOptions } from "@/lib/records/plantings";
 import { formatHundredths, type AreaUnit } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { fieldQueryOptions } from "../api/fields";
-import { useHarvestComparison, type HarvestComparisonRow, type PlantingFigures } from "../api/harvest-comparison";
+import {
+  useHarvestComparison,
+  type HarvestComparison,
+  type HarvestComparisonRow,
+  type PlantingFigures,
+} from "../api/harvest-comparison";
 import { newApplicationPath, newHarvestRecordPath, plantingPath } from "../lib/paths";
 import { PlantingDialog } from "@/components/shared/planting-dialog";
 
@@ -37,7 +43,7 @@ export const HARVEST_COMPARISON_TEXTS = {
   title: "Comparação da safra",
   description: "Quanto cada talhão custou e produziu na safra.",
   addPlanting: "Adicionar plantio",
-  note: "O custo é o que o talhão gastou na safra: os produtos das aplicações lançadas no estoque e as despesas ligadas a ele, pagas ou não. A produtividade e o custo por saca usam o peso final, depois dos descontos.",
+  note: "O custo é o que o talhão gastou na safra: os produtos das aplicações lançadas no estoque e as despesas ligadas a ele, pagas ou não, menos os descontos e o que o fornecedor não cobrou. A produtividade e o custo por saca usam o peso final, depois dos descontos.",
   totalNote:
     "A produtividade do total conta a área de todos os talhões da safra, inclusive os que ainda não têm colheita.",
   noHarvestTitle: "Nenhuma safra cadastrada",
@@ -46,6 +52,14 @@ export const HARVEST_COMPARISON_TEXTS = {
   noPlantingTitle: "Nenhum talhão nesta safra",
   noPlantingText: "Adicione o plantio de cada talhão nesta safra para ver o que cada um custou e produziu.",
   total: "Total da safra",
+  outside: "Fora dos talhões",
+  outsideNote:
+    "Destes valores, só os produtos aplicados entram no custo dos talhões. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas.",
+  applicationsTotal: "Produtos aplicados nos talhões",
+  usedOutsideFields: "Usado na safra, fora dos talhões",
+  generalExpenses: "Despesas gerais do período",
+  interest: "Juros e multas das contas dos talhões",
+  payrollHidden: "Sem os gastos com pessoal: você não tem permissão para ver.",
   withoutProperty: "Sem propriedade",
   noRecord: "sem colheita",
   seeCosts: "Ver custos e aplicações",
@@ -120,8 +134,33 @@ function CostPerSack({ cents }: { cents: number | null }) {
   return <Money value={cents} />;
 }
 
+function OutsideFields({ comparison }: { comparison: HarvestComparison }) {
+  return (
+    <section aria-labelledby="fora-dos-talhoes" className="mt-6 flex flex-col gap-3">
+      <h2 id="fora-dos-talhoes" className="text-lg font-semibold">
+        {HARVEST_COMPARISON_TEXTS.outside}
+      </h2>
+      <dl className="grid grid-cols-1 gap-3 surface p-3 md:grid-cols-2 lg:grid-cols-4">
+        <Pair label={HARVEST_COMPARISON_TEXTS.applicationsTotal}>
+          <Money value={comparison.applications_total} />
+        </Pair>
+        <Pair label={HARVEST_COMPARISON_TEXTS.usedOutsideFields}>
+          <Money value={comparison.used_outside_fields} />
+        </Pair>
+        <Pair label={HARVEST_COMPARISON_TEXTS.generalExpenses}>
+          <Money value={comparison.general_expenses} />
+        </Pair>
+        <Pair label={HARVEST_COMPARISON_TEXTS.interest}>
+          <Money value={comparison.interest_total} />
+        </Pair>
+      </dl>
+      <p className="text-sm text-muted-foreground">{HARVEST_COMPARISON_TEXTS.outsideNote}</p>
+    </section>
+  );
+}
+
 function useRowActions(onEdit: (row: HarvestComparisonRow) => void) {
-  const canApply = useCan("field_application:create");
+  const canApply = useCanAll(REGISTER_APPLICATION);
   const canHarvest = useCan("field_harvest:create");
   const canUpdate = useCan("field:update");
   return (row: HarvestComparisonRow): MenuEntry[] => [
@@ -466,7 +505,7 @@ function ComparisonList() {
             rows={data.rows}
             totals={data.totals}
             unit={unit}
-            caption={`Talhões da safra ${data.harvest_name}: custo e produtividade`}
+            caption={`Talhões da ${harvestText(data.harvest_name)}: custo e produtividade`}
             actionsFor={actionsFor}
           />
         ) : (
@@ -476,6 +515,10 @@ function ComparisonList() {
           <p className="mt-3 text-sm text-muted-foreground">{HARVEST_COMPARISON_TEXTS.totalNote}</p>
         ) : null}
         <p className="mt-3 text-sm text-muted-foreground">{HARVEST_COMPARISON_TEXTS.note}</p>
+        {data.payroll_hidden ? (
+          <p className="mt-3 text-sm text-muted-foreground">{HARVEST_COMPARISON_TEXTS.payrollHidden}</p>
+        ) : null}
+        <OutsideFields comparison={data} />
       </div>
     );
   }
@@ -494,7 +537,7 @@ function ComparisonList() {
       />
       <div className="mb-4">{filterArea}</div>
       <p role="status" className="sr-only">
-        {data ? `Comparação atualizada para a safra ${data.harvest_name}, em ${unit.announce}` : ""}
+        {data ? `Comparação atualizada para a ${harvestText(data.harvest_name)}, em ${unit.announce}` : ""}
       </p>
       {body}
       <PlantingDialog

@@ -149,6 +149,7 @@ async fn a_patch_without_title_read_answers_no_reason_and_no_names() {
                         category_id: None,
                         installments: None,
                         planting_id: None,
+                        machine_id: None,
                         partner_id: None,
                     },
                 )
@@ -225,6 +226,7 @@ async fn refusal_code(kit: &Kit, title: &Title) -> &'static str {
             settled_on: today(),
             reason: "Combinado com o dono: não será cobrado.".to_string(),
             version: title.version(),
+            reverse_commission: false,
         },
     )
     .await

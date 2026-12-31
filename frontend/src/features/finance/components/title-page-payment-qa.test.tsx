@@ -151,7 +151,8 @@ describe("TitlePage and TitleEditPage: a month's withheld tax", () => {
     );
     expect(screen.getByRole("button", { name: "Dar baixa" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    expect(await screen.findByRole("menuitem", { name: /^Remover/ })).toHaveAttribute("aria-disabled", "true");
+    await screen.findByRole("menuitem", { name: "Ver histórico" });
+    expect(screen.queryByRole("menuitem", { name: /^Remover/ })).not.toBeInTheDocument();
   });
 
   it("does not show 'Como pagar' for a conta to the government that has no payment account", async () => {
@@ -190,7 +191,7 @@ describe("TitlePage: accessibility of Como pagar and the notice", () => {
     server.resetHandlers();
     serveTitle(() => monthly);
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-    await screen.findByText(/^Esta conta soma o imposto retido/);
+    await screen.findByText(/^Esta é a guia do mês: ela soma o imposto retido/);
     expect(await seriousAxeViolations()).toEqual([]);
   });
 

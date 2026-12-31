@@ -1,20 +1,80 @@
 use std::collections::{BTreeMap, HashMap};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeFinance, State, average, paginate};
 use crate::application::repositories::traits::contract_repository::{
-    AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
+    AdvanceMoveLine, AggregateFigure, ContractAdvanceLine, ContractFilter, ContractGroupTotals,
+    ContractRepository, ContractTotals, LoadWatch, Removal, RemovalNote,
 };
 use crate::enterprise::entities::contract::Contract;
-use crate::enterprise::entities::sale::SaleItem;
+use crate::enterprise::entities::contract_advance::{AdvanceMoveTarget, ContractAdvance};
+use crate::enterprise::entities::sale::{Sale, SaleItem};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::value_left::ValueLeft;
+
+/// `ContractRepository::people`, the partner first.
+pub(super) fn people_of(state: &State, contract: &Contract) -> Vec<Uuid> {
+    let brokers = state
+        .brokerages
+        .iter()
+        .filter(|brokerage| brokerage.contract_id() == contract.id())
+        .map(|brokerage| brokerage.broker_id());
+    let former = state
+        .former_partners
+        .iter()
+        .filter(|(contract_id, _)| *contract_id == contract.id())
+        .map(|(_, partner_id)| *partner_id);
+    let mut people = contract.buyer_ids();
+    for partner_id in brokers.chain(former) {
+        if !people.contains(&partner_id) {
+            people.push(partner_id);
+        }
+    }
+    people
+}
+
+fn advance_line(state: &State, advance: &ContractAdvance) -> Option<ContractAdvanceLine> {
+    let entry_of = |id: Uuid| state.transactions.iter().find(|entry| entry.id() == id);
+    let paid = entry_of(advance.transaction_id)?;
+    Some(ContractAdvanceLine {
+        paid_on: paid.occurred_on(),
+        account_id: paid.account_id(),
+        moves: state
+            .contract_advance_moves
+            .iter()
+            .filter(|entry| entry.advance_id == advance.id)
+            .map(|entry| {
+                let (title_id, account_id) = match entry.target {
+                    AdvanceMoveTarget::Deduction { offset_id } => (
+                        state
+                            .settlements
+                            .iter()
+                            .find(|settlement| settlement.offset_id() == Some(offset_id))
+                            .map(|settlement| settlement.title_id()),
+                        None,
+                    ),
+                    AdvanceMoveTarget::Return { transaction_id } => (
+                        None,
+                        entry_of(transaction_id).map(|entry| entry.account_id()),
+                    ),
+                };
+                AdvanceMoveLine {
+                    entry: entry.clone(),
+                    title_id,
+                    account_id,
+                }
+            })
+            .collect(),
+        advance: advance.clone(),
+    })
+}
 
 #[async_trait]
 impl ContractRepository for FakeFinance {
@@ -53,12 +113,16 @@ impl ContractRepository for FakeFinance {
         let mut contracts: Vec<Contract> = state
             .contracts
             .iter()
-            .filter(|contract| contract.company_id() == company_id && !contract.is_removed())
+            .filter(|contract| {
+                contract.company_id() == company_id && contract.is_removed() == filter.removed
+            })
             .filter(|contract| passes(&state, contract, filter))
             .cloned()
             .collect();
         drop(state);
-        contracts.sort_by_key(|contract| std::cmp::Reverse((contract.created_at(), contract.id())));
+        contracts.sort_by_key(|contract| {
+            std::cmp::Reverse((contract.deleted_at(), contract.created_at(), contract.id()))
+        });
         Ok(paginate(contracts, page))
     }
 
@@ -87,7 +151,7 @@ impl ContractRepository for FakeFinance {
                         .iter()
                         .filter(|purchase| {
                             purchase.contract_id() == Some(contract.id())
-                                && counts(contract, purchase.status())
+                                && counts(purchase.status())
                         })
                         .collect();
                     let delivered = purchases.iter().map(|purchase| purchase.quantity()).sum();
@@ -177,7 +241,7 @@ impl ContractRepository for FakeFinance {
                     .purchases
                     .iter()
                     .filter(|purchase| {
-                        purchase.contract_id() == Some(id) && counts(contract, purchase.status())
+                        purchase.contract_id() == Some(id) && counts(purchase.status())
                     })
                     .map(|purchase| {
                         (
@@ -279,6 +343,192 @@ impl ContractRepository for FakeFinance {
             .collect())
     }
 
+    async fn tolerances(
+        &self,
+        _company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<
+        HashMap<Uuid, (crate::enterprise::entities::partner_contract::Stamp, i64)>,
+        RepositoryError,
+    > {
+        let state = self.state();
+        Ok(ids
+            .iter()
+            .filter_map(|id| state.tolerances.get(id).map(|stamp| (*id, *stamp)))
+            .collect())
+    }
+
+    async fn tolerance_percents(
+        &self,
+        _company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i32>, RepositoryError> {
+        let state = self.state();
+        Ok(ids
+            .iter()
+            .filter_map(|id| state.tolerance_percents.get(id).map(|value| (*id, *value)))
+            .collect())
+    }
+
+    async fn people(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .contracts
+            .iter()
+            .filter(|contract| contract.company_id() == company_id && ids.contains(&contract.id()))
+            .flat_map(|contract| people_of(&state, contract))
+            .collect())
+    }
+
+    async fn advances(
+        &self,
+        company_id: Uuid,
+        contract_ids: &[Uuid],
+    ) -> Result<Vec<ContractAdvanceLine>, RepositoryError> {
+        let state = self.state();
+        let mut lines: Vec<ContractAdvanceLine> = state
+            .contract_advances
+            .iter()
+            .filter(|advance| {
+                advance.company_id == company_id && contract_ids.contains(&advance.contract_id)
+            })
+            .filter_map(|advance| advance_line(&state, advance))
+            .collect();
+        lines.sort_by_key(|line| (line.paid_on, line.advance.created_at, line.advance.id));
+        Ok(lines)
+    }
+
+    async fn advance(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .contract_advances
+            .iter()
+            .find(|advance| advance.company_id == company_id && advance.id == id)
+            .and_then(|advance| advance_line(&state, advance)))
+    }
+
+    async fn advance_of_transaction(
+        &self,
+        company_id: Uuid,
+        transaction_id: Uuid,
+    ) -> Result<Option<bool>, RepositoryError> {
+        let state = self.state();
+        let advance = state.contract_advances.iter().find(|advance| {
+            advance.company_id == company_id
+                && advance.is_live()
+                && advance.transaction_id == transaction_id
+        });
+        let returned = state.contract_advance_moves.iter().any(|entry| {
+            entry.company_id == company_id
+                && entry.is_live()
+                && entry.target == AdvanceMoveTarget::Return { transaction_id }
+        });
+        Ok(advance
+            .map(|advance| advance.linked)
+            .or(returned.then_some(false)))
+    }
+
+    async fn load_watch(&self, company_id: Uuid) -> Result<Vec<LoadWatch>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .contracts
+            .iter()
+            .filter(|contract| {
+                contract.company_id() == company_id
+                    && contract.closed_at().is_none()
+                    && !contract.is_removed()
+            })
+            .map(|contract| {
+                let purchases = state
+                    .purchases
+                    .iter()
+                    .filter(|purchase| {
+                        purchase.contract_id() == Some(contract.id()) && counts(purchase.status())
+                    })
+                    .map(|purchase| (purchase.purchased_on(), purchase.quantity()));
+                let sales = state
+                    .sales
+                    .iter()
+                    .filter(|sale| stands_in(sale, contract.id()))
+                    .map(|sale| (sale.sold_on(), sale.allocated_quantity_of(contract.id())))
+                    .filter(|(_, quantity)| *quantity > 0);
+                let loads: Vec<_> = purchases.chain(sales).collect();
+                let marks = state
+                    .contract_marks
+                    .get(&contract.id())
+                    .cloned()
+                    .unwrap_or_default();
+                LoadWatch {
+                    contract_id: contract.id(),
+                    over: contract.quantity().map_or(0, |quantity| {
+                        loads.iter().map(|(_, grams)| grams).sum::<i64>() - quantity
+                    }),
+                    outside: loads
+                        .iter()
+                        .filter(|(on, _)| {
+                            *on < contract.delivery_from() || *on > contract.delivery_until()
+                        })
+                        .map(|(_, quantity)| quantity)
+                        .sum(),
+                    last_load: loads.iter().map(|(on, _)| *on).max(),
+                    over_seen: marks.over_seen,
+                    outside_seen: marks.outside_seen,
+                }
+            })
+            .collect())
+    }
+
+    async fn unseen_removals(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Removal>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .contracts
+            .iter()
+            .filter(|contract| contract.company_id() == company_id)
+            .filter_map(|contract| {
+                let removed_at = contract.deleted_at().filter(|at| *at >= since)?;
+                let marks = state.contract_marks.get(&contract.id())?;
+                Some(Removal {
+                    contract_id: contract.id(),
+                    kind: contract.kind(),
+                    number: contract.number().map(|number| number.as_str().to_string()),
+                    partner_id: contract.partner_id(),
+                    note: marks.removal.clone().filter(|_| !marks.removal_seen)?,
+                    removed_at,
+                })
+            })
+            .collect())
+    }
+
+    async fn removal_notes(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, RemovalNote>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .contracts
+            .iter()
+            .filter(|contract| {
+                contract.company_id() == company_id
+                    && contract.is_removed()
+                    && ids.contains(&contract.id())
+            })
+            .map(|contract| {
+                let marks = state.contract_marks.get(&contract.id());
+                let note = marks.and_then(|marks| marks.removal.clone());
+                (contract.id(), note.unwrap_or_default())
+            })
+            .collect())
+    }
+
     async fn sale_candidates(
         &self,
         company_id: Uuid,
@@ -319,11 +569,9 @@ impl ContractRepository for FakeFinance {
         Ok(state.purchases.iter().any(|purchase| {
             purchase.company_id() == company_id
                 && purchase.contract_id() == Some(id)
-                && purchase.status() != CommercialStatus::Canceled
+                && counts(purchase.status())
         }) || state.sales.iter().any(|sale| {
-            sale.company_id() == company_id
-                && sale.is_allocated_to(id)
-                && sale.status() != CommercialStatus::Canceled
+            sale.company_id() == company_id && sale.is_allocated_to(id) && stands_in(sale, id)
         }) || state
             .fixations
             .iter()
@@ -418,13 +666,19 @@ fn passes(state: &State, contract: &Contract, filter: &ContractFilter) -> bool {
         })
 }
 
-/// A reversed load counts in a contract by quantity, and not in one by value.
-fn counts(contract: &Contract, status: CommercialStatus) -> bool {
-    match status {
-        CommercialStatus::Canceled => false,
-        CommercialStatus::Reverted => contract.agreed_value().is_none(),
-        CommercialStatus::Pending | CommercialStatus::Priced => true,
-    }
+/// An undone load leaves the contract; a split sale keeps the parts its reversal kept.
+fn counts(status: CommercialStatus) -> bool {
+    !matches!(
+        status,
+        CommercialStatus::Canceled | CommercialStatus::Reverted
+    )
+}
+
+fn stands_in(sale: &Sale, contract_id: Uuid) -> bool {
+    sale.stands(
+        sale.allocation_of(contract_id)
+            .map(|allocation| allocation.id()),
+    )
 }
 
 fn delivered_value(state: &State, contract: &Contract) -> i64 {
@@ -433,7 +687,7 @@ fn delivered_value(state: &State, contract: &Contract) -> i64 {
             .purchases
             .iter()
             .filter(|purchase| {
-                purchase.contract_id() == Some(contract.id()) && counts(contract, purchase.status())
+                purchase.contract_id() == Some(contract.id()) && counts(purchase.status())
             })
             .filter_map(|purchase| purchase.value())
             .sum(),
@@ -451,7 +705,7 @@ fn delivered(state: &State, contract: &Contract) -> i64 {
             .filter(|purchase| {
                 purchase.company_id() == contract.company_id()
                     && purchase.contract_id() == Some(contract.id())
-                    && counts(contract, purchase.status())
+                    && counts(purchase.status())
             })
             .map(|purchase| purchase.quantity())
             .sum(),
@@ -459,7 +713,7 @@ fn delivered(state: &State, contract: &Contract) -> i64 {
             .sales
             .iter()
             .filter(|sale| {
-                sale.company_id() == contract.company_id() && counts(contract, sale.status())
+                sale.company_id() == contract.company_id() && stands_in(sale, contract.id())
             })
             .map(|sale| sale.allocated_quantity_of(contract.id()))
             .sum(),
@@ -473,7 +727,7 @@ fn allocated_items<'a>(
     state
         .sales
         .iter()
-        .filter(move |sale| counts(contract, sale.status()))
+        .filter(move |sale| stands_in(sale, contract.id()))
         .flat_map(move |sale| {
             sale.allocations()
                 .active()

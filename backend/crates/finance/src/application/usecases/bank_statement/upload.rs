@@ -133,7 +133,7 @@ impl UploadStatementUseCase {
     ) -> UploadStatementResponse {
         let view = self
             .reader
-            .read_after_write(actor.company_id(), found, response.data.statement.month())
+            .read_after_write(actor, found, response.data.statement.month())
             .await;
         response.data.auto_matched = view.as_ref().map_or(0, |view| view.automatic_matches);
         response.data.reconciliation = view.filter(|_| sees_reconciliation(actor));

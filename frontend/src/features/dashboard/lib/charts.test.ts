@@ -237,10 +237,19 @@ describe("the texts of a chart", () => {
   it("says which stock it is, and how the scale counts", () => {
     const card = aChartCard("own_stock_by_month");
     expect(noteTexts(SAMPLE_CHARTS.own_stock_by_month, card, {})).toEqual(["Estoque da companhia, safra Soja 2026/27."]);
+    const named = { ...SAMPLE_CHARTS.own_stock_by_month, chosen: { product: null, harvest: { text: "Safra 26/27" } } };
+    expect(noteTexts(named, card, {})).toEqual(["Estoque da companhia, Safra 26/27."]);
     expect(noteTexts(SAMPLE_BARS.stock_by_product, card, {})).toEqual(["Estoque da companhia, todas as safras."]);
     expect(noteTexts(SAMPLE_CHARTS.scale_movement_by_month, aChartCard("scale_movement_by_month"), {})).toEqual([
       "Pelo peso final, sem as pesagens avulsas.",
     ]);
+  });
+
+  it("says how much of a total was by encontro de contas", () => {
+    const card = aChartCard("paid_by_supplier");
+    const texts = noteTexts({ ...SAMPLE_BARS.paid_by_supplier, notes: [], encontro_amount: "1234.00" }, card, {});
+
+    expect(texts).toEqual([`Inclui R$${SPACE}1.234,00 por encontro de contas, sem passar por banco ou caixa.`]);
   });
 
   it("sums the chart up in one sentence", () => {

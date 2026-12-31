@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
 use shared_kernel::value_objects::{Document, capped_money};
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -110,9 +110,12 @@ pub struct AttachInvoiceResponse {
     pub ignored: Vec<&'static str>,
     /// An earlier request with the same key saved it; this one saved nothing.
     pub replayed: bool,
+    /// The note isn't as the caller sent it, and he doesn't read the notes: only its id is
+    /// answered.
+    pub hidden: bool,
 }
 
-/// What a caller without `invoice:read` sent: the replay shows him no change made since.
+/// What a caller without `invoice:read` sent: he is shown the note only while it is like this.
 struct Sent {
     typed: Option<TypedFields>,
     operation: Option<(String, Uuid)>,
@@ -421,21 +424,27 @@ impl AttachInvoiceUseCase {
         )
         .await;
         match outcome {
-            Ok(Outcome::Saved(response)) => Ok(AttachOutcome::Saved(response)),
+            Ok(Outcome::Saved(mut response)) => {
+                response.hidden =
+                    response.restored && seen.is_some_and(|sent| !sent.matches(&response.data));
+                if response.hidden {
+                    response.ignored.retain(|part| *part == "fields");
+                }
+                Ok(AttachOutcome::Saved(response))
+            }
             Ok(Outcome::Replayed(id)) => {
                 let data = self
                     .invoice_repository
                     .find_by_id(actor.company_id(), id)
                     .await?
                     .ok_or_else(record_removed)?;
-                if seen.is_some_and(|sent| !sent.matches(&data)) {
-                    return Err(key_reused());
-                }
+                let hidden = seen.is_some_and(|sent| !sent.matches(&data));
                 Ok(AttachOutcome::Saved(Box::new(AttachInvoiceResponse {
                     data,
                     restored: false,
                     ignored: Vec::new(),
                     replayed: true,
+                    hidden,
                 })))
             }
             Err(error) => match refusal {
@@ -544,6 +553,7 @@ impl AttachInvoiceUseCase {
                                 restored: true,
                                 ignored,
                                 replayed: false,
+                                hidden: false,
                             }))
                         }
                         Restored::Refused(refusal) => AttachOutcome::Refused(refusal),
@@ -571,6 +581,7 @@ impl AttachInvoiceUseCase {
             restored: false,
             ignored: Vec::new(),
             replayed: false,
+            hidden: false,
         })))
     }
 }

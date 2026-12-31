@@ -40,21 +40,21 @@ Desktop, a buyer who is also the owner, with approval turned on:
 | | Pedido                Item                      Situação                     Valor      Despesa  [..] | |
 | |--------------------------------------------------------------------------------------------------| |
 | | 014/2026              Óleo 15W40                [Aguardando aprovação]       R$ 270,00        —   [..] | |
-| | 14/10/2026 · Zé       2 Galão                                                Loja C, cotação          | |
+| | 14/10/2026 · Zé       2 galões                                               Loja C, cotação          | |
 | | 013/2026              Solda do eixo da carreta  [Em cotação]            a partir de R$ 180,00  —  [..] | |
-| | 13/10/2026 · Marcelino  1 Serviço                                            2 lojas                  | |
+| | 13/10/2026 · Marcelino  1 serviço                                            2 lojas                  | |
 | | 012/2026              Cimento CP-II 50 kg       [Comprado] [Falta lançar]    R$ 410,00        —   [..] | |
-| | 12/10/2026 · Zé       10 Saco                                                Loja B, cotação          | |
+| | 12/10/2026 · Zé       10 sacos                                               Loja B, cotação          | |
 | | 011/2026              Lâmpadas de LED           [Comprado] [Falta lançar]    R$ 85,00         —   [..] | |
-| | 11/10/2026 · Zé       6 Unidade                                              Mercado Z, sem cotação   | |
+| | 11/10/2026 · Zé       6 unidades                                             Mercado Z, sem cotação   | |
 | | 010/2026              Disco de corte 7"         [Cancelado]                       —           —   [..] | |
-| | 10/10/2026 · Zé       5 Peça                                                                          | |
+| | 10/10/2026 · Zé       5 peças                                                                         | |
 | +--------------------------------------------------------------------------------------------------+ |
 | 1–17 de 17                                                                                           |
 +------------------------------------------------------------------------------------------------------+
 ```
 
-The first column carries two lines: the number as the link to the request (`012/2026`), and below it, in `text-muted-foreground`, "{data do pedido} · {quem pediu}". "Item" carries the item and below it the quantity with its unit ("10 Saco", "2,5 Metro"). "Situação" is the badge (6.9 addition below) and, beside it, the mark "Falta lançar" or "Despesa desfeita". "Valor" and "Despesa" are right-aligned money; "Valor" has a second line that says where the value comes from ("Loja B, cotação", "{n} lojas", or "Mercado Z, sem cotação" for a purchase marked without any quote). Between 768 and 1023 px "Valor" and "Despesa" share one cell (Valor on top, Despesa under it).
+The first column carries two lines: the number as the link to the request (`012/2026`), and below it, in `text-muted-foreground`, "{data do pedido} · {quem pediu}". "Item" carries the item and below it the quantity with its unit ("10 sacos", "2,5 metros lineares"). "Situação" is the badge (6.9 addition below) and, beside it, the mark "Falta lançar" or "Despesa desfeita". "Valor" and "Despesa" are right-aligned money; "Valor" has a second line that says where the value comes from ("Loja B, cotação", "{n} lojas", or "Mercado Z, sem cotação" for a purchase marked without any quote). Between 768 and 1023 px "Valor" and "Despesa" share one cell (Valor on top, Despesa under it).
 
 Phone (360 px): the search, the situation, and the period inline; "Solicitado por" and "Produto" inside the "Filtros" sheet. Each request is a list item:
 
@@ -62,7 +62,7 @@ Phone (360 px): the search, the situation, and the period inline; "Solicitado po
 +--------------------------------+
 | 012/2026                    [..]|
 | Cimento CP-II 50 kg            |
-| 10 Saco · Zé · 12/10/2026      |
+| 10 sacos · Zé · 12/10/2026     |
 | Pago: R$ 400,00 · Loja B,      |
 | cotação de R$ 410,00           |
 | [Comprado] [Falta lançar]      |
@@ -138,14 +138,14 @@ Between the header and the filters (6.16), title "Pedidos que precisam de você"
 | Not approved | owner or `quote:update` | "{n} pedidos não foram aprovados e esperam outra loja." ("1 pedido não foi aprovado e espera outra loja.") | "Ver pedidos" (`situacao=rejected`) |
 | Falta lançar | owner, or `title:create`, or `input_purchase:create` | "Falta lançar a despesa de {n} pedidos comprados." ("Falta lançar a despesa de 1 pedido comprado.") | "Ver pedidos" (`situacao=falta-lancar`) |
 
-Each count is `GET /purchase-requests?status=…&per_page=1` (or `pending_expense=true`) and reads `meta.total`. The strip is what the person finds when he opens the screen; the notices (see Open points) are what tell him to open it. A failed count leaves its line out; the list works. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
+Each count is `GET /purchase-requests?status=…&per_page=1` (or `pending_expense=true`) and reads `meta.total`. The strip is what the person finds when he opens the screen; the bell (see Open points) is what tells him to open it. A failed count leaves its line out; the list works. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
 
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Pedido | `number` (`012/2026`) as the link to `/comercial/compras/pedidos/{id}`; below it "{data} · {quem pediu}" | left | `number`, `requested_on`, `requested_by` |
-| Item | `item`; below it the quantity and the unit ("10 Saco", "2,5 Metro": up to 3 decimals without trailing zeros, decimal comma); a stock product adds the small `Package` icon with the hidden text "Produto do estoque" | left | `item`, `quantity`, `unit`, `product_id` |
+| Item | `item`; below it the quantity and the unit ("10 sacos", "2,5 metros lineares": up to 3 decimals without trailing zeros, decimal comma); a stock product adds the small `Package` icon with the hidden text "Produto do estoque" | left | `item`, `quantity`, `unit`, `product_id` |
 | Situação | the badge, then the mark "Falta lançar" or "Despesa desfeita" | left | `status`, `pending_expense`, `expense.recorded` |
 | Valor | `Money` of the store chosen or bought (`choice.amount`); below it "{loja}, cotação" when the store came from a quote, or "{loja}, sem cotação" when it was typed at the choice or at the purchase (`choice.quote_id` is `null`). While no store is chosen and there are quotes, "a partir de {R$}" in `text-muted-foreground` (the lowest total) with "{n} lojas" ("1 loja") below; "—" without quotes and no choice, and when canceled. Not drawn without `quote:read` | right, `tabular-nums` | `choice.amount`, `choice.store_name`, `choice.quote_id`, `lowest_total`, `quotes_count` |
 | Despesa | "Despesa lançada: {R$}" while `expense.payment` is `open` or `null`, "Pago em parte" when `partial`, "Pago: {R$}" when `paid`; "—" when none; "Despesa desfeita" in `text-muted-foreground` when `recorded` is `false`. Not drawn without `quote:read` | right, `tabular-nums` | `expense.amount`, `expense.recorded`, `expense.payment` |
@@ -161,7 +161,7 @@ The menu button is named "Ações do pedido {número}" ("Ações do pedido 012/2
 |---|---|---|
 | Ver pedido | always | goes to the request |
 | Adicionar cotação | owner or `quote:create`; status Aguardando, Em cotação, or Não aprovado | opens the dialog of `quote-dialog.md`; the quantity and the unit come from the row |
-| Marcar compra sem cotação (the company does not require approval) or Escolher loja sem cotação (it does) | owner or `quote:update`; status Aguardando or Não aprovado, and the request has no quote (`quotes_count` is 0) | opens the dialog of `choose-buy-dialog.md` in its "sem cotação" face: the store and the value are typed; the item and the quantity come from the row |
+| Marcar compra sem cotação (the company does not require approval), Escolher loja sem cotação (it does), or Compra sem cotação (it does from an amount on) | owner or `quote:update`; status Aguardando or Não aprovado, and the request has no quote (`quotes_count` is 0) | opens the dialog of `choose-buy-dialog.md` in its "sem cotação" face: the store and the value are typed, and the bill may be created too; the item and the quantity come from the row |
 | Aprovar; Não aprovar | owner or `purchase_approval:create`; status Aguardando aprovação | opens the dialog of `approval-dialog.md` with what the row carries (`choice`) |
 | Lançar despesa | `pending_expense` and the member may register that expense (`expense-from-request.md`) | goes to the finance form of the suggested kind with the request (an input purchase for a stock product, a payable otherwise; the other kind is a button on the request's page) |
 | Editar | owner or `purchase_request:update`; not Cancelado | goes to the edit page |
@@ -242,7 +242,7 @@ The column "Valor", the whole detail page, the dialogs (including the purchase w
 
 ## Open points
 
-- **The notices (the user's decision).** By WhatsApp, and by e-mail to whoever has one: the owners and the members with `purchase_approval:create` are told when a store is chosen (not whoever chose; nothing when nobody is left); whoever chose is told when it is approved or not (`Choice.chosen_by`; not when he decided it himself). The screens only promise that a notice **will be sent**, never that it arrived, as every screen that starts a message does (`design-system.md`, "Modules with no screen: notification"), and they name the recipient only when the response says who it is (`choice.chosen_by_name`). The texts are in `settings.md`, `choose-buy-dialog.md`, and `approval-dialog.md`.
+- **The notices (user, 2026-12-29, BAL-52).** In the bell, with a toast and the sound, never by WhatsApp or e-mail: the requests that wait, the approved ones, and the ones not approved, each card leading to this list filtered by its situation with every period (`system/app-shell.md` 3.3, rows 8a to 8c). The texts of the windows are in `settings.md`, `choose-buy-dialog.md`, and `approval-dialog.md`.
 - **"Meus pedidos"** compares the typed name with the member's name. If the employee types "Zé" on one day and "José" on another, he does not see all of his requests; the suggestions help but do not force. It depends on Pending 1 of the module (the typed names have no subject).
 - The API takes `status` "one or more": the screen sends it comma-separated (`status=waiting,quoting`), and the API splits it on the comma (checked in `procurement/src/infra/http/purchase_request.rs`). The default "Em andamento" (five open statuses) relies on it; this is confirmed, no longer an expectation.
 - The buttons of the strip are `outline` `sm`, so "Novo pedido" stays the one primary button of the page.

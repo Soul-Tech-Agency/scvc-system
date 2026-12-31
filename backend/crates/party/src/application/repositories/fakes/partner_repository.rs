@@ -3,14 +3,14 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
-use shared_kernel::value_objects::Document;
+use shared_kernel::value_objects::{Document, PartnerType};
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::paginate;
 use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::repositories::traits::partner_repository::{
-    PartnerFilter, PartnerRepository,
+    PartnerFilter, PartnerName, PartnerRepository,
 };
 use crate::enterprise::entities::partner::Partner;
 
@@ -84,6 +84,23 @@ impl PartnerRepository for FakePartnerRepository {
             .find(|partner| partner.company_id() == company_id && partner.id() == id))
     }
 
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<PartnerName>, RepositoryError> {
+        Ok(self
+            .all()
+            .into_iter()
+            .filter(|partner| partner.company_id() == company_id && ids.contains(&partner.id()))
+            .map(|partner| PartnerName {
+                id: partner.id(),
+                name: partner.name().to_string(),
+                removed: partner.deleted_at().is_some(),
+            })
+            .collect())
+    }
+
     async fn list(
         &self,
         company_id: Uuid,
@@ -123,6 +140,12 @@ impl PartnerRepository for FakePartnerRepository {
                 filter
                     .incomplete
                     .is_none_or(|incomplete| partner.incomplete() == incomplete)
+            })
+            .filter(|partner| {
+                filter.without_employees.as_ref().is_none_or(|former| {
+                    !partner.types().contains(&PartnerType::Employee)
+                        && !former.contains(&partner.id())
+                })
             })
             .collect();
         partners.sort_by_key(|partner| std::cmp::Reverse((partner.created_at(), partner.id())));
@@ -197,11 +220,15 @@ impl PartnerRepository for FakePartnerRepository {
     async fn save(
         &self,
         partner: &Partner,
+        read_document: Option<&Document>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut partners = self.partners.lock().unwrap();
         let Some(index) = partners.iter().position(|stored| {
-            stored.id() == partner.id() && stored.company_id() == partner.company_id()
+            stored.id() == partner.id()
+                && stored.company_id() == partner.company_id()
+                && stored.deleted_at().is_none()
+                && stored.document() == read_document
         }) else {
             return Err(RepositoryError::Conflict("party.partners".to_string()));
         };
@@ -217,6 +244,18 @@ impl PartnerRepository for FakePartnerRepository {
         drop(partners);
         self.record(action, &[]);
         Ok(())
+    }
+
+    async fn update(
+        &self,
+        previous: &Partner,
+        partner: &Partner,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        if self.stored(partner.id()).as_ref() != Some(previous) {
+            return Err(RepositoryError::Conflict("party.partners".to_string()));
+        }
+        self.save(partner, previous.document(), action).await
     }
 
     async fn purge(
@@ -272,7 +311,10 @@ mod tests {
 
         let mut removed = first.clone();
         removed.remove();
-        repository.save(&removed, &action(&removed)).await.unwrap();
+        repository
+            .save(&removed, removed.document(), &action(&removed))
+            .await
+            .unwrap();
         assert!(repository.register(&twin, &action(&twin)).await.is_ok());
     }
 
@@ -282,12 +324,15 @@ mod tests {
         let first = partner(company_id, "João", "52998224725");
         let mut second = partner(company_id, "Maria", "11144477735");
         let repository = FakePartnerRepository::with(vec![first.clone(), second.clone()]);
+        let read = second.document().cloned();
         second
             .change_document(first.document().cloned(), None)
             .unwrap();
 
         assert!(matches!(
-            repository.save(&second, &action(&second)).await,
+            repository
+                .save(&second, read.as_ref(), &action(&second))
+                .await,
             Err(RepositoryError::Conflict(_))
         ));
         assert!(repository.actions().is_empty());
@@ -302,7 +347,9 @@ mod tests {
         let foreign = partner(Uuid::now_v7(), "Fora", "11144477735");
 
         assert!(matches!(
-            repository.save(&foreign, &action(&foreign)).await,
+            repository
+                .save(&foreign, foreign.document(), &action(&foreign))
+                .await,
             Err(RepositoryError::Conflict(_))
         ));
         assert!(matches!(
@@ -312,6 +359,11 @@ mod tests {
             Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
         ));
         assert!(repository.stored(existing.id()).is_some());
-        assert!(repository.save(&moved, &action(&moved)).await.is_ok());
+        assert!(
+            repository
+                .save(&moved, moved.document(), &action(&moved))
+                .await
+                .is_ok()
+        );
     }
 }

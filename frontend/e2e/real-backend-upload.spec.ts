@@ -310,7 +310,7 @@ test.describe("#81 files sent in parts against the real API", () => {
     const partner = await created(session, "/partners", { name: "Pedro Teste", document: randomCpf(), types: ["employee"] });
     const category = await created(session, "/categories", { name: "Salários E2E", kind: "expense" });
     const employee = await created(session, "/employees", {
-      partner_id: partner, kind: "registered", job_title: "Tratorista", admitted_on: "2020-01-06", salary: 300_000, salary_category_id: category,
+      partner_id: partner, kind: "registered", job_title: "Tratorista", admitted_on: "2020-01-06", salary: 300_000, salary_category_id: category, previous_month_paid: false,
     });
     const rubric = await created(session, "/payroll/rubrics", {
       code: "E2E1", description: "Salário E2E", nature: "earning", in_inss_base: true, in_fgts_base: true, in_irrf_base: true,

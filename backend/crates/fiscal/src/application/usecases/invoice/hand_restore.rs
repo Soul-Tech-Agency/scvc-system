@@ -8,9 +8,9 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::file_content::file_bytes;
-use super::update::{FinanceTitleGuard, HAS_TITLE};
+use super::update::{FinanceTitleGuard, has_purchase};
 use crate::application::gateways::note_reader::NoteReader;
-use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::ports::finance_directory::{FinanceDirectory, PurchaseRef};
 use crate::application::repositories::traits::import_repository::{
     FilePlace, KeyedNote, NoteFile, NoteOutcome, NoteWrite, XmlChange,
 };
@@ -124,6 +124,20 @@ async fn stored_digest(
         .map(|digest| digest.as_str().to_string()))
 }
 
+/// The purchase a removed note comes back linked to: the one opened from it, or the one it had
+/// when it was removed, while that one isn't canceled (#154, AC-47).
+pub async fn kept_purchase(
+    finance: &dyn FinanceDirectory,
+    company_id: Uuid,
+    note: &KeyedNote,
+) -> Result<Option<Uuid>, UseCaseError> {
+    Ok(finance
+        .purchase_of_note(company_id, note.invoice_id, note.purchase_id)
+        .await?
+        .filter(PurchaseRef::holds_its_note)
+        .map(|purchase| purchase.id))
+}
+
 pub async fn restore_removed(
     sources: &RestoreSources<'_>,
     actor: &Actor,
@@ -198,13 +212,20 @@ pub async fn restore_removed(
         }
         None => None,
     };
+    let kept = kept_purchase(sources.finance.as_ref(), company_id, note).await?;
+    if let (Some(kept), Some(asked)) = (kept, input.link)
+        && asked != InvoiceOperation::Purchase(kept)
+    {
+        return Err(has_purchase(actor, kept));
+    }
+    let link = kept.map(InvoiceOperation::Purchase).or(input.link);
     let write = NoteWrite::Change {
         invoice_id: note.invoice_id,
         restore: true,
         xml: xml_change,
         details: None,
         pdf,
-        link: input.link,
+        link,
     };
     let mut actions = vec![
         ActionPerformed::new(actor, "fiscal.invoice.restore", "invoice", note.invoice_id)
@@ -216,16 +237,23 @@ pub async fn restore_removed(
                 "signature": signature,
             })),
     ];
-    if let Some(link) = input.link {
+    let linked = note.purchase_id.map(InvoiceOperation::Purchase);
+    if link != linked {
+        let shown = |link: Option<InvoiceOperation>| {
+            json!({
+                "operation": link.map(|link| link.kind().as_str()),
+                "operation_id": link.map(|link| link.id()),
+            })
+        };
         actions.push(
             ActionPerformed::new(actor, "fiscal.invoice.update", "invoice", note.invoice_id)
-                .before(json!({ "operation": null, "operation_id": null }))
-                .after(json!({ "operation": link.kind().as_str(), "operation_id": link.id() })),
+                .before(shown(linked))
+                .after(shown(link)),
         );
     }
     let guard = FinanceTitleGuard {
         finance: sources.finance.clone(),
-        company_id,
+        actor,
     };
     match sources
         .invoices
@@ -239,13 +267,10 @@ pub async fn restore_removed(
         .await?
     {
         NoteOutcome::Written { .. } => {}
-        NoteOutcome::TitleHeld => {
-            return Err(UseCaseError::Domain(DomainError::Rule {
-                code: "invoice_has_title",
-                message: HAS_TITLE.to_string(),
-            }));
-        }
-        NoteOutcome::KeyTaken | NoteOutcome::Gone | NoteOutcome::Stale => {
+        NoteOutcome::KeyTaken
+        | NoteOutcome::Gone
+        | NoteOutcome::Stale
+        | NoteOutcome::MonthClosed => {
             return Err(UseCaseError::Repository(
                 shared_kernel::RepositoryError::Conflict("fiscal.invoices".into()),
             ));

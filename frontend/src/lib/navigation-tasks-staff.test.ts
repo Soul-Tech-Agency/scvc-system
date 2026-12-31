@@ -22,9 +22,13 @@ describe("tasks and staff entries", () => {
     const sections = visibleNavigation(kind, owner, NAV_ITEMS, { isEmployee: true });
     expect(section(sections, "my_work")).toEqual(["Início", "Meu ponto"]);
     expect(section(sections, "tasks")).toEqual([
+      "Hoje",
       "Minhas tarefas",
+      "Vistoria",
       "Tarefas",
       "Observações",
+      "Relatório do dia",
+      "Rotinas",
       "Áreas e setores",
     ]);
     expect(section(sections, "team")).toEqual(["Funcionários", "Ponto"]);
@@ -49,7 +53,7 @@ describe("tasks and staff entries", () => {
         .flatMap((each) => each.items)
         .map((item) => item.label);
     expect(labels()).toEqual(["Início", "Meu ponto", "Minhas tarefas"]);
-    expect(labels("product:read")).toEqual(expect.arrayContaining(["Produtos", "Dados da companhia"]));
+    expect(labels("product:read")).toEqual(expect.arrayContaining(["Produtos", "Hoje", "Dados da companhia"]));
     expect(labels("product:read", "stock_balance:read")).toContain("Dashboard");
   });
 
@@ -58,8 +62,10 @@ describe("tasks and staff entries", () => {
       "farm",
       restricted("task:read", "observation:read", "employee:read", "time_punch:read"),
     );
-    expect(section(sections, "tasks")).toEqual(["Minhas tarefas", "Tarefas", "Observações"]);
+    expect(section(sections, "tasks")).toEqual(["Hoje", "Minhas tarefas", "Tarefas", "Observações", "Relatório do dia"]);
     expect(section(sections, "team")).toEqual(["Funcionários", "Ponto"]);
+    expect(section(visibleNavigation("farm", restricted("routine:read")), "tasks")).toEqual(["Hoje", "Minhas tarefas", "Rotinas"]);
+    expect(section(visibleNavigation("farm", restricted("routine:create")), "tasks")).toEqual(["Hoje", "Minhas tarefas"]);
   });
 
   it.each(["sector:create", "sector:update", "sector:delete"])(
@@ -71,11 +77,14 @@ describe("tasks and staff entries", () => {
     },
   );
 
-  it("does not draw Hoje, Vistoria, Relatório do dia or Rotinas", () => {
-    const labels = NAV_ITEMS.map((item) => item.label);
-    for (const missing of ["Hoje", "Vistoria", "Relatório do dia", "Rotinas"]) {
-      expect(labels).not.toContain(missing);
-    }
+  it("shows Vistoria to who records observations, and opens on it when there is no other work", () => {
+    expect(section(visibleNavigation("farm", restricted("observation:create")), "tasks")).toEqual([
+      "Hoje",
+      "Minhas tarefas",
+      "Vistoria",
+    ]);
+    expect(homeHref("farm", restricted("observation:create"))).toBe("/tarefas/vistoria");
+    expect(homeHref("farm", restricted("observation:create", "field:read"))).toBe("/lavoura/talhoes");
   });
 
   it.each([
@@ -84,14 +93,33 @@ describe("tasks and staff entries", () => {
     ["/tarefas/nova", "/tarefas"],
     ["/tarefas/7f0c", "/tarefas"],
     ["/tarefas/7f0c/editar", "/tarefas"],
+    ["/tarefas/hoje", "/tarefas/hoje"],
     ["/tarefas/minhas", "/tarefas/minhas"],
+    ["/tarefas/vistoria", "/tarefas/vistoria"],
     ["/tarefas/observacoes/7f0c", "/tarefas/observacoes"],
+    ["/tarefas/relatorio", "/tarefas/relatorio"],
+    ["/tarefas/rotinas", "/tarefas/rotinas"],
+    ["/tarefas/rotinas/nova", "/tarefas/rotinas"],
+    ["/tarefas/rotinas/7f0c", "/tarefas/rotinas"],
+    ["/tarefas/execucoes", "/tarefas/rotinas"],
+    ["/tarefas/execucoes/7f0c", "/tarefas/rotinas"],
     ["/tarefas/areas", "/tarefas/areas"],
     ["/tarefas/setores/novo", "/tarefas/areas"],
     ["/funcionarios/7f0c/ponto/2026-10/folha", "/funcionarios"],
     ["/meu-ponto", "/meu-ponto"],
   ])("marks %s under %s", (pathname, href) => {
     expect(activeNavHref(pathname, NAV_ITEMS)).toBe(href);
+  });
+
+  it("marks Hoje on a routine's run for who doesn't see Rotinas", () => {
+    const active = (...permissions: string[]) =>
+      activeNavHref(
+        "/tarefas/execucoes/7f0c",
+        visibleNavigation("farm", restricted(...permissions)).flatMap(({ items }) => items),
+      );
+    expect(active("task:read")).toBe("/tarefas/hoje");
+    expect(active("task:read", "routine:read")).toBe("/tarefas/rotinas");
+    expect(active()).toBeNull();
   });
 
   it("sends an employee with nothing else to Início, and a member with nothing to Início too", () => {

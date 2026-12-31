@@ -70,6 +70,17 @@ describe("CompanyExportsPage polling, with the real 15-second window", () => {
     expect(queries).toHaveLength(asked);
   });
 
+  it("asks only once when the only file is not going to be built", async () => {
+    const queries = serveExports([exportsPage([aBuildingExport({ refusal: "Nada foi apagado." })])]);
+    renderExportsPage(<CompanyExportsPage />);
+    await screen.findByText("Não montado");
+
+    await advance(12 * 60_000);
+
+    expect(queries).toHaveLength(1);
+    expect(screen.queryByText(STILL_BUILDING)).not.toBeInTheDocument();
+  });
+
   it("announces every file that became ready in the same answer", async () => {
     serveExports([
       exportsPage([building, otherBuilding]),

@@ -16,6 +16,14 @@ export function hasReimbursement(title: { installments: readonly Pick<Installmen
   return title.installments.some((installment) => Boolean(installment.reimbursement));
 }
 
+export function sameCreditorAs(title: { installments: readonly Pick<Installment, "number" | "reimbursement">[] }, number: number): number {
+  const chosen = title.installments.find((each) => each.number === number)?.reimbursement;
+  const first = title.installments.find(
+    (each) => each.reimbursement?.partner_id === chosen?.partner_id && each.reimbursement?.paid_on === chosen?.paid_on,
+  );
+  return first?.number ?? number;
+}
+
 export function installmentsForOther(title: {
   kind: string;
   origin: string;

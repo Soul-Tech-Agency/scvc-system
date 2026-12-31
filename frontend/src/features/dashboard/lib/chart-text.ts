@@ -1,5 +1,6 @@
 import { MONTH_SHORT_NAMES, spokenMonth, yearMonthParts } from "@/lib/month";
 import { cropLabel } from "@/lib/product-categories";
+import { harvestText } from "@/lib/records/harvests";
 
 import type {
   BarName,
@@ -15,7 +16,9 @@ import type {
   ChartSeries,
 } from "../api/chart-types";
 import { CHART_DEFINITIONS } from "./chart-model";
-import { CARD, CHART, CHART_NOTES, COMPANY_STOCK, EMPTY_CHARTS, OFFSETS, SCALE_NOTE, SERIES, WORDS } from "./texts";
+import { MONEY } from "./chart-scale";
+import { formatFigure } from "./figure";
+import { CARD, CHART, CHART_NOTES, COMPANY_STOCK, EMPTY_CHARTS, ENCONTRO_PART, OFFSETS, SCALE_NOTE, SERIES, WORDS } from "./texts";
 
 const SHORT_NAME = 3;
 const LEFT_OUT: readonly ChartNote[] = [
@@ -41,7 +44,12 @@ function categoryKind({ ready }: ChartCard, names: ChartNames): CategoryKind | u
 }
 
 export function noteTexts(
-  { notes, empty, chosen }: Pick<ChartData, "notes" | "empty"> & Partial<Pick<ChartData, "chosen">>,
+  {
+    notes,
+    empty,
+    chosen,
+    encontro_amount,
+  }: Pick<ChartData, "notes" | "empty"> & Partial<Pick<ChartData, "chosen" | "encontro_amount">>,
   card: ChartCard,
   names: ChartNames,
 ): string[] {
@@ -51,8 +59,9 @@ export function noteTexts(
     .flatMap((note) => {
       if (note === "offsets_included") return [OFFSETS[kind ?? "unknown"]];
       if (note !== "company_stock") return [CHART_NOTES[note]];
-      return [chosen?.harvest ? COMPANY_STOCK.of(nameText(chosen.harvest)) : COMPANY_STOCK.all];
+      return [chosen?.harvest ? COMPANY_STOCK.of(harvestText(nameText(chosen.harvest))) : COMPANY_STOCK.all];
     });
+  if (encontro_amount) texts.push(ENCONTRO_PART(formatFigure(encontro_amount, MONEY.unit, MONEY.format).text));
   return card.ready.chart === "scale_movement_by_month" ? [...texts, SCALE_NOTE] : texts;
 }
 

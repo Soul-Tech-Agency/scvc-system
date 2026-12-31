@@ -57,6 +57,7 @@ pub trait UploadPrecheck: Send + Sync {
 | `payroll_run_document` | `POST /payroll/runs/{id}/documents` | PDF (20 MB) |
 | `tasks_task_file` | `POST /tasks/{id}/files` | JPEG, PNG, WebP (10 MB), PDF (20 MB), ZIP (20 MB): only a DOCX or an XLSX, told when it is attached |
 | `procurement_quote_file` | `POST /purchase-requests/{id}/quotes/{quote_id}/files` | as `tasks_task_file` |
+| `tasks_observation_attachment` | `POST /observations/{id}/attachments` | JPEG, PNG, WebP (10 MB), MP4, MOV, WebM (60 MB) |
 
 - `UploadPrecheck` is read-only and answers the codes and texts of the route's own checks before the body. It returns the `UploadTargetKey`: the SHA-256 of the target's canonical form, which the route computes the same way, so a staged file is bound to one record.
 - The route claims after its own checks before the body, reads `StagedFile.body` as it reads the request's file, calls `settle` after its commit, and `release` when nothing was saved. `settle` and `release` with a lease no longer held change nothing.
@@ -67,7 +68,7 @@ pub trait UploadPrecheck: Send + Sync {
 
 ## Word and Excel
 
-`office_turn()` waits for one of the 2 checks the process runs at once: take it before reading the file. `office_type(&turn, bytes)` (feature `office`) then answers `Docx`, `Xlsx`, or `None` for anything else, a file with macros included. It reads the archive's directory and `[Content_Types].xml` only (ADR 0054 D5): at most 2,000 entries, a 1 MB directory and 1 MB of that part once open; no ZIP64, no encryption, no repeated name, no data around the archive. It proves the type, not that the file is harmless, so these files are only downloaded.
+`office_turn()` waits for one of the 2 checks the process runs at once: take it before reading the file. `office_type(&turn, bytes)` (feature `office`) then answers `Docx`, `Xlsx`, or `None` for anything else, a file with macros included. It reads the archive's directory and `[Content_Types].xml` only (ADR 0054 D5): at most 2,000 entries, a 1 MB directory and 1 MB of that part once open; no ZIP64, no encryption, no repeated name, no data around the archive. It proves the type, not that the file is harmless, so these files are only downloaded. The payroll import alone reads an Excel's cells, each part under a size cap and `nfe::depth::within_spreadsheet_limits`.
 
 ## Keys
 
@@ -82,7 +83,7 @@ Built by `app` (`app/src/gateways/`) from the `S3_*` variables (see Environment 
 
 | Implementation | Where | What it does |
 |---|---|---|
-| `S3FileStorage` | production, and development with every `S3_*` set | `rusty-s3` with path-style URLs (`<endpoint>/<bucket>/<key>`) signed for one hour, over `reqwest` without redirects. `put` is a multipart upload in 8 MiB parts (up to 10,000 parts, 80 GB), completed only after the whole body arrives and aborted on any failure; a completion answered with an `<Error>` body is a failure. `delete_prefix` lists the prefix (`ListObjectsV2`) and deletes in batches of up to 1,000 (`DeleteObjects`). Timeouts: 10 s to connect, 60 s between reads, 30 s per control request, 5 min per part; a download has no total limit |
+| `S3FileStorage` | production, and development with every `S3_*` set | `rusty-s3` with path-style URLs (`<endpoint>/<bucket>/<key>`) signed for one hour, over `reqwest` without redirects. `put` is a multipart upload in 8 MiB parts (up to 10,000 parts, 80 GB), completed only after the whole body arrives and aborted on any failure; a completion answered with an `<Error>` body is a failure. `delete_prefix` lists the prefix (`ListObjectsV2`) and deletes in batches of up to 1,000 (`DeleteObjects`). Timeouts: 10 s to connect, 60 s between reads, 30 s per control request, 5 min per part; a download waits up to 5 s for its answer to start, and its body has no total limit |
 | the folder storage | development with no `S3_*` set | the gitignored folder `backend/.local-storage/`; a warning is logged |
 
 - Server-side encryption: with `S3_SERVER_SIDE_ENCRYPTION` on, the upload asks for `x-amz-server-side-encryption: AES256` (signed). It is off by default, because not every S3-compatible provider takes the header (some, like R2, encrypt every object at rest on their own). Turn it on only for a provider whose documentation says it supports SSE-S3 (`AES256`).
@@ -109,7 +110,7 @@ Built by `app` (`app/src/gateways/`) from the `S3_*` variables (see Environment 
 
 ### On the device
 
-The frontend reduces every photo before sending it: at most 2,048 px on the long side, as JPEG. The re-encoding also drops the photo's metadata (the GPS position, the phone's model), which is never kept. A HEIC photo becomes JPEG too: decoded by the browser when it can, otherwise by the converter of the finance documents (`frontend/src/lib/heic.ts`), downloaded only then; only a damaged one is refused. The download (60 s) and the conversion (30 s) have separate limits; a download that fails or takes too long never calls the photo unreadable: "A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página.", and a new try goes on with the download still in progress, or starts it again when it failed. The 10 MB are measured after the conversion. A video goes as recorded, and the frontend refuses one above 60 MB before sending it.
+The frontend reduces every photo before sending it: at most 2,048 px on the long side, as JPEG. The re-encoding also drops the photo's metadata (the GPS position, the phone's model), which is never kept. A HEIC photo becomes JPEG too: decoded by the browser when it can, otherwise by the converter of the finance documents (`frontend/src/lib/heic.ts`), downloaded only then; only a damaged one is refused. The download (60 s) and the conversion (30 s) have separate limits; a download that fails or takes too long never calls the photo unreadable: "A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página.", and a new try goes on with the download still in progress, or starts it again when it failed. The 10 MB are measured after the conversion. A video goes without the place where it was filmed, and the frontend refuses one above 60 MB before sending it.
 
 ### Sending
 

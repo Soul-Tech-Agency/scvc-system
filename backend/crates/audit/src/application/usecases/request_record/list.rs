@@ -60,6 +60,7 @@ impl ListRequestRecordsUseCase {
             method: filter::method(request.method.as_deref())?,
             status: filter::status(request.status)?,
             assistant_connection_id: request.assistant_connection_id,
+            without_documents: actor.caller().assistant_connection_id().is_some(),
         };
 
         let records = self

@@ -195,8 +195,11 @@ impl TransferBetweenAccountsUseCase {
 
 #[cfg(test)]
 mod tests {
+    use chrono::Duration;
+
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, personal_values};
+    use crate::enterprise::value_objects::calendar::today;
 
     fn request(from: Uuid, to: Uuid, occurred_on: &str) -> TransferBetweenAccountsRequest {
         TransferBetweenAccountsRequest {
@@ -293,6 +296,28 @@ mod tests {
                 .await,
             Err(UseCaseError::NotFound("account"))
         ));
+    }
+
+    #[tokio::test]
+    async fn no_transfer_after_today() {
+        let kit = Kit::new();
+        let cash = kit.account("Caixa", 0);
+        let bank = kit.account("Sicredi", 0);
+        let request = TransferBetweenAccountsRequest {
+            occurred_on: today() + Duration::days(1),
+            ..request(cash.id(), bank.id(), "2026-03-10")
+        };
+
+        assert!(matches!(
+            TransferBetweenAccountsUseCase::new(kit.repositories.clone())
+                .handle(&kit.owner(), request)
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "occurred_on",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
     }
 
     #[tokio::test]

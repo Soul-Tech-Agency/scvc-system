@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { useForm, useWatch, type Control } from "react-hook-form";
+import { useForm, useFormState, useWatch, type Control } from "react-hook-form";
 
 import { AccessKeyInput } from "@/components/shared/fiscal-inputs";
 import { DateInput } from "@/components/shared/date-input";
@@ -16,7 +16,7 @@ import { EarlierRecordActions } from "@/components/shared/earlier-record-actions
 import { ErrorAlert } from "@/components/shared/error-state";
 import { FileInput } from "@/components/shared/file-input";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { FormField } from "@/components/shared/form-field";
+import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { Document, FileSize, Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -25,17 +25,19 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { isInvalidNumber } from "@/lib/form-schemas";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
-import { downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
+import { downloadInvoiceFile, type Invoice, type InvoiceOperation } from "@/lib/records/invoices";
 import { safeReturnPath } from "@/lib/return-path";
 import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
@@ -45,11 +47,15 @@ import {
   invoiceQueryOptions,
   useAttachInvoice,
   useUpdateInvoice,
+  type AttachedInvoice,
   type UpdateInvoiceBody,
 } from "../api/invoices";
-import { operationKeys } from "../api/operations";
+import { operationKeys, useOperation } from "../api/operations";
+import { findAttachedNote } from "../lib/attached-note";
 import { fileOf, hasReceivedXml, invoiceHref, isIssued } from "../lib/invoice-view";
-import { INVOICE_KINDS, INVOICE_KIND_LABELS, asInvoiceKind, asInvoiceOperation } from "../lib/labels";
+import { INVOICE_KINDS, INVOICE_KIND_LABELS, OPERATION_READ_PERMISSIONS, asInvoiceKind, asInvoiceOperation } from "../lib/labels";
+import type { NotePurchase } from "../lib/note-import-fields";
+import { purchaseOpenedFrom } from "../lib/note-purchase";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   EMPTY_INVOICE_NOTE,
@@ -64,9 +70,19 @@ import {
   type InvoiceNoteValues,
   type TypedInvoiceFields,
 } from "../schemas/invoice-attach-schema";
-import { OperationText, useOperationTarget } from "./operation-link";
-import { BlocksSkeleton, ErrorNotice, ReadOnlyNotice, REFRESH_LABEL, AlertButton, TitleSkeleton } from "./page-parts";
+import { NotePurchaseText, OperationText, useOperationTarget } from "./operation-link";
+import {
+  AlertButton,
+  BlocksSkeleton,
+  ErrorNotice,
+  FilesDoNotChangeText,
+  InfoNotice,
+  REFRESH_LABEL,
+  ReadOnlyNotice,
+  TitleSkeleton,
+} from "./page-parts";
 import { OperationPicker } from "./operation-picker";
+import { RestoredNoteDialog, restoredNoteLines } from "./restored-note-dialog";
 import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -100,20 +116,68 @@ export const ATTACH_TEXTS = {
   saving: "Salvando…",
   attached: "Nota anexada.",
   saved: "Alterações salvas.",
-  duplicate: "Já existe uma nota com esta chave de acesso.",
   searchList: "Procurar na lista de notas",
   seeList: "Ver notas",
-  filesFixed: "Os arquivos não mudam. Para trocar um arquivo, remova a nota e anexe de novo.",
+  keepUnverified: "Manter esta nota marcada como “Assinatura não verificada”",
+  keepUnverifiedHelp: "Só anexe se você conhece quem enviou o arquivo.",
   receivedXml: "XML recebido",
   receivedPdf: "PDF recebido",
   downloadXml: "Baixar XML",
   downloadPdf: "Baixar PDF",
   operation: "A que a nota se refere",
+  hasPurchase: "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.",
 } as const;
 
 const KIND_OPTIONS = INVOICE_KINDS.map((value) => ({ value, label: INVOICE_KIND_LABELS[value] }));
 
-const HANDLED_CODES = ["conflict", "not_found", "invoice_read_from_xml", "invoice_issued", "gateway_error"];
+const LINK_TARGETS: Readonly<Record<InvoiceOperation, string>> = {
+  purchase: "à compra",
+  input_purchase: "à compra",
+  freight: "ao frete",
+  sale: "à venda",
+};
+
+const LINKED_HERE: Readonly<Record<InvoiceOperation, string>> = {
+  purchase: "a esta compra",
+  input_purchase: "a esta compra",
+  freight: "a este frete",
+  sale: "a esta venda",
+};
+
+type OperationLink = { operation: InvoiceOperation; operation_id: string | null };
+type NoteLink = { href: string; label: string };
+
+function duplicateOf(
+  { operation, operation_id: operationId }: InvoiceNoteValues,
+  note: Invoice | null,
+  access: { read: boolean; edit: boolean },
+  returnPath: string | null,
+): { message: string; link: NoteLink | null } {
+  const target = operation ? LINK_TARGETS[operation] : "a uma compra, venda ou frete";
+  const askEditor = `Peça a quem pode editar notas para ligar ${target}.`;
+  if (!note) {
+    return {
+      message: access.edit
+        ? `Esta nota já está no sistema. Abra a nota na lista e use “Editar” para ligar ${target}.`
+        : `Esta nota já está no sistema. ${askEditor}`,
+      link: access.read ? { href: LIST_PATH, label: ATTACH_TEXTS.searchList } : null,
+    };
+  }
+  const already = `A nota ${note.number} já está no sistema`;
+  const open = { href: invoiceHref(note), label: `Abrir a nota ${note.number}` };
+  if (!operation || !operationId) return { message: `${already}.`, link: open };
+  if (note.operation_id === operationId) return { message: `${already}, ligada ${LINKED_HERE[operation]}.`, link: open };
+  if (note.operation_id) return { message: `${already}, ligada a outro registro.`, link: open };
+  if (!access.edit) return { message: `${already}. ${askEditor}`, link: open };
+  const query = new URLSearchParams({ operacao: operation, operacao_id: operationId });
+  if (returnPath) query.set("retorno", returnPath);
+  return {
+    message: `${already}, sem vínculo.`,
+    link: { href: `${invoiceHref(note)}/editar?${query.toString()}`, label: `Ligar ${target}` },
+  };
+}
+
+const HANDLED_CODES = ["conflict", "invoice_has_purchase", "not_found", "invoice_read_from_xml", "invoice_issued", "gateway_error"];
 
 const EDIT_API_ERRORS: ApiErrorOptions<InvoiceNoteInput> = {
   codes: { ...Object.fromEntries(HANDLED_CODES.map((code) => [code, "none" as const])), gateway_error: "toast" },
@@ -124,6 +188,9 @@ function attachApiErrors(withXml: boolean): ApiErrorOptions<InvoiceNoteInput> {
     codes: {
       ...REGISTER_KEY_ERRORS,
       conflict: withXml ? "none" : "access_key",
+      conflicting_content: "xml",
+      signature_not_verified: "xml",
+      invoice_has_purchase: "alert",
       not_found: "alert",
       invoice_read_from_xml: "alert",
       invoice_issued: "alert",
@@ -133,7 +200,7 @@ function attachApiErrors(withXml: boolean): ApiErrorOptions<InvoiceNoteInput> {
 }
 
 type InvoiceControl = Control<InvoiceNoteInput, unknown, InvoiceNoteValues>;
-type TopAlert = { message: string; search: boolean; refresh: boolean };
+type TopAlert = { message: string; link: NoteLink | null; refresh: boolean };
 
 function chosenXml(value: InvoiceNoteInput["xml"]): boolean {
   return value instanceof File || isInvalidNumber(value);
@@ -154,7 +221,7 @@ function typedParts(typed: TypedInvoiceFields | null): Record<string, string> {
   };
 }
 
-function NoteFields({ control }: { control: InvoiceControl }) {
+function NoteFields({ control, duplicateLink }: { control: InvoiceControl; duplicateLink?: NoteLink | null }) {
   const kind = useWatch({ control, name: "kind" });
   return (
     <div className="flex flex-col gap-4">
@@ -165,7 +232,9 @@ function NoteFields({ control }: { control: InvoiceControl }) {
         label={ATTACH_TEXTS.accessKey}
         optional={kind === "other"}
         errorHint={(type) =>
-          type === "conflict" ? <TextLink href={LIST_PATH}>{ATTACH_TEXTS.searchList}</TextLink> : null
+          type === "conflict" && duplicateLink ? (
+            <TextLink href={duplicateLink.href}>{duplicateLink.label}</TextLink>
+          ) : null
         }
         render={({ field, controlProps }) => (
           <AccessKeyInput
@@ -287,6 +356,7 @@ function IssuerFields({ control }: { control: InvoiceControl }) {
 function typedSteps(
   control: InvoiceControl,
   appliesWhen: (values: InvoiceNoteInput) => boolean,
+  duplicateLink?: NoteLink | null,
 ): StepDefinition<InvoiceNoteInput>[] {
   return [
     {
@@ -295,7 +365,7 @@ function typedSteps(
       fields: ["kind", "access_key", "number", "series"],
       sensitive: [{ name: "access_key", label: ATTACH_TEXTS.accessKey }],
       appliesWhen,
-      render: () => <NoteFields control={control} />,
+      render: () => <NoteFields control={control} duplicateLink={duplicateLink} />,
     },
     {
       id: "emitente",
@@ -316,14 +386,13 @@ function useTopAlert(editing: boolean) {
   const [alert, setAlert] = useState<TopAlert | null>(null);
   const handle = (error: unknown, typed: boolean) => {
     if (!isApiError(error)) return;
-    if (error.code === "conflict") {
-      const message = error.message || ATTACH_TEXTS.duplicate;
-      if (!typed || editing) setAlert({ message, search: !editing, refresh: editing });
+    if (error.code === "conflict" || error.code === "invoice_has_purchase") {
+      if (!typed || editing) setAlert({ message: error.message, link: null, refresh: editing });
     } else if (error.code === "not_found") {
-      setAlert({ message: error.message, search: false, refresh: false });
+      setAlert({ message: error.message, link: null, refresh: false });
       void queryClient.invalidateQueries({ queryKey: operationKeys.all });
     } else if (error.code === "invoice_read_from_xml" || error.code === "invoice_issued") {
-      setAlert({ message: error.message, search: false, refresh: false });
+      setAlert({ message: error.message, link: null, refresh: false });
     }
   };
   return { alert, setAlert, handle };
@@ -332,9 +401,29 @@ function useTopAlert(editing: boolean) {
 function TopAlertView({ alert, onRefresh }: { alert: TopAlert; onRefresh: () => void }) {
   return (
     <ErrorNotice message={alert.message}>
-      {alert.search ? <TextLink href={LIST_PATH}>{ATTACH_TEXTS.searchList}</TextLink> : null}
+      {alert.link ? <TextLink href={alert.link.href}>{alert.link.label}</TextLink> : null}
       {alert.refresh ? <AlertButton onClick={onRefresh}>{REFRESH_LABEL}</AlertButton> : null}
     </ErrorNotice>
+  );
+}
+
+function KeepUnverifiedField({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  const id = useId();
+  return (
+    <Field orientation="horizontal" className="min-h-11">
+      <Checkbox
+        id={id}
+        checked={checked}
+        aria-describedby={`${id}-help`}
+        onCheckedChange={(next) => onChange(next === true)}
+      />
+      <FieldContent>
+        <FieldLabel htmlFor={id} className="wrap-anywhere">
+          {ATTACH_TEXTS.keepUnverified}
+        </FieldLabel>
+        <FieldDescription id={`${id}-help`}>{ATTACH_TEXTS.keepUnverifiedHelp}</FieldDescription>
+      </FieldContent>
+    </Field>
   );
 }
 
@@ -346,6 +435,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
   const canReadNotes = useCan("invoice:read");
+  const canUpdateNotes = useCan("invoice:update");
   const filesHelpId = useId();
   const canLink = useCan("invoice:create");
   const presetOperation = canLink ? asInvoiceOperation(operation) : null;
@@ -361,41 +451,67 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
     },
     shouldUnregister: false,
   });
-  const xml = useWatch({ control: form.control, name: "xml" });
-  const [duplicate, setDuplicate] = useState<string | null>(null);
+  const [xml, linkedTo] = useWatch({ control: form.control, name: ["xml", "operation_id"] });
+  const [refused, setRefused] = useState<(ReturnType<typeof duplicateOf> & { sent: InvoiceNoteValues }) | null>(null);
+  const duplicate = refused && refused.sent.xml === xml && refused.sent.operation_id === linkedTo ? refused : null;
+  const [doubt, setDoubt] = useState<{ xml: File; reason: string; keep: boolean } | null>(null);
+  const unverified = doubt?.xml === xml ? doubt : null;
+  const [restoredNote, setRestoredNote] = useState<{ invoice: AttachedInvoice; lines: string[] } | null>(null);
 
   const leave = () => router.push(returnPath ?? LIST_PATH);
 
   const onSubmit = async (values: InvoiceNoteValues) => {
-    setDuplicate(null);
+    setRefused(null);
     const fields: Record<string, string> = {
       ...typedParts(values.typed),
       ...(canLink && values.operation && values.operation_id
         ? { operation: values.operation, operation_id: values.operation_id }
         : {}),
+      ...(unverified?.keep ? { keep_unverified_signature: "true" } : {}),
     };
     try {
-      const { invoice, alreadySaved } = await attach.mutateAsync({
+      const { invoice, alreadySaved, restored, ignored } = await attach.mutateAsync({
         xml: values.xml,
         pdf: values.pdf,
         fields,
         answerLost: answerLost.current,
       });
       answerLost.current = false;
-      if (!outcome.hasLeft() || getActiveCompanyId() === companyId) outcome.saved(alreadySaved, ATTACH_TEXTS.attached);
+      const noteHasXml =
+        ignored.includes("fields") && canReadNotes
+          ? await queryClient.fetchQuery(invoiceQueryOptions(invoice.id)).then(hasReceivedXml, () => null)
+          : null;
+      const lines = restored ? restoredNoteLines(invoice, ignored, values, noteHasXml) : null;
+      if (lines && !outcome.hasLeft()) {
+        setRestoredNote({ invoice, lines });
+        return;
+      }
+      if (!outcome.hasLeft() || getActiveCompanyId() === companyId) {
+        outcome.saved(alreadySaved, lines?.[0] ?? ATTACH_TEXTS.attached);
+      }
       router.push(returnPath ?? invoiceHref(invoice));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (isApiError(error) && error.code === "conflict" && values.typed === null) {
-        setDuplicate(error.message || ATTACH_TEXTS.duplicate);
-      } else if (isApiError(error) && error.code === "not_found") {
+      if (isApiError(error) && error.code === "signature_not_verified" && values.xml) {
+        setDoubt({ xml: values.xml, reason: error.message, keep: false });
+      }
+      if (isApiError(error) && error.code === "not_found") {
         void queryClient.invalidateQueries({ queryKey: operationKeys.all });
       }
-      throw error;
+      if (!isApiError(error) || error.code !== "conflict") throw error;
+      const note = canReadNotes ? await findAttachedNote(values).catch(() => null) : null;
+      const found = duplicateOf(values, note, { read: canReadNotes, edit: canReadNotes && canUpdateNotes }, returnPath);
+      setRefused({ ...found, sent: values });
+      throw new ApiError({ status: error.status, code: error.code, message: found.message });
     }
   };
 
   const describe = (base: string | undefined) => [base, filesHelpId].filter(Boolean).join(" ");
+
+  const duplicateAlert =
+    duplicate && chosenXml(xml) ? (
+      <TopAlertView alert={{ ...duplicate, refresh: false }} onRefresh={() => setRefused(null)} />
+    ) : null;
 
   const steps: StepDefinition<InvoiceNoteInput>[] = [
     {
@@ -408,6 +524,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
       ],
       render: () => (
         <>
+          {canLink ? null : duplicateAlert}
           <p id={filesHelpId} className="text-sm text-muted-foreground">
             {ATTACH_TEXTS.filesHelp}
           </p>
@@ -416,6 +533,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
             name="xml"
             label={ATTACH_TEXTS.xml}
             optional
+            description={unverified?.reason}
             render={({ field, controlProps }) => (
               <FileInput
                 {...controlProps}
@@ -432,6 +550,12 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
               />
             )}
           />
+          {unverified ? (
+            <KeepUnverifiedField
+              checked={unverified.keep}
+              onChange={(keep) => setDoubt({ ...unverified, keep })}
+            />
+          ) : null}
           <FormField
             control={form.control}
             name="pdf"
@@ -457,7 +581,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
         </>
       ),
     },
-    ...typedSteps(form.control, (values) => !chosenXml(values.xml)),
+    ...typedSteps(form.control, (values) => !chosenXml(values.xml), duplicate?.link),
     ...(canLink
       ? [
           {
@@ -467,9 +591,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
             fields: ["operation", "operation_id"] as ("operation" | "operation_id")[],
             render: () => (
               <>
-                {duplicate ? (
-                  <TopAlertView alert={{ message: duplicate, search: true, refresh: false }} onRefresh={() => setDuplicate(null)} />
-                ) : null}
+                {duplicateAlert}
                 <OperationPicker preset={preset} />
               </>
             ),
@@ -516,6 +638,14 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
         apiErrors={attachApiErrors(chosenXml(xml))}
         hasPreset={hasPreset}
       />
+      {restoredNote ? (
+        <RestoredNoteDialog
+          lines={restoredNote.lines}
+          goesBack={returnPath !== null}
+          onSeeNote={canReadNotes ? () => router.push(invoiceHref(restoredNote.invoice)) : null}
+          onLeave={() => router.push(returnPath ?? invoiceHref(restoredNote.invoice))}
+        />
+      ) : null}
     </div>
   );
 }
@@ -537,11 +667,19 @@ function inputOf(invoice: Invoice): InvoiceNoteInput {
   };
 }
 
+function linkToMake(invoice: Invoice, asked: OperationLink | null): OperationLink | null {
+  const purchase = purchaseOpenedFrom(invoice);
+  if (!purchase) return invoice.operation_id === null ? asked : null;
+  if (!purchase.id || purchase.id === invoice.operation_id) return null;
+  return { operation: "purchase", operation_id: purchase.id };
+}
+
 function changesOf(values: InvoiceNoteValues, invoice: Invoice): UpdateInvoiceBody {
   const body: UpdateInvoiceBody = {};
   if (values.operation !== asInvoiceOperation(invoice.operation) || values.operation_id !== invoice.operation_id) {
     body.operation = values.operation;
     body.operation_id = values.operation_id;
+    body.expected_operation_id = invoice.operation_id;
   }
   const typed = values.typed;
   if (typed) {
@@ -585,7 +723,9 @@ function FilesList({ invoice }: { invoice: Invoice }) {
           </li>
         ) : null}
       </ul>
-      <p className="text-sm text-muted-foreground">{ATTACH_TEXTS.filesFixed}</p>
+      <p className="text-sm text-muted-foreground">
+        <FilesDoNotChangeText invoice={invoice} />
+      </p>
     </>
   );
 }
@@ -601,23 +741,54 @@ function FilesFixed({ invoice }: { invoice: Invoice }) {
   );
 }
 
-function EditForm({ invoice }: { invoice: Invoice }) {
+function PurchaseFixed({ purchase }: { purchase: NotePurchase }) {
+  const errorId = useId();
+  const { errors } = useFormState<InvoiceNoteInput>({ name: "operation_id" });
+  const refusal = errors.operation_id?.message;
+  return (
+    <div className="flex flex-col gap-2">
+      {purchase.id ? <NotePurchaseText purchase={purchase} /> : null}
+      <p className="text-sm text-muted-foreground">{ATTACH_TEXTS.hasPurchase}</p>
+      {refusal ? <FieldErrorMessage id={errorId} message={refusal} /> : null}
+    </div>
+  );
+}
+
+function EditForm({
+  invoice,
+  link,
+  returnPath,
+}: {
+  invoice: Invoice;
+  link: OperationLink | null;
+  returnPath: string | null;
+}) {
   const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdateInvoice(invoice.id);
+  const [shown, setShown] = useState(invoice);
+  const alertRef = useRef<HTMLDivElement>(null);
   const typedAllowed = !hasReceivedXml(invoice);
+  const linking = linkToMake(invoice, link);
+  const purchase = purchaseOpenedFrom(shown);
+  const asked = useOperation(linking?.operation ?? null, linking?.operation_id ?? null, { enabled: !purchase });
   const form = useForm<InvoiceNoteInput, unknown, InvoiceNoteValues>({
     resolver: zodResolver(invoiceNoteSchema({ files: false, typed: typedAllowed ? "always" : "never" })),
     mode: "onTouched",
-    defaultValues: inputOf(invoice),
+    defaultValues: { ...inputOf(invoice), ...linking },
   });
+  const chosen = useWatch({ control: form.control, name: "operation_id" });
   const top = useTopAlert(true);
-  const back = () => router.push(invoiceHref(invoice));
+  const back = () => router.push(returnPath ?? invoiceHref(invoice));
+
+  useEffect(() => {
+    if (top.alert) alertRef.current?.focus();
+  }, [top.alert]);
 
   const onSubmit = async (values: InvoiceNoteValues) => {
     top.setAlert(null);
     try {
-      await update.mutateAsync(changesOf(values, invoice));
+      await update.mutateAsync(changesOf(values, shown));
     } catch (error) {
       top.handle(error, false);
       throw error;
@@ -629,7 +800,8 @@ function EditForm({ invoice }: { invoice: Invoice }) {
   const refresh = async () => {
     const fresh = await queryClient.fetchQuery({ ...invoiceQueryOptions(invoice.id), staleTime: 0 }).catch(sayReadError);
     if (!fresh) return;
-    form.reset(inputOf(fresh));
+    setShown(fresh);
+    form.reset({ ...inputOf(fresh), ...linkToMake(fresh, null) });
     top.setAlert(null);
   };
 
@@ -644,15 +816,27 @@ function EditForm({ invoice }: { invoice: Invoice }) {
     {
       id: "vinculo",
       title: ATTACH_TEXTS.link,
-      optional: true,
+      optional: !purchase,
       fields: ["operation", "operation_id"],
-      render: () => <OperationPicker />,
+      render: () =>
+        purchase ? (
+          <PurchaseFixed purchase={purchase} />
+        ) : (
+          <OperationPicker preset={Boolean(linking?.operation_id)} linkedId={shown.operation_id} />
+        ),
     },
   ];
 
   return (
     <div className="flex flex-col gap-6">
-      {top.alert ? <TopAlertView alert={top.alert} onRefresh={() => void refresh()} /> : null}
+      {top.alert ? (
+        <div ref={alertRef} tabIndex={-1} className="scroll-mt-header">
+          <TopAlertView alert={top.alert} onRefresh={() => void refresh()} />
+        </div>
+      ) : null}
+      {linking?.operation_id && chosen === linking.operation_id && !isNotFound(asked.error) ? (
+        <InfoNotice>{`Salve para ligar esta nota ${LINK_TARGETS[linking.operation]}.`}</InfoNotice>
+      ) : null}
       <StepForm
         form={form}
         steps={steps}
@@ -701,7 +885,9 @@ function EditReadOnly({ invoice }: { invoice: Invoice }) {
   );
 }
 
-function InvoiceEdit({ id }: { id: string }) {
+type InvoiceEditProps = { id: string; link: OperationLink | null; returnPath: string | null };
+
+function InvoiceEdit({ id, link, returnPath }: InvoiceEditProps) {
   const router = useRouter();
   const canUpdate = useCan("invoice:update");
   const query = useQuery(invoiceQueryOptions(id));
@@ -739,7 +925,11 @@ function InvoiceEdit({ id }: { id: string }) {
     <div className="mx-auto w-full max-w-2xl">
       <DocumentTitle title={title} />
       <PageHeader title={title} breadcrumb={<PageBreadcrumb trail={TRAIL} current={title} />} />
-      {canUpdate ? <EditForm invoice={invoice} /> : <EditReadOnly invoice={invoice} />}
+      {canUpdate ? (
+        <EditForm invoice={invoice} link={link} returnPath={returnPath} />
+      ) : (
+        <EditReadOnly invoice={invoice} />
+      )}
     </div>
   );
 }
@@ -767,8 +957,28 @@ export function InvoiceAttachPage({
   );
 }
 
-export function InvoiceEditPage({ id }: { id: string }) {
+export function InvoiceEditPage({
+  id,
+  operation,
+  operationId,
+  returnPath,
+}: {
+  id: string;
+  operation?: string | null;
+  operationId?: string | null;
+  returnPath?: string | null;
+}) {
   const canRead = useCan("invoice:read");
   const canUpdate = useCan("invoice:update");
-  return canRead || canUpdate ? <InvoiceEdit id={id} /> : <ForbiddenState />;
+  const kind = asInvoiceOperation(operation);
+  const canReadKind = useCan(OPERATION_READ_PERMISSIONS[kind ?? "sale"]);
+  return canRead || canUpdate ? (
+    <InvoiceEdit
+      id={id}
+      link={kind && (operationId || canReadKind) ? { operation: kind, operation_id: operationId || null } : null}
+      returnPath={safeReturnPath(returnPath)}
+    />
+  ) : (
+    <ForbiddenState />
+  );
 }

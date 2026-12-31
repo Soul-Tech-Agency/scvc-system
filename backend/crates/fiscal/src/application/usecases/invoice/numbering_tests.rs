@@ -69,9 +69,11 @@ fn production_rival(company_id: Uuid) -> Invoice {
 fn request(world: &World) -> IssueInvoiceRequest {
     IssueInvoiceRequest {
         sale_id: world.sale_id,
+        recipient_document_id: None,
         additional_info: None,
         document_sha256: None,
         vehicles: Vec::new(),
+        confirm_second_note: false,
     }
 }
 
@@ -84,8 +86,10 @@ async fn a_production_note_takes_its_number_from_the_production_counter_only() {
             &actor(&world),
             PreviewInvoiceRequest::Issue {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -98,9 +102,11 @@ async fn a_production_note_takes_its_number_from_the_production_counter_only() {
             &actor(&world),
             IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -127,9 +133,11 @@ async fn a_homologation_note_leaves_the_production_counter_alone() {
             &actor(&world),
             IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -291,8 +299,10 @@ async fn an_empty_production_counter_refuses_a_production_issue_and_preview_befo
             &actor(&world),
             PreviewInvoiceRequest::Issue {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await;

@@ -39,6 +39,7 @@ export function aBrokerage(overrides: Partial<ContractBrokerageData> = {}): Cont
     broker_id: BROKER_ID,
     broker_name: "Valdemar",
     rate: { kind: "per_sack", value: 10 },
+    on_net: false,
     due_on: "2026-06-30",
     commissions_total: 9_575,
     title_id: BROKER_TITLE_ID,
@@ -76,6 +77,7 @@ export function aCommission(overrides: Partial<CommissionData> = {}): Commission
     earned_on: "2026-03-12",
     rate: { kind: "per_sack", value: 10 },
     value: 5_000,
+    open_amount: 5_000,
     status: "earned",
     due_on: "2026-06-30",
     title_id: BROKER_TITLE_ID,
@@ -420,6 +422,8 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     has_settlements: false,
     planting_id: null,
     planting_name: null,
+    machine_id: null,
+    machine_name: null,
     next_due_on: "2026-11-02",
     version: 3,
     installments: [anInstallment()],
@@ -439,6 +443,8 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     not_charged: [],
     purchase_request_id: null,
     purchase_request_number: null,
+    can_encontro: false,
+    encontros: [],
     ...overrides,
   };
 }
@@ -513,8 +519,10 @@ export function anInputPurchaseItem(overrides: Partial<InputPurchaseItemData> = 
     product_category: "fuel",
     product_subcategory: "diesel_s10",
     product_unit: "liter",
+    package_grams: null,
     quantity: 2_000_000,
     cost: 1_200_000,
+    stock_cost: overrides.cost ?? 1_200_000,
     ...overrides,
   };
 }
@@ -530,6 +538,8 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
     category_name: "Combustível",
     status: "registered",
     total: 1_200_000,
+    freight_value: null,
+    freight_id: null,
     items: [anInputPurchaseItem()],
     created_at: "2026-10-14T12:00:00Z",
     barter_contract_id: null,
@@ -597,8 +607,10 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     scale_responsible_name: null,
     scale_responsible_user_id: null,
     second_weighing_at: "2026-10-14T13:00:00Z",
+    closed_month: null,
     stock_movement_id: null,
     stock_rejection: null,
+    stock_rejection_title_id: null,
     stock_status: "skipped",
     stock_weight_kg: null,
     tare_weight_kg: 15_000,
@@ -858,8 +870,38 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     competence_source: "purchased_on",
     competence_pending_reason: null,
     competence_warnings: [],
+    withholding_reason: null,
+    producer_note: null,
     ...overrides,
   };
+}
+
+export function aPurchaseAboveContract(overrides: Partial<PurchaseData> = {}): PurchaseData {
+  return aPurchase({
+    contract_number: "015",
+    contract_price_per_sack: 11_000,
+    quantity: sacks(400),
+    value: 4_500_000,
+    items: [
+      {
+        quantity: sacks(400),
+        price_per_sack: 11_250,
+        value: 4_500_000,
+        board_price: null,
+        board_price_effective_at: null,
+        board_price_id: null,
+      },
+    ],
+    gross_value: 4_500_000,
+    net_value: 4_500_000,
+    over_contract: {
+      contract_price_per_sack: 11_000,
+      price_per_sack: 12_000,
+      quantity: sacks(100),
+      value: 1_200_000,
+    },
+    ...overrides,
+  });
 }
 
 export function aSale(overrides: Partial<SaleData> = {}): SaleData {
@@ -1008,8 +1050,39 @@ export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): Withdrawal
     waived_by_service_contract: null,
     waived_quantity: 0,
     charged_quantity: overrides.quantity ?? sacks(300),
+    uncovered_quantity: 0,
     waiver_allocations: [],
     title_has_settlements: false,
+    ...overrides,
+  };
+}
+
+type CompanyWithdrawalData = components["schemas"]["CompanyWithdrawalData"];
+
+export const COMPANY_WITHDRAWAL_ID = "01960000-0000-7000-8000-0000000003c1";
+
+export function aCompanyWithdrawal(overrides: Partial<CompanyWithdrawalData> = {}): CompanyWithdrawalData {
+  return {
+    id: COMPANY_WITHDRAWAL_ID,
+    movement_id: MOVEMENT_ID,
+    ticket_id: TICKET_ID,
+    ticket_scale_code: "48213",
+    product_id: CORN_ID,
+    product_name: "Milho",
+    harvest_id: HARVEST_ID,
+    harvest_name: "Milho 2026",
+    quantity: sacks(40),
+    withdrawn_on: "2026-10-05",
+    status: "answered",
+    purpose: "donation",
+    reason: "Festa da comunidade",
+    recipient_id: PRODUCER_ID,
+    recipient_name: "Maria",
+    answered_by_name: "Ana",
+    answered_at: "2026-10-06T13:00:00Z",
+    can_become_sale: false,
+    cost: 472_000,
+    version: 3,
     ...overrides,
   };
 }

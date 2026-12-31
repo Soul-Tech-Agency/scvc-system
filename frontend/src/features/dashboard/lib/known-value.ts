@@ -35,7 +35,11 @@ const REASONS: Record<NonNullable<CardValue["reason"]>["code"], true> = {
   source_failed: true,
   deadline: true,
 };
-const WARNINGS: Record<CardValue["warnings"][number]["code"], true> = { mixed_units: true };
+const WARNINGS: Record<CardValue["warnings"][number]["code"], true> = {
+  mixed_units: true,
+  payroll_hidden: true,
+  contracts_by_value_left_out: true,
+};
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 
 export type Fields = Record<string, unknown>;

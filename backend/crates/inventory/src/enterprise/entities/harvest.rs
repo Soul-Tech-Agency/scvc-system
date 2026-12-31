@@ -1,5 +1,6 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
+use shared_kernel::text::harvest_text;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::crop::Crop;
@@ -137,12 +138,24 @@ impl Harvest {
             && other.starts_on <= self.ends_on
     }
 
+    /// Whether a harvest of another company is the same safra: same crop, dates that overlap, and
+    /// the same season when both have one.
+    pub fn matches_in_another_company(&self, other: &Harvest) -> bool {
+        self.crop == other.crop
+            && self.starts_on <= other.ends_on
+            && other.starts_on <= self.ends_on
+            && match (self.season, other.season) {
+                (Some(season), Some(other)) => season == other,
+                _ => true,
+            }
+    }
+
     pub fn overlap_error(&self) -> DomainError {
         DomainError::Rule {
             code: "harvest_overlap",
             message: format!(
-                "O período se sobrepõe ao da safra {}, da mesma cultura e do mesmo tipo.",
-                self.name
+                "O período se sobrepõe ao da {}, da mesma cultura e do mesmo tipo.",
+                harvest_text(&self.name)
             ),
         }
     }
@@ -184,6 +197,40 @@ mod tests {
 
     fn harvest(company_id: Uuid, crop: Crop, starts_on: &str, ends_on: &str) -> Harvest {
         Harvest::new(company_id, "Safra", crop, date(starts_on), date(ends_on)).unwrap()
+    }
+
+    #[test]
+    fn a_harvest_of_another_company_matches_by_crop_dates_and_season_when_both_have_one() {
+        let farm = harvest(Uuid::now_v7(), Crop::Corn, "2026-01-01", "2026-06-30");
+        let merchant = Uuid::now_v7();
+        let touching = harvest(merchant, Crop::Corn, "2026-06-30", "2026-12-31");
+        let after = harvest(merchant, Crop::Corn, "2026-07-01", "2026-12-31");
+        let soybean = harvest(merchant, Crop::Soybean, "2026-01-01", "2026-06-30");
+        let with = |record: &Harvest, season| {
+            let mut record = record.clone();
+            record.change_season(Some(season));
+            record
+        };
+        let second = with(&farm, HarvestSeason::Second);
+
+        assert!(farm.matches_in_another_company(&touching));
+        assert!(!farm.matches_in_another_company(&after));
+        assert!(!farm.matches_in_another_company(&soybean));
+        assert!(second.matches_in_another_company(&touching));
+        assert!(farm.matches_in_another_company(&with(&touching, HarvestSeason::First)));
+        assert!(second.matches_in_another_company(&with(&touching, HarvestSeason::Second)));
+        assert!(!second.matches_in_another_company(&with(&touching, HarvestSeason::First)));
+    }
+
+    #[test]
+    fn a_harvest_named_safra_is_named_once_in_the_overlap() {
+        let mut harvest = harvest(Uuid::now_v7(), Crop::Soybean, "2025-09-01", "2026-04-30");
+        harvest.rename("Safra 25/26").unwrap();
+
+        assert_eq!(
+            harvest.overlap_error().to_string(),
+            "O período se sobrepõe ao da Safra 25/26, da mesma cultura e do mesmo tipo."
+        );
     }
 
     #[test]

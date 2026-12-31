@@ -33,7 +33,7 @@ export type BillToClose = Schemas["CardBillToCloseData"];
 
 export type StatementLine = Schemas["StatementLineData"];
 
-export type SystemOrigin = "manual" | "settlement" | "transfer" | "intercompany" | "card_bill" | "card_refund";
+export type SystemOrigin = "manual" | "settlement" | "transfer" | "intercompany" | "card_bill" | "card_refund" | "credit_return";
 
 export type SystemRow = Schemas["SystemRowData"];
 
@@ -65,6 +65,8 @@ export type ReopenedMonths = Schemas["ReopenedMonthsData"];
 export type LiveClose = Schemas["LiveCloseData"];
 
 export type Reconciliation = Schemas["StatementReconciliationData"];
+
+export type PostStatementLineBody = Schemas["PostStatementLineBody"];
 
 export type DroppedMatch = Schemas["DroppedMatchData"];
 

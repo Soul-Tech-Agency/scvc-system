@@ -1,6 +1,6 @@
 # Tasks, routines, and daily inspections (tarefas, rotinas e vistorias)
 
-**Status:** ready · **Backlog:** #35 (employees 2 of 3) · **Modules:** a new module `tasks`; `party` (members and the company's name through ports, with no new query; a names-only member list for the pickers, `GET /member-names`); `data_export` (the `tarefas/` folder); `app` (wiring, port adapters, two jobs); the kernel's file storage ([file-storage](file-storage.md), #33) for slice 3; `notification` and `shared_kernel` (the report's message and its event) for slice 5 · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready; slices 1 to 4 built, with the day's report (AC-18) and the phone's page "Vistoria de hoje" (AC-14 to AC-16) on screen; slice 5 (the report by message) not started · **Backlog:** #35 (employees 2 of 3) · **Modules:** a new module `tasks`; `party` (members and the company's name through ports, with no new query; a names-only member list for the pickers, `GET /member-names`); `data_export` (the `tarefas/` folder); `app` (wiring, port adapters, two jobs); the kernel's file storage ([file-storage](file-storage.md), #33) for slice 3; `notification` and `shared_kernel` (the report's message and its event) for slice 5 · **Company kinds:** `Farm`, `GrainMerchant`
 
 Rules: [tasks](../../../backend/crates/tasks/CLAUDE.md) and its topic files: [areas and sectors](../../../backend/crates/tasks/docs/areas-and-sectors.md), [tasks](../../../backend/crates/tasks/docs/tasks.md), [observations](../../../backend/crates/tasks/docs/observations.md), [photos and videos](../../../backend/crates/tasks/docs/attachments.md), [routines](../../../backend/crates/tasks/docs/routines.md), [the day's report](../../../backend/crates/tasks/docs/daily-report.md), [integration](../../../backend/crates/tasks/docs/integration.md); [kernel, File storage](../../../backend/crates/shared_kernel/docs/file-storage.md); [notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates); [data_export, Contents](../../../backend/crates/data_export/docs/contents-and-format.md#contents); [shared_kernel, Catalog](../../../backend/crates/shared_kernel/docs/events.md#catalog); [app, Jobs](../../../backend/app/docs/jobs.md).
 
@@ -114,7 +114,7 @@ Today is 17/10/2026 in the examples.
 
 **Slice 3: photos and videos** (the common rules are in [file-storage](file-storage.md))
 
-- **AC-20** Given an observation saved on the phone, when Ana takes two photos and a video, then each uploads in its own request with its progress; a failed one shows "Reenviar", and the observation and the other files stay ([Sending](../../../backend/crates/tasks/docs/attachments.md#sending)).
+- **AC-20** Given an observation saved on the phone, when Ana takes two photos and a video, then each uploads in its own request with its progress; a failed one shows "Tentar de novo", and the observation and the other files stay ([Sending](../../../backend/crates/tasks/docs/attachments.md#sending)).
 - **AC-21** Given an observation with 10 photos, then an 11th gets 422 `attachment_limit` ("Esta observação já tem 10 fotos."); with 3 videos, a 4th "Esta observação já tem 3 vídeos." ([Attachment](../../../backend/crates/tasks/docs/attachments.md#attachment)).
 - **AC-22** The report shows each observation's photos as previews; opening one shows it whole; a video plays in the page or, when the browser can't play it, offers "Baixar vídeo" ([Viewing](../../../backend/crates/tasks/docs/attachments.md#viewing)).
 - **AC-23** Given Ana sent a photo, then she, the owner, or a member with `observation:update` removes it for good; the observation shows "Foto removida por Ana em 17/10/2026." ([Removal](../../../backend/crates/tasks/docs/attachments.md#removal)).
@@ -126,6 +126,7 @@ Today is 17/10/2026 in the examples.
 - **AC-26** Given a routine weekly on Monday and Thursday from Saturday 17/10, then it is due on 19/10 and 22/10, and not on 17/10; given one every 3 days from 17/10, then on 17/10, 20/10, 23/10 ([Routine](../../../backend/crates/tasks/docs/routines.md#routine)).
 - **AC-27** Given a run of 17/10 not concluded, then the report of 17/10 shows it "Não feita"; concluding it on 18/10 shows "Feita em 18/10/2026 (atrasada)"; concluding it again gets 422 `run_concluded` ([RoutineRun](../../../backend/crates/tasks/docs/routines.md#routinerun)).
 - **AC-28** Given a routine changed on 17/10, then 17/10's run keeps the old title and items, and the runs from 18/10 follow the change ([How runs are made](../../../backend/crates/tasks/docs/routines.md#how-runs-are-made)).
+- **AC-28a** Given a company with 200 active routines, then registering one more gets 422 `routine_limit` ("Esta companhia já tem 200 rotinas ativas. Remova uma que não usa mais para cadastrar outra."); after removing one, it is registered ([Errors](../../../backend/crates/tasks/docs/routines.md#errors)).
 
 **Slice 5: the report by message**
 

@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::application::ports::fakes::FakeDirectories;
 use crate::application::repositories::fakes::store::FakeStore;
+use crate::application::usecases::guide::payables::GuidePayables;
 
 pub fn owner(company_id: Uuid) -> Actor {
     Actor::user(
@@ -66,6 +67,15 @@ impl World {
     pub fn directories(&self) -> Arc<FakeDirectories> {
         Arc::new(self.directories.clone())
     }
+
+    pub fn payables(&self) -> GuidePayables {
+        GuidePayables {
+            guides: self.store.clone(),
+            finance: self.directories(),
+            employees: self.directories(),
+            partners: self.directories(),
+        }
+    }
 }
 
 /// Drops the request while it waits, as a client that goes away, and lets its cleanup run.
@@ -87,6 +97,22 @@ pub fn conflict_code(result: Result<impl std::fmt::Debug, UseCaseError>) -> Stri
         Err(UseCaseError::Conflict { code, .. }) => code.to_string(),
         Err(UseCaseError::Repository(RepositoryError::Conflict(constraint))) => constraint,
         other => panic!("expected a conflict, got {other:?}"),
+    }
+}
+
+pub fn closed_month(result: Result<impl std::fmt::Debug, UseCaseError>) -> String {
+    match result {
+        Err(UseCaseError::PeriodClosed { month, message, .. }) => {
+            assert_eq!(
+                message,
+                format!(
+                    "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
+                    month.format("%m/%Y")
+                )
+            );
+            month.to_string()
+        }
+        other => panic!("expected a closed month, got {other:?}"),
     }
 }
 

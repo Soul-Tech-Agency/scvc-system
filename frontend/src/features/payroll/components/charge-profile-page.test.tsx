@@ -46,12 +46,12 @@ describe("ChargeProfilePage", () => {
     expect(screen.getByText("Produtor rural pessoa física")).toBeInTheDocument();
     expect(screen.getByText("Pessoa física (produtor rural)")).toBeInTheDocument();
     expect(screen.getByText("Substituído pelo Funrural")).toBeInTheDocument();
+    expect(screen.getByText("Não preenchido")).toBeInTheDocument();
     expect(screen.getByText("1,0000")).toBeInTheDocument();
     expect(screen.getByText("Salário-educação 2,50%")).toBeInTheDocument();
     expect(screen.getByText("INCRA 0,20%")).toBeInTheDocument();
 
     const history = screen.getByRole("table", { name: "Vigências do perfil de encargos" });
-    // N1: the table scrolls in its own named, focusable region (axe scrollable-region-focusable).
     expect(history.parentElement).toBe(screen.getByRole("region", { name: "Vigências do perfil de encargos" }));
     expect(history.parentElement).toHaveAttribute("tabindex", "0");
     const rows = within(history).getAllByRole("row");
@@ -61,13 +61,21 @@ describe("ChargeProfilePage", () => {
     expect(within(rows[1]).getByText("Confirmado pelo contador")).toBeInTheDocument();
     expect(within(rows[2]).getByText("01/2026 a 12/2026")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Em vigor")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Confirmar com o contador")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("Confirme com o contador")).toBeInTheDocument();
     expect(within(rows[2]).getByText("2,70%")).toBeInTheDocument();
     expect(screen.getByText("Mudar uma taxa não altera folhas já lançadas.")).toBeInTheDocument();
 
     expect(screen.getByRole("button", { name: "Nova vigência" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Editar" })).toBeInTheDocument();
     expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it("does not call a typed work-accident rate missing", async () => {
+    serveChargeProfiles([{ ...seed, rat_rate: 300, rat_adjusted: 300 }]);
+    renderPayrollPage(<ChargeProfilePage />);
+
+    expect(await screen.findByText("3,00% × 1,0000 = 3,00%")).toBeInTheDocument();
+    expect(screen.queryByText("Não preenchido")).not.toBeInTheDocument();
   });
 
   it("draws everything read-only for a member with payroll:read only", async () => {

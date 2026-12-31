@@ -60,8 +60,7 @@ impl UpdatePartnerUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("partner"))?;
         let before = partner_json(&partner);
-        let previous_document = partner.document().cloned();
-        let previous_registration = partner.state_registration().cloned();
+        let previous = partner.clone();
 
         if let Some(name) = &request.name {
             partner.rename(name)?;
@@ -114,8 +113,8 @@ impl UpdatePartnerUseCase {
             return Ok(UpdatePartnerResponse { data: partner });
         }
 
-        if (partner.document() != previous_document.as_ref()
-            || partner.state_registration() != previous_registration.as_ref())
+        if (partner.document() != previous.document()
+            || partner.state_registration() != previous.state_registration())
             && self
                 .document_repository
                 .list_by_partner(actor.company_id(), partner.id(), false)
@@ -132,7 +131,7 @@ impl UpdatePartnerUseCase {
         }
 
         if let Some(document) = partner.document()
-            && Some(document) != previous_document.as_ref()
+            && Some(document) != previous.document()
             && self
                 .partner_repository
                 .document_taken(actor.company_id(), document, Some(partner.id()))
@@ -149,7 +148,9 @@ impl UpdatePartnerUseCase {
             .after(after)
             .personal_fields(PERSONAL_FIELDS)
             .subject_ids([partner.id()]);
-        self.partner_repository.save(&partner, &action).await?;
+        self.partner_repository
+            .update(&previous, &partner, &action)
+            .await?;
 
         Ok(UpdatePartnerResponse { data: partner })
     }

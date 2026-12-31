@@ -15,18 +15,18 @@ pub use application::ports::fiscal_note_reader::{
 pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
 pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::owner_count::OwnerCount;
-pub use application::ports::owner_directory::OwnerDirectory;
+pub use application::ports::owner_directory::{FarmByCpf, OwnerDirectory};
 pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,
     PartnerSummary,
 };
-pub use application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
+pub use application::ports::planting_directory::{MachineInfo, PlantingDirectory, PlantingInfo};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::purchase_request_directory::{
     PurchaseRequestDirectory, PurchaseRequestInfo,
 };
 pub use application::ports::saved_dashboard_cards::SavedDashboardCards;
-pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
+pub use application::ports::stock_directory::{ClosedHarvest, GrainBalance, StockDirectory};
 pub use application::ports::ticket_directory::{
     MAX_SERVICE_TICKET_PAGE, RefusedExit, ServiceTicketCursor, ServiceTicketInfo,
     ServiceTicketSearch, TicketDirectory, TicketInfo, TicketStockStatus,
@@ -38,7 +38,7 @@ pub use application::queries::contract_print::{
     ContractPrintModality, ContractPrintPick, ContractPrintPricing,
 };
 pub use application::queries::fiscal_note::{
-    FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
+    FiscalNotePurchase, FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
 };
 pub use application::queries::operation::OperationKind;
 pub use application::queries::partner_open_items::PartnerOpenItems;
@@ -55,13 +55,15 @@ pub use application::queries::ticket_link::{
 };
 pub use application::usecases::bank_statement::retention::StatementsPurgeReport;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
+pub use application::usecases::undo_check::{UndoAccounts, UndoTargets};
+pub use enterprise::value_objects::producer_grain::ProducerGrain;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::contract_print::{find_contract_for_print, search_contracts_for_print};
 pub use infra::database::export::{
-    export_company, export_company_page, export_sharing, export_statements_page,
+    count_export_rows, export_company_page, export_sharing, export_statements_page,
 };
 pub use infra::database::fiscal_note_titles::{
-    find_matching_operations, find_title_by_fiscal_invoice,
+    find_matching_operations, find_purchase_of_note, find_title_by_fiscal_invoice,
 };
 pub use infra::database::installment_backfill::{
     InstallmentBackfill, backfill_installment_companies, installments_without_company,
@@ -69,22 +71,28 @@ pub use infra::database::installment_backfill::{
 pub use infra::database::legacy_link::{
     LegacyLinkReport, LegacyLinkRun, LegacyLinking, legacy_link_report, link_legacy_money,
 };
-pub use infra::database::month_close_repository::find_closed_months;
+pub use infra::database::month_close_repository::{find_closed_months, find_live_month_closes};
+pub use infra::database::old_exits::{
+    HarvestSales, find_closing_stocks, find_results_with_sales_moved,
+};
 pub use infra::database::payroll_queries::{
     PayrollEmployeePayment, PayrollTitle, find_payroll_employee_payments, find_payroll_titles,
     find_unlinked_payroll_titles,
 };
 pub use infra::database::queries::{
     DocumentNoteRef, claim_sale_version, find_board_prices_in_effect, find_categories,
-    find_category_expenses, find_closed_harvest_ids, find_document_by_access_key,
-    find_employee_payment_partner_ids, find_harvests_with_closing_in_force, find_operation_ids,
-    find_partner_open_items, find_payable_payments, find_payroll_category_ids,
-    find_payroll_record_ids, find_payroll_title_ids, find_planting_expenses,
-    find_salary_payment_months, find_salary_payments_since, find_sale_titles_by_movement,
-    find_sales, find_scheduled_salary_payment_states, find_settings, find_settlement_title_id,
-    find_shareholder_ids, find_title_partner_id,
+    find_category_expenses, find_category_expenses_without_payroll, find_closed_harvest_ids,
+    find_document_by_access_key, find_employee_payment_partner_ids, find_general_expenses,
+    find_harvests_with_closing_in_force, find_operation_ids, find_partner_open_items,
+    find_payable_payments, find_payroll_category_ids, find_payroll_record_ids,
+    find_payroll_title_ids, find_planting_expenses, find_salary_payment_months,
+    find_salary_payments_since, find_sale_titles_by_movement, find_sales,
+    find_scheduled_salary_payment_states, find_settings, find_settlement_title_id,
+    find_shareholder_ids, find_title_partner_id, has_payroll_titles,
 };
-pub use infra::database::ticket_links::ticket_commercial_links;
+pub use infra::database::sale_contracts::{SaleContractSummary, find_sale_contracts_by_movement};
+pub use infra::database::ticket_links::{find_harvests_counting_ticket, ticket_commercial_links};
+pub use infra::database::undo_hold::hold_undo;
 pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{
@@ -92,7 +100,24 @@ pub use infra::http::{
     card_preview_router, documents_router, intercompany_not_charged_router, not_charged_router,
     router, service_contracts_router, shareholder_router, sharing_router, statements_router,
     upload_prechecks, with_fiscal_notes, with_owner_directory, with_staged_uploads,
+    withholdings_router,
 };
+
+/// Asked before the stock undoes an operation: 422 `title_has_settlements` while one of the targets
+/// still has money (user, 2026-12-29). It reads as `actor` and writes nothing. The answer goes to
+/// `hold_undo`, inside the stock's transaction.
+pub async fn check_undo(
+    pool: &sqlx::PgPool,
+    actor: &shared_kernel::Actor,
+    targets: &UndoTargets,
+) -> Result<UndoAccounts, shared_kernel::UseCaseError> {
+    application::usecases::undo_check::check_undo(
+        &infra::database::repositories(pool),
+        actor,
+        targets,
+    )
+    .await
+}
 
 #[doc(hidden)]
 pub fn parse_statement_for_fuzzing(bytes: &[u8]) -> bool {
@@ -194,6 +219,8 @@ pub const PERMISSIONS: &[&str] = &[
     "title:read",
     "title:update",
     "title:delete",
+    "title_without_salary:read",
+    "salary:read",
     "settlement:create",
     "settlement:read",
     "settlement:update",
@@ -257,6 +284,7 @@ pub const PERMISSIONS: &[&str] = &[
     "shareholder_account:post",
     "bank_statement:create",
     "bank_statement:reconcile",
+    "price:negotiate",
 ];
 
 /// ADR 0025 D1.2, ADR 0042 D8.1: only an owner grants these (party's member register and update; integration
@@ -270,6 +298,10 @@ pub const SERVICE_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
 /// ADR 0042 D8.1: the sócio's position serves grain merchants only (#128 Q-8 default).
 pub const SHAREHOLDER_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
+
+/// The withheld taxes' router serves grain merchants only (user, 2026-12-29): a farm is withheld
+/// from, it doesn't withhold.
+pub const WITHHOLDING_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
@@ -288,10 +320,11 @@ pub use infra::database::dashboard_chart_queries::{
 };
 pub use infra::database::dashboard_queries::{
     AccountName, AccountProblem, CategoryName, ContractOpenQuantities, DashboardTitleTotals,
-    HarvestTradeTotals, ReceivingCapacityTotals, ThirdPartyBalance, TitleAmounts, TradedTotals,
-    count_unsigned_contracts, find_account_balance_total, find_account_names,
-    find_cards_owed_total, find_category_names, find_contract_open_quantities,
-    find_harvest_trade_totals, find_receiving_capacity_totals, find_title_totals, has_credit_card,
+    HarvestTradeTotals, InterestAndDiscountTotals, ReceivingCapacityTotals, ThirdPartyBalance,
+    TitleAmounts, TradedTotals, count_unsigned_contracts, find_account_balance_total,
+    find_account_names, find_cards_owed_total, find_category_names, find_contract_open_quantities,
+    find_harvest_trade_totals, find_interest_and_discounts, find_receiving_capacity_totals,
+    find_title_totals, has_credit_card,
 };
 
 #[cfg(test)]
@@ -318,6 +351,8 @@ mod tests {
                 "title:read",
                 "title:update",
                 "title:delete",
+                "title_without_salary:read",
+                "salary:read",
                 "settlement:create",
                 "settlement:read",
                 "settlement:update",
@@ -381,6 +416,7 @@ mod tests {
                 "shareholder_account:post",
                 "bank_statement:create",
                 "bank_statement:reconcile",
+                "price:negotiate",
             ]
         );
     }
@@ -391,6 +427,9 @@ mod tests {
             "shared_account:use",
             "shareholder_account:read",
             "shareholder_account:post",
+            "withholding_tax:create",
+            "withholding_tax:update",
+            "withholding_tax:delete",
         ] {
             assert!(
                 OWNER_GRANTED_PERMISSIONS.contains(&permission),
@@ -426,6 +465,11 @@ mod tests {
     #[test]
     fn the_shareholder_position_serves_grain_merchants_only() {
         assert_eq!(SHAREHOLDER_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
+    }
+
+    #[test]
+    fn the_withheld_taxes_serve_grain_merchants_only() {
+        assert_eq!(WITHHOLDING_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[sqlx::test(migrations = false)]

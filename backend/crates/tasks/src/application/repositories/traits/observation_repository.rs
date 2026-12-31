@@ -12,6 +12,7 @@ use crate::enterprise::value_objects::observation_situation::ObservationSituatio
 pub enum RecordKind {
     Inspection,
     Task,
+    RoutineRun,
 }
 
 impl RecordKind {
@@ -19,6 +20,7 @@ impl RecordKind {
         match self {
             RecordKind::Inspection => "inspection",
             RecordKind::Task => "task",
+            RecordKind::RoutineRun => "routine_run",
         }
     }
 }
@@ -32,6 +34,7 @@ pub struct ObservationFilter {
     pub situations: Vec<ObservationSituation>,
     pub author_id: Option<Uuid>,
     pub task_id: Option<Uuid>,
+    pub routine_run_id: Option<Uuid>,
     pub record_of: Option<RecordKind>,
 }
 

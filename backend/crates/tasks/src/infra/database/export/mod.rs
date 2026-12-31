@@ -1,4 +1,5 @@
 mod attachments;
+mod routines;
 mod task_files;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -41,6 +42,33 @@ pub async fn export_company_page(
     }
 }
 
+/// One for each task, step, comment, observation, and run (with the text of its items and its
+/// responsibles), and one more for each KB it holds.
+pub async fn count_export_rows(pool: &PgPool, company_id: Uuid) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(sum(1 + bytes / 1024), 0)::bigint
+         FROM (
+           SELECT octet_length(t::text) AS bytes FROM tasks.tasks t WHERE t.company_id = $1
+           UNION ALL
+           SELECT octet_length(s::text) FROM tasks.task_steps s WHERE s.company_id = $1
+           UNION ALL
+           SELECT octet_length(c::text) FROM tasks.task_comments c WHERE c.company_id = $1
+           UNION ALL
+           SELECT octet_length(o::text) FROM tasks.observations o WHERE o.company_id = $1
+           UNION ALL
+           SELECT octet_length(run::text)
+                  + COALESCE((SELECT sum(octet_length(i.text)) FROM tasks.routine_run_items i
+                              WHERE i.run_id = run.id), 0)
+                  + COALESCE((SELECT sum(octet_length(p::text))
+                              FROM tasks.routine_run_responsibles p WHERE p.run_id = run.id), 0)
+           FROM tasks.routine_runs run WHERE run.company_id = $1
+         ) stored",
+    )
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 async fn everything(pool: &PgPool, company_id: Uuid) -> Result<Vec<ExportEntry>, RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -66,6 +94,8 @@ async fn everything(pool: &PgPool, company_id: Uuid) -> Result<Vec<ExportEntry>,
         comments(&mut tx, company_id).await?,
         status_changes(&mut tx, company_id).await?,
         observations(&mut tx, company_id).await?,
+        routines::routines(&mut tx, company_id).await?,
+        routines::runs(&mut tx, company_id).await?,
     ];
     let rows = attachments::rows(&mut tx, company_id).await?;
     let paths = attachments::paths(&rows);
@@ -121,6 +151,8 @@ fn record_of_label(record_of: &str) -> &'static str {
     match record_of {
         "task" => "Tarefa",
         "sector" => "Setor",
+        "routine" => "Rotina",
+        "routine_run" => "Execução da rotina",
         _ => "Vistoria",
     }
 }
@@ -224,6 +256,17 @@ async fn responsibles(
            FROM tasks.task_responsibles r
            JOIN tasks.tasks t ON t.id = r.task_id
            WHERE t.company_id = $1
+           UNION ALL
+           SELECT 'routine', 2, r.routine_id, r.user_id, r.partner_id, routine.created_at,
+                  r.position
+           FROM tasks.routine_responsibles r
+           JOIN tasks.routines routine ON routine.id = r.routine_id
+           WHERE routine.company_id = $1
+           UNION ALL
+           SELECT 'routine_run', 3, r.run_id, r.user_id, r.partner_id, run.created_at, r.position
+           FROM tasks.routine_run_responsibles r
+           JOIN tasks.routine_runs run ON run.id = r.run_id
+           WHERE run.company_id = $1
          ) people
          ORDER BY kind, created_at, record_id, position",
     )
@@ -261,8 +304,8 @@ struct TaskRow {
     title: String,
     description: Option<String>,
     notes: Option<String>,
-    area_id: Uuid,
-    area_name: String,
+    area_id: Option<Uuid>,
+    area_name: Option<String>,
     sector_id: Option<Uuid>,
     sector_name: Option<String>,
     requester_id: Uuid,
@@ -283,7 +326,7 @@ async fn tasks(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
                 t.priority, t.deadline, t.status, t.concluded_on, t.cancel_reason, t.origin,
                 t.origin_id, t.created_at
          FROM tasks.tasks t
-         JOIN tasks.areas a ON a.id = t.area_id
+         LEFT JOIN tasks.areas a ON a.id = t.area_id
          LEFT JOIN tasks.sectors s ON s.id = t.sector_id
          WHERE t.company_id = $1
          ORDER BY t.number",
@@ -325,8 +368,8 @@ async fn tasks(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
             CsvField::text(row.title),
             row.description.map(CsvField::text).unwrap_or_default(),
             row.notes.map(CsvField::text).unwrap_or_default(),
-            CsvField::uuid(row.area_id),
-            CsvField::text(row.area_name),
+            row.area_id.map(CsvField::uuid).unwrap_or_default(),
+            row.area_name.map(CsvField::text).unwrap_or_default(),
             row.sector_id.map(CsvField::uuid).unwrap_or_default(),
             row.sector_name.map(CsvField::text).unwrap_or_default(),
             CsvField::uuid(row.requester_id),
@@ -375,10 +418,13 @@ async fn observations(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<ObservationRow> = sqlx::query_as(
-        "SELECT o.id, o.date, o.record_of, o.record_of_id, o.sector_id,
+        "SELECT o.id, o.date,
+                CASE WHEN ro.run_id IS NULL THEN o.record_of ELSE 'routine' END AS record_of,
+                COALESCE(ro.run_id, o.record_of_id) AS record_of_id, o.sector_id,
                 COALESCE(sector_area.name, task_area.name) AS area_name,
                 s.name AS sector_name, o.point, o.situation, o.text, o.author_id, o.created_at
          FROM tasks.observations o
+         LEFT JOIN tasks.routine_run_observations ro ON ro.observation_id = o.id
          LEFT JOIN tasks.sectors s ON s.id = o.sector_id
          LEFT JOIN tasks.areas sector_area ON sector_area.id = s.area_id
          LEFT JOIN tasks.tasks t ON o.record_of = 'task' AND t.id = o.record_of_id

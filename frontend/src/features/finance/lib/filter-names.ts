@@ -2,6 +2,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { useCan } from "@/lib/account/active-company-context";
 import { harvestQueryOptions } from "@/lib/records/harvests";
+import { MACHINE_PICKER_PAGE_SIZE, machineListQueryOptions } from "@/lib/records/machines";
 import { partnerQueryOptions } from "@/lib/records/partners";
 import { plantingName, plantingQueryOptions } from "@/lib/records/plantings";
 import { productQueryOptions } from "@/lib/records/products";
@@ -75,4 +76,15 @@ export function usePlantingChipName(id: string | null): string | null {
   });
   const named = query.data ? { data: { name: plantingName(query.data) }, isPending: false } : query;
   return chipNameOf(id, canRead, query.isError, named);
+}
+
+export function useMachineChipName(id: string | null): string | null {
+  const canRead = useCan("field:read");
+  const query = useQuery({
+    ...machineListQueryOptions({ per_page: MACHINE_PICKER_PAGE_SIZE }),
+    enabled: canRead && id !== null,
+    retry: false,
+  });
+  const machine = query.data?.data.find((each) => each.id === id);
+  return chipNameOf(id, canRead, query.isError, { data: machine, isPending: query.isPending });
 }

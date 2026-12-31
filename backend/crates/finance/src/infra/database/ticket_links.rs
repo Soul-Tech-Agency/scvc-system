@@ -22,6 +22,7 @@ struct OperationRow {
     harvest_id: Option<Uuid>,
     contract_id: Option<Uuid>,
     contract_number: Option<String>,
+    allocated: bool,
     fixations: Json<Vec<FixationRow>>,
     title_id: Option<Uuid>,
     title_amount: Option<i64>,
@@ -81,6 +82,7 @@ impl OperationRow {
             reference: self.contract_number.clone(),
             contract_id: self.contract_id,
             contract_number: self.contract_number,
+            allocated: self.allocated,
             fixations,
             title,
             ..TicketCommercialLink::new(kind, self.id)
@@ -110,6 +112,9 @@ async fn operations(
 ) -> Result<Vec<OperationRow>, RepositoryError> {
     let sql = format!(
         "SELECT o.id, o.status, o.harvest_id, o.contract_id, o.contract_number, o.fixations,
+                $3 = 'sale' AND EXISTS (SELECT 1 FROM finance.sale_allocations a
+                                        WHERE a.company_id = $1 AND a.sale_id = o.id
+                                          AND a.ended_at IS NULL) AS allocated,
                 t.id AS title_id, t.amount AS title_amount, t.settled AS title_settled
          FROM ({from}) o
          {TITLE_OF}
@@ -264,6 +269,33 @@ pub async fn ticket_commercial_links(
     Ok(links)
 }
 
+/// The harvests with a closing in force whose closings count the ticket's load: the one in force
+/// lists it, or a reopened one does and its surplus of the ticket's product stands in the stock,
+/// since reopening undoes no surplus.
+pub async fn find_harvests_counting_ticket(
+    pool: &PgPool,
+    company_id: Uuid,
+    ticket_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT h.harvest_id
+         FROM finance.harvest_closing_tickets ct
+         JOIN finance.harvest_closings h ON h.id = ct.closing_id
+         WHERE ct.ticket_id = $2 AND h.company_id = $1
+           AND (h.reopened_at IS NULL
+                OR (EXISTS (SELECT 1 FROM finance.harvest_closing_products p
+                            WHERE p.closing_id = h.id AND p.product_id = ct.product_id
+                              AND p.surplus_status IN ('requested', 'recorded'))
+                    AND EXISTS (SELECT 1 FROM finance.harvest_closings f
+                                WHERE f.company_id = h.company_id
+                                  AND f.harvest_id = h.harvest_id AND f.reopened_at IS NULL)))",
+    )
+    .bind(company_id)
+    .bind(ticket_id)
+    .fetch_all(pool)
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
@@ -367,15 +399,28 @@ mod tests {
             id
         }
 
-        async fn allocation(&self, sale_id: Uuid, contract_id: Uuid) -> Uuid {
+        async fn allocation(
+            &self,
+            sale_id: Uuid,
+            contract_id: Uuid,
+            quantity: i64,
+            position: i16,
+        ) -> Uuid {
             let id = Uuid::now_v7();
-            self.run(
+            sqlx::query(
                 "INSERT INTO finance.sale_allocations
                    (id, company_id, sale_id, contract_id, quantity, position, created_at)
-                 VALUES ($2, $1, $3, $4, 60000, 1, now())",
-                &[id, sale_id, contract_id],
+                 VALUES ($1, $2, $3, $4, $5, $6, now())",
             )
-            .await;
+            .bind(id)
+            .bind(self.company_id)
+            .bind(sale_id)
+            .bind(contract_id)
+            .bind(quantity)
+            .bind(position)
+            .execute(self.pool)
+            .await
+            .unwrap();
             id
         }
 
@@ -550,10 +595,72 @@ mod tests {
             .unwrap();
         }
 
+        /// The surplus of `closing_ticket`'s product.
+        async fn closing_surplus(&self, closing_id: Uuid, product_id: Uuid, status: Option<&str>) {
+            sqlx::query(
+                "INSERT INTO finance.harvest_closing_products
+                   (closing_id, product_id, bought, bought_unpriced, sold, sold_unpriced,
+                    to_deliver, to_receive, company_stock, uncovered, carried_surplus_quantity,
+                    carried_surplus_value, surplus_quantity, surplus_price_per_sack,
+                    surplus_value, surplus_status)
+                 VALUES ($1, $2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                         CASE WHEN $3::text IS NULL THEN 0 ELSE 60000 END,
+                         CASE WHEN $3::text IS NULL THEN NULL ELSE 10000 END, 0, $3)",
+            )
+            .bind(closing_id)
+            .bind(product_id)
+            .bind(status)
+            .execute(self.pool)
+            .await
+            .unwrap();
+        }
+
         async fn links(&self, ticket_id: Uuid) -> Vec<TicketCommercialLink> {
             ticket_commercial_links(self.pool, self.company_id, ticket_id)
                 .await
                 .unwrap()
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reopened_closing_counts_a_ticket_only_while_its_surplus_stands(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed {
+            pool: &pool,
+            company_id: Uuid::now_v7(),
+            category_id: Uuid::now_v7(),
+        };
+        let counting = |company_id: Uuid, ticket_id: Uuid| {
+            let pool = pool.clone();
+            async move {
+                find_harvests_counting_ticket(&pool, company_id, ticket_id)
+                    .await
+                    .unwrap()
+            }
+        };
+        for (status, stands) in [
+            (None, false),
+            (Some("rejected"), false),
+            (Some("requested"), true),
+            (Some("recorded"), true),
+        ] {
+            let (harvest_id, ticket_id) = (Uuid::now_v7(), Uuid::now_v7());
+            let reopened = seed.closing(harvest_id, true).await;
+            seed.closing_ticket(reopened, ticket_id).await;
+            seed.closing_surplus(reopened, ticket_id, status).await;
+            assert!(counting(seed.company_id, ticket_id).await.is_empty());
+
+            let in_force = seed.closing(harvest_id, false).await;
+            let expected = if stands { vec![harvest_id] } else { Vec::new() };
+            assert_eq!(
+                counting(seed.company_id, ticket_id).await,
+                expected,
+                "{status:?}"
+            );
+
+            seed.closing_ticket(in_force, ticket_id).await;
+            assert_eq!(counting(seed.company_id, ticket_id).await, [harvest_id]);
+            assert!(counting(Uuid::now_v7(), ticket_id).await.is_empty());
         }
     }
 
@@ -606,7 +713,7 @@ mod tests {
         let sale_id = seed
             .sale(ticket_id, "priced", Some(contract_id), None)
             .await;
-        let allocation_id = seed.allocation(sale_id, contract_id).await;
+        let allocation_id = seed.allocation(sale_id, contract_id, 60000, 1).await;
         let title_id = seed
             .title("receivable", "sale_allocation", allocation_id, 0)
             .await;
@@ -619,6 +726,43 @@ mod tests {
             links[0].title.as_ref().map(|title| title.id),
             Some(title_id)
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_split_or_partly_in_a_contract_is_allocated_until_the_allocation_ends(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let first = seed.contract("sale", "CT-7").await;
+        let second = seed.contract("sale", "CT-8").await;
+        for shares in [&[(first, 40000), (second, 20000)][..], &[(first, 25000)]] {
+            let ticket_id = Uuid::now_v7();
+            let sale_id = seed.sale(ticket_id, "pending", None, None).await;
+            for (position, (contract_id, quantity)) in (1..).zip(shares) {
+                seed.allocation(sale_id, *contract_id, *quantity, position)
+                    .await;
+            }
+            let sale = TicketCommercialLink::new(TicketCommercialLinkKind::Sale, sale_id);
+
+            let allocated = seed.links(ticket_id).await;
+            seed.run(
+                "UPDATE finance.sale_allocations SET ended_at = now(), end_reason = 'replaced'
+                 WHERE company_id = $1 AND sale_id = $2",
+                &[sale_id],
+            )
+            .await;
+            let ended = seed.links(ticket_id).await;
+
+            assert_eq!(
+                allocated,
+                [TicketCommercialLink {
+                    allocated: true,
+                    ..sale.clone()
+                }]
+            );
+            assert_eq!(ended, [sale]);
+        }
     }
 
     #[sqlx::test(migrations = false)]

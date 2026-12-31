@@ -55,13 +55,14 @@ Anatomy of the detail page (`screens/finance/purchase.md`, `sale.md`, `withdrawa
 
 ### 6.16 Attention strip
 
-An `Alert` (`warning`, `role="status"`) between the page header and the filters, with the title "{Algo} que precisa de você" and one line per kind of case: the count in words and, at the end of the line, a button that sets the list's filters to those cases (and `periodo=todos` where the list has a period, so the whole history of that situation shows). Created for the tickets list (`screens/weighing/tickets.md`) and reused by the finance lists.
+An `Alert` (`warning`, `role="status"`) between the page header and the filters, with the title "{Algo} que precisa de você" and one line per kind of case: the count in words and, at the end of the line, a button that sets the list's filters to those cases (and `periodo=todos` where the list has a period, so the whole history of that situation shows). Used by the finance lists. The tickets list, where it was born, has it in the bell since 2026-12-27 (3.3).
 
 - The counts are of the whole company, whatever the filters say, read from `meta.total` of a call with `per_page=1` and no period.
 - A line shows only when its count is above 0 and the list is not already filtered to that situation. With every count at 0 the strip is not drawn. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
 - A failed count draws no strip; the list works.
 - The strip never says a message was delivered, and never decides anything: it only says where to look.
 - Also used by the list of purchase requests (`screens/procurement/purchase-requests.md`), where each line is drawn only for the member who can act on it (approve, buy, launch the expense).
+- Also used by the list of integration keys (`screens/auth/integration-keys.md`), only for the owner: one line per key that shows salaries, with the button that opens it, and a last line that says why.
 
 ### 6.21 Quality items (`QualityItemsField` and `QualityItemsList`)
 
@@ -127,7 +128,7 @@ One product's figures of a harvest, in three groups and in this order: **the res
 
 - **The result** is a table: rows Comprado and Vendido with Quantidade (sacas first, kilos under, 7.2) and Preço médio ("R$ 115,50 / sc"), then Ganho por saca and Resultado bruto (the largest figure of the block). A purchase or sale without a price counts in its quantity and is named under it with an icon (`AlertCircle`, `text-warning`): "{x} sc sem preço, fora da média", with a link to the list filtered to that situation in `preview`. Under the result: "Calculado sobre {x} sc: o grão que a companhia comprou e vendeu." (the smaller of the two priced quantities).
 - **A missing figure says its cause, never "—":** "sem compras com preço", "sem vendas com preço" (for the average, the gain, and the result), "sem preço de compra e de venda" for both; "Valor muito grande" (7.12) for a result that does not fit. A loss is written with the minus sign in `text-destructive` and the badge **Prejuízo** (6.9).
-- **The coverage** is a table with A entregar em contratos de venda, Estoque da companhia na safra, and A receber em contratos de compra, then a status line: the badge (6.9), the sentence ("Faltam 500,00 sc para cobrir as vendas", "500,00 sc sem destino", "Coberto"), and the sum written as text ("2.000,00 − (1.000,00 + 500,00) = 500,00 sc"), never recomputed.
+- **The coverage** is a table with A entregar em contratos de venda, Estoque da companhia na safra, and A receber em contratos de compra, then a status line: the badge (6.9), the sentence ("Faltam 500,00 sc para cobrir as vendas", "500,00 sc sem destino", "Coberto"), and, only when grain is missing, the sum written as text ("2.000,00 − (1.000,00 + 500,00) = 500,00 sc"), never recomputed.
 - **The owners** (`OwnersBalances`) is a table grouped by Da casa (the company and the sócios) and Terceiros, with one row per owner (name, quantity), the totals of each group, and Total no silo. "Estoque da companhia" is the company's own; "Parceiro removido" when the name is gone. Under it: "Da casa: a companhia e os sócios." and, for an owner of the company, the link "Mudar os sócios" (`/financeiro/configuracoes#socios`; absent in `kept`, where the group is the sócios' of the closing's day). Without `stock_balance:read` the group is replaced by the line "Quem tem grão no silo aparece para quem pode ver os saldos do estoque."
 - **A note on rounding** closes the page that shows it: "Os preços são brutos: antes do Funrural e sem frete, secagem nem comissões. O resultado usa as médias exatas, por isso pode diferir em centavos da conta feita com as médias mostradas."
 - **Accessibility:** real tables with hidden captions and `th scope`; row-group headers for Da casa and Terceiros; every quantity with its unit and every price with "R$" and "/ sc"; the coverage state is a badge with an icon and a word.

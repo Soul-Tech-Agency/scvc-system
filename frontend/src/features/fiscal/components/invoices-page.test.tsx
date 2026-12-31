@@ -69,6 +69,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("InvoicesPage", () => {
+  it("shows the remark of a note recorded after its month was closed", async () => {
+    const remark = "Nota de 09/2026 lançada depois do fechamento.";
+    serveInvoices(() => [anInvoice({ id: "late", direction: "received", issue: null, late_remark: remark })]);
+    renderPage(<InvoicesPage />);
+
+    expect((await screen.findAllByText(remark)).length).toBeGreaterThan(0);
+  });
+
   it("shows ForbiddenState without invoice:read", () => {
     renderPage(<InvoicesPage />, { membership: restrictedTo("tax_rule:read") });
 
@@ -252,7 +260,7 @@ describe("InvoicesPage", () => {
 
   it("removes a received note after the confirmation", async () => {
     const success = vi.spyOn(notify, "success");
-    let rows = [issued, receivedNote];
+    let rows = [issued, { ...receivedNote, retained_until: "2031-12-31", retention_ended: false }];
     serveInvoices(() => rows);
     server.use(
       http.delete("/invoices/{id}", ({ response }) => {
@@ -266,12 +274,70 @@ describe("InvoicesPage", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover a nota 4821?" });
     expect(dialog).toHaveTextContent(
-      "Ela sai da lista de notas. Se ainda precisa guardar o XML, baixe-o antes. Esta ação não pode ser desfeita.",
+      "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até 31/12/2031. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo.",
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Nota removida."));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Ações da nota 4821" })).toBeNull());
+  });
+
+  it.each<[string, Partial<Invoice>]>([
+    ["linked to it", { operation: "purchase", operation_id: "p1" }],
+    ["with the link on its way", { operation: null, operation_id: null }],
+  ])("says that the purchase of a note %s stays, reading the note only when it is to be removed", async (_case, link) => {
+    const row = { ...receivedNote, ...link };
+    const purchase = { id: "p1", purchased_on: "2026-10-12", status: "priced", opened_from_note: true };
+    const detail = { ...row, purchase };
+    let reads = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    serveInvoices(() => [row]);
+    server.use(
+      http.get("/invoices/{id}", async ({ response }) => {
+        reads += 1;
+        await held;
+        return response(200).json({ data: detail });
+      }),
+    );
+    renderPage(<InvoicesPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da nota 4821" }));
+    expect(reads).toBe(0);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover a nota 4821?" });
+    const remove = within(dialog).getByRole("button", { name: "Remover" });
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Conferindo se esta nota tem uma compra…");
+    expect(remove).toBeDisabled();
+    release();
+
+    expect(await within(dialog).findByText(/^A compra desta nota continua valendo: o grão e a conta não mudam/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Ver a compra" })).toHaveAttribute("href", "/comercial/compras/p1");
+    expect(remove).toBeEnabled();
+  });
+
+  it("still removes a note that couldn't be read again", async () => {
+    const success = vi.spyOn(notify, "success");
+    const free = { ...receivedNote, operation: null, operation_id: null };
+    serveInvoices(() => [free]);
+    server.use(
+      http.get("/invoices/{id}", ({ response }) =>
+        response(500).json(errorBody("internal", "Erro interno. Tente novamente.")),
+      ),
+      http.delete("/invoices/{id}", ({ response }) => response(200).json({ data: free })),
+    );
+    renderPage(<InvoicesPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da nota 4821" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover a nota 4821?" });
+    const remove = within(dialog).getByRole("button", { name: "Remover" });
+    await waitFor(() => expect(remove).toBeEnabled());
+    await userEvent.click(remove);
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Nota removida."));
   });
 
   it("keeps the confirmation open with invoice_issued", async () => {

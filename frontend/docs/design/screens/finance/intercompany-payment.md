@@ -91,7 +91,7 @@ When the chosen account is an offered one, the dialog changes in three places; e
 
 1. **The notice** (`Alert`, default/info variant with `Building2`, not destructive: nothing is wrong) right under the account field: title "Conta de outra companhia"; text "O valor sai da conta {conta} da {A}, não desta companhia. Com a baixa, esta companhia fica devendo R$ {líquido} à {A}: uma conta a pagar é criada aqui e uma conta a receber lá." `{líquido}` is `valor + juros e multa − desconto`, the same number as the "Sai da conta" line. It appears when an offered account is chosen and goes away when an own account is chosen. Its paragraph is tied to the account field by `aria-describedby`; it is not a live region (the "Sai da conta" status already announces the amount).
 2. **The "Sai da conta" line** names both: "Sai da conta {conta} da {A}: R$ …".
-3. **The description of the conta goes to A** (D1.7 I-1): under the notice, `text-sm text-muted-foreground`: "A {A} vê a descrição desta conta: «{descrição}»." It is said here because the clerk cannot change it in the dialog; it is the title's description.
+3. **The description of the conta goes to A** (D1.7 I-1): under the notice, `text-sm text-muted-foreground`: "A {A} vê a descrição desta conta: “{descrição}”." It is said here because the clerk cannot change it in the dialog; it is the title's description.
 
 **Submit** (`Dar baixa`, Enter): `POST /intercompany-payments` (`finance_intercompany_payment_register`) with `title_id`, `installment_number`, `account_id` (the offered one), `amount`, `interest`, `discount`, `settled_on`, and the conta's `version`, instead of `POST /settlements`. Pending "Dando baixa…", every field and both buttons disabled, the dialog stays until the answer (no double payment; a second request with the same `version` gets 409, AC-13).
 
@@ -142,7 +142,7 @@ Under the table, only when the conta has such a baixa: "Uma baixa paga com a con
 +--------------------------------------------------------------+
 ```
 
-- `DELETE /intercompany-payments/{payment_id}` (`finance_intercompany_payment_remove`), not `DELETE /settlements/{id}` (which answers `settlement_intercompany`). Destructive confirm, pending "Estornando…", focus starts on "Cancelar".
+- `DELETE /intercompany-payments/{payment_id}` (`finance_intercompany_payment_remove`), not `DELETE /settlements/{id}` (which answers `settlement_intercompany`). It asks for "Motivo do estorno" and sends it as `reason` (`settlement-dialog.md`), on both companies' sides; with `refund_proof_required`, also what happened with the money ("O que aconteceu com o dinheiro", there). Destructive confirm, pending "Estornando…", focus starts on "Cancelar".
 - 204: toast "Baixa estornada."; the conta reloads; focus to the "Baixas" heading.
 - 404 (already estornada, here or by A): close, toast "Essa baixa não existe mais.", reload.
 - 422 `intercompany_title_has_settlements`: `Alert` destructive in the dialog with the API's message ("O acerto entre as companhias já tem baixas. Estorne-as antes.") and the link "Ver o acerto" (as above).
@@ -160,7 +160,7 @@ On `title.md` and `titles.md`, a title with `counterpart_company_name`:
 | `titles.md`, filter "Origem" | a new option "Acerto entre companhias" (`intercompany_payable` for a pagar, `intercompany_receivable` for a receber); the chip "Só esta origem: Acerto entre companhias" |
 | `titles.md`, filter "Parceiro" | these titles have no parceiro: they show under "Todos os parceiros" only |
 | `title.md`, "Pagar a" | the company's name as plain text with `Building2` and the line "Outra companhia" in `text-muted-foreground` (no link, no "Como pagar": there is no parceiro) |
-| `title.md`, "Origem" | "Acerto entre companhias" as plain text; under it, from `GET /intercompany-payments/{origin_id}`: "Pagamento de «{descrição}» com a conta {conta} da {A} em {data}" with the link "Ver a conta paga" → `/financeiro/contas-a-pagar/{expense.title_id}` (B's side only) |
+| `title.md`, "Origem" | "Acerto entre companhias" as plain text; under it, from `GET /intercompany-payments/{origin_id}`: "Pagamento de “{descrição}” com a conta {conta} da {A} em {data}" with the link "Ver a conta paga" → `/financeiro/contas-a-pagar/{expense.title_id}` (B's side only) |
 | `title.md`, "Categoria" | the system category, with "Do sistema" (6.9) |
 | `title-form.md` (edit) | "Categoria" is a `LabeledValue` with the line "A categoria do acerto entre companhias não muda." (`title_category_fixed`); the total is locked as for any generated conta; description and due date stay editable while unsettled |
 | "Dar baixa" on it | own accounts only (section 1); an ordinary `POST /settlements` |
@@ -179,7 +179,7 @@ A lançamento with `origin: intercompany` and `intercompany: { payment_id, compa
 - **Saída:** the amount, as any saída; the balance after follows (AC-18).
 - **Row menu:**
   - "Estornar pagamento" — **owner of A only** (U-6 b, AC-30), `text-destructive`, after a `Separator`. Not drawn after B was purged.
-  - "Remover" is disabled for everyone, second line "Vem de um pagamento da {company_name}: use Estornar pagamento." (owner) or "Vem de um pagamento da {company_name}: só um dono desta companhia ou a {company_name} pode estornar." (others). The API refuses it (`transaction_from_intercompany_payment`).
+  - "Estornar" is disabled for everyone, second line "Vem de um pagamento da {company_name}: use Estornar pagamento." (owner) or "Vem de um pagamento da {company_name}: só um dono desta companhia ou a {company_name} pode estornar." (others). The API refuses it (`transaction_from_intercompany_payment`).
   - "Corrigir" (ADR 0022) is not drawn.
 
 ### Estornar pagamento in A (`ConfirmDialog`, `simple`, AC-30)
@@ -199,13 +199,14 @@ A lançamento with `origin: intercompany` and `intercompany: { payment_id, compa
 - `DELETE /intercompany-payments/{payment_id}` from A. It works even when the companies no longer share an owner (no shared-owner check on A's side, D2.2) and after the offer was withdrawn.
 - 204: toast "Pagamento estornado."; the extrato reloads; focus to the page heading.
 - 404 (B estornou first): close, toast "Este pagamento já foi estornado.", reload.
+- 422 `refund_proof_required`: `Alert` with the API's message (the proof goes in the baixa, in the other company), and the two radios of `settlement-dialog.md` appear, without the file field: "Foi digitado por engano…" sends `no_money_moved: true`.
 - 422 `intercompany_title_has_settlements`: `Alert` with the API's message and the link "Ver a conta a receber".
 - 422 `intercompany_payment_side_purged`: `Alert` with the API's message, only "Fechar".
 - 403 (no longer an owner): `Alert` with the API's message; the role is refreshed and the item disappears.
 
 ### The inter-company conta a receber (origin `intercompany_receivable`)
 
-As B's payable in section 3, mirrored: "Receber de" is the company's name; "Origem" "Acerto entre companhias" with "Pagamento de «{descrição}» da {B} com a conta {conta} em {data}" and the link "Ver no extrato" → `/financeiro/lancamentos?conta={account.account_id}` (A's own account). A sees B's title **description only** (no link into B). **B's receipts are never shown in A (AC-37):** A's receivable, A's transaction in the extrato, A's lists, filters and exports have no comprovante line, no document count, no "Ver vínculos" target and no text that hints a receipt exists in B; nothing changes when B attaches or removes one. A attaches **its own** documents to this receivable exactly as to any title of A (`document-attachments.md`, target "title", the conta's "Documentos" section); A's indicators count only A's documents and A's baixas.
+As B's payable in section 3, mirrored: "Receber de" is the company's name; "Origem" "Acerto entre companhias" with "Pagamento de “{descrição}” da {B} com a conta {conta} em {data}" and the link "Ver no extrato" → `/financeiro/lancamentos?conta={account.account_id}` (A's own account). A sees B's title **description only** (no link into B). **B's receipts are never shown in A (AC-37):** A's receivable, A's transaction in the extrato, A's lists, filters and exports have no comprovante line, no document count, no "Ver vínculos" target and no text that hints a receipt exists in B; nothing changes when B attaches or removes one. A attaches **its own** documents to this receivable exactly as to any title of A (`document-attachments.md`, target "title", the conta's "Documentos" section); A's indicators count only A's documents and A's baixas.
 
 ## 5. The permission "Usar conta de outra companhia" (`shared_account:use`, AC-3, AC-32)
 

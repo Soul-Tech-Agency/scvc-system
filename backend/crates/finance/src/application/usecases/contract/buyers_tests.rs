@@ -1,14 +1,26 @@
 use shared_kernel::{DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use super::close::{CloseContractRequest, CloseContractUseCase};
 use super::get::{GetContractRequest, GetContractUseCase};
 use super::list::{ListContractsRequest, ListContractsUseCase};
+use super::notices::ContractNoticesUseCase;
 use super::register::{RegisterContractRequest, RegisterContractUseCase};
+use super::remove::{RemoveContractRequest, RemoveContractUseCase};
+use super::reopen::{ReopenContractRequest, ReopenContractUseCase};
+use super::restore::{RestoreContractRequest, RestoreContractUseCase};
+use super::tolerate::{
+    SetTolerancePercentRequest, SetTolerancePercentUseCase, TolerateContractRequest,
+    TolerateContractUseCase,
+};
 use super::update::{UpdateContractRequest, UpdateContractUseCase};
 use crate::application::repositories::traits::contract_repository::ContractFilter;
-use crate::application::usecases::fixtures::{Kit, date, sacks};
+use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
+use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -146,6 +158,182 @@ async fn registers_a_sale_contract_with_additional_buyers_and_audits_them() {
             .iter()
             .any(|path| path.contains("buyer"))
     );
+}
+
+/// The broker's row goes with the contract removed, and the history still names him.
+#[tokio::test]
+async fn closing_reopening_removing_and_bringing_back_name_every_buyer_and_the_broker() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let contract = with_buyers(&kit, &[kit.supplier]);
+    kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+    let id = contract.id();
+    let (repositories, ports) = (&kit.repositories, &kit.ports);
+    let reason = "Digitado duas vezes".to_string();
+
+    CloseContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(&owner, CloseContractRequest { id, charge: None })
+        .await
+        .unwrap();
+    ReopenContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            ReopenContractRequest {
+                id,
+                reason: reason.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let removed = RemoveContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            RemoveContractRequest {
+                id,
+                reason: Some(reason),
+            },
+        )
+        .await
+        .unwrap();
+    RestoreContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            RestoreContractRequest {
+                id,
+                version: removed.data.contract.version(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let actions = kit.store.actions();
+    assert_eq!(actions.len(), 4);
+    for action in actions {
+        let named = [kit.buyer, kit.supplier, kit.broker];
+        assert_eq!(action.subject_ids, named, "{}", action.action);
+    }
+}
+
+/// The edit takes one buyer off and puts another broker on the same row.
+#[tokio::test]
+async fn whoever_left_the_contract_is_named_in_its_later_records() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let contract = with_buyers(&kit, &[kit.supplier]);
+    kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+    let id = contract.id();
+    let (repositories, ports) = (&kit.repositories, &kit.ports);
+
+    UpdateContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            UpdateContractRequest {
+                additional_buyer_ids: Some(Vec::new()),
+                brokerage: Some(BrokeragePatch::Set(BrokerageInput {
+                    broker_id: Some(kit.carrier),
+                    ..BrokerageInput::default()
+                })),
+                ..patch(id)
+            },
+        )
+        .await
+        .unwrap();
+    CloseContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(&owner, CloseContractRequest { id, charge: None })
+        .await
+        .unwrap();
+
+    let actions = kit.store.actions();
+    assert_eq!(actions.len(), 2);
+    for action in actions {
+        let named = sorted(vec![kit.buyer, kit.supplier, kit.broker, kit.carrier]);
+        assert_eq!(sorted(action.subject_ids), named, "{}", action.action);
+    }
+}
+
+#[tokio::test]
+async fn whoever_left_the_contract_and_was_forgotten_is_not_named_again() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let id = with_buyers(&kit, &[kit.supplier]).id();
+    let (repositories, ports) = (&kit.repositories, &kit.ports);
+
+    UpdateContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            UpdateContractRequest {
+                additional_buyer_ids: Some(Vec::new()),
+                ..patch(id)
+            },
+        )
+        .await
+        .unwrap();
+    ForgetEncontroReasonsUseCase::new(repositories.clone())
+        .handle(&kit.system(), kit.supplier, inbox("finance.PartnerPurged"))
+        .await
+        .unwrap();
+    CloseContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(&owner, CloseContractRequest { id, charge: None })
+        .await
+        .unwrap();
+
+    let closing = kit.store.actions().pop().unwrap();
+    assert_eq!(closing.subject_ids, [kit.buyer]);
+}
+
+#[tokio::test]
+async fn changing_tolerating_and_dismissing_a_notice_name_every_buyer_and_the_broker() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let contract = with_buyers(&kit, &[kit.supplier]);
+    kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+    let id = contract.id();
+    let (repositories, ports) = (&kit.repositories, &kit.ports);
+
+    UpdateContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            UpdateContractRequest {
+                notes: Some(Some("Retirada pela balsa".to_string())),
+                ..patch(id)
+            },
+        )
+        .await
+        .unwrap();
+    TolerateContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            TolerateContractRequest {
+                id,
+                tolerated: true,
+            },
+        )
+        .await
+        .unwrap();
+    SetTolerancePercentUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            SetTolerancePercentRequest {
+                id,
+                percent: Some("1".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+    let mut late = kit.sale(kit.buyer, 100, "2030-01-10T15:00:00Z");
+    late.allocate_to_be_fixed(id, None).unwrap();
+    kit.store_sale(&late);
+    ContractNoticesUseCase::new(repositories.clone(), ports.clone())
+        .seen(&owner, id, "outside_period", Some(sacks(100)))
+        .await
+        .unwrap();
+
+    let actions = kit.store.actions();
+    assert_eq!(actions.len(), 4);
+    for action in actions {
+        let named = sorted(vec![kit.buyer, kit.supplier, kit.broker]);
+        assert_eq!(sorted(action.subject_ids), named, "{}", action.action);
+    }
 }
 
 #[tokio::test]
@@ -423,6 +611,7 @@ async fn a_buyer_with_a_sale_of_the_contract_cannot_be_removed() {
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                due_on: None,
                 version: None,
                 confirm_end_allocations: None,
                 confirm_over_contract: None,
@@ -526,6 +715,7 @@ async fn a_sale_of_any_buyer_of_the_contract_is_allocated_and_owes_its_own_buyer
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                due_on: None,
                 version: None,
                 confirm_end_allocations: None,
                 confirm_over_contract: None,
@@ -554,6 +744,7 @@ async fn a_sale_of_any_buyer_of_the_contract_is_allocated_and_owes_its_own_buyer
                         buyer_id: None,
                         price_per_sack: None,
                         contract_id: Some(contract.id()),
+                        due_on: None,
                         version: None,
                         confirm_end_allocations: None,
                         confirm_over_contract: None,

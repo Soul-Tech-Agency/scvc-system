@@ -80,8 +80,7 @@ mod tests {
     };
 
     #[tokio::test]
-    async fn totals_the_open_debts_and_the_whole_stock_of_each_product_with_a_debt_or_a_negative_total()
-     {
+    async fn totals_the_open_debts_and_the_whole_stock_of_each_product_a_partner_owes() {
         let company_id = Uuid::now_v7();
         let (soybean, urea, diesel) = (soybean(company_id), urea(company_id), diesel(company_id));
         let harvest = soybean_harvest(company_id).id();
@@ -91,9 +90,9 @@ mod tests {
             .with_balance((company_id, soybean.id(), bruno, Some(harvest)), -400_000)
             .with_balance((company_id, soybean.id(), bruno, None), 2_000_000)
             .with_balance((company_id, soybean.id(), None, Some(harvest)), 300_000)
-            .with_balance((company_id, urea.id(), ana, None), 50_000)
-            .with_balance((company_id, urea.id(), None, None), -60_000)
-            .with_balance((company_id, diesel.id(), None, None), 1_000)
+            .with_balance((company_id, urea.id(), ana, None), -50_000)
+            .with_balance((company_id, urea.id(), None, None), 40_000)
+            .with_balance((company_id, diesel.id(), None, None), -1_000)
             .with_balance((Uuid::now_v7(), soybean.id(), ana, Some(harvest)), -9);
         let usecase = GrainDebtSummaryUseCase::new(
             Arc::new(repository),
@@ -123,7 +122,7 @@ mod tests {
                 },
                 ProductDebtTotals {
                     product_id: urea.id(),
-                    open_quantity: 0,
+                    open_quantity: 50_000,
                     system_total_quantity: -10_000,
                 },
             ]

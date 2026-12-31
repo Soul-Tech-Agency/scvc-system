@@ -166,6 +166,32 @@ describe("RunImportPage", () => {
     expect(await screen.findByText("Etapa 1 de 3")).toBeInTheDocument();
   });
 
+  it.each([
+    [51, "Mais 1 problema. Baixe a lista para ver todos."],
+    [52, "Mais 2 problemas. Baixe a lista para ver todos."],
+  ])("shows 50 of %i problems and says how many are left", async (count, text) => {
+    serveImport(
+      aValidatedImport(
+        {},
+        Array.from({ length: count }, (_, index) => ({
+          row: index + 2,
+          column: "codigo_rubrica",
+          code: "rubric_not_found",
+          severity: "error" as const,
+          message: "Rubrica 9999 não cadastrada.",
+        })),
+      ),
+    );
+    renderPayrollPage(<RunImportPage />);
+
+    await chooseFile(csvFile(CSV.replace("Mês;Tipo;CPF do funcionário", "competencia;tipo_folha;cpf")));
+    await screen.findByText("Etapa 2 de 3");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "Problemas do arquivo" })).getAllByRole("row")).toHaveLength(51);
+  });
+
   it("shows the problems found again at commit", async () => {
     serveImport(aValidatedImport(), {
       commitFailure: {
@@ -214,13 +240,25 @@ describe("RunImportPage", () => {
     expect(await screen.findByText("Etapa 1 de 3")).toBeInTheDocument();
   });
 
-  it("shows the API's message under the file when Excel is not read yet", async () => {
+  it("validates an Excel file with the template's names, without the columns step", async () => {
+    const served = serveImport(aValidatedImport());
+    renderPayrollPage(<RunImportPage />);
+    expect(await screen.findByText("No Excel, só a primeira aba visível é lida, com as linhas escondidas. As colunas precisam ter os nomes do modelo, e as horas vão como número (220,00), não como hora (220:00).")).toBeInTheDocument();
+    await chooseFile(new File(["x"], "folha.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    expect(await screen.findByText("Etapa 3 de 3")).toBeInTheDocument();
+    expect(served.validations).toHaveLength(1);
+    expect(served.validations[0].fileName).toBe("folha.xlsx");
+    expect(served.validations[0].fields.columns).toBeUndefined();
+    expect(served.commits).toEqual([]);
+  });
+
+  it("shows the API's message under the file when the server refuses it", async () => {
     serveImport(aValidatedImport(), {
-      validateFailure: { status: 422, body: anError("xlsx_unavailable", "Planilhas Excel ainda não são lidas. Salve como .csv.", "file") },
+      validateFailure: { status: 422, body: anError("invalid", "Arquivos .xls ou com senha não são aceitos.", "file") },
     });
     renderPayrollPage(<RunImportPage />);
     await chooseFile(new File(["x"], "folha.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-    expect(await screen.findByText("Planilhas Excel ainda não são lidas. Salve como .csv.")).toBeInTheDocument();
+    expect(await screen.findByText("Arquivos .xls ou com senha não são aceitos.")).toBeInTheDocument();
     expect(screen.getByText("Etapa 1 de 3")).toBeInTheDocument();
   });
 

@@ -106,6 +106,31 @@ describe("the cards in Contas e caixa", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Cartões" })).not.toBeInTheDocument());
   });
 
+  it("confirms the closed months on the second click", async () => {
+    serveAccounts([anAccount()]);
+    const sent: (string | null)[] = [];
+    server.use(
+      http.get("/cards", ({ response }) =>
+        response(200).json({ data: [aDebitCard()], meta: { page: 1, per_page: 100, total: 1 } }),
+      ),
+      http.delete("/cards/{id}", ({ request, response }) => {
+        sent.push(new URL(request.url).searchParams.get("confirm_closed_months"));
+        return sent.length === 1
+          ? response(422).json(errorBody("account_has_closed_months", "Esta conta tem meses fechados até 03/2026."))
+          : response(204).empty();
+      }),
+    );
+    renderPage(<AccountsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Ações do cartão Cartão da oficina" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await within(dialog).findByText(/clique em Remover de novo/);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+
+    await waitFor(() => expect(sent).toEqual([null, "true"]));
+  });
+
   it("shows why an account a card debits is not removed", async () => {
     const message = "Esta conta está ligada ao cartão Cartão da oficina. Troque a conta do cartão antes.";
     serveAccounts([anAccount({ balance: 0 })]);

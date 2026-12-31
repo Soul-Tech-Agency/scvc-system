@@ -1,7 +1,22 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { TaskSituationBadge } from "./task-badges";
+import { aRoutineRun, concludedRun } from "../test/factories";
+import { RunStatusBadge, TaskSituationBadge } from "./task-badges";
+
+describe("RunStatusBadge (AC-27)", () => {
+  const run = aRoutineRun();
+
+  it.each([
+    ["today's run, not concluded", run, "Pendente"],
+    ["a past run, not concluded", { ...run, not_done: true }, "Não feita"],
+    ["a run concluded on its day", concludedRun(run, []), "Feita"],
+    ["a run concluded the next day", concludedRun(run, [], { late: true, concluded_at: "2026-10-19T01:30:00Z" }), "Feita em 18/10/2026 (atrasada)"],
+  ])("shows %s", (_name, shown, text) => {
+    render(<RunStatusBadge run={shown} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+});
 
 describe("TaskSituationBadge (AC-3)", () => {
   it.each([

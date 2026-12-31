@@ -22,7 +22,7 @@ Participant, an unlinked producer code:
 
 ```
 +--------------------------------------------------------------+
-| Vincular «Magno»                                        [x]  |
+| Vincular “{nome}”                                       [x]  |
 | Escolha quem, no cadastro do sistema, corresponde a este     |
 | código da balança.                                           |
 |                                                              |
@@ -33,7 +33,7 @@ Participant, an unlinked producer code:
 |                                                              |
 | Parceiro                                                     |
 | [ Escolha o parceiro                                     v ] |
-| Escolha «Estoque da companhia» se este produtor é a própria  |
+| Escolha “Estoque da companhia” se este produtor é a própria  |
 | companhia, como nas vendas de grão da casa.                  |
 |                                                              |
 | (i) O vínculo vale para todos os tickets deste código, os de |
@@ -46,9 +46,9 @@ Participant, an unlinked producer code:
 +--------------------------------------------------------------+
 ```
 
-Changing a link that already exists: the title is "Trocar o vínculo de «Magno»", the `LabeledValue` "Vinculado a" with the current partner is added under "Balança", the field is "Novo parceiro", the primary button is "Trocar vínculo", and an `Alert` (warning) is added above the info: "Este código está vinculado a {nome}. Os tickets que já estão no estoque continuam com {nome} como dono." For a code linked to the company's own stock the warning reads "Este código está vinculado ao estoque da companhia. Os tickets que já estão no estoque continuam com o estoque da companhia como dono." and for a code the scale sent without a name the title is "Trocar o vínculo do código 15".
+Changing a link that already exists: the title is "Trocar o vínculo de “{nome}”", the `LabeledValue` "Vinculado a" with the current partner is added under "Balança", the field is "Novo parceiro", the primary button is "Trocar vínculo", and an `Alert` (warning) is added above the info: "Este código está vinculado a {nome}. Os tickets que já estão no estoque continuam com {nome} como dono." For a code linked to the company's own stock the warning reads "Este código está vinculado ao estoque da companhia. Os tickets que já estão no estoque continuam com o estoque da companhia como dono." and for a code the scale sent without a name the title is "Trocar o vínculo do código 15".
 
-Product: the title is "Vincular o produto «MILHO EM GRAO»", the pairs are "Na balança", "Código", and "Balança" (no "Papel"), the field is "Produto" (`ProductCombobox`) and the helper is "A balança pesa em quilos: só dá para escolher produtos medidos em quilos." After a product is chosen, its line "Categoria · Tipo · kg" is the option text kept in the trigger. In a change, the field is "Novo produto" and the warning reads "…continuam com o produto {nome}." Both versions use `sm:max-w-lg`.
+Product: the title is "Vincular o produto “MILHO EM GRAO”", the pairs are "Na balança", "Código", and "Balança" (no "Papel"), the field is "Produto" (`ProductCombobox`) and the helper is "A balança pesa em quilos: só dá para escolher produtos medidos em quilos." After a product is chosen, its line "Categoria · Tipo · kg" is the option text kept in the trigger. In a change, the field is "Novo produto" and the warning reads "…continuam com o produto {nome}." Both versions use `sm:max-w-lg`.
 
 For a participant that is not a producer (a customer, a carrier, a driver, a grain merchant) the dialog is the same without the "Estoque da companhia" option and its helper, and the info line is only "O vínculo vale para todos os tickets deste código, os de agora e os próximos."
 
@@ -80,11 +80,13 @@ The "Cadastrar parceiro" and "Cadastrar produto" links of the empty search open 
 
 When the dialog was opened from a ticket that is waiting for its links, the ticket page waits for the job (6.13, 5-second window of 90 seconds) and announces the new situation.
 
+**Tickets left behind (BAL-21).** Changing the link of a producer, customer or product code, a member with `ticket:read` sees under the warning: "{n} tickets já lançados ficam com {nome}. Para passar um para o novo vínculo, desfaça o lançamento dele e relance." (one: "1 ticket já lançado fica com {nome}."), the 5 latest ("Ticket {código} · {data} · {peso}") and "Ver todos na lista de tickets", all in a new tab (`GET /tickets?stock_status=posted` with `participant_alias_id` or `product_alias_id`). The tickets still on their way to the stock (`stock_status=requested`) are only counted: "{n} tickets aguardando o estoque ficam com {nome}." (one: "1 ticket aguardando o estoque fica com {nome}."). With none of both, nothing; a failed read says "Não foi possível conferir os tickets já lançados com este código." and does not block saving. No ticket is changed by itself.
+
 ### Desfazer vínculo
 
 Not in the dialog: it is the item "Desfazer vínculo" of the row menu of a linked code in the two lists (`participant-aliases.md`, `product-aliases.md`), shown with `participant_alias:update` or `product_alias:update`. It opens a `ConfirmDialog` (`simple`):
 
-- Title: "Desfazer o vínculo de «{nome}»?" ("Desfazer o vínculo do código 15?" for a code the scale sent without a name)
+- Title: "Desfazer o vínculo de “{nome}”?" ("Desfazer o vínculo do código 15?" for a code the scale sent without a name)
 - Text for a producer or a product: "Os próximos tickets com este código esperam um novo vínculo para entrar no estoque. Os tickets que já estão no estoque não mudam." For the other roles: "Os tickets deste código deixam de aparecer quando você filtra por {parceiro}." (the filter takes effect for past and future tickets, `weighing` Linking, rule 5).
 - Buttons "Cancelar" and "Desfazer vínculo" (`destructive`); pending "Desfazendo…". Success toast: "Vínculo desfeito."
 - Call: the same `PATCH` with the link removed: `{ partner_id: null, own_stock: false }` for a participant (both fields, so it works whichever side the code was linked on), `{ product_id: null }` for a product.

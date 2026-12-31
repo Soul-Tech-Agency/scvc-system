@@ -1,11 +1,13 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use shared_kernel::UseCaseError;
+use chrono::NaiveDate;
+use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::finance_directory::{
-    FinanceDirectory, MatchQuery, OperationMatch, OperationRef, SaleInfo, TitleRef, Visibility,
+    FinanceDirectory, MatchQuery, OperationMatch, OperationRef, PurchaseRef, SaleInfo, TitleRef,
+    Visibility,
 };
 use crate::enterprise::value_objects::invoice::OperationKind;
 
@@ -16,6 +18,8 @@ pub struct FakeFinanceDirectory {
     operations: Vec<(Uuid, OperationKind, Uuid)>,
     candidates: Vec<(Uuid, Uuid, i64, OperationRef, bool)>,
     titles: Vec<(Uuid, Uuid, TitleRef)>,
+    purchases: Vec<(Uuid, Option<Uuid>, PurchaseRef)>,
+    failing_to_match: bool,
 }
 
 impl FakeFinanceDirectory {
@@ -57,6 +61,17 @@ impl FakeFinanceDirectory {
         self
     }
 
+    /// `id` is a payroll bill.
+    pub fn with_payroll_title(self, company_id: Uuid, id: Uuid) -> Self {
+        let bill = OperationRef {
+            kind: OperationKind::Title,
+            id,
+            date: NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
+            label: "Folha outubro".to_string(),
+        };
+        self.with_candidate(company_id, Uuid::now_v7(), 1, bill, true)
+    }
+
     pub fn with_title_from_note(
         mut self,
         company_id: Uuid,
@@ -65,6 +80,24 @@ impl FakeFinanceDirectory {
     ) -> Self {
         self.titles.push((company_id, invoice_id, title));
         self
+    }
+
+    /// `opened_from` is the note that `purchase` was opened from.
+    pub fn with_purchase(
+        mut self,
+        company_id: Uuid,
+        opened_from: Option<Uuid>,
+        purchase: PurchaseRef,
+    ) -> Self {
+        self.purchases.push((company_id, opened_from, purchase));
+        self
+    }
+
+    pub fn failing_to_match() -> Self {
+        Self {
+            failing_to_match: true,
+            ..Self::default()
+        }
     }
 }
 
@@ -134,6 +167,9 @@ impl FinanceDirectory for FakeFinanceDirectory {
         queries: &[MatchQuery],
         visibility: Visibility,
     ) -> Result<Vec<OperationMatch>, UseCaseError> {
+        if self.failing_to_match {
+            return Err(RepositoryError::Unexpected("finance is out".into()).into());
+        }
         let mut matches = Vec::new();
         for (index, query) in queries.iter().enumerate() {
             for (company, partner, total, operation, payroll) in &self.candidates {
@@ -164,6 +200,23 @@ impl FinanceDirectory for FakeFinanceDirectory {
             .iter()
             .find(|(company, invoice, _)| *company == company_id && *invoice == invoice_id)
             .map(|(_, _, title)| title.clone()))
+    }
+
+    async fn purchase_of_note(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        linked: Option<Uuid>,
+    ) -> Result<Option<PurchaseRef>, UseCaseError> {
+        let mut own = self
+            .purchases
+            .iter()
+            .filter(|(company, _, _)| *company == company_id);
+        let opened = own
+            .clone()
+            .find(|(_, note, purchase)| *note == Some(invoice_id) && purchase.holds_its_note());
+        let found = opened.or_else(|| own.find(|(_, _, purchase)| Some(purchase.id) == linked));
+        Ok(found.map(|(_, _, purchase)| purchase.clone()))
     }
 
     async fn payroll_titles(

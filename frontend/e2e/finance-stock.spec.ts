@@ -33,6 +33,12 @@ const urea = aProduct({
   subcategory: "urea",
   unit: "kilogram",
 });
+const seed = aProduct({
+  id: "01960000-0000-7000-8000-0000000000d4",
+  name: "Semente Exemplo",
+  category: "seed",
+  package_grams: 20_000,
+});
 const soja = aProduct();
 const purchase = anInputPurchase();
 const entry = aMovement({
@@ -268,7 +274,7 @@ test.describe("Uma compra de insumos: the status block", () => {
 
     await expect(
       page.getByText(
-        "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+        "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
       ),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Editar a conta" })).toHaveAttribute(
@@ -330,7 +336,7 @@ test.describe("Registrar compra de insumos", () => {
     await page.getByRole("textbox", { name: "Data da compra" }).fill("10/10/2026");
     await page.getByRole("textbox", { name: "Nota (opcional)" }).fill("123456");
     await expect(
-      page.getByText("A conta a pagar será descrita como «Compra de insumos (NF 123456) em 10/10/2026»."),
+      page.getByText("A conta a pagar será descrita como “Compra de insumos (NF 123456) em 10/10/2026”."),
     ).toBeVisible();
 
     await page.getByText("Já foi pago", { exact: true }).click();
@@ -354,6 +360,38 @@ test.describe("Registrar compra de insumos", () => {
       items: [{ product_id: DIESEL_ID, quantity: 2_000_000, cost: 1_200_000 }],
       paid_from: { account_id: ACCOUNT_ID, settled_on: "2026-10-11" },
     });
+  });
+
+  test("types a seed by the package, with the keyboard", { tag: "@visual" }, async ({ page }) => {
+    await open(
+      page,
+      "/financeiro/compras-de-insumos/nova",
+      operations({ "GET /products": () => ({ status: 200, body: pageOf([seed, urea]) }) }),
+    );
+    const kilos = page.getByRole("textbox", { name: "Quantidade do item 1" });
+    const packages = page.getByRole("textbox", { name: "Embalagens de 20 kg do item 1 (opcional)" });
+    await expect(packages).toHaveCount(0);
+    await page.getByRole("combobox", { name: "Produto do item 1" }).click();
+    await page.getByRole("option", { name: /^Semente Exemplo/ }).click();
+    await kilos.focus();
+    await page.keyboard.press("Tab");
+    await expect(packages).toBeFocused();
+    await expect(page.getByText("Informe a quantidade.")).toHaveCount(0);
+    await page.keyboard.type("40");
+    await expect(kilos).toHaveValue("800");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("textbox", { name: "Custo total do item 1" })).toBeFocused();
+    await page.keyboard.type("440000");
+    await expect(page.getByText("R$ 5,50 / kg")).toBeVisible();
+    await expect(page.getByText("R$ 110,00 por embalagem")).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("combobox", { name: "Produto do item 1" }).click();
+    await page.getByRole("option", { name: /^Ureia 46%/ }).click();
+    await expect(packages).toHaveCount(0);
+    await expect(kilos).toHaveValue("");
+    await expect(kilos).toHaveAccessibleDescription("Quantidade apagada. Digite de novo.");
+    await expectAccessible(page);
   });
 
   test("adds, removes and totals items and shows the grain product disabled", { tag: "@visual" }, async ({ page }) => {
@@ -484,7 +522,7 @@ test.describe("Fretes: the list", () => {
     await page.getByRole("menuitem", { name: "Remover" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Remover o frete de Transp. Alfa?" });
     await expect(dialog).toContainText(
-      "Ele sai da lista de fretes e a conta a pagar dele também é removida. Só é possível enquanto a conta não tem baixa. Esta ação não pode ser desfeita.",
+      "Ele sai da lista de fretes e a conta a pagar dele fica no histórico como Estornada. Só é possível enquanto a conta não tem baixa. Esta ação não pode ser desfeita.",
     );
     await dialog.getByRole("button", { name: "Remover" }).click();
     await expect(dialog.getByText("A conta a pagar do frete tem baixa.")).toBeVisible();

@@ -33,9 +33,11 @@ async fn issue(world: &World) -> Result<Invoice, UseCaseError> {
             &actor(world),
             IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -254,6 +256,7 @@ async fn the_retry_preview_of_a_rejected_note_is_refused_once_the_carrier_lost_h
             PreviewInvoiceRequest::Retry {
                 id: rejected.id(),
                 additional_info: None,
+                confirm_second_note: false,
             },
         )
         .await;

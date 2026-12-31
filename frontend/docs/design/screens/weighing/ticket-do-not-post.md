@@ -55,7 +55,7 @@ Components: `Dialog`/`Sheet`, `FieldSet` with `RadioGroup` (bordered options), `
 | Field | Type | Required | Default | Message | API |
 |---|---|---|---|---|---|
 | Em qual saída esta carga já saiu? | `RadioGroup` | yes | none, also with a single option | "Escolha a saída já lançada desta carga." | `covered_by`, `covered_by_id` |
-| Motivo | `Textarea`, 3 to 500 | yes | empty | "Escreva o motivo (pelo menos 3 letras)." · "Use no máximo 500 caracteres." | `reason` |
+| Motivo | `Textarea`, at least 3, no counter: the limit is never shown until it is reached | yes | empty | "Escreva o motivo (pelo menos 3 letras)." · "Use no máximo 10.000 caracteres." | `reason` |
 | Entendi e quero continuar | `Checkbox` | only with a difference | unchecked; unchecks when the option or the difference changes | "Marque para continuar." | `confirmed_difference_kg`: exactly the `difference_kg` the API gave, unrounded, with its sign; not sent without a difference |
 
 **An option** (`GET /tickets/{id}/covering-exits`, in the API's order):
@@ -97,7 +97,7 @@ Components: `Dialog`/`Sheet`, `FieldSet` with `RadioGroup` (bordered options), `
 
 Two steps, nothing marked until the stock undoes the posting.
 
-1. Dialog "Desfazer o lançamento para não lançar?", with "Primeiro o estoque desfaz este ticket. Depois você escolhe a saída digitada." and, under "Saídas que podem cobrir esta carga", the exits of section 2, only to read. Then the finance and refusal paragraphs of "Desfazer o lançamento" in `ticket.md`. Initial focus on "Cancelar"; button `destructive` "Desfazer lançamento". With no exit, only "Fechar" and no undo: "Não há saída lançada à mão para esta carga. O ticket continua no estoque."; with `has_more`, "As saídas lançadas à mão mais próximas desta carga já cobrem outros tickets. O ticket continua no estoque. Se precisar, confira a saída nos movimentos."
+1. Dialog "Desfazer o lançamento para não lançar?", with "Primeiro o estoque desfaz este ticket. Depois você escolhe a saída digitada." and, under "Saídas que podem cobrir esta carga", the exits of section 2, only to read. Then the finance and refusal paragraphs, what is linked, "Motivo" and the confirm of "Desfazer o lançamento" in `ticket.md`. For who can't undo a ticket tied to a nota, a contract or a bill, only the title, what is linked, the server's text and "Fechar", as there. Initial focus on "Cancelar"; button `destructive` "Desfazer lançamento". With no exit, only "Fechar" and no undo: "Não há saída lançada à mão para esta carga. O ticket continua no estoque."; with `has_more`, "As saídas lançadas à mão mais próximas desta carga já cobrem outros tickets. O ticket continua no estoque. Se precisar, confira a saída nos movimentos."
 2. The page waits (6.13). When the ticket is `reverted`, the dialog of section 2 opens. If the person left, or the wait ran out, the block offers "Não lançar" as for any undone ticket. If the stock refuses, the ticket stays "No estoque" with the refusal of `ticket.md`.
 
 ## 4. The waiting ticket ("Conferir duplicado")
@@ -106,19 +106,21 @@ Two steps, nothing marked until the stock undoes the posting.
 
 ```
 | (!) Conferir duplicado                                   |
-| Possível duplicado do ticket 1234, marcado «Não lançar». |
+| Possível duplicado do ticket 1234, marcado “Não lançar”. |
 | Confira antes de lançar.                                 |
 | Ver ticket 1234                                          |
 | [ Não lançar ]                                           |
 | [ Lançar mesmo assim ]                                   |
 ```
 
-- One sentence per item of `possible_duplicates`; with `removed_at_scale`, "…marcado «Não lançar» e excluído na balança."
+- One sentence per item of `possible_duplicates`; with `removed_at_scale`, "…marcado “Não lançar” e excluído na balança."
 - **Lançar mesmo assim** opens the dialog "Relançar no estoque" of `ticket.md` (with "Safra"), titled "Lançar o ticket 1240 mesmo assim?". Above the footer, always visible: "O grão desta carga já saiu pela venda digitada. Se for a mesma carga, ele sai duas vezes. Lance só se for outra carga." Button `destructive` "Lançar mesmo assim"; initial focus on "Cancelar". Call `POST /tickets/{id}/repost` with `post_anyway: true`. 409 and 403 as in that dialog.
-- `possible_duplicates` empty: "Possível duplicado de outro ticket, marcado «Não lançar». Confira antes de lançar."
+- An item with `do_not_post` false on an unmarked ticket (typed by hand and weighed, user 2026-12-29): "Possível duplicado do ticket M-1, do mesmo caminhão e dia, já no estoque. Confira antes de lançar." Its "Lançar mesmo assim" says "O outro ticket deste caminhão já está no estoque. Se for a mesma carga, ela conta duas vezes. Lance só se for outra carga."
+- The bell has "Conferir duplicado" (category Tickets) with the count, leading to the list filtered by that situation.
+- `possible_duplicates` empty: "Possível duplicado de outro ticket. Confira antes de lançar."
 - A plain "Relançar no estoque" that the API answers with `possible_duplicate` becomes this same dialog, with the API's message.
 - "Relançar no estoque" (plain) is not offered for this ticket, anywhere.
-- **Already posted or on its way** (not waiting, `possible_duplicates` not empty): a `warning` `Alert` inside the status block. Unmarked: "Possível duplicado do ticket {código}, marcado «Não lançar». Se for a mesma carga, desfaça o lançamento." Marked: "O ticket {código}, da mesma carga, está indo ou já foi ao estoque. Se for a mesma carga, desfaça o lançamento dele." Each with the link to the ticket.
+- **Already posted or on its way** (not waiting, `possible_duplicates` not empty): a `warning` `Alert` inside the status block. Unmarked: "Possível duplicado do ticket {código}, marcado “Não lançar”. Se for a mesma carga, desfaça o lançamento." Marked: "O ticket {código}, da mesma carga, está indo ou já foi ao estoque. Se for a mesma carga, desfaça o lançamento dele." Each with the link to the ticket.
 
 ## 5. The marked ticket
 
@@ -140,7 +142,7 @@ Two steps, nothing marked until the stock undoes the posting.
 - "Marcado por": `user_name` ("Ex-membro" when null), `marked_at`.
 - "Diferença": `difference_kg`, only for a heavier ticket; absent when null; it follows a resend with other weights.
 - No "Relançar", no "Desfazer lançamento", no avulsa item. "Remover" adds to its confirmation: "A saída digitada continua e fica livre para outro ticket."
-- History (`ChangeHistory`) labels: "Marcado «Não lançar»", "«Não lançar» desfeito", "Saída passou para outro ticket", "Esperando conferência de duplicado".
+- History (`ChangeHistory`) labels: "Marcado “Não lançar”", "“Não lançar” desfeito", "Saída passou para outro ticket", "Esperando conferência de duplicado".
 
 ### Dialog "Desfazer o não lançar"
 
@@ -151,18 +153,18 @@ Two steps, nothing marked until the stock undoes the posting.
 
 The warning follows the ticket while the dialog is open. If it changes (the ticket came back to the scale, or was deleted there), the checkbox "Entendi e quero continuar" appears below it, unticked, and the undo needs it. While the ticket is being read again, the button is disabled. The undo reads the ticket again before sending: if the read fails, the error shows in an `Alert` and nothing is sent; if the warning changed, the new one shows and nothing is sent. Closing the dialog during that read sends nothing.
 
-Buttons "Cancelar" (initial focus stays on "Motivo") and `destructive` "Desfazer o não lançar"; pending "Desfazendo…". `POST /tickets/{id}/do-not-post/undo` `{ reason }`. Toast by the answer: "Ticket enviado ao estoque." · "O ticket está aguardando vínculo." · "Marca desfeita." (other cases, also "Conferir duplicado"). 409, 403, 404 as in section 2; `ticket_not_marked`: the API's message and "Atualizar".
+Buttons "Cancelar" (initial focus stays on "Motivo") and `destructive` "Desfazer o não lançar"; pending "Desfazendo…". `POST /tickets/{id}/do-not-post/undo` `{ reason }`. Toast by the answer: "Ticket enviado ao estoque." · "O ticket está aguardando vínculo." · "Marca desfeita." (other cases, also "Conferir duplicado"). 409, 403, 404 as in section 2; `ticket_not_marked`: the API's message and "Atualizar". `old_ticket_in_review` (the ticket may redo one deleted at the scale and not reviewed): the API's message, which names the ticket to review first; the mark stays.
 
 ## 6. List
 
 - Badges "Não lançado" and "Conferir duplicado" replace the situation badge.
 - Filter "Situação" gains "Conferir duplicado" (URL `conferir_duplicado`, `possible_duplicate=true`) and "Não lançado" (URL `nao_lancado`, `do_not_post=true`). "Recusado pelo estoque" sends `stock_status=rejected&possible_duplicate=false`; "Fora do estoque" sends `stock_status=skipped&do_not_post=false`.
-- Attention strip: the rejected count uses `possible_duplicate=false`; a new line, "{n} tickets podem ser duplicados. Confira antes de lançar." ("1 ticket pode ser duplicado. …"), "Ver tickets".
-- Empty with "Não lançado": "Nenhum ticket marcado «Não lançar»."
+- The rejected count, now in the bell (`scale-review-banner.md`), leaves out the possible duplicates. Attention strip: one line, "{n} tickets podem ser duplicados. Confira antes de lançar." ("1 ticket pode ser duplicado. …"), "Ver tickets".
+- Empty with "Não lançado": "Nenhum ticket marcado “Não lançar”."
 
 ## 7. The exit's refusal to be reversed (AC-10)
 
-On the movement page (estorno of a "Saída") and on the manual ticket (desfazer, corrigir, remover), 422 `exit_covers_ticket` shows inside the open dialog or form as an `Alert` (`destructive`, `role="alert"`) with the API's message, "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes.", and the link "Ver o ticket {scale_code}" (`/balanca/tickets/{ticket_id}`, both from `error.details`; only with `ticket:read`). The confirm button stays disabled.
+On the movement page (estorno of a "Saída") and on the manual ticket (desfazer, corrigir, remover), 422 `exit_covers_ticket` shows inside the open dialog or form as an `Alert` (`destructive`, `role="alert"`) with the API's message, "Esta saída cobre o ticket 1234. Desfaça o “Não lançar” do ticket antes.", and the link "Ver o ticket {scale_code}" (`/balanca/tickets/{ticket_id}`, both from `error.details`; only with `ticket:read`). The confirm button stays disabled.
 
 ## Accessibility and states
 

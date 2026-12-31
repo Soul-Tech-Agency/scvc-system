@@ -30,7 +30,7 @@ Parcelas no cartão  [ 1 ]
     A compra entra no cartão Cartão Exemplo da Fazenda Modelo.
     Esta companhia fica devendo R$ 1.200,00 à Fazenda Modelo,
     com vencimento na data da baixa.
-    A Fazenda Modelo vê a descrição desta conta: «Peças do secador».
+    A Fazenda Modelo vê a descrição desta conta: “Peças do secador”.
 Valor pago [ R$ 1.200,00 ]     Data da baixa [ 20/01/2027 ]
 > Juros, multa ou desconto (opcional)
 Compra no Cartão Exemplo da Fazenda Modelo: R$ 1.200,00, em 3 parcelas
@@ -80,7 +80,7 @@ One `Dialog`, the same for both sides (extend the card's refund dialog with a ro
 
 ```
 Registrar reembolso
-Compra «Peças do secador», paga com Cartão Exemplo (B) / para a {B} (A)
+Compra “Peças do secador”, paga com Cartão Exemplo (B) / para a {B} (A)
 Pode reembolsar até R$ 1.200,00.
 Valor do reembolso [          ]      Data do reembolso [ 10/02/2027 ]
 (i) O reembolso diminui o que se deve entre as duas companhias.
@@ -91,7 +91,7 @@ Valor do reembolso [          ]      Data do reembolso [ 10/02/2027 ]
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Valor do reembolso | `MoneyInput` | yes | empty | "Informe o valor." · "O reembolso passa do que ainda pode ser reembolsado." (also 422 `card_refund_over_purchase`, API's message) | `amount` |
-| Data do reembolso | `DateInput` | yes | today | "Informe a data do reembolso." · "A data não pode ser anterior ao pagamento." (also 422 `invalid` on `refunded_on`) | `refunded_on` |
+| Data do reembolso | `DateInput` | yes | today | "Informe a data do reembolso." · "A data não pode ser anterior ao pagamento." · "A data não pode ser depois de hoje." (also 422 `invalid` on `refunded_on`) | `refunded_on` |
 
 - "Pode reembolsar até" is `net` minus the sum of `refunds[].amount` (`GET /intercompany-payments/{id}`). While it loads: `Skeleton` and the submit disabled. Error: "Não foi possível carregar o pagamento." with "Tentar de novo". Nothing left: in B the menu item is `aria-disabled` with "Esta compra já foi toda reembolsada."; on A's bill, which doesn't read each payment, the dialog says it and has no submit.
 - When A withdrew its offer, B's screen can't know it: a member who isn't an owner still sees the actions, and the server refuses with `account_not_offered`.
@@ -140,7 +140,7 @@ Files to change for the two origins: `ORIGINS` (`titles-page.tsx`), `NOT_MARKABL
 
 ## 6. Undoing
 
-`ConfirmDialog` `simple`, destructive confirm, focus on "Cancelar", pending "Estornando…".
+`ConfirmDialog` `simple`, destructive confirm, focus on "Cancelar", pending "Estornando…". Reversing the payment asks for "Motivo do estorno" (`settlement-dialog.md`); reversing a refund does not, because the API takes no reason there.
 
 | Action | Title | Body | Call |
 |---|---|---|---|

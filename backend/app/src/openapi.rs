@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use shared_kernel::PageMeta;
@@ -30,6 +31,7 @@ const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
         crate::router::permissions,
         crate::router::assistant_employees,
         crate::router::assistant_companies,
+        crate::router::uploads::list,
         crate::router::uploads::open,
         crate::router::uploads::find,
         crate::router::uploads::cancel,
@@ -106,6 +108,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         finance::ApiDoc::openapi(),
         finance::DocumentsApiDoc::openapi(),
         finance::StatementsApiDoc::openapi(),
+        finance::FiscalNoteTitlesApiDoc::openapi(),
         fiscal::ApiDoc::openapi(),
         tasks::ApiDoc::openapi(),
         staff::ApiDoc::openapi(),
@@ -124,6 +127,10 @@ pub fn spec() -> utoipa::openapi::OpenApi {
     let mut spec = ApiDoc::openapi();
     for doc in module_docs() {
         spec.merge(doc);
+    }
+    if let Some(tags) = &mut spec.tags {
+        let mut names = BTreeSet::new();
+        tags.retain(|tag| names.insert(tag.name.clone()));
     }
     document_the_timeout(&mut spec);
     spec
@@ -541,6 +548,11 @@ mod tests {
                 ["200", "404", "422", "503"],
             ),
             (
+                "/accounts/{id}/reconciliations/{month}/lines/{line_id}/transaction",
+                "post",
+                ["201", "409", "422", "503"],
+            ),
+            (
                 "/accounts/{id}/reconciliations/{month}/matches",
                 "post",
                 ["201", "409", "422", "503"],
@@ -708,6 +720,8 @@ mod tests {
         assert!(has("/company/purge", "post", "429"));
         assert!(has("/companies/{id}/purge", "post", "429"));
         assert!(has("/members", "post", "429"));
+        assert!(has("/oauth/token", "post", "429"));
+        assert!(has("/oauth/revoke", "post", "429"));
         assert!(has("/fiscal-profile/certificate", "post", "429"));
         for (path, method) in [
             ("/purchase-requests", "post"),
@@ -716,6 +730,7 @@ mod tests {
             ("/purchase-requests/{id}/mark", "post"),
             ("/purchase-requests/{id}/unmark", "post"),
             ("/observations", "post"),
+            ("/printable-forms/issued", "post"),
             ("/invoices", "post"),
             ("/payroll/imports", "post"),
             ("/payroll/runs/{id}/documents", "post"),

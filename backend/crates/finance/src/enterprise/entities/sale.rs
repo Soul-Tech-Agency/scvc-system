@@ -846,6 +846,37 @@ impl Sale {
         Ok(())
     }
 
+    /// Whether a share still counts in its contract and fixations: an undone load leaves them, but
+    /// for the parts a split one kept.
+    pub fn stands(&self, allocation_id: Option<Uuid>) -> bool {
+        match self.status {
+            CommercialStatus::Canceled => false,
+            CommercialStatus::Reverted => self.allocations.active().iter().any(|allocation| {
+                Some(allocation.id()) == allocation_id && allocation.quantity() < self.quantity
+            }),
+            CommercialStatus::Pending | CommercialStatus::Priced => true,
+        }
+    }
+
+    /// The items a fixation priced go back to waiting for a price, joined to what their share
+    /// already had waiting.
+    pub fn release_fixation(&mut self, fixation_id: Uuid) {
+        let mut items: Vec<SaleItem> = Vec::with_capacity(self.items.len());
+        for mut item in std::mem::take(&mut self.items) {
+            if item.fixation_id == Some(fixation_id) {
+                item = SaleItem::unpriced(item.quantity).of(item.allocation_id);
+            }
+            match items.iter_mut().find(|other| {
+                !item.is_priced() && !other.is_priced() && other.allocation_id == item.allocation_id
+            }) {
+                Some(other) => other.quantity += item.quantity,
+                None => items.push(item),
+            }
+        }
+        self.items = items;
+        self.recompute_status();
+    }
+
     /// Ends the shares of an undone load whose money was reversed, so that only the `standing`
     /// ones count in their contracts and fixations; what the others took, and the remainder unless
     /// `remainder_kept`, is left with neither contract nor price. A whole load on one contract is

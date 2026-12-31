@@ -1,15 +1,16 @@
 pub mod add;
 pub mod change;
+pub mod check_role;
 pub mod disregard;
 pub mod list;
 pub mod list_own;
 pub mod register_own;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{Value, json};
-use shared_kernel::{DomainError, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, DomainError, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use super::{closed_months_of, rule, unique};
@@ -28,7 +29,9 @@ use crate::enterprise::value_objects::pairing::{Pair, pair_punches};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PunchLabels {
     adjustments: HashMap<Uuid, Vec<TimePunchAdjustment>>,
+    adjusted: HashSet<Uuid>,
     names: HashMap<Uuid, String>,
+    hides_role_reason: bool,
 }
 
 impl PunchLabels {
@@ -48,6 +51,11 @@ impl PunchLabels {
         } else {
             memberships.user_names(&users).await?
         };
+        let adjusted = found
+            .iter()
+            .filter(|adjustment| adjustment.kind().marks_adjusted())
+            .map(TimePunchAdjustment::punch_id)
+            .collect();
         let mut adjustments: HashMap<Uuid, Vec<TimePunchAdjustment>> = HashMap::new();
         for adjustment in found {
             adjustments
@@ -55,7 +63,28 @@ impl PunchLabels {
                 .or_default()
                 .push(adjustment);
         }
-        Ok(Self { adjustments, names })
+        Ok(Self {
+            adjustments,
+            adjusted,
+            names,
+            hides_role_reason: false,
+        })
+    }
+
+    /// Earlier reasons are read only with `time_punch:read`: without it the answer of an
+    /// adjustment carries that adjustment alone (`None`: the check of a role).
+    pub(crate) fn of_the_change(
+        mut self,
+        actor: &Actor,
+        made: Option<&TimePunchAdjustment>,
+    ) -> Self {
+        if !actor.has("time_punch:read") {
+            self.adjustments.values_mut().for_each(|all| {
+                all.retain(|adjustment| made.is_some_and(|made| made.id() == adjustment.id()));
+            });
+            self.hides_role_reason = made.is_some();
+        }
+        self
     }
 
     pub fn adjustments_of(&self, punch_id: Uuid) -> &[TimePunchAdjustment] {
@@ -63,9 +92,11 @@ impl PunchLabels {
     }
 
     pub fn adjusted(&self, punch_id: Uuid) -> bool {
-        self.adjustments_of(punch_id)
-            .iter()
-            .any(|adjustment| adjustment.kind().marks_adjusted())
+        self.adjusted.contains(&punch_id)
+    }
+
+    pub fn hides_role_reason(&self) -> bool {
+        self.hides_role_reason
     }
 
     pub fn user_name(&self, user_id: Uuid) -> Option<&str> {
@@ -80,6 +111,10 @@ pub fn punch_json(punch: &TimePunch, reason: Option<&str>) -> Value {
         "origin": punch.origin().as_str(),
         "disregarded": punch.disregarded(),
     });
+    if let Some(choice) = punch.choice() {
+        state["chosen_role"] = json!(choice.role.as_str());
+        state["role_accepted"] = json!(choice.check.as_ref().map(|check| check.accepted));
+    }
     if let Some(reason) = reason {
         state["reason"] = json!(reason);
     }
@@ -89,7 +124,7 @@ pub fn punch_json(punch: &TimePunch, reason: Option<&str>) -> Value {
 pub(crate) fn month_closed() -> UseCaseError {
     rule(
         "month_closed",
-        "Este mês já foi fechado. Reabra o mês para ajustar.",
+        "Este mês já foi fechado. Para ajustar, o dono precisa reabrir o mês.",
     )
 }
 

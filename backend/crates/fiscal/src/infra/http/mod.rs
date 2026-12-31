@@ -1,5 +1,10 @@
 mod import;
 mod invoice;
+mod invoice_future_delivery;
+mod invoice_purchase_draft;
+mod invoice_recipients;
+mod invoice_ticket;
+mod number_voiding;
 mod partner_tax_profile;
 mod product_tax;
 mod profile;
@@ -12,7 +17,7 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::response::Response;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use shared_kernel::http::error_response;
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
@@ -36,17 +41,30 @@ use crate::application::usecases::import::summary::ImportSummaryUseCase;
 use crate::application::usecases::import::upload::UploadImportFileUseCase;
 use crate::application::usecases::invoice::attach::AttachInvoiceUseCase;
 use crate::application::usecases::invoice::cancel::CancelInvoiceUseCase;
+use crate::application::usecases::invoice::correct::CorrectInvoiceUseCase;
+use crate::application::usecases::invoice::correction_file::DownloadCorrectionUseCase;
+use crate::application::usecases::invoice::correction_preview::PreviewCorrectionUseCase;
 use crate::application::usecases::invoice::download::DownloadInvoiceUseCase;
+use crate::application::usecases::invoice::future_delivery::FutureDeliveryUseCase;
 use crate::application::usecases::invoice::get::GetInvoiceUseCase;
 use crate::application::usecases::invoice::issue::IssueInvoiceUseCase;
 use crate::application::usecases::invoice::issuing::IssuingDeps;
 use crate::application::usecases::invoice::list::ListInvoicesUseCase;
 use crate::application::usecases::invoice::partner_draft::PartnerDraftUseCase;
 use crate::application::usecases::invoice::preview::PreviewInvoiceUseCase;
+use crate::application::usecases::invoice::purchase_draft::{
+    PurchaseDraftDeps, PurchaseDraftUseCase,
+};
 use crate::application::usecases::invoice::purge::PurgeInvoiceUseCase;
+use crate::application::usecases::invoice::recipients::ListRecipientsUseCase;
 use crate::application::usecases::invoice::remove::RemoveInvoiceUseCase;
 use crate::application::usecases::invoice::retry::RetryInvoiceUseCase;
+use crate::application::usecases::invoice::ticket::{TieTicketUseCase, UntieTicketUseCase};
 use crate::application::usecases::invoice::update::UpdateInvoiceUseCase;
+use crate::application::usecases::number_voiding::download::DownloadVoidingUseCase;
+use crate::application::usecases::number_voiding::list::ListVoidingsUseCase;
+use crate::application::usecases::number_voiding::preview::PreviewVoidingUseCase;
+use crate::application::usecases::number_voiding::register::VoidNumbersUseCase;
 use crate::application::usecases::partner_tax_profile::get::GetPartnerTaxProfileUseCase;
 use crate::application::usecases::partner_tax_profile::list::ListPartnerTaxProfilesUseCase;
 use crate::application::usecases::partner_tax_profile::update::UpdatePartnerTaxProfileUseCase;
@@ -119,13 +137,22 @@ struct UseCases {
     issue_invoice: IssueInvoiceUseCase,
     retry_invoice: RetryInvoiceUseCase,
     preview_invoice: PreviewInvoiceUseCase,
+    list_recipients: ListRecipientsUseCase,
     cancel_invoice: CancelInvoiceUseCase,
+    correct_invoice: CorrectInvoiceUseCase,
+    preview_correction: PreviewCorrectionUseCase,
+    download_correction: DownloadCorrectionUseCase,
+    void_numbers: VoidNumbersUseCase,
+    preview_voiding: PreviewVoidingUseCase,
+    list_voidings: ListVoidingsUseCase,
+    download_voiding: DownloadVoidingUseCase,
     get_invoice: GetInvoiceUseCase,
     list_invoices: ListInvoicesUseCase,
     download_invoice: DownloadInvoiceUseCase,
     update_invoice: UpdateInvoiceUseCase,
     remove_invoice: RemoveInvoiceUseCase,
     purge_invoice: PurgeInvoiceUseCase,
+    future_delivery: FutureDeliveryUseCase,
     partner_draft: PartnerDraftUseCase,
 }
 
@@ -145,8 +172,12 @@ pub fn import_deps(
     file_storage: Arc<dyn FileStorage>,
 ) -> ImportDeps {
     ImportDeps {
-        imports: Arc::new(PgImportRepository::new(pool.clone())),
-        invoices: Arc::new(PgInvoiceRepository::new(pool.clone())),
+        imports: Arc::new(
+            PgImportRepository::new(pool.clone()).with_closed_months(ports.closed_months.clone()),
+        ),
+        invoices: Arc::new(
+            PgInvoiceRepository::new(pool.clone()).with_closed_months(ports.closed_months.clone()),
+        ),
         storage: file_storage,
         reader: notes,
         companies: ports.companies.clone(),
@@ -195,7 +226,9 @@ fn import_router(deps: Arc<ImportDeps>) -> Router {
 pub fn issuing_deps(pool: &PgPool, ports: &FiscalPorts, engines: &Engines) -> IssuingDeps {
     IssuingDeps {
         profiles: Arc::new(PgFiscalProfileRepository::new(pool.clone())),
-        invoices: Arc::new(PgInvoiceRepository::new(pool.clone())),
+        invoices: Arc::new(
+            PgInvoiceRepository::new(pool.clone()).with_closed_months(ports.closed_months.clone()),
+        ),
         product_taxes: Arc::new(PgProductTaxRepository::new(pool.clone())),
         tax_profiles: Arc::new(PgCustomerTaxProfileRepository::new(pool.clone())),
         partner_tax_profiles: Arc::new(PgPartnerTaxProfileRepository::new(pool.clone())),
@@ -243,6 +276,55 @@ pub fn router_with_history(
         retention_purge,
         history,
     )
+}
+
+/// A note's scale ticket, for the companies that have a scale (`INVOICE_TICKET_COMPANY_KINDS`).
+pub fn invoice_tickets_router(pool: PgPool, ports: FiscalPorts) -> Router {
+    let invoices = Arc::new(PgInvoiceRepository::new(pool).with_closed_months(ports.closed_months));
+    let usecases = invoice_ticket::TicketUseCases {
+        tie: TieTicketUseCase::new(
+            invoices.clone(),
+            ports.finance.clone(),
+            ports.companies,
+            ports.tickets,
+        ),
+        untie: UntieTicketUseCase::new(invoices, ports.finance),
+    };
+    Router::new()
+        .route(
+            "/invoices/{id}/ticket",
+            put(invoice_ticket::set).delete(invoice_ticket::remove),
+        )
+        .with_state(Arc::new(usecases))
+}
+
+/// What a note fills in the purchase of its grain, for the companies that buy it
+/// (`PURCHASE_DRAFT_COMPANY_KINDS`).
+pub fn purchase_draft_router(
+    pool: PgPool,
+    ports: FiscalPorts,
+    gateways: FiscalGateways,
+    file_storage: Arc<dyn FileStorage>,
+) -> Router {
+    let usecase = PurchaseDraftUseCase::new(PurchaseDraftDeps {
+        invoices: Arc::new(
+            PgInvoiceRepository::new(pool.clone()).with_closed_months(ports.closed_months),
+        ),
+        product_taxes: Arc::new(PgProductTaxRepository::new(pool)),
+        partners: ports.partners,
+        finance: ports.finance,
+        companies: ports.companies,
+        catalog: ports.products,
+        tickets: ports.tickets,
+        reader: gateways.engines().notes,
+        storage: file_storage,
+    });
+    Router::new()
+        .route(
+            "/invoices/{id}/purchase-draft",
+            get(invoice_purchase_draft::get),
+        )
+        .with_state(Arc::new(usecase))
 }
 
 fn router_with(
@@ -327,13 +409,22 @@ fn router_with(
         issue_invoice: IssueInvoiceUseCase::new(deps.clone()),
         retry_invoice: RetryInvoiceUseCase::new(deps.clone()),
         preview_invoice: PreviewInvoiceUseCase::new(deps.clone()),
+        list_recipients: ListRecipientsUseCase::new(deps.clone()),
         cancel_invoice: CancelInvoiceUseCase::new(deps.clone()),
+        correct_invoice: CorrectInvoiceUseCase::new(deps.clone()),
+        preview_correction: PreviewCorrectionUseCase::new(deps.clone()),
+        download_correction: DownloadCorrectionUseCase::new(invoices.clone()),
+        void_numbers: VoidNumbersUseCase::new(deps.clone()),
+        preview_voiding: PreviewVoidingUseCase::new(deps.clone()),
+        list_voidings: ListVoidingsUseCase::new(invoices.clone(), ports.members.clone()),
+        download_voiding: DownloadVoidingUseCase::new(invoices.clone()),
         get_invoice: GetInvoiceUseCase::new(
             invoices.clone(),
             tax_rules.clone(),
             ports.finance.clone(),
             ports.partners.clone(),
             ports.members.clone(),
+            ports.tickets.clone(),
             retention_purge,
         ),
         list_invoices: ListInvoicesUseCase::new(
@@ -349,8 +440,13 @@ fn router_with(
             ports.finance.clone(),
         ),
         update_invoice: UpdateInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
-        remove_invoice: RemoveInvoiceUseCase::new(invoices.clone()),
+        remove_invoice: RemoveInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
         purge_invoice: PurgeInvoiceUseCase::new(invoices.clone()),
+        future_delivery: FutureDeliveryUseCase::new(
+            invoices.clone(),
+            ports.finance.clone(),
+            file_storage.clone(),
+        ),
         partner_draft: PartnerDraftUseCase::new(
             invoices,
             ports.partners.clone(),
@@ -414,6 +510,7 @@ fn router_with(
         )
         .route("/invoices/issue", post(invoice::issue))
         .route("/invoices/issue/preview", post(invoice::issue_preview))
+        .route("/invoices/issue/recipients", get(invoice_recipients::list))
         .route(
             "/invoices/{id}",
             get(invoice::get)
@@ -423,10 +520,29 @@ fn router_with(
         .route("/invoices/{id}/retry", post(invoice::retry))
         .route("/invoices/{id}/retry/preview", post(invoice::retry_preview))
         .route("/invoices/{id}/cancel", post(invoice::cancel))
+        .route("/invoices/{id}/corrections", post(invoice::correct))
+        .route(
+            "/invoices/{id}/corrections/preview",
+            post(invoice::correct_preview),
+        )
+        .route(
+            "/invoices/{id}/corrections/{sequence}/xml",
+            get(invoice::correction_xml),
+        )
         .route("/invoices/{id}/purge", post(invoice::purge))
         .route("/invoices/{id}/xml", get(invoice::xml))
         .route("/invoices/{id}/pdf", get(invoice::pdf))
         .route("/invoices/{id}/partner-draft", get(invoice::partner_draft))
+        .route(
+            "/invoices/{id}/future-delivery",
+            get(invoice_future_delivery::get),
+        )
+        .route(
+            "/number-voidings",
+            post(number_voiding::register).get(number_voiding::list),
+        )
+        .route("/number-voidings/preview", post(number_voiding::preview))
+        .route("/number-voidings/{id}/xml", get(number_voiding::xml))
         .with_state(Arc::new(usecases))
         .merge(imports)
 }
@@ -472,6 +588,7 @@ fn router_with(
         invoice::attach,
         invoice::issue,
         invoice::issue_preview,
+        invoice_recipients::list,
         invoice::retry_preview,
         invoice::list,
         invoice::get,
@@ -479,10 +596,21 @@ fn router_with(
         invoice::remove,
         invoice::retry,
         invoice::cancel,
+        invoice::correct,
+        invoice::correct_preview,
+        invoice::correction_xml,
+        number_voiding::register,
+        number_voiding::preview,
+        number_voiding::list,
+        number_voiding::xml,
         invoice::purge,
         invoice::xml,
         invoice::pdf,
         invoice::partner_draft,
+        invoice_future_delivery::get,
+        invoice_purchase_draft::get,
+        invoice_ticket::set,
+        invoice_ticket::remove,
     ),
     components(schemas(
         profile::AddressBody,
@@ -528,6 +656,22 @@ fn router_with(
         invoice::VehicleBody,
         invoice::InvoicePreviewBody,
         invoice::CancelInvoiceBody,
+        invoice::CorrectInvoiceBody,
+        invoice::CorrectionPreviewRequestBody,
+        invoice::InvoiceCorrectionData,
+        invoice::InvoiceCorrectionBody,
+        invoice::InvoiceCorrectionItemData,
+        invoice::CorrectionPreviewData,
+        invoice::CorrectionPreviewBody,
+        number_voiding::VoidNumbersBody,
+        number_voiding::VoidingPreviewRequestBody,
+        number_voiding::NumberVoidingData,
+        number_voiding::NumberVoidingBody,
+        number_voiding::NumberVoidingItemData,
+        number_voiding::NumberVoidingListBody,
+        number_voiding::VoidingNoteData,
+        number_voiding::VoidingPreviewData,
+        number_voiding::VoidingPreviewBody,
         invoice::UpdateInvoiceBody,
         invoice::SefazAnswerData,
         invoice::InvoiceCancellationData,
@@ -604,7 +748,7 @@ mod tests {
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
     use crate::application::usecases::fixtures::{
-        COMPANY_CNPJ, FARMER_CPF, PFX_PASSWORD, access_key, partner, sale,
+        COMPANY_CNPJ, FARMER_CPF, PFX_PASSWORD, access_key, partner, sale, taxes,
     };
     use crate::enterprise::value_objects::invoice::IssueStatus;
     use crate::infra::database::testing::{migrate, outbox_types};
@@ -653,6 +797,9 @@ mod tests {
             documents: Arc::new(FakeDocumentDirectory::default()),
             members: Arc::new(FakeMemberDirectory::default()),
             keys: Arc::new(FakeIntegrationKeyDirectory::default()),
+            closed_months: Arc::new(
+                crate::application::ports::fakes::closed_months::FakeClosedMonths::default(),
+            ),
         };
         let engines = Engines {
             nfe: gateway,
@@ -844,7 +991,8 @@ mod tests {
                         },
                         "series": 1,
                         "last_homologation_number": 0,
-                        "last_production_number": 0
+                        "last_production_number": 0,
+                        "payment_means": "15"
                     })),
                 )
                 .await;
@@ -881,7 +1029,7 @@ mod tests {
                         "destination": "in_state",
                         "nature": "Venda de produção do estabelecimento",
                         "cfop": "5101",
-                        "taxes": { "from": "accountant" }
+                        "taxes": taxes()
                     })),
                 )
                 .await;
@@ -943,6 +1091,7 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(found["data"]["recipient_name"], "João da Silva");
+        assert!(found["data"]["recipient_id"].is_string());
         assert_eq!(found["data"]["issue"]["tax_rule_name"], rule["name"]);
         assert_eq!(found["data"]["issue"]["answers"][0]["code"], "100");
         let (status, pdf) = api
@@ -1003,6 +1152,7 @@ mod tests {
         assert_eq!(profile["data"]["next_number"], 2);
         assert_eq!(profile["data"]["next_number_locked"], true);
         assert_eq!(profile["data"]["next_production_number_locked"], false);
+        assert_eq!(profile["data"]["payment_means"], "15");
         assert_eq!(profile["data"]["document"], COMPANY_CNPJ);
         assert!(profile["data"]["certificate"]["owner"].is_string());
         assert!(!profile.to_string().contains(PFX_PASSWORD));
@@ -1046,7 +1196,7 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-        assert_eq!(refused["error"]["code"], "production_number_missing");
+        assert_eq!(refused["error"]["code"], "production_issuing_closed");
 
         let (status, filled) = api
             .owner(
@@ -1156,6 +1306,47 @@ mod tests {
             ("issued_on", b"2026-10-01"),
             ("total", b"2196000"),
         ]
+    }
+
+    /// What a note's page shows that the note alone doesn't tell.
+    fn shown(answer: &Value) -> Vec<Value> {
+        [
+            "files",
+            "source",
+            "signature",
+            "company_role",
+            "recipient_id",
+            "recipient_name",
+            "retained_until",
+        ]
+        .iter()
+        .map(|field| answer["data"][field].clone())
+        .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_answers_show_a_received_note_as_its_page_does(pool: PgPool) {
+        let api = api(&pool).await;
+        let key = Uuid::now_v7().to_string();
+        let parts = typed_note(b"%PDF-1.4 nota", b"123");
+        let edit = |number: &str| Some(json!({ "number": number }));
+
+        let (_, attached) = api.attach(None, &key, &parts).await;
+        let uri = format!("/invoices/{}", attached["data"]["id"].as_str().unwrap());
+        let (_, page) = api.owner(Method::GET, &uri, None).await;
+        let (_, edited) = api.owner(Method::PATCH, &uri, edit("124")).await;
+        let (saved, blind) = api
+            .call(Some(&["invoice:update"]), Method::PATCH, &uri, edit("125"))
+            .await;
+        let (_, removed) = api.owner(Method::DELETE, &uri, None).await;
+
+        assert_eq!(page["data"]["files"][0]["kind"], "received_pdf");
+        for answer in [&attached, &edited, &removed] {
+            assert_eq!(shown(answer), shown(&page), "{answer}");
+        }
+        assert_eq!(saved, StatusCode::OK, "{blind}");
+        assert_eq!(blind["data"]["number"], "125");
+        assert_eq!(blind["data"]["files"], json!([]));
     }
 
     async fn notes_and_keys(pool: &PgPool) -> (i64, i64) {
@@ -1269,7 +1460,7 @@ mod tests {
             .owner(Method::PATCH, &uri, Some(json!({ "number": "999" })))
             .await;
 
-        let (refused, reused) = api.attach(blind, &key, &parts).await;
+        let (repeated, only_its_id) = api.attach(blind, &key, &parts).await;
         let (shown, now) = api
             .attach(Some(&["invoice:create", "invoice:read"]), &key, &parts)
             .await;
@@ -1277,10 +1468,58 @@ mod tests {
         assert_eq!(created, StatusCode::CREATED);
         assert_eq!(unchanged, StatusCode::OK);
         assert_eq!(changed, StatusCode::OK);
-        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(reused["error"]["code"], "idempotency_key_reused");
+        assert_eq!(repeated, StatusCode::OK);
+        assert_eq!(
+            only_its_id,
+            json!({ "data": { "id": note["data"]["id"] }, "restored": false, "ignored": [] })
+        );
         assert_eq!(shown, StatusCode::OK);
         assert_eq!(now["data"]["number"], "999");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_restored_note_is_shown_to_who_reads_the_notes_or_sent_it_as_it_is(pool: PgPool) {
+        let api = api(&pool).await;
+        let access_key = access_key(79);
+        let note = |issuer: &'static str| {
+            let mut parts = typed_note(b"%PDF-1.4 nota", b"123");
+            parts[1] = ("kind", b"nfe");
+            parts[3] = ("issuer_name", issuer.as_bytes());
+            parts.push(("access_key", access_key.as_str().as_bytes()));
+            parts
+        };
+        let key = || Uuid::now_v7().to_string();
+        let (_, created) = api.attach(None, &key(), &note("Ana Souza")).await;
+        let id = &created["data"]["id"];
+        let uri = format!("/invoices/{}", id.as_str().unwrap());
+        let blind: &[&str] = &["invoice:create"];
+        let reader: &[&str] = &["invoice:create", "invoice:read"];
+
+        for (granted, issuer, shown) in [
+            (blind, "Ana Souza", true),
+            (blind, "Outro emitente", false),
+            (reader, "Outro emitente", true),
+        ] {
+            let key = key();
+            let (removed, _) = api.owner(Method::DELETE, &uri, None).await;
+            let (status, restored) = api.attach(Some(granted), &key, &note(issuer)).await;
+            let (again, repeated) = api.attach(Some(granted), &key, &note(issuer)).await;
+
+            assert_eq!(removed, StatusCode::OK);
+            assert_eq!(status, StatusCode::OK, "{restored}");
+            assert_eq!(restored["restored"], true);
+            assert_eq!(&restored["data"]["id"], id);
+            if shown {
+                assert_eq!(restored["ignored"], json!(["fields", "pdf"]));
+                assert_eq!(restored["data"]["issuer_name"], "Ana Souza");
+            } else {
+                assert_eq!(restored["ignored"], json!(["fields"]));
+                assert_eq!(restored["data"], json!({ "id": id }));
+            }
+            assert_eq!(again, StatusCode::OK, "{repeated}");
+            assert_eq!(repeated["restored"], false);
+            assert_eq!(repeated["data"], restored["data"]);
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -1315,14 +1554,12 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_profile_and_certificate_are_owner_only_and_the_rest_asks_its_permission(
-        pool: PgPool,
-    ) {
+    async fn only_an_owner_changes_the_profile_and_the_rest_asks_its_permission(pool: PgPool) {
         let api = api(&pool).await;
+        api.ready().await;
         let everything: &[&str] = crate::PERMISSIONS;
 
         for (method, uri, body) in [
-            (Method::GET, "/fiscal-profile", None),
             (Method::PATCH, "/fiscal-profile", Some(json!({}))),
             (
                 Method::POST,
@@ -1334,6 +1571,7 @@ mod tests {
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
         }
         for (method, uri, permission) in [
+            (Method::GET, "/fiscal-profile", "fiscal_profile:read"),
             (Method::GET, "/tax-profiles", "tax_profile:read"),
             (Method::GET, "/tax-rules", "tax_rule:read"),
             (Method::GET, "/product-taxes", "product_tax:read"),
@@ -1860,6 +2098,51 @@ mod tests {
                 "invoice:update",
             ),
             (
+                Method::POST,
+                format!("/invoices/{id}/corrections"),
+                Some(json!({ "text": LETTER, "expected_sequence": 1 })),
+                "invoice:update",
+            ),
+            (
+                Method::POST,
+                format!("/invoices/{id}/corrections/preview"),
+                Some(json!({ "text": LETTER })),
+                "invoice:update",
+            ),
+            (
+                Method::GET,
+                format!("/invoices/{id}/corrections/1/xml"),
+                None,
+                "invoice:read",
+            ),
+            (
+                Method::POST,
+                "/number-voidings".to_string(),
+                Some(json!({
+                    "first_number": 1, "last_number": 1, "reason": SKIPPED,
+                    "preview_sha256": "outra"
+                })),
+                "invoice:update",
+            ),
+            (
+                Method::POST,
+                "/number-voidings/preview".to_string(),
+                Some(json!({ "first_number": 1, "last_number": 1, "reason": SKIPPED })),
+                "invoice:update",
+            ),
+            (
+                Method::GET,
+                "/number-voidings".to_string(),
+                None,
+                "invoice:read",
+            ),
+            (
+                Method::GET,
+                format!("/number-voidings/{id}/xml"),
+                None,
+                "invoice:read",
+            ),
+            (
                 Method::PATCH,
                 format!("/invoices/{id}"),
                 Some(json!({})),
@@ -1937,14 +2220,11 @@ mod tests {
             let api = api(&pool).await;
             ready_to_issue(&api).await;
             if environment == "production" {
-                let (status, body) = api
-                    .owner(
-                        Method::POST,
-                        "/fiscal-profile/environment",
-                        Some(json!({ "environment": environment })),
-                    )
-                    .await;
-                assert_eq!(status, StatusCode::OK, "{body}");
+                sqlx::query("UPDATE fiscal.profiles SET environment = $1")
+                    .bind(environment)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
             }
             issued_and_canceled(&api, &pool).await;
             issued_and_canceled(&api, &pool).await;
@@ -2187,6 +2467,479 @@ mod tests {
             CANCEL_REASON
         );
         assert_eq!(events(&pool).await - before, 4);
+    }
+
+    const LETTER: &str = "A transportadora correta é a Boa Viagem";
+
+    #[sqlx::test(migrations = false)]
+    async fn letters_are_previewed_sent_listed_newest_first_and_downloaded(pool: PgPool) {
+        let gateway = Arc::new(FakeNfeGateway::authorizing().correcting(
+            crate::application::gateways::nfe_gateway::CorrectionReply::Refused {
+                code: "501".to_string(),
+                message: "Rejeição: Prazo superior ao permitido".to_string(),
+            },
+        ));
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        let uri = format!("/invoices/{id}/corrections");
+        let send = |body: Value| api.owner(Method::POST, &uri, Some(body));
+
+        let (unseen, malformed) = send(json!({ "text": LETTER })).await;
+        assert_eq!(unseen, StatusCode::BAD_REQUEST);
+        assert_eq!(malformed["error"]["code"], "bad_request");
+        let (refused, refusal) = send(json!({ "text": LETTER, "expected_sequence": 1 })).await;
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal["error"]["code"], "correction_rejected");
+        assert_eq!(
+            refusal["error"]["message"],
+            "Rejeição: Prazo superior ao permitido"
+        );
+
+        let (_, preview) = api
+            .owner(
+                Method::POST,
+                &format!("{uri}/preview"),
+                Some(json!({ "text": format!(" {LETTER} ") })),
+            )
+            .await;
+        assert_eq!(preview["data"]["expected_sequence"], 1, "{preview}");
+        assert_eq!(preview["data"]["text"], LETTER);
+        assert!(preview["data"]["in_force"].is_null());
+
+        let (stale, conflict) = send(json!({ "text": LETTER, "expected_sequence": 2 })).await;
+        assert_eq!(stale, StatusCode::CONFLICT);
+        assert_eq!(conflict["error"]["code"], "correction_preview_changed");
+        let (short, invalid) = send(json!({ "text": "curto", "expected_sequence": 1 })).await;
+        assert_eq!(short, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(invalid["error"]["field"], "text");
+        let (created, letter) = send(json!({ "text": LETTER, "expected_sequence": 1 })).await;
+        assert_eq!(created, StatusCode::CREATED, "{letter}");
+        assert_eq!(letter["data"]["status"], "registered");
+
+        let (_, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        let letters = found["data"]["corrections"].as_array().unwrap();
+        assert_eq!(found["data"]["issue"]["status"], "authorized");
+        assert_eq!(letters.len(), 2);
+        assert_eq!(
+            (&letters[0]["sequence"], &letters[0]["in_force"]),
+            (&json!(1), &json!(true))
+        );
+        assert_eq!(letters[0]["late"], false);
+        assert_eq!(letters[0]["protocol"], "141260000000088");
+        assert_eq!(letters[1]["status"], "rejected");
+        assert_eq!(
+            letters[1]["message"],
+            "Rejeição: Prazo superior ao permitido"
+        );
+        assert_eq!(letters[1]["sequence"], 1);
+        assert_eq!(letters[1]["in_force"], false);
+        let (missing, _) = api.owner(Method::GET, &format!("{uri}/2/xml"), None).await;
+        assert_eq!(missing, StatusCode::NOT_FOUND);
+        let (ready, _) = api.owner(Method::GET, &format!("{uri}/1/xml"), None).await;
+        assert_eq!(ready, StatusCode::OK);
+        let sends = gateway
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Call::Correct { .. }))
+            .count();
+        assert_eq!(sends, 2);
+    }
+
+    const SKIPPED: &str = "Nota rejeitada que não será reenviada";
+    const ROUNDS: usize = 60;
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rejected_notes_number_is_previewed_voided_listed_and_downloaded(pool: PgPool) {
+        let gateway = Arc::new(FakeNfeGateway::default().transmitting(reply(
+            IssueStatus::Rejected,
+            "539",
+            None,
+        )));
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        let (_, note) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        let number: i64 = note["data"]["number"].as_str().unwrap().parse().unwrap();
+        let body =
+            |last: i64| json!({ "first_number": number, "last_number": last, "reason": SKIPPED });
+
+        let (ahead, refusal) = api
+            .owner(
+                Method::POST,
+                "/number-voidings/preview",
+                Some(body(number + 1)),
+            )
+            .await;
+        assert_eq!(ahead, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal["error"]["code"], "numbers_not_skipped");
+        let (unseen, malformed) = api
+            .owner(Method::POST, "/number-voidings", Some(body(number)))
+            .await;
+        assert_eq!(unseen, StatusCode::BAD_REQUEST);
+        assert_eq!(malformed["error"]["code"], "bad_request");
+
+        let (status, preview) = api
+            .owner(Method::POST, "/number-voidings/preview", Some(body(number)))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        assert_eq!(preview["data"]["count"], 1);
+        assert_eq!(preview["data"]["next_number"], number + 1);
+        assert_eq!(preview["data"]["rejected_notes"][0]["id"], id);
+        assert_eq!(
+            preview["data"]["rejected_notes"][0]["recipient_name"],
+            "João da Silva"
+        );
+
+        let mut asked = body(number);
+        asked["preview_sha256"] = preview["data"]["preview_sha256"].clone();
+        let (created, voiding) = api
+            .owner(Method::POST, "/number-voidings", Some(asked.clone()))
+            .await;
+        assert_eq!(created, StatusCode::CREATED, "{voiding}");
+        assert_eq!(voiding["data"]["status"], "registered");
+        let (again, conflict) = api
+            .owner(Method::POST, "/number-voidings", Some(asked))
+            .await;
+        assert_eq!(again, StatusCode::CONFLICT);
+        assert_eq!(conflict["error"]["code"], "voiding_preview_changed");
+
+        let (_, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(found["data"]["issue"]["status"], "voided");
+        let (retry, refused) = api
+            .owner(
+                Method::POST,
+                &format!("/invoices/{id}/retry"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(retry, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["code"], "invoice_not_rejected");
+
+        let (_, listed) = api.owner(Method::GET, "/number-voidings", None).await;
+        assert_eq!(listed["meta"]["total"], 1, "{listed}");
+        assert_eq!(listed["data"][0]["protocol"], "141260000000102");
+        assert_eq!(listed["data"][0]["late"], false);
+        let xml = format!(
+            "/number-voidings/{}/xml",
+            listed["data"][0]["id"].as_str().unwrap()
+        );
+        assert_eq!(api.owner(Method::GET, &xml, None).await.0, StatusCode::OK);
+        let sends = gateway
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Call::VoidNumbers { .. }))
+            .count();
+        assert_eq!(sends, 1);
+    }
+
+    async fn previewed(api: &Api, first: i64, last: i64) -> Value {
+        let mut body = json!({ "first_number": first, "last_number": last, "reason": SKIPPED });
+        let (status, preview) = api
+            .owner(Method::POST, "/number-voidings/preview", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        body["preview_sha256"] = preview["data"]["preview_sha256"].clone();
+        body
+    }
+
+    async fn void_numbers(api: &Api, first: i64, last: i64) {
+        let body = previewed(api, first, last).await;
+        let (status, voiding) = api
+            .owner(Method::POST, "/number-voidings", Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{voiding}");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_last_number_never_goes_back_into_voided_numbers(pool: PgPool) {
+        for back_from_another_series in [false, true] {
+            for second_range in [false, true] {
+                let api = api(&pool).await;
+                ready_to_issue(&api).await;
+                let save = |body: Value| api.owner(Method::PATCH, "/fiscal-profile", Some(body));
+                let (status, body) = save(json!({ "last_homologation_number": 20 })).await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+                void_numbers(&api, 10, 12).await;
+                let highest = if second_range {
+                    void_numbers(&api, 13, 15).await;
+                    15
+                } else {
+                    12
+                };
+                if back_from_another_series {
+                    let (status, body) = save(json!({ "series": 2 })).await;
+                    assert_eq!(status, StatusCode::OK, "{body}");
+                }
+
+                for last in 9..highest {
+                    let (status, body) =
+                        save(json!({ "series": 1, "last_homologation_number": last })).await;
+                    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{last}: {body}");
+                    assert_eq!(
+                        body["error"],
+                        json!({
+                            "code": "invalid",
+                            "field": "last_homologation_number",
+                            "message": format!(
+                                "O número {} desta série já foi inutilizado ou está sendo \
+                                 inutilizado em homologação. O último número usado precisa ser \
+                                 {highest} ou maior.",
+                                last + 1
+                            )
+                        })
+                    );
+                }
+                for last in [0, 5, 8, highest] {
+                    let (status, body) =
+                        save(json!({ "series": 1, "last_homologation_number": last })).await;
+                    assert_eq!(status, StatusCode::OK, "{body}");
+                    assert_eq!(body["data"]["next_number"], last + 1);
+                }
+                let id = issued_id(&api).await;
+                let (_, note) = api
+                    .owner(Method::GET, &format!("/invoices/{id}"), None)
+                    .await;
+                assert_eq!(note["data"]["number"], (highest + 1).to_string());
+            }
+        }
+    }
+
+    fn rejecting(notes: usize) -> Arc<FakeNfeGateway> {
+        Arc::new((0..notes).fold(FakeNfeGateway::default(), |gateway, _| {
+            gateway.transmitting(reply(IssueStatus::Rejected, "539", None))
+        }))
+    }
+
+    async fn issued_numbers(api: &Api, pool: &PgPool, notes: usize) -> Vec<i64> {
+        let mut numbers = Vec::new();
+        for _ in 0..notes {
+            let id = issued_id(api).await;
+            reaches(pool, &id, "rejected").await;
+            let (_, note) = api
+                .owner(Method::GET, &format!("/invoices/{id}"), None)
+                .await;
+            numbers.push(note["data"]["number"].as_str().unwrap().parse().unwrap());
+        }
+        numbers
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn no_issue_takes_a_voided_number_after_a_typed_one(pool: PgPool) {
+        for (typed, refused, wanted) in [
+            (5, false, [6, 7, 8, 9, 16, 17]),
+            (9, true, [21, 22, 23, 24, 25, 26]),
+            (15, false, [16, 17, 18, 19, 20, 21]),
+        ] {
+            let api = api_with(&pool, rejecting(wanted.len())).await;
+            ready_to_issue(&api).await;
+            let save = |last: i64| {
+                api.owner(
+                    Method::PATCH,
+                    "/fiscal-profile",
+                    Some(json!({ "last_homologation_number": last })),
+                )
+            };
+            assert_eq!(save(20).await.0, StatusCode::OK);
+            void_numbers(&api, 10, 12).await;
+            void_numbers(&api, 13, 15).await;
+
+            let (status, body) = save(typed).await;
+            assert_eq!(
+                status == StatusCode::UNPROCESSABLE_ENTITY,
+                refused,
+                "{typed}: {body}"
+            );
+
+            assert_eq!(issued_numbers(&api, &pool, wanted.len()).await, wanted);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_number_typed_during_a_voiding_never_leads_an_issue_into_it(pool: PgPool) {
+        for round in 0..16_usize {
+            let typed = if round % 2 == 0 { 5 } else { 9 };
+            let api = api_with(&pool, rejecting(6)).await;
+            ready_to_issue(&api).await;
+            let save = |last: i64| {
+                api.owner(
+                    Method::PATCH,
+                    "/fiscal-profile",
+                    Some(json!({ "last_homologation_number": last })),
+                )
+            };
+            assert_eq!(save(20).await.0, StatusCode::OK);
+            let request = previewed(&api, 10, 15).await;
+
+            let ((saved, body), (sent, voiding)) = tokio::join!(save(typed), async {
+                for _ in 0..round {
+                    tokio::task::yield_now().await;
+                }
+                api.owner(Method::POST, "/number-voidings", Some(request))
+                    .await
+            });
+
+            assert!(!saved.is_server_error(), "{body}");
+            assert!(!sent.is_server_error(), "{voiding}");
+            let numbers = issued_numbers(&api, &pool, 6).await;
+            if sent == StatusCode::CREATED {
+                assert!(
+                    numbers.iter().all(|number| !(10..=15).contains(number)),
+                    "round {round}: {numbers:?}"
+                );
+            } else {
+                assert_eq!(saved, StatusCode::OK, "{body}");
+                assert_eq!(numbers[0], typed + 1);
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_issue_jumps_over_neighboring_voided_ranges(pool: PgPool) {
+        for (counter, taken) in [(9, 9), (10, 16), (12, 16), (13, 16), (15, 16), (16, 16)] {
+            let api = api(&pool).await;
+            ready_to_issue(&api).await;
+            let (status, body) = api
+                .owner(
+                    Method::PATCH,
+                    "/fiscal-profile",
+                    Some(json!({ "last_homologation_number": 20 })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            void_numbers(&api, 10, 12).await;
+            void_numbers(&api, 13, 15).await;
+            sqlx::query("UPDATE fiscal.profiles SET next_number = $1 WHERE company_id = $2")
+                .bind(counter)
+                .bind(api.company_id)
+                .execute(&pool)
+                .await
+                .unwrap();
+
+            let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
+            assert_eq!(profile["data"]["next_number"], taken, "{counter}");
+            let (status, preview) = api
+                .owner(
+                    Method::POST,
+                    "/invoices/issue/preview",
+                    Some(json!({ "sale_id": api.sale_id })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{preview}");
+            assert_eq!(preview["data"]["expected_number"], taken);
+            let id = issued_id(&api).await;
+            let (_, note) = api
+                .owner(Method::GET, &format!("/invoices/{id}"), None)
+                .await;
+            assert_eq!(note["data"]["number"], taken.to_string(), "{counter}");
+            let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
+            let after = if taken == 9 { 16 } else { taken + 1 };
+            assert_eq!(profile["data"]["next_number"], after, "{counter}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_last_number_typed_during_a_voiding_never_points_to_its_numbers(pool: PgPool) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+        let save = |last: i64| {
+            api.owner(
+                Method::PATCH,
+                "/fiscal-profile",
+                Some(json!({ "last_homologation_number": last })),
+            )
+        };
+        let (mut typed, mut voided) = (0, 0);
+        for round in 0..24_i64 {
+            let first = round * 10 + 1;
+            let (status, body) = save(first + 8).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let request = previewed(&api, first, first + 4).await;
+
+            let ((saved, back), (sent, voiding)) = tokio::join!(save(first), async {
+                for _ in 0..round {
+                    tokio::task::yield_now().await;
+                }
+                api.owner(Method::POST, "/number-voidings", Some(request))
+                    .await
+            });
+
+            assert!(
+                matches!(
+                    saved,
+                    StatusCode::OK | StatusCode::UNPROCESSABLE_ENTITY | StatusCode::CONFLICT
+                ),
+                "{back}"
+            );
+            let next: i64 =
+                sqlx::query_scalar("SELECT next_number FROM fiscal.profiles WHERE company_id = $1")
+                    .bind(api.company_id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            if sent == StatusCode::CREATED {
+                voided += 1;
+                assert_eq!(next, first + 9, "{back}");
+            } else {
+                typed += 1;
+                assert_eq!(
+                    voiding["error"]["code"], "voiding_preview_changed",
+                    "{voiding}"
+                );
+                assert_eq!((saved, next), (StatusCode::OK, first + 1));
+            }
+        }
+        assert_eq!(typed + voided, 24);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_voiding_and_a_retry_of_the_same_note_never_deadlock(pool: PgPool) {
+        let api = api_with(&pool, rejecting(2 * ROUNDS)).await;
+        ready_to_issue(&api).await;
+        for round in 0..ROUNDS {
+            let id = issued_id(&api).await;
+            reaches(&pool, &id, "rejected").await;
+            let (_, note) = api
+                .owner(Method::GET, &format!("/invoices/{id}"), None)
+                .await;
+            let number: i64 = note["data"]["number"].as_str().unwrap().parse().unwrap();
+            let request = previewed(&api, number, number).await;
+            let void = || api.owner(Method::POST, "/number-voidings", Some(request.clone()));
+            let uri = format!("/invoices/{id}/retry");
+
+            let answers: [(StatusCode, Value); 3] = tokio::join!(
+                void(),
+                void(),
+                api.owner(Method::POST, &uri, Some(json!({}))),
+            )
+            .into();
+
+            for (status, body) in &answers {
+                assert!(!status.is_server_error(), "round {round}: {body}");
+            }
+            let live: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM fiscal.number_voidings
+                 WHERE status <> 'rejected' AND first_number = $1",
+            )
+            .bind(number)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let status: String = sqlx::query_scalar(
+                "SELECT status FROM fiscal.issued_invoices WHERE invoice_id = $1",
+            )
+            .bind(Uuid::parse_str(&id).unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(status, if live == 1 { "voided" } else { "rejected" });
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -2434,6 +3187,36 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_answers_show_an_issued_note_as_its_page_does(pool: PgPool) {
+        let gateway = FakeNfeGateway::default()
+            .transmitting(reply(IssueStatus::Rejected, "539", None))
+            .transmitting(authorized())
+            .canceling(cancel_answer(true));
+        let api = api_with(&pool, Arc::new(gateway)).await;
+        ready_to_issue(&api).await;
+        let issue = Some(json!({ "sale_id": api.sale_id }));
+        let (_, issued) = api.owner(Method::POST, "/invoices/issue", issue).await;
+        let uri = format!("/invoices/{}", issued["data"]["id"].as_str().unwrap());
+        let (_, page) = api.owner(Method::GET, &uri, None).await;
+        assert_eq!(shown(&issued), shown(&page), "{issued}");
+        assert_eq!(issued["data"]["recipient_name"], "João da Silva");
+
+        for (step, body) in [
+            ("retry", None),
+            ("cancel", Some(json!({ "reason": CANCEL_REASON }))),
+        ] {
+            let (status, answer) = api
+                .owner(Method::POST, &format!("{uri}/{step}"), body)
+                .await;
+            let (_, page) = api.owner(Method::GET, &uri, None).await;
+
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(shown(&answer), shown(&page), "{answer}");
+            assert_ne!(answer["data"]["files"], json!([]), "{step}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn two_retries_at_once_send_the_rejected_note_once(pool: PgPool) {
         let gateway = Arc::new(
             FakeNfeGateway::default()
@@ -2530,6 +3313,7 @@ mod tests {
         assert_eq!(data["environment"], "homologation");
         assert_eq!(data["expected_number"], 1);
         assert_eq!(data["buyer_name"], "João da Silva");
+        assert!(data["buyer_id"].is_string());
         assert_eq!(
             data["tax_rule"]["name"],
             "Venda a produtor rural dentro do estado"
@@ -2571,6 +3355,129 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(again["error"]["code"], "sale_already_invoiced");
+    }
+
+    async fn link_outside_note(api: &Api) {
+        let sale_id = api.sale_id.to_string();
+        let mut parts = typed_note(b"%PDF-1.4 nota", b"1203");
+        parts.push(("operation", b"sale"));
+        parts.push(("operation_id", sale_id.as_bytes()));
+        let (status, linked) = api.attach(None, &Uuid::now_v7().to_string(), &parts).await;
+        assert_eq!(status, StatusCode::CREATED, "{linked}");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_with_an_outside_note_takes_another_only_when_confirmed(pool: PgPool) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+        link_outside_note(&api).await;
+
+        for uri in ["/invoices/issue/preview", "/invoices/issue"] {
+            let mut body = json!({ "sale_id": api.sale_id });
+            let (status, refused) = api.owner(Method::POST, uri, Some(body.clone())).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
+            assert_eq!(refused["error"]["code"], "sale_has_outside_note");
+            assert_eq!(
+                refused["error"]["message"],
+                "Esta venda já tem a nota 1203, emitida fora do sistema. Confirme para emitir outra."
+            );
+
+            body["confirm_second_note"] = json!(true);
+            let (status, answer) = api.owner(Method::POST, uri, Some(body)).await;
+            assert!(status.is_success(), "{uri}: {answer}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rejected_note_goes_again_beside_an_outside_one_only_when_confirmed(pool: PgPool) {
+        let gateway = FakeNfeGateway::default()
+            .transmitting(reply(IssueStatus::Rejected, "539", None))
+            .transmitting(authorized());
+        let api = api_with(&pool, Arc::new(gateway)).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        reaches(&pool, &id, "rejected").await;
+        link_outside_note(&api).await;
+
+        for route in ["retry/preview", "retry"] {
+            let uri = format!("/invoices/{id}/{route}");
+            let (status, refused) = api.owner(Method::POST, &uri, None).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {refused}");
+            assert_eq!(refused["error"]["code"], "sale_has_outside_note");
+
+            let yes = json!({ "confirm_second_note": true });
+            let (status, answer) = api.owner(Method::POST, &uri, Some(yes)).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {answer}");
+        }
+        reaches(&pool, &id, "authorized").await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn who_issues_lists_the_buyers_documents_without_reading_the_customers(pool: PgPool) {
+        let api = api(&pool).await;
+        let uri = format!("/invoices/issue/recipients?sale_id={}", api.sale_id);
+
+        let (status, listed) = api
+            .call(Some(&["invoice:create"]), Method::GET, &uri, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(
+            listed,
+            json!({ "data": { "documents": [{
+                "id": api.buyer_id,
+                "unit_name": null,
+                "document": FARMER_CPF,
+                "missing": [],
+            }] } })
+        );
+
+        let (forbidden, _) = api
+            .call(
+                Some(&["invoice:read", "partner:read"]),
+                Method::GET,
+                &uri,
+                None,
+            )
+            .await;
+        assert_eq!(forbidden, StatusCode::FORBIDDEN);
+        let (elsewhere, _) = api
+            .company(Uuid::now_v7())
+            .owner(Method::GET, &uri, None)
+            .await;
+        assert_eq!(elsewhere, StatusCode::NOT_FOUND);
+        let (without_sale, _) = api
+            .owner(Method::GET, "/invoices/issue/recipients", None)
+            .await;
+        assert_eq!(without_sale, StatusCode::BAD_REQUEST);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_note_goes_to_the_document_sent_with_the_sale(pool: PgPool) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+
+        for uri in ["/invoices/issue/preview", "/invoices/issue"] {
+            let to = |id: Uuid| json!({ "sale_id": api.sale_id, "recipient_document_id": id });
+            let (status, refused) = api.owner(Method::POST, uri, Some(to(Uuid::now_v7()))).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}: {refused}");
+            assert_eq!(refused["error"]["code"], "not_found");
+            assert_eq!(refused["error"]["field"], "recipient_document_id");
+            assert_eq!(
+                refused["error"]["message"],
+                "Este CNPJ não está mais no cadastro. Escolha outro."
+            );
+
+            let (status, answer) = api.owner(Method::POST, uri, Some(to(api.buyer_id))).await;
+            assert!(status.is_success(), "{uri}: {answer}");
+            assert_eq!(
+                answer["data"]["recipient_document"],
+                if uri.ends_with("preview") {
+                    json!({ "id": api.buyer_id, "unit_name": null, "document": FARMER_CPF })
+                } else {
+                    json!(FARMER_CPF)
+                }
+            );
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -2798,7 +3705,7 @@ mod tests {
                 "valid_from": valid_from,
                 "nature": "Venda de produção do estabelecimento",
                 "cfop": "5102",
-                "taxes": { "from": "accountant" }
+                "taxes": taxes()
             })
         };
 

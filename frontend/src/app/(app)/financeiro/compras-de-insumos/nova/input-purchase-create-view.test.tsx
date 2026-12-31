@@ -8,7 +8,7 @@ import { serveAccounts, serveCategories, servePartners, serveProducts } from "@/
 import { purchaseRequestKeys } from "@/features/procurement/api/keys";
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, aRequest } from "@/features/procurement/test/factories";
-import { errorJson, renderPage, serveRequest } from "@/features/procurement/test/helpers";
+import { errorJson, renderPage, serveRequest, serveSettings } from "@/features/procurement/test/helpers";
 import { aPartner, aProduct } from "@/test/factories";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -35,6 +35,7 @@ function bought(request: Partial<PurchaseRequest>) {
 
 function setup(request: Partial<PurchaseRequest>) {
   serveRequest(bought(request));
+  serveSettings();
   servePartners([aPartner({ id: PARTNER_ID, name: "Posto Um", types: ["supplier"] })]);
   serveProducts([aProduct({ id: DIESEL_ID, name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" })]);
   serveCategories([aCategory({ name: "Combustível" })]);
@@ -55,7 +56,7 @@ describe("InputPurchaseCreateView", () => {
 
   it("fills the product, the cost and the date, and asks the quantity in the stock's unit (AC-21)", async () => {
     const { bodies } = setup({ quantity: "2", unit: "gallon" });
-    expect(await screen.findByText(/^O pedido foi de 2 Galão\. Digite a quantidade na unidade do estoque: litros\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^O pedido foi de 2 galões\. Digite a quantidade na unidade do estoque: litros\.$/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Produto do item 1" })).toHaveTextContent("Diesel S10"));
     expect(screen.getByRole("textbox", { name: "Custo total do item 1" })).toHaveValue("410,00");
     expect(screen.getByRole("textbox", { name: "Data da compra" })).toHaveValue("14/10/2026");
@@ -79,10 +80,24 @@ describe("InputPurchaseCreateView", () => {
     ]);
   });
 
+  it("warns when a purchase bought without approval reaches the limit", async () => {
+    setup({ quantity: "2.5", unit: "liter" });
+    serveSettings(true, 30_000);
+
+    expect(await screen.findByText(/^Comprado sem aprovação: a despesa de/)).toBeInTheDocument();
+  });
+
   it("fills the quantity when the units are the same", async () => {
     setup({ quantity: "2.5", unit: "liter" });
     expect(await screen.findByRole("textbox", { name: "Quantidade do item 1" })).toHaveValue("2,5");
     expect(screen.queryByText(/^O pedido foi de/)).not.toBeInTheDocument();
+  });
+
+  it("fills the packages of a seed from the kilos of the request", async () => {
+    setup({ quantity: "800", unit: "kilogram", item: "Semente" });
+    serveProducts([aProduct({ id: DIESEL_ID, name: "Semente Exemplo", category: "seed", subcategory: "soybean", package_grams: 20_000 })]);
+    expect(await screen.findByRole("textbox", { name: "Quantidade do item 1" })).toHaveValue("800");
+    expect(screen.getByRole("textbox", { name: /^Embalagens de 20\skg do item 1/ })).toHaveValue("40");
   });
 
   it.each([
@@ -155,6 +170,37 @@ describe("InputPurchaseCreateView", () => {
       await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-12") });
     });
   };
+
+  it("takes the request's new kilos as kilos, even over typed packages", async () => {
+    const { queryClient } = setup({ quantity: "800", unit: "kilogram", item: "Semente" });
+    serveProducts([
+      aProduct({ id: DIESEL_ID, name: "Semente Exemplo", category: "seed", subcategory: "soybean", package_grams: 20_000 }),
+      aProduct({ id: "bigger", name: "Semente Maior", category: "seed", subcategory: "soybean", package_grams: 25_000 }),
+    ]);
+    const kilos = await screen.findByRole("textbox", { name: "Quantidade do item 1" });
+    const packages = screen.getByRole("textbox", { name: /^Embalagens de 20\skg do item 1/ });
+    await userEvent.clear(packages);
+    await userEvent.type(packages, "30");
+    expect(kilos).toHaveValue("600");
+    serveRequest(
+      bought({
+        version: 9,
+        quantity: "900",
+        unit: "kilogram",
+        item: "Semente",
+        choice: aChoice({ quote_id: null, store_name: "Posto Um", amount: 52000 }),
+      }),
+    );
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-12") });
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Usar os valores novos" }));
+    expect(kilos).toHaveValue("900");
+    await userEvent.click(screen.getByRole("combobox", { name: "Produto do item 1" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Semente Maior/ }));
+    expect(kilos).toHaveValue("900");
+    expect(screen.getByRole("textbox", { name: /^Embalagens de 25\skg do item 1/ })).toHaveValue("36");
+  });
 
   it("keeps the due date the clerk typed when he takes the new values", async () => {
     const { queryClient } = setup({ quantity: "2.5", unit: "liter" });

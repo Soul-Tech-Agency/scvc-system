@@ -27,7 +27,13 @@ import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import { usePurchaseWithholdings, useWithholdingTaxes, type WithheldAmount, type WithheldTotal } from "../api/withholdings";
+import {
+  usePurchaseWithholdings,
+  useTaxMonthNotices,
+  useWithholdingTaxes,
+  type WithheldAmount,
+  type WithheldTotal,
+} from "../api/withholdings";
 import { producerName } from "../lib/commercial";
 import { MISSING_PARTNER_LABEL, useMissingPartner } from "../lib/missing-records";
 import { usePartnerChipName } from "../lib/filter-names";
@@ -38,15 +44,16 @@ import { WITHHOLDING_PATHS, purchasePath, titleHref } from "../lib/paths";
 import {
   competenceText,
   monthText,
-  pendingCompetenceHint,
-  pendingCompetenceText,
   withholdingCountText,
   withholdingLabel,
+  type TaxMonthNotice,
 } from "../lib/withholdings";
 import { TitleBadges, WithholdingStatusBadge } from "./finance-badges";
+import { PeriodGuides } from "./period-guides";
 import { FilteredEmpty } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
+import { WaitingForNote } from "./waiting-for-note";
 import { WithholdingsNav } from "./withholdings-nav";
 
 export const WITHHOLDINGS_TEXTS = {
@@ -66,16 +73,16 @@ export const WITHHOLDINGS_TEXTS = {
   filteredText:
     "Nenhuma retenção corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   revertedLine:
-    "Revertido: a compra foi desfeita depois de o imposto do mês ser pago com ela. O valor continua na conta do governo daquele mês, para o contador compensar. O sistema não tira esse valor de outro mês.",
-  canceledLine: "Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês.",
-  categoryLine: "O que já foi retido de cada compra também está em Contas a pagar, na categoria «Impostos retidos».",
+    "Revertido: a compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua nessa guia, para o contador compensar. O sistema não tira esse valor de outro mês.",
+  canceledLine: "Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da guia do mês.",
+  categoryLine: "O que já foi retido de cada compra também está em Contas a pagar, na categoria “Impostos retidos”.",
   missingTax: "Imposto não encontrado",
   periodBy: "Período por",
   competence: "Competência",
   purchaseDate: "Data da compra",
   periodByHelp: "Competência é o mês da nota fiscal.",
   monthColumn: "Competência e vencimento",
-  openMonthTitle: ", abrir a conta do mês",
+  openMonthTitle: ", abrir a guia do mês",
   inactive: "(inativo)",
 };
 
@@ -115,33 +122,48 @@ type FilterValues = {
   situacao: StatusFilter | null;
 };
 
-function PendingMark({ month, phone }: { month: string; phone: boolean }) {
-  const hint = pendingCompetenceHint(month);
+function PendingMark({ notice, phone }: { notice: TaxMonthNotice; phone: boolean }) {
   return (
     <span className="flex flex-col items-start gap-1">
       <Tooltip>
         <TooltipTrigger asChild>
           <Badge variant="outline" tabIndex={0}>
             <Clock aria-hidden="true" data-icon="inline-start" />
-            {pendingCompetenceText(month)}
+            {notice.mark}
           </Badge>
         </TooltipTrigger>
-        <TooltipContent className="max-w-xs">{hint}</TooltipContent>
+        <TooltipContent className="max-w-xs">{notice.sentence}</TooltipContent>
       </Tooltip>
-      {phone ? <span className="text-sm text-muted-foreground">{hint}</span> : null}
+      {phone ? <span className="text-sm text-muted-foreground">{notice.sentence}</span> : null}
     </span>
   );
 }
 
-function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today: string; phone?: boolean }) {
+function MonthGuide({
+  row,
+  notice,
+  today,
+  phone = false,
+}: {
+  row: WithheldAmount;
+  notice: TaxMonthNotice | null;
+  today: string;
+  phone?: boolean;
+}) {
   const canRead = useCan("title:read");
   const competence = competenceText(row.competence);
+  const number = row.title_number ?? 1;
   const sentence =
     row.due_on === null ? (
       <span className="whitespace-nowrap">{competence}</span>
     ) : (
       <>
         <span className="whitespace-nowrap">{`${competence} ·`}</span>{" "}
+        {number > 1 ? (
+          <>
+            <span className="whitespace-nowrap">{`guia ${number} ·`}</span>{" "}
+          </>
+        ) : null}
         <span className="whitespace-nowrap">
           {"vence "}
           <DateTime value={row.due_on} format="date" />
@@ -149,7 +171,7 @@ function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today:
       </>
     );
   const overdue =
-    row.title_status !== null && row.title_status !== "settled" && row.due_on !== null && row.due_on < today;
+    (row.title_status === "open" || row.title_status === "partial") && row.due_on !== null && row.due_on < today;
   return (
     <span className="flex flex-col items-start gap-1">
       <span className={phone ? "flex flex-wrap items-center gap-x-2 gap-y-1" : "flex flex-col items-start gap-1"}>
@@ -165,10 +187,15 @@ function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today:
           <span className="inline-flex flex-wrap items-center gap-x-1">{sentence}</span>
         )}
         {row.title_id !== null && row.title_status ? (
-          <TitleBadges status={row.title_status} overdue={overdue} kind="payable" />
+          <TitleBadges
+            status={row.title_status}
+            overdue={overdue}
+            difference={row.title_difference}
+            kind="payable"
+          />
         ) : null}
       </span>
-      {row.competence_pending ? <PendingMark month={row.competence_pending} phone={phone} /> : null}
+      {notice ? <PendingMark notice={notice} phone={phone} /> : null}
     </span>
   );
 }
@@ -300,19 +327,21 @@ function WithholdingsList() {
   const period = usePeriodParams({ defaultPreset: DEFAULT_PERIOD });
   const [today] = useState(() => todayInBrasilia());
   const [announce, setAnnounce] = useState(false);
-  const range = periodDateParams(period.value, today);
+  const { from = today, to = today } = periodDateParams(period.value, today);
+  const ofTax = filters.imposto ? { tax_id: filters.imposto } : {};
   const withholdings = usePurchaseWithholdings({
     ...pagination.apiParams,
-    from: range.from ?? today,
-    to: range.to ?? today,
+    from,
+    to,
     period: filters.por === "compra" ? "purchased_on" : "competence",
-    ...(filters.imposto ? { tax_id: filters.imposto } : {}),
+    ...ofTax,
     ...(filters.produtor ? { producer_id: filters.produtor } : {}),
     ...(filters.situacao ? { status: filters.situacao } : {}),
   });
   const taxes = useWithholdingTaxes(undefined, { enabled: canReadTaxes });
   const partnerMissing = useMissingPartner(filters.produtor);
   const partnerChipName = usePartnerChipName(filters.produtor);
+  const noticeOf = useTaxMonthNotices(withholdings.data?.data ?? []);
   const taxMissing =
     filters.imposto !== null && taxes.data !== undefined && !taxes.data.data.some((tax) => tax.id === filters.imposto);
 
@@ -444,7 +473,7 @@ function WithholdingsList() {
   const actions = (row: WithheldAmount): RowAction[] => [
     { kind: "link", label: "Ver compra", href: purchasePath(row.purchase_id) },
     ...(canReadTitles && row.title_id
-      ? [{ kind: "link" as const, label: "Ver a conta do mês", href: titleHref(row.title_id, "payable") }]
+      ? [{ kind: "link" as const, label: "Ver a guia do mês", href: titleHref(row.title_id, "payable") }]
       : []),
   ];
 
@@ -471,7 +500,7 @@ function WithholdingsList() {
     helper.display({
       id: "product",
       header: "Produto",
-      meta: { className: "whitespace-normal wrap-anywhere" },
+      meta: { className: "whitespace-normal" },
       cell: (info) => info.row.original.product_name ?? REMOVED_PRODUCT_LABEL,
     }),
     helper.display({
@@ -499,7 +528,7 @@ function WithholdingsList() {
         <span className="flex flex-col items-start gap-2">
           <StatusCell row={info.row.original} />
           <span className="lg:hidden">
-            <MonthGuide row={info.row.original} today={today} />
+            <MonthGuide row={info.row.original} notice={noticeOf(info.row.original)} today={today} />
           </span>
         </span>
       ),
@@ -508,7 +537,7 @@ function WithholdingsList() {
       id: "title",
       header: WITHHOLDINGS_TEXTS.monthColumn,
       meta: { className: "max-lg:hidden" },
-      cell: (info) => <MonthGuide row={info.row.original} today={today} />,
+      cell: (info) => <MonthGuide row={info.row.original} notice={noticeOf(info.row.original)} today={today} />,
     }),
     helper.display({
       id: "actions",
@@ -522,9 +551,7 @@ function WithholdingsList() {
   const total = data?.meta.total;
   const totals = data?.meta.totals ?? [];
   const reverted = totals.some((line) => line.reverted > 0);
-  const pendingMonths = [
-    ...new Set((data?.data ?? []).flatMap((row) => (row.competence_pending ? [row.competence_pending] : []))),
-  ];
+  const pendingMonths = [...new Set((data?.data ?? []).flatMap((row) => noticeOf(row)?.movesTo ?? []))];
   const status =
     announce && data && !withholdings.isFetching && total !== undefined ? withholdingCountText(total) : "";
 
@@ -549,10 +576,17 @@ function WithholdingsList() {
     <div className="flex min-w-0 flex-col">
       <PageHeader title={WITHHOLDINGS_TEXTS.title} description={WITHHOLDINGS_TEXTS.description} />
       <WithholdingsNav />
+      <WaitingForNote />
       <p role="status" className="sr-only">
         {status}
       </p>
       <div className="mb-4 flex min-w-0 flex-col gap-3">{filterArea}</div>
+      {canReadTitles && filters.por !== "compra" ? (
+        <PeriodGuides
+          params={{ from, to, ...ofTax }}
+          listFiltered={filters.produtor !== null || filters.situacao !== null}
+        />
+      ) : null}
       {withholdings.isPending && !data ? <TotalsSkeleton /> : <TotalsBlock totals={totals} isDesktop={isDesktop} />}
       <DataTable<WithheldAmount>
         caption={WITHHOLDINGS_TEXTS.caption}
@@ -593,7 +627,7 @@ function WithholdingsList() {
               <Money value={row.amount} />
               <StatusCell row={row} />
             </span>
-            <MonthGuide row={row} today={today} phone />
+            <MonthGuide row={row} notice={noticeOf(row)} today={today} phone />
           </div>
         )}
       />

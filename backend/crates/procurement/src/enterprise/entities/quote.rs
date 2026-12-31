@@ -485,7 +485,7 @@ mod tests {
             (
                 "notes",
                 QuoteDetails {
-                    notes: Some("a".repeat(2_001)),
+                    notes: Some("a".repeat(10_001)),
                     ..QuoteDetails::default()
                 },
             ),

@@ -34,8 +34,18 @@ impl CodeSecret {
     }
 
     pub fn hash(&self, code: &Code) -> String {
+        self.keyed_hash(code.as_str())
+    }
+
+    /// The hash that stands for `value` in the counts of the login. A code is 6 digits and never
+    /// has a line break, so its hash and a key never meet.
+    pub fn key(&self, label: &str, value: &str) -> String {
+        self.keyed_hash(&format!("{label}\n{value}"))
+    }
+
+    fn keyed_hash(&self, text: &str) -> String {
         let mut mac = self.0.clone();
-        mac.update(code.as_str().as_bytes());
+        mac.update(text.as_bytes());
         hex::encode(mac.finalize().into_bytes())
     }
 
@@ -108,6 +118,21 @@ mod tests {
             secret(7).hash(&code("123456")),
             secret(7).hash(&code("123457"))
         );
+    }
+
+    #[test]
+    fn a_key_depends_on_the_secret_the_label_and_the_value() {
+        let key = secret(7).key("account", "ana@example.com");
+
+        assert_eq!(key, secret(7).key("account", "ana@example.com"));
+        assert_eq!(key.len(), 64);
+        for other in [
+            secret(8).key("account", "ana@example.com"),
+            secret(7).key("address", "ana@example.com"),
+            secret(7).key("account", "bia@example.com"),
+        ] {
+            assert_ne!(key, other);
+        }
     }
 
     #[test]

@@ -47,6 +47,7 @@ impl EventSubscriber for LoginCodeRequestedSubscriber {
                     destination: payload.destination,
                     code: payload.code,
                     expires_at: payload.expires_at,
+                    retried: event.attempts > 0,
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),
@@ -75,6 +76,7 @@ mod tests {
 
     use super::*;
     use crate::application::gateways::fakes::message_gateway::FakeMessageGateway;
+    use crate::application::gateways::message_gateway::SendFailure;
     use crate::application::repositories::fakes::delivery_repository::FakeDeliveryRepository;
     use crate::enterprise::value_objects::delivery::template::Template;
 
@@ -122,6 +124,25 @@ mod tests {
             event_id: event.id,
             subscriber: "notification.LoginCodeRequested",
         }));
+    }
+
+    #[tokio::test]
+    async fn a_refusal_ends_the_event_only_after_a_try_that_failed() {
+        for attempts in [0, 1] {
+            let repository = Arc::new(FakeDeliveryRepository::default());
+            let gateway = Arc::new(FakeMessageGateway::failing_with(
+                SendFailure::Refused,
+                &["+5514999999999"],
+            ));
+            let event = EventEnvelope {
+                attempts,
+                ..requested(TimeDelta::minutes(10))
+            };
+
+            let handled = subscriber(&repository, &gateway).handle(&event).await;
+
+            assert_eq!(handled.is_ok(), attempts > 0, "{attempts}");
+        }
     }
 
     #[tokio::test]

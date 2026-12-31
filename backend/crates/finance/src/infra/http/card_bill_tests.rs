@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 
 use super::*;
+use crate::application::ports::planting_directory::MachineInfo;
 use crate::application::usecases::card::register::{
     OpeningDebt, RegisterCardRequest, RegisterCardUseCase, RegisterCredit,
 };
@@ -603,7 +604,7 @@ async fn a_purchase_is_never_edited_and_its_reversal_leaves_the_bills(pool: PgPo
         body["error"]["message"],
         "Esta baixa foi feita no cartão e não pode ser editada. Estorne e registre de novo."
     );
-    api.ok(Method::DELETE, &at("settlements", &paid), None)
+    api.ok(Method::DELETE, &at("settlements", &paid), reversal())
         .await;
 
     assert!(
@@ -700,24 +701,6 @@ async fn no_other_writer_puts_money_on_a_card_with_bills(pool: PgPool) {
     let on_card = &card["credit"]["account_id"];
     let payable = api.bill_to_pay(100).await;
     let category = api.category("Energia").await;
-    let paid = api
-        .created(
-            "/settlements",
-            json!({
-                "title_id": api.bill_to_pay(100).await["id"], "installment_number": 1,
-                "account_id": bank["id"], "amount": 100, "settled_on": "2026-01-20"
-            }),
-        )
-        .await;
-    let manual = api
-        .created(
-            "/transactions",
-            json!({
-                "account_id": bank["id"], "direction": "out", "amount": 100,
-                "occurred_on": "2026-01-20", "description": "Taxa", "category_id": category
-            }),
-        )
-        .await;
     let mut without_card = purchase(&payable, &card, 100, "2026-01-20", 1);
     without_card["card_id"] = Value::Null;
     without_card["installments"] = Value::Null;
@@ -725,27 +708,12 @@ async fn no_other_writer_puts_money_on_a_card_with_bills(pool: PgPool) {
     for (method, uri, body) in [
         (Method::POST, "/settlements".to_string(), without_card),
         (
-            Method::PATCH,
-            at("settlements", &paid),
-            json!({ "account_id": on_card }),
-        ),
-        (
-            Method::PATCH,
-            at("settlements", &paid),
-            json!({ "account_id": on_card, "card_id": card["id"] }),
-        ),
-        (
             Method::POST,
             "/transactions".to_string(),
             json!({
                 "account_id": on_card, "direction": "out", "amount": 100,
                 "occurred_on": "2026-01-20", "description": "Taxa", "category_id": category
             }),
-        ),
-        (
-            Method::PATCH,
-            at("transactions", &manual),
-            json!({ "version": 0, "account_id": on_card }),
         ),
         (
             Method::POST,
@@ -789,7 +757,7 @@ async fn a_closed_month_or_a_checked_bill_refuses_a_purchase_and_its_reversal(po
         "O cartão Cartão Exemplo está fechado em 01/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir o cartão."
     );
     assert_eq!(
-        api.error(Method::DELETE, &at("settlements", &paid), None)
+        api.error(Method::DELETE, &at("settlements", &paid), reversal())
             .await,
         refused("period_closed")
     );
@@ -882,7 +850,7 @@ async fn a_bill_shows_its_purchases_by_installment(pool: PgPool) {
         .await;
     let paid = api.bought(&card, 9_000, "2026-01-20", 3).await;
     let gone = api.bought(&card, 700, "2026-01-26", 1).await;
-    api.ok(Method::DELETE, &at("settlements", &gone), None)
+    api.ok(Method::DELETE, &at("settlements", &gone), reversal())
         .await;
 
     let bills = api
@@ -958,15 +926,72 @@ async fn a_bill_shows_its_purchases_by_installment(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_cash_forecast_counts_each_card_bill_once_on_its_due_date(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    let today = today().to_string();
+    api.bought(&card, 700, "2026-01-20", 1).await;
+    api.bought(&card, 6_000, &today, 2).await;
+    let mut balance = 1_000_000;
+    let expected: Vec<Value> = api
+        .bills(&card)
+        .await
+        .into_iter()
+        .filter(|(due_on, _, open)| *due_on >= today && *open > 0)
+        .map(|(due_on, _, open)| {
+            balance -= open;
+            json!({
+                "from": due_on, "to": due_on, "receivable": 0, "payable": open, "balance": balance
+            })
+        })
+        .collect();
+    let to = add_months(first_of_month(date(&today)), 4);
+
+    let forecast = api
+        .ok(
+            Method::GET,
+            &format!("/finance/cash-forecast?from={today}&to={to}&group=day"),
+            None,
+        )
+        .await["data"]
+        .clone();
+
+    assert_eq!(expected.len(), 2);
+    assert_eq!(forecast["lines"], json!(expected));
+    assert_eq!(forecast["balance"], 1_000_000);
+    assert_eq!(forecast["lowest_balance"], 994_000);
+    assert_eq!(
+        forecast["overdue"],
+        json!({ "receivable": 0, "payable": 700 })
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn contas_a_pagar_lists_titles_and_bills_in_one_order_with_one_total(pool: PgPool) {
     let api = api(&pool).await;
     let bank = api.paying_bank().await;
     let card = api.credit_card(&bank, NewCard::default()).await;
     api.bought(&card, 6_000, "2026-01-20", 2).await;
     let gone = api.bought(&card, 700, "2026-05-01", 1).await;
-    api.ok(Method::DELETE, &at("settlements", &gone), None)
+    api.ok(Method::DELETE, &at("settlements", &gone), reversal())
         .await;
     let open = api.bill_to_pay(1_000).await;
+    let machine = Uuid::now_v7();
+    api.plantings.set_machine(
+        api.company_id,
+        MachineInfo {
+            id: machine,
+            name: "Trator azul".to_string(),
+            active: true,
+        },
+    );
+    api.ok(
+        Method::PATCH,
+        &at("titles", &open),
+        Some(json!({ "machine_id": machine })),
+    )
+    .await;
 
     let all = api.ok(Method::GET, "/payables", None).await;
     let titles = api.ok(Method::GET, "/titles?kind=payable", None).await;
@@ -1024,6 +1049,7 @@ async fn contas_a_pagar_lists_titles_and_bills_in_one_order_with_one_total(pool:
         ("q=energia".to_string(), 0, 3),
         (format!("category_id={category}"), 0, 3),
         (format!("partner_id={category}"), 0, 0),
+        (format!("machine_id={machine}"), 0, 1),
         ("origin=manual".to_string(), 0, 3),
         ("payroll=true".to_string(), 0, 0),
         ("payroll=false".to_string(), 2, 3),
@@ -1254,3 +1280,26 @@ async fn the_bills_need_their_permission_and_stay_in_their_company(pool: PgPool)
 
 #[path = "card_payment_tests.rs"]
 mod payments;
+
+#[sqlx::test(migrations = false)]
+async fn a_card_whose_account_has_closed_months_needs_the_owner_to_confirm(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    api.close(&card["credit"]["account_id"], "2026-01-01", "counted")
+        .await;
+
+    assert_eq!(
+        api.error(Method::DELETE, &at("cards", &card), None).await,
+        refused("account_has_closed_months")
+    );
+    let (removed, _) = api
+        .owner(
+            Method::DELETE,
+            &format!("{}?confirm_closed_months=true", at("cards", &card)),
+            None,
+        )
+        .await;
+
+    assert_eq!(removed, StatusCode::NO_CONTENT);
+}

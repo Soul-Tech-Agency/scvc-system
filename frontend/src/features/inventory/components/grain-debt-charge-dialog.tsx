@@ -55,8 +55,10 @@ import {
   type GrainDebt,
   type GrainDebtAction,
 } from "../api/grain-debts";
-import { debtLine, harvestName, partnerName, sacks } from "../lib/grain-debts";
-import { balanceQuery } from "../lib/stock-params";
+import { balanceIn, useOwnerBalances } from "../api/stock-balances";
+import { debtLine, harvestName, kilosAndSacks, partnerName, sacks, waiveLimitText } from "../lib/grain-debts";
+import { GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE } from "../lib/grain-debt-charge-reversal";
+import { COMPANY_OWNER, balanceQuery } from "../lib/stock-params";
 import {
   chargeFormSchema,
   type ChargeFormInput,
@@ -70,11 +72,13 @@ export const CHARGE_TEXTS = {
   per: "por saca",
   useBoard: "Usar a lousa",
   noBoard: "Sem lousa para hoje.",
+  noResidueBoard: "A lousa não tem preço de quirera. Digite o preço.",
   due: "Vencimento",
   dueHelper: "Hoje, se você não mudar. No máximo daqui a 1 ano.",
   review: "Conferir",
   confirmTitle: "Confira antes de cobrar",
   noReversal: "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.",
+  checkBefore: "Confira quantidade e preço antes de cobrar.",
   back: "Voltar",
   submit: "Cobrar",
   pending: "Cobrando…",
@@ -97,6 +101,10 @@ export function boardLine(cents: number): string {
   return `Lousa de hoje: ${formatMoney(cents)} por saca.`;
 }
 
+function chargeUnit(debt: GrainDebt): "kg" | "sc" {
+  return debt.is_residue ? "kg" : "sc";
+}
+
 export function chargePreviewLines(
   debt: GrainDebt,
   quantity: number | null,
@@ -109,9 +117,14 @@ export function chargePreviewLines(
   const owner = partnerName(debt.owner_name);
   const due = dueOn ? `, vencendo em ${formatCalendarDate(dueOn)}` : "";
   const rest = debt.open_quantity - quantity;
+  const sold = debt.is_residue
+    ? `${kilosAndSacks(quantity)} × ${formatMoney(price)} ${CHARGE_TEXTS.per}`
+    : `${sacks(quantity)} × ${formatMoney(price)}`;
   return [
-    `Será vendido do estoque da companhia para ${owner}: ${sacks(quantity)} × ${formatMoney(price)} = ${formatMoney(valueOf(quantity, price))} a receber${due}.`,
-    rest > 0 ? `${owner} continua devendo ${sacks(rest)}.` : `A dívida de ${owner} fica quitada.`,
+    `Será vendido do estoque da companhia para ${owner}: ${sold} = ${formatMoney(valueOf(quantity, price))} a receber${due}.`,
+    rest > 0
+      ? `${owner} continua devendo ${formatQuantity(rest, chargeUnit(debt))}.`
+      : `A dívida de ${owner} fica quitada.`,
   ];
 }
 
@@ -119,8 +132,20 @@ export function insufficientStockText(debt: GrainDebt, quantity: number): string
   return `O estoque da companhia não tem ${sacks(quantity)} de ${debt.product_name} em ${harvestName(debt)} para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar.`;
 }
 
-export function chargedToast(action: Pick<GrainDebtAction, "quantity" | "price_per_sack">, price: number): string {
-  return `Dívida cobrada. Conta a receber de ${formatMoney(valueOf(action.quantity, action.price_per_sack ?? price))} criada.`;
+export function ownStockAfterText(debt: GrainDebt, current: number, quantity: number): string | null {
+  const after = current - quantity;
+  if (after >= 0) return null;
+  return `O estoque da companhia tem ${sacks(current)} de ${debt.product_name} em ${harvestName(debt)} e ficaria em ${sacks(after)} com esta cobrança.`;
+}
+
+export function chargedToast(
+  action: Pick<GrainDebtAction, "quantity" | "price_per_sack">,
+  price: number,
+  ownStockLeft: number | null,
+): string {
+  const done = `Dívida cobrada. Conta a receber de ${formatMoney(valueOf(action.quantity, action.price_per_sack ?? price))} criada.`;
+  if (ownStockLeft === null) return done;
+  return `${done} O estoque da companhia ficou em ${sacks(ownStockLeft)}: registre a entrada ou a transferência que falta.`;
 }
 
 type Blocking =
@@ -139,7 +164,6 @@ const FIELD_OF: Readonly<Record<string, keyof ChargeFormInput>> = {
 };
 
 const REREAD_CODES = new Set([
-  "shareholder_debt_in_account",
   "residue_debt_grain_only",
   "grain_debt_charge_not_grain",
 ]);
@@ -157,6 +181,33 @@ function referenceOf(details: Record<string, unknown>): number | null {
   return typeof value === "number" ? value : null;
 }
 
+const STOCK_LINK_CLASS = "max-md:inline-flex max-md:min-h-11 max-md:items-center";
+
+function CompanyStockLinks({ debt }: { debt: GrainDebt }) {
+  const canSeeBalances = useCan("stock_balance:read");
+  const canRegister = useCan("movement:create");
+  const companyBalance = `/estoque/saldos?${balanceQuery({
+    product_id: debt.product_id,
+    owner_id: null,
+    harvest_id: debt.harvest_id,
+    category: debt.category,
+  })}`;
+  return (
+    <>
+      {canSeeBalances ? (
+        <TextLink href={companyBalance} className={STOCK_LINK_CLASS}>
+          {CHARGE_TEXTS.seeCompanyBalance}
+        </TextLink>
+      ) : null}
+      {canRegister ? (
+        <TextLink href="/estoque/movimentos/novo" className={STOCK_LINK_CLASS}>
+          {CHARGE_TEXTS.registerMovement}
+        </TextLink>
+      ) : null}
+    </>
+  );
+}
+
 function BlockingAlert({
   blocking,
   debt,
@@ -168,8 +219,6 @@ function BlockingAlert({
   onRefresh: () => void;
   onRegisterAsNew: () => void;
 }) {
-  const canSeeBalances = useCan("stock_balance:read");
-  const canRegister = useCan("movement:create");
   if (blocking.kind === "changed") {
     return (
       <Alert variant="destructive" role="alert">
@@ -210,21 +259,12 @@ function BlockingAlert({
     );
   }
   if (blocking.kind === "insufficient") {
-    const companyBalance = `/estoque/saldos?${balanceQuery({
-      product_id: debt.product_id,
-      owner_id: null,
-      harvest_id: debt.harvest_id,
-      category: debt.category,
-    })}`;
     return (
       <Alert variant="destructive" role="alert">
         <CircleAlert aria-hidden="true" />
         <AlertDescription className="flex flex-col items-start gap-2">
           <p>{insufficientStockText(debt, blocking.quantity)}</p>
-          {canSeeBalances ? <TextLink href={companyBalance}>{CHARGE_TEXTS.seeCompanyBalance}</TextLink> : null}
-          {canRegister ? (
-            <TextLink href="/estoque/movimentos/novo">{CHARGE_TEXTS.registerMovement}</TextLink>
-          ) : null}
+          <CompanyStockLinks debt={debt} />
         </AlertDescription>
       </Alert>
     );
@@ -312,7 +352,7 @@ function ChargeForm({
   onReview: (values: ChargeFormValues) => void;
   onCancel: () => void;
 }) {
-  const canReadBoard = useCan("board_price:read");
+  const canReadBoard = useCan("board_price:read") && !debt.is_residue;
   const board = useBoardPriceAt(debt.product_id, boardAt, { enabled: canReadBoard });
   const boardPrice = canReadBoard ? (board.data?.price_per_sack ?? null) : null;
   const values = useWatch({ control: form.control });
@@ -323,6 +363,7 @@ function ChargeForm({
   const below = boardPrice !== null && price !== null && price > 0 && price < boardPrice;
 
   const initialError = useRef(fieldError);
+  const hasSuggested = useRef(false);
 
   useEffect(() => {
     const error = initialError.current;
@@ -333,6 +374,14 @@ function ChargeForm({
     }
   }, [form]);
 
+  useEffect(() => {
+    if (boardPrice === null || hasSuggested.current) return;
+    hasSuggested.current = true;
+    if (form.getValues("price") !== null) return;
+    form.setValue("price", boardPrice);
+    form.clearErrors("price");
+  }, [boardPrice, form]);
+
   return (
     <Form form={form} onSubmit={onReview} warnOnLeave={false} className="gap-4">
       <FormField
@@ -341,9 +390,18 @@ function ChargeForm({
         label={CHARGE_TEXTS.quantity}
         description={
           <span className="tabular-nums">
-            {quantity !== null && quantity > 0 ? `${formatQuantity(quantity, "kg")}. ` : ""}
-            {`No máximo ${sacks(debt.open_quantity)}.`}
+            {quantity !== null && quantity > 0
+              ? `${debt.is_residue ? kilosAndSacks(quantity) : formatQuantity(quantity, "kg")}. `
+              : ""}
+            {waiveLimitText(debt)}
           </span>
+        }
+        errorHint={(type) =>
+          type === "insufficient_stock" ? (
+            <span className="flex flex-wrap gap-x-4 gap-y-1">
+              <CompanyStockLinks debt={debt} />
+            </span>
+          ) : null
         }
         note={
           <Button
@@ -366,7 +424,7 @@ function ChargeForm({
             value={field.value}
             onChange={field.onChange}
             onBlur={field.onBlur}
-            unit="sc"
+            unit={chargeUnit(debt)}
           />
         )}
       />
@@ -375,11 +433,15 @@ function ChargeForm({
         name="price"
         label={CHARGE_TEXTS.price}
         description={
-          <BoardHint
-            loading={canReadBoard && board.isPending}
-            price={boardPrice}
-            onUse={(next) => form.setValue("price", next, { shouldValidate: form.formState.isSubmitted })}
-          />
+          debt.is_residue ? (
+            CHARGE_TEXTS.noResidueBoard
+          ) : (
+            <BoardHint
+              loading={canReadBoard && board.isPending}
+              price={boardPrice}
+              onUse={(next) => form.setValue("price", next, { shouldValidate: form.formState.isSubmitted })}
+            />
+          )
         }
         render={({ field, controlProps }) => (
           <MoneyInput
@@ -432,6 +494,7 @@ function ChargeForm({
 function ChargeReview({
   debt,
   values,
+  ownStock,
   blocking,
   pending,
   onBack,
@@ -442,6 +505,7 @@ function ChargeReview({
 }: {
   debt: GrainDebt;
   values: ChargeFormValues;
+  ownStock: number | null;
   blocking: Blocking | null;
   pending: boolean;
   onBack: () => void;
@@ -455,6 +519,7 @@ function ChargeReview({
   const notice = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const lines = chargePreviewLines(debt, values.quantity, values.price_per_sack, values.due_on);
+  const belowZero = ownStock === null ? null : ownStockAfterText(debt, ownStock, values.quantity);
 
   const blocked = blocking?.kind === "changed" || blocking?.kind === "earlier";
 
@@ -475,7 +540,14 @@ function ChargeReview({
       <LabeledValueList>
         <LabeledValue
           label={CHARGE_TEXTS.quantity}
-          value={<Quantity value={values.quantity} unit="sc" also="kg" layout="inline" />}
+          value={
+            <Quantity
+              value={values.quantity}
+              unit={chargeUnit(debt)}
+              also={debt.is_residue ? "sc" : "kg"}
+              layout="inline"
+            />
+          }
         />
         <LabeledValue
           label={CHARGE_TEXTS.price}
@@ -490,7 +562,10 @@ function ChargeReview({
       </div>
       <Alert variant="warning">
         <TriangleAlert aria-hidden="true" />
-        <AlertDescription>{CHARGE_TEXTS.noReversal}</AlertDescription>
+        <AlertDescription>
+          {belowZero ? <p>{belowZero}</p> : null}
+          <p>{GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE ? CHARGE_TEXTS.checkBefore : CHARGE_TEXTS.noReversal}</p>
+        </AlertDescription>
       </Alert>
       <DialogFooter>
         <Button ref={back} type="button" variant="ghost" disabled={pending} onClick={onBack}>
@@ -528,12 +603,17 @@ function ChargeFlow({
   onStepChange: (step: DialogStep) => void;
 }) {
   const refresh = useRefreshGrainDebts();
+  const own = useOwnerBalances(debt.product_id, COMPANY_OWNER, { enabled: !debt.is_residue });
   const { renew: renewKey } = useRegisterKey(CHARGE_GRAIN_DEBT_PATH, chargeFormOf(debt));
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
   const [today] = useState(() => todayInBrasilia());
   const [boardAt] = useState(() => new Date().toISOString());
-  const schema = useMemo(() => chargeFormSchema({ open: debt.open_quantity, today }), [debt.open_quantity, today]);
+  const unit = chargeUnit(debt);
+  const schema = useMemo(
+    () => chargeFormSchema({ open: debt.open_quantity, today, unit }),
+    [debt.open_quantity, today, unit],
+  );
   const form = useForm<ChargeFormInput, unknown, ChargeFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -552,7 +632,7 @@ function ChargeFlow({
   const confirm = async (values: ChargeFormValues) => {
     setBlocking(null);
     try {
-      const { action, alreadySaved } = await charge.mutateAsync({
+      const { action, ownStockLeft, alreadySaved } = await charge.mutateAsync({
         answerLost: answerLost.current,
         owner_id: debt.owner_id,
         product_id: debt.product_id,
@@ -563,7 +643,7 @@ function ChargeFlow({
         due_on: values.due_on,
         confirmed: true,
       });
-      outcome.saved(alreadySaved, chargedToast(action, values.price_per_sack));
+      outcome.saved(alreadySaved, chargedToast(action, values.price_per_sack, ownStockLeft));
       if (!outcome.hasLeft()) onCharged(action);
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return;
@@ -586,7 +666,11 @@ function ChargeFlow({
         go(1);
         return;
       }
-      if (error.code === "grain_debt_exceeded" || (error.code === "invalid" && field)) {
+      if (
+        error.code === "grain_debt_exceeded" ||
+        (error.code === "insufficient_stock" && debt.is_residue) ||
+        (error.code === "invalid" && field)
+      ) {
         setFieldError({ name: field ?? "quantity", message: error.message, type: error.code });
         go(1);
         return;
@@ -619,6 +703,7 @@ function ChargeFlow({
       <ChargeReview
         debt={debt}
         values={reviewed}
+        ownStock={own.data ? (balanceIn(own.data.data, debt.harvest_id)?.quantity ?? 0) : null}
         blocking={blocking}
         pending={charge.isPending}
         onBack={() => {

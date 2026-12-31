@@ -5,14 +5,16 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::commission::forgiven_marks;
 use super::token::PreviewKey;
 use super::{
     NotChargedInput, READ_PERMISSION, check, claims, offset_summary, preview_stale,
     require_owner_on_screen, title_summary,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::brokerage::{bill_months, books_json, brokers, write_books};
 use crate::application::usecases::period_lock;
-use crate::application::usecases::settlement::settlement_json;
+use crate::application::usecases::settlement::marked_json;
 use crate::application::usecases::title::{TitleView, label_ids};
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
@@ -48,7 +50,8 @@ impl RegisterNotChargedUseCase {
     }
 
     /// A2.3: one commit writes the offset, its settlements (oldest due first) and the title's new
-    /// version, with no account and no transaction. The token must match what was previewed now.
+    /// version, with no account and no transaction, and, when asked, the commission taken back
+    /// with the broker's bill. The token must match what was previewed now.
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -94,13 +97,14 @@ impl RegisterNotChargedUseCase {
         }
 
         let offset = &checked.planned.offset;
-        let action = ActionPerformed::new(
-            actor,
-            "finance.title.not_charged",
-            "title",
-            checked.title.id(),
+        let books = &checked.commission.books;
+        let marks = forgiven_marks(
+            &self.repositories,
+            &checked.title,
+            &checked.planned.settlements,
         )
-        .after(json!({
+        .await?;
+        let mut after = json!({
             "title": title_summary(&checked.title),
             "offset": offset_summary(offset),
             "reason": offset.reason(),
@@ -110,22 +114,37 @@ impl RegisterNotChargedUseCase {
                 .planned
                 .settlements
                 .iter()
-                .map(settlement_json)
+                .map(|settlement| marked_json(settlement, &marks))
                 .collect::<Vec<_>>(),
-        }))
+        });
+        if !books.is_empty()
+            && let Some(object) = after.as_object_mut()
+        {
+            object.insert("commissions".to_string(), books_json(books));
+        }
+        let action = ActionPerformed::new(
+            actor,
+            "finance.title.not_charged",
+            "title",
+            checked.title.id(),
+        )
+        .after(after)
         .personal_fields(["/reason", "/title/description"])
         .read_permission(READ_PERMISSION)
-        .subject_ids(checked.title.partner_id());
+        .subject_ids(checked.title.partner_id().into_iter().chain(brokers(books)));
         let mut changes = Changes::audited(action);
+        write_books(books, &mut changes);
         changes
             .periods
             .push(PeriodTouch::month(actor.company_id(), offset.settled_on()));
+        changes.periods.extend(bill_months(books));
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), offset.id()));
         changes.titles.push(Stored::Changed(checked.after));
         changes.offsets.push(Stored::New(checked.planned.offset));
         changes
             .settlements
             .extend(checked.planned.settlements.into_iter().map(Stored::New));
+        changes.commission_marks.extend(marks);
         period_lock::commit(&self.repositories, changes).await?;
         Ok(())
     }

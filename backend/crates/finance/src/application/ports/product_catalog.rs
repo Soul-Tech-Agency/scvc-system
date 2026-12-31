@@ -11,6 +11,8 @@ pub struct ProductInfo {
     pub category: String,
     pub subcategory: Option<String>,
     pub unit: String,
+    /// What one bag or big bag of a seed weighs.
+    pub package_grams: Option<i64>,
 }
 
 impl ProductInfo {
@@ -22,4 +24,11 @@ impl ProductInfo {
 #[async_trait]
 pub trait ProductCatalog: Send + Sync {
     async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<ProductInfo>, UseCaseError>;
+
+    /// The grains of the company, not removed, whose subcategory is the harvest's crop.
+    async fn grains_of_crop(
+        &self,
+        company_id: Uuid,
+        crop: &str,
+    ) -> Result<Vec<ProductInfo>, UseCaseError>;
 }

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { CONTRACT_ID, SALE_ID, TICKET_ID, WITHDRAWAL_ID } from "@/features/finance/test/factories";
-import { anInvoice, errorBody, pageOf } from "@/test/factories";
+import { anInvoice, anInvoicePreview, errorBody, pageOf } from "@/test/factories";
 
 import {
   DATASETS,
@@ -14,6 +14,7 @@ import {
   open,
 } from "./finance-commerce-world";
 import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
+import { answerNote } from "./support/producer-note";
 
 for (const dataset of DATASETS) {
   test.describe(`Compras with ${dataset.name}`, () => {
@@ -124,7 +125,7 @@ for (const dataset of DATASETS) {
       await open(page, `/comercial/compras/${id(17)}`, dataset);
       await expect(
         page.getByText(
-          "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+          "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
         ),
       ).toBeVisible();
       await page.getByRole("button", { name: "Estornar compra" }).click();
@@ -206,28 +207,30 @@ for (const dataset of DATASETS) {
     });
 
     test("puts the refusals of the API inside the screen", { tag: "@visual" }, async ({ page }) => {
+      const refusal = "O produtor tem 600,00 sc (36.000 kg) nesta safra. A compra não pode passar disso.";
       await open(page, "/comercial/compras/nova", dataset, {
-        "POST /purchases": () => ({
-          status: 422,
-          body: errorBody(
-            "insufficient_stock",
-            "O produtor não tem essa quantidade desse grão e dessa safra no armazém.",
-          ),
-        }),
+        "POST /purchases": () => ({ status: 422, body: errorBody("purchase_above_balance", refusal, "quantity") }),
       });
       await page.getByRole("combobox", { name: "Produtor" }).click();
       await page.getByRole("option").first().click();
       await page.getByRole("combobox", { name: "Produto", exact: true }).click();
       await page.getByRole("option").first().click();
-      await page.getByRole("textbox", { name: "Quantidade" }).fill("900");
+      const quantity = page.getByRole("textbox", { name: "Quantidade" });
+      await quantity.fill("900");
       await expect(page.getByText(/^O produtor tem 600,00/)).toBeVisible();
       await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
+      await answerNote(page);
       await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
-      await expect(
-        page.getByText("O produtor não tem essa quantidade desse grão e dessa safra no armazém."),
-      ).toBeVisible();
-      await expect(page.getByRole("textbox", { name: "Quantidade" })).toBeFocused();
+      await expect(page.getByText(refusal)).toBeVisible();
+      await expect(quantity).toBeFocused();
+      await expect(page.getByRole("link", { name: /^Ver tickets/ })).toBeVisible();
+      await expect(page.getByRole("link", { name: /^Registre um contrato de compra/ })).toBeVisible();
       await expectAccessible(page);
+
+      await page.getByRole("button", { name: /^Comprar 600,00\ssc$/ }).click();
+      await expect(quantity).toHaveValue("600,00");
+      await expect(quantity).toBeFocused();
+      await expect(page.getByText(refusal)).toHaveCount(0);
     });
   });
 
@@ -246,7 +249,7 @@ for (const dataset of DATASETS) {
       await open(page, "/comercial/vendas?situacao=pending&periodo=todos", dataset, {
         "GET /sales": () => ({ status: 200, body: pageOf([]) }),
       });
-      await expect(page.getByText("Nenhuma venda está pendente. Todas as saídas já têm comprador e preço.")).toBeVisible();
+      await expect(page.getByText("Nenhuma venda está pendente no período e nos filtros escolhidos.")).toBeVisible();
       await expectAccessible(page);
     });
 
@@ -347,10 +350,12 @@ for (const dataset of DATASETS) {
         }),
       });
       await page.getByRole("button", { name: "Cancelar venda" }).first().click();
-      const confirm = page.getByRole("alertdialog", { name: "Cancelar esta venda?" });
+      const confirm = page.getByRole("dialog", { name: "Cancelar esta venda?" });
       await expect(confirm.getByRole("button", { name: "Voltar" })).toBeVisible();
       await expectReachable(page, confirm);
       expect(await wcagViolations(page)).toEqual([]);
+      await confirm.getByRole("radio", { name: "Doação" }).check();
+      await confirm.getByRole("textbox", { name: "Motivo" }).fill("Festa da comunidade");
       await confirm.getByRole("button", { name: "Cancelar venda" }).click();
       await expect(confirm.getByText("Esta venda já tem preço ou foi cancelada.")).toBeVisible();
       await expect(confirm.getByRole("button", { name: "Atualizar" })).toBeVisible();
@@ -358,13 +363,17 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("keeps the notes block of a priced sale readable and the issue button enabled", { tag: "@visual" }, async ({ page }) => {
+    test("keeps the notes block of a priced sale readable, with its two ways to a note", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(22)}`, dataset, {
         "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
       });
       await expect(page.getByRole("heading", { level: 2, name: "Notas fiscais" })).toBeVisible();
       await expect(page.getByText("Esta venda ainda não tem nota fiscal.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+      await expect(page.getByRole("link", { name: "Anexar nota" })).toHaveAttribute(
+        "href",
+        `/fiscal/notas/anexar?operacao=sale&operacao_id=${id(22)}&retorno=${encodeURIComponent(`/comercial/vendas/${id(22)}`)}`,
+      );
       await expectAccessible(page);
     });
 
@@ -372,20 +381,65 @@ for (const dataset of DATASETS) {
       await open(page, `/comercial/vendas/${id(20)}`, dataset);
       const button = page.getByRole("button", { name: "Emitir nota fiscal" });
       await expect(button).toBeDisabled();
-      await expect(page.getByText("Só uma venda precificada recebe nota fiscal.")).toBeVisible();
-      await expect(button).toHaveAccessibleDescription("Só uma venda precificada recebe nota fiscal.");
+      await expect(page.getByText("A nota só é emitida para uma venda precificada.")).toBeVisible();
+      await expect(button).toHaveAccessibleDescription("A nota só é emitida para uma venda precificada.");
       await expectAccessible(page);
     });
 
     test("opens the issue dialog on a priced sale and keeps it inside the screen", { tag: "@visual" }, async ({ page }) => {
-      await open(page, `/comercial/vendas/${id(22)}`, dataset);
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
+        "POST /invoices/issue/preview": () => ({
+          status: 200,
+          body: {
+            data: anInvoicePreview({
+              vehicles: [
+                { role: "tractor", plate: "ABC1D23", uf: null, suggested_uf: "SP" },
+                { role: "trailer", plate: "XYZ-9876", uf: null, suggested_uf: null },
+              ],
+            }),
+          },
+        }),
+      });
       const opener = page.getByRole("button", { name: "Emitir nota fiscal" });
       await opener.click();
       const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
       await expect(dialog.getByRole("textbox", { name: "Informações adicionais" })).toBeFocused();
       await expect(dialog.getByText(/^Venda de 600,00\s+sc de /)).toBeVisible();
+      await expect(dialog.getByRole("combobox", { name: "UF da placa ABC1D23" })).toContainText("SP");
+      await expect(dialog.getByRole("combobox", { name: "UF da placa XYZ-9876" })).toBeVisible();
       await expectReachable(page, dialog);
       expect(await wcagViolations(page)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
+    });
+
+    test("shows a note issued outside the system and asks before issuing another", { tag: "@visual" }, async ({ page }) => {
+      const outside = anInvoice({
+        id: id(51),
+        number: "1203",
+        direction: "received",
+        issue: null,
+        issuer_name: dataset.partner,
+        operation_id: id(22),
+      });
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
+        "GET /invoices": () => ({ status: 200, body: pageOf([outside]) }),
+      });
+      await expect(page.getByText("Emitida fora do sistema")).toBeVisible();
+      await expectAccessible(page);
+
+      const opener = page.getByRole("button", { name: "Emitir nota fiscal" });
+      await opener.click();
+      const question = page.getByRole("alertdialog", { name: "Emitir outra nota para esta venda?" });
+      await expect(question.getByText(/^Esta venda já tem a nota 1203, emitida fora do sistema por /)).toBeVisible();
+      await expectReachable(page, question);
+      expect(await wcagViolations(page)).toEqual([]);
+
+      await question.getByRole("button", { name: "Emitir outra nota" }).click();
+      const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
+      await expect(dialog.getByRole("textbox", { name: "Informações adicionais" })).toBeFocused();
+      await expect(question).toBeHidden();
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(opener).toBeFocused();
@@ -435,7 +489,7 @@ for (const dataset of DATASETS) {
       await open(page, "/comercial/retiradas?situacao=pending&periodo=todos", dataset, {
         "GET /withdrawals": () => ({ status: 200, body: pageOf([]) }),
       });
-      await expect(page.getByText("Nenhuma retirada está sem taxa.")).toBeVisible();
+      await expect(page.getByText("Nenhuma retirada está sem taxa no período e nos filtros escolhidos.")).toBeVisible();
       await expectAccessible(page);
     });
 

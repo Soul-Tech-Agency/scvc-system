@@ -69,6 +69,9 @@ pub struct ErrorDetail {
     /// ADR 0035 A2.11: the pages `document_too_long` would have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_count: Option<u32>,
+    /// The titles found by `possible_duplicate_title`; omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub duplicates: Vec<ErrorDuplicateTitle>,
     /// ADR 0045 D9: what a `period_closed` refusal is about; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<PeriodScope>,
@@ -96,13 +99,16 @@ pub struct ErrorDetail {
     /// ADR 0041 §6c: the contract of the refused part of a sale; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract_id: Option<uuid::Uuid>,
+    /// The purchase that holds the note of `invoice_has_purchase`; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchase_id: Option<uuid::Uuid>,
     /// ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract`;
     /// omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub over_contract: Vec<ErrorOverContract>,
 }
 
-pub use crate::error::{ErrorOpenAccount, ErrorOverContract, PeriodScope};
+pub use crate::error::{ErrorDuplicateTitle, ErrorOpenAccount, ErrorOverContract, PeriodScope};
 
 /// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
 #[derive(ToSchema)]
@@ -323,8 +329,10 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
         excess_mm,
         conflicting_template_id,
         page_count,
+        duplicates,
         title_id,
         contract_id,
+        purchase_id,
         over_contract,
     } = detailed;
     let status = match status {
@@ -345,8 +353,10 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
             excess_mm,
             conflicting_template_id,
             page_count,
+            duplicates,
             title_id,
             contract_id,
+            purchase_id,
             over_contract,
             ..ErrorDetail::default()
         },
@@ -460,8 +470,8 @@ where
     }
 }
 
-/// The optional `Idempotency-Key` header, a UUID, of a route that reads no body: any body sent is
-/// ignored and leaves the hash as it is.
+/// The optional `Idempotency-Key` header, a UUID, of a route whose body may differ between the
+/// retries of one request: the body isn't part of the hash.
 #[derive(Debug, Clone)]
 pub struct IdempotentRequest(pub Option<RequestKey>);
 
@@ -777,6 +787,23 @@ mod tests {
                 "contract_id": id,
                 "over_contract": [{ "contract_id": id, "number": "015", "excess": 1_500_000 }]
             } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_note_already_used_names_its_purchase() {
+        let id = Uuid::now_v7();
+        assert_error(
+            Detailed::new(
+                DetailedStatus::UnprocessableEntity,
+                "invoice_has_purchase",
+                "Mensagem.",
+            )
+            .with_purchase(id)
+            .into(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "invoice_has_purchase", "message": "Mensagem.", "purchase_id": id } }),
         )
         .await;
     }

@@ -369,6 +369,12 @@ impl ScaleRepository for PgScaleRepository {
         if updated.rows_affected() != 1 {
             return Err(conflict());
         }
+        if scale.deleted_at().is_some() {
+            sqlx::query("DELETE FROM weighing.open_tickets WHERE scale_id = $1")
+                .bind(scale.id())
+                .execute(&mut *tx)
+                .await?;
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -509,7 +515,6 @@ mod tests {
 #[cfg(test)]
 mod purge_tests {
     use super::*;
-    use crate::application::repositories::traits::ticket_repository::TicketRepository;
     use crate::infra::database::testing::{PgWorld, action};
 
     #[sqlx::test(migrations = false)]
@@ -582,8 +587,9 @@ mod purge_tests {
                 .await,
             Err(RepositoryError::Conflict(_))
         ));
-        pg.tickets()
-            .purge(&ticket, &action(ticket.id()))
+        sqlx::query("DELETE FROM weighing.tickets WHERE id = $1")
+            .bind(ticket.id())
+            .execute(&pool)
             .await
             .unwrap();
         repository

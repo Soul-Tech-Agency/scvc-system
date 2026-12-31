@@ -23,12 +23,14 @@ import { usePageError } from "@/lib/page-hold";
 import { isCalendarDate } from "@/lib/validators";
 
 import { EMPLOYEES_PAGE_SIZE, useEmployees, type Employee } from "../api/employees";
-import { useTimeSheetDay, type DayEmployee, type DayToCheck } from "../api/time-clock";
+import { useTimeSheetDay, type DayEmployee, type DaySituation, type DayToCheck } from "../api/time-clock";
+import { explanationOf } from "../lib/expected-hours";
 import { NEW_EMPLOYEE_PATH, REMOVED_PERSON, employeeCountText, employeeHref, employeeTimeHref, nameOf } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
-import { addDays, marksOf, pairText, spokenPair, todayIn, weekdayLong } from "../lib/time";
+import { TO_CHECK_MARKS, addDays, marksOf, pairText, spokenPair, todayIn, weekdayLong } from "../lib/time";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { DayPunchesSheet } from "./day-punches-sheet";
+import { DaySituationBadge } from "./expected-hours";
 import { CreateLink } from "@/components/shared/list-parts";
 import { PunchDialog, type PunchAction } from "./punch-dialogs";
 import { KindBadge, MarkBadges } from "./staff-badges";
@@ -42,35 +44,50 @@ function employeeName(row: { employee_name: string | null }): string {
   return row.employee_name ?? REMOVED_PERSON;
 }
 
+const CHECK_TEXTS: Readonly<Record<DayToCheck["reasons"][number], { reason: string; hint: string | null }>> = {
+  long_pair: { reason: "jornada com mais de 12 horas", hint: "Confira se faltou uma Saída" },
+  incomplete: { reason: "marcação incompleta", hint: null },
+  chosen_role: { reason: "o funcionário escolheu Entrada ou Saída", hint: "Aceite a escolha ou volte à ordem do sistema" },
+};
+
 export function checkText(item: DayToCheck): { first: string; second: string | null } {
-  const head = `${employeeName(item)} · ${formatCalendarDate(item.date)}`;
-  if (item.reasons.includes("long_pair")) {
-    return { first: `${head} · jornada com mais de 12 horas`, second: "Confira se faltou uma Saída" };
-  }
-  return { first: `${head} · uma Entrada sem Saída`, second: null };
+  const texts = item.reasons.flatMap((reason) => CHECK_TEXTS[reason] ?? []);
+  return {
+    first: [employeeName(item), formatCalendarDate(item.date), ...texts.map((text) => text.reason)].join(" · "),
+    second: texts.flatMap((text) => text.hint ?? []).join(" · ") || null,
+  };
+}
+
+function awayOf(row: DayEmployee): DaySituation | null {
+  return row.pairs.length === 0 ? explanationOf(row) : null;
+}
+
+function isMissing(row: DayEmployee): boolean {
+  return row.pairs.length === 0 && row.disregarded.length === 0 && !awayOf(row);
 }
 
 export function summaryText(rows: readonly DayEmployee[], isToday: boolean): string {
   const parts = [employeeCountText(rows.length)];
-  const empty = rows.filter((row) => row.pairs.length === 0 && row.disregarded.length === 0).length;
+  const empty = rows.filter(isMissing).length;
   if (isToday) {
     parts.push(`${rows.filter((row) => row.pairs.some((pair) => pair.in_progress)).length} em andamento`);
     parts.push(`${empty} sem marcação`);
   } else {
     parts.push(`${empty} sem marcação`);
-    const toCheck = rows.filter((row) => row.pairs.some((pair) => pair.long || pair.incomplete)).length;
+    const toCheck = rows.filter((row) => marksOf(row).some((mark) => TO_CHECK_MARKS.has(mark))).length;
     if (toCheck > 0) parts.push(`${toCheck} para conferir`);
   }
   return parts.join(" · ");
 }
 
 function CheckStrip({ items, onSee }: { items: readonly DayToCheck[]; onSee: (date: string) => void }) {
+  const [all, setAll] = useState(false);
   if (items.length === 0) return null;
-  const shown = items.slice(0, STRIP_LIMIT);
+  const shown = all ? items : items.slice(0, STRIP_LIMIT);
   return (
     <Alert variant="warning" role="status">
       <TriangleAlert aria-hidden="true" />
-      <AlertTitle>Marcações para conferir</AlertTitle>
+      <AlertTitle>{`Marcações para conferir (${items.length})`}</AlertTitle>
       <AlertDescription>
         <ul className="flex w-full flex-col gap-2">
           {shown.map((item) => {
@@ -94,8 +111,19 @@ function CheckStrip({ items, onSee }: { items: readonly DayToCheck[]; onSee: (da
               </li>
             );
           })}
-          {items.length > STRIP_LIMIT ? <li>{`e mais ${items.length - STRIP_LIMIT}`}</li> : null}
         </ul>
+        {items.length > STRIP_LIMIT ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="text-foreground max-md:h-11"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+          >
+            {all ? "Ver menos" : `Ver todas (${items.length})`}
+          </Button>
+        ) : null}
       </AlertDescription>
     </Alert>
   );
@@ -110,7 +138,7 @@ function DayNav({ date, today, onChange }: { date: string; today: string; onChan
   }
   return (
     <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" size="icon" className="size-11" aria-label="Dia anterior" onClick={() => onChange(addDays(date, -1))}>
           <ChevronLeft aria-hidden="true" />
         </Button>
@@ -121,7 +149,7 @@ function DayNav({ date, today, onChange }: { date: string; today: string; onChan
             setText(next);
             if (isCalendarDate(next) && next <= today) onChange(next);
           }}
-          className="h-11 w-40"
+          className="h-11 w-40 max-md:flex-1"
         />
         <Button
           type="button"
@@ -134,7 +162,7 @@ function DayNav({ date, today, onChange }: { date: string; today: string; onChan
         >
           <ChevronRight aria-hidden="true" />
         </Button>
-        <span className="text-muted-foreground">{weekdayLong(date)}</span>
+        <span className="text-muted-foreground max-md:w-full">{weekdayLong(date)}</span>
       </div>
       <Button type="button" variant="outline" className="max-md:w-full" disabled={date === today} onClick={() => onChange(today)}>
         Hoje
@@ -144,13 +172,18 @@ function DayNav({ date, today, onChange }: { date: string; today: string; onChan
 }
 
 function Situation({ row, isToday }: { row: DayEmployee; isToday: boolean }) {
-  if (row.pairs.length === 0 && row.disregarded.length === 0) {
-    return <span className="text-muted-foreground">{isToday ? "Sem marcação ainda" : "Sem marcação"}</span>;
-  }
-  return <MarkBadges marks={marksOf(row)} />;
+  if (isMissing(row)) return <span className="text-muted-foreground">{isToday ? "Sem marcação ainda" : "Sem marcação"}</span>;
+  const away = awayOf(row);
+  return (
+    <span className="flex flex-wrap gap-1">
+      {away ? <DaySituationBadge situation={away} /> : null}
+      <MarkBadges marks={marksOf(row)} />
+    </span>
+  );
 }
 
 function Pairs({ row }: { row: DayEmployee }) {
+  if (awayOf(row)) return <EmptyValue hiddenText="sem marcação" />;
   if (row.pairs.length === 0) return <span className="text-muted-foreground">Sem marcação</span>;
   return (
     <span className="flex flex-col tabular-nums">
@@ -241,7 +274,7 @@ function DayView() {
         <EmptyState
           icon={CalendarClock}
           title="Nenhum funcionário neste dia"
-          description={`Nenhum funcionário estava ativo em ${formatCalendarDate(date)}.`}
+          description={`Ninguém bateu o ponto nem precisava bater em ${formatCalendarDate(date)}.`}
           action={canCreateEmployee ? <CreateLink href={NEW_EMPLOYEE_PATH}>Cadastrar funcionário</CreateLink> : null}
         />
       ) : (
@@ -302,7 +335,7 @@ function DayView() {
                         <Situation row={row} isToday={isToday} />
                       </span>
                       <KindBadge kind={row.kind} />
-                      <Pairs row={row} />
+                      {awayOf(row) ? null : <Pairs row={row} />}
                       {row.pairs.length > 0 ? <Duration minutes={row.minutes} className="tabular-nums" /> : null}
                     </button>
                     <ActionsMenu label={`Ações de ${employeeName(row)}`} entries={entriesFor(selectedOf(row))} />

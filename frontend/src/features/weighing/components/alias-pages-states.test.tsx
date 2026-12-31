@@ -20,6 +20,7 @@ import {
   serveParticipantAliases,
   serveProductAliases,
   serveScales,
+  serveTickets,
 } from "../test/helpers";
 import { DiscountAliasesPage } from "./discount-aliases-page";
 import { ParticipantAliasesPage } from "./participant-aliases-page";
@@ -286,7 +287,7 @@ describe("ParticipantAliasesPage states", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Ações de Pedro (código 41)" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Desfazer vínculo" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de «Pedro»?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de “Pedro”?" });
     expect(dialog).toHaveTextContent(
       "Os tickets deste código deixam de aparecer quando você filtra por Pedro Transportes.",
     );
@@ -325,7 +326,7 @@ describe("ParticipantAliasesPage states", () => {
     renderPage(<ParticipantAliasesPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Magno" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Magno»" });
+    const dialog = await screen.findByRole("dialog", { name: /^Vincular “/ });
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: "Estoque da companhia" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
@@ -336,6 +337,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("toasts 'Vínculo trocado.' when a linked code is changed, and sends the new partner only", async () => {
+    serveTickets(() => []);
     serveParticipantAliases([own]);
     const success = vi.spyOn(notify, "success");
     const bodies: unknown[] = [];
@@ -351,7 +353,7 @@ describe("ParticipantAliasesPage states", () => {
     renderPage(<ParticipantAliasesPage />, { searchParams: "?vinculado=todos" });
 
     await userEvent.click(await screen.findByRole("button", { name: /Trocar vínculo do código 9/ }));
-    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de «Casa»" });
+    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de “Casa”" });
     expect(dialog).toHaveTextContent(
       "Este código está vinculado ao estoque da companhia. Os tickets que já estão no estoque continuam com o estoque da companhia como dono.",
     );
@@ -688,7 +690,7 @@ describe("ProductAliasesPage states", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Trocar vínculo",
       "Desfazer vínculo",
-      "Marcar «não vai ao estoque»Desfaça o vínculo antes.",
+      "Marcar “não vai ao estoque”Desfaça o vínculo antes.",
       "Ver tickets",
       "Ver histórico",
     ]);
@@ -716,7 +718,7 @@ describe("ProductAliasesPage states", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Ações de SOJA (código 1)" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Desfazer vínculo" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de «SOJA»?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de “SOJA”?" });
     expect(dialog).toHaveTextContent(
       "Os próximos tickets com este código esperam um novo vínculo para entrar no estoque. Os tickets que já estão no estoque não mudam.",
     );
@@ -847,7 +849,7 @@ describe("DiscountAliasesPage states", () => {
     expect(await screen.findByText("4 descontos")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que os contratos de serviço calculam a secagem cobrada por ponto de umidade.",
+        "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que os contratos de serviço calculam a secagem cobrada por ponto de umidade. Mudar a marca vale só para os próximos tickets; os já lançados não mudam. Marque também o que é a impureza; por enquanto, essa marca só identifica o desconto e não muda o estoque.",
       ),
     ).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Códigos de descontos da balança" });
@@ -856,6 +858,7 @@ describe("DiscountAliasesPage states", () => {
       "Código",
       "Balança",
       "É umidade",
+      "É impureza",
     ]);
     expect(within(table).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Buscar descontos" })).toHaveAttribute(
@@ -893,7 +896,7 @@ describe("DiscountAliasesPage states", () => {
     const first = renderPage(<DiscountAliasesPage />);
     expect(await screen.findByText("Nenhum desconto ainda")).toBeInTheDocument();
     expect(
-      screen.getByText("Os descontos (umidade, impureza, quebra…) aparecem aqui quando chega o primeiro ticket que os usa. Depois, marque qual deles é a umidade."),
+      screen.getByText("Os descontos (umidade, impureza, quebra…) aparecem aqui quando chega o primeiro ticket que os usa. Depois, marque qual deles é a umidade e qual é a impureza."),
     ).toBeInTheDocument();
     first.unmount();
 

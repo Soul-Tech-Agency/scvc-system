@@ -20,6 +20,7 @@ import {
   serveParticipantAliases,
   serveProductAliases,
   serveScales,
+  serveTickets,
 } from "../test/helpers";
 import { CodesRedirect } from "./codes-redirect";
 import { DiscountAliasesPage } from "./discount-aliases-page";
@@ -115,7 +116,7 @@ describe("ParticipantAliasesPage", () => {
     renderPage(<ParticipantAliasesPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 41, Pedro" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Pedro»" });
+    const dialog = await screen.findByRole("dialog", { name: "Vincular “Pedro”" });
     expect(dialog).toHaveTextContent("O vínculo vale para todos os tickets deste código, os de agora e os próximos.");
     expect(dialog).not.toHaveTextContent("Os que esperavam este vínculo");
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
@@ -143,7 +144,7 @@ describe("ParticipantAliasesPage", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Ações de João da Silva (código 8)" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Desfazer vínculo" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de «João da Silva»?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de “João da Silva”?" });
     expect(dialog).toHaveTextContent("Os próximos tickets com este código esperam um novo vínculo");
     await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer vínculo" }));
 
@@ -204,7 +205,7 @@ describe("ProductAliasesPage", () => {
     expect(await screen.findByText("2 códigos sem vínculo")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /Balança/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Vincular o código 3, MILHO EM GRAO" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular o produto «MILHO EM GRAO»" });
+    const dialog = await screen.findByRole("dialog", { name: "Vincular o produto “MILHO EM GRAO”" });
     expect(dialog).toHaveTextContent("A balança pesa em quilos: só dá para escolher produtos medidos em quilos.");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Produto" }));
     const diesel = await screen.findByRole("option", { name: /Diesel S10/ });
@@ -233,10 +234,11 @@ describe("ProductAliasesPage", () => {
         }),
       ),
     );
+    serveTickets(() => []);
     renderPage(<ProductAliasesPage />, { searchParams: "?vinculado=true" });
 
     await userEvent.click(await screen.findByRole("button", { name: "Trocar vínculo do código 3, MILHO EM GRAO" }));
-    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de «MILHO EM GRAO»" });
+    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de “MILHO EM GRAO”" });
     expect(dialog).toHaveTextContent("Este código está vinculado a Soja. Os tickets que já estão no estoque continuam com o produto Soja.");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Novo produto" }));
     await userEvent.click(await screen.findByRole("option", { name: /Milho/ }));
@@ -365,6 +367,45 @@ describe("DiscountAliasesPage moisture mark", () => {
     expect(within(screen.getByRole("table")).getByText("Sim")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("Nenhum desconto está marcado como umidade.")).not.toBeInTheDocument());
     expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it("marks a code as impurity, and takes the switch back when the API refuses both marks", async () => {
+    serveScales([aScale()]);
+    const rows = [aDiscountAlias(), aDiscountAlias({ id: "d2", external_id: "2", name: "Impureza", moisture: false })];
+    serveCodes(rows);
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch("/discount-aliases/{id}", async ({ request, params, response }) => {
+        bodies.push(await request.json());
+        if (params.id !== "d2") {
+          return response(422).json(errorBody("discount_mark_conflict", "Um desconto não pode ser umidade e impureza ao mesmo tempo."));
+        }
+        rows[1].impurity = true;
+        return response(200).json({ data: rows[1] });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    const error = vi.spyOn(notify, "error");
+    renderPage(<DiscountAliasesPage />);
+
+    const impurity = await screen.findByRole("switch", { name: "É impureza: Impureza (código 2)" });
+    await userEvent.click(impurity);
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Desconto marcado como impureza."));
+    expect(impurity).toBeChecked();
+    const both = screen.getByRole("switch", { name: "É impureza: Umidade (código 1)" });
+    await userEvent.click(both);
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Um desconto não pode ser umidade e impureza ao mesmo tempo."));
+    expect(both).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "É umidade: Umidade (código 1)" })).toBeChecked();
+    expect(bodies).toEqual([{ impurity: true }, { impurity: true }]);
+  });
+
+  it("filters by impurity", async () => {
+    serveScales([aScale()]);
+    const served = serveDiscountAliases([aDiscountAlias()]);
+    renderPage(<DiscountAliasesPage />, { searchParams: "?impureza=true" });
+    await screen.findByRole("table");
+    expect(lastQuery(served).get("impurity")).toBe("true");
   });
 
   it("filters by moisture", async () => {
@@ -717,7 +758,7 @@ describe("DiscountAliasesPage moisture mark", () => {
     renderPage(<DiscountAliasesPage />, { membership: restrictedTo("discount_alias:read") });
 
     const table = await screen.findByRole("table");
-    expect(within(table).getByText("Não")).toBeInTheDocument();
+    expect(within(table).getAllByText("Não")).toHaveLength(2);
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("Peça a um dono da companhia");
   });

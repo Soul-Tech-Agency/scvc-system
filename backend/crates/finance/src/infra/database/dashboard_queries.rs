@@ -9,7 +9,7 @@ use super::corrupt;
 use super::credit_card_repository::company_bills;
 use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
-    is_open, is_own_category, is_past_due, left_value, open_amount,
+    is_open, is_own_category, is_past_due, is_payroll_title, left_value, open_amount, open_credits,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
@@ -42,6 +42,14 @@ pub struct TitleAmounts {
 pub struct DashboardTitleTotals {
     pub receivable: TitleAmounts,
     pub payable: TitleAmounts,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::FromRow)]
+pub struct InterestAndDiscountTotals {
+    pub interest_paid: i64,
+    pub interest_received: i64,
+    pub discount_obtained: i64,
+    pub discount_given: i64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -156,6 +164,26 @@ const TITLE_TOTALS: &str = concat!(
       FROM bills WHERE $2::date IS NULL OR due_on <= $2"
 );
 
+const INTEREST_AND_DISCOUNTS: &str = concat!(
+    "SELECT COALESCE(SUM(s.interest) FILTER (WHERE t.kind = 'payable'), 0)::bigint
+              AS interest_paid,
+            COALESCE(SUM(s.interest) FILTER (WHERE t.kind = 'receivable'), 0)::bigint
+              AS interest_received,
+            COALESCE(SUM(s.discount) FILTER (WHERE t.kind = 'payable'), 0)::bigint
+              AS discount_obtained,
+            COALESCE(SUM(s.discount) FILTER (WHERE t.kind = 'receivable'), 0)::bigint
+              AS discount_given
+     FROM finance.settlements s
+     JOIN finance.titles t ON t.id = s.title_id
+     JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
+     WHERE s.company_id = $1 AND s.deleted_at IS NULL
+       AND t.company_id = $1 AND t.deleted_at IS NULL
+       AND s.settled_on >= $2 AND s.settled_on < $3
+       AND ($4 OR NOT ",
+    is_payroll_title!(),
+    ")"
+);
+
 const UNSIGNED_CONTRACTS: &str = "SELECT count(*) FROM finance.contracts c
      WHERE c.company_id = $1 AND c.deleted_at IS NULL
        AND NOT EXISTS (
@@ -174,13 +202,14 @@ const CONTRACT_OPEN_QUANTITIES: &str = concat!(
        SELECT contract_id, SUM(quantity) AS quantity FROM (
          SELECT p.contract_id, i.quantity
          FROM finance.purchases p JOIN finance.purchase_items i ON i.purchase_id = p.id
-         WHERE p.company_id = $1 AND p.status <> 'canceled'
+         WHERE p.company_id = $1 AND p.status NOT IN ('canceled', 'reverted')
            AND p.contract_id IN (SELECT id FROM open_contracts)
          UNION ALL
          SELECT a.contract_id, a.quantity
          FROM finance.sale_allocations a
          JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
          WHERE a.company_id = $1 AND a.ended_at IS NULL AND s.status <> 'canceled'
+           AND (s.status <> 'reverted' OR a.quantity < s.quantity)
            AND a.contract_id IN (SELECT id FROM open_contracts)
        ) parts GROUP BY contract_id
      )
@@ -253,16 +282,34 @@ const RECEIVING_CAPACITY_TOTALS: &str = concat!(
                   FROM finance.sale_allocations a
                   JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
                   WHERE a.contract_id = c.id AND a.company_id = $1 AND a.ended_at IS NULL
-                    AND s.status <> 'canceled'), 0) AS moved
+                    AND s.status <> 'canceled'
+                    AND (s.status <> 'reverted' OR a.quantity < s.quantity)), 0) AS moved
          FROM sale_contracts c WHERE c.pricing = 'fixed'
          UNION ALL
-         SELECT x.quantity, x.price_per_sack, COALESCE((
-                  SELECT SUM(i.quantity)
-                  FROM finance.sale_items i JOIN finance.sales s ON s.id = i.sale_id
-                  WHERE i.fixation_id = x.id AND s.company_id = $1
-                    AND s.status <> 'canceled'), 0)
-         FROM finance.fixations x JOIN sale_contracts c ON c.id = x.contract_id
-         WHERE x.company_id = $1 AND c.pricing = 'to_be_fixed'
+         SELECT GREATEST(LEAST(free, cap - COALESCE(SUM(free) OVER (
+                  PARTITION BY contract_id ORDER BY fixed_on, created_at, id
+                  ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)), 0),
+                price_per_sack, 0
+         FROM (
+           SELECT x.id, x.contract_id, x.fixed_on, x.created_at, x.price_per_sack,
+                  GREATEST(x.quantity - COALESCE((
+                    SELECT SUM(i.quantity)
+                    FROM finance.sale_items i JOIN finance.sales s ON s.id = i.sale_id
+                    WHERE i.fixation_id = x.id AND s.company_id = $1
+                      AND s.status <> 'canceled'
+                      AND (s.status <> 'reverted' OR EXISTS (
+                        SELECT 1 FROM finance.sale_allocations a
+                        WHERE a.id = i.allocation_id AND a.ended_at IS NULL AND a.quantity < s.quantity))), 0), 0) AS free,
+                  c.quantity - COALESCE((
+                    SELECT SUM(a.quantity)
+                    FROM finance.sale_allocations a
+                    JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+                    WHERE a.contract_id = c.id AND a.company_id = $1 AND a.ended_at IS NULL
+                      AND s.status <> 'canceled'
+                      AND (s.status <> 'reverted' OR a.quantity < s.quantity)), 0) AS cap
+           FROM finance.fixations x JOIN sale_contracts c ON c.id = x.contract_id
+           WHERE x.company_id = $1 AND c.pricing = 'to_be_fixed'
+         ) fixed
        ) parts
      ), board AS (
        SELECT DISTINCT ON (product_id) product_id, price_per_sack
@@ -289,7 +336,9 @@ const RECEIVING_CAPACITY_TOTALS: &str = concat!(
        GROUP BY p.product_id
      )
      SELECT ((SELECT amount FROM cash) + (SELECT amount FROM titles)
-             + (SELECT amount FROM to_deliver)
+             + (SELECT amount FROM to_deliver) - ",
+    open_credits!(),
+    "
              - (SELECT COALESCE(SUM(div(o.quantity * b.price_per_sack + 30000, 60000)), 0)
                 FROM owed o JOIN board b USING (product_id)))::bigint AS capacity,
             ARRAY(SELECT DISTINCT o.product_id FROM owed o
@@ -367,6 +416,25 @@ pub async fn find_cards_owed_total(
     .bind(company_id)
     .fetch_one(conn)
     .await?)
+}
+
+/// The interest and the discounts of the payments not undone, settled from `from` up to `until`,
+/// not included. The bill keeps them in its own category: the reports already have them there.
+/// Those of payroll titles only `with_payroll`.
+pub async fn find_interest_and_discounts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+    with_payroll: bool,
+) -> Result<InterestAndDiscountTotals, RepositoryError> {
+    Ok(sqlx::query_as(INTEREST_AND_DISCOUNTS)
+        .bind(company_id)
+        .bind(from)
+        .bind(until)
+        .bind(with_payroll)
+        .fetch_one(conn)
+        .await?)
 }
 
 /// Whether the company has a credit card that was not removed.

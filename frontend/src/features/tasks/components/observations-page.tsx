@@ -1,14 +1,12 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { MessageSquareText } from "lucide-react";
+import { Camera, MessageSquareText } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
-import type { FilterChip } from "@/components/shared/filter-chips";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -17,15 +15,22 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
-import { EMPTY_VALUE, formatCalendarDate, formatCount } from "@/lib/formatters";
+import { EMPTY_VALUE, formatCalendarDate } from "@/lib/formatters";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
 import type { ObservationListParams } from "../api/keys";
-import { useObservations, type Observation, type ObservationSituation, type RecordKind } from "../api/observations";
-import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, personName, taskHref } from "../lib/labels";
-import { AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, areaListQueryOptions, sectorListQueryOptions } from "../api/areas";
+import { useObservations, type Observation, type ObservationSituation } from "../api/observations";
+import {
+  INSPECTION_PATH,
+  OBSERVATION_SITUATION_LABELS,
+  observationCountText,
+  observationHref,
+  personName,
+  taskHref,
+} from "../lib/labels";
+import { useAreaChips } from "./area-chips";
 import { AreaSelect, SectorSelect } from "./area-select";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { useMemberChipName } from "./member-chip-name";
@@ -37,12 +42,11 @@ export const FILTERED_EMPTY_TEXT =
   "Nenhuma observação corresponde aos filtros. Confira o que você escolheu ou limpe os filtros.";
 const DEFAULT_PERIOD = "7d";
 const SITUATION_FILTERS = ["problem", "ok", "done", "minor", "moderate", "severe"] as const;
-const RECORD_KINDS = ["inspection", "task"] as const;
+const RECORD_KINDS = ["inspection", "task", "routine_run"] as const;
 const SHEET_KEYS = ["area", "setor", "situacao", "autor", "tipo"] as const;
-const LOADING_NAME = "…";
-const NOT_FOUND_NAME = "não encontrado";
 
 type SituationFilter = (typeof SITUATION_FILTERS)[number];
+type RecordFilter = (typeof RECORD_KINDS)[number];
 
 const observationFilters = {
   area: parseAsString,
@@ -60,9 +64,10 @@ const SITUATION_OPTIONS = [
   ...(["ok", "done", "minor", "moderate", "severe"] as const).map((value) => ({ value, label: OBSERVATION_SITUATION_LABELS[value] })),
 ];
 
-const RECORD_OPTIONS: { value: RecordKind; label: string }[] = [
+const RECORD_OPTIONS: { value: RecordFilter; label: string }[] = [
   { value: "inspection", label: "Vistoria" },
   { value: "task", label: "Tarefa" },
+  { value: "routine_run", label: "Rotina" },
 ];
 
 type FilterValues = {
@@ -71,15 +76,11 @@ type FilterValues = {
   setor: string | null;
   situacao: SituationFilter | null;
   autor: string | null;
-  tipo: RecordKind | null;
+  tipo: RecordFilter | null;
 };
 
 function pick<T extends string>(values: readonly T[], value: string | null): T | null {
   return values.find((item) => item === value) ?? null;
-}
-
-export function observationCountText(count: number): string {
-  return count === 1 ? "1 observação" : `${formatCount(count)} observações`;
 }
 
 export function situationParam(value: SituationFilter): ObservationSituation[] {
@@ -113,38 +114,16 @@ function TaskCell({ observation, canRead }: { observation: Observation; canRead:
   return canRead ? <TextLink href={taskHref(task.id)}>{text}</TextLink> : <span>{text}</span>;
 }
 
-function useObservationChips(
-  filters: { area: string | null; setor: string | null; autor: string | null },
-  setFilters: (patch: { area?: null; setor?: null }) => void,
-): FilterChip[] {
-  const areas = useQuery({
-    ...areaListQueryOptions({ per_page: AREAS_PAGE_SIZE, include_removed: true }),
-    enabled: filters.area !== null,
-  });
-  const sectors = useQuery({
-    ...sectorListQueryOptions({ per_page: SECTORS_PAGE_SIZE, include_removed: true }),
-    enabled: filters.setor !== null,
-  });
-  const chips: FilterChip[] = [];
-  if (filters.area) {
-    const name = areas.data?.data.find((area) => area.id === filters.area)?.name;
-    chips.push({
-      key: "area",
-      label: "Área",
-      value: name ?? (areas.isPending ? LOADING_NAME : NOT_FOUND_NAME),
-      onRemove: () => setFilters({ area: null, setor: null }),
-    });
-  }
-  if (filters.setor) {
-    const name = sectors.data?.data.find((sector) => sector.id === filters.setor)?.name;
-    chips.push({
-      key: "setor",
-      label: "Setor",
-      value: name ?? (sectors.isPending ? LOADING_NAME : NOT_FOUND_NAME),
-      onRemove: () => setFilters({ setor: null }),
-    });
-  }
-  return chips;
+function FileCount({ observation }: { observation: Observation }) {
+  const count = observation.attachments.filter((file) => file.removed_at === null).length;
+  if (count === 0) return <span className="text-muted-foreground">{EMPTY_VALUE}</span>;
+  return (
+    <span className="inline-flex items-center gap-1 tabular-nums">
+      <Camera aria-hidden="true" className="size-4 text-muted-foreground" />
+      {count}
+      <span className="sr-only">{count === 1 ? " foto ou vídeo" : " fotos ou vídeos"}</span>
+    </span>
+  );
 }
 
 function ObservationsList() {
@@ -167,7 +146,7 @@ function ObservationsList() {
     ...(filters.tarefa ? { task_id: filters.tarefa } : {}),
   };
   const observations = useObservations(params);
-  const moreChips = useObservationChips(filters, (patch) => setFilters(patch));
+  const moreChips = useAreaChips(filters, (patch) => setFilters(patch));
   const authorName = useMemberChipName(filters.autor);
 
   if (isApiError(observations.error) && observations.error.status === 403) return <ForbiddenState />;
@@ -225,6 +204,12 @@ function ObservationsList() {
       meta: { align: "right" },
       cell: (info) => <TaskCell observation={info.row.original} canRead={canSeeTask(info.row.original)} />,
     }),
+    helper.display({
+      id: "files",
+      header: "Fotos",
+      meta: { align: "right" },
+      cell: (info) => <FileCount observation={info.row.original} />,
+    }),
   ]);
 
   const empty = isFiltered ? (
@@ -234,7 +219,7 @@ function ObservationsList() {
       icon={MessageSquareText}
       title="Nenhuma observação registrada"
       description="As observações da vistoria, das tarefas e das rotinas aparecem aqui, com as fotos e os vídeos."
-      action={canCreate ? <CreateLink href={NEW_OBSERVATION_PATH}>Fazer a vistoria</CreateLink> : null}
+      action={canCreate ? <CreateLink href={INSPECTION_PATH}>Fazer a vistoria</CreateLink> : null}
     />
   );
 
@@ -378,6 +363,11 @@ function ObservationsList() {
             {observation.opened_task ? (
               <span className="text-sm">
                 <TaskCell observation={observation} canRead={canSeeTask(observation)} />
+              </span>
+            ) : null}
+            {observation.attachments.some((file) => file.removed_at === null) ? (
+              <span className="text-sm">
+                <FileCount observation={observation} />
               </span>
             ) : null}
           </div>

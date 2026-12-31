@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ErrorState } from "@/components/shared/error-state";
@@ -19,6 +19,8 @@ import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-compan
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
+import { invoiceKeys } from "@/lib/records/invoices";
 
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import type { ImportBatch, ImportRowData } from "./api-types";
@@ -35,7 +37,7 @@ import {
   useDiscardBatch,
   useDiscardFile,
 } from "./import-queries";
-import { ImportResult } from "./import-result";
+import { ImportResult, plural } from "./import-result";
 import { IMPORT_TEXTS, discardBatchText, importButtonLabel, removeFileText } from "./import-texts";
 import { PdfFieldsDialog, type PdfDialogMode } from "./pdf-fields-dialog";
 import { usePolite } from "./polite";
@@ -59,6 +61,8 @@ import { SimpleConfirm } from "./simple-confirm";
 import { MAX_BATCH_FILES, queueFor, splitByCapacity, type QueueSnapshot } from "./upload-queue";
 import { eraseHandoff, peekHandoff, saveHandoff } from "./handoff";
 import { useKeySearch } from "./use-pdf-key-search";
+
+type RowLink = { pending: boolean; label: string | null; operationId: string | null; conflict?: string };
 
 const LIST_PATH = "/fiscal/notas";
 const TRAIL = [
@@ -112,6 +116,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
 
   const [stored] = useState(() => (active?.userId ? peekHandoff(active.userId, active.company.id, batchId) : null));
   const returned = stored !== null;
+  const partnerRegistered = useSearchParams().get("parceiro") !== null;
   const [decisions, setDecisions] = useState<Decisions>(() => {
     const next: Record<string, Decision> = {};
     for (const [id, value] of Object.entries(stored ?? {})) {
@@ -127,7 +132,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const [removeTarget, setRemoveTarget] = useState<ImportRowData | null>(null);
   const [notice, setNotice] = useState<"changed" | "in-progress" | "unknown" | null>(null);
   const [summary, setSummary] = useState<ImportRowData[] | null>(null);
-  const [links, setLinks] = useState<Record<string, { pending: boolean; label: string | null }>>({});
+  const [links, setLinks] = useState<Record<string, RowLink>>({});
   const [openedAt] = useState(() => Date.now());
   const noticeRef = useRef<HTMLDivElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
@@ -135,7 +140,11 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const rows = useMemo(() => orderRows(batch?.files ?? []), [batch?.files]);
   const confirmed = batch?.status === "confirmed";
   const open = batch?.status === "open";
-  const finalRows = summary ?? (confirmed ? rows : null);
+  const linkedByAnother = (row: ImportRowData) =>
+    Object.entries(links).some(([id, link]) => id !== row.id && link.operationId === row.link_suggestion?.id);
+  const finalRows = (confirmed ? rows : summary)?.map((row) =>
+    linkedByAnother(row) ? { ...row, link_suggestion: null } : row,
+  );
 
   const onPatched = useCallback(
     (row: ImportRowData) => {
@@ -163,8 +172,14 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   useEffect(() => {
     if (!active?.userId || !returned) return;
     eraseHandoff(active.userId, active.company.id, batchId);
+  }, [active, batchId, returned]);
+
+  useEffect(() => {
+    if (!partnerRegistered) return;
+    router.replace(`/fiscal/importar/${batchId}`);
+    void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) });
     announce("Parceiro cadastrado.");
-  }, [active, batchId, returned, announce]);
+  }, [partnerRegistered, batchId, router, queryClient, announce]);
 
   const wasRunning = useRef(false);
   useEffect(() => {
@@ -201,14 +216,39 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
 
   const refusedLocal = snapshot.items.filter((item) => item.status === "refused" || item.status === "failed").length;
   const counts = filterCounts(rows, refusedLocal);
-  const total = batch?.progress.total ?? rows.length;
-  const analysed = batch?.progress.analysed ?? 0;
-  const reading = rows.some(isReading) || search.waiting;
+  const counted = rows.filter((row) => row.status !== "expanded");
+  const total = counted.length;
+  const analysed = counted.filter((row) => !isReading(row)).length;
+  const sending = snapshot.items.filter((item) => item.status === "queued" || item.status === "sending").length;
+  const expected = total + sending;
+  const progressText = `${analysed} de ${plural(expected, "arquivo analisado", "arquivos analisados")}`;
+  const doneText = `Análise concluída: ${[
+    plural(counts.new, "nova", "novas"),
+    plural(counts.needs, "precisa de você", "precisam de você"),
+    plural(counts.refused, "recusado", "recusados"),
+  ].join(", ")}.`;
+  const expanding = rows.some(isReading);
+  const reading = expanding || search.waiting;
   const busy = confirm.isPending || notice === "in-progress" || batch?.status === "confirming";
   const count = importCount(rows, decisions);
   const pending = pendingRows(rows, decisions);
   const visible = rows.filter((row) => matchesFilter(row, filter));
   const expired = batch?.status === "expired" || (batch ? new Date(batch.expires_at).getTime() < openedAt : false);
+
+  const quarter = useRef<number | null>(null);
+  useEffect(() => {
+    if (sending > 0 || reading) {
+      if (quarter.current === null && sending === 0 && !expanding) return;
+      const now = Math.floor((4 * analysed) / expected);
+      if (quarter.current !== null && now > quarter.current && now < 4) announce(`${progressText}.`);
+      quarter.current = now;
+      return;
+    }
+    if (quarter.current === null || batchQuery.isFetching) return;
+    if (queryClient.isFetching({ queryKey: importKeys.batch(batchId) }) > 0) return;
+    quarter.current = null;
+    announce(doneText);
+  }, [sending, reading, expanding, analysed, expected, progressText, doneText, batchQuery.isFetching, queryClient, batchId, announce]);
 
   const handleFiles = (files: File[]) => {
     const room = MAX_BATCH_FILES - total - snapshot.items.filter((item) => item.status !== "refused").length;
@@ -224,6 +264,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
 
   const doRemove = (row: ImportRowData) => {
     discardFile.mutate(row.id, {
+      onSuccess: () => announce(`${row.original_name} saiu do lote.`),
       onError: (error) => {
         if (isApiError(error) && error.code === "invoice_import_in_progress") setNotice("in-progress");
         else if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
@@ -246,6 +287,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
 
   const handleConfirm = () => {
     if (!batch) return;
+    announce("Importando as notas…");
     confirm.mutate(
       { sha: batch.analysis_sha256, items: buildItems(rows, decisions) },
       {
@@ -254,7 +296,9 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           setSummary(result);
           const imported = result.filter((row) => ["imported", "restored", "upgraded"].includes(row.status)).length;
           const refused = result.filter((row) => row.status === "refused").length;
-          polite.announce(`Importação concluída: ${imported} importadas, ${refused} recusadas.`);
+          polite.announce(
+            `Importação concluída: ${plural(imported, "importada", "importadas")}, ${plural(refused, "recusada", "recusadas")}.`,
+          );
         },
         onError: (error) => {
           setConfirmOpen(false);
@@ -304,17 +348,31 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const handleLink = (row: ImportRowData) => {
     const suggestion = row.link_suggestion;
     if (!suggestion || !row.invoice_id) return;
-    setLinks((current) => ({ ...current, [row.id]: { pending: true, label: null } }));
-    linkInvoice(row.invoice_id, suggestion.kind, suggestion.id).then(
-      () => {
-        setLinks((current) => ({ ...current, [row.id]: { pending: false, label: suggestion.label } }));
-        polite.announce(`Vinculada a ${suggestion.label}`);
-      },
-      (error: unknown) => {
-        setLinks((current) => ({ ...current, [row.id]: { pending: false, label: null } }));
-        if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
-      },
-    );
+    const setLink = (link: RowLink) => setLinks((current) => ({ ...current, [row.id]: link }));
+    setLink({ pending: true, label: null, operationId: suggestion.id });
+    linkInvoice(row.invoice_id, suggestion.kind, suggestion.id)
+      .then(
+        () => {
+          setLink({ pending: false, label: suggestion.label, operationId: suggestion.id });
+          polite.announce(`Vinculada a ${suggestion.label}`);
+        },
+        (error: unknown) => {
+          const conflict = isApiError(error) && error.status === 409 ? error.message : undefined;
+          setLink({ pending: false, label: null, operationId: null, conflict });
+          if (!conflict && !isHandledByTheShell(error)) notify.error(errorMessage(error));
+        },
+      )
+      .finally(() => {
+        void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) });
+        void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
+        void queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
+      });
+  };
+
+  const handleRefreshLink = (row: ImportRowData) => {
+    setLinks((current) => ({ ...current, [row.id]: { pending: false, label: null, operationId: null } }));
+    document.querySelector<HTMLElement>(`[data-row-id="${row.id}"]`)?.focus();
+    void batchQuery.refetch();
   };
 
   const nameOf = (fileId: string) => batch?.files.find((file) => file.id === fileId)?.original_name ?? "";
@@ -338,11 +396,12 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
       onRegisterPartner: handleRegisterPartner,
       onRemove: handleRemove,
       onLink: handleLink,
+      onRefreshLink: handleRefreshLink,
     },
     nameOf,
     linkStateOf: (row) => {
       const state = links[row.id];
-      return state ? { pending: state.pending, linkedLabel: state.label } : undefined;
+      return state ? { pending: state.pending, linkedLabel: state.label, conflict: state.conflict } : undefined;
     },
   };
 
@@ -501,7 +560,9 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           <Alert variant="warning">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>
-              <p>{`Só cabem ${MAX_BATCH_FILES} arquivos em um lote. ${snapshot.leftOut.length} ficaram de fora: envie em outro lote.`}</p>
+              <p>
+                {`Só cabem ${MAX_BATCH_FILES} arquivos em um lote. ${plural(snapshot.leftOut.length, "ficou", "ficaram")} de fora: envie em outro lote.`}
+              </p>
               <details>
                 <summary>Ver os nomes</summary>
                 <ul className="list-disc pl-5">
@@ -524,12 +585,16 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           />
           <p className="text-sm tabular-nums">{`${total} de ${MAX_BATCH_FILES} arquivos`}</p>
         </div>
-        {total > 0 && (analysed < total || snapshot.running) ? (
+        {analysed < expected ? (
           <div className="flex flex-col gap-1">
-            <Progress value={total === 0 ? 0 : Math.round((analysed / total) * 100)} aria-label="Progresso da análise" />
+            <Progress
+              value={Math.round((analysed / expected) * 100)}
+              aria-label="Arquivos analisados"
+              aria-valuetext={`${analysed} de ${expected}`}
+            />
             <p className="text-sm">
-              {`${analysed} de ${total} arquivos analisados`}
-              {snapshot.running ? ` · Enviando ${snapshot.items.length} arquivos…` : ""}
+              {progressText}
+              {sending > 0 ? ` · Enviando ${plural(sending, "arquivo", "arquivos")}…` : ""}
             </p>
           </div>
         ) : null}
@@ -642,6 +707,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           onSaved={(row) => {
             onPatched(row);
             setPdfRowId(null);
+            if (row.result_code === "pdf_ready") announce("Dados do PDF salvos.");
           }}
           onEnded={(error) => {
             setPdfRowId(null);

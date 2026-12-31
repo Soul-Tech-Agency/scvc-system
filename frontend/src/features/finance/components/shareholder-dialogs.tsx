@@ -7,7 +7,6 @@ import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
-import { ErrorAlert } from "@/components/shared/error-state";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -22,9 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { formatDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
@@ -39,20 +36,15 @@ import {
   REFERENCE_PRICE_PATH,
   referencePriceForm,
   shareholderKeys,
-  useMarkBill,
   useSetReferencePrice,
-  useShareholderPositions,
   useUnmarkBill,
   type ShareholderGrainDebtLine,
 } from "../api/shareholder-positions";
 import { grainLineName, partnerNameOf } from "../lib/shareholder-texts";
 import {
   UNMARK_REASON_MAX,
-  markBillSchema,
   referencePriceSchema,
   unmarkBillSchema,
-  type MarkBillFormInput,
-  type MarkBillFormValues,
   type ReferencePriceFormInput,
   type ReferencePriceFormValues,
   type UnmarkBillFormInput,
@@ -72,15 +64,6 @@ export const SHAREHOLDER_DIALOG_TEXTS = {
   savingPrice: "Salvando…",
   priceSaved: "Preço de referência salvo.",
   productGone: "Este produto não existe mais.",
-  markTitle: "Pago em nome do sócio",
-  markNote:
-    "A Cerealista pagou esta conta por conta de um sócio. Ela entra como dívida dele na posição. A conta e os relatórios não mudam.",
-  partner: "Sócio",
-  choosePartner: "Escolha o sócio",
-  mark: "Marcar",
-  marking: "Marcando…",
-  marked: (name: string) => `Conta marcada como paga em nome de ${name}.`,
-  titleGone: "Essa conta não existe mais.",
   unmarkTitle: "Desmarcar a conta?",
   unmarkNote: (name: string) =>
     `A conta sai da dívida de ${name} na posição. Fica registrado quem desmarcou, quando e por quê.`,
@@ -333,163 +316,6 @@ export function ReferencePriceDialog({
           lines={lines}
           onClose={() => onOpenChange(false)}
         />
-      ) : null}
-    </ShellDialog>
-  );
-}
-
-const MARK_ERRORS: ApiErrorOptions<MarkBillFormInput> = {
-  codes: {
-    shareholder_bill_already_marked: "alert",
-    shareholder_bill_salary: "alert",
-    shareholder_bill_own_payable: "alert",
-    shareholder_bill_unpaid: "alert",
-    shareholder_bill_not_payable: "alert",
-    not_a_shareholder: "alert",
-    network: "alert",
-  },
-  fields: { partner_id: "partner" },
-};
-
-function MarkBillForm({
-  mark,
-  titleId,
-  partners,
-  onClose,
-}: {
-  mark: ReturnType<typeof useMarkBill>;
-  titleId: string;
-  partners: readonly { partner_id: string; partner_name: string | null }[];
-  onClose: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const form = useForm<MarkBillFormInput, unknown, MarkBillFormValues>({
-    resolver: zodResolver(markBillSchema),
-    mode: "onTouched",
-    defaultValues: { partner: partners.length === 1 ? partners[0].partner_id : null },
-  });
-
-  useEffect(() => {
-    form.setFocus("partner");
-  }, [form]);
-
-  const onSubmit = async (values: MarkBillFormValues) => {
-    try {
-      await mark.mutateAsync({ title_id: titleId, partner_id: values.partner_id });
-    } catch (error) {
-      if (!isApiError(error)) throw error;
-      if (error.code === "shareholder_bill_already_marked") {
-        void queryClient.invalidateQueries({ queryKey: titleKeys.detail(titleId) });
-      }
-      if (error.code === "not_a_shareholder") {
-        void queryClient.invalidateQueries({ queryKey: shareholderKeys.list() });
-      }
-      if (error.status === 404) {
-        void queryClient.invalidateQueries({ queryKey: titleKeys.detail(titleId) });
-        notify.error(SHAREHOLDER_DIALOG_TEXTS.titleGone);
-        onClose();
-        return;
-      }
-      throw error;
-    }
-    const chosen = partners.find((partner) => partner.partner_id === values.partner_id);
-    notify.success(SHAREHOLDER_DIALOG_TEXTS.marked(partnerNameOf(chosen?.partner_name)));
-    onClose();
-  };
-
-  return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={MARK_ERRORS} warnOnLeave={false} className="gap-4">
-      <FormField
-        control={form.control}
-        name="partner"
-        label={SHAREHOLDER_DIALOG_TEXTS.partner}
-        render={({ field, controlProps }) => (
-          <Select
-            value={field.value ?? ""}
-            onValueChange={(next) => {
-              field.onChange(next === "" ? null : next);
-              field.onBlur();
-            }}
-          >
-            <SelectTrigger {...controlProps} ref={field.ref} className="w-full max-md:h-11">
-              <SelectValue placeholder={SHAREHOLDER_DIALOG_TEXTS.choosePartner} />
-            </SelectTrigger>
-            <SelectContent position="popper" align="start">
-              {partners.map((partner) => (
-                <SelectItem key={partner.partner_id} value={partner.partner_id}>
-                  {partnerNameOf(partner.partner_name)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      />
-      <Footer onCancel={onClose} submit={SHAREHOLDER_DIALOG_TEXTS.mark} pending={SHAREHOLDER_DIALOG_TEXTS.marking} />
-    </Form>
-  );
-}
-
-function MarkBillBody({
-  mark,
-  titleId,
-  onClose,
-}: {
-  mark: ReturnType<typeof useMarkBill>;
-  titleId: string;
-  onClose: () => void;
-}) {
-  const partners = useShareholderPositions();
-  if (partners.isPending) {
-    return (
-      <div role="status" aria-busy="true" className="flex flex-col gap-2">
-        <span className="sr-only">Carregando…</span>
-        <Skeleton className="h-10" />
-      </div>
-    );
-  }
-  if (partners.isLoadingError) {
-    return <ErrorAlert message={errorMessage(partners.error)} onRetry={() => void partners.refetch()} />;
-  }
-  return (
-    <MarkBillForm
-      mark={mark}
-      titleId={titleId}
-      partners={partners.data}
-      onClose={onClose}
-    />
-  );
-}
-
-export function MarkBillDialog({
-  open,
-  onOpenChange,
-  titleId,
-  description,
-  onCloseAutoFocus,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  titleId: string;
-  description: string;
-  onCloseAutoFocus?: (event: Event) => void;
-}) {
-  const mark = useMarkBill();
-  return (
-    <ShellDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      busy={mark.isPending}
-      title={SHAREHOLDER_DIALOG_TEXTS.markTitle}
-      onCloseAutoFocus={onCloseAutoFocus}
-      description={
-        <>
-          <span>{description}</span>
-          <span>{SHAREHOLDER_DIALOG_TEXTS.markNote}</span>
-        </>
-      }
-    >
-      {open ? (
-        <MarkBillBody mark={mark} titleId={titleId} onClose={() => onOpenChange(false)} />
       ) : null}
     </ShellDialog>
   );

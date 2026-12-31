@@ -6,10 +6,11 @@ import type { components } from "@/lib/api/schema";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation } from "@/test/navigation";
+import { resetNavigation, setLocation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
-import { JOAO, OBSERVATION_ID, TASK_ID, aTask, anObservation, anOpenedTask } from "../test/factories";
+import { JOAO, OBSERVATION_ID, RUN_ID, TASK_ID, aRoutineRun, aTask, anObservation, anOpenedTask } from "../test/factories";
 import { NOT_FOUND, errorJson, serveMe, wire } from "../test/helpers";
 import { ObservationPage, placeText } from "./observation-page";
 
@@ -58,13 +59,18 @@ describe("ObservationPage", () => {
     expect(screen.queryByText("Esta observação é grave e ainda não abriu uma tarefa.")).not.toBeInTheDocument();
   });
 
-  it("does not offer the daily report until it exists", async () => {
-    const user = userEvent.setup();
-    serveObservation(severe);
-    renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
-    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+  it.each([
+    ["offers the day's report to who can read it", ["observation:read"], severe, true],
+    ["keeps the day's report from who can't read it", [], severe, false],
+    ["leaves the day's report out when the observation has no sector", ["observation:read"], { ...severe, sector: null }, false],
+  ])("%s", async (_, permissions, observation, offered) => {
+    serveObservation(observation);
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo("change_record:read", ...permissions) });
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
     expect(await screen.findByRole("menuitem", { name: "Ver histórico" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Ver no relatório do dia" })).not.toBeInTheDocument();
+    const report = screen.queryByRole("menuitem", { name: "Ver no relatório do dia" });
+    if (offered) expect(report).toHaveAttribute("href", "/tarefas/relatorio?dia=2026-10-17");
+    else expect(report).not.toBeInTheDocument();
   });
 
   it("opens the task for a responsible without task:read, and only for him (ADR 0021 Erratum 1)", async () => {
@@ -115,11 +121,46 @@ describe("ObservationPage", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Observação de 17/10/2026" })).toBeInTheDocument();
   });
 
+  it("keeps the observation and its files on the screen when a new reading fails", async () => {
+    serveObservation(severe);
+    const { queryClient } = renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    await screen.findByRole("heading", { level: 2, name: "Fotos e vídeos (0)" });
+    await failTheReread(queryClient, "/observations/:id");
+    expect(screen.getByRole("heading", { level: 1, name: "Observação de 17/10/2026" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Fotos e vídeos (0)" })).toHaveTextContent("Nenhuma foto ou vídeo.");
+  });
+
   it("names the task it was recorded on", async () => {
     serveObservation(anObservation({ record_of: { kind: "task", id: TASK_ID } }));
     server.use(http.get("/tasks/{id}", ({ response }) => response(200).json(wire({ data: aTask() }))));
     renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
     expect(await screen.findByRole("link", { name: "Tarefa nº 12" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
+  });
+
+  it("names the routine it was recorded on, which is the way back for who cannot read the observations list", async () => {
+    serveObservation(anObservation({ record_of: { kind: "routine_run", id: RUN_ID } }));
+    server.use(http.get("/routine-runs/{id}", ({ response }) => response(200).json(wire({ data: aRoutineRun() }))));
+    const reader = renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    const run = await screen.findByRole("link", { name: "Rotina Tratar as galinhas, 17/10/2026" });
+    expect(run).toHaveAttribute("href", `/tarefas/execucoes/${RUN_ID}`);
+    reader.unmount();
+
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo() });
+    const trail = await screen.findByRole("navigation", { name: /trilha|breadcrumb|navegação/i });
+    expect(await within(trail).findByRole("link", { name: "Tratar as galinhas" })).toHaveAttribute(
+      "href",
+      `/tarefas/execucoes/${RUN_ID}`,
+    );
+  });
+
+  it("does not link a routine that the reader cannot open", async () => {
+    serveObservation(anObservation({ record_of: { kind: "routine_run", id: RUN_ID } }));
+    server.use(
+      http.get("/routine-runs/{id}", ({ response }) => response(403).json(errorJson("forbidden", "Você não tem permissão para esta ação."))),
+    );
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo("observation:read") });
+    expect(await screen.findByText("Rotina")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Rotina/ })).not.toBeInTheDocument();
   });
 
   it("hides editing and the task link from a reader", async () => {
@@ -139,6 +180,41 @@ describe("ObservationPage", () => {
     server.use(http.get("/observations/{id}", ({ response }) => response(403).json(errorJson("forbidden", "Você não tem permissão para esta ação."))));
     renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
     expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
+  });
+
+  it("leads who came from the round back to it, on the same sector and tab", async () => {
+    setLocation(`/tarefas/observacoes/${OBSERVATION_ID}`, "setor=shop&ver=todos");
+    serveObservation(anObservation());
+    const { container } = renderInCompany(<ObservationPage id={OBSERVATION_ID} />, {
+      membership: restrictedTo("observation:create"),
+    });
+    expect(await screen.findByRole("link", { name: "Voltar para a vistoria" })).toHaveAttribute(
+      "href",
+      "/tarefas/vistoria?setor=shop&ver=todos",
+    );
+    expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it("takes the round's sector and tab along to the edit page, so that the way back is still there after it", async () => {
+    setLocation(`/tarefas/observacoes/${OBSERVATION_ID}`, "setor=shop&ver=todos");
+    serveObservation(anObservation({ situation: "severe", opened_task: null }));
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    const edit = `/tarefas/observacoes/${OBSERVATION_ID}/editar?setor=shop&ver=todos`;
+    expect(await screen.findByRole("link", { name: "Editar" })).toHaveAttribute("href", edit);
+    expect(screen.getByRole("link", { name: "Abrir tarefa" })).toHaveAttribute("href", `${edit}#tarefa`);
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    expect(await screen.findByRole("menuitem", { name: "Editar" })).toHaveAttribute("href", edit);
+  });
+
+  it.each<[string, string, string[]]>([
+    ["on an ordinary opening", "", ["observation:create", "observation:read"]],
+    ["to who can't open it", "setor=shop", ["observation:read"]],
+  ])("offers no way back to the round %s", async (_, search, permissions) => {
+    setLocation(`/tarefas/observacoes/${OBSERVATION_ID}`, search);
+    serveObservation(anObservation());
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo(...permissions) });
+    expect(await screen.findByRole("heading", { level: 2, name: "Fotos e vídeos (0)" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Voltar para a vistoria" })).not.toBeInTheDocument();
   });
 
   it("has no serious accessibility violations", async () => {

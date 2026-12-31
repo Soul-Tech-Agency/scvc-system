@@ -12,7 +12,6 @@ use uuid::Uuid;
 use super::history::GrainDebtHistoryResponse;
 use crate::application::ports::board_price_directory::BoardPriceDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::ports::shareholder_directory::ShareholderDirectory;
 use crate::application::ports::user_directory::UserDirectory;
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtRepository,
@@ -22,8 +21,10 @@ use crate::application::repositories::traits::movement_repository::{
     MovementRecords, NegativeBalance, Shortfall,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::application::usecases::movement::reverse::GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE;
 use crate::application::usecases::movement::{
     balance_overflow, brasilia_date, movement_json, movement_registered_payload,
+    negative_balances_json, period_closed,
 };
 use crate::application::usecases::{LabelIds, load_labels, rule};
 use crate::enterprise::entities::grain_debt_action::{
@@ -37,8 +38,15 @@ use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const GRAIN_DEBT: &str = "grain_debt";
 
-pub const CONFIRMATION_REQUIRED: &str =
-    "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.";
+/// SOC-09 (user, 2026-12-29): the debt of a residue product is charged in money too. On only in a
+/// release after the one in which `finance` reads such a charge (#160).
+pub const RESIDUE_DEBT_CHARGE_ACTIVE: bool = false;
+
+pub const CONFIRMATION_REQUIRED: &str = if GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE {
+    "Confira quantidade e preço antes de cobrar."
+} else {
+    "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço."
+};
 
 pub struct ChargeGrainDebtRequest {
     pub owner_id: Uuid,
@@ -54,6 +62,8 @@ pub struct ChargeGrainDebtRequest {
 
 pub struct ChargeGrainDebtResponse {
     pub data: GrainDebtHistoryResponse,
+    /// The company's own balance the charge left below zero, if any.
+    pub negative_balance: Option<NegativeBalance>,
     /// The charge an earlier request with the same key saved; this one saved nothing.
     pub replayed: bool,
 }
@@ -63,25 +73,37 @@ pub struct ChargeGrainDebtUseCase {
     product_repository: Arc<dyn ProductRepository>,
     harvest_repository: Arc<dyn HarvestRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
-    shareholder_directory: Arc<dyn ShareholderDirectory>,
     board_price_directory: Arc<dyn BoardPriceDirectory>,
     user_directory: Arc<dyn UserDirectory>,
+    residue_charge: bool,
 }
 
-pub fn sacks_text(grams: i64) -> String {
-    let hundredths = (i128::from(grams).abs() * 100 + 30_000) / 60_000;
-    let whole = (hundredths / 100).to_string();
+fn grouped(whole: i128) -> String {
+    let whole = whole.to_string();
     let mut grouped = String::new();
     for (index, digit) in whole.chars().enumerate() {
-        if index > 0 && (whole.len() - index) % 3 == 0 {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
             grouped.push('.');
         }
         grouped.push(digit);
     }
-    format!("{grouped},{:02}", hundredths % 100)
+    grouped
 }
 
-fn harvest_label(harvest: Option<&Harvest>) -> String {
+pub fn sacks_text(grams: i64) -> String {
+    let hundredths = (i128::from(grams).abs() * 100 + 30_000) / 60_000;
+    format!("{},{:02}", grouped(hundredths / 100), hundredths % 100)
+}
+
+/// "1.200,5 kg"
+pub(super) fn kilograms_text(grams: i64) -> String {
+    let fraction = format!("{:03}", grams % 1_000);
+    let fraction = fraction.trim_end_matches('0');
+    let comma = if fraction.is_empty() { "" } else { "," };
+    format!("{}{comma}{fraction} kg", grouped(i128::from(grams / 1_000)))
+}
+
+pub(super) fn harvest_label(harvest: Option<&Harvest>) -> String {
     harvest.map_or_else(
         || "sem safra".to_string(),
         |harvest| harvest.name().to_string(),
@@ -94,7 +116,6 @@ impl ChargeGrainDebtUseCase {
         product_repository: Arc<dyn ProductRepository>,
         harvest_repository: Arc<dyn HarvestRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
-        shareholder_directory: Arc<dyn ShareholderDirectory>,
         board_price_directory: Arc<dyn BoardPriceDirectory>,
         user_directory: Arc<dyn UserDirectory>,
     ) -> Self {
@@ -103,9 +124,9 @@ impl ChargeGrainDebtUseCase {
             product_repository,
             harvest_repository,
             partner_directory,
-            shareholder_directory,
             board_price_directory,
             user_directory,
+            residue_charge: RESIDUE_DEBT_CHARGE_ACTIVE,
         }
     }
 
@@ -132,7 +153,9 @@ impl ChargeGrainDebtUseCase {
         )
         .await?;
         match outcome {
-            Outcome::Saved(action) => self.respond(actor, action, false).await,
+            Outcome::Saved((action, negative)) => {
+                self.respond(actor, action, negative, false).await
+            }
             Outcome::Replayed(id) => {
                 let action = self
                     .grain_debt_repository
@@ -140,7 +163,7 @@ impl ChargeGrainDebtUseCase {
                     .await?
                     .filter(|action| action.reversal().is_none())
                     .ok_or_else(record_removed)?;
-                self.respond(actor, action, true).await
+                self.respond(actor, action, None, true).await
             }
         }
     }
@@ -151,7 +174,7 @@ impl ChargeGrainDebtUseCase {
         user_id: Uuid,
         request: ChargeGrainDebtRequest,
         attempt: Option<&Attempt>,
-    ) -> Result<GrainDebtAction, UseCaseError> {
+    ) -> Result<(GrainDebtAction, Option<NegativeBalance>), UseCaseError> {
         let now = Utc::now();
         check_charge(
             request.quantity,
@@ -175,29 +198,25 @@ impl ChargeGrainDebtUseCase {
 
         let company_id = actor.company_id();
         let (product, harvest) = self.references(company_id, &request).await?;
-        if self
+        let is_residue = self
             .grain_debt_repository
             .residue_product_ids(company_id, &[product.id()])
             .await?
-            .contains(&product.id())
-        {
-            return Err(residue_refusal());
-        }
-        if !product.is_grain() {
+            .contains(&product.id());
+        if is_residue && !self.residue_charge {
             return Err(rule(
-                "grain_debt_charge_not_grain",
-                "Só dívidas de grão são cobradas em dinheiro.",
+                "residue_debt_grain_only",
+                "A quirera é cobrada em grão, nunca em dinheiro.",
             ));
         }
-        if self
-            .shareholder_directory
-            .shareholder_ids(company_id)
-            .await?
-            .contains(&request.owner_id)
-        {
+        if !is_residue && !product.is_grain() {
             return Err(rule(
-                "shareholder_debt_in_account",
-                "A dívida de sócio é cobrada na conta corrente dele.",
+                "grain_debt_charge_not_grain",
+                if self.residue_charge {
+                    "Só dívidas de grão ou de quirera são cobradas em dinheiro."
+                } else {
+                    "Só dívidas de grão são cobradas em dinheiro."
+                },
             ));
         }
 
@@ -258,10 +277,10 @@ impl ChargeGrainDebtUseCase {
         )?;
 
         let category = product.category().category();
-        let records = |settled: &[Movement], _: &[NegativeBalance]| {
+        let records = |settled: &[Movement], negatives: &[NegativeBalance]| {
             let actions = settled
                 .iter()
-                .map(|movement| charge_action(actor, &action, movement))
+                .map(|movement| charge_action(actor, &action, movement, negatives))
                 .collect();
             let events = settled
                 .iter()
@@ -287,7 +306,7 @@ impl ChargeGrainDebtUseCase {
             )
             .await?
         {
-            ChargeOutcome::Charged(_) => Ok(action),
+            ChargeOutcome::Charged(_, negative) => Ok((action, negative.map(|negative| *negative))),
             ChargeOutcome::DebtNotFound => Err(UseCaseError::NotFound(GRAIN_DEBT)),
             ChargeOutcome::DebtChanged => Err(UseCaseError::Conflict {
                 code: "grain_debt_changed",
@@ -297,21 +316,29 @@ impl ChargeGrainDebtUseCase {
             ChargeOutcome::DebtExceeded { open_quantity } => Err(UseCaseError::FieldRule {
                 code: "grain_debt_exceeded",
                 field: "quantity",
-                message: format!(
-                    "A quantidade passa da dívida em aberto: {} sc.",
-                    sacks_text(open_quantity)
-                ),
+                message: if is_residue {
+                    format!(
+                        "A quantidade passa da dívida em aberto: {}.",
+                        kilograms_text(open_quantity)
+                    )
+                } else {
+                    format!(
+                        "A quantidade passa da dívida em aberto: {} sc.",
+                        sacks_text(open_quantity)
+                    )
+                },
             }),
-            ChargeOutcome::Residue => Err(residue_refusal()),
             ChargeOutcome::InsufficientStock(shortfall) => Err(own_stock_short(
                 actor,
                 &product,
+                is_residue,
                 harvest.as_ref(),
                 request.quantity,
                 shortfall,
             )),
             ChargeOutcome::Overflow(line) => Err(balance_overflow(line)),
             ChargeOutcome::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
+            ChargeOutcome::PeriodClosed(closed) => Err(period_closed(closed, None)),
         }
     }
 
@@ -319,6 +346,7 @@ impl ChargeGrainDebtUseCase {
         &self,
         actor: &Actor,
         action: GrainDebtAction,
+        negative_balance: Option<NegativeBalance>,
         replayed: bool,
     ) -> Result<ChargeGrainDebtResponse, UseCaseError> {
         let company_id = actor.company_id();
@@ -334,6 +362,10 @@ impl ChargeGrainDebtUseCase {
             },
         )
         .await?;
+        let residues = self
+            .grain_debt_repository
+            .residue_product_ids(company_id, &[action.product_id()])
+            .await?;
         let users = self
             .user_directory
             .names(company_id, &[action.created_by()])
@@ -343,6 +375,7 @@ impl ChargeGrainDebtUseCase {
             data: GrainDebtHistoryResponse {
                 data: vec![action],
                 labels,
+                residues,
                 users,
                 titles: HashMap::new(),
                 shows_money: true,
@@ -350,6 +383,7 @@ impl ChargeGrainDebtUseCase {
                 shows_people: true,
                 meta: PageMeta::new(&page, 1),
             },
+            negative_balance,
             replayed,
         })
     }
@@ -387,28 +421,37 @@ impl ChargeGrainDebtUseCase {
     }
 }
 
-fn residue_refusal() -> UseCaseError {
-    rule(
-        "residue_debt_grain_only",
-        "A quirera é cobrada em grão, nunca em dinheiro.",
-    )
-}
-
 fn own_stock_short(
     actor: &Actor,
     product: &Product,
+    is_residue: bool,
     harvest: Option<&Harvest>,
     quantity: i64,
     shortfall: Shortfall,
 ) -> UseCaseError {
-    UseCaseError::StockShortfall {
-        code: "insufficient_stock",
-        message: format!(
+    let message = if is_residue && shortfall.current > 0 {
+        format!(
+            "A companhia só tem {} de {}. Registre a entrada que falta ou faça só uma parte.",
+            kilograms_text(shortfall.current),
+            product.name()
+        )
+    } else if is_residue {
+        format!(
+            "O estoque da companhia não tem {} de {} para esta cobrança. Registre a entrada que falta antes de cobrar.",
+            kilograms_text(quantity),
+            product.name()
+        )
+    } else {
+        format!(
             "O estoque da companhia não tem {} sc de {} em {} para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar.",
             sacks_text(quantity),
             product.name(),
             harvest_label(harvest)
-        ),
+        )
+    };
+    UseCaseError::StockShortfall {
+        code: "insufficient_stock",
+        message,
         field: "quantity",
         shortfall: Box::new(StockShortfall {
             index: shortfall.index,
@@ -424,7 +467,12 @@ fn own_stock_short(
     }
 }
 
-fn charge_action(actor: &Actor, action: &GrainDebtAction, movement: &Movement) -> ActionPerformed {
+fn charge_action(
+    actor: &Actor,
+    action: &GrainDebtAction,
+    movement: &Movement,
+    negatives: &[NegativeBalance],
+) -> ActionPerformed {
     let reference = action.reference();
     ActionPerformed::new(
         actor,
@@ -445,6 +493,7 @@ fn charge_action(actor: &Actor, action: &GrainDebtAction, movement: &Movement) -
         "reference_board_price_id": reference.board_price_id,
         "reference_price_per_sack": reference.price_per_sack,
         "movement": movement_json(movement),
+        "negative_balances": negative_balances_json(negatives),
     }))
     .subject_ids([action.owner_id()])
 }
@@ -458,7 +507,6 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::board_price_directory::FakeBoardPriceDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-    use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::application::repositories::fakes::grain_debt_repository::FakeGrainDebtRepository;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
@@ -505,7 +553,7 @@ mod tests {
         let debts = Arc::new(
             FakeGrainDebtRepository::default()
                 .with_balance(key(&soybean, Some(partner)), -300 * SACK)
-                .with_balance(key(&soybean, Some(socio)), -10 * SACK)
+                .with_balance(key(&soybean, Some(socio)), -200 * SACK)
                 .with_balance(key(&soybean, None), own)
                 .with_balance((company_id, quirera.id(), Some(partner), None), -5 * SACK)
                 .with_balance((company_id, quirera.id(), None, None), 50 * SACK)
@@ -525,7 +573,6 @@ mod tests {
                     .with(company_id, partner, "João da Silva")
                     .with(company_id, socio, "Sócio Um"),
             ),
-            Arc::new(FakeShareholderDirectory::default().with(company_id, socio)),
             Arc::new(FakeBoardPriceDirectory::default().with(
                 company_id,
                 soybean.id(),
@@ -576,6 +623,37 @@ mod tests {
         request: ChargeGrainDebtRequest,
     ) -> Result<ChargeGrainDebtResponse, UseCaseError> {
         world.usecase.handle(actor, request).await
+    }
+
+    fn owing_quirera(own: i64) -> World {
+        let world = world();
+        let key = |owner_id| (world.company_id, world.quirera.id(), owner_id, None);
+        let debts = Arc::new(
+            FakeGrainDebtRepository::default()
+                .with_balance(key(Some(world.partner)), -1_200_000)
+                .with_balance(key(None), own)
+                .with_residue(world.company_id, world.quirera.id()),
+        );
+        World {
+            usecase: ChargeGrainDebtUseCase {
+                grain_debt_repository: debts.clone(),
+                residue_charge: true,
+                ..world.usecase
+            },
+            debts,
+            ..world
+        }
+    }
+
+    fn quirera_request(world: &World, quantity: i64) -> ChargeGrainDebtRequest {
+        ChargeGrainDebtRequest {
+            product_id: world.quirera.id(),
+            harvest_id: None,
+            quantity,
+            price_per_sack: 3_000,
+            expected_open_quantity: 1_200_000,
+            ..request(world)
+        }
     }
 
     fn assert_nothing_written(world: &World) {
@@ -767,7 +845,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_a_residue_product_a_non_grain_product_and_a_socio() {
+    async fn refuses_a_residue_product_and_a_non_grain_product() {
         let world = world();
         let cases = [
             (
@@ -790,15 +868,6 @@ mod tests {
                 },
                 "grain_debt_charge_not_grain",
             ),
-            (
-                ChargeGrainDebtRequest {
-                    owner_id: world.socio,
-                    expected_open_quantity: 10 * SACK,
-                    quantity: SACK,
-                    ..request(&world)
-                },
-                "shareholder_debt_in_account",
-            ),
         ];
 
         for (request, expected) in cases {
@@ -812,27 +881,183 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_when_the_company_stock_is_short_and_writes_nothing() {
-        let world = world_with(50 * SACK);
+    async fn all_or_part_of_a_residue_debt_is_charged_in_money_once_its_switch_is_on() {
+        let due_on = brasilia_date(Utc::now()) + Duration::days(30);
+        for (quantity, value) in [(1_200_000, 60_000), (600_000, 30_000)] {
+            let world = owing_quirera(3_000_000);
 
-        let result = charge(&world, &world.owner, request(&world)).await;
+            let response = charge(
+                &world,
+                &world.owner,
+                ChargeGrainDebtRequest {
+                    due_on: Some(due_on),
+                    ..quirera_request(&world, quantity)
+                },
+            )
+            .await
+            .unwrap();
 
-        let Err(UseCaseError::StockShortfall {
-            code,
-            message,
-            shortfall,
-            ..
-        }) = result
-        else {
-            panic!("expected a stock shortfall");
+            let action = &response.data.data[0];
+            assert_eq!(action.value(), Some(value));
+            assert_eq!(action.reference(), BoardPriceReference::default());
+            assert!(response.data.residues.contains(&world.quirera.id()));
+            assert!(response.negative_balance.is_none());
+            let (_, movement) = &world.debts.charges()[0];
+            assert_eq!(movement.transfer_purpose(), Some(TransferPurpose::Sale));
+            let moved: Vec<_> = movement
+                .lines()
+                .iter()
+                .map(|line| (line.owner_id(), line.harvest_id(), line.quantity()))
+                .collect();
+            assert_eq!(
+                moved,
+                [
+                    (None, None, -quantity),
+                    (Some(world.partner), None, quantity)
+                ]
+            );
+            let records = world.debts.records();
+            assert_eq!(records[0].actions[0].action, "inventory.grain_debt.charge");
+            let event: MovementRegistered = decode(&records[0].events[0]);
+            assert_eq!(event.category, "animal_feed");
+            assert_eq!(event.origin.as_deref(), Some("grain_debt"));
+            assert_eq!(event.grain_debt_action_id, Some(action.id()));
+            assert_eq!(event.price_per_sack, Some(3_000));
+            assert_eq!(event.due_on, Some(due_on));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_residue_charge_past_the_debt_says_the_open_quantity_in_kilograms() {
+        let world = owing_quirera(3_000_000);
+
+        let result = charge(&world, &world.owner, quirera_request(&world, 1_200_001)).await;
+
+        let Err(UseCaseError::FieldRule { code, message, .. }) = result else {
+            panic!("expected a refusal");
         };
-        assert_eq!(code, "insufficient_stock");
+        assert_eq!(code, "grain_debt_exceeded");
+        assert_eq!(message, "A quantidade passa da dívida em aberto: 1.200 kg.");
+        assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn a_residue_charge_past_the_company_stock_is_refused_and_says_what_is_left() {
+        for (own, expected) in [
+            (
+                300_000,
+                "A companhia só tem 300 kg de Quirera. Registre a entrada que falta ou faça só uma parte.",
+            ),
+            (
+                0,
+                "O estoque da companhia não tem 1.200 kg de Quirera para esta cobrança. Registre a entrada que falta antes de cobrar.",
+            ),
+        ] {
+            let world = owing_quirera(own);
+
+            let result = charge(&world, &world.owner, quirera_request(&world, 1_200_000)).await;
+
+            let Err(UseCaseError::StockShortfall { code, message, .. }) = result else {
+                panic!("expected a refusal");
+            };
+            assert_eq!(code, "insufficient_stock");
+            assert_eq!(message, expected);
+            assert_nothing_written(&world);
+        }
+    }
+
+    #[tokio::test]
+    async fn with_the_residue_charge_on_any_other_product_is_still_refused() {
+        let world = owing_quirera(3_000_000);
+
+        let result = charge(
+            &world,
+            &world.owner,
+            ChargeGrainDebtRequest {
+                product_id: world.urea.id(),
+                ..quirera_request(&world, 1_000)
+            },
+        )
+        .await;
+
+        let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = result else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(code, "grain_debt_charge_not_grain");
         assert_eq!(
             message,
-            "O estoque da companhia não tem 100,00 sc de Soja em Soja 2025/26 para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar."
+            "Só dívidas de grão ou de quirera são cobradas em dinheiro."
         );
-        assert_eq!(shortfall.current, 50 * SACK);
         assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn only_the_owner_in_person_charges_a_residue_debt_of_his_company() {
+        let world = owing_quirera(3_000_000);
+        let assistant = world
+            .owner
+            .clone()
+            .with_assistant_connection(Uuid::now_v7());
+
+        for actor in [
+            member(world.company_id, &["movement:create", "stock_balance:read"]),
+            integration(world.company_id, &["movement:create"]),
+            assistant,
+        ] {
+            assert!(matches!(
+                charge(&world, &actor, quirera_request(&world, 1_200_000)).await,
+                Err(UseCaseError::Forbidden(_))
+            ));
+        }
+        assert!(matches!(
+            charge(
+                &world,
+                &owner(Uuid::now_v7()),
+                quirera_request(&world, 1_200_000)
+            )
+            .await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+        assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn a_socios_debt_is_charged_like_anyones() {
+        let world = world();
+
+        let response = charge(
+            &world,
+            &world.owner,
+            ChargeGrainDebtRequest {
+                owner_id: world.socio,
+                quantity: 200 * SACK,
+                price_per_sack: 6_000,
+                expected_open_quantity: 200 * SACK,
+                ..request(&world)
+            },
+        )
+        .await
+        .unwrap();
+
+        let action = &response.data.data[0];
+        assert_eq!(action.owner_id(), world.socio);
+        assert_eq!(action.value(), Some(1_200_000));
+        assert!(response.negative_balance.is_none());
+        assert_eq!(world.debts.charges().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_charge_past_the_company_stock_is_accepted_and_says_so() {
+        let world = world_with(80 * SACK);
+
+        let response = charge(&world, &world.owner, request(&world)).await.unwrap();
+
+        let negative = response.negative_balance.unwrap();
+        assert_eq!(negative.owner_id, None);
+        assert_eq!(negative.quantity, -20 * SACK);
+        let records = world.debts.records();
+        let after = records[0].actions[0].after.as_ref().unwrap();
+        assert_eq!(after["negative_balances"][0]["quantity"], -20 * SACK);
     }
 
     #[tokio::test]
@@ -947,5 +1172,12 @@ mod tests {
         assert_eq!(sacks_text(60_000_000_000), "1.000.000,00");
         assert_eq!(sacks_text(299), "0,00");
         assert_eq!(sacks_text(300), "0,01");
+    }
+
+    #[test]
+    fn kilograms_are_written_with_no_more_decimals_than_they_need() {
+        assert_eq!(kilograms_text(300_000), "300 kg");
+        assert_eq!(kilograms_text(1_200_500), "1.200,5 kg");
+        assert_eq!(kilograms_text(45), "0,045 kg");
     }
 }

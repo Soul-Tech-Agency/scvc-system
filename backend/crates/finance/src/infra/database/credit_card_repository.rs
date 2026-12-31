@@ -7,6 +7,7 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::document_repository::{bill_has_payroll, is_payroll_payment, restricted_in};
+use super::payroll_records::{is_intercompany_payroll_title, payroll_record_titles};
 use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by_id};
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
@@ -342,6 +343,7 @@ pub(super) fn payables_sql(filter: &TitleFilter, tail: &str, q: usize) -> String
         || filter.origin.is_some()
         || filter.origin_id.is_some()
         || filter.planting_id.is_some()
+        || filter.machine_id.is_some()
         || filter.receipt.is_some()
         || filter.invoice.is_some()
         || filter.mismatch
@@ -386,20 +388,25 @@ pub(super) const PAYABLES_PAGE: &str = " SELECT p.title_id, p.card_name, b.id, b
             b.open_amount
      FROM payable p LEFT JOIN bills b ON b.id = p.bill_id
      ORDER BY p.next_due_on ASC NULLS LAST, p.created_at DESC, p.id DESC
-     LIMIT $12 OFFSET $13";
+     LIMIT $13 OFFSET $14";
 
 const PAYABLES_TOTALS: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::bigint,
             COALESCE(SUM(overdue_amount), 0)::bigint
      FROM payable";
 
-/// Whether the transaction `t`, or the expense it refunds, is of a payroll title or category, or is
-/// what another company paid or was refunded of a payroll title. Takes the settlement `s` of `t` and
-/// the joins of `payroll_joins!`.
+/// Whether the transaction `t`, or the expense it refunds, is of a payroll title or category, is
+/// what another company paid or was refunded of a payroll title, or pays the debt of such a payment.
+/// Takes the settlement `s` of `t` and the joins of `payroll_joins!`.
 macro_rules! is_payroll_entry {
     () => {
         concat!(
             "(EXISTS (SELECT 1 FROM finance.payroll_titles p
                   WHERE p.company_id = $1 AND p.title_id IN (s.title_id, fs.title_id))
+          OR EXISTS (SELECT 1 FROM finance.titles debt
+                     WHERE debt.company_id = $1 AND debt.id IN (s.title_id, fs.title_id)
+                       AND ",
+            is_intercompany_payroll_title!("debt"),
+            ")
           OR EXISTS (SELECT 1 FROM finance.categories c
                      WHERE c.company_id = $1 AND c.is_payroll
                        AND c.id IN (t.category_id, ft.category_id,
@@ -883,6 +890,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         &self,
         company_id: Uuid,
         id: Uuid,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<BillDetail>, RepositoryError> {
         let mut tx = snapshot(&self.pool).await?;
         let Some((card_id, card_name)): Option<(Uuid, String)> = sqlx::query_as(
@@ -964,11 +972,16 @@ impl CreditCardRepository for PgCreditCardRepository {
             },
         )
         .collect();
-        let payroll: bool = sqlx::query_scalar(concat!("SELECT ", bill_has_payroll!("$2")))
-            .bind(company_id)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let payroll: bool = sqlx::query_scalar(concat!(
+            "WITH ",
+            payroll_record_titles!(),
+            " SELECT ",
+            bill_has_payroll!("$2")
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         let linked: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT p.id, l.document_id FROM finance.card_bill_payments p
              JOIN finance.document_links l
@@ -981,7 +994,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         .fetch_all(&mut *tx)
         .await?;
         let documents: Vec<Uuid> = linked.iter().map(|(_, document)| *document).collect();
-        let restricted = restricted_in(&mut tx, company_id, &documents).await?;
+        let restricted = restricted_in(&mut tx, company_id, &documents, hidden_partners).await?;
         for payment in &mut payments {
             payment.documents_restricted = payroll
                 || linked
@@ -1040,7 +1053,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         let rows = sqlx::query_as::<_, PayableRow>(sqlx::AssertSqlSafe(payables_sql(
             filter,
             PAYABLES_PAGE,
-            14,
+            15,
         )))
         .bind(company_id)
         .bind(TitleKind::Payable.as_str())
@@ -1053,6 +1066,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         .bind(today)
         .bind(status)
         .bind(filter.planting_id)
+        .bind(filter.machine_id)
         .bind(page.limit())
         .bind(page.offset());
         let rows = match &search {
@@ -1064,7 +1078,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         let totals = sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(payables_sql(
             filter,
             PAYABLES_TOTALS,
-            12,
+            13,
         )))
         .bind(company_id)
         .bind(TitleKind::Payable.as_str())
@@ -1076,7 +1090,8 @@ impl CreditCardRepository for PgCreditCardRepository {
         .bind(filter.due.to())
         .bind(today)
         .bind(status)
-        .bind(filter.planting_id);
+        .bind(filter.planting_id)
+        .bind(filter.machine_id);
         let (total, open_amount, overdue_amount) = match &search {
             Some(pattern) => totals.bind(pattern),
             None => totals,

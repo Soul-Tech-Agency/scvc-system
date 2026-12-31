@@ -3,12 +3,13 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::{Actor, PageMeta, PeriodScope, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -17,6 +18,9 @@ use super::input_purchase::PaidFromBody;
 use crate::application::usecases::Labels;
 use crate::application::usecases::employee_payment::cancel::{
     CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase,
+};
+use crate::application::usecases::employee_payment::deduct_advances::{
+    DeductAdvancesRequest, DeductAdvancesUseCase,
 };
 use crate::application::usecases::employee_payment::get::{
     GetEmployeePaymentRequest, GetEmployeePaymentUseCase,
@@ -28,10 +32,15 @@ use crate::application::usecases::employee_payment::register::{
     RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase, SalaryDuplicate,
     SalaryDuplicateOutcome,
 };
+use crate::application::usecases::employee_payment::set_salary_lines::{
+    SalaryLineRequest, SetSalaryLinesRequest, SetSalaryLinesUseCase,
+};
 use crate::application::usecases::employee_payment::summary::{
     EmployeeMonth, EmployeePaymentSummaryRequest, EmployeePaymentSummaryUseCase,
 };
 use crate::enterprise::entities::employee_payment::EmployeePayment;
+use crate::enterprise::value_objects::calendar::{first_of_month, parse_month};
+use crate::enterprise::value_objects::salary_line::SalaryLine;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterEmployeePaymentBody {
@@ -49,6 +58,11 @@ pub struct RegisterEmployeePaymentBody {
     #[schema(example = "2026-10-05")]
     due_on: Option<NaiveDate>,
     paid_from: Option<PaidFromBody>,
+    /// Required (`true`) to register a `salary` smaller than the automatic one of the month it
+    /// cancels, or that cancels any without `employee_payment:read`; also one more `salary` of a
+    /// month whose automatic one has any payment
+    #[serde(default)]
+    confirm_smaller_salary: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -79,6 +93,79 @@ pub struct EmployeePaymentData {
     #[serde(flatten)]
     title: TitleSummaryData,
     created_at: DateTime<Utc>,
+    /// The automatic salary before its `salary_lines` and the advances taken off it; `null` when
+    /// it has none
+    #[schema(required = true, example = 300_000)]
+    gross_amount: Option<i64>,
+    /// What this advance took off the month's salary, less than its `amount` when it passes the
+    /// salary; `null` when it took nothing off
+    #[schema(required = true, example = 50_000)]
+    deducted_amount: Option<i64>,
+    /// The sum of the month's advances not taken off this automatic salary; 0 when there is none
+    #[schema(example = 0)]
+    undeducted_advances: i64,
+    /// What was added to and taken off this automatic salary, as typed. The advances taken off
+    /// are `gross_amount` with these lines, minus `amount`
+    salary_lines: Vec<SalaryLineData>,
+    /// Changes with every change of the payment; `PUT .../salary-lines` takes it back
+    #[schema(example = 0)]
+    version: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryLineData {
+    #[schema(example = "INSS")]
+    name: String,
+    /// `add` or `deduct`
+    #[schema(example = "deduct")]
+    kind: String,
+    #[schema(example = 25_000)]
+    amount: i64,
+    #[schema(required = true)]
+    notes: Option<String>,
+    /// It came from the employee's repeating lines, and `PUT .../salary-lines` doesn't change it
+    repeating: bool,
+    /// The percentage of `gross_amount` that made `amount`; `null` on a fixed amount
+    #[schema(required = true, example = "7.50")]
+    rate: Option<String>,
+}
+
+impl From<&SalaryLine> for SalaryLineData {
+    fn from(line: &SalaryLine) -> Self {
+        Self {
+            name: line.name().to_string(),
+            kind: line.kind().as_str().to_string(),
+            amount: line.amount(),
+            notes: line.notes().map(str::to_string),
+            repeating: line.is_repeating(),
+            rate: line.rate().map(|rate| rate.as_decimal()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SalaryLineBody {
+    #[schema(example = "INSS")]
+    name: String,
+    /// `add` or `deduct`
+    #[schema(example = "deduct")]
+    kind: String,
+    /// Cents, always typed: the system suggests no rate
+    #[schema(example = 25_000)]
+    amount: i64,
+    notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetSalaryLinesBody {
+    /// The payment's `version` the lines were typed over
+    #[schema(example = 0)]
+    version: i64,
+    /// Every line typed for the month: they take the place of the ones typed before, and the
+    /// repeating ones stay
+    lines: Vec<SalaryLineBody>,
 }
 
 fn days_number(days: Decimal) -> Option<f64> {
@@ -86,7 +173,7 @@ fn days_number(days: Decimal) -> Option<f64> {
 }
 
 impl EmployeePaymentData {
-    fn new(payment: &EmployeePayment, labels: &Labels) -> Self {
+    fn new(payment: &EmployeePayment, labels: &Labels, undeducted_advances: i64) -> Self {
         let title = labels.title_of(payment.id());
         Self {
             id: payment.id(),
@@ -105,8 +192,13 @@ impl EmployeePaymentData {
             status: payment.status().as_str().to_string(),
             origin: payment.origin().kind().as_str().to_string(),
             open_amount: title.map(|title| title.open_amount()),
-            title: TitleSummaryData::of(title, 0, 0),
+            title: TitleSummaryData::of(title, 0, 0, 0),
             created_at: payment.created_at(),
+            gross_amount: payment.gross_amount(),
+            deducted_amount: payment.deduction().map(|deduction| deduction.amount),
+            undeducted_advances,
+            salary_lines: payment.lines().iter().map(Into::into).collect(),
+            version: payment.version(),
         }
     }
 }
@@ -242,6 +334,43 @@ pub struct EmployeePaymentSummaryBody {
     data: Vec<EmployeeMonthData>,
 }
 
+/// A closed month names the typed date it refused. An account answers for the payment's day even in
+/// the month of reference; the month of another bill the payment changes names none.
+fn register_error(
+    error: UseCaseError,
+    reference_month: Option<NaiveDate>,
+    settled_on: Option<NaiveDate>,
+    due_on: Option<NaiveDate>,
+) -> Response {
+    let UseCaseError::PeriodClosed {
+        message,
+        scope,
+        month,
+        account_id,
+    } = error
+    else {
+        return error.into_response();
+    };
+    let field = if scope == PeriodScope::Account {
+        Some("paid_from.settled_on")
+    } else {
+        [
+            ("reference_month", reference_month),
+            ("paid_from.settled_on", settled_on),
+            ("due_on", due_on),
+        ]
+        .into_iter()
+        .find(|(_, typed)| typed.map(first_of_month) == Some(month))
+        .map(|(field, _)| field)
+    };
+    let mut body = ErrorBody::new("period_closed", &message);
+    body.error.field = field.map(str::to_string);
+    body.error.scope = Some(scope);
+    body.error.month = Some(month.format("%Y-%m").to_string());
+    body.error.account_id = account_id;
+    (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
+}
+
 #[utoipa::path(
     post,
     path = "/employee-payments",
@@ -261,7 +390,7 @@ pub struct EmployeePaymentSummaryBody {
         (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The card, or: The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), one more `salary` of a month whose automatic one has any payment, without it too (`salary_month_already_paid`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -269,9 +398,15 @@ pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
     IdempotentJson(body, retry): IdempotentJson<RegisterEmployeePaymentBody>,
-) -> Result<(StatusCode, Json<RegisteredEmployeePaymentBody>), UseCaseError> {
-    let response =
+) -> Response {
+    let reference_month = body
+        .reference_month
+        .as_deref()
+        .and_then(|month| parse_month("reference_month", month).ok());
+    let settled_on = body.paid_from.map(|paid| paid.settled_on);
+    let registered =
         RegisterEmployeePaymentUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .confirming_smaller_salary(body.confirm_smaller_salary)
             .handle(
                 &actor,
                 RegisterEmployeePaymentRequest {
@@ -287,22 +422,31 @@ pub async fn register(
                     paid_from: body.paid_from.map(Into::into),
                 },
             )
-            .await?;
+            .await;
+    let response = match registered {
+        Ok(response) => response,
+        Err(error) => return register_error(error, reference_month, settled_on, body.due_on),
+    };
     let status = if response.replayed {
         StatusCode::OK
     } else {
         StatusCode::CREATED
     };
-    Ok((
+    let mut data = EmployeePaymentData::new(&response.data, &response.labels, 0);
+    if !actor.has("employee_payment:read") {
+        data.deducted_amount = None;
+    }
+    (
         status,
         Json(RegisteredEmployeePaymentBody {
-            data: EmployeePaymentData::new(&response.data, &response.labels),
+            data,
             salary_duplicate: response
                 .salary_duplicate
                 .as_ref()
                 .map(SalaryDuplicateData::new),
         }),
-    ))
+    )
+        .into_response()
 }
 
 #[utoipa::path(
@@ -347,7 +491,14 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|payment| EmployeePaymentData::new(payment, &response.labels))
+            .map(|payment| {
+                let undeducted = response.undeducted_advances.get(&payment.id());
+                EmployeePaymentData::new(
+                    payment,
+                    &response.labels,
+                    undeducted.copied().unwrap_or_default(),
+                )
+            })
             .collect(),
         meta: EmployeePaymentListMeta {
             page: meta.page,
@@ -422,7 +573,15 @@ pub async fn get(
             .handle(&actor, GetEmployeePaymentRequest { id })
             .await?;
     Ok(Json(EmployeePaymentBody {
-        data: EmployeePaymentData::new(&response.data, &response.labels),
+        data: EmployeePaymentData::new(
+            &response.data,
+            &response.labels,
+            response
+                .undeducted_advances
+                .get(&id)
+                .copied()
+                .unwrap_or_default(),
+        ),
     }))
 }
 
@@ -440,7 +599,7 @@ pub async fn get(
         (status = 403, description = "Missing `employee_payment:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Its payable has a settlement (`title_has_settlements`), or it was already canceled (`invalid`, with `field` `status`)", body = ErrorBody),
+        (status = 422, description = "Already canceled (`invalid`, with `field` `status`); its `reference_month`, or the due date of its payable not paid, is in a closed month (`period_closed`, with `scope` and `month`), told before the payable's settlement (`title_has_settlements`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -453,6 +612,91 @@ pub async fn cancel(
         .handle(&actor, CancelEmployeePaymentRequest { id })
         .await?;
     Ok(Json(EmployeePaymentBody {
-        data: EmployeePaymentData::new(&response.data, &response.labels),
+        data: EmployeePaymentData::new(&response.data, &response.labels, 0),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/employee-payments/{id}/deduct-advances",
+    operation_id = "finance_employee_payment_deduct_advances",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The automatic salary's payment id")),
+    responses(
+        (status = 200, description = "The automatic salary with the month's advances still not deducted taken off it, and its payable with what is left to pay, at least one cent", body = EmployeePaymentBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), or its month or the one its payable is due in is closed (`period_closed`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn deduct_advances(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<EmployeePaymentBody>, UseCaseError> {
+    let response = DeductAdvancesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(&actor, DeductAdvancesRequest { id })
+        .await?;
+    Ok(Json(EmployeePaymentBody {
+        data: EmployeePaymentData::new(&response.data, &response.labels, 0),
+    }))
+}
+
+#[utoipa::path(
+    put,
+    path = "/employee-payments/{id}/salary-lines",
+    operation_id = "finance_employee_payment_set_salary_lines",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The automatic salary's payment id")),
+    request_body = SetSalaryLinesBody,
+    responses(
+        (status = 200, description = "The automatic salary with its lines, and its payable with what is left to pay", body = EmployeePaymentBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The payment changed since `version` was read, and nothing was saved (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), its month or the one its payable is due in is closed (`period_closed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn set_salary_lines(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<SetSalaryLinesBody>,
+) -> Result<Json<EmployeePaymentBody>, UseCaseError> {
+    let response = SetSalaryLinesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            SetSalaryLinesRequest {
+                id,
+                version: body.version,
+                lines: body
+                    .lines
+                    .into_iter()
+                    .map(|line| SalaryLineRequest {
+                        name: line.name,
+                        kind: line.kind,
+                        amount: line.amount,
+                        notes: line.notes,
+                    })
+                    .collect(),
+            },
+        )
+        .await?;
+    let undeducted = response
+        .undeducted_advances
+        .get(&response.data.id())
+        .copied()
+        .unwrap_or_default();
+    Ok(Json(EmployeePaymentBody {
+        data: EmployeePaymentData::new(&response.data, &response.labels, undeducted),
     }))
 }

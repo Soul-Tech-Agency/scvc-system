@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { errorMessage } from "@/lib/api/api-error";
 import { formatDate, formatDateTime } from "@/lib/formatters";
 import { formatFileSize, saveBlob } from "@/lib/files";
 import { notify } from "@/lib/notify";
@@ -20,10 +20,11 @@ import { notify } from "@/lib/notify";
 import type { AttachmentPerson, ContractAttachment } from "../api/contract-attachments-contract";
 import { contractSignedCopies, type SignedCopiesSource } from "../lib/signed-copies-source";
 import type { Contract } from "../api/contracts";
+import { isForbidden, isNotFound } from "../lib/page-errors";
 import { SIGNED_COPIES_LIMIT } from "../lib/signed-copies-queue";
 import { SIGNED_COPIES_ANCHOR } from "./signed-badge";
 import { SectionHeading } from "./contract-sections";
-import { SignedCopiesSheet } from "./signed-copies-sheet";
+import { SIGNED_COPIES_SHEET_TEXTS, SignedCopiesSheet, countText } from "./signed-copies-sheet";
 
 export const SIGNED_COPIES_TEXTS = {
   heading: "Vias assinadas",
@@ -32,7 +33,10 @@ export const SIGNED_COPIES_TEXTS = {
   emptyTitle: "Nenhuma via assinada.",
   emptyText: "Envie o PDF ou a foto do contrato assinado no papel.",
   readOnly: "Você pode ver as vias, mas não anexar nem remover.",
+  noneKept: "Nenhuma via guardada.",
   full: "Este contrato já tem 10 arquivos. Remova um para enviar outro.",
+  ownerRemoves: "Contrato encerrado: só o dono remove uma via assinada.",
+  fullForOwner: "Este contrato já tem 10 arquivos. Como está encerrado, só o dono remove um.",
   open: "Abrir",
   download: "Baixar",
   downloading: "Baixando…",
@@ -43,6 +47,9 @@ export const SIGNED_COPIES_TEXTS = {
   remove: "Remover",
   removing: "Removendo…",
   removed: "Via removida.",
+  closedNote: "O contrato está encerrado.",
+  contractStays: "O contrato continua.",
+  contractStaysRemoved: "O contrato continua removido.",
   lastRemovedNote: "Sem ela, o contrato volta a ficar sem via assinada.",
   noMember: "(não é mais membro)",
 } as const;
@@ -145,16 +152,20 @@ function RemovedLine({ attachment }: { attachment: ContractAttachment }) {
 export function SignedCopiesSection({
   contract,
   headingRef,
+  readOnly = false,
 }: {
   contract: Contract | SignedCopiesSource;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  readOnly?: boolean;
 }) {
   const source = useMemo(() => ("fetchFile" in contract ? contract : contractSignedCopies(contract)), [contract]);
   const isOwner = useIsOwner();
-  const canUpdate = useCan(source.updatePermission) || isOwner;
+  const mayUpdate = useCan(source.updatePermission) || isOwner;
+  const canUpdate = mayUpdate && !readOnly;
+  const ownerRemoves = mayUpdate && source.closed === true && !isOwner;
   const queryClient = useQueryClient();
-  const attachments = source.attachments;
-  const active = attachments.filter((each) => each.removed_at === null);
+  const active = source.attachments.filter((each) => each.removed_at === null);
+  const attachments = readOnly ? active : source.attachments;
   const photos = active.filter((each) => each.kind === "photo");
   const [adding, setAdding] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -168,6 +179,7 @@ export function SignedCopiesSection({
     onSuccess: () => source.refresh(queryClient),
   });
   const full = active.length >= SIGNED_COPIES_LIMIT;
+  const fullText = ownerRemoves ? SIGNED_COPIES_TEXTS.fullForOwner : SIGNED_COPIES_TEXTS.full;
   const numberText = source.number ?? source.id.slice(0, 8);
 
   const viewerItems: MediaViewerItem[] = photos.map((photo, position) => ({
@@ -220,7 +232,7 @@ export function SignedCopiesSection({
       ? [{ kind: "select" as const, label: SIGNED_COPIES_TEXTS.open, onSelect: () => void open(attachment, null) }]
       : []),
     { kind: "select", label: SIGNED_COPIES_TEXTS.download, onSelect: () => void download(attachment) },
-    ...(canUpdate
+    ...(mayUpdate && !ownerRemoves
       ? [{ kind: "destructive" as const, label: SIGNED_COPIES_TEXTS.remove, onSelect: () => setRemoving(attachment) }]
       : []),
   ];
@@ -238,15 +250,20 @@ export function SignedCopiesSection({
     </Button>
   ) : null;
 
+  const afterRemoval = readOnly
+    ? SIGNED_COPIES_TEXTS.contractStaysRemoved
+    : [SIGNED_COPIES_TEXTS.contractStays, ...(active.length === 1 ? [SIGNED_COPIES_TEXTS.lastRemovedNote] : [])].join(" ");
+
   const confirmRemoval = async () => {
     if (!removing) return;
     try {
       await remove.mutateAsync(removing.id);
     } catch (error) {
-      if (isApiError(error) && error.status === 404) {
+      if (isNotFound(error)) {
         await source.refresh(queryClient);
         return;
       }
+      if (isForbidden(error)) void source.refresh(queryClient);
       throw error;
     }
     notify.success(SIGNED_COPIES_TEXTS.removed);
@@ -260,13 +277,22 @@ export function SignedCopiesSection({
         </SectionHeading>
         {addControl}
       </div>
-      <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.intro}</p>
-      <p role="status" className="text-sm text-muted-foreground">
-        {`Vias: ${active.length} de ${SIGNED_COPIES_LIMIT}`}
-      </p>
-      {full && canUpdate ? <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.full}</p> : null}
-      {!canUpdate ? <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.readOnly}</p> : null}
-      {attachments.length === 0 ? (
+      {readOnly ? null : (
+        <>
+          <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.intro}</p>
+          <p role="status" className="text-sm text-muted-foreground">
+            {`Vias: ${active.length} de ${SIGNED_COPIES_LIMIT}`}
+          </p>
+        </>
+      )}
+      {ownerRemoves && active.length > 0 ? (
+        <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.ownerRemoves}</p>
+      ) : null}
+      {full && canUpdate ? <p className="text-sm text-muted-foreground">{fullText}</p> : null}
+      {!mayUpdate && !readOnly ? <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.readOnly}</p> : null}
+      {attachments.length === 0 && readOnly ? (
+        <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.noneKept}</p>
+      ) : attachments.length === 0 ? (
         <EmptyState
           icon={FileSignature}
           title={SIGNED_COPIES_TEXTS.emptyTitle}
@@ -335,7 +361,14 @@ export function SignedCopiesSection({
           target.focus();
         }}
       />
-      <SignedCopiesSheet contract={source} source={source} existing={active.length} open={adding} onOpenChange={setAdding} />
+      <SignedCopiesSheet
+        contract={source}
+        source={source}
+        existing={active.length}
+        open={adding}
+        onOpenChange={setAdding}
+        texts={{ ...SIGNED_COPIES_SHEET_TEXTS, limit: fullText, count: countText }}
+      />
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(next) => {
@@ -344,11 +377,12 @@ export function SignedCopiesSection({
         title={SIGNED_COPIES_TEXTS.removeTitle}
         description={
           removing
-            ? `O arquivo ${removing.file_name} é apagado de vez e não há como recuperá-lo. O contrato continua.${active.length === 1 ? ` ${SIGNED_COPIES_TEXTS.lastRemovedNote}` : ""}`
+            ? `${source.closed ? `${SIGNED_COPIES_TEXTS.closedNote} ` : ""}O arquivo ${removing.file_name} é apagado de vez e não há como recuperá-lo. ${afterRemoval}`
             : ""
         }
         confirmLabel={SIGNED_COPIES_TEXTS.remove}
         pendingLabel={SIGNED_COPIES_TEXTS.removing}
+        blockingCodes={{ forbidden: null }}
         onConfirm={confirmRemoval}
         onCloseAutoFocus={(event) => {
           event.preventDefault();

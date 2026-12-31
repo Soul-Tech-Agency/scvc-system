@@ -22,18 +22,21 @@ import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { SearchInput } from "@/components/shared/search-input";
 import { Button } from "@/components/ui/button";
-import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { focusPageHeading } from "@/lib/focus-page-heading";
+import { formatCount } from "@/lib/formatters";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { PARTNER_TYPES, partnerQueryOptions } from "@/lib/records/partners";
 import { productQueryOptions } from "@/lib/records/products";
+import { scaleReviewSummaryQueryOptions } from "@/lib/records/scale-review-summary";
+import { REFUSED_LOADS_PATH } from "@/lib/routes";
 
 import { participantAliasQueryOptions, productAliasQueryOptions } from "../api/aliases";
-import { isManualTicket, manualOf } from "../lib/manual-ticket";
+import { MANUAL_APPROVAL_OFFERED, isManualTicket, manualOf } from "../lib/manual-ticket";
 import { useScales } from "../api/scales";
 import {
   useTicketCount,
@@ -54,19 +57,15 @@ import {
   OWN_STOCK_LABEL,
   ORIGINS,
   ORIGIN_LABELS,
-  PARTICIPANT_CODES_PATH,
   PARTNER_TYPE_LABELS,
-  PRODUCT_CODES_PATH,
   REMOVED_PARTNER,
   REMOVED_PRODUCT,
   ROLE_FILTER_ORDER,
   SITUATIONS,
   SITUATION_LABELS,
   SITUATION_PARAMS,
-  awaitingLinksLine,
   codeName,
   possibleDuplicateLine,
-  rejectedLine,
   ticketCountText,
   ticketHref,
   ticketsFoundText,
@@ -74,12 +73,15 @@ import {
   type Situation,
 } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
+import { removalLine } from "../lib/removal";
 import { SENT_BEFORE_RULE, discountsTotal, participantOf, sentBeforeRule } from "../lib/ticket-view";
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { CodeName } from "./code-text";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { DirectionBadge, ManualBadge, SituationWithMarks } from "./ticket-badges";
 import { TicketDialogs, useTicketListEntries, type TicketDialog } from "./ticket-dialogs";
+import { TicketsInProgress } from "./tickets-in-progress";
+import { SelectAllTickets, SelectTicket, WithoutHarvestBar, useTicketSelection } from "./without-harvest";
 import { TextLink } from "@/components/shared/text-link";
 
 export const TICKETS_DESCRIPTION =
@@ -88,7 +90,8 @@ export const AWAITING_EMPTY_TEXT =
   "Nenhum ticket está aguardando vínculo. Tudo o que chegou já foi para o estoque ou foi recusado.";
 const SITUATION_EMPTY_TEXT: Partial<Record<Situation, string>> = {
   awaiting_links: AWAITING_EMPTY_TEXT,
-  nao_lancado: "Nenhum ticket marcado «Não lançar».",
+  nao_lancado: "Nenhum ticket marcado “Não lançar”.",
+  esperando_aprovacao: "Nenhum ticket manual está esperando aprovação.",
 };
 export const FILTERED_EMPTY_TEXT =
   "Nenhum ticket corresponde ao período, à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.";
@@ -98,6 +101,8 @@ export const MANUAL_NO_SCALE_HELP = "Tickets manuais não têm balança.";
 const DOC_MAX = 20;
 const DEFAULT_PERIOD = "7d";
 const BOOLEAN_VALUES = ["true", "false"] as const;
+const REMOVED_VALUES = ["true"] as const;
+const CHECK_VALUES = ["conferir"] as const;
 const SCALE_STATUSES = ["excluidos", "revisar", "mantidos", "sem-motivo"] as const;
 type ScaleStatusFilter = (typeof SCALE_STATUSES)[number];
 const SCALE_STATUS_OPTIONS: { value: ScaleStatusFilter; label: string }[] = [
@@ -126,16 +131,22 @@ const ticketFilters = {
   papel: parseAsStringLiteral(PARTNER_TYPES),
   avulsa: parseAsStringLiteral(BOOLEAN_VALUES),
   corrigido: parseAsStringLiteral(BOOLEAN_VALUES),
+  removidos: parseAsStringLiteral(REMOVED_VALUES),
+  desconto: parseAsStringLiteral(CHECK_VALUES),
+  peso: parseAsStringLiteral(CHECK_VALUES),
+  negativo: parseAsStringLiteral(BOOLEAN_VALUES),
   balanca_status: parseAsStringLiteral(SCALE_STATUSES),
   produto_balanca: parseAsString,
   participante: parseAsString,
 };
 
-const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "negativo", "removidos"] as const;
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
-const SITUATION_OPTIONS = SITUATIONS.map((value) => ({ value, label: SITUATION_LABELS[value] }));
+const SITUATION_OPTIONS = SITUATIONS.filter(
+  (value) => MANUAL_APPROVAL_OFFERED || (value !== "esperando_aprovacao" && value !== "aprovacao_recusada"),
+).map((value) => ({ value, label: SITUATION_LABELS[value] }));
 const DIRECTION_OPTIONS = DIRECTIONS.map((value) => ({ value, label: DIRECTION_LABELS[value] }));
 const ORIGIN_OPTIONS = ORIGINS.map((value) => ({ value, label: ORIGIN_LABELS[value] }));
 const ROLE_OPTIONS = ROLE_FILTER_ORDER.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
@@ -146,6 +157,14 @@ const THIRD_PARTY_OPTIONS = [
 const CORRECTED_OPTIONS = [
   { value: "true", label: "Só corrigidos" },
   { value: "false", label: "Sem correção" },
+];
+
+const REMOVED_OPTIONS = [{ value: "true", label: "Só removidos" }];
+const WEIGHT_OPTIONS = [{ value: "conferir", label: "Para conferir" }];
+const DISCOUNT_OPTIONS = [{ value: "conferir", label: "Um só ou nenhum, para conferir" }];
+const NEGATIVE_OPTIONS = [
+  { value: "true", label: "Só com saldo negativo" },
+  { value: "false", label: "Sem saldo negativo" },
 ];
 
 type Bool = (typeof BOOLEAN_VALUES)[number];
@@ -161,11 +180,29 @@ type FilterValues = {
   papel: PartnerType | null;
   avulsa: Bool | null;
   corrigido: Bool | null;
+  removidos: (typeof REMOVED_VALUES)[number] | null;
+  desconto: (typeof CHECK_VALUES)[number] | null;
+  peso: (typeof CHECK_VALUES)[number] | null;
+  negativo: Bool | null;
   balanca_status: ScaleStatusFilter | null;
 };
 
 function pick<T extends string>(values: readonly T[], value: string | null): T | null {
   return values.find((candidate) => candidate === value) ?? null;
+}
+
+function TicketCode({ ticket, className }: { ticket: Ticket; className?: string }) {
+  if (ticket.removal) return <span className={className}>{ticket.scale_code}</span>;
+  return (
+    <TextLink href={ticketHref(ticket.id)} className={className}>
+      {ticket.scale_code}
+    </TextLink>
+  );
+}
+
+function RemovalLine({ ticket }: { ticket: Ticket }) {
+  const line = removalLine(ticket);
+  return line ? <span className="text-sm text-muted-foreground">{line}</span> : null;
 }
 
 function ProductText({ ticket }: { ticket: Ticket }) {
@@ -300,8 +337,6 @@ function TicketsList() {
   const canReadScales = useCan("scale:read");
   const canCreateScale = useCan("scale:create");
   const canCreateManual = useCan(MANUAL_PERMISSION);
-  const canSeeCodes = useCanAny(["participant_alias:read", "product_alias:read"]);
-  const canSeeParticipants = useCan("participant_alias:read");
   const filtersRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(ticketFilters);
@@ -309,9 +344,9 @@ function TicketsList() {
   const period = usePeriodParams({ defaultPreset: DEFAULT_PERIOD, allowAll: true });
   const [today] = useState(() => todayInBrasilia());
   const scales = useScales(1, { enabled: canReadScales });
-  const awaiting = useTicketCount("awaiting_links");
-  const rejected = useTicketCount("rejected");
   const duplicates = useTicketCount("conferir_duplicado");
+  const summary = useQuery(scaleReviewSummaryQueryOptions()).data;
+  const refused = summary ? summary.rejected + summary.months_closed : 0;
   const entriesFor = useTicketListEntries();
   const chips = useChipNames(filters.participante, filters.produto_balanca);
   const names = useFilterNames(filters.produto, filters.parceiro);
@@ -331,12 +366,17 @@ function TicketsList() {
     ...(filters.parceiro && filters.papel ? { partner_type: filters.papel } : {}),
     ...(filters.avulsa ? { third_party: filters.avulsa === "true" } : {}),
     ...(filters.corrigido ? { corrected: filters.corrigido === "true" } : {}),
+    ...(filters.removidos ? { removed: true } : {}),
+    ...(filters.desconto ? { single_discount_waiting: true } : {}),
+    ...(filters.peso ? { weight_check_waiting: true } : {}),
+    ...(filters.negativo ? { negative_balance: filters.negativo === "true" } : {}),
     ...(filters.balanca_status && filters.origem !== "manual" ? SCALE_STATUS_PARAMS[filters.balanca_status] : {}),
     ...(filters.produto_balanca ? { product_alias_id: filters.produto_balanca } : {}),
     ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
   };
   const tickets = useTickets(params);
   const ticketsError = usePageError(tickets);
+  const selection = useTicketSelection(tickets.data?.data ?? []);
 
   if (isForbidden(ticketsError)) return <ForbiddenState />;
 
@@ -349,7 +389,7 @@ function TicketsList() {
   const sheetActive = activeKeys.filter((key) =>
     (SHEET_KEYS as readonly string[]).includes(String(key)),
   ).length;
-  const countsSettled = !awaiting.isPending && !rejected.isPending && !duplicates.isPending;
+  const countsSettled = !duplicates.isPending;
 
   const clearAll = () => {
     clearFilters();
@@ -369,30 +409,6 @@ function TicketsList() {
   };
 
   const lines: AttentionLine[] = [];
-  if ((awaiting.data ?? 0) > 0 && filters.situacao !== "awaiting_links") {
-    lines.push({
-      id: "awaiting_links",
-      text: awaitingLinksLine(awaiting.data ?? 0),
-      actions: (
-        <>
-          <AttentionButton onClick={() => showSituation("awaiting_links")}>Ver tickets</AttentionButton>
-          {canSeeCodes ? (
-            <AttentionButton asChild>
-              <Link href={canSeeParticipants ? PARTICIPANT_CODES_PATH : PRODUCT_CODES_PATH}>Vincular códigos</Link>
-            </AttentionButton>
-          ) : null}
-        </>
-      ),
-    });
-  }
-  if ((rejected.data ?? 0) > 0 && filters.situacao !== "rejected") {
-    lines.push({
-      id: "rejected",
-      text: rejectedLine(rejected.data ?? 0),
-      actions: <AttentionButton onClick={() => showSituation("rejected")}>Ver tickets</AttentionButton>,
-    });
-  }
-
   if ((duplicates.data ?? 0) > 0 && filters.situacao !== "conferir_duplicado") {
     lines.push({
       id: "conferir_duplicado",
@@ -407,6 +423,15 @@ function TicketsList() {
 
   const helper = createDataTableColumnHelper<Ticket>();
   const columns = helper.columns([
+    ...(selection.active
+      ? [
+          helper.display({
+            id: "select",
+            header: () => <SelectAllTickets selection={selection} />,
+            cell: (info) => <SelectTicket ticket={info.row.original} selection={selection} />,
+          }),
+        ]
+      : []),
     helper.display({
       id: "ticket",
       header: "Ticket",
@@ -415,7 +440,7 @@ function TicketsList() {
         const ticket = info.row.original;
         return (
           <span className="flex flex-col items-start gap-1">
-            <TextLink href={ticketHref(ticket.id)}>{ticket.scale_code}</TextLink>
+            <TicketCode ticket={ticket} />
             <span className="text-sm xl:hidden">
               <DateTime value={ticket.second_weighing_at} />
             </span>
@@ -501,7 +526,12 @@ function TicketsList() {
       id: "situation",
       header: "Situação",
       meta: { className: "whitespace-normal" },
-      cell: (info) => <SituationWithMarks ticket={info.row.original} />,
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <SituationWithMarks ticket={info.row.original} />
+          <RemovalLine ticket={info.row.original} />
+        </span>
+      ),
     }),
     helper.display({
       id: "actions",
@@ -576,10 +606,14 @@ function TicketsList() {
     papel: filters.papel,
     avulsa: filters.avulsa,
     corrigido: filters.corrigido,
+    removidos: filters.removidos,
+    desconto: filters.desconto,
+    peso: filters.peso,
+    negativo: filters.negativo,
     balanca_status: filters.balanca_status,
   };
-  const filterCount = 8 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
-  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+  const filterCount = 12 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "negativo", "removidos"] as const;
   const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
   const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
     key,
@@ -650,6 +684,19 @@ function TicketsList() {
     const text = CORRECTED_OPTIONS.find((option) => option.value === filters.corrigido)?.label ?? "";
     filterChips.push(chipOf("corrigido", "Correção", text, { corrigido: null }));
   }
+  if (filters.desconto) {
+    filterChips.push(chipOf("desconto", "Desconto", "Um só ou nenhum, para conferir", { desconto: null }));
+  }
+  if (filters.peso) {
+    filterChips.push(chipOf("peso", "Peso", "Para conferir", { peso: null }));
+  }
+  if (filters.negativo) {
+    const text = NEGATIVE_OPTIONS.find((option) => option.value === filters.negativo)?.label ?? "";
+    filterChips.push(chipOf("negativo", "Saldo negativo", text, { negativo: null }));
+  }
+  if (filters.removidos) {
+    filterChips.push(chipOf("removidos", "Removidos", "Só removidos", { removidos: null }));
+  }
 
   return (
     <div className="flex flex-col">
@@ -675,11 +722,17 @@ function TicketsList() {
             </Button>
           ) : null
         }
+        links={
+          refused > 0
+            ? [{ label: `Recusados pelo estoque (${formatCount(refused)})`, href: REFUSED_LOADS_PATH }]
+            : undefined
+        }
       />
       <FoundAnnouncement text={isFiltered && total !== undefined && !tickets.isFetching ? ticketsFoundText(total) : ""} />
       {countsSettled ? (
         <AttentionStrip title="Tickets que precisam de você" lines={lines} className="mb-4" />
       ) : null}
+      <TicketsInProgress showScale={showScaleLine} />
       <div ref={filtersRef} className="mb-4 flex flex-col gap-3">
         <FilterBar<FilterValues>
           search={
@@ -816,6 +869,42 @@ function TicketsList() {
                   onChange={(next) => change({ corrigido: pick(BOOLEAN_VALUES, next) })}
                 />
               </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Desconto"
+                  allLabel="Todos"
+                  options={DISCOUNT_OPTIONS}
+                  value={draft.desconto}
+                  onChange={(next) => change({ desconto: pick(CHECK_VALUES, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Peso"
+                  allLabel="Todos"
+                  options={WEIGHT_OPTIONS}
+                  value={draft.peso}
+                  onChange={(next) => change({ peso: pick(CHECK_VALUES, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Saldo negativo"
+                  allLabel="Todos"
+                  options={NEGATIVE_OPTIONS}
+                  value={draft.negativo}
+                  onChange={(next) => change({ negativo: pick(BOOLEAN_VALUES, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Removidos"
+                  allLabel="Não mostrar"
+                  options={REMOVED_OPTIONS}
+                  value={draft.removidos}
+                  onChange={(next) => change({ removidos: pick(REMOVED_VALUES, next) })}
+                />
+              </FilterField>
             </>
           )}
           moreActiveCount={moreActive}
@@ -826,6 +915,16 @@ function TicketsList() {
           onClear={clearAll}
         />
       </div>
+      {filters.situacao === "rejected" ? (
+        <p className="mb-4 text-sm">
+          {"Para ver por que o estoque recusou cada carga, abra as "}
+          <TextLink href={REFUSED_LOADS_PATH} className="max-md:py-2">
+            cargas recusadas
+          </TextLink>
+          .
+        </p>
+      ) : null}
+      {countsSettled ? <WithoutHarvestBar selection={selection} /> : null}
       {!countsSettled ? (
         <LoadingState />
       ) : (
@@ -853,9 +952,8 @@ function TicketsList() {
               <div className="flex flex-col gap-1">
                 <div className="flex items-start justify-between gap-3">
                   <span className="flex flex-wrap items-center gap-2">
-                    <TextLink href={ticketHref(ticket.id)} className="inline-flex min-h-11 items-center">
-                      {ticket.scale_code}
-                    </TextLink>
+                    {selection.active ? <SelectTicket ticket={ticket} selection={selection} /> : null}
+                    <TicketCode ticket={ticket} className="inline-flex min-h-11 items-center" />
                     <DirectionBadge direction={ticket.direction} />
                   </span>
                   {actions(ticket)}
@@ -889,6 +987,7 @@ function TicketsList() {
                   Líquido <Kilos value={ticket.net_weight_kg} />
                 </span>
                 <SituationWithMarks ticket={ticket} manual={manual} />
+                <RemovalLine ticket={ticket} />
                 {!manual && showScaleLine && ticket.scale_name ? (
                   <span className="text-sm text-muted-foreground">{ticket.scale_name}</span>
                 ) : null}

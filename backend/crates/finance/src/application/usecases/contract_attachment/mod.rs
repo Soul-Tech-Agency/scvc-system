@@ -17,6 +17,7 @@ use shared_kernel::storage::{ByteStream, FileStorage, MediaType};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::contract_attachment_repository::AttachmentRemoved;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::{ContractAttachment, POLICY, position_of};
 
@@ -79,6 +80,30 @@ pub fn remover(actor: &Actor) -> Result<Uuid, UseCaseError> {
         shared_kernel::CallerKind::User(id) | shared_kernel::CallerKind::Integration(id) => Ok(*id),
         shared_kernel::CallerKind::Anonymous => Err(UseCaseError::Unauthenticated),
         shared_kernel::CallerKind::System => Err(UseCaseError::Forbidden("user")),
+    }
+}
+
+/// Only the owner, in person, takes a signed copy from a closed contract (user, 2026-11-27,
+/// P-114).
+pub fn removes_from_closed(actor: &Actor) -> bool {
+    let caller = actor.caller();
+    actor.is_owner() && caller.user_id().is_some() && caller.assistant_connection_id().is_none()
+}
+
+pub fn only_the_owner(message: &str) -> UseCaseError {
+    UseCaseError::ForbiddenBecause {
+        permission: "owner",
+        message: message.to_string(),
+    }
+}
+
+pub fn check_removed(outcome: AttachmentRemoved) -> Result<(), UseCaseError> {
+    match outcome {
+        AttachmentRemoved::Removed => Ok(()),
+        AttachmentRemoved::Gone => Err(UseCaseError::NotFound("attachment")),
+        AttachmentRemoved::ContractClosed => Err(only_the_owner(
+            "Este contrato está encerrado. Só o dono pode remover a via assinada, pela tela do contrato.",
+        )),
     }
 }
 

@@ -111,7 +111,7 @@ async fn a_request_round_trips_with_every_part(pool: PgPool) {
         .unwrap();
 
     repository
-        .save(&request, &action(&kit.owner(), request.id()), &[])
+        .save(&request, &action(&kit.owner(), request.id()))
         .await
         .unwrap();
     let found = repository
@@ -156,7 +156,7 @@ async fn a_stale_version_writes_nothing(pool: PgPool) {
     let mut first = request.clone();
     first.cancel(Some("Não precisa"), Utc::now()).unwrap();
     repository
-        .save(&first, &action(&kit.owner(), first.id()), &[])
+        .save(&first, &action(&kit.owner(), first.id()))
         .await
         .unwrap();
     let mut stale = request.clone();
@@ -171,7 +171,7 @@ async fn a_stale_version_writes_nothing(pool: PgPool) {
         .unwrap();
 
     let result = repository
-        .save(&stale, &action(&kit.owner(), stale.id()), &[])
+        .save(&stale, &action(&kit.owner(), stale.id()))
         .await;
 
     assert!(matches!(result, Err(RepositoryError::Conflict(_))));
@@ -325,26 +325,28 @@ async fn the_settings_are_written_on_the_first_change(pool: PgPool) {
     let default = repository.get(kit.company_id).await.unwrap();
     repository
         .save(
-            &Settings::restore(kit.company_id, true),
+            &Settings::restore(kit.company_id, true, Some(50_000)),
             &action(&kit.owner(), kit.company_id),
         )
         .await
         .unwrap();
+    let written = repository.get(kit.company_id).await.unwrap();
     repository
         .save(
-            &Settings::restore(kit.company_id, false),
+            &Settings::restore(kit.company_id, false, None),
             &action(&kit.owner(), kit.company_id),
         )
         .await
         .unwrap();
 
     assert!(!default.approval_required());
-    assert!(
-        !repository
-            .get(kit.company_id)
-            .await
-            .unwrap()
-            .approval_required()
+    assert_eq!(
+        written,
+        Settings::restore(kit.company_id, true, Some(50_000))
+    );
+    assert_eq!(
+        repository.get(kit.company_id).await.unwrap(),
+        Settings::restore(kit.company_id, false, None)
     );
     let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM procurement.settings")
         .fetch_one(&pool)
@@ -428,7 +430,7 @@ async fn the_export_writes_the_requests_quotes_and_settings(pool: PgPool) {
     );
     let settings = file(&entries, "compras_internas/configuracoes.csv");
     assert!(
-        settings.ends_with("Exige aprovação\r\nNão\r\n"),
+        settings.ends_with("Exige aprovação;Aprovação a partir de\r\nNão;\r\n"),
         "{settings}"
     );
 }
@@ -972,7 +974,7 @@ async fn the_export_shows_a_purchase_without_a_quote_a_rejection_a_cancellation_
     }
     PgSettingsRepository::new(pool.clone())
         .save(
-            &Settings::restore(kit.company_id, true),
+            &Settings::restore(kit.company_id, true, Some(50_000)),
             &action(&kit.owner(), kit.company_id),
         )
         .await
@@ -1004,7 +1006,7 @@ async fn the_export_shows_a_purchase_without_a_quote_a_rejection_a_cancellation_
     assert!(rows[2].contains(";Não precisa mais;"), "{}", rows[2]);
     let settings = file(&entries, "compras_internas/configuracoes.csv");
     assert!(
-        settings.ends_with("Exige aprovação\r\nSim\r\n"),
+        settings.ends_with("Exige aprovação;Aprovação a partir de\r\nSim;500,00\r\n"),
         "{settings}"
     );
 }
@@ -1031,7 +1033,7 @@ async fn a_conflict_while_recording_an_event_leaves_it_to_be_delivered_again(poo
     let mut moved_on = request.clone();
     moved_on.cancel(Some("Não precisa"), Utc::now()).unwrap();
     repository
-        .save(&moved_on, &action(&kit.owner(), request.id()), &[])
+        .save(&moved_on, &action(&kit.owner(), request.id()))
         .await
         .unwrap();
 
@@ -1059,6 +1061,7 @@ async fn a_request_saved_under_another_company_changes_nothing(pool: PgPool) {
     registered(&repository, &kit, &request).await;
     let hijacked = PurchaseRequest::restore(
         crate::enterprise::entities::purchase_request::RestoredPurchaseRequest {
+            approval_refused: false,
             id: request.id(),
             company_id: other.company_id,
             task_id: None,
@@ -1085,7 +1088,7 @@ async fn a_request_saved_under_another_company_changes_nothing(pool: PgPool) {
     .unwrap();
 
     let result = repository
-        .save(&hijacked, &action(&other.owner(), request.id()), &[])
+        .save(&hijacked, &action(&other.owner(), request.id()))
         .await;
 
     assert!(matches!(result, Err(RepositoryError::Conflict(_))));
@@ -1197,7 +1200,7 @@ async fn the_quote_details_and_the_mark_round_trip_and_clear(pool: PgPool) {
         )
         .unwrap();
     repository
-        .save(&found, &action(&kit.owner(), found.id()), &[])
+        .save(&found, &action(&kit.owner(), found.id()))
         .await
         .unwrap();
     let cleared = repository
@@ -1220,7 +1223,7 @@ async fn removing_the_marked_quote_deletes_its_mark_before_the_quote(pool: PgPoo
 
     request.remove_quote(marked).unwrap();
     repository
-        .save(&request, &action(&kit.owner(), request.id()), &[])
+        .save(&request, &action(&kit.owner(), request.id()))
         .await
         .unwrap();
 
@@ -1280,7 +1283,7 @@ async fn saving_a_request_keeps_the_task_the_database_has(pool: PgPool) {
 
     request.unmark().unwrap();
     repository
-        .save(&request, &action(&kit.owner(), request.id()), &[])
+        .save(&request, &action(&kit.owner(), request.id()))
         .await
         .unwrap();
 

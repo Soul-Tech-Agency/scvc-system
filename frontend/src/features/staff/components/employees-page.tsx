@@ -217,7 +217,7 @@ function EmployeesList() {
         count={total === undefined ? undefined : employeeCountText(total)}
         primaryAction={createLink}
       />
-      <FoundAnnouncement text={total === undefined ? "" : `${employeeCountText(total)} encontrados`} />
+      <FoundAnnouncement text={total === undefined ? "" : `${employeeCountText(total)} ${total === 1 ? "encontrado" : "encontrados"}`} />
       <div className="mb-4 flex flex-col gap-3">
         <FilterBar<{ situacao: string | null; tipo: string | null }>
           values={{ situacao: values.situacao, tipo: values.tipo }}

@@ -32,6 +32,7 @@ const ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["/comercial/compras/nova", "Registrar compra"],
   [`/comercial/compras/nova?contrato=${id(2)}`, "Registrar compra"],
   ["/comercial/vendas", "Vendas"],
+  ["/comercial/vendas/retiradas", "Retiradas da companhia"],
   [`/comercial/vendas/${SALE_ID}`, ""],
   [`/comercial/vendas/${id(20)}`, ""],
   [`/comercial/vendas/${id(22)}`, ""],

@@ -20,7 +20,7 @@ import {
   type Handlers,
 } from "./support/mock-api";
 
-const DETAIL = `/financeiro/posicao-de-socios/${PARTNER_ID}`;
+const DETAIL = `/parceiros/${PARTNER_ID}/posicao`;
 
 function position() {
   const base = aPosition();
@@ -52,18 +52,29 @@ async function open(page: Page, path: string, extra: Handlers = {}) {
   return calls;
 }
 
-for (const path of ["/financeiro/posicao-de-socios", DETAIL]) {
-  test.describe(`Posição dos sócios at ${path.split("/").length > 3 ? "the detail" : "the list"}`, () => {
-    test("has no horizontal scroll and no WCAG 2.2 AA violation", { tag: "@visual" }, async ({ page }) => {
-      test.slow();
-      await open(page, path);
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      await page.mouse.move(0, 0);
-      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-      expect(await wcagViolations(page)).toEqual([]);
-    });
+test.describe("Posição do sócio on the partner's record", () => {
+  test("has no horizontal scroll and no WCAG 2.2 AA violation", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
+    await open(page, DETAIL);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.mouse.move(0, 0);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
   });
-}
+
+  test("keeps the list of sócios at its address", async ({ page }) => {
+    await open(page, "/financeiro/posicao-de-socios");
+    await expect(page.getByRole("heading", { level: 1, name: "Posição dos sócios" })).toBeVisible();
+  });
+
+  test("is where the old address leads, with its tab", async ({ page }) => {
+    await open(page, `/financeiro/posicao-de-socios/${PARTNER_ID}`);
+    await expect(page).toHaveURL(new RegExp(`/parceiros/${PARTNER_ID}/posicao$`));
+    await expect(
+      page.getByRole("navigation", { name: "Páginas do parceiro" }).getByRole("link", { name: "Posição do sócio" }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+});
 
 test.describe("Posição do sócio with the keyboard only", () => {
   test("opens the price dialog, saves with Enter and gives the focus back", { tag: "@visual" }, async ({ page }) => {
@@ -180,13 +191,13 @@ test.describe("Posição do sócio with the keyboard only", () => {
   });
 });
 
-test.describe("Posição dos sócios on a farm", () => {
+test.describe("Posição do sócio on a farm", () => {
   test("says the area does not exist and calls no sócio route", async ({ page }) => {
     await storeActiveCompany(page, "c2");
     const calls = await mockApi(page, {
       ...signedIn({ companies: [aCompany({ id: "c2", kind: "farm", name: "Fazenda Santa Luzia" })] }),
     });
-    await page.goto("/financeiro/posicao-de-socios");
+    await page.goto(DETAIL);
     await waitForHydration(page);
     await expect(page.getByText("Esta área não existe para a sua companhia")).toBeVisible();
     expect(calls.filter((call) => call.includes("shareholder"))).toEqual([]);

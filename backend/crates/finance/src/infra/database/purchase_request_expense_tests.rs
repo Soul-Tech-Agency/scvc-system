@@ -90,9 +90,11 @@ impl Pg {
                         amount: 50_000,
                     }],
                     planting_id: None,
+                    machine_id: None,
                     purchase_request_id: Some(self.request),
                     purchase_request_version: None,
                     retry: None,
+                    confirm_duplicate: false,
                 },
             )
             .await
@@ -118,6 +120,7 @@ impl Pg {
                         amount: 50_000,
                     }]),
                     paid_from: None,
+                    freight: None,
                     purchase_request_id: Some(self.request),
                     purchase_request_version: None,
                     retry: None,
@@ -370,6 +373,7 @@ async fn a_removed_or_purged_title_frees_the_request_and_the_expense_is_read_bac
                 category_id: None,
                 installments: None,
                 planting_id: None,
+                machine_id: None,
                 partner_id: None,
             },
         )

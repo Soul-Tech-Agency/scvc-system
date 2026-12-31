@@ -34,6 +34,28 @@ impl fiscal::PartnerDirectory for PartyPartnerDetails {
             .collect())
     }
 
+    async fn documents(
+        &self,
+        company_id: Uuid,
+        partner_ids: &[Uuid],
+    ) -> Result<Vec<fiscal::PartnerDocument>, UseCaseError> {
+        Ok(
+            party::find_fiscal_documents(&self.pool, company_id, partner_ids)
+                .await?
+                .into_iter()
+                .map(|document| fiscal::PartnerDocument {
+                    id: document.id,
+                    partner_id: document.partner_id,
+                    unit_name: document.unit_name,
+                    document: document.document,
+                    state_registration: document.state_registration,
+                    address: document.address,
+                    removed: document.removed,
+                })
+                .collect(),
+        )
+    }
+
     async fn by_documents(
         &self,
         company_id: Uuid,
@@ -59,7 +81,9 @@ mod tests {
     use fiscal::PartnerDirectory;
 
     use super::*;
-    use crate::adapters::testing::{company_of, partner_of, partner_without_document_of, sign_up};
+    use crate::adapters::testing::{
+        company_of, partner_of, partner_without_document_of, second_cnpj_of, sign_up,
+    };
 
     #[sqlx::test]
     async fn gives_the_details_of_the_partners_of_the_company(pool: PgPool) {
@@ -86,6 +110,43 @@ mod tests {
         assert!(
             directory
                 .details(Uuid::now_v7(), &[joao])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test]
+    async fn gives_every_document_of_the_partners_of_the_company(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let coop = partner_of(&pool, ana, company_id, "Cooperativa", "11222333000262").await;
+        second_cnpj_of(&pool, company_id, coop, "11222333000343").await;
+        let directory = PartyPartnerDetails::new(pool);
+
+        let documents = directory.documents(company_id, &[coop]).await.unwrap();
+
+        let seen: Vec<(Uuid, &str, bool)> = documents
+            .iter()
+            .map(|document| {
+                (
+                    document.partner_id,
+                    document.document.as_str(),
+                    document.removed,
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (coop, "11222333000262", false),
+                (coop, "11222333000343", false)
+            ]
+        );
+        assert!(
+            directory
+                .documents(Uuid::now_v7(), &[coop])
                 .await
                 .unwrap()
                 .is_empty()

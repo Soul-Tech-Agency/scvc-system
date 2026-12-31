@@ -87,9 +87,9 @@ Texts the shared components carry that are not on any screen's layout: accessibl
 | The sector row's button of the round | visible "Registrar observação"; name "Registrar observação em Galinheiro" | |
 | The checklist of a run | `fieldset` "Marque o que você fez"; "2 de 3 marcados" polite | |
 | The three buttons of the photos (`attachments.md`) | "Tirar foto", "Gravar vídeo", "Escolher da galeria" (phones); "Escolher arquivos" (desktop); the `fieldset` "Adicionar fotos e vídeos" | each is the visible label of its input |
-| A file row | "Remover a foto 2 da lista", "Reenviar a foto 2"; polite statuses "Foto 2 enviada.", "Foto 2 não enviada.", "{n} de {total} arquivos enviados.", "Todos os arquivos foram enviados." | never one announcement per percent |
+| A file row | "Remover da lista: Foto 2", "Tentar de novo o envio de Foto 2", "Cancelar envio de Foto 2"; the toast "Foto enviada." when it arrives | an interrupted, unsent or refused file is announced; never one announcement per percent |
 | A thumbnail | "Abrir foto 2 de 3" · "Abrir vídeo 1 de 1"; its menu "Ações da foto 2" | the observation's text is the text alternative of its media |
-| The viewer | `dialog` titled "Foto 2 de 3 · 17/10/2026"; buttons "Foto anterior", "Próxima foto", "Fechar", "Tocar vídeo", "Baixar vídeo" | arrows move between files |
+| The viewer | `dialog` titled "Foto 2 de 3"; buttons "Foto anterior", "Próxima foto", "Fechar", "Tocar vídeo (12,4 MB)", "Baixar vídeo (12,4 MB)" | arrows move between files, except inside the video's own controls |
 | **Staff** (`screens/staff/`): the punch button | "Registrar ponto"; described by the line "O próximo ponto será uma Saída." | the success `Alert` is `role="status"` and the failure `role="alert"`; focus stays on the button |
 | A punch row | "Entrada às 07:58" | the role is a word, never only an icon |
 | A day item of Meu ponto | "16 de outubro, quinta-feira, 8h04 trabalhadas, ajustado" | date, hours, marks |
@@ -113,7 +113,7 @@ Texts the shared components carry that are not on any screen's layout: accessibl
 | The attention strip of the list of requests | `role="status"`, title "Pedidos que precisam de você" | as 6.16 |
 | **Harvest** (`screens/finance/`): the time of a live figure | "Atualizado às 14:32" in plain text | not a live region |
 | The button of a live read | visible "Atualizar"; pending "Atualizando…" | |
-| A loads checkbox (closing form) | "Incluir o ticket 1201"; header "Incluir todas as cargas de Soja" (state `mixed`) | polite "Sobra de Soja: 250,00 sc." at most once per second |
+| A loads checkbox (closing form) | "Incluir o ticket 1201"; header, or above the loads on a phone, "Incluir todas as cargas de Soja" (state `mixed`) | polite "Sobra de Soja: 250,00 sc." at most once per second |
 | A link that opens another tab | hidden words "abre em outra aba" | |
 | The sócios list (settings) | each remove button "Remover o sócio {nome}"; polite "{nome} saiu da lista. Falta salvar." · "{nome} entrou na lista. Falta salvar." | focus goes to the next row's button, else to the combobox |
 | The three save buttons of the settings | visible "Salvar", names "Salvar retirada", "Salvar sócios", "Salvar prazos" | the visible word starts the name |

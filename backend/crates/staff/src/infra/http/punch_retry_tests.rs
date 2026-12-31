@@ -12,7 +12,9 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::ports::fakes::clock::FixedClock;
+use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+use crate::application::ports::fakes::time_clock_limits::FakeTimeClockLimits;
 use crate::application::usecases::company_data::purge::{
     PurgeCompanyDataRequest, PurgeCompanyDataUseCase,
 };
@@ -67,6 +69,8 @@ impl Http {
                 Arc::new(world.memberships()),
                 Arc::new(world.companies()),
                 Arc::new(FakeFinanceDirectory::default()),
+                Arc::new(FakeCostCenterDirectory::default()),
+                Arc::new(FakeTimeClockLimits::default()),
             ),
             world,
         }
@@ -264,6 +268,7 @@ impl Http {
             &self.world.jose_actor(),
             RegisterOwnPunchRequest {
                 last_punch_id: None,
+                role: None,
                 retry: Some(RequestKey {
                     key,
                     request_hash: "a".repeat(64),
@@ -630,6 +635,9 @@ async fn an_added_punch_is_replayed_after_its_month_closed(pool: PgPool) {
     let (mut case, key) = (http.add(), Uuid::now_v7());
     case.body = added(at(last_day, "07:58"));
     let saved = http.saved(&case, Some(key)).await;
+    let mut exit = http.add();
+    exit.body = added(at(last_day, "11:30"));
+    http.saved(&exit, Some(Uuid::now_v7())).await;
     let uri = format!(
         "/employees/{}/time-sheets/{}/close",
         http.world.jose.id(),

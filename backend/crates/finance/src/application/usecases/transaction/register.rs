@@ -6,6 +6,7 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{label_ids, transaction_json};
+use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::no_money_in;
@@ -51,6 +52,67 @@ impl RegisterTransactionRequest {
         transaction.plant(self.planting_id)?;
         Ok(transaction)
     }
+}
+
+/// Checks a new manual lançamento and answers it with the changes that save it: the caller commits
+/// them, with whatever it saves together.
+pub async fn prepare(
+    repositories: &Repositories,
+    plantings: &dyn PlantingDirectory,
+    actor: &Actor,
+    request: &RegisterTransactionRequest,
+    attempt: Option<&Attempt>,
+) -> Result<(Changes, Transaction), UseCaseError> {
+    capped_money("amount", request.amount)?;
+
+    let direction = request.direction.parse::<CashDirection>()?;
+    let account = repositories
+        .accounts
+        .find(actor.company_id(), request.account_id)
+        .await?
+        .ok_or(UseCaseError::NotFound("account"))?;
+    let category = repositories
+        .categories
+        .find(actor.company_id(), request.category_id)
+        .await?
+        .ok_or(UseCaseError::NotFound("category"))?;
+    direction.check_category(category.kind())?;
+    if direction == CashDirection::In && request.card_id.is_some() {
+        return Err(no_money_in());
+    }
+    let card = UsedCard::find(
+        repositories,
+        actor.company_id(),
+        CardUse {
+            card_id: request.card_id,
+            installments: request.installments,
+            account_id: account.id(),
+            direction,
+            on: request.occurred_on,
+        },
+    )
+    .await?;
+    account.check_date(request.occurred_on, "occurred_on")?;
+    let transaction = request.transaction(actor.company_id(), direction)?;
+    require_planting(plantings, actor.company_id(), request.planting_id).await?;
+
+    let mut after = transaction_json(&transaction);
+    let mut changes = Changes::default();
+    if let Some(card) = card {
+        with_card(&mut after, card.enter(&transaction, &mut changes)?);
+    }
+    let action = ActionPerformed::new(
+        actor,
+        "finance.transaction.register",
+        "transaction",
+        transaction.id(),
+    )
+    .after(after)
+    .personal_fields(["/description"]);
+    changes.actions.push(action);
+    changes.idempotency = attempt.map(|attempt| (attempt.clone(), transaction.id()));
+    changes.transactions.push(Stored::New(transaction.clone()));
+    Ok((changes, transaction))
 }
 
 pub struct RegisterTransactionResponse {
@@ -121,57 +183,14 @@ impl RegisterTransactionUseCase {
         request: &RegisterTransactionRequest,
         attempt: Option<&Attempt>,
     ) -> Result<RegisterTransactionResponse, UseCaseError> {
-        capped_money("amount", request.amount)?;
-
-        let direction = request.direction.parse::<CashDirection>()?;
-        let account = self
-            .repositories
-            .accounts
-            .find(actor.company_id(), request.account_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("account"))?;
-        let category = self
-            .repositories
-            .categories
-            .find(actor.company_id(), request.category_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("category"))?;
-        direction.check_category(category.kind())?;
-        if direction == CashDirection::In && request.card_id.is_some() {
-            return Err(no_money_in());
-        }
-        let card = UsedCard::find(
+        let (changes, transaction) = prepare(
             &self.repositories,
-            actor.company_id(),
-            CardUse {
-                card_id: request.card_id,
-                installments: request.installments,
-                account_id: account.id(),
-                direction,
-                on: request.occurred_on,
-            },
+            self.ports.plantings.as_ref(),
+            actor,
+            request,
+            attempt,
         )
         .await?;
-        account.check_date(request.occurred_on, "occurred_on")?;
-        let transaction = request.transaction(actor.company_id(), direction)?;
-        require_planting(&self.ports, actor.company_id(), request.planting_id).await?;
-
-        let mut after = transaction_json(&transaction);
-        let mut changes = Changes::default();
-        if let Some(card) = card {
-            with_card(&mut after, card.enter(&transaction, &mut changes)?);
-        }
-        let action = ActionPerformed::new(
-            actor,
-            "finance.transaction.register",
-            "transaction",
-            transaction.id(),
-        )
-        .after(after)
-        .personal_fields(["/description"]);
-        changes.actions.push(action);
-        changes.idempotency = attempt.map(|attempt| (attempt.clone(), transaction.id()));
-        changes.transactions.push(Stored::New(transaction.clone()));
         period_lock::commit(&self.repositories, changes)
             .await
             .map_err(card_race)?;
@@ -208,10 +227,12 @@ impl RegisterTransactionUseCase {
 
 #[cfg(test)]
 mod tests {
+    use chrono::Duration;
     use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, personal_values};
+    use crate::enterprise::value_objects::calendar::today;
 
     fn request(account_id: Uuid, direction: &str, category_id: Uuid) -> RegisterTransactionRequest {
         RegisterTransactionRequest {
@@ -287,6 +308,29 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn no_transaction_after_today() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+
+        assert!(matches!(
+            RegisterTransactionUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterTransactionRequest {
+                        occurred_on: today() + Duration::days(1),
+                        ..request(account.id(), "out", kit.expense().id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "occurred_on",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
     }
 
     #[tokio::test]

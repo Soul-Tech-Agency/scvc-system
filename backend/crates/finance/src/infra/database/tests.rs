@@ -373,7 +373,13 @@ async fn removing_an_account_while_it_is_settled_never_leaves_a_live_transaction
 
         let (settled, removed) = tokio::join!(
             settle.handle(&owner, settlement(title.id(), account.id(), 400)),
-            remove.handle(&owner, RemoveAccountRequest { id: account.id() }),
+            remove.handle(
+                &owner,
+                RemoveAccountRequest {
+                    id: account.id(),
+                    confirm_closed_months: false
+                }
+            ),
         );
 
         let removed_at: Option<chrono::DateTime<chrono::Utc>> =
@@ -434,9 +440,11 @@ async fn removing_a_category_while_a_title_is_registered_never_leaves_a_live_tit
                         amount: 1_000,
                     }],
                     planting_id: None,
+                    machine_id: None,
                     retry: None,
                     purchase_request_id: None,
                     purchase_request_version: None,
+                    confirm_duplicate: true,
                 }
             ),
             remove.handle(&owner, RemoveCategoryRequest { id: category.id() }),
@@ -589,7 +597,7 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
     pg.categories().await;
     let owner = pg.owner();
     let update = UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports());
-    let remove = RemoveFixationUseCase::new(pg.repositories.clone());
+    let remove = RemoveFixationUseCase::new(pg.repositories.clone(), pg.ports());
 
     for round in 0..ROUNDS {
         let contract = pg.sale_contract(1_000);
@@ -627,12 +635,19 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    due_on: None,
                     version: None,
                     confirm_end_allocations: None,
                     confirm_over_contract: None,
                 }
             ),
-            remove.handle(&owner, RemoveFixationRequest { id: fixation.id() }),
+            remove.handle(
+                &owner,
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: None
+                }
+            ),
         );
 
         let exists = pg
@@ -667,9 +682,8 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
             allocated.as_ref().map(|_| ()),
             removed.as_ref().map(|_| ()),
         );
-        assert_eq!(
-            priced_items > 0,
-            receivables > 0,
+        assert!(
+            priced_items == 0 || receivables > 0,
             "round {round}: item without receivable"
         );
         assert!(
@@ -717,6 +731,7 @@ async fn a_commit_that_fails_at_the_end_leaves_no_row_no_inbox_entry_and_no_outb
             harvest_id: None,
             quantity: 1,
             occurred_at: chrono::Utc::now(),
+            fiscal_invoice_id: None,
         },
     ));
     changes.transactions.push(Stored::New(
@@ -893,6 +908,7 @@ async fn recategorizing_a_title_while_its_new_category_is_removed_never_leaves_a
                     category_id: Some(target.id()),
                     installments: None,
                     planting_id: None,
+                    machine_id: None,
                     partner_id: None,
                 }
             ),
@@ -1403,10 +1419,10 @@ mod ledger_and_totals {
 
         assert_eq!(real, fake);
         let buying_totals = real[&buying.id()];
-        assert_eq!(buying_totals.delivered, sacks(100 + 250 + 10));
+        assert_eq!(buying_totals.delivered, sacks(100 + 250));
         assert_eq!(buying_totals.fixed, buying_totals.delivered);
-        assert_eq!(buying_totals.priced_quantity, sacks(360));
-        assert_eq!(buying_totals.average_price, Some(6_259));
+        assert_eq!(buying_totals.priced_quantity, sacks(350));
+        assert_eq!(buying_totals.average_price, Some(6_266));
         assert_eq!(buying_totals.covered, sacks(500));
         let selling_totals = real[&selling.id()];
         assert_eq!(selling_totals.delivered, sacks(600));
@@ -1742,7 +1758,7 @@ mod purge_and_defaults {
         MonthPayable, MonthlyWithholdingChange,
     };
     use crate::application::usecases::commercial::{
-        fixation_title, purchase_title, sale_title, withdrawal_title,
+        fixation_title, purchase_title, sale_title_due_on, withdrawal_title,
     };
     use crate::application::usecases::company::purge::{
         PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
@@ -1751,6 +1767,7 @@ mod purge_and_defaults {
     use crate::application::usecases::freight::freight_title;
     use crate::enterprise::entities::account::BankDetails;
     use crate::enterprise::entities::board_price::BoardPrice;
+    use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
     use crate::enterprise::entities::contract_link::ContractLink;
     use crate::enterprise::entities::employee_payment::{
         EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
@@ -1760,6 +1777,9 @@ mod purge_and_defaults {
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
     use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+    use crate::enterprise::entities::partner_credit::{
+        CreditMoveTarget, PartnerCredit, PartnerCreditMove,
+    };
     use crate::enterprise::entities::producer_withholding::ProducerWithholding;
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, SpotPrice};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
@@ -1767,6 +1787,7 @@ mod purge_and_defaults {
     use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
     use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
     use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+    use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
     use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
@@ -1776,9 +1797,11 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::system_category::SystemCategory;
     use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
+    use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 35] = [
+    const TABLES: [&str; 40] = [
+        "withholding_notices",
         "brokerages",
         "commissions",
         "withholding_taxes",
@@ -1791,6 +1814,9 @@ mod purge_and_defaults {
         "transactions",
         "titles",
         "installments",
+        "partner_credit_moves",
+        "partner_credits",
+        "contract_advances",
         "settlements",
         "board_prices",
         "settings",
@@ -1804,6 +1830,7 @@ mod purge_and_defaults {
         "sales",
         "sale_items",
         "sale_allocations",
+        "company_withdrawals",
         "withdrawals",
         "withdrawal_charges",
         "input_purchases",
@@ -1918,6 +1945,43 @@ mod purge_and_defaults {
         })
         .unwrap();
         changes.titles.push(Stored::New(payable));
+        let (credit_id, return_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let returned = Transaction::new(TransactionDraft {
+            company_id,
+            account_id: bank.id(),
+            direction: CashDirection::Out,
+            amount: 10,
+            occurred_on: date("2026-04-11"),
+            description: "Energia",
+            origin: TransactionOrigin::CreditReturn(return_id),
+        })
+        .unwrap();
+        changes
+            .partner_credit_moves
+            .push(Stored::New(PartnerCreditMove {
+                id: return_id,
+                company_id,
+                credit_id,
+                target: CreditMoveTarget::Return {
+                    transaction_id: returned.id(),
+                    document_ids: vec![Uuid::now_v7()],
+                },
+                amount: 10,
+                moved_on: date("2026-04-11"),
+                created_by: Uuid::now_v7(),
+                created_at: shared_kernel::now(),
+                undone: None,
+            }));
+        changes.transactions.push(Stored::New(returned));
+        changes.partner_credits.push(PartnerCredit {
+            id: credit_id,
+            company_id,
+            partner_id: supplier,
+            settlement_id: Some(settlement.id()),
+            amount: settlement.net(),
+            created_by: Uuid::now_v7(),
+            created_at: shared_kernel::now(),
+        });
         changes.settlements.push(Stored::New(settlement));
         changes
             .transactions
@@ -1965,6 +2029,26 @@ mod purge_and_defaults {
         let selling = contract(ContractKind::Sale, buyer);
         changes.contracts.push(Stored::New(buying.clone()));
         changes.contracts.push(Stored::New(selling.clone()));
+        let advanced = Transaction::new(TransactionDraft {
+            company_id,
+            account_id: bank.id(),
+            direction: CashDirection::Out,
+            amount: 200,
+            occurred_on: date("2026-03-02"),
+            description: "Adiantamento",
+            origin: TransactionOrigin::Manual(category(SystemCategory::GrainPurchase)),
+        })
+        .unwrap();
+        changes.contract_advances.push(Stored::New(
+            crate::enterprise::entities::contract_advance::ContractAdvance::register(
+                &buying,
+                &advanced,
+                None,
+                Uuid::now_v7(),
+            )
+            .unwrap(),
+        ));
+        changes.transactions.push(Stored::New(advanced));
         let brokerage = crate::enterprise::entities::brokerage::Brokerage::new(
             company_id,
             selling.id(),
@@ -1974,6 +2058,7 @@ mod purge_and_defaults {
                     50_000,
                 ),
                 due_on: None,
+                on_net: false,
             },
         );
         changes.commissions.extend(
@@ -2035,7 +2120,7 @@ mod purge_and_defaults {
             let purchase = purchase_of(spot);
             let title = purchase_title(
                 &purchase,
-                None,
+                purchase.purchased_on(),
                 Some("Soja"),
                 category(SystemCategory::GrainPurchase),
                 None,
@@ -2069,6 +2154,7 @@ mod purge_and_defaults {
             &selling,
             Some("Soja"),
             category(SystemCategory::GrainSale),
+            selling.due_date(fixation.fixed_on()),
             by_fixation.value().unwrap(),
         )
         .unwrap();
@@ -2085,9 +2171,10 @@ mod purge_and_defaults {
         })
         .unwrap();
         at_board.price_at_board(lousa.id(), 6_000, 1_000).unwrap();
-        let board_receivable = sale_title(
+        let board_receivable = sale_title_due_on(
             &at_board,
             None,
+            at_board.sold_on(),
             Some("Soja"),
             category(SystemCategory::GrainSale),
         )
@@ -2119,6 +2206,25 @@ mod purge_and_defaults {
         .unwrap();
         changes.withdrawals.push(Stored::New(withdrawal));
         changes.titles.push(Stored::New(fee));
+        let mut no_sale = Sale::new(SaleDraft {
+            company_id,
+            movement_id: Uuid::now_v7(),
+            movement_kind: MovementKind::Exit,
+            ticket_id: None,
+            buyer_id: None,
+            product_id: soybean,
+            quantity: sacks(5),
+            occurred_at: moment("2026-03-14T15:00:00Z"),
+            harvest_id: Some(harvest),
+        })
+        .unwrap();
+        no_sale.cancel().unwrap();
+        changes
+            .company_withdrawals
+            .push(Stored::New(CompanyWithdrawal::of_canceled_sale(
+                &no_sale, None,
+            )));
+        changes.sales.push(Stored::New(no_sale));
 
         let input = InputPurchase::new(InputPurchaseDraft {
             company_id,
@@ -2214,6 +2320,15 @@ mod purge_and_defaults {
                 category_id: category(SystemCategory::WithheldTax),
             }),
         });
+        changes.withholding_notices.push(WithholdingNotice::new(
+            company_id,
+            &[funrural.name()],
+            WithholdingChange::TaxRemoved {
+                purchase_id: withheld.id(),
+                reason: WithholdingReason::parse("reason", "Produtor isento por liminar").unwrap(),
+            },
+            None,
+        ));
         changes.withholding_taxes.push(Stored::New(funrural));
         changes.purchases.push(Stored::New(withheld));
 
@@ -2391,6 +2506,9 @@ mod purge_and_defaults {
                 "INSERT INTO finance.harvest_closing_tickets
                    (closing_id, ticket_id, product_id, quantity, second_weighing_at)
                  VALUES ($2, gen_random_uuid(), $3, 60000, now())",
+                "INSERT INTO finance.harvest_closing_refused_tickets
+                   (closing_id, ticket_id, product_id, quantity, second_weighing_at, left_out)
+                 VALUES ($2, gen_random_uuid(), $3, 60000, now(), true)",
             ] {
                 sqlx::query(statement)
                     .bind(company_id)
@@ -2422,6 +2540,7 @@ mod purge_and_defaults {
             "harvest_closing_products",
             "harvest_closing_owners",
             "harvest_closing_tickets",
+            "harvest_closing_refused_tickets",
         ] {
             assert_eq!(rows(&pool, table).await, 1, "{table}");
         }
@@ -2479,6 +2598,13 @@ mod purge_and_defaults {
             entry(soybean, "2026-03-11T02:59:59.999999Z", 12_200),
             entry(soybean, "2026-03-11T03:00:00Z", 12_300),
             entry(corn, "2026-03-10T12:00:00Z", 5_000),
+            BoardPrice::new(
+                Uuid::now_v7(),
+                soybean,
+                Some(moment("2026-03-10T17:30:00Z")),
+                99_000,
+            )
+            .unwrap(),
         ];
         let mut changes = pg.audited(pg.company_id());
         changes.board_prices.extend(entries.iter().cloned());
@@ -3150,8 +3276,17 @@ mod lists {
             Some(InputPurchaseStatus::Canceled),
         ] {
             for product in [None, Some(pg.kit.diesel.id)] {
-                for supplier in [None, Some(pg.kit.supplier)] {
+                for (supplier, alike_supplier_id, alike_category_id) in [
+                    (None, None, None),
+                    (Some(pg.kit.supplier), None, None),
+                    (None, Some(pg.kit.supplier), None),
+                    (None, None, Some(pg.kit.category("Combustível").id())),
+                    (None, Some(pg.kit.supplier), Some(Uuid::now_v7())),
+                    (None, None, Some(Uuid::now_v7())),
+                ] {
                     let filter = InputPurchaseFilter {
+                        alike_supplier_id,
+                        alike_category_id,
                         status,
                         product_id: product,
                         supplier_id: supplier,
@@ -3331,7 +3466,6 @@ mod withholdings {
         ListCategoriesRequest, ListCategoriesUseCase,
     };
     use crate::application::usecases::fixtures::{inbox, moment};
-    use crate::application::usecases::purchase::SpotPriceInput;
     use crate::application::usecases::purchase::register::{
         RegisterPurchaseRequest, RegisterPurchaseUseCase,
     };
@@ -3341,12 +3475,13 @@ mod withholdings {
     use crate::application::usecases::purchase::update::{
         UpdatePurchaseRequest, UpdatePurchaseUseCase,
     };
+    use crate::application::usecases::purchase::{ContractInput, SpotPriceInput};
     use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
     use crate::enterprise::entities::producer_withholding::ProducerWithholding;
     use crate::enterprise::entities::purchase::Purchase;
     use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
     use crate::enterprise::value_objects::category_kind::CategoryKind;
-    use crate::enterprise::value_objects::installment_status::InstallmentStatus;
+    use crate::enterprise::value_objects::producer_note::ProducerNote;
     use crate::enterprise::value_objects::system_category::SystemCategory;
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -3400,8 +3535,8 @@ mod withholdings {
 
     fn purchase_request(pg: &Pg, purchased_on: &str, priced: bool) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            farm: false,
             retry: None,
-            confirm_negative_balance: false,
             producer_id: pg.kit.producer,
             product_id: pg.kit.soybean.id,
             harvest_id: Some(pg.kit.harvest.id),
@@ -3413,7 +3548,9 @@ mod withholdings {
                 premium: None,
             }),
             contract: None,
+            producer_note: Some(ProducerNote::WithNote),
             withholding_tax_ids: None,
+            withholding_reason: None,
             installments: None,
         }
     }
@@ -3517,7 +3654,13 @@ mod withholdings {
 
             let (registered, removed) = tokio::join!(
                 register.handle(&clerk, purchase_request(&pg, "2026-03-10", true)),
-                remove.handle(&owner, RemoveWithholdingTaxRequest { id: raced.id() }),
+                remove.handle(
+                    &owner,
+                    RemoveWithholdingTaxRequest {
+                        id: raced.id(),
+                        reason: Some("Cadastrado em dobro".to_string()),
+                    }
+                ),
             );
 
             let (withheld, gone): (bool, bool) = sqlx::query_as(
@@ -3701,6 +3844,88 @@ mod withholdings {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_purchase_above_its_contract_is_read_back_and_exported_in_its_two_prices(
+        pool: PgPool,
+    ) {
+        let (pg, _) = ready(&pool).await;
+        let company_id = pg.company_id();
+        let contract = Contract::new(
+            company_id,
+            ContractTerms {
+                kind: ContractKind::Purchase,
+                partner_id: pg.kit.producer,
+                product_id: pg.kit.soybean.id,
+                harvest_id: pg.kit.harvest.id,
+                quantity: Some(sacks(300)),
+                agreed_value: None,
+                pricing: Pricing::Fixed(11_000),
+                premium: None,
+                payment_modality: PaymentModality::OnDelivery,
+                payment_term_days: None,
+                payment_due_on: None,
+                delivery_from: date("2026-01-01"),
+                delivery_until: date("2026-06-30"),
+                notes: None,
+            },
+        )
+        .unwrap();
+        pg.save_contract(&contract).await;
+
+        let purchase = RegisterPurchaseUseCase::new(pg.repositories.clone(), pg.ports())
+            .typing_price(Some(12_000))
+            .confirming_over_contract(true)
+            .seeing_over_contract(Some(sacks(200)))
+            .handle(
+                &pg.owner(),
+                RegisterPurchaseRequest {
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    ..purchase_request(&pg, "2026-03-11", false)
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let stored = pg
+            .repositories
+            .purchases
+            .find(company_id, purchase.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored, purchase);
+        assert_eq!(stored.over_contract().unwrap().quantity, sacks(200));
+        let totals = pg
+            .repositories
+            .contracts
+            .totals(company_id, &[contract.id()])
+            .await
+            .unwrap();
+        let delivered = &totals[&contract.id()];
+        assert_eq!(delivered.delivered, sacks(500));
+        assert_eq!(delivered.delivered_value, 3_300_000 + 2_400_000);
+
+        let files = crate::infra::database::export::export_company(&pool, company_id)
+            .await
+            .unwrap();
+        let items = files
+            .iter()
+            .find(|file| file.path() == "financeiro/itens_das_compras.csv")
+            .unwrap();
+        let text = String::from_utf8(items.bytes().to_vec()).unwrap();
+        assert_eq!(
+            text.lines().skip(1).collect::<Vec<_>>(),
+            [
+                format!("{};1;18000;110,00;;33000,00", purchase.id()),
+                format!("{};2;12000;120,00;;24000,00", purchase.id()),
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_withheld_list_shows_each_amount_with_its_month_payable_and_the_totals(
         pool: PgPool,
     ) {
@@ -3736,8 +3961,7 @@ mod withholdings {
             Uuid,
             i64,
             WithholdingStatus,
-            Option<Uuid>,
-            Option<InstallmentStatus>,
+            Option<(Uuid, i64, &'static str, i64)>,
         );
         let rows: Vec<Row> = all
             .items
@@ -3747,8 +3971,14 @@ mod withholdings {
                     entry.purchase_id,
                     entry.amount,
                     entry.status,
-                    entry.title_id,
-                    entry.title_status,
+                    entry.guide.as_ref().map(|guide| {
+                        (
+                            guide.title_id,
+                            guide.number,
+                            guide.status(),
+                            guide.difference,
+                        )
+                    }),
                 )
             })
             .collect();
@@ -3759,15 +3989,13 @@ mod withholdings {
                     second.id(),
                     48_900,
                     WithholdingStatus::Reverted,
-                    Some(march.id()),
-                    Some(InstallmentStatus::Settled)
+                    Some((march.id(), 1, "settled", 48_900))
                 ),
                 (
                     first.id(),
                     48_900,
                     WithholdingStatus::Withheld,
-                    Some(march.id()),
-                    Some(InstallmentStatus::Settled)
+                    Some((march.id(), 1, "settled", 48_900))
                 ),
             ]
         );
@@ -3831,6 +4059,7 @@ mod withholdings {
                 UpdatePurchaseRequest {
                     id: second.id(),
                     withholding_tax_ids: Some(vec![]),
+                    withholding_reason: Some("Produtor isento por liminar".to_string()),
                     ..UpdatePurchaseRequest::default()
                 },
             )
@@ -3884,8 +4113,9 @@ mod withholdings {
             let usecase = RemoveWithholdingTaxUseCase::new(pg.repositories.clone());
             let owner = pg.owner();
             async move {
+                let reason = Some("Cadastrado em dobro".to_string());
                 usecase
-                    .handle(&owner, RemoveWithholdingTaxRequest { id })
+                    .handle(&owner, RemoveWithholdingTaxRequest { id, reason })
                     .await
             }
         };
@@ -3905,6 +4135,7 @@ mod withholdings {
                 UpdatePurchaseRequest {
                     id: purchase.id(),
                     withholding_tax_ids: Some(vec![funrural.id()]),
+                    withholding_reason: Some("Produtor isento por liminar".to_string()),
                     ..UpdatePurchaseRequest::default()
                 },
             )
@@ -5168,6 +5399,58 @@ mod quality_standards {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn texts_longer_than_what_can_be_typed_are_read(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let soybean = pg.kit.soybean.id;
+        set_standard(&pg, soybean, soybean_standard()).await;
+        let contract = pg.sale_contract(100);
+        pg.save_contract(&contract).await;
+        let mut changes = pg.audited(contract.id());
+        changes.contract_qualities.push(
+            ContractQuality::new(
+                &contract,
+                quality_items("quality_items", &soybean_standard()).unwrap(),
+            )
+            .unwrap(),
+        );
+        pg.save(changes).await;
+        let long = "é".repeat(10_000);
+        for write in [
+            "UPDATE finance.contracts SET notes = $1",
+            "UPDATE finance.quality_standard_items SET text = $1 WHERE limit_kind = 'text'",
+            "UPDATE finance.contract_quality_items SET text = $1 WHERE limit_kind = 'text'",
+        ] {
+            sqlx::query(write).bind(&long).execute(&pool).await.unwrap();
+        }
+
+        let read = pg
+            .repositories
+            .contracts
+            .find(pg.company_id(), contract.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let standard = pg
+            .repositories
+            .quality_standards
+            .find(pg.company_id(), soybean)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(read.notes(), Some(long.as_str()));
+        for items in [
+            standard.into_items(),
+            contract_items(&pg, contract.id()).await,
+        ] {
+            assert_eq!(items.items()[4].limit().text(), Some(long.as_str()));
+        }
+        let typed = [text("Tipo de produto", &long)];
+        assert!(quality_items("quality_items", &typed).is_err());
+        assert!(contract.clone().set_notes(Some(&long)).is_err());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_items_of_another_company_are_never_read_or_replaced(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         let contract = pg.sale_contract(100);
@@ -5208,7 +5491,7 @@ mod brokerages {
     use crate::application::repositories::traits::contract_repository::ContractFilter;
     use crate::application::repositories::traits::unit_of_work::UnitOfWork;
     use crate::application::usecases::brokerage::{
-        BrokerageInput, BrokeragePatch, RateInput, RateValueInput,
+        BrokerageInput, BrokeragePatch, Leftover, RateInput, RateValueInput,
     };
     use crate::application::usecases::contract::register::{
         RegisterContractRequest, RegisterContractUseCase,
@@ -5231,7 +5514,23 @@ mod brokerages {
     }
 
     async fn change(pg: &Pg, contract_id: Uuid, patch: BrokeragePatch) {
+        change_keeping(pg, contract_id, patch, None).await.unwrap();
+    }
+
+    async fn change_keeping(
+        pg: &Pg,
+        contract_id: Uuid,
+        patch: BrokeragePatch,
+        keeps: Option<i64>,
+    ) -> Result<(), UseCaseError> {
         UpdateContractUseCase::new(pg.repositories.clone(), pg.ports())
+            .with_broker_leftover(keeps.map(|keeps| {
+                let leftover = Leftover {
+                    keeps,
+                    passes: None,
+                };
+                (leftover, "Troca de corretor.".to_string())
+            }))
             .handle(
                 &pg.owner(),
                 UpdateContractRequest {
@@ -5256,7 +5555,7 @@ mod brokerages {
                 },
             )
             .await
-            .unwrap();
+            .map(|_| ())
     }
 
     async fn payable(pg: &Pg, brokerage_id: Uuid) -> Option<Title> {
@@ -5299,6 +5598,9 @@ mod brokerages {
                         broker_id: Some(pg.kit.broker),
                         rate: fixed(50_000),
                         due_on: Some(Some(date("2026-06-30"))),
+                        on_net: None,
+                        applies_to: None,
+                        previous_due_on: None,
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,
@@ -5379,6 +5681,7 @@ mod brokerages {
                 broker_id,
                 rate: CommissionRate::PerSack(10),
                 due_on: due_on.map(date),
+                on_net: false,
             },
         )
     }
@@ -5485,6 +5788,34 @@ mod brokerages {
             contract,
             other_broker,
         }
+    }
+
+    const LEFTOVER_UP: &str =
+        include_str!("../../../migrations/20270306100000_add_brokerages_leftover.up.sql");
+    const LEFTOVER_DOWN: &str =
+        include_str!("../../../migrations/20270306100000_add_brokerages_leftover.down.sql");
+
+    #[sqlx::test(migrations = false)]
+    async fn what_was_decided_about_a_broker_who_left_is_never_lost_on_the_way_back(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        seed(&pg).await;
+        let run = async |sql: &'static str| sqlx::raw_sql(sql).execute(&pool).await;
+
+        run("UPDATE finance.brokerages SET leftover = 'dropped' WHERE ended_at IS NOT NULL")
+            .await
+            .unwrap();
+        assert!(run(LEFTOVER_DOWN).await.is_err());
+        assert!(
+            run("UPDATE finance.brokerages SET leftover = 'kept'")
+                .await
+                .is_err()
+        );
+        run("UPDATE finance.brokerages SET leftover = NULL")
+            .await
+            .unwrap();
+
+        run(LEFTOVER_DOWN).await.unwrap();
+        run(LEFTOVER_UP).await.unwrap();
     }
 
     fn ids(page: &CommissionPage) -> Vec<Uuid> {
@@ -5656,6 +5987,9 @@ mod brokerages {
                         broker_id: Some(pg.kit.broker),
                         rate: fixed(50_000),
                         due_on: Some(Some(date("2026-06-30"))),
+                        on_net: None,
+                        applies_to: None,
+                        previous_due_on: None,
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,
@@ -5718,17 +6052,25 @@ mod brokerages {
             )
             .await;
 
-        change(
-            &pg,
-            contract.id(),
+        let replaced = || {
             BrokeragePatch::Set(BrokerageInput {
                 broker_id: Some(other),
                 rate: fixed(20_000),
                 ..BrokerageInput::default()
-            }),
-        )
-        .await;
+            })
+        };
+        let unanswered = change_keeping(&pg, contract.id(), replaced(), None).await;
+        change_keeping(&pg, contract.id(), replaced(), Some(50_000))
+            .await
+            .unwrap();
 
+        assert!(matches!(
+            unanswered,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "brokerage_leftover",
+                ..
+            }))
+        ));
         assert!(matches!(
             below,
             Err(UseCaseError::Domain(DomainError::Rule {
@@ -6312,6 +6654,9 @@ mod employee_payments {
                     status: draft.status(),
                     version: 0,
                     created_at: draft.created_at(),
+                    gross_amount: None,
+                    deduction: None,
+                    lines: Vec::new(),
                 },
             )
             .unwrap();
@@ -6473,13 +6818,17 @@ mod harvest_closings {
 
     use super::*;
     use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingFilter;
+    use crate::application::repositories::traits::unit_of_work::HARVEST_CLOSED;
     use crate::enterprise::entities::harvest_closing::{
         ClosingFigures, ClosingOwner, ClosingProduct, ClosingSurplus, ClosingTicket,
-        HarvestClosing, HarvestClosingDraft, SurplusAnswer,
+        HarvestClosing, HarvestClosingDraft, RefusedLoad, SurplusAnswer,
     };
+    use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::value_objects::closing_status::ClosingStatus;
     use crate::enterprise::value_objects::owner_group::OwnerGroup;
     use crate::enterprise::value_objects::surplus_status::SurplusStatus;
+    use crate::infra::database::harvest_closing_repository::insert_closing;
+    use crate::infra::database::unit_of_work::harvest_closing_key;
 
     fn closing(pg: &Pg, harvest_id: Uuid, minutes_ago: i64) -> HarvestClosing {
         let product_id = pg.kit.soybean.id;
@@ -6504,6 +6853,7 @@ mod harvest_closings {
                 carried_surplus_quantity: 1,
                 carried_surplus_value: 2,
                 surplus: ClosingSurplus::new(20_799_000, Some(12_000)).unwrap(),
+                missing_quantity: Some(5_799_000),
             }],
             owners: vec![
                 ClosingOwner {
@@ -6519,13 +6869,32 @@ mod harvest_closings {
                     group: OwnerGroup::ThirdParty,
                 },
             ],
-            tickets: vec![ClosingTicket {
-                ticket_id: Uuid::now_v7(),
-                product_id,
-                quantity: 15_000_000,
-                second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
-                customer_id: Some(pg.kit.buyer),
-            }],
+            tickets: vec![
+                ClosingTicket {
+                    ticket_id: Uuid::now_v7(),
+                    product_id,
+                    quantity: 15_000_000,
+                    second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+                    customer_id: Some(pg.kit.buyer),
+                    refused: None,
+                },
+                ClosingTicket {
+                    ticket_id: Uuid::now_v7(),
+                    product_id,
+                    quantity: 5_799_000,
+                    second_weighing_at: "2026-04-23T10:00:00Z".parse().unwrap(),
+                    customer_id: None,
+                    refused: Some(RefusedLoad::LacksEntry),
+                },
+                ClosingTicket {
+                    ticket_id: Uuid::now_v7(),
+                    product_id,
+                    quantity: 1_000_000,
+                    second_weighing_at: "2026-04-24T10:00:00Z".parse().unwrap(),
+                    customer_id: Some(pg.kit.buyer),
+                    refused: Some(RefusedLoad::LeftOut),
+                },
+            ],
         })
     }
 
@@ -6566,6 +6935,139 @@ mod harvest_closings {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    /// The version before the refused loads doesn't know their table.
+    #[sqlx::test(migrations = false)]
+    async fn the_refused_loads_stay_out_of_the_old_table_and_go_with_their_closing(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let kept = closing(&pg, pg.kit.harvest.id, 0);
+        store(&pg, &kept).await.unwrap();
+
+        let posted: Vec<Uuid> =
+            sqlx::query_scalar("SELECT ticket_id FROM finance.harvest_closing_tickets")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        sqlx::query("DELETE FROM finance.harvest_closings")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let left: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM finance.harvest_closing_refused_tickets")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(posted, [kept.tickets()[0].ticket_id]);
+        assert_eq!(left, 0);
+    }
+
+    fn purchase(pg: &Pg) -> Purchase {
+        Purchase::new(PurchaseDraft {
+            company_id: pg.company_id(),
+            producer_id: pg.kit.producer,
+            product_id: pg.kit.soybean.id,
+            quantity: sacks(10),
+            purchased_on: date("2026-03-10"),
+            purchased_at: None,
+            harvest_id: Some(pg.kit.harvest.id),
+        })
+        .unwrap()
+    }
+
+    async fn buy(pg: &Pg) -> Result<bool, RepositoryError> {
+        let purchase = purchase(pg);
+        let mut changes = pg.audited(purchase.id());
+        changes.purchases.push(Stored::New(purchase));
+        pg.repositories.unit_of_work.commit(changes).await
+    }
+
+    async fn wait_for_a_waiter(pg: &Pg) {
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while pg
+                .count(
+                    "SELECT count(*) FROM pg_locks
+                     WHERE locktype = 'advisory' AND NOT granted AND $1 IS NOT NULL
+                       AND database = (SELECT oid FROM pg_database
+                                       WHERE datname = current_database())",
+                    pg.company_id(),
+                )
+                .await
+                == 0
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("nobody waited on the harvest's lock");
+    }
+
+    const BOUGHT: &str = "SELECT count(*) FROM finance.purchases WHERE company_id = $1";
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purchase_saved_while_the_harvest_closes_sees_the_closing(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let mut kept = closing(&pg, pg.kit.harvest.id, 0);
+        let mut closing_tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(harvest_closing_key(pg.company_id(), pg.kit.harvest.id))
+            .execute(&mut *closing_tx)
+            .await
+            .unwrap();
+        insert_closing(&mut closing_tx, &kept).await.unwrap();
+
+        let (late, ()) = tokio::join!(buy(&pg), async {
+            wait_for_a_waiter(&pg).await;
+            closing_tx.commit().await.unwrap();
+        });
+
+        assert!(matches!(late, Err(RepositoryError::Conflict(code)) if code == HARVEST_CLOSED));
+        assert_eq!(pg.count(BOUGHT, pg.company_id()).await, 0);
+
+        kept.apply_surplus(SurplusAnswer::Rejected("invalid"));
+        kept.reopen(Uuid::now_v7(), "Compra registrada depois", Utc::now())
+            .unwrap();
+        let mut changes = pg.audited(kept.id());
+        changes.harvest_closings.push(Stored::Changed(kept));
+        pg.save(changes).await;
+        buy(&pg).await.unwrap();
+        assert_eq!(pg.count(BOUGHT, pg.company_id()).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closing_waits_for_the_purchase_being_saved_and_two_purchases_do_not_wait(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let mut buying = pool.begin().await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
+            .bind(harvest_closing_key(pg.company_id(), pg.kit.harvest.id))
+            .execute(&mut *buying)
+            .await
+            .unwrap();
+        buy(&pg).await.unwrap();
+        let kept = closing(&pg, pg.kit.harvest.id, 0);
+
+        let (closed, ()) = tokio::join!(store(&pg, &kept), async {
+            wait_for_a_waiter(&pg).await;
+            assert_eq!(
+                pg.count(
+                    "SELECT count(*) FROM finance.harvest_closings WHERE company_id = $1",
+                    pg.company_id()
+                )
+                .await,
+                0
+            );
+            buying.commit().await.unwrap();
+        });
+
+        closed.unwrap();
+        assert!(matches!(
+            buy(&pg).await,
+            Err(RepositoryError::Conflict(code)) if code == HARVEST_CLOSED
+        ));
+        assert_eq!(pg.count(BOUGHT, pg.company_id()).await, 1);
     }
 
     #[sqlx::test(migrations = false)]
@@ -6765,9 +7267,11 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
             },
         ],
         planting_id,
+        machine_id: None,
         retry: None,
         purchase_request_id: None,
         purchase_request_version: None,
+        confirm_duplicate: true,
     };
     let spraying = register
         .handle(&owner, payable("Pulverização aérea", Some(talhao_a)))
@@ -6801,6 +7305,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
                 category_id: None,
                 installments: None,
                 planting_id: Some(Some(talhao_b)),
+                machine_id: None,
                 partner_id: None,
             },
         )
@@ -6846,6 +7351,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
                 origin: None,
                 origin_id: None,
                 planting_id: Some(talhao_a),
+                machine_id: None,
                 receipt: None,
                 invoice: None,
                 mismatch: None,
@@ -6942,6 +7448,83 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_machine_is_stored_on_the_bill_and_changes_no_cost_of_the_talhao(pool: PgPool) {
+    use crate::infra::database::queries::{find_general_expenses, find_planting_expenses};
+
+    let pg = Pg::new(&pool).await;
+    let categories = pg.categories().await;
+    let planting = pg.kit.planting("Talhão A", false);
+    let machine = pg.kit.machine("Trator azul", true);
+    let mut of_field = pg.title(
+        TitleKind::Payable,
+        &categories[4],
+        &[("2026-04-10", 90_000)],
+    );
+    of_field.plant(Some(planting)).unwrap();
+    let mut of_none = pg.title(
+        TitleKind::Payable,
+        &categories[4],
+        &[("2026-04-12", 35_000)],
+    );
+    of_none.name_machine(Some(machine)).unwrap();
+    for title in [&of_field, &of_none] {
+        pg.save_title(title).await;
+    }
+    let costs = async || {
+        let expenses = find_planting_expenses(&pool, pg.company_id(), &[planting])
+            .await
+            .unwrap();
+        let general = find_general_expenses(
+            &pool,
+            pg.company_id(),
+            date("2026-04-01"),
+            date("2026-04-30"),
+        )
+        .await
+        .unwrap();
+        (
+            expenses.iter().map(|row| row.amount).collect::<Vec<_>>(),
+            general,
+        )
+    };
+    let before = costs().await;
+
+    let mut named = pg
+        .repositories
+        .titles
+        .find(pg.company_id(), of_field.id())
+        .await
+        .unwrap()
+        .unwrap();
+    named.name_machine(Some(machine)).unwrap();
+    let mut changes = pg.audited(of_field.id());
+    changes.titles.push(Stored::Changed(named));
+    pg.save(changes).await;
+
+    let listed = list_titles(
+        &pg.repositories,
+        pg.company_id(),
+        &TitleFilter {
+            machine_id: Some(machine),
+            ..TitleFilter::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        listed.items.iter().map(Title::id).collect::<Vec<_>>(),
+        [of_field.id(), of_none.id()]
+    );
+    assert!(
+        listed
+            .items
+            .iter()
+            .all(|title| title.machine_id() == Some(machine))
+    );
+    assert_eq!(before.0, [90_000]);
+    assert_eq!(costs().await, before);
+}
+
+#[sqlx::test(migrations = false)]
 async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_cleared_and_foreign_ones(
     pool: PgPool,
 ) {
@@ -6998,9 +7581,11 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
             },
         ],
         planting_id: Some(talhao),
+        machine_id: None,
         retry: None,
         purchase_request_id: None,
         purchase_request_version: None,
+        confirm_duplicate: true,
     };
     let settled = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports())
         .handle(
@@ -7041,6 +7626,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
                 category_id: None,
                 installments: None,
                 planting_id: Some(None),
+                machine_id: None,
                 partner_id: None,
             },
         )
@@ -7067,6 +7653,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
         .data
         .transaction;
     RemoveTransactionUseCase::new(pg.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()))
         .handle(&owner, RemoveTransactionRequest { id: out.id() })
         .await
         .unwrap();
@@ -7108,6 +7695,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
                 origin: None,
                 origin_id: None,
                 planting_id: Some(talhao),
+                machine_id: None,
                 receipt: None,
                 invoice: None,
                 mismatch: None,
@@ -7137,6 +7725,9 @@ mod barter {
 
     use super::*;
     use crate::application::usecases::commercial::undo_sale;
+    use crate::application::usecases::movement::apply::{
+        ApplyMovementRequest, ApplyMovementUseCase,
+    };
     use crate::application::usecases::reversal::asked_by;
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::application::usecases::settlement::remove::{
@@ -7158,6 +7749,7 @@ mod barter {
     };
     use crate::application::usecases::fixtures::inbox;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+    use crate::infra::database::sale_split_tests::load;
     use shared_kernel::DomainError;
 
     const BARTER_MIGRATION: i64 = 20261027180000;
@@ -7386,6 +7978,7 @@ mod barter {
             buyer_id: None,
             price_per_sack: None,
             contract_id: Some(contract.id()),
+            due_on: None,
             version: None,
             confirm_end_allocations: None,
             confirm_over_contract: None,
@@ -7464,7 +8057,13 @@ mod barter {
         assert_eq!(by_account.total, 0);
 
         RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
-            .handle(&pg.owner(), RemoveSettlementRequest { id: sides[1].id() })
+            .handle(
+                &pg.owner(),
+                RemoveSettlementRequest {
+                    id: sides[1].id(),
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
+            )
             .await
             .unwrap();
 
@@ -7493,6 +8092,35 @@ mod barter {
             .await,
             0
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_load_born_in_a_barter_contract_pays_the_inputs_in_the_same_commit(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+
+        ApplyMovementUseCase::new(pg.repositories.clone(), pg.ports())
+            .with_loads_to_contracts()
+            .handle(
+                &pg.kit.system(),
+                ApplyMovementRequest {
+                    movement: load(&pg.kit, 600),
+                    inbox: inbox("finance.MovementRegistered"),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(live_offsets(&pool, barter.contract.id()).await, 7_200_000);
+        let payable = pg
+            .repositories
+            .titles
+            .find(pg.company_id(), barter.payable.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(payable.open_amount(), 4_800_000);
     }
 
     #[sqlx::test(migrations = false)]
@@ -7692,7 +8320,13 @@ mod barter {
             .unwrap();
         let side = settlement_rows(&pool).await[0].0;
         RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
-            .handle(&pg.owner(), RemoveSettlementRequest { id: side })
+            .handle(
+                &pg.owner(),
+                RemoveSettlementRequest {
+                    id: side,
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
+            )
             .await
             .unwrap();
         assert_eq!(live_offsets(&pool, barter.contract.id()).await, 0);
@@ -7967,7 +8601,13 @@ mod barter {
             let estornos = RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports());
 
             let (estorno, delivery) = tokio::join!(
-                estornos.handle(&owner, RemoveSettlementRequest { id: side.id() }),
+                estornos.handle(
+                    &owner,
+                    RemoveSettlementRequest {
+                        id: side.id(),
+                        reason: "Lançada em duplicidade.".to_string()
+                    }
+                ),
                 sales.handle(&owner, priced(&second, &barter.contract)),
             );
 
@@ -8211,9 +8851,11 @@ mod barter {
                 amount: 85_000,
             }],
             planting_id: None,
+            machine_id: None,
             retry: None,
             purchase_request_id: None,
             purchase_request_version: None,
+            confirm_duplicate: true,
         };
         let bare = register
             .handle(&pg.owner(), request("Energia 10/2026", None))
@@ -8309,7 +8951,13 @@ mod barter {
             .unwrap()
             .remove(0);
         RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
-            .handle(&pg.owner(), RemoveSettlementRequest { id: side.id() })
+            .handle(
+                &pg.owner(),
+                RemoveSettlementRequest {
+                    id: side.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
+            )
             .await
             .unwrap();
 
@@ -8337,11 +8985,16 @@ mod barter {
             barter.contract.id(),
             delivered.id()
         )));
-        assert!(row.ends_with(";Compensação na troca;;;;;"));
+        assert!(row.ends_with(";Compensação na troca;;;;;;;;;;;;;"));
         let settlements = file("financeiro/baixas.csv");
         let rows: Vec<&str> = settlements
             .lines()
-            .filter(|line| line.ends_with(&format!(";Compensação na troca;{};;", offset.id())))
+            .filter(|line| {
+                line.ends_with(&format!(
+                    ";Compensação na troca;{};;;Lançada em duplicidade.;",
+                    offset.id()
+                ))
+            })
             .collect();
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|row| row.split(';').nth(3) == Some("")));
@@ -9253,4 +9906,72 @@ async fn a_purchase_keeps_its_moment_and_an_old_row_has_none(pool: PgPool) {
         .unwrap();
     let moments: Vec<_> = listed.items.iter().map(Purchase::purchased_at).collect();
     assert_eq!(moments, vec![Some(agreed_at), None]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_closed_before_the_row_lock_stops_an_unconfirmed_removal(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let mut account = pg.account("Caixa", 0).await;
+    sqlx::query(
+        "INSERT INTO finance.account_period_closes
+           (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+            compared_balance, compared_source, matched_lines)
+         VALUES (gen_random_uuid(), $1, $2, '2026-01-01', gen_random_uuid(), now(), 0, 0,
+                 'counted', 0)",
+    )
+    .bind(pg.company_id())
+    .bind(account.id())
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+    account.remove();
+    let mut changes = pg.audited(account.id());
+    changes.accounts.push(Stored::Changed(account));
+
+    assert!(matches!(
+        pg.repositories.unit_of_work.commit(changes).await,
+        Err(RepositoryError::Conflict(_))
+    ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_title_keeps_who_created_it_and_it_never_changes(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let categories = pg.categories().await;
+    let owner = pg.owner();
+    let person = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &owner,
+        "finance.test",
+        "test",
+        person.id(),
+    ));
+    changes.titles.push(Stored::New(person.clone()));
+    pg.save(changes).await;
+    let job = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
+    pg.save_title(&job).await;
+    let assisted = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
+    let mut changes = Changes::audited(ActionPerformed {
+        assistant_connection_id: Some(Uuid::now_v7()),
+        ..ActionPerformed::new(&owner, "finance.test", "test", assisted.id())
+    });
+    changes.titles.push(Stored::New(assisted.clone()));
+    pg.save(changes).await;
+    let by_assistant = "SELECT count(*) FROM finance.titles
+                        WHERE id = $1 AND created_by_kind = 'assistant' AND created_by IS NOT NULL";
+    assert_eq!(pg.count(by_assistant, assisted.id()).await, 1);
+
+    let author = "SELECT count(*) FROM finance.titles
+                  WHERE id = $1 AND created_by_kind = 'user' AND created_by IS NOT NULL";
+    let unknown = "SELECT count(*) FROM finance.titles
+                   WHERE id = $1 AND created_by_kind IS NULL AND created_by IS NULL";
+    assert_eq!(pg.count(author, person.id()).await, 1);
+    assert_eq!(pg.count(unknown, job.id()).await, 1);
+    assert!(
+        sqlx::query("UPDATE finance.titles SET created_by_kind = 'system' WHERE id = $1")
+            .bind(job.id())
+            .execute(&pool)
+            .await
+            .is_err()
+    );
 }

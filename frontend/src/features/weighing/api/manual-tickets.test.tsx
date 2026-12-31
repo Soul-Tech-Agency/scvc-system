@@ -3,6 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
+import { WAITING_LOADS_KEY } from "@/lib/records/waiting-loads";
 import { createTestQueryClient } from "@/test/render";
 
 import { aManualTicket, serveManual } from "../test/manual";
@@ -20,10 +21,11 @@ function wrapperWith() {
 }
 
 describe("manual tickets API", () => {
-  it("registers, caches the ticket and invalidates the lists", async () => {
+  it("registers, caches the ticket and invalidates the lists and the waiting loads", async () => {
     const served = serveManual();
     const { queryClient, wrapper } = wrapperWith();
     queryClient.setQueryData(ticketKeys.list({}), { data: [], meta: { page: 1, per_page: 20, total: 0 } });
+    queryClient.setQueryData(WAITING_LOADS_KEY, null);
     const { result } = renderHook(() => useRegisterManualTicket(), { wrapper });
 
     const { ticket } = await result.current.mutateAsync({
@@ -43,6 +45,7 @@ describe("manual tickets API", () => {
     expect(served.created).toHaveLength(1);
     expect(queryClient.getQueryData(ticketKeys.detail(ticket.id))).toEqual(ticket);
     expect(queryClient.getQueryState(ticketKeys.list({}))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(WAITING_LOADS_KEY)?.isInvalidated).toBe(true);
   });
 
   it("checks duplicates only when there is a body", async () => {

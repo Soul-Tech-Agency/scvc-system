@@ -9,6 +9,7 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { renderPage } from "../../test/helpers";
+import { anAttachment } from "../../test/signed-copies";
 import {
   CONTRACT_ID,
   STATEMENT_ID,
@@ -18,7 +19,7 @@ import {
   aTicket,
 } from "../test/factories";
 import { apiError, serveLinks, serveServiceContract, serveShortfallCharges, serveStatements } from "../test/serve";
-import { ServiceContractPage } from "./service-contract-page";
+import { ServiceContractPage, closedNotice } from "./service-contract-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -54,7 +55,7 @@ describe("ServiceContractPage", () => {
     });
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
 
-    expect(await screen.findByRole("heading", { name: "Isenção da taxa de retirada" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Isenção da taxa de secagem e limpeza" })).toBeInTheDocument();
     expect(screen.getByText(/até as sacas medidas neste contrato\. O que passar paga a taxa\.$/)).toBeInTheDocument();
     expect(screen.queryByText("Isenção vale até")).not.toBeInTheDocument();
   });
@@ -67,7 +68,7 @@ describe("ServiceContractPage", () => {
     expect(screen.getByText("Limpeza · R$ 1,50 por saca")).toBeInTheDocument();
     expect(screen.getByText("Secagem · R$ 1,00 por saca por ponto acima de 14%")).toBeInTheDocument();
     expect(screen.getByText("Cada medição é cobrada 30 dias depois dela.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Isenção da taxa de retirada" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Isenção da taxa de secagem e limpeza" })).toBeInTheDocument();
     expect(screen.queryByText("Mudar a isenção")).not.toBeInTheDocument();
     expect(screen.getByText("24% da estimativa")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Tickets vinculados (4)" })).toBeInTheDocument();
@@ -78,7 +79,7 @@ describe("ServiceContractPage", () => {
     expect(screen.getAllByText("Ticket removido").length).toBeGreaterThan(0);
     expect(await screen.findByRole("heading", { name: "Medições (2)" })).toBeInTheDocument();
     expect(screen.getAllByText("Estornada").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Removida.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Desfeita com o estorno.").length).toBeGreaterThan(0);
     expect(screen.getAllByText("vence 24/12/2026").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: "Gerar medição" })[0]).toHaveAttribute(
       "href",
@@ -93,17 +94,47 @@ describe("ServiceContractPage", () => {
     });
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
     expect(await screen.findByText("1 ticket alterado depois da medição")).toBeInTheDocument();
+    expect(screen.getByText("Estorne a medição e cobre de novo. A medição já feita não muda sozinha.")).toBeInTheDocument();
     expect(screen.getByText("Ticket 48213")).toBeInTheDocument();
     expect(screen.getByText("Só os primeiros 1.000 tickets cobrados foram conferidos.")).toBeInTheDocument();
+  });
+
+  it("sends who can't bill again or reverse a baixa to who can", async () => {
+    setup({
+      flagged_tickets: [{ ticket_id: BILLED_TICKET.id, scale_code: "48213", statement_id: STATEMENT_ID, code: "ticket_changed_after_billing" }],
+    });
+    serveStatements([aStatement({ title_status: "partial", title_has_settlements: true })]);
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />, {
+      membership: restrictedTo("service_contract:read", "service_statement:read", "service_statement:delete"),
+    });
+    const billAgain = "Peça a quem pode estornar a medição e cobrar de novo.";
+    expect(await screen.findByText(`${billAgain} A medição já feita não muda sozinha.`)).toBeInTheDocument();
+    expect((await screen.findAllByTitle(billAgain)).length).toBeGreaterThan(0);
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da medição de 24/11/2026" }));
+    expect(await screen.findByRole("menuitem", { name: /^Estornar/ })).toHaveAccessibleDescription(
+      "A conta a receber desta medição já tem baixa. Para estornar a medição, peça a quem pode estornar antes as baixas.",
+    );
   });
 
   it("explains a closed contract and offers to reopen it", async () => {
     setup({ status: "closed", closed_at: "2026-11-20T15:00:00Z" });
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
     expect(await screen.findByText(/Este contrato foi encerrado em 20\/11\/2026/)).toBeInTheDocument();
+    expect(closedNotice("2027-01-01T01:30:00Z")).toContain("encerrado em 31/12/2026.");
     expect(screen.getByRole("button", { name: "Reabrir contrato" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Gerar medição" })).not.toBeInTheDocument();
+  });
+
+  it("leaves to the owner the removal of a closed contract's signed copy", async () => {
+    setup({ status: "closed", closed_at: "2026-12-01T12:00:00Z", signed: true, attachments: [anAttachment()] });
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />, {
+      membership: restrictedTo("service_contract:read", "service_contract:update"),
+    });
+    expect(await screen.findByText("Contrato encerrado: só o dono remove uma via assinada.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ações da via contrato-004-2026-1.pdf" }));
+    expect(await screen.findByRole("menuitem", { name: "Baixar" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Remover" })).not.toBeInTheDocument();
   });
 
   it("disables Remover while there are tickets or statements", async () => {

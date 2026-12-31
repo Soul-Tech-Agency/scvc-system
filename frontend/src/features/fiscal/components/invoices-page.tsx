@@ -46,6 +46,7 @@ import { isForbidden } from "../lib/page-errors";
 import { hiddenChips, phoneChips } from "@/lib/filter-chip-sources";
 import { InvoiceDirectionBadge, InvoiceKindBadge, InvoiceSituation, NoOperationBadge, NoteMarkBadges } from "./fiscal-badges";
 import { InvoiceRowActions } from "./invoice-actions";
+import { InvoicesNav } from "./fiscal-section-nav";
 import { OperationText, useOperationTarget } from "./operation-link";
 import { CreateLink, FilteredEmpty, ListCount } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
@@ -212,6 +213,7 @@ function NoteCell({ invoice }: { invoice: Invoice }) {
           </span>
         )}
       </span>
+      {invoice.late_remark ? <span className="text-muted-foreground whitespace-normal">{invoice.late_remark}</span> : null}
     </span>
   );
 }
@@ -402,6 +404,7 @@ function InvoicesList() {
           ) : null
         }
       />
+      <InvoicesNav />
       <AttentionStrip title={INVOICES_TEXTS.strip} lines={attention.lines} className="mb-4" />
       <div className="mb-4 flex flex-col gap-3">
         <FilterBar<FilterValues>
@@ -535,6 +538,7 @@ function InvoicesList() {
                   {invoice.direction === "received" && !invoice.operation ? <NoOperationBadge /> : null}
                 </span>
                 {isIssued(invoice) ? <InvoiceSituation invoice={invoice} /> : null}
+                {invoice.late_remark ? <span className="text-muted-foreground">{invoice.late_remark}</span> : null}
               </div>
               <InvoiceRowActions invoice={invoice} onRemove={() => askRemove(invoice)} />
             </div>

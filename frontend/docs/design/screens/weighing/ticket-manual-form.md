@@ -8,20 +8,20 @@ Names of API fields and calls follow ADR 0049 (`docs/adr/0049-manual-tickets-sto
 
 ## Purpose
 
-Put into the system a load the scale did not register, with the same structure as a scale ticket, so the producer's balance and the stock include it. One job: type what the paper says, say why it is being typed by hand, and register. The ticket goes to the stock in the same request, exactly like a scale ticket (AC-1, AC-13), and the person lands on the ticket to watch the stock answer.
+Put into the system a load the scale did not register, with the same structure as a scale ticket, so the producer's balance and the stock include it. One job: type what the paper says and register. **The paper does not always have everything, so only the direction, the product, whose grain it is, the plate, the weights and the date are asked** (user, 2026-12-29, BAL-43); the rest waits in one closed group, "Mais dados (opcional)". The ticket goes to the stock in the same request, exactly like a scale ticket (AC-1, AC-13), and the person lands on the ticket to watch the stock answer.
 
 What the page adds to a plain form, because a typed weight is easier to get wrong than the scale's:
 
 1. A **review step** that says in words what the stock will receive, before anything is saved.
 2. A **confirmation from 60.000 kg gross** and a **refusal above 100.000 kg** (AC-8).
 3. A **warning of a possible duplicate** (same tractor plate, same direction, same day), which never blocks (AC-26).
-4. A **reason** that is always chosen, never defaulted (AC-7): it is what the owner reads when he audits typed weights.
+4. A **reason**, optional since BAL-43 (AC-7): it is what the owner reads when he audits typed weights. A ticket saved without one says "Não informado".
 
-Not on this page, by decision: "Pesagem avulsa" (AC-11), a scale, a scale code, a ticket code typed by hand (the number is the system's, `M-{n}`, AC-5). Left room, not designed: **discounts** (S2, AC-12), the **photo or PDF of the paper ticket** (S3, AC-25).
+Not on this page, by decision: "Pesagem avulsa" (AC-11), a scale, a scale code, a ticket code typed by hand (the number is the system's, `M-{n}`, AC-5). Left room, not designed: the **photo or PDF of the paper ticket** (S3, AC-25).
 
 ## Why steps
 
-The form has 17 questions (5 in step 1, 4 in step 2, 3 in step 3, 5 in step 4, the list of trailer plates counted as one), far above the 6 of 6.20, so it is a `StepForm` with a review (4 data steps and the review make the limit of 5). The clerk who types many tickets is protected by the rules of 6.20: Enter continues, the form opens on the first step with a required question empty, and "Registrar e adicionar outro" keeps what repeats (see "Register and add another").
+The form asks 7 questions, 8 on a Saída (4 in step 1, plus Cliente on a Saída; 3 in step 2), and the closed group, which counts as one (6.20): above the limit of 6, so it is a `StepForm`. It has two data steps and **keeps the review**, although 6.20 asks for one only from three: the duplicate warning, the closed-harvest answer and the sentence of what the stock receives are on it, and they work as before (AC-10, AC-26). The clerk who types many tickets is protected by the rules of 6.20: Enter continues, the form opens on the first step with a required question empty, and "Registrar e adicionar outro" keeps what repeats (see "Register and add another").
 
 ```mermaid
 flowchart TD
@@ -45,7 +45,7 @@ flowchart TD
 
 ## Layout
 
-Steps (names are used in the progress, the `h2`, and the review): **1 O ticket**, **2 As pesagens**, **3 Motivo e documento**, **4 Transporte e partes (opcional)**, **5 Conferir**. The optional-only step is the last data step (6.20).
+Steps (names are used in the progress, the `h2`, and the review): **1 O ticket**, **2 As pesagens**, **3 Conferir**. What is optional is at the end of step 2, in "Mais dados (opcional)"; only the Cliente of a Saída is in step 1.
 
 Desktop, step 1:
 
@@ -54,32 +54,33 @@ Desktop, step 1:
 | Tickets / Novo ticket manual                                                     |
 |                                                                                  |
 | Novo ticket manual                                                               |
-| Para a carga que a balança não registrou. O ticket entra no estoque como o da    |
-| balança.                                                                         |
+| Para a carga que a balança não registrou. O ticket só entra no estoque depois    |
+| que um responsável aprovar.                                                      |
 |                                                                                  |
-|  (1) O ticket --- ( 2 ) As pesagens --- ( 3 ) Motivo e documento                 |
-|                    --- ( 4 ) Transporte e partes --- ( 5 ) Conferir              |
+|  (1) O ticket --- ( 2 ) As pesagens --- ( 3 ) Conferir                           |
 |                                                                                  |
-| Etapa 1 de 5                                                    [ X Cancelar ]   |
+| Etapa 1 de 3                                                    [ X Cancelar ]   |
 | O ticket                                                                         |
 |                                                                                  |
 | Sentido                                                                          |
 | (o) Entrada   ( ) Saída                                                          |
 | Produto                                       Produtor                           |
 | [ Soja                              v ]       [ João da Silva                 v ] |
-| Só aparecem produtos medidos em quilos.       Cliente (opcional)                  |
-| Safra (opcional)                              [ Escolha o cliente             v ] |
-| [ Deixar o estoque escolher         v ]                                          |
-| Sem escolher, o estoque usa a safra do período do ticket.                        |
+| Só aparecem produtos medidos em quilos.       O dono do grão que entra.          |
+| Placa do cavalo                                                                  |
+| [ ABC1D23___ ]                                                                   |
+| Letras e números, sem espaço ou hífen. Exemplo: ABC1D23.                         |
 |                                                                                  |
 |                                                              [ Continuar ]       |
 +----------------------------------------------------------------------------------+
 ```
 
-Desktop, step 2 (the live line is the only calculation):
+On a **Saída** the help under Produtor is "O dono do grão que sai.", and **Cliente (opcional)** comes right after it ("Quem recebe o grão."): grain can't leave without an owner, and the person who takes it is the other client.
+
+Desktop, step 2 (the live line is the only calculation), with the group closed:
 
 ```
-| Etapa 2 de 5                                                    [ X Cancelar ]   |
+| Etapa 2 de 3                                                    [ X Cancelar ]   |
 | As pesagens                                                                      |
 | Os horários são os de Brasília. O que está no ticket de papel.                   |
 |                                                                                  |
@@ -87,56 +88,51 @@ Desktop, step 2 (the live line is the only calculation):
 | [ 32.500 ] kg                                 [ 14.500 ] kg                      |
 | Peso líquido 18.000 kg (300 sc)                                                  |
 |                                                                                  |
-| 2ª pesagem (a que fecha o ticket)             1ª pesagem (opcional)              |
-| [ 15/12/2026 ][cal] [ 09:12 ]                 [ dd/mm/aaaa ][cal] [ hh:mm ]      |
-| Data e hora da saída da balança.              Se ficar vazia, vale a 2ª pesagem. |
+| 2ª pesagem                                                                       |
+| [ 15/12/2026 ][cal] [ 09:12 ]                                                    |
+| A data e a hora em que a balança fechou o ticket.                                |
+|                                                                                  |
+| > Mais dados (opcional)                                                          |
+|   Descontos, safra, 1ª pesagem, motivo, documento, cliente e transporte.         |
 |                                                                                  |
 |                                              [ Voltar ] [ Continuar ]            |
 ```
 
-Step 3:
+The same group open (Entrada of a grain product):
 
 ```
-| Etapa 3 de 5                                                    [ X Cancelar ]   |
-| Motivo e documento                                                               |
-| Por que o ticket foi digitado? Isso fica registrado com o seu nome.              |
-|                                                                                  |
-| Motivo do ticket manual                                                          |
+| v Mais dados (opcional)                                                          |
+| Descontos (opcional)                                                             |
+| [ Umidade  % ]          [ Impureza  % ]          [ Ardido  % ]                   |
+| [ Quebrado % ]          [ Avariado  % ]                                          |
+| Safra (opcional)                              1ª pesagem (opcional)              |
+| [ Deixar o estoque escolher         v ]       [ dd/mm/aaaa ][cal] [ 00:00 ]      |
+| Sem escolher, o estoque usa a safra do        Se ficar vazia, vale a hora da 2ª  |
+| período do ticket.                            pesagem.                           |
+| Motivo do ticket manual (opcional)                                               |
+| (o) Não informado                                                                |
 | ( ) Balança fora do ar                                                           |
 | ( ) Pesado em outra balança                                                      |
 | ( ) Ticket antigo em papel                                                       |
 | ( ) Outro                                                                        |
-|     Explique o motivo   (só com «Outro»)                                         |
-|     [ ______________________________________________ ]   0/200                  |
-|     Escreva pelo menos 10 caracteres.                                            |
-|                                                                                  |
+|     Explique o motivo   (só com “Outro”)                                         |
+|     [ ______________________________________________ ]                          |
 | Nº do documento de origem (opcional)                                             |
 | [ 8841__________ ]  O número do ticket de papel ou da outra balança.             |
-|                                                                                  |
-|                                              [ Voltar ] [ Continuar ]            |
+| Placas da carreta (opcional)                  Cliente (opcional)                 |
+| [ DEF2G34___ ] [x]  + Adicionar placa         [ Escolha o cliente             v ] |
+| Transportadora (opcional)                     Motorista (opcional)               |
+| [ Escolha a transportadora          v ]       [ Escolha o motorista           v ] |
+| Cerealista (opcional)                                                            |
+| [ Escolha a cerealista              v ]                                          |
 ```
 
-Step 4 (the last data step; `Continuar` works with everything empty):
+On a Saída the group has no Descontos and no Cliente (it is in step 1), and "Na saída, o estoque escolhe a safra." takes the place of Safra.
+
+Step 3, `Conferir`, with a possible duplicate (the review of 6.20 plus the two specific blocks):
 
 ```
-| Etapa 4 de 5                                                    [ X Cancelar ]   |
-| Transporte e partes (opcional)                                                   |
-| Nada aqui é obrigatório. Preencha o que o ticket traz.                           |
-|                                                                                  |
-| Placa do cavalo (opcional)                    Transportadora (opcional)          |
-| [ ABC1D23___ ]                                [ Escolha a transportadora      v ] |
-| Letras e números, sem espaço ou hífen.        Motorista (opcional)               |
-| Placas da carreta (opcional)                  [ Escolha o motorista           v ] |
-| [ DEF2G34___ ] [x]  + Adicionar placa         Cerealista (opcional)              |
-|                                               [ Escolha a cerealista          v ] |
-|                                                                                  |
-|                                              [ Voltar ] [ Continuar ]            |
-```
-
-Step 5, `Conferir`, with a possible duplicate (the review of 6.20 plus the two specific blocks):
-
-```
-| Etapa 5 de 5                                                    [ X Cancelar ]   |
+| Etapa 3 de 3                                                    [ X Cancelar ]   |
 | Conferir                                                                         |
 | Confira os dados. Ainda não foi salvo nada.                                      |
 |                                                                                  |
@@ -148,31 +144,28 @@ Step 5, `Conferir`, with a possible duplicate (the review of 6.20 plus the two s
 |   Sentido     Entrada                                                            |
 |   Produto     Soja                                                               |
 |   Produtor    João da Silva                                                      |
-|   Cliente     —                                                                  |
-|   Safra       O estoque escolhe                                                  |
+|   Placa do cavalo  ABC1D23                                                       |
 | As pesagens                                                       [ Editar ]     |
 |   Peso bruto  32.500 kg      Tara  14.500 kg      Peso líquido  18.000 kg        |
 |   2ª pesagem  15/12/2026 09:12      1ª pesagem  15/12/2026 09:12 (igual à 2ª)    |
-| Motivo e documento                                                [ Editar ]     |
-|   Motivo      Pesado em outra balança                                            |
-|   Documento   8841                                                               |
-| Transporte e partes                                               [ Editar ]     |
-|   Placa do cavalo  ABC1D23      Placas da carreta  DEF2G34                       |
-|   Transportadora   —   Motorista —   Cerealista —                                |
+|   Descontos —   Safra  O estoque escolhe   Motivo  Não informado   Documento —   |
+|   Placas da carreta —   Cliente —   Transportadora —   Motorista —               |
+|   Cerealista —                                                                   |
 |                                                                                  |
-| (i) Ao registrar, o estoque lança a entrada de 18.000 kg de Soja. O ticket       |
-|     recebe o número M-{n} na hora.                                               |
+| (i) Ao registrar, o ticket espera a aprovação de um responsável. Depois dela,    |
+|     o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número     |
+|     na hora.                                                                     |
 |                                                                                  |
 |        [ Voltar ]  [ Registrar e adicionar outro ]  [ Registrar ticket ]         |
 ```
 
-Phone (360 px), step 2: the progress bar and "Etapa 2 de 5", one column at 44 px, the gross weight and the tare one under the other (they are the two numbers the eye compares with the paper, and a side-by-side pair would be under 160 px each), then the 2ª pesagem date and time side by side (date 60%, time 40%), then the 1ª. The sticky bar has "Voltar" and "Continuar". The live line "Peso líquido 18.000 kg (300 sc)" sits right under the tare so it stays above the keyboard.
+Phone (360 px, and down to 320 px), step 2: the progress bar and "Etapa 2 de 3", one column at 44 px, the gross weight and the tare one under the other (they are the two numbers the eye compares with the paper, and a side-by-side pair would be under 160 px each), then the 2ª pesagem date and time side by side (date 60%, time 40%), then the closed group, whose whole row is the button. The sticky bar has "Voltar" and "Continuar". The live line "Peso líquido 18.000 kg (300 sc)" sits right under the tare so it stays above the keyboard.
 
 ```
 +--------------------------------+
 | Novo ticket manual             |
-| Etapa 2 de 5    [ X Cancelar ] |
-| [██████████░░░░░░░░░░]         |
+| Etapa 2 de 3    [ X Cancelar ] |
+| [█████████████░░░░░░░]         |
 | As pesagens                    |
 | Peso bruto                     |
 | [ 32.500            ] kg       |
@@ -181,8 +174,10 @@ Phone (360 px), step 2: the progress bar and "Etapa 2 de 5", one column at 44 px
 | Peso líquido 18.000 kg (300 sc)|
 | 2ª pesagem                     |
 | [15/12/2026 ][cal] [ 09:12 ]   |
-| 1ª pesagem (opcional)          |
-| [dd/mm/aaaa ][cal] [ hh:mm ]   |
+| > Mais dados (opcional)        |
+|   Descontos, safra, 1ª pesagem,|
+|   motivo, documento, cliente   |
+|   e transporte.                |
 |--------------------------------|
 | [ Voltar ]    [ Continuar ]    |
 +--------------------------------+
@@ -192,33 +187,37 @@ On `Conferir` on a phone the groups stack, the duplicate `Alert` is the first th
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `StepForm` (`mode="steps"`, 6.20) with its progress and review, `FieldGroup`, `Field`, `RadioGroup` (direction, reason), `ProductCombobox` (6.12; kilograms only, see the field), `PartnerCombobox` (6.12), `HarvestSelect` (6.12), `QuantityInput` (`base="kg"`, whole kilos), `DateInput` and a time `Input` (7.5), `Input` (plates, document), `Input` (the reason's text, one line), `Button`, `Alert` (duplicate, errors, consequence), `ConfirmDialog` (the weight, below), `LabeledValue`, `Quantity`, `DateTime`, `Spinner`, `Skeleton`, `RequirePermission`, `ForbiddenState`, `NotAvailableState`. Nothing new is created.
+`PageHeader` with `Breadcrumb`, `StepForm` (`mode="steps"`, 6.20) with its progress and review, `FieldGroup`, `Field`, `Collapsible` ("Mais dados", 6.3), `RadioGroup` (direction, reason), `ProductCombobox` (6.12; kilograms only, see the field), `PartnerCombobox` (6.12), `HarvestSelect` (6.12), `QuantityInput` (`base="kg"`, whole kilos), `DateInput` and a time `Input` (7.5), `Input` (plates, document), `Input` (the reason's text, one line), `Button`, `Alert` (duplicate, errors, consequence), `ConfirmDialog` (the weight, below), `LabeledValue`, `Quantity`, `DateTime`, `Spinner`, `Skeleton`, `RequirePermission`, `ForbiddenState`, `NotAvailableState`. Nothing new is created.
 
 ## Fields
 
-"Required" is the default; optional fields end the label with " (opcional)" (6.3). The date and time of a weighing are in Brasília time and sent in ISO 8601 with offset. Names of API fields are those of ADR 0049 (see the top).
+"Required" is the default; optional fields end the label with " (opcional)" (6.3). In the column Step, **+** is "Mais dados (opcional)", the closed group at the end of step 2. The date and time of a weighing are in Brasília time and sent in ISO 8601 with offset. Names of API fields are those of ADR 0049 (see the top).
 
 | Step | Field | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | 1 | Sentido | `RadioGroup`: Entrada, Saída | yes | none (a person chooses; "adicionar outro" keeps it) | "Escolha o sentido." | `direction` (`inbound`, `outbound`) |
 | 1 | Produto | `ProductCombobox`, placeholder "Escolha o produto". Lists only products measured in kilograms: the picker asks for 100 and drops the others on the screen, as `excludeCategories` does (6.12), and says under it "Só aparecem produtos medidos em quilos." | yes | none | "Escolha o produto." · the API's `product_not_in_kilograms`: "O ticket só aceita produto medido em quilos." under the field | `product_id` |
-| 1 | Produtor | `PartnerCombobox`, placeholder "Escolha o produtor", `typeFirst="producer"` (lists the producers, and "Digite para buscar em todos os parceiros."), with the special first option "Estoque da companhia" (no partner; the spec writes "Estoque próprio", Q-M3). The roles `broker`, `employee`, and `supplier` do not exist in this API (Q-M4) | yes | none | "Escolha o produtor ou o estoque da companhia." (the API says "…o estoque próprio.", under the field the screen's own text wins) | `partners.producer` (a partner id) or `own_stock: true`, never both |
-| 1 | Cliente (opcional) | `PartnerCombobox`, `typeFirst="customer"`, clearable | no | none | none | `partners.customer` |
-| 1 | Safra (opcional) | `HarvestSelect` (6.12) over the crop of the product (`GET /harvests?crop=`), first option "Deixar o estoque escolher" (sends `harvest_id: null`), then the harvests newest first, the first marked "Mais recente"; the safra's type on the second line; the help text of the overlap (Q139) when more than one safra of the crop contains the date. **Only for Entrada, a grain product, and `harvest:read`**; otherwise the field is absent. For **Saída**, a line of plain text takes its place: "Na saída, o estoque escolhe a safra." (AC-9). The field appears and goes away with the polite status of 6.3 ("Campos da safra mostrados" / "Campos da safra ocultos"); a product change clears a harvest of another crop | no | "Deixar o estoque escolher" | none; the API's 404 "Safra não encontrada." under the field | `harvest_id` |
+| 1 | Produtor | `PartnerCombobox`, placeholder "Escolha o produtor", `typeFirst="producer"` (lists the producers, and "Digite para buscar em todos os parceiros."), with the special first option "Estoque da companhia" (no partner; the spec writes "Estoque próprio", Q-M3). The roles `broker`, `employee`, and `supplier` do not exist in this API (Q-M4). Help: "O dono do grão que entra." (Entrada; "O cliente, dono do grão." until 2026-12-30: Cliente is another field here), "O dono do grão que sai." (Saída), none before the direction is chosen | yes | none | "Escolha o produtor ou o estoque da companhia." (the API says "…o estoque próprio.", under the field the screen's own text wins) | `partners.producer` (a partner id) or `own_stock: true`, never both |
+| 1 on a Saída, + on an Entrada | Cliente (opcional) | `PartnerCombobox`, `typeFirst="customer"`, clearable. On a Saída, right after Produtor, with the help "Quem recebe o grão."; choosing or leaving Saída is announced ("Campo do cliente mostrado" / "Campo do cliente oculto"), and what was chosen goes along | no | none | none | `partners.customer` |
+| 1 | Placa do cavalo | as in `ticket-correction.md`: uppercase, every character that is not a letter or a digit dropped as typed or pasted, `autocapitalize="characters"`, `autocomplete="off"`; helper "Letras e números, sem espaço ou hífen. Exemplo: ABC1D23." | yes (BAL-43) | empty | "Informe a placa do cavalo." (also with no letter or digit in it) | `tractor_plate` |
 | 2 | Peso bruto | `QuantityInput` `base="kg"`, whole kilos, `inputMode="numeric"`, thousands point as typed, suffix "kg" | yes | none | "Informe o peso bruto." · "Use um número inteiro de quilos." · "O peso bruto não pode ser menor que a tara." · "O peso bruto não pode passar de 100.000 kg." | `gross_weight_kg` |
 | 2 | Tara | same | yes | none | "Informe a tara." · "A tara deve ser maior que zero." | `tare_weight_kg` |
 | 2 | 2ª pesagem | `DateInput` (dd/mm/aaaa, 7.5) and a time `Input` (`hh:mm`, `inputMode="numeric"`), accessible name of the time "Hora da 2ª pesagem". Helper: "A data e a hora em que a balança fechou o ticket." | yes | the date is today (Brasília); the time is empty, so nobody saves a time they did not look at | "Informe a data e a hora da 2ª pesagem." · "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." · "A data da pesagem não pode ser depois de agora." · "A 2ª pesagem não pode ser antes da 1ª." | `second_weighing_at` |
-| 2 | 1ª pesagem (opcional) | the same pair. Helper: "Se ficar vazia, vale a hora da 2ª pesagem." | no | empty | "Informe a data e a hora juntas." (one of the two filled) · "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." · "A data da pesagem não pode ser depois de agora." | `first_weighing_at` (absent when empty: the API uses the 2ª) |
-| 3 | Motivo do ticket manual | `RadioGroup` of four: "Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel", "Outro" (a `fieldset` with this legend) | yes | none, never defaulted (AC-7); "adicionar outro" keeps it | "Escolha o motivo." | `reason` (a code of the list; names by the Architect) |
-| 3 | Explique o motivo | single-line `Input` (as "Não cobrar"; Enter moves on or submits like any `Input`, never inserts a line break), `maxLength` not set so the counter can show an excess, counter "0/200"; **shown only with "Outro"** and announced as 6.3 says ("Campo do motivo mostrado"); the helper "Escreva pelo menos 10 caracteres."; the limits are **two constants** (`MANUAL_REASON_OTHER_MIN` = 10, `MANUAL_REASON_OTHER_MAX` = 200, decided by the user, Q-14 (manual); the API's are the same); the text is trimmed and the length counts characters of the trimmed text; a pasted line break is turned into a space as typed, and a control character is refused with its message; the text is a personal field (it never goes in a toast or a live message) | yes, with "Outro" | empty | "Explique o motivo." · "Use pelo menos 10 caracteres." · "Use no máximo 200 caracteres." · "O motivo não pode ter quebra de linha nem caracteres de controle." | `reason_text` |
-| 3 | Nº do documento de origem (opcional) | `Input`, `autocomplete="off"`, trimmed; helper "O número do ticket de papel ou da outra balança." At most 200 characters (the counter shows "0/200" from 160), no line breaks | no | empty | "Use no máximo 200 caracteres." | `source_document` |
-| 4 | Placa do cavalo (opcional) | as in `ticket-correction.md`: uppercase, every character that is not a letter or a digit dropped as typed or pasted, `autocapitalize="characters"`, `autocomplete="off"`; helper "Letras e números, sem espaço ou hífen. Exemplo: ABC1D23." | no | empty | none | `tractor_plate` |
-| 4 | Placas da carreta (opcional) | the list of the same input, one per plate, each with "Remover a placa {n} da carreta", and the `link` button "Adicionar placa da carreta"; **at most 5 plates**: at 5 the button is disabled and the line "No máximo 5 placas da carreta." shows beside it; a blank slot is dropped on saving | no | none | none | `trailer_plates` |
-| 4 | Transportadora (opcional) | `PartnerCombobox`, `typeFirst="carrier"`, clearable | no | none | none | `partners.carrier` |
-| 4 | Motorista (opcional) | `PartnerCombobox`, `typeFirst="driver"`, clearable | no | none | none | `partners.driver` |
-| 4 | Cerealista (opcional) | `PartnerCombobox`, `typeFirst="grain_merchant"`, clearable | no | none | none | `partners.grain_merchant` |
+| + | Safra (opcional) | `HarvestSelect` (6.12) over the crop of the product (`GET /harvests?crop=`), first option "Deixar o estoque escolher" (sends `harvest_id: null`), then the harvests newest first, the first marked "Mais recente"; the safra's type on the second line; the help text of the overlap (Q139) when more than one safra of the crop contains the date. **Only for Entrada, a grain product, and `harvest:read`**; otherwise the field is absent. For **Saída**, a line of plain text takes its place: "Na saída, o estoque escolhe a safra." (AC-9). A product change clears a harvest of another crop | no | "Deixar o estoque escolher" | none; the API's 404 "Safra não encontrada." under the field | `harvest_id` |
+| + | 1ª pesagem (opcional) | the same pair. Helper: "Se ficar vazia, vale a hora da 2ª pesagem." | no | empty | "Informe a data e a hora juntas." (one of the two filled) · "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." · "A data da pesagem não pode ser depois de agora." | `first_weighing_at` (absent when empty: the API uses the 2ª) |
+| + | Motivo do ticket manual (opcional) | `RadioGroup` of five: "Não informado", "Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel", "Outro" (a `fieldset` with this legend) | no (BAL-43) | "Não informado", which sends no `reason`: the API keeps `other` with that text; choosing it again undoes a choice; "adicionar outro" keeps it | none; an API that still requires it answers "Escolha o motivo." on the field | `reason` (`scale_down`, `other_scale`, `paper_ticket`, `other`; absent without a choice) |
+| + | Explique o motivo | single-line `Input` (as "Não cobrar"; Enter moves on or submits like any `Input`, never inserts a line break), `maxLength` not set, no counter: the limit is never shown until it is reached; **shown only with "Outro"** and announced as 6.3 says ("Campo do motivo mostrado"); the helper "Escreva pelo menos 10 caracteres."; the minimum is `MANUAL_REASON_OTHER_MIN` = 10 and the technical ceiling `TEXT_MAX_LENGTH` = 10.000 (BAL-32, 2026-12-29; the API's are the same); the text is trimmed and the length counts characters of the trimmed text; a pasted line break is turned into a space as typed, and a control character is refused with its message; the text is a personal field (it never goes in a toast or a live message) | yes, with "Outro" | empty | "Explique o motivo." · "Use pelo menos 10 caracteres." · "Use no máximo 10.000 caracteres." · "O motivo não pode ter quebra de linha nem caracteres de controle." | `reason_text` |
+| + | Nº do documento de origem (opcional) | `Input`, `autocomplete="off"`, trimmed; helper "O número do ticket de papel ou da outra balança." At most 60 characters (the counter shows "48/60" from 48), no line breaks | no | empty | "Use no máximo 60 caracteres." | `source_document` |
+| + | Placas da carreta (opcional) | the list of the same input, one per plate, each with "Remover a placa {n} da carreta", and the `link` button "Adicionar placa da carreta"; **at most 5 plates**: at 5 the button is disabled and the line "No máximo 5 placas da carreta." shows beside it; a blank slot is dropped on saving | no | none | none | `trailer_plates` |
+| + | Transportadora (opcional) | `PartnerCombobox`, `typeFirst="carrier"`, clearable | no | none | none | `partners.carrier` |
+| + | Motorista (opcional) | `PartnerCombobox`, `typeFirst="driver"`, clearable | no | none | none | `partners.driver` |
+| + | Cerealista (opcional) | `PartnerCombobox`, `typeFirst="grain_merchant"`, clearable | no | none | none | `partners.grain_merchant` |
 
-**Live line (step 2).** "Peso líquido {x} kg" under the tara, worked out from the two fields (display only), with the sacas in parentheses when the chosen product is grain ("18.000 kg (300 sc)": category from the picked product's own data, no second read). With a net weight of 0 (gross equal to tara) an `Alert` `info` (`role="status"`) says "O peso líquido fica em 0 kg: o ticket não vai para o estoque." (the ticket is registered "Fora do estoque", AC-1). There is no discount line: in S2 the line grows to "Peso líquido … · Descontos … · Peso final …" for an inbound ticket, and step 2 gets a block "Descontos" under the times; S1 reserves nothing visible.
+**Mais dados (opcional) (step 2; user, 2026-12-29, BAL-43).** A `Collapsible` (6.3) whose button is the whole row: the chevron, the name, and, while closed, one line with what is inside ("Descontos, safra, 1ª pesagem, motivo, documento, cliente e transporte."; without "safra" when the field is absent, and only "1ª pesagem, motivo, documento e transporte." on a Saída). It starts closed. **It opens by itself** when something in it already has a value (coming back to the step, a restored draft, the Motivo kept by "adicionar outro"), when a restored draft left out a trailer plate, when the date of the 2ª pesagem falls in more than one safra of the crop (so the help of Safra is read; the person may close it, and it opens again at another such date; the focus stays in the date, so a polite status says the sentence), and when a field in it has an error, of the screen or of the API: the focus goes to that field, and the group can't be closed until the error is gone. After that it closes only by hand. Nothing in it is ever lost or left out by closing it, and `Conferir` always shows all of it.
+
+**Live line (step 2).** "Peso líquido {x} kg" under the tara, worked out from the two fields (display only), with the sacas in parentheses when the chosen product is grain ("18.000 kg (300 sc)": category from the picked product's own data, no second read). With a net weight of 0 (gross equal to tara) an `Alert` `info` (`role="status"`) says "O peso líquido fica em 0 kg: o ticket não vai para o estoque." (the ticket is registered "Fora do estoque", AC-1).
+
+**Descontos (in "Mais dados", Entrada only; user, 2026-12-30).** A `FieldSet` "Descontos (opcional)", first in the group, with the line "Digite o percentual de cada desconto. O sistema calcula os quilos sobre o peso líquido." and five fields in the scale's order: Umidade, Impureza, Ardido, Quebrado, Avariado. Each is a `NumberTextInput` with "%" at the end (`inputMode="decimal"`, up to 3 decimals; "Use um percentual de 0 a 100." · "Use até 3 casas decimais."), and its description is the kilograms worked out, once the weights and the percentage are there. Below, "Total dos descontos: {x} kg · Peso final {y} kg". Above 100% together, under the group: "Os descontos somam mais de 100% do peso líquido.". On a Saída the block is absent and nothing typed is sent. The review shows "Descontos" ("Umidade 4%, Impureza 1%") and "Peso final" when there is one, and the consequence uses the final weight ("O peso final é 0 kg: o ticket é registrado, mas não vai para o estoque." when it is 0).
 
 **Heavy weight, on the field.** From 60.000 kg inclusive, a quiet `FieldDescription` under the gross weight, in `text-muted-foreground` with the icon `TriangleAlert`: "Peso alto: você vai confirmar de novo ao registrar." It never blocks `Continuar`. Above 100.000 kg the error under the field is the message above, and `Continuar` does not move.
 
@@ -228,20 +227,20 @@ On `Conferir` on a phone the groups stack, the duplicate `Alert` is the first th
 
 ## The review (`Conferir`)
 
-Built as 6.20 says: the `h2` "Conferir", the line "Confira os dados. Ainda não foi salvo nada.", one group per data step with "Editar etapa {nome}", then the consequence, then the buttons. This form adds three things, in this order, above and below the groups:
+Built as 6.20 says: the `h2` "Conferir", the line "Confira os dados. Ainda não foi salvo nada.", one group per data step with "Editar etapa {nome}", then the consequence, then the buttons. "Safra" is in the review only for grain: no other product has a harvest. This form adds three things, in this order, above and below the groups:
 
 | Block | When | Text | Details |
 |---|---|---|---|
-| Possible duplicate | a ticket not removed, scale or manual, has the same tractor plate, the same direction, and the second weighing on the same day (Brasília) | Title "Atenção: pode ser o mesmo caminhão". **With the codes** (the member has `ticket:read`): one match "Já existe o ticket {código} com a placa {placa} neste dia. Confira se não é o mesmo caminhão. Você ainda pode registrar."; two or more "Já existem {n} tickets com a placa {placa} neste dia: {código}, {código}. Confira se não é o mesmo caminhão. Você ainda pode registrar." **Without the codes** (no `ticket:read`: the API answers only the count): "Já existe um ticket com a placa {placa} neste dia. Confira se não é o mesmo caminhão. Você ainda pode registrar." / "Já existem {n} tickets com a placa {placa} neste dia. …", and no links | `Alert` `warning` with `TriangleAlert`, **without `role="status"`**: the sentence holds the plate and a plate is never in a live message. A hidden polite status says only "Atenção: pode ser um ticket repetido." With the codes, each is a link that opens the ticket in a new tab ("Ver o ticket 48213", `target="_blank"`, with the hidden text "abre em outra aba") so the typed data is never lost; without them there is no link. Never when there is no tractor plate. It does not block anything and asks nothing: the saving button stays the one confirmation (6.20) |
-| Consequence | always | By the case: "Ao registrar, o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número M-{n} na hora." · exit: "…a saída de 18.000 kg de Soja…" · **the sentence never names the producer or any partner** (it is a live region; the name is in the "O ticket" group of the same review, which is not live) · net weight 0: "O peso líquido é 0 kg: o ticket é registrado, mas não vai para o estoque." The weight is the net weight now (S2 turns it into the final weight) | `Alert` `info`, `role="status"` as 6.20 (no plate or personal text in it) |
+| Possible duplicate | a ticket not removed, scale or manual, has the same tractor plate, the same direction, and the second weighing on the same day (Brasília) | Title "Atenção: pode ser o mesmo caminhão". **With the codes** (the member has `ticket:read`): one match "Já existe o ticket {código} com a placa {placa} neste dia. Confira se não é o mesmo caminhão. Você ainda pode registrar."; two or more "Já existem {n} tickets com a placa {placa} neste dia: {código}, {código}. Confira se não é o mesmo caminhão. Você ainda pode registrar." **Without the codes** (no `ticket:read`: the API answers only the count): "Já existe um ticket com a placa {placa} neste dia. Confira se não é o mesmo caminhão. Você ainda pode registrar." / "Já existem {n} tickets com a placa {placa} neste dia. …", and no links | `Alert` `warning` with `TriangleAlert`, **without `role="status"`**: the sentence holds the plate and a plate is never in a live message. A hidden polite status says only "Atenção: pode ser um ticket repetido." With the codes, each is a link that opens the ticket in a new tab ("Ver o ticket 48213", `target="_blank"`, with the hidden text "abre em outra aba") so the typed data is never lost; without them there is no link. It does not block anything and asks nothing: the saving button stays the one confirmation (6.20) |
+| Consequence | always | By the case: "Ao registrar, o ticket espera a aprovação de um responsável. Depois dela, o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número na hora." (an owner's ticket waits too; written, as the page's description, for `MANUAL_APPROVAL_OFFERED` on) · exit: "…a saída de 18.000 kg de Soja…" · **the sentence never names the producer or any partner** (it is a live region; the name is in the "O ticket" group of the same review, which is not live) · net weight 0: "O peso líquido é 0 kg: o ticket é registrado, mas não vai para o estoque." (it waits for nobody) The weight is the final weight | `Alert` `info`, `role="status"` as 6.20 (no plate or personal text in it) |
 | Closed safra | the API refused with the closed-harvest answer (below) | "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela." | `Alert` `destructive` above the groups, `role="alert"`, with the button "Mudar a data" (opens step 2 at the 2ª pesagem) |
 
-**How the duplicate is found.** When the person enters `Conferir` with a tractor plate, the page calls `POST /manual-tickets/duplicate-check` with `{ tractor_plate, direction, second_weighing_at }` (a POST, so the plate never travels in a URL; ADR 0049 D11). The API matches tickets not removed, scale or manual, with the same direction, the same plate, and the 2ª pesagem on the same day (Brasília). It answers the matches (`id`, `code`, `origin`, time; at most 5) to a caller with `ticket:read`, and only `{ count }` to one without it; the screen builds the text above from whichever it gets. With no tractor plate the call is not made. The same call runs again if the person goes back and comes to `Conferir` with another plate, direction, or day. **While it runs** the review is already usable and the `Alert` appears when the answer comes (the page does not wait for it, and the button is not held); **if it fails** nothing is shown and nothing is lost: the warning is a help, not a rule. A correction never warns.
+**How the duplicate is found.** When the person enters `Conferir`, the page calls `POST /manual-tickets/duplicate-check` with `{ tractor_plate, direction, second_weighing_at }` (a POST, so the plate never travels in a URL; ADR 0049 D11). The API matches tickets not removed, scale or manual, with the same direction, the same plate, and the 2ª pesagem on the same day (Brasília). It answers the matches (`id`, `code`, `origin`, time; at most 5) to a caller with `ticket:read`, and only `{ count }` to one without it; the screen builds the text above from whichever it gets. Only a restored draft opened on `Conferir` has no plate yet: the call waits for it. The same call runs again if the person goes back and comes to `Conferir` with another plate, direction, or day. **While it runs** the review is already usable and the `Alert` appears when the answer comes (the page does not wait for it, and the button is not held); **if it fails** nothing is shown and nothing is lost: the warning is a help, not a rule. A correction never warns.
 
 ## Register and add another
 
 - **"Registrar ticket"** (`default`): see the actions. It goes to the new ticket.
-- **"Registrar e adicionar outro"** (`secondary`, 6.20): registers, shows the toast "Ticket manual M-{n} registrado. Formulário limpo." with the action "Ver ticket", **keeps** Sentido, Produto, Motivo, and the day of the 2ª pesagem, **clears** the rest (the time, the weights, the participants, the safra, the plates, the document, the text of "Outro"), and opens on the first step with a required question empty (step 1, for the producer). The polite status is "Ticket manual M-{n} registrado. Formulário limpo. Etapa 1 de 5."
+- **"Registrar e adicionar outro"** (`secondary`, 6.20): registers, shows the toast "Ticket manual M-{n} registrado. Formulário limpo." with the action "Ver ticket", **keeps** Sentido, Produto, Motivo, and the day of the 2ª pesagem, **clears** the rest (the time, the weights, the participants, the safra, the plates, the document, the text of "Outro"), and opens on the first step with a required question empty (step 1, for the producer). The polite status is "Ticket manual M-{n} registrado. Formulário limpo. Etapa 1 de 3."
 - The harvest is cleared because the producer changes the picture; the kept product keeps its crop.
 
 ## The confirmation of the weight
@@ -270,7 +269,7 @@ When the gross weight is 60.000 kg or more, pressing "Registrar ticket" (or "Reg
 | Voltar | previous step, never checks, never asks | none |
 | Editar (in `Conferir`) | opens that step; its only button is "Voltar à conferência" (6.20) | none |
 | Cancelar | dirty: "Descartar as alterações?" ("O que você digitou será perdido.", "Descartar" / "Continuar editando", 6.3); clean: leaves; goes back to `/balanca/tickets` | none |
-| Registrar ticket | validates, confirms the weight when needed, registers; on 201 shows the toast "Ticket manual M-{n} registrado." and goes to `/balanca/tickets/{id}` | `POST /manual-tickets` → 201 with the ticket, in `requested` or `skipped` (final weight 0). Body: `direction`, `product_id`, `partners` (`producer`, `customer`, `carrier`, `driver`, `grain_merchant`), `own_stock`, `harvest_id`, `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at?`, `second_weighing_at`, `tractor_plate?`, `trailer_plates?` (at most 5), `reason` (`scale_down`, `other_scale`, `paper_ticket`, `other`), `reason_text?`, `source_document?`, `weight_confirmed` |
+| Registrar ticket | validates, confirms the weight when needed, registers; on 201 shows the toast "Ticket manual M-{n} registrado." and goes to `/balanca/tickets/{id}` | `POST /manual-tickets` → 201 with the ticket, in `requested` or `skipped` (final weight 0). Body: `direction`, `product_id`, `partners` (`producer`, `customer`, `carrier`, `driver`, `grain_merchant`), `own_stock`, `harvest_id`, `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at?`, `second_weighing_at`, `tractor_plate`, `trailer_plates?` (at most 5), `reason?` (`scale_down`, `other_scale`, `paper_ticket`, `other`), `reason_text?`, `source_document?`, `weight_confirmed` |
 | (on entering `Conferir`) | the duplicate check above | `POST /manual-tickets/duplicate-check` |
 | Registrar e adicionar outro | the same call, then the clearing above | the same |
 | Ver o ticket {código} (duplicate warning) | opens the other ticket in a new tab | none |
@@ -280,7 +279,7 @@ Where the person lands: the new ticket's page, because that is where the stock a
 
 ## The draft
 
-A step form keeps a draft in `sessionStorage` (6.20): the values, the step, with the 8-hour expiry. The fields **`tractor_plate` and `trailer_plates` are marked `sensitive`** (decided after the security review; "placas de veículo" joins the list of 6.20) and never reach `sessionStorage`; the notice of a restored draft then says "Por segurança, não guardamos: placas. Preencha de novo." when a plate had a value. The reason's text of "Outro" is kept (a typed reason is the person's own words, as the draft rule says) unless `security-qa` says otherwise. The form's `form_id` is `ticket-manual`.
+A step form keeps a draft in `sessionStorage` (6.20): the values, the step, with the 8-hour expiry. The fields **`tractor_plate` and `trailer_plates` are marked `sensitive`** (decided after the security review; "placas de veículo" joins the list of 6.20) and never reach `sessionStorage`; the notice of a restored draft then says "Por segurança, não guardamos: placa do cavalo, placas da carreta. Preencha de novo.", with the ones that had a value. A draft opened on a later step shows step 1 as still to fill, and registering goes back to it for the plate. A draft of the form of five steps opens on step 1 with everything it had. The reason's text of "Outro" is kept (a typed reason is the person's own words, as the draft rule says) unless `security-qa` says otherwise. The form's `form_id` is `ticket-manual`.
 
 ## States and texts
 
@@ -291,7 +290,7 @@ A step form keeps a draft in `sessionStorage` (6.20): the values, the step, with
 | Restored draft | the notice of 6.20 above the step header |
 | Searching for a duplicate | nothing visible; the `Alert` appears when the answer arrives |
 | Submitting | all controls `disabled`; the saving button shows `Spinner` and "Registrando…" (the second button "Registrando…" too) |
-| 422 `invalid` with `field` | back to the step of the field (`direction`, `product_id`, `partners.*`, `own_stock`, `harvest_id` to 1; `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at`, `second_weighing_at` to 2; `reason`, `reason_text`, `source_document` to 3; `tractor_plate`, `trailer_plates` to 4), the API's message under the field, focus on it, and the polite status of 6.20 "Voltamos para a etapa {n}, {nome}: corrija o campo marcado." |
+| 422 `invalid` with `field` | back to the step of the field (`direction`, `product_id`, `partners.producer`, `own_stock`, `tractor_plate`, and `partners.customer` on a Saída to 1; all the others to 2, where "Mais dados" opens when the field is in it), the API's message under the field, focus on it, and the polite status of 6.20 "Voltamos para a etapa {n}, {nome}: corrija o campo marcado." |
 | 422 `product_not_in_kilograms` | step 1, under Produto: "O ticket só aceita produto medido em quilos." |
 | 422, a weight above 100.000 kg | step 2, under Peso bruto: "O peso bruto não pode passar de 100.000 kg." (the screen already refuses it; this is the API's answer if it still comes) |
 | 422 `weight_confirmation_required` (field `gross_weight_kg`) | the confirmation dialog opens again (see "The confirmation of the weight"); nothing was written |
@@ -311,7 +310,7 @@ The same rules as in `../finance/title-form.md`, "Sending again". What is partic
 
 - The pending key is of the path `/manual-tickets`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
 - "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on the first step with a required question empty; otherwise it goes to the ticket's page (without `ticket:read` the form is always cleared).
-- The plates are never in the draft. A form opened again without them sends other data, and the API answers `idempotency_key_reused`.
+- The plates are never in the draft. A form opened again asks for the tractor plate before it sends: with the same plate the data is the same; with another one, or without the trailer plates it had, it is other data, and the API answers `idempotency_key_reused`.
 - **Weight:** `weight_confirmed` is part of the request, so after the confirmed ticket loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again.
 - When the member leaves before the refusal that would open the dialog, a toast shows the API's message: nothing was saved.
 - After a lost answer or an earlier record the tickets, their counts and the duplicate check are read again, so the warning on `Conferir` may show the ticket that was saved.
@@ -319,11 +318,12 @@ The same rules as in `../finance/title-form.md`, "Sending again". What is partic
 
 ## Responsive
 
-360 px as above: one column, controls `h-11` and `text-base`, the pickers open as bottom sheets (6.12), the reason radios are 44 px high rows, the plates `autocapitalize="characters"`, the weights `inputMode="numeric"`, the date and time fields with the numeric keyboard, `enterkeyhint="next"` on every field but the last of the step. The sticky bar never hides the field in focus (`scroll-margin`). From 768 px the progress is the list of steps of 6.20 and the pairs share a row as the wireframes show. `max-w-3xl`.
+360 px as above: one column, controls `h-11` and `text-base`, the pickers open as bottom sheets (6.12), the row of "Mais dados" and the reason radios are at least 44 px high, the plates `autocapitalize="characters"`, the weights `inputMode="numeric"`, the date and time fields with the numeric keyboard, `enterkeyhint="next"` on every field but the last of the step. The sticky bar never hides the field in focus (`scroll-margin`). From 768 px the progress is the list of steps of 6.20 and the pairs share a row as the wireframes show. `max-w-3xl`.
 
 ## Accessibility
 
 - One `h1` "Novo ticket manual"; each step is an `h2`; the review groups are `h3`. Focus follows 6.20 on each step change (the step's `h2`); on `Conferir` it goes to the `h2` "Conferir".
+- "Mais dados" is a `button` with `aria-expanded`, right after the time of the 2ª pesagem; the first Tab after opening it goes to its first field.
 - The direction and the reason are `fieldset`s with legends and real radios; "Explique o motivo" appears right after the radio group and is announced.
 - Every field has a visible label; the time field's name contains the visible word ("Hora da 2ª pesagem", 2.5.3); date format hints are text, not placeholders alone.
 - Errors are tied to fields with `aria-describedby`, an icon and a word; the first invalid control takes focus; the polite status "Corrija {n} campos para continuar." as 6.20.
@@ -342,19 +342,20 @@ From `docs/product/features/manual-ticket.md`:
 | AC-2 (links complete at once) | the pickers choose the company's records; no code, no "Sem vínculo" |
 | AC-3 (invariants; `product_not_in_kilograms`; 404) | the field messages; the kilograms-only picker and its 422 text; the 404 state |
 | AC-4 (no future date) | the message under both weighing fields |
-| AC-5 (number `M-{n}`; "Nº do documento de origem") | the consequence line says the number comes on registering; the toast; the field of step 3 |
+| AC-5 (number `M-{n}`; "Nº do documento de origem") | the consequence line says the number comes on registering; the toast; the field of "Mais dados" |
 | AC-6 (permission) | the page's guard and the no-permission state; the entry button of the list is hidden without it |
-| AC-7 (reason) | the radios, "Outro" with a text of 10 to 200 characters (Q-14 (manual), decided) |
+| AC-7 (reason, optional since BAL-43) | the radios of "Mais dados", "Não informado" by default, "Outro" with a text of at least 10 characters (Q-14 (manual); no visible limit since BAL-32) |
 | AC-8 (weight limits) | the refusal above 100.000 kg under the field; the heavy-weight line and the dialog from 60.000 kg inclusive |
-| AC-9 (harvest) | the Safra field for Entrada; the plain line for Saída |
+| AC-9 (harvest) | the Safra field of "Mais dados" for Entrada; the plain line for Saída |
 | AC-10 (closed harvest) | the `Alert` of `Conferir` with the spec's text |
 | AC-11 (no pesagem avulsa) | the form has no such option |
 | AC-26 (duplicate warning, S1) | the warning block of `Conferir` |
 
-Not designed here (later slices): AC-12 discounts (S2), AC-25 attachment (S3), AC-27 "Possível duplicado" mark (S4). Not a screen: AC-13 (the stock's answers, seen on `ticket.md`), AC-18 to AC-21, AC-22, AC-23.
+Not designed here: AC-25 attachment (S3, a later slice). Replaced by the user on 2026-12-29: AC-27 "Possível duplicado" mark (S4). Not a screen: AC-13 (the stock's answers, seen on `ticket.md`), AC-18 to AC-21, AC-22, AC-23.
 
 ## Open points
 
-- Q-14 (manual) is decided: the "Outro" text is 10 to 200 characters, one line, trimmed, as "Não cobrar".
-- Settled by ADR 0049: the confirmation field (`weight_confirmed`), who finds the duplicate (the API), the roles of partners, and the length of the document (200).
+- Q-14 (manual) is decided: the "Outro" text is at least 10 characters (the limit of 200 ended with BAL-32), one line, trimmed, as "Não cobrar".
+- Settled by ADR 0049: the confirmation field (`weight_confirmed`), who finds the duplicate (the API), the roles of partners, and the length of the document (60).
 - Still open: "Estoque da companhia" (used here) or "Estoque próprio" (the spec's word), Q-M3; the ADR's own Q-A1 (does the closed-safra refusal also apply when correcting or reposting).
+- Open since BAL-43: whether a paper with only the net weight can be typed as it is (today both weights are asked); what time to use when the paper has only the date (today the time is asked); whether the Cliente of a Saída should be required.

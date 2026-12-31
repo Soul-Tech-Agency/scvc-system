@@ -17,9 +17,17 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
+const PACKAGE = "Quilos por embalagem (saco ou big bag) (opcional)";
+
 async function choose(field: string, option: string) {
   await userEvent.click(screen.getByRole("combobox", { name: field }));
   await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+async function chooseSeedInKilos() {
+  await choose("Categoria", "Sementes");
+  await choose("Cultura", "Soja");
+  await userEvent.click(screen.getByRole("radio", { name: "Quilograma (kg)" }));
 }
 
 function captureRegister() {
@@ -203,6 +211,102 @@ describe("ProductCreatePage", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Nome" })).toHaveFocus());
   });
 
+  it("asks for the weight of the package only for seeds in kg, and sends nothing while it is hidden", async () => {
+    const bodies = captureRegister();
+    renderPage(<ProductCreatePage />);
+
+    await choose("Categoria", "Sementes");
+    await choose("Cultura", "Soja");
+    expect(screen.queryByRole("textbox", { name: PACKAGE })).toBeNull();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Quilograma (kg)" }));
+    expect(screen.getByRole("textbox", { name: PACKAGE })).toHaveAccessibleDescription(
+      "Serve para digitar a compra em embalagens. O estoque continua em quilos.",
+    );
+    expect(screen.getByText("Campos da embalagem mostrados")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: PACKAGE }), "20");
+
+    await userEvent.click(screen.getByRole("radio", { name: "Unidade (un)" }));
+    expect(screen.queryByRole("textbox", { name: PACKAGE })).toBeNull();
+    expect(screen.getByText("Campos da embalagem ocultos")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar produto" }));
+
+    await waitFor(() =>
+      expect(bodies).toEqual([{ name: "Soja", category: "seed", subcategory: "soybean", unit: "unit" }]),
+    );
+  });
+
+  it("hides the weight of the package when the category is no longer Sementes", async () => {
+    renderPage(<ProductCreatePage />);
+
+    await chooseSeedInKilos();
+    await choose("Categoria", "Fertilizantes");
+
+    expect(screen.queryByRole("textbox", { name: PACKAGE })).toBeNull();
+    expect(screen.getByText("Campos da embalagem ocultos")).toBeInTheDocument();
+    await choose("Tipo", "Ureia");
+    expect(screen.getByRole("radio", { name: "Quilograma (kg)" })).toBeChecked();
+    expect(screen.queryByRole("textbox", { name: PACKAGE })).toBeNull();
+  });
+
+  it("sends the weight of the package in grams, and starts another without it", async () => {
+    const bodies = captureRegister();
+    renderPage(<ProductCreatePage />);
+
+    await chooseSeedInKilos();
+    await userEvent.type(screen.getByRole("textbox", { name: PACKAGE }), "20,5");
+    await userEvent.click(screen.getAllByRole("button", { name: "Salvar e cadastrar outro" })[0]);
+
+    expect(await screen.findByText("Produto cadastrado. Formulário limpo, categoria mantida.")).toBeInTheDocument();
+    expect(bodies).toEqual([
+      { name: "Soja", category: "seed", subcategory: "soybean", unit: "kilogram", package_grams: 20_500 },
+    ]);
+    await choose("Cultura", "Milho");
+    await userEvent.click(screen.getByRole("radio", { name: "Quilograma (kg)" }));
+    expect(screen.getByRole("textbox", { name: PACKAGE })).toHaveValue("");
+  });
+
+  it("refuses a weight of zero and a fourth decimal, and takes a blank", async () => {
+    const bodies = captureRegister();
+    renderPage(<ProductCreatePage />);
+
+    await chooseSeedInKilos();
+    const weight = screen.getByRole("textbox", { name: PACKAGE });
+    await userEvent.type(weight, "0");
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar produto" }));
+    expect(await screen.findByText("Informe um peso maior que zero, ou deixe em branco.")).toBeInTheDocument();
+    await waitFor(() => expect(weight).toHaveFocus());
+
+    await userEvent.clear(weight);
+    await userEvent.type(weight, "20,1234");
+    expect(await screen.findByText("Use até 3 casas decimais.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await userEvent.clear(weight);
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar produto" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ name: "Soja", category: "seed", subcategory: "soybean", unit: "kilogram" }]),
+    );
+  });
+
+  it("puts a 422 invalid of the weight under its field, with the focus on it", async () => {
+    server.use(
+      http.post("/products", ({ response }) =>
+        response(422).json(errorBody("invalid", "Confira o peso da embalagem.", "package_grams")),
+      ),
+    );
+    renderPage(<ProductCreatePage />);
+
+    await chooseSeedInKilos();
+    await userEvent.type(screen.getByRole("textbox", { name: PACKAGE }), "20");
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar produto" }));
+
+    expect(await screen.findByText("Confira o peso da embalagem.")).toBeInTheDocument();
+    const weight = screen.getByRole("textbox", { name: PACKAGE });
+    expect(weight).toHaveAccessibleDescription("Confira o peso da embalagem.");
+    await waitFor(() => expect(weight).toHaveFocus());
+  });
+
   it("is forbidden without product:create", () => {
     renderPage(<ProductCreatePage />, { membership: restrictedTo("product:read") });
 
@@ -214,9 +318,21 @@ describe("ProductEditPage", () => {
   beforeEach(() => resetNavigation());
 
   const diesel = aProduct({ id: "p2", name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });
+  const seed = aProduct({ id: "p3", name: "Semente de soja", category: "seed", package_grams: 20_000 });
 
   function serveProduct(product = diesel) {
     server.use(http.get("/products/{id}", ({ response }) => response(200).json({ data: product })));
+  }
+
+  function captureUpdate() {
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch("/products/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: seed });
+      }),
+    );
+    return bodies;
   }
 
   it("shows the fixed values and renames the product", async () => {
@@ -264,6 +380,87 @@ describe("ProductEditPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
 
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Diesel novo"));
+  });
+
+  it.each([
+    ["a new weight of the package", null, "20,5", { package_grams: 20_500 }],
+    ["null for an emptied weight", 20_000, null, { package_grams: null }],
+  ])("sends only %s", async (_what, saved, typed, body) => {
+    serveProduct({ ...seed, package_grams: saved });
+    const bodies = captureUpdate();
+    renderPage(<ProductEditPage id="p3" />);
+
+    const weight = await screen.findByRole("textbox", { name: PACKAGE });
+    expect(weight).toHaveValue(saved === null ? "" : "20");
+    expect(weight).toHaveAccessibleDescription(
+      "Serve para digitar a compra em embalagens. O estoque continua em quilos. Mudar este peso não altera saldos, compras nem recebimentos já salvos.",
+    );
+    await userEvent.clear(weight);
+    if (typed !== null) await userEvent.type(weight, typed);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/estoque/produtos"));
+    expect(bodies).toEqual([body]);
+  });
+
+  it("leaves the weight out when only the name changes, even if an older server does not send it", async () => {
+    server.use(
+      http.get("/products/{id}", ({ response }) =>
+        response.untyped(Response.json({ data: { ...seed, package_grams: undefined } })),
+      ),
+    );
+    const bodies = captureUpdate();
+    renderPage(<ProductEditPage id="p3" />);
+
+    expect(await screen.findByRole("textbox", { name: PACKAGE })).toHaveValue("");
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), " 2");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ name: "Semente de soja 2" }]));
+  });
+
+  it("reads the weight again after a conflict", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/products/{id}", ({ response }) => {
+        reads += 1;
+        return response(200).json({ data: reads > 1 ? { ...seed, package_grams: 25_000 } : seed });
+      }),
+      http.patch("/products/{id}", ({ response }) =>
+        response(409).json(errorBody("conflict", "O registro foi alterado ao mesmo tempo. Atualize e tente de novo.")),
+      ),
+    );
+    renderPage(<ProductEditPage id="p3" />);
+
+    const weight = await screen.findByRole("textbox", { name: PACKAGE });
+    await userEvent.clear(weight);
+    await userEvent.type(weight, "30");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Atualizar" }));
+
+    await waitFor(() => expect(screen.getByRole("textbox", { name: PACKAGE })).toHaveValue("25"));
+  });
+
+  it.each([
+    ["a seed counted in units", { ...seed, unit: "unit", package_grams: null }],
+    ["another category", diesel],
+  ])("has no weight of the package for %s", async (_what, product) => {
+    serveProduct(product);
+    renderPage(<ProductEditPage id="p3" />);
+
+    expect(await screen.findByRole("textbox", { name: "Nome" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: PACKAGE })).toBeNull();
+  });
+
+  it.each([
+    [20_000, "20 kg"],
+    [null, "não informado"],
+  ])("shows the weight of the package in the read-only view (%s)", async (saved, text) => {
+    serveProduct({ ...seed, package_grams: saved });
+    renderPage(<ProductEditPage id="p3" />, { membership: restrictedTo("product:read") });
+
+    expect((await screen.findByText("Quilos por embalagem")).nextElementSibling).toHaveTextContent(text);
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("is read-only without product:update", async () => {

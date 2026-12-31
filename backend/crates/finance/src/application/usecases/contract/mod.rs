@@ -3,8 +3,12 @@ pub mod figures;
 pub mod get;
 pub mod list;
 pub mod next_number;
+pub mod notices;
 pub mod register;
 pub mod remove;
+pub mod reopen;
+pub mod restore;
+pub mod tolerate;
 pub mod update;
 
 #[cfg(test)]
@@ -28,7 +32,7 @@ use figures::ContractView;
 
 pub const IN_USE: &str = "O contrato já tem compras, vendas ou fixações: o preço, o adicional, a modalidade de pagamento e a safra não mudam mais.";
 
-fn kind_name(kind: ContractKind) -> &'static str {
+pub(super) fn kind_name(kind: ContractKind) -> &'static str {
     match kind {
         ContractKind::Purchase => "compra",
         ContractKind::Sale => "venda",
@@ -88,9 +92,23 @@ pub async fn ensure_number_free(
     Ok(())
 }
 
-/// Whether a contract by value (#149) can be registered and updated. On from slice 9, once the
-/// screens and the figures in reais are live; until then, one that exists is only read.
-pub const CONTRACTS_BY_VALUE_OPEN: bool = false;
+/// The contract even when it was removed: only its page, its signed copies and its way back read it.
+pub async fn find_even_removed(
+    repositories: &Repositories,
+    company_id: Uuid,
+    id: Uuid,
+) -> Result<Contract, UseCaseError> {
+    repositories
+        .contracts
+        .find_many(company_id, &[id])
+        .await?
+        .pop()
+        .ok_or(UseCaseError::NotFound("contract"))
+}
+
+/// Whether a contract by value (#149) can be registered and updated; switched off, one that exists
+/// is only read. Going back is only to a version that reads it.
+pub const CONTRACTS_BY_VALUE_OPEN: bool = true;
 
 pub fn contract_by_value_unavailable() -> UseCaseError {
     rule(
@@ -130,6 +148,23 @@ pub fn contract_json(contract: &Contract) -> serde_json::Value {
 
 pub fn detail_label_ids(actor: &Actor, view: &ContractView) -> LabelIds {
     let mut ids = label_ids(std::iter::once(view));
+    let lines = view.advances.as_deref().unwrap_or_default();
+    for line in lines {
+        ids.members.push(line.advance.created_by);
+        ids.members
+            .extend(line.advance.reversed.as_ref().map(|reversed| reversed.by));
+        for used in &line.moves {
+            ids.members.push(used.entry.created_by);
+            ids.members
+                .extend(used.entry.reversed.as_ref().map(|reversed| reversed.by));
+        }
+    }
+    if actor.has("account:read") {
+        ids.accounts.extend(lines.iter().flat_map(|line| {
+            let returns = line.moves.iter().filter_map(|used| used.account_id);
+            std::iter::once(line.account_id).chain(returns)
+        }));
+    }
     if view.contract.kind() != ContractKind::Sale {
         return ids;
     }
@@ -153,6 +188,9 @@ pub fn label_ids<'a>(views: impl Iterator<Item = &'a ContractView>) -> LabelIds 
                 .as_ref()
                 .map(|brokerage| brokerage.broker_id()),
         );
+        ids.members.extend(view.tolerated.map(|stamp| stamp.by));
+        ids.members
+            .extend(view.removal.as_ref().and_then(|removal| removal.by));
         for attachment in &view.attachments {
             ids.members.push(attachment.uploaded_by());
             ids.members

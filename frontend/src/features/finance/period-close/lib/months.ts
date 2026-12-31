@@ -7,19 +7,19 @@ export function alsoReopens({
   accountName,
   month,
   preview,
-  withFunrural,
+  stockLocked,
 }: {
   accountName: string;
   month: string;
   preview: ReopenedMonths | null;
-  withFunrural: boolean;
+  stockLocked: boolean;
 }): string[] {
   if (!preview) return [];
   const accountMonths = preview.account_months
     .filter((later) => later !== month)
     .map((later) => DIALOG_TEXTS.alsoAccount(accountName, later));
   const companyMonths = preview.company_months.map((candidate) =>
-    DIALOG_TEXTS.alsoMonth(candidate, DIALOG_TEXTS.alsoMonthDetail(withFunrural)),
+    DIALOG_TEXTS.alsoMonth(candidate, DIALOG_TEXTS.alsoMonthDetail(stockLocked)),
   );
   return [...accountMonths, ...companyMonths];
 }

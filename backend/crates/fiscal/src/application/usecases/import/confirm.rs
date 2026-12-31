@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use chrono::Utc;
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
@@ -17,10 +16,12 @@ use super::{
 };
 use crate::application::repositories::traits::import_repository::{
     ClaimOutcome, FilePlace, ItemCommit, ItemOutcome, KeyedNote, NoteDetails, NoteFile,
-    NoteOutcome, NoteWrite, TitleGuard, XmlChange,
+    NoteOutcome, NoteWrite, XmlChange,
 };
 use crate::application::usecases::invalid;
 use crate::application::usecases::invoice::attach::{TypedFields, typed_data};
+use crate::application::usecases::invoice::hand_restore::kept_purchase;
+use crate::application::usecases::invoice::update::FinanceTitleGuard;
 use crate::application::usecases::invoice::{PERSONAL_FIELDS, invoice_json};
 use crate::enterprise::entities::invoice::{Invoice, ReceivedData};
 use crate::enterprise::entities::invoice_import::{
@@ -29,7 +30,7 @@ use crate::enterprise::entities::invoice_import::{
 use crate::enterprise::value_objects::import::{
     Creator, ImportMedia, ImportStatus, ResultCode, RowStatus,
 };
-use crate::enterprise::value_objects::invoice::{FileKind, InvoiceKind};
+use crate::enterprise::value_objects::invoice::{FileKind, InvoiceKind, InvoiceOperation};
 
 pub struct ConfirmItem {
     pub file_id: Uuid,
@@ -51,15 +52,6 @@ pub struct ConfirmResponse {
 
 pub struct ConfirmImportUseCase {
     deps: Arc<ImportDeps>,
-}
-
-struct NoGuard;
-
-#[async_trait]
-impl TitleGuard for NoGuard {
-    async fn holds_title(&self, _invoice_id: Uuid) -> Result<bool, UseCaseError> {
-        Ok(true)
-    }
 }
 
 pub fn received_from(data: &NfeData) -> ReceivedData {
@@ -341,7 +333,7 @@ async fn run(
         } else {
             plan_pdf(deps, actor, batch, &documents, &rows, row, decided).await?
         };
-        let finished = commit(deps, batch, plan).await?;
+        let finished = commit(deps, actor, batch, plan).await?;
         rows[index] = finished;
     }
     let mut counts: HashMap<&'static str, usize> = HashMap::new();
@@ -372,17 +364,22 @@ async fn run(
 
 async fn commit(
     deps: &ImportDeps,
+    actor: &Actor,
     batch: &ImportBatch,
     plan: Plan,
 ) -> Result<ImportRow, UseCaseError> {
     let mut row = plan.row;
     let mut write = plan.write;
     let mut action = plan.action;
+    let guard = FinanceTitleGuard {
+        finance: deps.finance.clone(),
+        actor,
+    };
     for _ in 0..2 {
         let outcome = deps
             .imports
             .commit_item(ItemCommit {
-                guard: Some(&NoGuard),
+                guard: Some(&guard),
                 company_id: batch.company_id,
                 import_id: batch.id,
                 row: row.clone(),
@@ -400,13 +397,16 @@ async fn commit(
                 write = None;
                 action = None;
             }
-            ItemOutcome::Committed(
-                NoteOutcome::Gone | NoteOutcome::Stale | NoteOutcome::TitleHeld,
-            ) => {
+            ItemOutcome::Committed(NoteOutcome::Gone | NoteOutcome::Stale) => {
                 if write.is_none() {
                     return Ok(row);
                 }
                 finish(&mut row, RowStatus::Skipped, None);
+                write = None;
+                action = None;
+            }
+            ItemOutcome::Committed(NoteOutcome::MonthClosed) => {
+                finish(&mut row, RowStatus::Skipped, Some(ResultCode::MonthClosed));
                 write = None;
                 action = None;
             }
@@ -563,11 +563,14 @@ async fn plan_xml(
             if !verified && !kept {
                 return skip(fresh, None);
             }
-            let Some(existing) = fresh.analysis.existing else {
+            let Some(note) = keyed(deps, company_id, &fresh)
+                .await?
+                .filter(KeyedNote::is_removed)
+            else {
                 return skip(fresh, None);
             };
-            let note = keyed(deps, company_id, &fresh).await?;
-            let has_xml = note.as_ref().is_some_and(|note| note.xml_sha256.is_some());
+            let purchase = kept_purchase(deps.finance.as_ref(), company_id, &note).await?;
+            let has_xml = note.xml_sha256.is_some();
             let xml = (!has_xml).then(|| {
                 Box::new(XmlChange {
                     data,
@@ -579,19 +582,19 @@ async fn plan_xml(
                     keep_duplicatas: false,
                 })
             });
-            let action = ActionPerformed::new(actor, "fiscal.invoice.restore", "invoice", existing.invoice_id)
-                .before(json!({ "deleted": true }))
-                .after(json!({ "deleted": false, "import_id": batch.id, "batch_source": batch.source(), "xml_added": !has_xml, "signature": details.signature }));
+            let action = ActionPerformed::new(actor, "fiscal.invoice.restore", "invoice", note.invoice_id)
+                .before(json!({ "deleted": true, "operation": note.purchase_id.map(|_| "purchase"), "operation_id": note.purchase_id }))
+                .after(json!({ "deleted": false, "operation": purchase.map(|_| "purchase"), "operation_id": purchase, "import_id": batch.id, "batch_source": batch.source(), "xml_added": !has_xml, "signature": details.signature }));
             finish(&mut fresh, RowStatus::Restored, None);
             Ok(Plan {
                 row: fresh,
                 write: Some(NoteWrite::Change {
-                    invoice_id: existing.invoice_id,
+                    invoice_id: note.invoice_id,
                     restore: true,
                     xml,
                     details: None,
                     pdf: None,
-                    link: None,
+                    link: purchase.map(InvoiceOperation::Purchase),
                 }),
                 action: Some(action),
                 on_taken: RowStatus::AlreadyImported,
@@ -698,17 +701,14 @@ async fn plan_pdf(
 ) -> Result<Plan, UseCaseError> {
     let company_id = batch.company_id;
     let mut fresh = row.clone();
-    let existing = keyed(deps, company_id, &fresh)
-        .await?
-        .as_ref()
-        .map(existing_of);
+    let note = keyed(deps, company_id, &fresh).await?;
     let others: Vec<ImportRow> = rows
         .iter()
         .filter(|other| other.id != row.id)
         .cloned()
         .collect();
     let paired = fresh.paired_with;
-    place_pdf(&others, &mut fresh, existing);
+    place_pdf(&others, &mut fresh, note.as_ref().map(existing_of));
     if paired.is_some() && fresh.paired_with.is_none() {
         fresh.paired_with = paired;
         fresh.result_code = Some(ResultCode::PdfWithXml);
@@ -775,28 +775,29 @@ async fn plan_pdf(
             Ok(refuse(fresh, ResultCode::RemovedNoteNeedsMember))
         }
         Some(ResultCode::Removed) if decided.restore => {
-            let Some(existing) = fresh.analysis.existing else {
+            let Some(note) = note else {
                 finish(&mut fresh, RowStatus::Skipped, None);
                 return none(fresh);
             };
+            let purchase = kept_purchase(deps.finance.as_ref(), company_id, &note).await?;
             let action = ActionPerformed::new(
                 actor,
                 "fiscal.invoice.restore",
                 "invoice",
-                existing.invoice_id,
+                note.invoice_id,
             )
-            .before(json!({ "deleted": true }))
-            .after(json!({ "deleted": false, "import_id": batch.id, "batch_source": batch.source(), "pdf_offered": true }));
+            .before(json!({ "deleted": true, "operation": note.purchase_id.map(|_| "purchase"), "operation_id": note.purchase_id }))
+            .after(json!({ "deleted": false, "operation": purchase.map(|_| "purchase"), "operation_id": purchase, "import_id": batch.id, "batch_source": batch.source(), "pdf_offered": true }));
             finish(&mut fresh, RowStatus::Restored, None);
             Ok(Plan {
                 row: fresh,
                 write: Some(NoteWrite::Change {
-                    invoice_id: existing.invoice_id,
+                    invoice_id: note.invoice_id,
                     restore: true,
                     xml: None,
                     details: None,
                     pdf: Some(file),
-                    link: None,
+                    link: purchase.map(InvoiceOperation::Purchase),
                 }),
                 action: Some(action),
                 on_taken: RowStatus::AlreadyImported,

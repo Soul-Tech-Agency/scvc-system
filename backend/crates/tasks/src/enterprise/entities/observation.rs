@@ -67,7 +67,7 @@ fn checked_sector(
     record_of: RecordOf,
     sector_id: Option<Uuid>,
 ) -> Result<Option<Uuid>, DomainError> {
-    if record_of == RecordOf::Inspection && sector_id.is_none() {
+    if sector_id.is_none() && record_of.task_id().is_none() {
         return Err(invalid("sector_id", SECTOR_REQUIRED));
     }
     Ok(sector_id)
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn the_text_and_the_point_obey_their_limits() {
         let sector = Some(Uuid::now_v7());
-        let long = "t".repeat(2_001);
+        let long = "t".repeat(10_001);
         let at_the_limit = "t".repeat(2_000);
 
         assert_eq!(
@@ -297,11 +297,17 @@ mod tests {
     }
 
     #[test]
-    fn an_inspection_needs_a_sector_and_a_task_record_does_not() {
-        assert_eq!(
-            invalid_of(Observation::new(new(None, None, "Visto"), day(17))),
-            ("sector_id", SECTOR_REQUIRED.to_string())
-        );
+    fn an_inspection_and_a_run_need_a_sector_and_a_task_record_does_not() {
+        for record_of in [RecordOf::Inspection, RecordOf::RoutineRun(Uuid::now_v7())] {
+            let without_sector = NewObservation {
+                record_of,
+                ..new(None, None, "Visto")
+            };
+            assert_eq!(
+                invalid_of(Observation::new(without_sector, day(17))),
+                ("sector_id", SECTOR_REQUIRED.to_string())
+            );
+        }
         let on_task = NewObservation {
             record_of: RecordOf::Task(Uuid::now_v7()),
             ..new(None, None, "Feito")
@@ -310,11 +316,21 @@ mod tests {
     }
 
     #[test]
-    fn an_inspection_keeps_its_sector_when_edited() {
+    fn an_inspection_or_a_runs_observation_keeps_a_sector_when_edited() {
         let mut observation =
             Observation::new(new(None, Some(Uuid::now_v7()), "Visto"), day(17)).unwrap();
+        let on_run = NewObservation {
+            record_of: RecordOf::RoutineRun(Uuid::now_v7()),
+            ..new(None, Some(Uuid::now_v7()), "Limpo")
+        };
 
         assert!(observation.set_sector(None).is_err());
+        assert!(
+            Observation::new(on_run, day(17))
+                .unwrap()
+                .set_sector(None)
+                .is_err()
+        );
         assert!(observation.set_date(day(18), day(17)).is_err());
         assert!(observation.set_date(day(16), day(17)).is_ok());
     }

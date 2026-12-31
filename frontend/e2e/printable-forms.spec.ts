@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { CONTRACT_ID as PURCHASE_CONTRACT_ID, aContract } from "@/features/finance/test/factories";
+import { CONTRACT_ID as PURCHASE_CONTRACT_ID, aContract, aContractByValue } from "@/features/finance/test/factories";
 import {
   CATALOG,
   CONTRACT_ID,
@@ -124,6 +124,17 @@ test.describe("Printable forms screens", () => {
     expect(await wcagViolations(page)).toEqual([]);
     await dialog.getByRole("link", { name: "Contrato de compra de grãos, versão 1" }).click();
     await expect(page).toHaveURL(issueUrl);
+  });
+
+  test("warns above Emitir when the contract is by value", { tag: "@visual" }, async ({ page }) => {
+    await enter(page, `/formularios/modelos/${TEMPLATE_ID}/emitir?contrato=${CONTRACT_ID}`, {
+      "GET /printable-forms/templates/*": () => ({ status: 200, body: { data: aPublishedTemplate({ uses_quantity: true }) } }),
+      "GET /contracts/*": () => ({ status: 200, body: { data: aContractByValue({ id: CONTRACT_ID }) } }),
+    });
+    await expect(page.getByText("Este contrato é por valor. A quantidade de sacas vai sair como “—”.")).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Emitir" })).toBeEnabled();
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
   test("lists Modelos and Formulários emitidos under Fichas e formulários", async ({ page }) => {

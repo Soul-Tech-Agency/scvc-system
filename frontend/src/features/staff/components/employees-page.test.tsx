@@ -72,6 +72,7 @@ describe("EmployeesPage", () => {
     expect(query?.get("kind")).toBe("day_laborer");
     expect(query?.get("partner_id")).toBe("p9");
     expect(query?.get("status")).toBe("all");
+    expect(screen.getByText("1 funcionário encontrado")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Só este funcionário/ })).toBeInTheDocument();
   });
 

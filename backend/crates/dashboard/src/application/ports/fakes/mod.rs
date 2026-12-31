@@ -12,8 +12,9 @@ use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall
 use super::field_figures::{FieldFigures, PlantingCost, PlantingYield};
 use super::finance_figures::{
     AccountBalance, AccountMonths, AccountProblem, ByHarvest, CategoryKind, CategoryMonths,
-    CategoryOpen, FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount,
-    Position, ReceivingCapacity, TitlesTotals, TradesOfMonth, WithdrawnMonth,
+    CategoryOpen, FinanceFigures, InterestAndDiscounts, MonthAmount, OpenByDue, OpenContracts,
+    OpenSide, PartnerAmount, Position, ReceivingCapacity, TitlesTotals, TradesOfMonth,
+    WithdrawnMonth,
 };
 use super::harvest_calendar::{Harvest, HarvestCalendar};
 use super::partner_names::PartnerNames;
@@ -42,6 +43,7 @@ pub struct Figures {
     pub accounts: HashMap<Uuid, i128>,
     pub cards_with_bills: HashSet<Uuid>,
     pub cards_owed: i128,
+    pub interest_and_discounts: HashMap<(MonthWindow, bool), InterestAndDiscounts>,
     pub neighbour: Option<Box<Figures>>,
     pub titles: Vec<OpenTitle>,
     pub account_months: Option<AccountMonths>,
@@ -71,6 +73,7 @@ pub struct Figures {
     pub reversed_movements: HashSet<Uuid>,
     pub movements_asked: Vec<Vec<Uuid>>,
     pub planting_expenses: HashMap<Uuid, i128>,
+    pub planting_payroll: HashMap<Uuid, i128>,
     pub grain_asked: Vec<(Uuid, Option<Uuid>)>,
     pub owners_left_out: Vec<Uuid>,
     pub ends: Vec<DateTime<Utc>>,
@@ -187,6 +190,22 @@ impl FinanceFigures for FakeSources {
     async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError> {
         self.answer("cards_owed", call, |figures| figures.cards_owed)
             .await
+    }
+
+    async fn interest_and_discounts(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+        with_payroll: bool,
+    ) -> Result<InterestAndDiscounts, UseCaseError> {
+        self.answer("interest_and_discounts", call, |figures| {
+            figures
+                .interest_and_discounts
+                .get(&(window, with_payroll))
+                .copied()
+                .unwrap_or_default()
+        })
+        .await
     }
 
     async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError> {
@@ -423,14 +442,17 @@ impl FinanceFigures for FakeSources {
         &mut self,
         call: SourceCall,
         planting_ids: &[Uuid],
+        with_payroll: bool,
     ) -> Result<HashMap<Uuid, i128>, UseCaseError> {
         self.answer("planting_expenses", call, |figures| {
-            figures
-                .planting_expenses
-                .iter()
-                .filter(|(id, _)| planting_ids.contains(id))
-                .map(|(id, amount)| (*id, *amount))
-                .collect()
+            let payroll = figures.planting_payroll.iter().filter(|_| with_payroll);
+            let mut totals: HashMap<Uuid, i128> = HashMap::new();
+            for (id, amount) in figures.planting_expenses.iter().chain(payroll) {
+                if planting_ids.contains(id) {
+                    *totals.entry(*id).or_default() += *amount;
+                }
+            }
+            totals
         })
         .await
     }

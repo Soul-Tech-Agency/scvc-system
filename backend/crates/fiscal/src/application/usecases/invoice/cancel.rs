@@ -79,17 +79,20 @@ pub fn authorized_note(invoice: &Invoice) -> Result<Authorized, UseCaseError> {
     if issue.status != IssueStatus::Authorized {
         return Err(not_authorized());
     }
+    authorization(invoice).ok_or_else(not_authorized)
+}
+
+pub fn authorization(invoice: &Invoice) -> Option<Authorized> {
+    let issue = invoice.issue()?;
     let protocol = issue
         .answers
         .iter()
         .rev()
         .find(|answer| answer.result == IssueStatus::Authorized)
-        .and_then(|answer| answer.reference.clone())
-        .ok_or_else(not_authorized)?;
-    let access_key = invoice.access_key().cloned().ok_or_else(not_authorized)?;
-    Ok(Authorized {
+        .and_then(|answer| answer.reference.clone())?;
+    Some(Authorized {
         environment: issue.environment,
-        access_key,
+        access_key: invoice.access_key().cloned()?,
         protocol,
     })
 }
@@ -349,9 +352,11 @@ pub(crate) mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -536,9 +541,11 @@ pub(crate) mod tests {
         tokio::select! {
             _ = issuing.handle(&creator, IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             }) => panic!("the issue ended before SEFAZ answered"),
             () = hold.asked() => {}
         }

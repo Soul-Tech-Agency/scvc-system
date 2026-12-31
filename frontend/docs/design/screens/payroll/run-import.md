@@ -10,6 +10,8 @@ Bring in a whole run from a spreadsheet in three steps: choose the file, say whi
 
 Phase 2 (AC-11, not built): importing the accountant's own export layout and extracting from the PDF will arrive as **another source of the same step 3**: the preview and the atomic import stay, only steps 1 and 2 change. This is why the preview is its own step with its own data contract (`ImportPreview`), and why step 1 has a place for "Tipo de arquivo" with one option today.
 
+**As built for Excel (2026-12-30, FOL F19):** the server reads only the first visible sheet, with the template's column names, so there is no "Planilha" field, step 2 is skipped, and the page goes from step 1 to step 3. The note under step 1 says "No Excel, só a primeira aba visível é lida, com as linhas escondidas. As colunas precisam ter os nomes do modelo, e as horas vão como número (220,00), não como hora (220:00)." The template is downloaded only as CSV.
+
 ## The steps (`StepForm`, 6.20, with `Conferir` as step 3; no draft, no files kept)
 
 | # | Step | Questions | API |
@@ -94,7 +96,7 @@ Ana Souza       Tratorista  Máquina: Trator 1  R$ 3.100,00  R$ 340,00   R$ 2.76
 ```
 
 - **Preview of the data** when there are no problems: the summary line (employees, lines), the derived totals and, if the file carries the accountant's totals, the comparison (`TotalsBadge`; a mismatch is a warning, never a block, AC-8), and the table of employees (name, cargo, cost center, proventos, descontos, líquido, FGTS); a row opens the same lines `Sheet` of `run.md` in read-only form.
-- **Problems** are listed by file line (the line number of the original file, counting the header as line 1), field (the column name from the file), and reason in plain words. Up to 50 shown, then "Mais {n} problemas. Baixe a lista para ver todos." with the CSV download. Problem types: missing required value, not a number, negative or zero amount, unknown rubric / inactive rubric, unknown employee (CPF), unknown cost center, the bases differ across the rows of the same employee, the same rubric twice for an employee (Q-PF4), the competência already has a run of this type (`run_exists`: "Já existe uma folha Mensal de 10/2026. Para mudar, corrija a que existe." with the link).
+- **Problems** are listed by file line (the line number of the original file, counting the header as line 1), field (the column name from the file), and reason in plain words. Up to 50 shown, then "Mais {n} problemas. Baixe a lista para ver todos." ("Mais 1 problema." for one) with the CSV download. Problem types: missing required value, not a number, negative or zero amount, unknown rubric / inactive rubric, unknown employee (CPF), unknown cost center, the bases differ across the rows of the same employee, the same rubric twice for an employee (Q-PF4), the competência already has a run of this type (`run_exists`: "Já existe uma folha Mensal de 10/2026. Para mudar, corrija a que existe." with the link).
 - **The button "Importar folha" is `disabled` while there is any problem** and a line under it says why ("Corrija os 3 problemas do arquivo para importar."). "Trocar o arquivo" goes to step 1 with the competência and type kept.
 - A warning that is not an error (`Alert` warning, does not block): rubrics of nature informativa with a value; a totals mismatch; an employee of the last run missing from the file ("Ana Souza estava na folha de 09/2026 e não está neste arquivo.").
 - The first problem takes focus when the preview loads (`role="alert"` once on the summary).

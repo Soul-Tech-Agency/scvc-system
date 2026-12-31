@@ -10,6 +10,7 @@ use crate::application::repositories::traits::observation_repository::{
 };
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::page_request;
+use crate::application::usecases::routine_run::visible_run;
 use crate::application::usecases::task::visible_task;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
@@ -24,6 +25,7 @@ pub struct ListObservationsRequest {
     pub situations: Vec<ObservationSituation>,
     pub author_id: Option<Uuid>,
     pub task_id: Option<Uuid>,
+    pub routine_run_id: Option<Uuid>,
     pub record_of: Option<RecordKind>,
 }
 
@@ -52,11 +54,14 @@ impl ListObservationsUseCase {
         request: ListObservationsRequest,
     ) -> Result<ListObservationsResponse, UseCaseError> {
         if !actor.has("observation:read") {
-            match request.task_id {
-                Some(task_id) => {
+            match (request.task_id, request.routine_run_id) {
+                (Some(task_id), _) => {
                     visible_task(&self.lookups, actor, task_id).await?;
                 }
-                None => return Err(UseCaseError::Forbidden("observation:read")),
+                (None, Some(run_id)) => {
+                    visible_run(&self.lookups, actor, run_id, "observation:read").await?;
+                }
+                (None, None) => return Err(UseCaseError::Forbidden("observation:read")),
             }
         }
 
@@ -69,6 +74,7 @@ impl ListObservationsUseCase {
             situations: request.situations,
             author_id: request.author_id,
             task_id: request.task_id,
+            routine_run_id: request.routine_run_id,
             record_of: request.record_of,
         };
         let observations = self
@@ -91,6 +97,7 @@ mod tests {
     use crate::application::usecases::fixtures::{World, days_from_today};
     use crate::enterprise::entities::observation::NewObservation;
     use crate::enterprise::value_objects::brasilia::today;
+    use crate::enterprise::value_objects::person_ref::PersonRef;
     use crate::enterprise::value_objects::record_of::RecordOf;
 
     fn request() -> ListObservationsRequest {
@@ -104,6 +111,7 @@ mod tests {
             situations: Vec::new(),
             author_id: None,
             task_id: None,
+            routine_run_id: None,
             record_of: None,
         }
     }
@@ -201,6 +209,46 @@ mod tests {
             everything,
             Err(UseCaseError::Forbidden("observation:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_responsible_lists_the_observations_of_his_run_only() {
+        let world = World::new();
+        let area = world.area("Criações");
+        let sector = world.sector(&area, "Galinheiro", 7, &[]);
+        let run_of = |user_id: Uuid| {
+            let routine = world.routine(&area, &[PersonRef::Member(user_id)], &[]);
+            world.run(&routine, today())
+        };
+        let (his, other) = (run_of(world.joao), run_of(world.pedro));
+        let on_his = world.observation_on(RecordOf::RoutineRun(his.id), &sector);
+        let on_other = world.observation_on(RecordOf::RoutineRun(other.id), &sector);
+        world.observation(&sector, today(), ObservationSituation::Ok);
+        let joao = world.member(world.joao, &[]);
+        let of_run = |run_id: Uuid| ListObservationsRequest {
+            routine_run_id: Some(run_id),
+            ..request()
+        };
+
+        let listed = usecase(&world).handle(&joao, of_run(his.id)).await.unwrap();
+        let refused = usecase(&world).handle(&joao, of_run(other.id)).await;
+        let on_runs = usecase(&world)
+            .handle(
+                &world.owner(),
+                ListObservationsRequest {
+                    record_of: Some(RecordKind::RoutineRun),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(listed.data, std::slice::from_ref(&on_his));
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Forbidden("observation:read"))
+        ));
+        assert_eq!(on_runs.data, [on_other, on_his]);
     }
 
     #[tokio::test]

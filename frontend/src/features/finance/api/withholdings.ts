@@ -1,6 +1,7 @@
 import {
   keepPreviousData,
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -11,12 +12,18 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
+import { taxMonthNotice, type TaxMonth, type TaxMonthNotice } from "../lib/withholdings";
+import { useClosedMonths } from "../period-close/api/period-close";
 import {
   producerWithholdingKeys,
   purchaseWithholdingKeys,
   titleKeys,
+  waitingForNoteKeys,
+  withholdingGuideKeys,
   withholdingTaxKeys,
+  type GuidesWaitingForNoteParams,
   type PurchaseWithholdingListParams,
+  type WithholdingGuideListParams,
   type WithholdingTaxListParams,
 } from "./keys";
 
@@ -28,6 +35,10 @@ export type WithholdingTaxUpdate = components["schemas"]["WithholdingTaxUpdateBo
 export type WithheldAmount = components["schemas"]["WithheldAmountData"];
 export type WithheldAmountPage = components["schemas"]["WithheldAmountListBody"];
 export type WithheldTotal = components["schemas"]["WithheldTotalData"];
+export type WithholdingGuide = components["schemas"]["WithholdingGuideData"];
+export type WithholdingGuideTotals = components["schemas"]["WithholdingGuideListMeta"];
+export type GuideWaitingForNote = components["schemas"]["GuideWaitingForNoteData"];
+export type PurchaseWaitingForNote = components["schemas"]["PurchaseWaitingForNoteData"];
 export type ProducerWithholdings = components["schemas"]["ProducerWithholdingsData"];
 export type ProducerWithholdingTax = components["schemas"]["ProducerWithholdingTaxData"];
 export type UpdateProducerWithholdingsBody = components["schemas"]["UpdateProducerWithholdingsBody"];
@@ -58,8 +69,8 @@ export async function updateWithholdingTax(id: string, body: UpdateWithholdingTa
   return dataOf(await api.PATCH("/withholding-taxes/{id}", { params: { path: { id } }, body }));
 }
 
-export async function removeWithholdingTax(id: string): Promise<WithholdingTax> {
-  return dataOf(await api.DELETE("/withholding-taxes/{id}", { params: { path: { id } } })).data;
+export async function removeWithholdingTax(id: string, reason: string): Promise<WithholdingTax> {
+  return dataOf(await api.DELETE("/withholding-taxes/{id}", { params: { path: { id } }, body: { reason } })).data;
 }
 
 export async function fetchPurchaseWithholdings(
@@ -137,6 +148,52 @@ export function usePurchaseWithholdings(
   return useQuery({ ...purchaseWithholdingListQueryOptions(params), placeholderData: keepPreviousData, enabled });
 }
 
+export function useWithholdingGuides(params: WithholdingGuideListParams) {
+  return useQuery({
+    queryKey: withholdingGuideKeys.list(params),
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/purchase-withholdings/guides", { params: { query: params }, signal })),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useGuidesWaitingForNote(params: GuidesWaitingForNoteParams) {
+  return useQuery({
+    queryKey: waitingForNoteKeys.guides(params),
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/purchase-withholdings/waiting-for-note", { params: { query: params }, signal })),
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+}
+
+export function usePurchasesWaitingForNote(titleId: string) {
+  return useInfiniteQuery({
+    queryKey: waitingForNoteKeys.purchases(titleId),
+    queryFn: async ({ signal, pageParam }) =>
+      dataOf(
+        await api.GET("/purchase-withholdings/waiting-for-note/purchases", {
+          params: { query: { title_id: titleId, page: pageParam, per_page: 20 } },
+          signal,
+        }),
+      ),
+    initialPageParam: 1,
+    getNextPageParam: ({ meta }) => (meta.page * meta.per_page < meta.total ? meta.page + 1 : undefined),
+    staleTime: 0,
+  });
+}
+
+export function useTaxMonthNotices(sources: readonly TaxMonth[]): (source: TaxMonth) => TaxMonthNotice | null {
+  const monthsOf = (source: TaxMonth) => [source.competence, source.competence_pending ?? source.competence];
+  const isClosed = useClosedMonths(
+    sources.filter((source) => source.competence_pending_reason === "held_period_closed").flatMap(monthsOf),
+  );
+  return (source) => {
+    const closed = monthsOf(source).map(isClosed);
+    return taxMonthNotice(source, closed.includes(true) || (closed.includes(undefined) ? undefined : false));
+  };
+}
+
 export function useProducerWithholdings(producerId: string | null, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     ...producerWithholdingsQueryOptions(producerId ?? ""),
@@ -194,7 +251,7 @@ export function useUpdateProducerWithholdings(producerId: string) {
 export function useRemoveWithholdingTax() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: removeWithholdingTax,
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => removeWithholdingTax(id, reason),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshTaxes(queryClient),
   });

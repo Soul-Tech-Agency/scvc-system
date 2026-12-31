@@ -106,10 +106,23 @@ describe("ChangeRecordsPage", () => {
       "A conta desta pessoa foi removida do sistema.",
     );
     expect(rows[4]).toHaveTextContent("Dado anonimizado");
-    expect(within(rows[5]).getByRole("link", { name: "weighing.partner_purged" })).toBeInTheDocument();
+    expect(within(rows[5]).getByRole("link", { name: "Dados do parceiro apagados dos tickets" })).toBeInTheDocument();
     expect(rows[5]).toHaveTextContent("Chave de integração");
     expect(screen.getByText("1.248 registros")).toBeInTheDocument();
     expect(table).not.toHaveTextContent("cr1");
+  });
+
+  it("names the settings by the module that was changed", async () => {
+    serveChangeRecords(() => [
+      aChangeRecord({ action: "finance.settings.update", entity: "settings", before: null, after: {} }),
+      aChangeRecord({ id: "cr2", action: "procurement.settings.update", entity: "settings", before: null, after: {} }),
+    ]);
+    renderPage(<ChangeRecordsPage />);
+
+    const table = await screen.findByRole("table", { name: "Registros de alterações" });
+    const rows = within(table).getAllByRole("row");
+    expect(within(rows[1]).getAllByRole("cell")[2]).toHaveTextContent("Configurações do financeiro");
+    expect(within(rows[2]).getAllByRole("cell")[2]).toHaveTextContent("Configurações dos pedidos de compra");
   });
 
   it("shows a restricted name as such in the record column", async () => {
@@ -219,6 +232,7 @@ describe("ChangeRecordsPage", () => {
       "Alteração de produto",
       "Remoção de produto",
       "Apagamento de produto",
+      "Alteração do produto do resíduo",
     ]);
     await userEvent.click(screen.getByRole("option", { name: "Remoção de produto" }));
     await waitFor(() => expect(lastQuery(served).get("action")).toBe("inventory.product.remove"));

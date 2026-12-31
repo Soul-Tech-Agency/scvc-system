@@ -6,6 +6,7 @@ use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 
 mod media;
+mod technical_supplier;
 
 pub use media::MediaConfig;
 
@@ -119,6 +120,7 @@ pub struct Config {
     pub awaiting_alert_mode: weighing::AwaitingAlertMode,
     pub messaging: Messaging,
     pub certificate_key: [u8; 32],
+    pub technical_supplier: fiscal::TechnicalSupplier,
     pub file_storage: FileStorageSettings,
     pub scale_app_download_base_url: Option<String>,
     pub fiscal_retention_purge_enabled: bool,
@@ -174,6 +176,7 @@ impl Config {
             awaiting_alert_mode,
             messaging: messaging(&lookup, environment)?,
             certificate_key: certificate_key(&lookup)?,
+            technical_supplier: technical_supplier::technical_supplier(&lookup),
             file_storage: file_storage(&lookup, environment)?,
             scale_app_download_base_url: scale_app_download_base_url(&lookup, environment)?,
             fiscal_retention_purge_enabled: fiscal_retention_purge_enabled(&lookup)?,
@@ -203,6 +206,11 @@ impl Config {
 
 pub fn database_url_from_env() -> Result<String, ConfigError> {
     required(&|name: &str| std::env::var(name).ok(), "DATABASE_URL")
+}
+
+pub fn file_storage_from_env() -> Result<FileStorageSettings, ConfigError> {
+    let lookup = |name: &str| std::env::var(name).ok();
+    file_storage(&lookup, environment(&lookup)?)
 }
 
 fn optional(lookup: &impl Fn(&str) -> Option<String>, variable: &'static str) -> Option<String> {
@@ -292,7 +300,7 @@ fn database_max_connections(lookup: &impl Fn(&str) -> Option<String>) -> Result<
                 .ok_or_else(|| {
                     invalid(
                         "DATABASE_MAX_CONNECTIONS",
-                        "expected at least 10 connections, such as 20: the dispatcher's LISTEN and the jobs' advisory locks each hold one, and the requests need the rest",
+                        "expected at least 10 connections, such as 20: the two dispatchers' LISTEN and the jobs' advisory locks each hold one, and the requests need the rest",
                     )
                 })
         },
@@ -1288,6 +1296,22 @@ mod tests {
     #[test]
     fn reads_the_certificate_key() {
         assert_eq!(load(variables(&[])).unwrap().certificate_key, [b'x'; 32]);
+    }
+
+    #[test]
+    fn a_half_filled_technical_supplier_never_stops_the_startup() {
+        let config = load(variables(&[
+            ("NFE_SUPPLIER_CNPJ", "11222333000182"),
+            ("NFE_CSRT_PR_PRODUCTION_CODE", "curto"),
+        ]))
+        .unwrap();
+
+        assert!(
+            config
+                .technical_supplier
+                .group_for("PR", fiscal::NfeEnvironment::Production)
+                .is_err()
+        );
     }
 
     #[test]

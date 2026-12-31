@@ -33,7 +33,7 @@ Phone: rows with the title as a link, "Barracão · Galinheiro" and "João · To
 
 ## Components
 
-`PageHeader` with `SectionNav` (named "Páginas de rotinas"), `FilterBar` (`Select`s, `MemberCombobox`), `DataTable` with `mobileRow` and the pager, `DropdownMenu`, `ConfirmDialog` (`simple`), `Empty`, `Alert`, `Skeleton`, `RequirePermission`.
+`PageHeader` with `SectionNav` (named "Páginas de rotinas"), `FilterBar` (`AreaSelect`, `SectorSelect`, `ResponsibleFilter`), `DataTable` with `mobileRow` and the pager, `DropdownMenu`, `ConfirmDialog` (`simple`), `Empty`, `Alert`, `Skeleton`, `RequirePermission`.
 
 ## Filters
 
@@ -43,7 +43,9 @@ No default filter; the API orders by title, then id. A change goes to page 1.
 |---|---|---|---|---|
 | Área | "Área: Todas" | the company's areas | `area` | `area_id` |
 | Setor | "Setor: Todos" | the sectors (of the chosen área when there is one) | `setor` | `sector_id` |
-| Responsável | "Responsável: Todos" | Todos; Eu; the members | `responsavel` (a `user_id`) | `responsible_id` |
+| Responsável | "Responsável: Todos" | Todos; Eu; the people of `GET /tasks/people`, "sem acesso" marked. "Quem saiu da companhia", of the tasks' filter, is not here: `GET /routines` has no such parameter | `responsavel`: a `user_id`, or `f.{partner_id}` for an employee (`employee-responsibles.md`) | `responsible_id`; for an employee also `responsible_kind=employee` |
+
+The three filters are remembered as on the other lists (`lib/remembered-screens.ts`).
 
 ## Columns
 
@@ -65,13 +67,13 @@ No default filter; the API orders by title, then id. A change goes to page 1.
 | Ver histórico | owner or `change_record:read` | `/auditoria/alteracoes?entidade=routine&registro={id}` |
 | Remover | owner or `routine:delete`; after a `Separator`, `text-destructive` | the confirmation below |
 
-**Remover (`simple`):** title "Remover a rotina {título}?"; text "Ela deixa de gerar execuções a partir de agora. As execuções que já existem continuam no histórico e no relatório. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Rotina removida." and the list reloads. Call `DELETE /routines/{id}` (`tasks_routine_remove`). 404 closes the dialog and reloads; 409 `conflict` is a toast.
+**Remover (`simple`):** title "Remover a rotina {título}?"; text "Ela deixa de gerar execuções a partir de agora. As execuções que já existem continuam em Execuções. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Rotina removida." and the list reloads. Call `DELETE /routines/{id}` (`tasks_routine_remove`). 404 (somebody removed it first) closes the dialog and reloads, without a toast; the other errors show in the dialog.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Open, filter, page | changes the URL, then the query | `GET /routines?page=&per_page=&area_id=&sector_id=&responsible_id=` (`tasks_routine_list`) → `{ data: [Routine], meta }` |
+| Open, filter, page | changes the URL, then the query | `GET /routines?page=&per_page=&area_id=&sector_id=&responsible_kind=&responsible_id=` (`tasks_routine_list`) → `{ data: [Routine], meta }` |
 | Nova rotina (`routine:create`) | goes to `/tarefas/rotinas/nova` | none |
 | Remover | the dialog above | `DELETE /routines/{id}` |
 

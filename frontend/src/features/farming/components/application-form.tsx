@@ -109,6 +109,8 @@ import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import { REGISTER_APPLICATION_PATH, useRegisterApplication } from "../api/applications";
+import { machineKeys } from "../api/keys";
+import { useMachines } from "../api/machines";
 import { OPERATIONS, OPERATION_LABELS, REMOVED_FIELD_LABEL, REMOVED_HARVEST_LABEL } from "../lib/labels";
 import { FARMING_PATHS, applicationPath } from "../lib/paths";
 import { useFillFromPlanting, usePresetPlanting } from "../lib/use-preset-planting";
@@ -122,6 +124,7 @@ import {
   type ApplicationFormValues,
 } from "../schemas/application-schema";
 import { NO_STOCK_COST } from "./item-parts";
+import { PlantingExpensesWarning } from "./planting-expenses-warning";
 import { PlantingDialog } from "@/components/shared/planting-dialog";
 
 const NEW_HARVEST_PATH = "/estoque/safras/nova";
@@ -139,12 +142,13 @@ export const APPLICATION_FORM_TEXTS = {
   startHelp: "Os produtos saem do estoque no começo deste dia.",
   details: "Mais detalhes (opcional)",
   detailsSummary:
-    "Fim · área aplicada · operação · área por bomba · observações",
+    "Fim · área aplicada · operação · máquina · área por bomba · observações",
   areaHelp:
     "Começa com a área plantada do talhão. Mude se aplicou em só uma parte.",
   pumpHelp:
     "Quanto uma bomba do pulverizador cobre. Com isso a tela mostra a dose por bomba e quantas bombas foram.",
   noOperation: "Não informar",
+  machineHelp: "Só para consulta. O custo do talhão não muda.",
   doseUnit: "As doses são por",
   changeArea: "Mudar área",
   add: "Adicionar produto",
@@ -170,6 +174,7 @@ const API_FIELDS: ApiErrorOptions<ApplicationFormInput>["fields"] = {
   applied_area_m2: "appliedArea",
   area_per_pump_m2: "areaPerPump",
   operation: "operation",
+  machine_id: "machine",
   notes: "notes",
   ...Object.fromEntries(
     Array.from({ length: MAX_ITEMS }, (_, index) => [
@@ -205,6 +210,7 @@ function defaultsOf(
     appliedArea: preset?.planted_area_m2 ?? null,
     areaTyped: false,
     operation: "none",
+    machine: "none",
     areaPerPump: null,
     notes: "",
     doseAreaUnit: "alqueire_paulista",
@@ -595,6 +601,7 @@ function ItemsField({
     name: "doseAreaUnit",
   });
   const canSeeStock = useCan("stock_balance:read");
+  const canCancel = useCan("field_application:delete");
   const stocks = useBalances(
     items.map((item) => item.product),
     canSeeStock,
@@ -752,7 +759,9 @@ function ItemsField({
             planting
               ? `${planting.field_name ?? REMOVED_FIELD_LABEL} em ${planting.harvest_name ?? REMOVED_HARVEST_LABEL}`
               : ""
-          }. Para corrigir depois, cancele a aplicação e registre outra.`}
+          }. Para corrigir depois, ${
+            canCancel ? "cancele a aplicação" : "peça a quem pode cancelar a aplicação"
+          } e registre outra.`}
           {estimate !== null ? (
             <>
               {" Custo estimado: "}
@@ -834,6 +843,8 @@ function ApplicationFormBody() {
     ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }),
     enabled: canReadHarvests,
   });
+  const machines = useMachines({ active: true, per_page: 100 }, canReadFields);
+  const activeMachines = machines.data?.data ?? [];
   const blockers = [
     ...(canReadHarvests ? [] : [HARVESTS_NO_PERMISSION]),
     ...(canReadFields ? [] : [PLANTINGS_NO_PERMISSION]),
@@ -856,12 +867,14 @@ function ApplicationFormBody() {
     Boolean(values.endedOn) ||
     values.areaTyped === true ||
     values.operation !== "none" ||
+    values.machine !== "none" ||
     values.areaPerPump !== null ||
     Boolean(values.notes);
   const detailsHaveErrors = Boolean(
     errors.endedOn ??
     errors.appliedArea ??
     errors.operation ??
+    errors.machine ??
     errors.areaPerPump ??
     errors.notes,
   );
@@ -873,6 +886,7 @@ function ApplicationFormBody() {
       queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
       queryClient.invalidateQueries({ queryKey: productKeys.all }),
       queryClient.invalidateQueries({ queryKey: harvestKeys.all }),
+      queryClient.invalidateQueries({ queryKey: machineKeys.all }),
     ]);
   };
 
@@ -955,6 +969,7 @@ function ApplicationFormBody() {
         "endedOn",
         "appliedArea",
         "operation",
+        "machine",
         "areaPerPump",
         "notes",
       ],
@@ -1129,6 +1144,36 @@ function ApplicationFormBody() {
                   </Select>
                 )}
               />
+              {activeMachines.length > 0 ? (
+                <FormField
+                  control={form.control}
+                  name="machine"
+                  label="Máquina"
+                  optional
+                  description={APPLICATION_FORM_TEXTS.machineHelp}
+                  render={({ field, controlProps }) => (
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger
+                        {...controlProps}
+                        ref={field.ref}
+                        className="w-full max-md:h-11"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">
+                          {APPLICATION_FORM_TEXTS.noOperation}
+                        </SelectItem>
+                        {activeMachines.map((machine) => (
+                          <SelectItem key={machine.id} value={machine.id}>
+                            {machine.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              ) : null}
               <FormField
                 control={form.control}
                 name="areaPerPump"
@@ -1190,6 +1235,7 @@ function ApplicationFormBody() {
               window.setTimeout(() => form.setFocus("appliedArea"), 100);
             }}
           />
+          <PlantingExpensesWarning plantingId={plantingId} />
         </>
       ),
     },

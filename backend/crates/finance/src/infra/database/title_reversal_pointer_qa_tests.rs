@@ -101,6 +101,7 @@ fn draft(amount: Option<i64>) -> ReversalDraft {
         created_by: None,
         sale_id: None,
         amount,
+        due_on: None,
     }
 }
 
@@ -398,6 +399,7 @@ fn plain(kit: &Kit, purpose: OffsetPurpose) -> OffsetRecord {
         reversal_reason: None,
         intercompany_settlement_id: None,
         reason_code: None,
+        purchase_id: None,
     }
 }
 

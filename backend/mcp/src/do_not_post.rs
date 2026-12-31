@@ -16,14 +16,14 @@ pub const REPOST: &str = "weighing_ticket_repost";
 const CANDIDATES: &str = "weighing_ticket_covering_exit_list";
 const LISTED: usize = 10;
 
-const IN_STOCK: &str = "Desfaça o lançamento do ticket no estoque antes de marcar «Não lançar».";
+const IN_STOCK: &str = "Desfaça o lançamento do ticket no estoque antes de marcar “Não lançar”.";
 const CHOOSE: &str = "Escolha a saída já lançada desta carga.";
 const ASK_EXIT: &str = "Mostre as saídas ao membro e pergunte qual delas é a desta carga. Nunca escolha por ele, nem quando houver só uma.";
 const NONE_FREE: &str =
     "Não encontrei saída lançada à mão com quantidade livre para cobrir este ticket.";
 const HIDDEN: &str =
     "A sua permissão não mostra a quantidade desta saída, e a prévia precisa dela. Faça pela tela.";
-const NOT_MARKED: &str = "Este ticket não está marcado «Não lançar».";
+const NOT_MARKED: &str = "Este ticket não está marcado “Não lançar”.";
 const MARKS: &str = "Ao confirmar, o ticket não vai para o estoque e não gera venda.";
 const UNDOES: &str =
     "O ticket vai tirar o grão do estoque. Se a saída digitada continuar, o grão sai duas vezes.";
@@ -31,6 +31,8 @@ const ANOTHER_LOAD: &str =
     "Só confirme se for outra carga: o ticket vai para o estoque mesmo assim.";
 const ASK_LOAD: &str =
     "Pergunte ao membro se é outra carga. Só envie post_anyway depois que ele disser que é.";
+const COMPANY_EXIT: &str =
+    "Se o estoque da companhia não tiver essa quantidade, ele fica negativo.";
 
 fn blocked(code: &str, message: &str, hint: Option<&str>, lines: Vec<String>) -> Enriched {
     Enriched {
@@ -209,39 +211,63 @@ fn undone(ticket: &Value) -> Enriched {
         lines.push(format!("Já lançado à mão: {}", exit_text(&mark["exit"])));
     }
     lines.push(UNDOES.to_owned());
+    lines.extend(company_exit(ticket).map(str::to_owned));
     Enriched {
         lines,
         ..Enriched::default()
     }
 }
 
-/// The repost of a ticket held beside a marked one waits for the person's answer. `post_anyway`
+/// What to say of an exit of the company's own grain: a load enters whatever the balance.
+fn company_exit(ticket: &Value) -> Option<&'static str> {
+    let own = ticket["participants"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|participant| {
+            participant["partner_type"] == "producer" && participant["own_stock"] == true
+        });
+    (own && ticket["direction"] == "outbound" && ticket["product"]["product_category"] == "grain")
+        .then_some(COMPANY_EXIT)
+}
+
+/// The repost of a ticket held beside a marked one, or beside a typed or weighed twin already in
+/// the stock, waits for the person's answer. `post_anyway`
 /// is dropped when there was no warning to show.
 pub fn reposted(ticket: Option<&Value>, body: &Value) -> Enriched {
     let warnings: Vec<String> = ticket
         .and_then(|ticket| ticket["possible_duplicates"].as_array())
         .into_iter()
         .flatten()
-        .filter(|other| other["do_not_post"] == true)
         .map(|other| {
+            let held = if other["do_not_post"] == true {
+                "marcado “Não lançar”"
+            } else {
+                "do mesmo caminhão e dia, já no estoque"
+            };
             let removed = if other["removed_at_scale"] == true {
                 " e excluído na balança"
             } else {
                 ""
             };
             format!(
-                "Possível duplicado do ticket {}, marcado «Não lançar»{removed}.",
+                "Possível duplicado do ticket {}, {held}{removed}.",
                 shown_name(&other["scale_code"]).unwrap_or_else(|| "sem código".to_owned())
             )
         })
         .collect();
     let anyway = body["post_anyway"] == true;
+    let below_zero = ticket
+        .and_then(|ticket| Some([ticket_line(ticket), company_exit(ticket)?.to_owned()]))
+        .into_iter()
+        .flatten();
     if warnings.is_empty() {
         let mut sent = body.clone();
         if let Some(fields) = sent.as_object_mut() {
             fields.remove("post_anyway");
         }
         return Enriched {
+            lines: below_zero.collect(),
             body: anyway.then_some(sent),
             ..Enriched::default()
         };
@@ -258,6 +284,7 @@ pub fn reposted(ticket: Option<&Value>, body: &Value) -> Enriched {
         lines: warnings
             .into_iter()
             .chain([ANOTHER_LOAD.to_owned()])
+            .chain(below_zero)
             .collect(),
         ..Enriched::default()
     }

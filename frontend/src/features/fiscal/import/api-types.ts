@@ -46,11 +46,10 @@ export type ImportPartnerDraft = {
 };
 
 export type ImportLinkSuggestion = {
-  kind: "purchase" | "input_purchase" | "freight" | "sale" | "title";
+  kind: "purchase" | "input_purchase" | "freight" | "sale";
   id: string;
   label: string;
   date: string;
-  total?: number | null;
 };
 
 export type ImportPdfFields = {

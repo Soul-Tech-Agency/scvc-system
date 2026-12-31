@@ -351,7 +351,8 @@ async fn every_existing_offset_reads_barter_and_keeps_its_values(pool: PgPool) {
 
     let after: Vec<String> = sqlx::query_scalar(
         "SELECT (to_jsonb(o) - 'purpose' - 'reason' - 'created_by' - 'reversed_by'
-                  - 'reversal_reason' - 'intercompany_settlement_id' - 'reason_code')::text
+                  - 'reversal_reason' - 'intercompany_settlement_id' - 'reason_code'
+                  - 'purchase_id')::text
          FROM finance.offsets o ORDER BY id",
     )
     .fetch_all(&pool)
@@ -703,9 +704,10 @@ async fn a_removed_offset_of_another_purpose_says_who_and_why(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn an_offset_of_another_purpose_has_no_contract_sale_or_author_missing(pool: PgPool) {
-    migrate(&pool).await;
+    migrate_all(&pool).await;
     let kit = Kit::new();
     let contract_id = contract(&pool, &kit).await;
+    revert_after(&pool, BEFORE_REVERSAL).await;
     let rows = [
         format!(
             "(gen_random_uuid(), '{}', 500, '2026-12-14', now(), 'not_charged', 'Cliente quitou',

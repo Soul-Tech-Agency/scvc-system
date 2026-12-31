@@ -1,14 +1,97 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_advance::{ContractAdvance, ContractAdvanceMove};
+use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::value_left::ValueLeft;
+
+/// An advance on a contract, with the day and the account of its entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContractAdvanceLine {
+    pub advance: ContractAdvance,
+    pub paid_on: NaiveDate,
+    pub account_id: Uuid,
+    pub moves: Vec<AdvanceMoveLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvanceMoveLine {
+    pub entry: ContractAdvanceMove,
+    /// The bill a deduction was taken off.
+    pub title_id: Option<Uuid>,
+    /// The account the returned money moved in.
+    pub account_id: Option<Uuid>,
+}
+
+impl ContractAdvanceLine {
+    /// What was deducted and what was returned, without what was undone.
+    pub fn moved(&self) -> (i64, i64) {
+        self.moves
+            .iter()
+            .map(|line| &line.entry)
+            .filter(|entry| entry.is_live())
+            .fold((0, 0), |(deducted, returned), entry| {
+                if entry.is_return() {
+                    (deducted, returned + entry.amount)
+                } else {
+                    (deducted + entry.amount, returned)
+                }
+            })
+    }
+
+    /// Zero once it is reversed.
+    pub fn balance(&self) -> i64 {
+        if !self.advance.is_live() {
+            return 0;
+        }
+        let (deducted, returned) = self.moved();
+        self.advance.amount - deducted - returned
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadWatch {
+    pub contract_id: Uuid,
+    /// Grams loaded above the quantity; 0 or less when there are none.
+    pub over: i64,
+    /// Grams of the loads dated outside the delivery period.
+    pub outside: i64,
+    pub last_load: Option<NaiveDate>,
+    pub over_seen: i64,
+    pub outside_seen: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    pub contract_id: Uuid,
+    pub kind: ContractKind,
+    pub number: Option<String>,
+    pub partner_id: Uuid,
+    pub note: RemovalNote,
+    pub removed_at: DateTime<Utc>,
+}
+
+/// Who removed a contract and why. Neither is known of one from before each was recorded.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemovalNote {
+    pub by: Option<Uuid>,
+    pub reason: Option<String>,
+}
+
+impl RemovalNote {
+    /// The reason is asked from everyone, and only a key gives it without being a person.
+    pub fn by_integration(&self) -> bool {
+        self.by.is_none() && self.reason.is_some()
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContractFilter {
@@ -22,6 +105,8 @@ pub struct ContractFilter {
     pub broker_id: Option<Uuid>,
     pub signed: Option<bool>,
     pub complete: Option<bool>,
+    /// Only the removed ones, which no other read of the list brings.
+    pub removed: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -94,7 +179,64 @@ pub trait ContractRepository: Send + Sync {
         filter: &ContractFilter,
     ) -> Result<Vec<ContractGroupTotals>, RepositoryError>;
 
+    /// Who tolerated the difference of each contract, when, and how much was missing then (grams,
+    /// or cents by value); the others are absent.
+    async fn tolerances(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, (Stamp, i64)>, RepositoryError>;
+
+    /// The percentage each contract tolerates missing, in hundredths; the others are absent.
+    async fn tolerance_percents(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i32>, RepositoryError>;
+
+    /// Every open contract of the company, with what the notices need.
+    async fn load_watch(&self, company_id: Uuid) -> Result<Vec<LoadWatch>, RepositoryError>;
+
+    /// Contracts removed since `since` whose notice nobody marked as seen.
+    async fn unseen_removals(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Removal>, RepositoryError>;
+
+    /// Who removed each of these contracts and why; the ones not removed are absent.
+    async fn removal_notes(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, RemovalNote>, RepositoryError>;
+
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
+
+    /// Everyone these contracts have or had: the partner, the other buyers and the brokers, the ones
+    /// who left too. A record with a text typed there names them all, so that whoever is forgotten
+    /// takes it with him.
+    async fn people(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError>;
+
+    /// The advances of these contracts, reversed ones included, oldest money first.
+    async fn advances(
+        &self,
+        company_id: Uuid,
+        contract_ids: &[Uuid],
+    ) -> Result<Vec<ContractAdvanceLine>, RepositoryError>;
+
+    async fn advance(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError>;
+
+    /// Whether this entry is of a live advance or of a live return of one, and if it was linked.
+    async fn advance_of_transaction(
+        &self,
+        company_id: Uuid,
+        transaction_id: Uuid,
+    ) -> Result<Option<bool>, RepositoryError>;
 
     /// The open, not removed sale contracts by quantity of the product and harvest of which the
     /// buyer is a buyer (principal or additional), by `delivery_from`, `created_at`, `id`, at most `limit`.

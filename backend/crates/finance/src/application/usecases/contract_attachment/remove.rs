@@ -4,8 +4,9 @@ use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{delete_objects, removal_action};
+use super::{check_removed, delete_objects, removal_action, removes_from_closed};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::contract::find_even_removed;
 
 pub struct RemoveContractAttachmentRequest {
     pub contract_id: Uuid,
@@ -32,12 +33,8 @@ impl RemoveContractAttachmentUseCase {
     ) -> Result<(), UseCaseError> {
         let removed_by = actor.caller().require_user()?;
         actor.require("contract:update")?;
-        let contract = self
-            .repositories
-            .contracts
-            .find(actor.company_id(), request.contract_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("attachment"))?;
+        let contract =
+            find_even_removed(&self.repositories, actor.company_id(), request.contract_id).await?;
         let all = self
             .repositories
             .contract_attachments
@@ -53,14 +50,12 @@ impl RemoveContractAttachmentUseCase {
         let mut attachment = stored.clone();
         attachment.remove(removed_by);
         let action = removal_action(actor, &contract, &all, &stored, &attachment);
-        if !self
+        let outcome = self
             .repositories
             .contract_attachments
-            .mark_removed(&attachment, action)
-            .await?
-        {
-            return Err(UseCaseError::NotFound("attachment"));
-        }
+            .mark_removed(&attachment, action, removes_from_closed(actor))
+            .await?;
+        check_removed(outcome)?;
         delete_objects(&*self.file_storage, &attachment).await;
         Ok(())
     }

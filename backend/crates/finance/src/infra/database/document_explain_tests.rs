@@ -96,7 +96,7 @@ async fn seed(pool: &PgPool, company_id: Uuid, titles: i64, documents: i64) {
 }
 
 const LIST_TAIL: &str = " SELECT t.id FROM filtered f JOIN finance.titles t ON t.id = f.id
-     ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC LIMIT $12 OFFSET $13";
+     ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC LIMIT $13 OFFSET $14";
 const TOTALS_TAIL: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::bigint,
      COALESCE(SUM(overdue_amount), 0)::bigint FROM filtered";
 
@@ -133,14 +133,14 @@ async fn plan(
         .await
         .unwrap();
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "PREPARE {name} (uuid, text, uuid, uuid, text, uuid, date, date, date, text, uuid{}) AS {sql}",
+        "PREPARE {name} (uuid, text, uuid, uuid, text, uuid, date, date, date, text, uuid, uuid{}) AS {sql}",
         if list { ", bigint, bigint" } else { "" }
     )))
     .execute(&mut *conn)
     .await
     .unwrap();
     let arguments = format!(
-        "'{company_id}', NULL, NULL, NULL, NULL, NULL, NULL, NULL, DATE '2026-11-05', NULL, NULL{}",
+        "'{company_id}', NULL, NULL, NULL, NULL, NULL, NULL, NULL, DATE '2026-11-05', NULL, NULL, NULL{}",
         if list { ", 20, 0" } else { "" }
     );
     let lines: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
@@ -221,7 +221,7 @@ async fn the_documents_filters_use_the_partial_indexes_under_a_generic_plan(pool
     let mut report = Vec::new();
     for (name, filter) in &filters {
         for (kind, tail, list) in [("list", LIST_TAIL, true), ("totals", TOTALS_TAIL, false)] {
-            let sql = filtered_sql(filter, tail, if list { 14 } else { 12 });
+            let sql = filtered_sql(filter, tail, if list { 15 } else { 13 });
             let (text, times) = plan(&pool, &format!("{name}_{kind}"), &sql, company_a, list).await;
             // The view's DISTINCT keeps the set evaluated once; a semi join probes it per title.
             assert!(

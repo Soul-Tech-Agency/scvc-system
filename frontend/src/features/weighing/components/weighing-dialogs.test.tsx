@@ -7,9 +7,9 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { aParticipantAlias, aTicket, aTicketParticipant, aTicketProduct } from "../test/factories";
-import { renderPage } from "../test/helpers";
-import { LinkAliasDialog, participantCodeOf } from "./link-alias-dialog";
+import { aParticipantAlias, aProductAlias, aTicket, aTicketParticipant, aTicketProduct } from "../test/factories";
+import { renderPage, serveTickets } from "../test/helpers";
+import { LinkAliasDialog, participantCodeOf, productCodeOf, type LinkCode } from "./link-alias-dialog";
 import { ThirdPartyDialog, thirdPartyPreview } from "./third-party-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -20,13 +20,13 @@ configure({ asyncUtilTimeout: 5_000 });
 describe("thirdPartyPreview", () => {
   it("says what marking does by situation", () => {
     expect(thirdPartyPreview(aTicket({ stock_status: "awaiting_links" }), true)).toBe(
-      "Ao salvar, o ticket fica «Fora do estoque» e deixa de esperar vínculo. Não gera aviso para o responsável da balança.",
+      "Ao salvar, o ticket fica “Fora do estoque” e deixa de esperar vínculo. Não gera aviso para o responsável da balança.",
     );
     expect(thirdPartyPreview(aTicket({ stock_status: "reverted" }), true)).toBe(
-      "Ao salvar, o ticket fica «Fora do estoque» e não volta para o estoque.",
+      "Ao salvar, o ticket fica “Fora do estoque” e não volta para o estoque.",
     );
     expect(thirdPartyPreview(aTicket({ stock_status: "skipped", product: null }), true)).toBe(
-      "Ao salvar, o ticket continua «Fora do estoque», agora como pesagem avulsa.",
+      "Ao salvar, o ticket continua “Fora do estoque”, agora como pesagem avulsa.",
     );
   });
 
@@ -75,11 +75,10 @@ describe("ThirdPartyDialog", () => {
     const dialog = await screen.findByRole("dialog", { name: "Desmarcar a pesagem avulsa do ticket 48213?" });
     const reason = within(dialog).getByRole("textbox", { name: "Motivo da correção" });
     await waitFor(() => expect(reason).toHaveFocus());
-    expect(dialog).toHaveTextContent("0/500");
+    expect(dialog).not.toHaveTextContent("/500");
     await userEvent.click(within(dialog).getByRole("button", { name: "Desmarcar avulsa" }));
     expect(await within(dialog).findByText("Informe o motivo da correção.")).toBeInTheDocument();
     await userEvent.type(reason, "Era nosso");
-    expect(dialog).toHaveTextContent("9/500");
     await userEvent.click(within(dialog).getByRole("button", { name: "Desmarcar avulsa" }));
 
     await waitFor(() => expect(bodies).toEqual([{ third_party: false, reason: "Era nosso" }]));
@@ -166,7 +165,7 @@ describe("LinkAliasDialog", () => {
     );
     renderPage(<LinkAliasDialog code={code} open onOpenChange={vi.fn()} />);
 
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Magno»" });
+    const dialog = await screen.findByRole("dialog", { name: /^Vincular “/ });
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: /Magno Antonio/ }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
@@ -212,7 +211,46 @@ describe("LinkAliasDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Vincular" })).toBeDisabled();
   });
 
+  it.each<[string, LinkCode, string]>([
+    ["producer", participantCodeOf(aParticipantAlias({ partner_id: "p1", partner_name: "Produtor João" })), "participant_alias_id"],
+    [
+      "customer",
+      participantCodeOf(aParticipantAlias({ partner_type: "customer", partner_id: "p1", partner_name: "Produtor João" })),
+      "participant_alias_id",
+    ],
+    ["product", productCodeOf(aProductAlias({ product_id: "s1", product_name: "Produtor João" })), "product_alias_id"],
+  ])("lists, before saving, the posted tickets that keep the old link of a %s code", async (_kind, linked, filter) => {
+    const served = serveTickets(() => [aTicket({ id: "t-1", scale_code: "48213", stock_status: "posted" })], { total: 6 });
+    renderPage(<LinkAliasDialog code={linked} open onOpenChange={vi.fn()} />);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/6 tickets já lançados ficam com Produtor João\./)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: /^Ticket 48213/ })).toHaveAttribute("href", "/balanca/tickets/t-1");
+    expect(within(dialog).getByRole("link", { name: /^Ver todos na lista de tickets/ })).toHaveAttribute(
+      "href",
+      `/balanca/tickets?${filter === "product_alias_id" ? "produto_balanca" : "participante"}=${linked.id}&situacao=posted&periodo=todos`,
+    );
+    expect(served.queries.map((query) => query.get(filter))).toEqual([linked.id, linked.id]);
+    expect(served.queries.map((query) => query.get("stock_status")).sort()).toEqual(["posted", "requested"]);
+  });
+
+  it("counts the tickets still on their way to the stock, with none posted", async () => {
+    serveTickets((query) => (query.get("stock_status") === "requested" ? [aTicket({ stock_status: "requested" })] : []));
+    renderPage(
+      <LinkAliasDialog
+        code={participantCodeOf(aParticipantAlias({ partner_id: "p1", partner_name: "Produtor João" }))}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("1 ticket aguardando o estoque fica com Produtor João.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/já lançado/)).not.toBeInTheDocument();
+  });
+
   it("warns that a change keeps the tickets already in the stock", async () => {
+    serveTickets(() => []);
     renderPage(
       <LinkAliasDialog
         code={participantCodeOf(aParticipantAlias({ partner_id: "p1", partner_name: null }))}
@@ -221,7 +259,7 @@ describe("LinkAliasDialog", () => {
       />,
     );
 
-    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de «Magno»" });
+    const dialog = await screen.findByRole("dialog", { name: /^Trocar o vínculo de “/ });
     expect(dialog).toHaveTextContent(
       "Este código está vinculado a um parceiro removido. Os tickets que já estão no estoque continuam com um parceiro removido como dono.",
     );

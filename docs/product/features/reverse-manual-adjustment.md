@@ -22,7 +22,7 @@
 - **The ledger stays append-only.** A reversal is a new movement (`Reversal`, origin `Reversal(movement_id)`) and never edits the original.
 - **A movement is reversed at most once.**
 - **The balance rules of #72 and #82 apply to the reversal's lines.** Reversing an increase takes from the balance:
-  - the company's own stock is never negative;
+  - the company's own stock is never negative, except its grain on a person's confirmation (EST-10, user, 2026-12-30);
   - a partner may go below zero only on confirmation, if the user wants that here (to ask).
 
 ## Open points to settle when specified (no answers yet)

@@ -10,7 +10,7 @@ The list shows one contract per row. This block answers the owner's question bef
 
 ## Where it sits
 
-Between the filter bar (with its chips) and the table, because the filters narrow it (AC-8). Order on the page: `PageHeader`, `FilterBar`, chips, **totals block (one collapsed line by default, next section)**, table, pager. It is one `section` with the heading **"Totais dos contratos"** (`h2`, `text-lg`) and, under it, one line of `text-muted-foreground`: "Soma de todos os contratos do filtro, com ou sem ligação entre eles. A cobertura de cada contrato, por ligações, está na coluna «Cobertura»." (cerealista) / "Soma dos contratos de venda do filtro." (farm).
+Between the filter bar (with its chips) and the table, because the filters narrow it (AC-8). Order on the page: `PageHeader`, `FilterBar`, chips, **totals block (one collapsed line by default, next section)**, table, pager. It is one `section` with the heading **"Totais dos contratos"** (`h2`, `text-lg`) and, under it, one line of `text-muted-foreground`: "Soma de todos os contratos do filtro, com ou sem ligação entre eles. A cobertura de cada contrato, por ligações, está na coluna “Cobertura”." (cerealista) / "Soma dos contratos de venda do filtro." (farm).
 
 ## Collapsed by default: one summary line with "Ver totais" (decided by the user, 2026-11-05)
 
@@ -81,7 +81,7 @@ Desktop, grain merchant, the example of the feature with **"Situação: Todos"**
 +----------------------------------------------------------------------------------------------------------+
 | Totais dos contratos                                                                                     |
 | Soma de todos os contratos do filtro, com ou sem ligação entre eles. A cobertura de cada contrato, por   |
-| ligações, está na coluna «Cobertura».                                                                    |
+| ligações, está na coluna “Cobertura”.                                                                    |
 | v Soja 2025/26                                                                                           |
 |   Soja                                                                                                   |
 |   +--------------------------------------------------------------------------------------------------+   |
@@ -99,7 +99,7 @@ Desktop, grain merchant, the example of the feature with **"Situação: Todos"**
 |   |                   compra]               compra]                  de compra ficam lado a lado.      |   |
 |   |                  1.000,00 sc           faltam 500,00 sc                                            |   |
 |   +--------------------------------------------------------------------------------------------------+   |
-|   (!) R$ parcial: conta só as sacas que já têm preço. O que está «sem preço» fica de fora das duas       |
+|   (!) R$ parcial: conta só as sacas que já têm preço. O que está “sem preço” fica de fora das duas       |
 |       pontas e muda quando o preço é fixado.                                                             |
 |   Encerrados (não entram na situação)                                                                    |
 |     Venda   0,00 sc · R$ 0,00            Compra   800,00 sc · R$ 91.200,00                               |
@@ -125,8 +125,8 @@ Desktop, grain merchant, the example of the feature with **"Situação: Todos"**
 
   In the R$ column there is **no situation and no difference** (decision A of the user, 2026-11-03): the sale value and the purchase value stand side by side in their own rows, each with its "parcial" mark, and the comparison exists only in sacas. The colors of the sacas bases follow the harvest position (6.9: "Faltam X sc para cobrir as vendas" is `warning`, "X sc sem destino" is `info`), so the owner reads one language. **Color is never the signal**: the sentence and the icon are. The two sacas cells may point in different directions (AC-6); each is its own sentence and none replaces another, and the R$ cell is a note, not a third sentence. For a screen reader the Situação cell reads in order: "Mais venda do que compra", "faltam 500,00 sc" (QA tests these texts, which are AC-3 to AC-5 without the colon).
 - **"Encerrados"** (Q-3), under the table inside the product block: heading `text-sm font-medium text-muted-foreground` "Encerrados", the helper "Não entram na situação." and two lines "Venda {x} sc · R$ {y}" and "Compra {x} sc · R$ {y}" (the contracted quantity and its value). Same partial rule: a closed contract still a fixar shows "parcial" and "{x} sc sem preço" there too. A zero is written ("0,00 sc · R$ 0,00"), as AC-1 shows.
-- **The line about the sections** (per product block, only with "Situação: Abertos" and `has_closed = true` for that product, ADR 0011 amendment 1): `text-sm text-muted-foreground`, "Os contratos encerrados aparecem em «Situação: Todos» ou «Situação: Encerrados»." It states a fact and carries no link. `has_closed` ignores the Situação filter and respects all the others, so the line never promises closed contracts the other filters would hide.
-- **The note "R$ parcial"** (below the table; a plain `text-sm` line with `AlertCircle` in `text-warning`, not an `Alert`, to avoid an alert box per block) appears **only when some figure of that block is partial**: "R$ parcial: conta só as sacas que já têm preço. O que está «sem preço» fica de fora das duas pontas e muda quando o preço é fixado." It is the visible text behind the `title` of every "parcial" word. One line "Os valores são brutos: sem Funrural, frete, secagem nem comissões." closes the **panel** once (as 6.24's note), not each block.
+- **The line about the sections** (per product block, only with "Situação: Abertos" and `has_closed = true` for that product, ADR 0011 amendment 1): `text-sm text-muted-foreground`, "Os contratos encerrados aparecem em “Situação: Todos” ou “Situação: Encerrados”." It states a fact and carries no link. `has_closed` ignores the Situação filter and respects all the others, so the line never promises closed contracts the other filters would hide.
+- **The note "R$ parcial"** (below the table; a plain `text-sm` line with `AlertCircle` in `text-warning`, not an `Alert`, to avoid an alert box per block) appears **only when some figure of that block is partial**: "R$ parcial: conta só as sacas que já têm preço. O que está “sem preço” fica de fora das duas pontas e muda quando o preço é fixado." It is the visible text behind the `title` of every "parcial" word. One line "Os valores são brutos: sem Funrural, frete, secagem nem comissões." closes the **panel** once (as 6.24's note), not each block.
 
 ### Why there is no situation (`situation_unavailable`, one text per reason)
 

@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::cancel::{authorized_note, cancellation_status, clear_mark, save_registered};
 use super::invoice_json;
 use super::issuing::{
-    IssuingDeps, PrepareInput, PrepareMode, ReadSale, VehicleSource, certificate, changed_action,
-    prepare, priced_sale, record_reply, sign_and_send, transmit,
+    IssuingDeps, PrepareInput, PrepareMode, ReadSale, RecipientSource, VehicleSource, certificate,
+    changed_action, prepare, priced_sale, record_reply, sign_and_send, transmit,
 };
 use crate::application::gateways::nfe_gateway::{CancellationStatus, QueryReply};
 use crate::application::repositories::traits::invoice_repository::FileContent;
@@ -25,7 +25,7 @@ const ACTION: &str = "fiscal.invoice.check_processing";
 const WAIT: TimeDelta = TimeDelta::minutes(3);
 /// How long a question to SEFAZ may take here. Only questions are cut: a note being sent waits for
 /// its answer, however long SEFAZ takes, because it may have been authorized.
-const ASK_AT_MOST: Duration = Duration::from_secs(30);
+pub(super) const ASK_AT_MOST: Duration = Duration::from_secs(30);
 
 pub struct CheckProcessingInvoicesRequest {
     pub now: DateTime<Utc>,
@@ -59,7 +59,7 @@ impl Check {
     }
 }
 
-async fn asked<T>(
+pub(super) async fn asked<T>(
     question: impl Future<Output = Result<T, UseCaseError>>,
 ) -> Result<T, UseCaseError> {
     tokio::time::timeout(ASK_AT_MOST, question)
@@ -254,6 +254,7 @@ impl CheckProcessingInvoicesUseCase {
                         mode: PrepareMode::Issue,
                         profile,
                         sale,
+                        recipient: RecipientSource::Stored(invoice.recipient_document().cloned()),
                         series,
                         number,
                         environment: issue.environment,
@@ -268,7 +269,9 @@ impl CheckProcessingInvoicesUseCase {
                     deps,
                     actor,
                     ACTION,
-                    invoice.with_total(total),
+                    invoice
+                        .with_total(total)
+                        .with_recipient(prepared.recipient.document),
                     sale_read,
                     &prepared.profile,
                     &prepared.document,
@@ -311,9 +314,11 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -512,9 +517,11 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await;
@@ -653,6 +660,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_note_signed_before_the_suppliers_group_is_sent_again_as_it_was_signed() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .failing_transmission()
+                .answering_query(QueryReply::Unknown {
+                    code: "217".to_string(),
+                    message: "NF-e não consta na base de dados da SEFAZ".to_string(),
+                })
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        issue(&world).await;
+
+        check(&world, 4).await;
+
+        let transmitted = world.gateway.transmitted();
+        assert_eq!(transmitted.len(), 2);
+        assert_eq!(transmitted[0], transmitted[1]);
+        assert!(!transmitted[1].contains("infRespTec"));
+        assert_eq!(world.gateway.signed_documents().len(), 1);
+    }
+
+    #[tokio::test]
     async fn a_note_left_without_its_signature_is_signed_and_sent_again() {
         let world = world(ids(), |_| Options {
             gateway: FakeNfeGateway::authorizing().failing_signature(),
@@ -664,9 +694,11 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
+                        confirm_second_note: false,
                     },
                 )
                 .await
@@ -701,9 +733,11 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
+                        confirm_second_note: false,
                     },
                 )
                 .await
@@ -806,9 +840,11 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
+                        confirm_second_note: false,
                     },
                 )
                 .await
@@ -857,9 +893,11 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: Some("Pedido 123".to_string()),
                         document_sha256: None,
                         vehicles: Vec::new(),
+                        confirm_second_note: false,
                     },
                 )
                 .await

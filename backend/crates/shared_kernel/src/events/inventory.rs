@@ -70,6 +70,9 @@ pub struct TicketStockReversalRejected {
     pub ticket_id: Uuid,
     pub company_id: Uuid,
     pub code: String,
+    /// With `title_has_settlements`: the bill that still has money.
+    #[serde(default)]
+    pub title_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,12 +115,26 @@ pub struct MovementRegistered {
     pub reverses_transfer_purpose: Option<TransferPurpose>,
     #[serde(default)]
     pub actor_user_id: Option<Uuid>,
+    /// Grams of a partner's exit that his balance covered; the rest is grain he has to buy.
+    /// `None` (another movement, or an event written before the field) means the whole quantity.
+    #[serde(default)]
+    pub covered_quantity: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PurchaseRejected {
     pub purchase_id: Uuid,
     pub company_id: Uuid,
+    pub code: String,
+}
+
+/// The goods of a receipt that can never enter the stock, such as a product deleted for good on the
+/// way: none of them entered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputReceiptRejected {
+    pub company_id: Uuid,
+    pub input_purchase_id: Uuid,
+    pub input_receipt_id: Uuid,
     pub code: String,
 }
 
@@ -186,6 +203,7 @@ impl_event!(
     TicketStockReversalRejected,
     MovementRegistered,
     PurchaseRejected,
+    InputReceiptRejected,
     HarvestSurplusRecorded,
     HarvestSurplusRejected,
     FieldApplicationStockPosted,
@@ -221,6 +239,7 @@ mod tests {
             residue_of_ticket_id: Some(Uuid::now_v7()),
             reverses_transfer_purpose: Some(TransferPurpose::DebtWaived),
             actor_user_id: Some(Uuid::now_v7()),
+            covered_quantity: Some(24_000_000),
         }
     }
 
@@ -241,6 +260,7 @@ mod tests {
             "residue_of_ticket_id",
             "reverses_transfer_purpose",
             "actor_user_id",
+            "covered_quantity",
         ] {
             object.remove(field);
         }
@@ -254,6 +274,22 @@ mod tests {
         assert_eq!(event.residue_of_ticket_id, None);
         assert_eq!(event.reverses_transfer_purpose, None);
         assert_eq!(event.actor_user_id, None);
+        assert_eq!(event.covered_quantity, None);
+    }
+
+    #[test]
+    fn a_reader_that_does_not_know_the_covered_quantity_still_reads_the_event() {
+        #[derive(Deserialize)]
+        struct Before {
+            movement_id: Uuid,
+            changes: Vec<BalanceChange>,
+        }
+        let event = movement_registered();
+
+        let read: Before = serde_json::from_value(serde_json::to_value(&event).unwrap()).unwrap();
+
+        assert_eq!(read.movement_id, event.movement_id);
+        assert_eq!(read.changes, event.changes);
     }
 
     #[test]
@@ -378,7 +414,8 @@ mod tests {
         assert_round_trip(TicketStockReversalRejected {
             ticket_id: id(),
             company_id,
-            code: "insufficient_stock".to_string(),
+            code: "title_has_settlements".to_string(),
+            title_id: Some(id()),
         });
         assert_round_trip(MovementRegistered {
             origin: None,
@@ -388,6 +425,7 @@ mod tests {
             residue_of_ticket_id: None,
             reverses_transfer_purpose: None,
             actor_user_id: None,
+            covered_quantity: None,
             movement_id: id(),
             company_id,
             product_id: id(),
@@ -421,6 +459,12 @@ mod tests {
             purchase_id: id(),
             company_id,
             code: "insufficient_stock".to_string(),
+        });
+        assert_round_trip(InputReceiptRejected {
+            company_id,
+            input_purchase_id: id(),
+            input_receipt_id: id(),
+            code: "product_not_found".to_string(),
         });
         assert_round_trip(HarvestSurplusRecorded {
             closing_id: id(),

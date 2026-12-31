@@ -14,6 +14,7 @@ function input(overrides: Partial<ApplicationFormInput> = {}): ApplicationFormIn
     appliedArea: 2_420_000,
     areaTyped: false,
     operation: "none",
+    machine: "none",
     areaPerPump: null,
     notes: "",
     doseAreaUnit: "alqueire_paulista",

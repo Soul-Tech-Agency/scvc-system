@@ -63,7 +63,7 @@ function MobileRow({ item, now }: { item: CompanyExport; now: number }) {
       <span className="font-medium wrap-anywhere">{item.company_name}</span>
       {line ? <span className="text-sm text-muted-foreground">{line}</span> : null}
       <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <CompanyExportBadge status={item.status} />
+        <CompanyExportBadge item={item} />
         {item.size_bytes == null ? null : (
           <>
             <span aria-hidden="true">·</span>
@@ -120,7 +120,7 @@ export function CompanyExportsList() {
     helper.display({
       id: "situation",
       header: COMPANY_EXPORTS_TEXTS.situation,
-      cell: (info) => <CompanyExportBadge status={info.row.original.status} />,
+      cell: (info) => <CompanyExportBadge item={info.row.original} />,
     }),
     helper.display({
       id: "size",

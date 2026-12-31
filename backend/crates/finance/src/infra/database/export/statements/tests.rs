@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{export_statements_page, file_path};
-use crate::infra::database::export::export_company;
+use crate::infra::database::export::{count_export_rows, export_company};
 use crate::infra::database::testing::migrate;
 
 const BOM: &str = "\u{feff}";
@@ -155,6 +155,23 @@ async fn exports_the_lines_with_their_memos_through_the_formula_guard(pool: PgPo
             ]
         )
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn counts_every_line_of_the_statements_of_one_company(pool: PgPool) {
+    migrate(&pool).await;
+    let ours = company(&pool).await;
+    let theirs = company(&pool).await;
+    for (company, months) in [(&ours, 2), (&theirs, 1)] {
+        for month in ["2026-07-01", "2026-08-01"].into_iter().take(months) {
+            let statement_id = statement(&pool, company, day(month), b"OFX").await;
+            for memo in ["Tarifa", "PIX"] {
+                line(&pool, company, statement_id, memo).await;
+            }
+        }
+    }
+
+    assert_eq!(count_export_rows(&pool, ours.id).await.unwrap(), 4);
 }
 
 #[sqlx::test(migrations = false)]

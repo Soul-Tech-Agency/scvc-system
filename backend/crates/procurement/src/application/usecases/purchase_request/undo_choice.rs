@@ -42,7 +42,7 @@ impl UndoChoiceUseCase {
         let action = change_action(actor, "undo_choice", &before, &purchase_request);
         self.repositories
             .requests
-            .save(&purchase_request, &action, &[])
+            .save(&purchase_request, &action)
             .await?;
         purchase_request.saved();
 
@@ -221,7 +221,6 @@ mod tests {
         assert_eq!(action.before.as_ref().unwrap()["status"], "approved");
         assert_eq!(action.after.as_ref().unwrap()["status"], "quoting");
         assert!(action.subject_ids.is_empty());
-        assert!(kit.store.events().is_empty());
     }
 
     #[tokio::test]

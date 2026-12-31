@@ -293,6 +293,26 @@ describe("ActiveCompanyPurgePage, step 1", { timeout: 30_000 }, () => {
     expect(screen.queryByRole("heading", { name: "Confirme o pedido" })).not.toBeInTheDocument();
   });
 
+  it("says in the step's alert, not in a toast, that the person already asked 3 times in 24 hours", async () => {
+    const refusal =
+      "Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo amanhã.";
+    const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    serveActive();
+    server.use(
+      http.post("/company/purge", ({ response }) =>
+        response(429).json(errorBody("company_purge_day_limit", refusal)),
+      ),
+    );
+    renderActive();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Receber código" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Confirme o pedido" })).not.toBeInTheDocument();
+    toast.mockRestore();
+  });
+
   it("keeps a network failure on the request in the step's alert", async () => {
     serveActive();
     server.use(http.post("/company/purge", () => HttpResponse.error()));
@@ -385,6 +405,39 @@ describe("ActiveCompanyPurgePage, step 2", { timeout: 30_000 }, () => {
     await waitFor(() => expect(codeInput()).toHaveFocus());
   });
 
+  it("says that a slow check goes on, and why the refusal took long", async () => {
+    const user = setupUser();
+    const answer = Promise.withResolvers<void>();
+    let received = false;
+    serveActive();
+    server.use(
+      http.post("/auth/company-purge-confirmations", async ({ response }) => {
+        received = true;
+        await answer.promise;
+        return response(422).json(
+          errorBody("invalid_code", "Código incorreto ou vencido. Confira os números ou peça um novo código."),
+        );
+      }),
+    );
+    renderActive({ searchParams: "?pedido=p1&canal=whatsapp" });
+
+    await user.type(await screen.findByRole("textbox", { name: "Código de 6 dígitos" }), "111111");
+    await waitFor(() => expect(received).toBe(true));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(codeInput()).toHaveAccessibleDescription(
+      "Conferindo o código. Isso pode levar até 30 segundos.",
+    );
+    answer.resolve();
+
+    await waitFor(() =>
+      expect(codeInput()).toHaveAccessibleDescription(
+        expect.stringContaining("A resposta demora quando há muitas tentativas com código errado."),
+      ),
+    );
+    await waitFor(() => expect(codeInput()).toHaveFocus());
+  });
+
   it("keeps too many attempts (429) in the step's alert, not in a toast", async () => {
     const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
     serveActive();
@@ -420,7 +473,7 @@ describe("ActiveCompanyPurgePage, step 2", { timeout: 30_000 }, () => {
     expect(state.requests).toEqual([{ channel: "whatsapp" }]);
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("pedido")).toBe("p1");
     expect(
-      screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato."),
+      screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato e 20 por dia no mesmo aparelho ou na mesma internet."),
     ).toBeInTheDocument();
     success.mockRestore();
   });

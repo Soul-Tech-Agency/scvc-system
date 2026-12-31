@@ -32,6 +32,9 @@ export const PAID_BY_OTHER_TEXTS = {
   seeTitle: "Ver a conta a pagar",
   undoReimbursement: "Desfazer reembolso a pagar",
   undoReimbursementEffect: "A parcela volta a ser devida a quem estava na conta. O valor e o vencimento não mudam.",
+  attachProof: "Anexar comprovante (opcional)",
+  proofDescription: "Comprovante do pagamento",
+  proofHelp: "Mostra que a outra pessoa pagou esta conta.",
   undoPayment: "Desfazer pagamento",
   undoing: "Desfazendo…",
   paymentUndone: "Pagamento desfeito.",
@@ -68,6 +71,10 @@ export function undoPaymentEffect(amount: number, number: number): string {
 
 export function undoReimbursementName(number: number): string {
   return `${PAID_BY_OTHER_TEXTS.undoReimbursement} da parcela ${number}`;
+}
+
+export function attachProofName(number: number): string {
+  return `${PAID_BY_OTHER_TEXTS.attachProof} da parcela ${number}`;
 }
 
 export function labelActionsName(name: string): string {

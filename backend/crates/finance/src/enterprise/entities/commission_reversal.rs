@@ -18,6 +18,8 @@ pub struct CommissionReversal {
     reversed_on: NaiveDate,
     created_by: Option<Uuid>,
     created_at: DateTime<Utc>,
+    offset_id: Option<Uuid>,
+    had_payment: bool,
 }
 
 impl CommissionReversal {
@@ -32,6 +34,8 @@ impl CommissionReversal {
             reversed_on: cause.settled_on,
             created_by: cause.created_by,
             created_at: Utc::now(),
+            offset_id: cause.offset_id,
+            had_payment: false,
         }
     }
 
@@ -67,8 +71,23 @@ impl CommissionReversal {
         self.created_by
     }
 
+    /// The "Não cobrar" that took the commission back.
+    pub fn offset_id(&self) -> Option<Uuid> {
+        self.offset_id
+    }
+
     pub fn created_at(&self) -> DateTime<Utc> {
         self.created_at
+    }
+
+    /// Whether the broker's bill had something settled, paid or forgiven, that no other commission
+    /// covered any more.
+    pub fn had_payment(&self) -> bool {
+        self.had_payment
+    }
+
+    pub fn mark_paid(&mut self) {
+        self.had_payment = true;
     }
 }
 

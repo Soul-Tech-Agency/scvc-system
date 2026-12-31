@@ -44,8 +44,8 @@ export const RUN_TEXTS = {
   correct: "Corrigir (nova versão)",
   menu: (month: string) => `Ações da folha de ${month}`,
   reverse: "Estornar folha",
-  reconciliation: "Ver conciliação",
   charges: "Ver encargos",
+  reconciliation: "Ver conciliação",
   reversed: (date: string) => `Esta folha foi estornada em ${date}. Ela não entra mais nos relatórios; o registro continua aqui.`,
   older: (number: number, current: number) =>
     `Você está vendo a versão ${number}, que foi substituída pela versão ${current}. Os relatórios usam a versão ${current}.`,
@@ -216,10 +216,10 @@ function RunDetail({ id }: { id: string }) {
   const catalog = new Map((rubrics.data ?? []).map((rubric) => [rubric.id, rubric]));
   const pdf = documents.find((document) => !document.purged && document.media_type === "application/pdf") ?? null;
   const entries: MenuEntry[] = [
-    ...(detail.run_type === "monthly"
+    { kind: "link", label: RUN_TEXTS.charges, href: chargesPath(monthOf(detail.competence)) },
+    ...(detail.run_type === "monthly" && !detail.void
       ? [{ kind: "link" as const, label: RUN_TEXTS.reconciliation, href: reconciliationPath(monthOf(detail.competence)) }]
       : []),
-    { kind: "link", label: RUN_TEXTS.charges, href: chargesPath(monthOf(detail.competence)) },
     ...(editable
       ? [
           {
@@ -256,7 +256,7 @@ function RunDetail({ id }: { id: string }) {
                   </>
                 )}
               </span>
-              {detail.reason ? <span>{RUN_TEXTS.reason(detail.reason)}</span> : null}
+              {detail.reason ? <span className="wrap-anywhere">{RUN_TEXTS.reason(detail.reason)}</span> : null}
             </span>
           }
           primaryAction={

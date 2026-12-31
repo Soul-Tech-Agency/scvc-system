@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::NaiveDate;
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{
+    Actor, Detailed, DetailedStatus, DomainError, ErrorOverContract, UseCaseError,
+};
 use uuid::Uuid;
 
 use super::brokerage::sale_commission_origins;
@@ -12,7 +14,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
-use crate::enterprise::entities::purchase::{Purchase, SpotPrice};
+use crate::enterprise::entities::purchase::{LousaReference, Purchase, SpotPrice};
 use crate::enterprise::entities::sale::{Sale, SaleItem};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::title::{
@@ -24,6 +26,7 @@ use crate::enterprise::value_objects::calendar::{end_of, format_date, start_of};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
@@ -61,6 +64,19 @@ pub struct PaidFromInput {
     pub card_id: Option<Uuid>,
     pub installments: Option<i16>,
     pub settled_on: NaiveDate,
+}
+
+/// A closed month of the company locks a payment of a purchase, of a freight (the carrier's of an
+/// input purchase included) or of a Funrural guide, whatever account it leaves (FEC-13).
+pub fn payment_month(title: &Title, settled_on: NaiveDate) -> Option<PeriodTouch> {
+    matches!(
+        title.origin(),
+        TitleOrigin::Purchase(_)
+            | TitleOrigin::InputPurchase(_)
+            | TitleOrigin::Freight(_)
+            | TitleOrigin::MonthlyWithholding(_)
+    )
+    .then(|| PeriodTouch::month(title.company_id(), settled_on))
 }
 
 /// Settles the whole title, and answers what the audit says of the card, `null` without one.
@@ -116,6 +132,9 @@ pub async fn settle_paid(
             .map_err(|error| of_paid_from(error.into()))?,
         None => serde_json::Value::Null,
     };
+    changes
+        .periods
+        .extend(payment_month(title, settlement.settled_on()));
     changes.transactions.push(Stored::New(transaction));
     changes.settlements.push(Stored::New(settlement));
     Ok(entered)
@@ -158,9 +177,29 @@ pub fn check_net_total(installments: &[InstallmentDraft], net: i64) -> Result<()
     Ok(())
 }
 
-pub fn purchase_title(
+/// When the payable of a purchase priced on `priced_on` is due: by its contract or, without one, on
+/// the date a person chose or by the company's term for producers (FIN-02).
+pub async fn purchase_due(
+    repositories: &Repositories,
     purchase: &Purchase,
     contract: Option<&Contract>,
+    chosen: Option<NaiveDate>,
+    priced_on: NaiveDate,
+) -> Result<NaiveDate, UseCaseError> {
+    if let Some(contract) = contract {
+        return Ok(contract.due_date(purchase.purchased_on()));
+    }
+    if let Some(chosen) = chosen {
+        return Ok(chosen);
+    }
+    let settings = repositories.settings.get(purchase.company_id()).await?;
+    Ok(settings.purchase_due(purchase.purchased_on(), priced_on))
+}
+
+/// The priced purchase's payable: the installments it names or a single one, due on `due_on`.
+pub fn purchase_title(
+    purchase: &Purchase,
+    due_on: NaiveDate,
     product_name: Option<&str>,
     category_id: Uuid,
     installments: Option<Vec<InstallmentDraft>>,
@@ -175,9 +214,7 @@ pub fn purchase_title(
         }
         None if value <= 0 => return Ok(None),
         None => vec![InstallmentDraft {
-            due_on: contract.map_or(purchase.purchased_on(), |contract| {
-                contract.due_date(purchase.purchased_on())
-            }),
+            due_on,
             amount: value,
         }],
     };
@@ -238,21 +275,11 @@ fn describe_sale(sale: &Sale, contract: Option<&Contract>, product_name: Option<
     }
 }
 
-pub fn sale_title(
-    sale: &Sale,
-    contract: Option<&Contract>,
-    product_name: Option<&str>,
-    category_id: Uuid,
-) -> Result<Option<Title>, DomainError> {
-    let due_on = contract.map_or(sale.sold_on(), |contract| contract.due_date(sale.sold_on()));
-    sale_title_due_on(sale, contract, due_on, product_name, category_id)
-}
-
 /// The priced sale's receivable, due on `due_on`.
 pub fn sale_title_due_on(
     sale: &Sale,
     contract: Option<&Contract>,
-    due_on: chrono::NaiveDate,
+    due_on: NaiveDate,
     product_name: Option<&str>,
     category_id: Uuid,
 ) -> Result<Option<Title>, DomainError> {
@@ -313,6 +340,7 @@ pub fn fixation_title(
     contract: &Contract,
     product_name: Option<&str>,
     category_id: Uuid,
+    due_on: NaiveDate,
     value: i64,
 ) -> Result<Title, DomainError> {
     generated(GeneratedTitle {
@@ -323,20 +351,34 @@ pub fn fixation_title(
         category_id,
         origin: TitleOrigin::Fixation(fixation.id()),
         installments: vec![InstallmentDraft {
-            due_on: contract.due_date(fixation.fixed_on()),
+            due_on,
             amount: value,
         }],
     })
 }
 
-pub fn undo_title(title: Option<Title>, changes: &mut Changes) -> bool {
+/// A term counts from the later of the fixation and the delivery, so no bill starts overdue.
+fn fixation_due(contract: &Contract, fixed_on: NaiveDate, delivered_on: NaiveDate) -> NaiveDate {
+    contract.due_date(fixed_on.max(delivered_on))
+}
+
+/// Reverses the bill of an operation undone, and answers whether it is kept because it has money.
+/// A kept bill is written as it is: its version makes an undo and the reversal of its last payment
+/// at the same moment conflict, and the one that runs again sees the other (`retire_undone`).
+pub fn undo_title(
+    title: Option<Title>,
+    cause: ReversalCause,
+    changes: &mut Changes,
+) -> Result<bool, DomainError> {
     match title {
-        None => false,
-        Some(title) if title.has_settlements() => true,
-        Some(mut title) => {
-            title.remove();
+        None => Ok(false),
+        Some(title) if title.has_settlements() => {
             changes.titles.push(Stored::Changed(title));
-            false
+            Ok(true)
+        }
+        Some(title) => {
+            reverse_title(title, cause, None, None, changes)?;
+            Ok(false)
         }
     }
 }
@@ -360,7 +402,7 @@ pub async fn title_of(
 pub fn release_fixation_items<'a>(
     items: impl Iterator<Item = &'a SaleItem>,
     sale_id: Uuid,
-    titles: &HashMap<Uuid, Title>,
+    titles: &HashMap<Uuid, (Title, NaiveDate)>,
     cause: ReversalCause,
     changes: &mut Changes,
 ) -> Result<(), Uuid> {
@@ -370,23 +412,29 @@ pub fn release_fixation_items<'a>(
             *values.entry(fixation_id).or_default() += value;
         }
     }
-    let mut released: Vec<(&Title, i64)> = Vec::new();
+    let mut released: Vec<(&Title, i64, NaiveDate)> = Vec::new();
     for (fixation_id, value) in values {
-        let Some(title) = titles.get(&fixation_id).filter(|_| value > 0) else {
+        let Some((title, due_on)) = titles.get(&fixation_id).filter(|_| value > 0) else {
             continue;
         };
         let value = off_the_title(title, value);
         if value > title.open_amount() {
             return Err(title.id());
         }
-        released.push((title, value));
+        released.push((title, value, *due_on));
     }
-    released.sort_by_key(|(title, _)| title.id());
+    released.sort_by_key(|(title, ..)| title.id());
     let cause = cause.because(ReversalReason::FixationReleased);
     let mut reversed = Changes::default();
-    for (title, value) in released {
-        reverse_title(title.clone(), cause, sale_id, Some(value), &mut reversed)
-            .map_err(|_| title.id())?;
+    for (title, value, due_on) in released {
+        reverse_title(
+            title.clone(),
+            cause,
+            Some(sale_id),
+            Some((value, due_on)),
+            &mut reversed,
+        )
+        .map_err(|_| title.id())?;
     }
     add_reversals(reversed, changes);
     Ok(())
@@ -396,7 +444,7 @@ pub async fn fixation_titles(
     repositories: &Repositories,
     company_id: Uuid,
     sale: &Sale,
-) -> Result<HashMap<Uuid, Title>, UseCaseError> {
+) -> Result<HashMap<Uuid, (Title, NaiveDate)>, UseCaseError> {
     let origins: Vec<TitleOrigin> = sale
         .fixation_items()
         .filter_map(|item| item.fixation_id())
@@ -405,13 +453,31 @@ pub async fn fixation_titles(
     if origins.is_empty() {
         return Ok(HashMap::new());
     }
+    let mut dues: HashMap<Uuid, NaiveDate> = HashMap::new();
+    if let Some(contract_id) = sale.contract_id()
+        && let Some(contract) = repositories.contracts.find(company_id, contract_id).await?
+    {
+        dues = repositories
+            .fixations
+            .of_contract(company_id, contract_id)
+            .await?
+            .iter()
+            .map(|fixation| {
+                let due = fixation_due(&contract, fixation.fixed_on(), sale.sold_on());
+                (fixation.id(), due)
+            })
+            .collect();
+    }
     Ok(repositories
         .titles
         .by_origins(company_id, &origins)
         .await?
         .into_iter()
         .filter_map(|title| match title.origin() {
-            TitleOrigin::Fixation(id) => Some((id, title)),
+            TitleOrigin::Fixation(id) => {
+                let due = dues.get(&id).copied().unwrap_or(sale.sold_on());
+                Some((id, (title, due)))
+            }
             _ => None,
         })
         .collect())
@@ -425,7 +491,8 @@ pub struct UndoneSale {
 
 /// Undoes a sale whose exit was reversed, part by part: an open receivable is reversed, never
 /// removed, and a settled or partly settled one stays as it is, with the sale reverted (ADR 0037
-/// R2 9.4). In a reverted sale only the parts kept still count in their contracts.
+/// R2 9.4). In a reverted sale only the parts kept still count in their contracts. A kept receivable
+/// is written as it is, for the reason given in `undo_title`.
 pub async fn undo_sale(
     repositories: &Repositories,
     actor: &Actor,
@@ -440,19 +507,16 @@ pub async fn undo_sale(
         .by_origins(company_id, &sale_title_origins(&sale))
         .await?;
     receivables.sort_by_key(Title::id);
-    let loaded = receivables.clone();
     if !receivables.is_empty() {
         barter::undo_offsets(repositories, actor, &sale, &mut receivables, changes).await?;
     }
     let mut settled: Vec<TitleOrigin> = Vec::new();
-    for (title, before) in receivables.into_iter().zip(loaded) {
+    for title in receivables {
         if title.has_settlements() {
             settled.push(title.origin());
-            if title != before {
-                changes.titles.push(Stored::Changed(title));
-            }
+            changes.titles.push(Stored::Changed(title));
         } else {
-            reverse_title(title, cause, sale.id(), None, changes)?;
+            reverse_title(title, cause, Some(sale.id()), None, changes)?;
         }
     }
     let mut standing = Vec::new();
@@ -462,7 +526,17 @@ pub async fn undo_sale(
             .iter()
             .any(|origin| settled.contains(origin));
         let items = sale.allocation_items(allocation.id());
-        if paid || release_fixation_items(items, sale.id(), &titles, cause, changes).is_err() {
+        let kept_by = if paid {
+            None
+        } else {
+            release_fixation_items(items, sale.id(), &titles, cause, changes).err()
+        };
+        if paid || kept_by.is_some() {
+            let kept = titles
+                .values()
+                .map(|(title, _)| title)
+                .filter(|title| Some(title.id()) == kept_by);
+            changes.titles.extend(kept.cloned().map(Stored::Changed));
             standing.push(allocation.id());
         } else {
             commissions.extend(allocation_commission_origins(&sale, allocation.id()));
@@ -483,7 +557,7 @@ pub async fn undo_sale(
 }
 
 /// Adds the reversals of `from`: their offsets, settlements, titles, and months.
-fn add_reversals(mut from: Changes, changes: &mut Changes) {
+pub fn add_reversals(mut from: Changes, changes: &mut Changes) {
     changes.periods.append(&mut from.periods);
     changes.offsets.append(&mut from.offsets);
     changes.settlements.append(&mut from.settlements);
@@ -522,7 +596,7 @@ struct Slot {
     free: i64,
     title: Option<Title>,
     received: bool,
-    added: i64,
+    added: Vec<(NaiveDate, i64)>,
     released: i64,
     is_new: bool,
     changed: bool,
@@ -535,15 +609,19 @@ impl Slot {
             free,
             title,
             received,
-            added: 0,
+            added: Vec::new(),
             released: 0,
             is_new: false,
             changed: false,
         }
     }
 
+    fn added(&self) -> i64 {
+        self.added.iter().map(|(_, value)| value).sum()
+    }
+
     fn blocks(&self) -> bool {
-        let taken_off = self.released - self.added;
+        let taken_off = self.released - self.added();
         match &self.title {
             Some(title) if taken_off > 0 => off_the_title(title, taken_off) > title.open_amount(),
             _ => false,
@@ -556,8 +634,9 @@ pub struct FixationPool {
     product_name: Option<String>,
     category_id: Uuid,
     slots: Vec<Slot>,
-    released_by: Option<(Uuid, ReversalCause)>,
+    released_by: Option<(Uuid, NaiveDate, ReversalCause)>,
     reversals: Changes,
+    due: Vec<PeriodTouch>,
 }
 
 impl FixationPool {
@@ -618,6 +697,7 @@ impl FixationPool {
                 .collect(),
             released_by: None,
             reversals: Changes::default(),
+            due: Vec::new(),
         })
     }
 
@@ -639,6 +719,7 @@ impl FixationPool {
             )],
             released_by: None,
             reversals: Changes::default(),
+            due: Vec::new(),
         }
     }
 
@@ -657,7 +738,9 @@ impl FixationPool {
                 continue;
             };
             slot.free -= item.quantity();
-            slot.added += item.value().unwrap_or(0).max(0);
+            let value = item.value().unwrap_or(0).max(0);
+            let due_on = fixation_due(&self.contract, slot.fixation.fixed_on(), sale.sold_on());
+            slot.added.push((due_on, value));
         }
         Ok(())
     }
@@ -667,10 +750,11 @@ impl FixationPool {
     pub fn release<'a>(
         &mut self,
         items: impl Iterator<Item = &'a SaleItem>,
-        sale_id: Uuid,
+        sale: &Sale,
         cause: ReversalCause,
     ) {
-        self.released_by = Some((sale_id, cause.because(ReversalReason::FixationReleased)));
+        let cause = cause.because(ReversalReason::FixationReleased);
+        self.released_by = Some((sale.id(), sale.sold_on(), cause));
         for item in items {
             let (Some(fixation_id), Some(value)) = (item.fixation_id(), item.value()) else {
                 continue;
@@ -708,35 +792,53 @@ impl FixationPool {
             return Err(title_has_settlements().into());
         }
         for slot in &mut self.slots {
-            let net = slot.added - slot.released;
-            slot.added = 0;
-            slot.released = 0;
+            let net = slot.added() - slot.released;
+            let mut back = std::mem::take(&mut slot.released);
+            let mut added = std::mem::take(&mut slot.added);
+            for (_, value) in added.iter_mut().rev() {
+                let take = (*value).min(back);
+                *value -= take;
+                back -= take;
+            }
             if net > 0 {
-                match &mut slot.title {
-                    Some(title) => {
-                        title.grow(net)?;
-                        slot.changed = true;
-                    }
-                    None => {
-                        slot.title = Some(fixation_title(
-                            &slot.fixation,
-                            &self.contract,
-                            self.product_name.as_deref(),
-                            self.category_id,
-                            net,
-                        )?);
-                        slot.is_new = true;
+                for (due_on, value) in added.into_iter().filter(|(_, value)| *value > 0) {
+                    self.due
+                        .push(PeriodTouch::month(self.contract.company_id(), due_on));
+                    match &mut slot.title {
+                        Some(title) => {
+                            title.grow_due(due_on, value, 0)?;
+                            slot.changed |= !slot.is_new;
+                        }
+                        None => {
+                            slot.title = Some(fixation_title(
+                                &slot.fixation,
+                                &self.contract,
+                                self.product_name.as_deref(),
+                                self.category_id,
+                                due_on,
+                                value,
+                            )?);
+                            slot.is_new = true;
+                        }
                     }
                 }
             } else if net < 0
-                && let Some((sale_id, cause)) = self.released_by
+                && let Some((sale_id, sold_on, cause)) = self.released_by
                 && let Some(title) = slot.title.take()
             {
                 let amount = off_the_title(&title, -net);
-                reverse_title(title, cause, sale_id, Some(amount), &mut self.reversals)?;
+                let due_on = fixation_due(&self.contract, slot.fixation.fixed_on(), sold_on);
+                let part = Some((amount, due_on));
+                reverse_title(title, cause, Some(sale_id), part, &mut self.reversals)?;
             }
         }
         Ok(())
+    }
+
+    /// The months where [`finish`](Self::finish) made something due. What the receivables already
+    /// had isn't here: an older installment of a closed month never stops a new load.
+    pub fn due_months(&self) -> &[PeriodTouch] {
+        &self.due
     }
 
     pub fn title_of(&self, fixation_id: Uuid) -> Option<&Title> {
@@ -768,13 +870,7 @@ pub async fn choose_board_price(
     let day_start = start_of(purchase.purchased_on());
     let day_end = end_of(purchase.purchased_on());
     match requested {
-        None => repositories
-            .board_prices
-            .in_effect_at(
-                company_id,
-                product_id,
-                purchase.purchased_at().unwrap_or(day_end),
-            )
+        None => latest_board_price(repositories, purchase)
             .await?
             .ok_or_else(|| board_price_missing(product_name)),
         Some(id) => {
@@ -783,6 +879,10 @@ pub async fn choose_board_price(
                 .find(company_id, id)
                 .await?
                 .ok_or(UseCaseError::NotFound("board_price"))?;
+            let last = latest_board_price(repositories, purchase).await?;
+            if last.is_some_and(|last| last.id() == entry.id()) {
+                return Ok(entry);
+            }
             if let Some(moment) = purchase.purchased_at() {
                 return repositories
                     .board_prices
@@ -815,6 +915,60 @@ pub async fn choose_board_price(
     }
 }
 
+/// CVR-05: the default is the last lousa, also for a purchase of an earlier date.
+async fn latest_board_price(
+    repositories: &Repositories,
+    purchase: &Purchase,
+) -> Result<Option<BoardPrice>, UseCaseError> {
+    Ok(repositories
+        .board_prices
+        .in_effect_at(
+            purchase.company_id(),
+            purchase.product_id(),
+            shared_kernel::now(),
+        )
+        .await?)
+}
+
+/// The lousa a typed price is compared with; none is not a refusal.
+async fn reference_of(
+    repositories: &Repositories,
+    purchase: &Purchase,
+    product_name: Option<&str>,
+    requested: Option<Uuid>,
+) -> Result<Option<LousaReference>, UseCaseError> {
+    let entry = match requested {
+        None => latest_board_price(repositories, purchase).await?,
+        Some(_) => Some(choose_board_price(repositories, purchase, product_name, requested).await?),
+    };
+    Ok(entry.map(|entry| LousaReference {
+        board_price_id: entry.id(),
+        board_price: entry.price_per_sack(),
+    }))
+}
+
+/// Off until the user answers CVR-04 (who starts with "Negociar preço").
+pub(crate) const NEGOTIATION_ENFORCED: bool = false;
+
+/// The price typed for the sacks above a fixed-price contract counts when it isn't the contract's.
+pub fn check_negotiation(
+    actor: &Actor,
+    purchase: &Purchase,
+    contract: Option<&Contract>,
+    typed: Option<i64>,
+) -> Result<(), UseCaseError> {
+    let typed = typed.filter(|price| {
+        contract.is_none_or(|contract| contract.pricing() != Pricing::Fixed(*price))
+    });
+    let differs = purchase
+        .spot_price()
+        .map_or(typed.is_some(), |spot| spot.premium() != 0);
+    if NEGOTIATION_ENFORCED && differs {
+        actor.require("price:negotiate")?;
+    }
+    Ok(())
+}
+
 pub fn board_price_missing(product_name: Option<&str>) -> UseCaseError {
     rule(
         "board_price_missing",
@@ -835,20 +989,224 @@ pub struct ContractRequest {
     pub board_price_id: Option<Uuid>,
 }
 
+fn grouped(whole: i64) -> String {
+    let digits = whole.to_string();
+    let mut grouped = String::new();
+    for (position, digit) in digits.chars().enumerate() {
+        if position > 0 && (digits.len() - position).is_multiple_of(3) {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+/// "8.160 kg (136,00 sc)"
+fn excess_text(grams: i64) -> String {
+    let fraction = format!("{:03}", grams % 1_000);
+    let fraction = fraction.trim_end_matches('0');
+    let comma = if fraction.is_empty() { "" } else { "," };
+    let hundredths = (grams * 100 + 30_000) / 60_000;
+    format!(
+        "{}{comma}{fraction} kg ({},{:02} sc)",
+        grouped(grams / 1_000),
+        grouped(hundredths / 100),
+        hundredths % 100
+    )
+}
+
+/// The contract's number, to follow "contrato"; empty while it has none.
+fn numbered(contract: &Contract) -> String {
+    contract
+        .number()
+        .map(|number| format!(" {}", number.as_str()))
+        .unwrap_or_default()
+}
+
+/// Another purchase moved the sacks above the contract after the person saw them. Only a caller
+/// with `contract:read` is told the new figure.
+fn over_contract_changed(actor: &Actor, contract: &Contract, above: i64) -> UseCaseError {
+    let number = numbered(contract);
+    let mut message = format!(
+        "O que passa do contrato{number} mudou. Confira com quem vê o contrato e confirme de novo."
+    );
+    let mut now = Vec::new();
+    if actor.has("contract:read") {
+        message = format!(
+            "O que passa do contrato{number} mudou: agora são {}. Confira o total e confirme de novo.",
+            excess_text(above)
+        );
+        now.push(ErrorOverContract {
+            contract_id: contract.id(),
+            number: contract
+                .number()
+                .map_or("sem número", |number| number.as_str())
+                .to_string(),
+            excess: above,
+        });
+    }
+    Detailed::new(DetailedStatus::Conflict, "over_contract_changed", message)
+        .with_field("over_contract_quantity")
+        .with_over_contract(now)
+        .into()
+}
+
+/// What a purchase passes of its contract, in grams, once confirmed. Above a fixed price, those
+/// sacks take the price a person typed (CVR-08); without one, or with the contract's, nothing
+/// changes. Two prices need the grams above it the person saw (`seen`), so that a purchase saved
+/// in between never moves more sacks to the typed price unseen.
+pub async fn price_over_contract(
+    repositories: &Repositories,
+    actor: &Actor,
+    purchase: &mut Purchase,
+    contract: Option<&Contract>,
+    typed: Option<i64>,
+    confirmed: bool,
+    seen: Option<i64>,
+) -> Result<Option<i64>, UseCaseError> {
+    let Some(contract) = contract else {
+        return Ok(None);
+    };
+    let excess = check_over_purchase_contract(
+        repositories,
+        actor,
+        contract,
+        purchase.quantity(),
+        confirmed,
+    )
+    .await?;
+    if let (Pricing::Fixed(price), Some(typed)) = (contract.pricing(), typed)
+        && typed != price
+    {
+        let Some(excess) = excess else {
+            return Err(super::invalid(
+                "price_per_sack",
+                "O preço desta compra é o do contrato. Só as sacas acima da quantidade dele \
+                 aceitam outro preço.",
+            ));
+        };
+        let above = excess.min(purchase.quantity());
+        let Some(seen) = seen else {
+            return Err(super::invalid(
+                "over_contract_quantity",
+                "Confirme quantas sacas passam do contrato: só elas ficam com o preço digitado.",
+            ));
+        };
+        if seen != above {
+            return Err(over_contract_changed(actor, contract, above));
+        }
+        purchase.price_over_contract(price, above, typed)?;
+    }
+    Ok(excess)
+}
+
+/// COR V7: a purchase above its contract is accepted at the contract's price once confirmed. The
+/// excess, in grams, or the question to confirm; a member without `contract:read` is not told by
+/// how much. A contract by value has no quantity and asks nothing.
+async fn check_over_purchase_contract(
+    repositories: &Repositories,
+    actor: &Actor,
+    contract: &Contract,
+    quantity: i64,
+    confirmed: bool,
+) -> Result<Option<i64>, UseCaseError> {
+    let Some(agreed) = contract.quantity() else {
+        return Ok(None);
+    };
+    let delivered = repositories
+        .contracts
+        .totals(actor.company_id(), &[contract.id()])
+        .await?
+        .get(&contract.id())
+        .map_or(0, |totals| totals.delivered);
+    let excess = delivered.saturating_add(quantity).saturating_sub(agreed);
+    if excess <= 0 {
+        return Ok(None);
+    }
+    if confirmed {
+        return Ok(Some(excess));
+    }
+    let number = numbered(contract);
+    let by = if actor.has("contract:read") {
+        format!(" em {}", excess_text(excess))
+    } else {
+        String::new()
+    };
+    Err(rule(
+        "allocation_over_contract",
+        &format!(
+            "Esta compra passa a quantidade do contrato{number}{by}. Confirme para lançar assim."
+        ),
+    ))
+}
+
+/// The origins of the bills of a sale contract: its loads', or its fixations'.
+pub async fn sale_bill_origins(
+    repositories: &Repositories,
+    company_id: Uuid,
+    contract_id: Uuid,
+) -> Result<Vec<TitleOrigin>, UseCaseError> {
+    let mut origins = Vec::new();
+    for sale in repositories
+        .sales
+        .of_contract(company_id, contract_id)
+        .await?
+    {
+        if sale.contract_id() == Some(contract_id) {
+            origins.push(TitleOrigin::Sale(sale.id()));
+        }
+        origins.extend(
+            sale.allocations()
+                .active()
+                .iter()
+                .filter(|allocation| allocation.target_id() == contract_id)
+                .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
+        );
+    }
+    origins.extend(
+        repositories
+            .fixations
+            .of_contract(company_id, contract_id)
+            .await?
+            .iter()
+            .map(|fixation| TitleOrigin::Fixation(fixation.id())),
+    );
+    Ok(origins)
+}
+
 pub async fn price_purchase(
     repositories: &Repositories,
     purchase: &mut Purchase,
     product_name: Option<&str>,
     spot: Option<SpotRequest>,
     contract: Option<ContractRequest>,
+    typed: Option<i64>,
 ) -> Result<Option<Contract>, UseCaseError> {
     let company_id = purchase.company_id();
+    if typed.is_some() && spot.is_none() && contract.is_none() {
+        return Err(super::invalid(
+            "price_per_sack",
+            "Informe o preço junto com a lousa ou o contrato a fixar.",
+        ));
+    }
     match (spot, contract) {
         (Some(_), Some(_)) => Err(super::invalid(
             "contract",
             "Escolha o preço da lousa ou um contrato, não os dois.",
         )),
         (None, None) => Ok(None),
+        (Some(spot), None) if typed.is_some() => {
+            if spot.premium.is_some() {
+                return Err(super::invalid(
+                    "price_per_sack",
+                    "Informe o preço ou o adicional, não os dois.",
+                ));
+            }
+            let lousa =
+                reference_of(repositories, purchase, product_name, spot.board_price_id).await?;
+            purchase.price_typed(typed.unwrap_or_default(), lousa)?;
+            Ok(None)
+        }
         (Some(spot), None) => {
             let entry =
                 choose_board_price(repositories, purchase, product_name, spot.board_price_id)
@@ -885,6 +1243,16 @@ pub async fn price_purchase(
                         ));
                     }
                     purchase.price_by_contract(contract.id(), price, None)?;
+                }
+                Pricing::ToBeFixed | Pricing::BoardPrice if typed.is_some() => {
+                    let lousa =
+                        reference_of(repositories, purchase, product_name, request.board_price_id)
+                            .await?;
+                    purchase.price_typed_by_contract(
+                        contract.id(),
+                        typed.unwrap_or_default(),
+                        lousa,
+                    )?;
                 }
                 Pricing::ToBeFixed | Pricing::BoardPrice => {
                     let entry = choose_board_price(
@@ -956,13 +1324,20 @@ mod tests {
             sale.take_from_fixation(fixation.id(), 13_000, sacks(100))
                 .unwrap();
         }
-        let titles: HashMap<Uuid, Title> = fixations
+        let titles: HashMap<Uuid, (Title, NaiveDate)> = fixations
             .iter()
             .rev()
             .map(|fixation| {
-                let title =
-                    fixation_title(fixation, &contract, None, Uuid::now_v7(), 2_600_000).unwrap();
-                (fixation.id(), title)
+                let title = fixation_title(
+                    fixation,
+                    &contract,
+                    None,
+                    Uuid::now_v7(),
+                    sale.sold_on(),
+                    2_600_000,
+                )
+                .unwrap();
+                (fixation.id(), (title, sale.sold_on()))
             })
             .collect();
 
@@ -1008,15 +1383,27 @@ mod tests {
         }
     }
 
-    fn stored_title_of(fed: &Fed, value: i64) -> (Title, HashMap<Uuid, Title>) {
-        let title =
-            fixation_title(&fed.fixation, &fed.contract, None, Uuid::now_v7(), value).unwrap();
+    fn stored_title_of(fed: &Fed, value: i64) -> (Title, HashMap<Uuid, (Title, NaiveDate)>) {
+        let title = fixation_title(
+            &fed.fixation,
+            &fed.contract,
+            None,
+            Uuid::now_v7(),
+            fed.contract.due_date(fed.fixation.fixed_on()),
+            value,
+        )
+        .unwrap();
         fed.kit.store_title(&title);
-        let titles = HashMap::from([(fed.fixation.id(), title.clone())]);
+        let due_on = fed.contract.due_date(fed.fixation.fixed_on());
+        let titles = HashMap::from([(fed.fixation.id(), (title.clone(), due_on))]);
         (title, titles)
     }
 
-    fn released(kit: &Kit, sale: &Sale, titles: &HashMap<Uuid, Title>) -> Result<Changes, Uuid> {
+    fn released(
+        kit: &Kit,
+        sale: &Sale,
+        titles: &HashMap<Uuid, (Title, NaiveDate)>,
+    ) -> Result<Changes, Uuid> {
         let mut changes = Changes::default();
         release_fixation_items(
             sale.fixation_items(),
@@ -1064,7 +1451,8 @@ mod tests {
         let fed = fed(100);
         let (title, _) = stored_title_of(&fed, 1_300_000);
         let paid = fed.kit.pay(&title, 1_000);
-        let titles = HashMap::from([(fed.fixation.id(), paid)]);
+        let due_on = fed.contract.due_date(fed.fixation.fixed_on());
+        let titles = HashMap::from([(fed.fixation.id(), (paid, due_on))]);
 
         let blocking = released(&fed.kit, &fed.sale, &titles);
 
@@ -1076,7 +1464,8 @@ mod tests {
         let fed = fed(100);
         let (title, _) = stored_title_of(&fed, 2_000_000);
         let paid = fed.kit.pay(&title, 1_000_000);
-        let titles = HashMap::from([(fed.fixation.id(), paid)]);
+        let due_on = fed.contract.due_date(fed.fixation.fixed_on());
+        let titles = HashMap::from([(fed.fixation.id(), (paid, due_on))]);
 
         let blocking = released(&fed.kit, &fed.sale, &titles);
 
@@ -1110,8 +1499,16 @@ mod tests {
             .unwrap();
         sale.take_from_fixation(fixation.id(), 13_000, sacks(20))
             .unwrap();
-        let title = fixation_title(&fixation, &contract, None, Uuid::now_v7(), 1_300_000).unwrap();
-        let titles = HashMap::from([(fixation.id(), title)]);
+        let title = fixation_title(
+            &fixation,
+            &contract,
+            None,
+            Uuid::now_v7(),
+            contract.due_date(fixation.fixed_on()),
+            1_300_000,
+        )
+        .unwrap();
+        let titles = HashMap::from([(fixation.id(), (title, sale.sold_on()))]);
 
         let changes = released(&kit, &sale, &titles).unwrap();
 

@@ -339,7 +339,7 @@ pub async fn get(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<CardBillDetailBody>, UseCaseError> {
-    let response = GetCardBillUseCase::new(finance.repositories.clone())
+    let response = GetCardBillUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, GetCardBillRequest { id })
         .await?;
     Ok(Json(CardBillDetailBody {
@@ -377,7 +377,7 @@ pub async fn pay(
     ApiPath(id): ApiPath<Uuid>,
     IdempotentJson(body, retry): IdempotentJson<PayCardBillBody>,
 ) -> Result<(StatusCode, Json<CardBillPaymentBody>), UseCaseError> {
-    let response = PayCardBillUseCase::new(finance.repositories.clone())
+    let response = PayCardBillUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(
             &actor,
             PayCardBillRequest {

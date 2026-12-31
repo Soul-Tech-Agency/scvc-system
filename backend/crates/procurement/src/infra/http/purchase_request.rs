@@ -221,7 +221,7 @@ pub struct NamesQuery {
         (status = 403, description = "Without `purchase_request:create`, or without `quote:create` when `quote` comes: a request outside a task he is responsible for; also a task he can't open or that doesn't exist (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such product, or, for who has `task:read`, no such task in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The next number was taken at the same time too often (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A grain product (`product_is_grain`), a task that already has 20 requests, canceled ones included, when the caller acts only as its responsible (`task_request_limit`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`); the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`)", body = ErrorBody),
+        (status = 422, description = "A grain product (`product_is_grain`), a task that already has 20 requests, canceled ones included, when the caller acts only as its responsible (`task_request_limit`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or too long; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`); the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`)", body = ErrorBody),
         (status = 429, description = "More than 120 writes by this user in 10 minutes among registering a request, registering or updating a quote, marking, and unmarking (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -552,7 +552,7 @@ pub async fn unmark(
     params(("id" = Uuid, Path, description = "The request's id")),
     request_body(
         content = ChooseBody,
-        description = "With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`). `version` (the request's version the client read) is required when the request has a task"
+        description = "With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval. `version` (the request's version the client read) is required when the request has a task"
     ),
     responses(
         (status = 200, description = "The request, `Aguardando aprovação` (`awaiting_approval`), as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
@@ -561,7 +561,7 @@ pub async fn unmark(
         (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task)", body = ErrorBody),
+        (status = 422, description = "The company doesn't require approval, or not for a purchase of this value (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -642,7 +642,7 @@ pub async fn undo_choice(
     tag = "procurement",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The request's id")),
-    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding"),
+    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read"),
     responses(
         (status = 200, description = "The request, `Aprovado` (`approved`), with its `approval`", body = PurchaseRequestBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -687,7 +687,7 @@ pub async fn approve(
     tag = "procurement",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The request's id")),
-    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding"),
+    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read"),
     responses(
         (status = 200, description = "The request, `Não aprovado` (`rejected`), without its choice, with the decision in `approval` (the store and value refused) until a new choice", body = PurchaseRequestBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -734,7 +734,7 @@ pub async fn reject(
     params(("id" = Uuid, Path, description = "The request's id")),
     request_body(
         content = BuyBody,
-        description = "From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task"
+        description = "From `waiting`, `quoting`, or `rejected` while the company doesn't require approval for a purchase of this value: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task"
     ),
     responses(
         (status = 200, description = "The request, `Comprado` (`bought`), with `pending_expense` true until its expense is recorded in finance", body = PurchaseRequestBody),
@@ -743,7 +743,7 @@ pub async fn reject(
         (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task)", body = ErrorBody),
+        (status = 422, description = "The company requires approval for a purchase of this value (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -3,6 +3,7 @@
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
+import { harvestText } from "@/lib/records/harvests";
 
 import { useRemoveHarvest } from "../api/harvests";
 import { useRemoveProduct } from "../api/products";
@@ -52,8 +53,11 @@ export function RemoveProductDialog({
       description="Ele sai da lista de produtos. O estoque dele precisa estar zerado. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."
       confirmLabel="Remover"
       pendingLabel="Removendo…"
-      codes={["product_has_stock"]}
+      codes={["product_has_stock", "product_is_residue_product"]}
       codeHints={{
+        product_is_residue_product: (
+          <TextLink href="/estoque/residuo-da-limpeza">Abrir Resíduo da limpeza</TextLink>
+        ),
         product_has_stock: (
           <StockHint
             text="Zere o estoque do produto com uma saída, uma perda ou um ajuste, e tente de novo."
@@ -92,7 +96,7 @@ export function RemoveHarvestDialog({
     <ConfirmDialog
       open={open && target !== null}
       onOpenChange={onOpenChange}
-      title={`Remover a safra ${target?.name ?? ""}?`}
+      title={`Remover a ${harvestText(target?.name ?? "")}?`}
       description="Ela sai da lista de safras. A safra precisa estar sem estoque. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."
       confirmLabel="Remover"
       pendingLabel="Removendo…"

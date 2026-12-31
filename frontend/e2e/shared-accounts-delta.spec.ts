@@ -115,7 +115,7 @@ test.describe("title page: Pagar a / Origem blocks, links end to end, category l
     );
     await expect(page.getByText("Outra companhia")).toBeVisible();
     await expect(page.getByText(OTHER).first()).toBeVisible();
-    await expect(page.getByText("Pagamento de «Energia de setembro» com a conta Cartão SCVC da Fazenda São Carlos em 11/11/2026")).toBeVisible();
+    await expect(page.getByText("Pagamento de “Energia de setembro” com a conta Cartão SCVC da Fazenda São Carlos em 11/11/2026")).toBeVisible();
     await clean(page);
     const see = page.getByRole("link", { name: "Ver a conta paga" });
     await expect(see).toHaveAttribute("href", `/financeiro/contas-a-pagar/${EXPENSE_TITLE}`);
@@ -378,6 +378,7 @@ test.describe("contrast of destructive text (measured, for the Designer)", () =>
 
     await page.goto(PAYABLE_PATH);
     await page.getByRole("button", { name: /Estornar a baixa de/ }).click();
+    await page.getByRole("alertdialog").getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
     await page.getByRole("alertdialog").getByRole("button", { name: "Estornar baixa" }).click();
     const msg = page.getByRole("alertdialog").getByText("A outra companhia foi excluída; este pagamento não pode mais ser estornado.");
     await expect(msg).toBeVisible();

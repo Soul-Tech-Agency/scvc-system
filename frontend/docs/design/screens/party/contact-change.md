@@ -174,7 +174,7 @@ Comparing with the current contact before sending (same normalization as the API
 | Confirmar e-mail / Confirmar celular (step 2 submit; also automatic on the 6th digit) | sends the new contact and the code. On 200: the dialog closes, the profile starts the refresh described in "After the confirmation" | `POST /auth/contact-changes` `{ email, code }` or `{ phone, code }` (`auth_login_code_confirm_contact_change`) → 200 `{ data: { channel, destination } }`; needs the session cookie, whose session is the one that stays |
 | Pedir novo código | asks for the same change again (the new request replaces the pending one and its code), restarts the 60-second wait; toast and helper as in 6.11 | `POST /me/contact-changes`, same body → 202 |
 | Corrigir o e-mail / Corrigir o celular (step 2, link) | back to step 1 with the typed value; a new request replaces the earlier one, and a line under the field says "O código enviado antes deixa de valer." | none |
-| Cancelar, `X`, Esc | closes the dialog, with no question | none |
+| Cancelar, `X`, Esc | closes the dialog, with no question. While a code is asked ("Pedindo código…", or "Pedir novo código") or checked ("Confirmando…"), "Cancelar" is off and `X` and Esc do nothing: the code would still go out, or the contact still change, for a person who thinks they gave up | none |
 
 ### After the confirmation
 
@@ -209,8 +209,8 @@ Nothing about the pending change is kept by the screen, and the API has no route
 | 422 `contact_in_use` | `FieldError` under the field: the API's message "Este e-mail ou telefone já está em uso por outra conta."; focus on the field. Nothing was sent |
 | 422 `invalid` (`field` is `email` or `phone`) | `FieldError` with the API's message under the field |
 | Step 2, waiting for the code | as in the layout; the countdown "Pedir novo código em 0:45" |
-| Verifying | the slots disabled, the button "Confirmando…" with `Spinner` |
-| Wrong, expired, or used code (`invalid_code`) | as in 6.11: the slots clear, focus to the first slot, the message with its fallback, and after the third wrong attempt the line about the five errors |
+| Verifying | the slots disabled, the button "Confirmando…" with `Spinner`; after 3 seconds, the text of 6.11 |
+| Wrong, expired, or used code (`invalid_code`) | as in 6.11: the slots clear, focus to the first slot, the message with its fallback, after the third wrong attempt the line about the five errors, and after a slow refusal the reason of the wait |
 | 429 `too_many_requests` (both `POST /me/contact-changes` and `POST /auth/contact-changes` share the budget of `/auth/*` and `POST /users`, 20 per minute per IP) | `Alert` destructive in the step: "Muitas tentativas. Aguarde um minuto." |
 | 404 `not_found` (the user no longer exists) or 403 `forbidden` | the global handling (section 9) |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -220,7 +220,7 @@ Nothing about the pending change is kept by the screen, and the API has no route
 | Success | the toast "E-mail alterado." or "Celular alterado." |
 | Loading, empty, no permission | not applicable |
 
-The screen never says the code was "enviado" as a fact. A code can be missing without any error (the API answers 202 and sends nothing above 1 per minute or 5 per hour for the same destination, AC-12), so the description says "Enviamos um código…" as the request's purpose and the helper under the code field explains the hourly limit after the first resend (6.11).
+The screen never says the code was "enviado" as a fact. A code can be missing without any error (the API answers 202 and sends nothing above 1 per minute or 5 per hour for the same destination, AC-12), so the description says "Enviamos um código…" as the request's purpose and the helper under the code field explains the sending limits after the first resend (6.11).
 
 ## Responsive
 

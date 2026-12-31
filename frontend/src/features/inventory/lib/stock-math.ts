@@ -41,12 +41,15 @@ export function harvestForExit(
   available: (harvestId: string | null) => number,
   day: string,
   quantity: number | null,
-): string | null {
+): { harvestId: string | null } | null {
   const needed = isPositiveInteger(quantity) ? quantity : 1;
-  const candidates = harvests
+  const started = harvests
     .filter((harvest) => harvest.starts_on <= day)
-    .sort((a, b) => (a.starts_on < b.starts_on ? 1 : a.starts_on > b.starts_on ? -1 : 0));
-  return candidates.find((harvest) => available(harvest.id) >= needed)?.id ?? null;
+    .sort((a, b) => (a.starts_on + a.id < b.starts_on + b.id ? -1 : 1));
+  const covering = started.find((harvest) => available(harvest.id) >= needed);
+  if (covering) return { harvestId: covering.id };
+  const hasGrainInHarvest = started.some((harvest) => available(harvest.id) > 0);
+  return hasGrainInHarvest && available(null) < needed ? null : { harvestId: null };
 }
 
 function documentRoot(document: string): string | null {

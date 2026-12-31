@@ -52,6 +52,7 @@ Todas ficam só na aba Environment do EasyPanel. Nada disso vai para o Git, para
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` (use hex: a senha vai dentro de uma URL) |
 | `AUTH_CODE_SECRET` | `openssl rand -base64 48` |
 | `CERTIFICATE_KEY` | `openssl rand -base64 32`. **Guarde uma cópia fora do servidor:** perdê-la obriga a reenviar todos os certificados A1 das empresas. |
+| `NFE_SUPPLIER_CNPJ`, `NFE_SUPPLIER_CONTACT`, `NFE_SUPPLIER_EMAIL`, `NFE_SUPPLIER_PHONE`, `NFE_CSRT_PR_HOMOLOGATION_ID`, `NFE_CSRT_PR_HOMOLOGATION_CODE`, `NFE_CSRT_PR_PRODUCTION_ID`, `NFE_CSRT_PR_PRODUCTION_CODE` | opcionais: o responsável técnico e o código (CSRT) que a Receita do Paraná exige na NF-e. Sem elas, só as notas de empresas do Paraná são recusadas. Veja "CSRT do Paraná". |
 | `MCP_INTROSPECTION_SECRET` | `openssl rand -base64 48` (a mesma, nos dois serviços; o compose já usa uma só variável) |
 | `APP_NAME` | opcional; o padrão é `SCVC Sistemas` (nome nas mensagens aos usuários) |
 | `SMTP_PASSWORD` | a chave de API do Resend (passo 4). |
@@ -100,6 +101,36 @@ Todas ficam só na aba Environment do EasyPanel. Nada disso vai para o Git, para
 | `MEDIA_INTERNAL_READER_ENABLED`, `MEDIA_INTERNAL_READER_TOKEN`, `MEDIA_INTERNAL_NETWORKS` | opcionais, desligadas por padrão: o leitor interno de vídeo; ligado (`true`), o token (`openssl rand -hex 32`) e as redes (endereços únicos, separados por vírgula) são obrigatórios. |
 
 Para gerar um valor: `openssl rand -base64 48` em qualquer terminal (inclusive o console do EasyPanel). Para a `MCP_INTROSPECTION_SECRET`, a mínima é 32 caracteres. Se faltar uma variável obrigatória, o compose (ou a API) para dizendo qual.
+
+### CSRT do Paraná
+
+O CSRT é um código secreto que a Receita do Paraná dá ao fornecedor do sistema, não às empresas que emitem. Ele é pedido no portal Receita/PR (serviço UPD), que aceita até 5 códigos válidos ao mesmo tempo. Cada código tem um número de identificação (id).
+
+**Preencher** (aba Environment, uma variável por linha, `NOME=valor`, sem aspas e sem espaço antes ou depois do `=`):
+
+| Variável | O que digitar |
+|---|---|
+| `NFE_SUPPLIER_CNPJ` | o CNPJ do fornecedor, o mesmo do cadastro na Receita/PR |
+| `NFE_SUPPLIER_CONTACT` | o nome da pessoa de contato, de 2 a 60 caracteres |
+| `NFE_SUPPLIER_EMAIL` | o e-mail do contato, até 60 caracteres |
+| `NFE_SUPPLIER_PHONE` | DDD e número, só números, sem parênteses, espaço ou traço |
+| `NFE_CSRT_PR_HOMOLOGATION_ID`, `NFE_CSRT_PR_PRODUCTION_ID` | o id do código em cada ambiente, com 2 números (o zero da frente conta) |
+| `NFE_CSRT_PR_HOMOLOGATION_CODE`, `NFE_CSRT_PR_PRODUCTION_CODE` | o código de cada ambiente, exatamente como o portal mostra, de 16 a 36 caracteres |
+
+Se o código tiver `$`, escreva só esse valor entre aspas simples: `NOME='valor'`. Sem elas, o compose trata o `$` como o começo de uma variável e o código chega cortado, às vezes sem aviso no log, e a SEFAZ recusa as notas com 978. **Isto ainda não foi testado no EasyPanel:** com um código assim, confira primeiro uma nota em homologação.
+
+Depois do Deploy, procure `NFE_` no log da `api`. Cada linha `missing or invalid` traz o nome de uma variável que falta ou está errada, nunca o valor. A API sobe mesmo assim, e só as notas do Paraná daquele ambiente são recusadas. Com todas vazias, não há aviso.
+
+**Trocar um código**, nesta ordem:
+
+1. Crie o código novo no portal. **Não revogue o antigo ainda.** Se já houver 5 válidos, o portal pede para revogar um: escolha um que não esteja em uso.
+2. Guarde o novo no cofre de senhas.
+3. Mude o id **e** o código do mesmo ambiente, juntos, e faça um só Deploy.
+4. Confira que o log não tem aviso de `NFE_` e que uma nota de uma empresa do Paraná foi autorizada.
+5. Confira que nenhuma nota do Paraná está "Processando": ela já foi assinada com o código antigo.
+6. Só então revogue o antigo no portal.
+
+O código nunca vai para o Git, para chat, para print de tela ou para log. Se ele vazar, faça a troca na hora.
 
 ## Armazenamento (S3)
 
@@ -338,6 +369,8 @@ Voltar o código **não desfaz as mudanças do banco** (as migrações). Se a ve
 **A `api` e a `web` sobem e voltam juntas, no mesmo commit:** uma `web` nova com uma `api` antiga pode ter gravações recusadas.
 
 **Volte sempre junto com o Maestro, nunca só com um clique.** O workflow Deploy e o EasyPanel sobem a **ponta da branch de produção** (`build/first-round`): um clique em Deploy traz a versão nova de volta, não a antiga. Para subir um commit antigo, a branch de produção precisa mudar antes, e só o Maestro faz isso, depois da ordem do responsável pelo sistema. **Nenhum jeito de subir um commit antigo pelo EasyPanel foi testado ainda.** Depois do Deploy, e antes de liberar o sistema para as pessoas, o Maestro confere no EasyPanel que o SHA que subiu é o do commit antigo.
+
+**Depois que a primeira inutilização de números de nota for gravada, não volte só o código:** uma `api` que não conhece a situação "Inutilizada" responde erro 500 nas listas com essas notas. Corrija para a frente. Se for mesmo preciso voltar, só até a versão que já lê "Inutilizada", nunca antes dela, e com um commit próprio da volta: o código daquela versão mais os arquivos das migrações já aplicadas, ensaiado antes. As condições estão em `backend/crates/fiscal/docs/issuing.md`, em "Releases and the way back". A outra saída é trocar também o banco, com as perdas descritas no item 3.
 
 **1. Compare.** No terminal, dentro da pasta do repositório (ou peça ao Maestro), com o commit para o qual você quer voltar e o commit no ar:
 
@@ -803,7 +836,7 @@ Para trocar a senha: mude a `BACKUP_POSTGRES_PASSWORD` no Environment (e no cofr
 
 - **RustFS:** o `backup-files` já copia o bucket para o R2 todo dia. Uma cópia extra do volume, se quiser: o volume `rustfsdata` guarda as fotos e exportações. Copie-o fora do servidor, de preferência com o `rustfs` parado: `docker run --rm -v <volume>:/data -v $PWD:/backup busybox tar czf /backup/rustfs-$(date +%F).tgz -C /data .`; ou copie o bucket com `rclone sync rustfs:<bucket> <outro-destino>` (mais seguro com o sistema no ar). Teste a restauração em outro volume.
 - **S3 externo:** ligue o versionamento ou a replicação do provedor, se o plano oferecer; a API só apaga arquivos de empresas removidas.
-- **Segredos:** guarde `CERTIFICATE_KEY`, `AUTH_CODE_SECRET`, a senha do Postgres, a `BACKUP_POSTGRES_PASSWORD`, a `BACKUP_ENCRYPTION_PASSPHRASE` e a `BACKUP_FILES_ENCRYPTION_PASSPHRASE` em um cofre de senhas.
+- **Segredos:** guarde os `NFE_CSRT_PR_*_CODE`, `CERTIFICATE_KEY`, `AUTH_CODE_SECRET`, a senha do Postgres, a `BACKUP_POSTGRES_PASSWORD`, a `BACKUP_ENCRYPTION_PASSPHRASE` e a `BACKUP_FILES_ENCRYPTION_PASSPHRASE` em um cofre de senhas.
 - Reverter o código não desfaz alterações no banco: o `backup-gate` faz o backup em todo Deploy (seção "Backup automático no Deploy"); só um rollback para um commit sem ele pede o `predeploy` manual antes.
 
 ## Console do banco (psql, somente leitura)

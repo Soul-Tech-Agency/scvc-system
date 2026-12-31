@@ -28,7 +28,7 @@ All by the user.
 | Third parties' sacas | the balances in the stock of every owner but the company and the sócios, of every harvest and sem safra (the sheet's formula is that balance) |
 | Sócios | a list of partners in the finance settings, changed by the owner ("Sócios: o grão deles não conta como de terceiros") |
 | Today's price | the lousa in effect now, per product; with several grains, one capacity in R$, shown in sacas per product at its lousa; a product with third parties' grain and no lousa stops the figure |
-| Terms | two finance settings, the buyer's and the producer's term in business days, empty until the owner types them; they only feed the panel |
+| Terms | two finance settings, the buyer's and the producer's term in business days, empty until the owner types them; since 2026-12-29 (FIN-02) they also give the due date of a purchase's or a sale's bill without a contract ([Default term](../../../backend/crates/finance/docs/stock-and-pricing.md)) |
 | Business days | Monday to Friday, except the national holidays (fixed, plus Carnival, Good Friday, and Corpus Christi), decided 2026-10-26; it replaces the provisional "holidays count as business days" ([Terms](../../../backend/crates/finance/docs/receiving-capacity.md#terms)) |
 | What it ignores | the silos' free space, and whether the fixed sacas are physically in the silo |
 | Live | computed when the panel opens, never stored |

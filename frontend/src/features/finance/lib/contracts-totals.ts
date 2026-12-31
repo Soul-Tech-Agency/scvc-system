@@ -8,7 +8,7 @@ import type { TotalsBasis, TotalsFigure, TotalsGroup, TotalsProduct } from "../a
 export const TOTALS_TEXTS = {
   title: "Totais dos contratos",
   helper:
-    "Soma de todos os contratos do filtro, com ou sem ligação entre eles. A cobertura de cada contrato, por ligações, está na coluna «Cobertura».",
+    "Soma de todos os contratos do filtro, com ou sem ligação entre eles. A cobertura de cada contrato, por ligações, está na coluna “Cobertura”.",
   farmHelper: "Soma dos contratos de venda do filtro. A posição da safra mostra o que falta vender.",
   positionLink: "Ver posição da safra",
   none: "Nenhum contrato",
@@ -38,9 +38,9 @@ export const TOTALS_TEXTS = {
   closed: "Encerrados",
   closedHelper: "Não entram na situação.",
   partialNote:
-    "R$ parcial: conta só as sacas que já têm preço. O que está «sem preço» fica de fora das duas pontas e muda quando o preço é fixado.",
+    "R$ parcial: conta só as sacas que já têm preço. O que está “sem preço” fica de fora das duas pontas e muda quando o preço é fixado.",
   grossNote: "Os valores são brutos: sem Funrural, frete, secagem nem comissões.",
-  closedLine: "Os contratos encerrados aparecem em «Situação: Todos» ou «Situação: Encerrados».",
+  closedLine: "Os contratos encerrados aparecem em “Situação: Todos” ou “Situação: Encerrados”.",
   kindFilter: "Situação indisponível com o filtro de tipo",
   closedOnly: "Situação indisponível: o filtro mostra só contratos encerrados.",
 } as const;

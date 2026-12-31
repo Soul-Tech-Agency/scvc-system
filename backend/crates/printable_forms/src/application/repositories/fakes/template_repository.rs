@@ -9,8 +9,8 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::template_repository::{
-    DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, Reactivation, StatusFilter, TemplateFilter,
-    TemplateRepository, TemplateSummary,
+    DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, PublishedTemplate, Reactivation,
+    ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
 };
 use crate::enterprise::entities::template::{
     Template, TemplateName, TemplateState, TemplateVersion, VersionStatus,
@@ -110,6 +110,31 @@ impl TemplateRepository for FakeTemplateRepository {
             .get(&id)
             .filter(|stored| stored.template.company_id() == company_id)
             .map(Stored::state))
+    }
+
+    async fn find_to_issue(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PublishedTemplate>, RepositoryError> {
+        Ok(self
+            .find(company_id, id)
+            .await?
+            .map(|state| PublishedTemplate {
+                template: state.template,
+                published: state.published,
+            }))
+    }
+
+    async fn find_to_show(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShownTemplate>, RepositoryError> {
+        Ok(self.find(company_id, id).await?.map(|state| ShownTemplate {
+            state,
+            draft_unreadable: false,
+        }))
     }
 
     async fn list(

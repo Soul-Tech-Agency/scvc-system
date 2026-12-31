@@ -201,7 +201,7 @@ describe("Uma medição (QA)", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(
       within(dialog).getByText(
-        "A conta a receber de R$ 1.463,00 é removida e a medição fica no histórico como Estornada. Os 2 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita.",
+        "A conta a receber de R$ 1.463,00 e a medição ficam no histórico como Estornadas. Os 2 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita.",
       ),
     ).toBeInTheDocument();
   });

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, type ComponentProps, type ReactNode, type Ref } from "react";
 
 import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { NoPermissionText, type PickerOption } from "@/components/shared/record-combobox";
@@ -61,6 +61,7 @@ export type HarvestSelectProps = {
   id?: string;
   value: string | null;
   onChange: (value: string | null, harvest: Harvest | null) => void;
+  onChooseAgain?: () => void;
   crop?: string | null;
   variant?: "field" | "filter";
   label?: string;
@@ -110,6 +111,7 @@ export function HarvestSelect({
   id,
   value,
   onChange,
+  onChooseAgain,
   crop,
   variant = "field",
   label,
@@ -148,6 +150,8 @@ export function HarvestSelect({
   const fallback =
     required && list.isSuccess && !listed ? (pickDefault?.(choosable) ?? choosable[0]) : undefined;
   const picked = useRef<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(ref, () => trigger.current as HTMLButtonElement);
 
   useEffect(() => {
     if (!fallback || picked.current === fallback.id) return;
@@ -177,8 +181,20 @@ export function HarvestSelect({
     onChange(next, harvests.find((harvest) => harvest.id === next) ?? null);
   };
 
+  const pressesOf = (
+    option: string,
+  ): Pick<ComponentProps<typeof SelectItem>, "onPointerUp" | "onClick"> =>
+    !onChooseAgain || option !== value
+      ? {}
+      : {
+          onPointerUp: (event) => {
+            if (event.pointerType === "mouse" && !event.defaultPrevented) onChooseAgain();
+          },
+          onClick: onChooseAgain,
+        };
+
   const specialItem = (option: PickerOption) => (
-    <SelectItem key={option.value} value={option.value} textValue={option.label}>
+    <SelectItem key={option.value} value={option.value} textValue={option.label} {...pressesOf(option.value)}>
       <OptionContent
         label={option.label}
         details={[option.description, optionNote?.(option.value)]}
@@ -193,7 +209,10 @@ export function HarvestSelect({
         variant="ghost"
         size="icon-sm"
         aria-label={clearLabel}
-        onClick={() => onChange(null, null)}
+        onClick={() => {
+          trigger.current?.focus();
+          onChange(null, null);
+        }}
         className="absolute top-1/2 right-8 -translate-y-1/2 max-md:right-7 max-md:size-11"
       >
         <X aria-hidden="true" />
@@ -212,11 +231,11 @@ export function HarvestSelect({
       >
         <SelectTrigger
           id={id}
-          ref={ref}
+          ref={trigger}
           aria-label={isFilter ? shown ?? undefined : undefined}
           title={name ?? undefined}
           data-active={isFilter ? (active ?? value !== null) : undefined}
-          className={cn("w-full", clear && "pr-12")}
+          className="w-full"
           {...aria}
         >
           <SelectValue placeholder={placeholder}>
@@ -230,11 +249,19 @@ export function HarvestSelect({
                 />
               </span>
             ) : (
-              <span className="truncate">{shown ?? placeholder}</span>
+              <span className={cn("truncate", clear && "mr-10 md:mr-8")}>{shown ?? placeholder}</span>
             )}
           </SelectValue>
         </SelectTrigger>
-        <SelectContent position="popper" align="start" aria-busy={list.isPending || undefined}>
+        <SelectContent
+          position="popper"
+          align="start"
+          aria-busy={list.isPending || undefined}
+          onKeyDown={({ key, defaultPrevented, target }) => {
+            const chose = key === "Enter" || (key === " " && defaultPrevented);
+            if (chose && target instanceof HTMLElement && target.dataset.state === "checked") onChooseAgain?.();
+          }}
+        >
           {hasAll || leadingOptions.length > 0 ? (
             <SelectGroup>
               {hasAll ? (
@@ -262,6 +289,7 @@ export function HarvestSelect({
                   value={harvest.id}
                   textValue={harvest.name}
                   disabled={isOptionDisabled?.(harvest.id)}
+                  {...pressesOf(harvest.id)}
                 >
                   <OptionContent
                     label={harvest.name}

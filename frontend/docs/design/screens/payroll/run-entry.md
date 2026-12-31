@@ -53,7 +53,7 @@ A **sticky summary bar** (bottom of the viewport on every width; 6.22's sticky b
 | Origem | plain text "Manual" (a `LabeledValue`; the import sets "Importada") | — | — | — | — | `source` |
 | PDF do contador | `FileInput` single (6.17), `accept=".pdf"`, size limit of document-attachments | no | — | "O PDF fica anexado à folha. Não é lido pelo sistema." | "Use um arquivo PDF." · "O arquivo passa de {limite}. Escolha um menor." | the attachment (sent after the run exists, as the observation's files) |
 | Totais do contador: Proventos, Descontos, Líquido | `MoneyInput` x3, a `FieldSet` "Totais do contador (opcional)" | no; if one is filled, the three are required | empty | "Os totais que estão no PDF. A tela confere com o que você digitar abaixo." | "Informe os três totais ou nenhum." | `accountant_totals` |
-| Motivo da correção | `Input`, up to 200 characters, only with `?corrigir` | no | empty | "Aparece no histórico de versões." | — | `reason` |
+| Motivo da correção | `Input`, no limit shown (10.000 at most), only with `?corrigir` | no | empty | "Aparece no histórico de versões." | — | `reason` |
 
 When the type is 13º, Férias, Rescisão or Adiantamento, a helper under the type says "Os valores desta folha consomem as provisões de férias e de 13º dos funcionários." for Férias and 13º (AC-16) and nothing for the others.
 

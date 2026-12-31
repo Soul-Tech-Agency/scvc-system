@@ -8,6 +8,7 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { LEAVE_WHILE_SAVING, useLeaveGuard } from "@/lib/use-leave-guard";
 
 import { useCatalog } from "../api/dashboard";
 import type { ChartCard } from "../api/chart-types";
@@ -25,7 +26,6 @@ import { cardsUsing } from "../lib/references";
 import { CATALOG_FAILED, EDIT_GRID, EDITOR, ORDER, PANEL } from "../lib/texts";
 import type { ChartRead } from "../lib/use-chart-queue";
 import { useDraftValues } from "../lib/use-draft-values";
-import { useLeaveGuard } from "../lib/use-leave-guard";
 import { focusElement, useNextFocus } from "../lib/use-next-focus";
 import { useReadable } from "../lib/use-readable";
 import { useSameList } from "../lib/use-same-list";
@@ -314,6 +314,15 @@ export function EditGrid({
     if (changed) setConfirming(true);
     else onLeave();
   };
+
+  const question = saving
+    ? LEAVE_WHILE_SAVING
+    : {
+        title: EDIT_GRID.discardTitle,
+        description: EDIT_GRID.discardDescription,
+        confirm: EDIT_GRID.discard,
+        cancel: EDIT_GRID.discardCancel,
+      };
 
   const undo = () => {
     const changes = changeDraft(draft, { type: "drop" }).history;
@@ -628,10 +637,10 @@ export function EditGrid({
           setConfirming(false);
           guard.stay();
         }}
-        title={EDIT_GRID.discardTitle}
-        description={EDIT_GRID.discardDescription}
-        cancelLabel={EDIT_GRID.discardCancel}
-        confirmLabel={EDIT_GRID.discard}
+        title={question.title}
+        description={question.description}
+        cancelLabel={question.cancel}
+        confirmLabel={question.confirm}
         onConfirm={guard.asking ? guard.leave : onLeave}
       />
     </>

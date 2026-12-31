@@ -48,7 +48,7 @@ ADR 0030 D13, slices S2a, S2b and S2d: 16 charts of money, 15 of grain and 3 of 
 | `grain_losses_by_month` | `product_id`, `harvest`, `months` | `movement:read` | `company_stock` |
 | `input_purchases_by_month` | `months` | `input_purchase:read` | none |
 | `harvested_by_month` | `crop`, `harvest`, `months` | `field_harvest:read` | none |
-| `field_cost_per_hectare` | `harvest` (required) | `field_cost:read` | none |
+| `field_cost_per_hectare` | `harvest` (required) | `field_cost:read` | `payroll_hidden` without `payroll:read` |
 | `withdrawals_by_month` | `product_id`, `harvest`, `months` | `withdrawal:read` | none |
 | `field_yield_per_hectare` | `harvest` (required) | `field_cost:read` | none |
 
@@ -70,6 +70,7 @@ ADR 0053 D8 and D11. The accounts of these charts are without the credit cards: 
 - In `expenses_by_category` and `expenses_by_month` every payroll amount, of an inter-company category too, goes into one `personnel` bar or into the month, and the category is never named. Without the permission it is dropped before any sum, `total.kind` is `without_personnel` and the note `payroll_hidden` is always there.
 - `category_by_month` of an ordinary category drops its payroll amounts for everyone. A payroll category without the permission is `no_permission`, without its name.
 
+- `field_cost_per_hectare` drops the payroll expenses of the plantios before any sum for who lacks `payroll:read`, with the note `payroll_hidden`: the same rule as the plantio's costs (`crates/farming/docs/costs-and-yield.md`), where `payroll_summary:read` is not enough.
 - The four charts by client, supplier and open category drop every payroll title and entry before any sum, for everyone, the owner included. `total.kind` is `without_personnel`, except in `receivable_by_client`, which has no payroll.
 
 ## People
@@ -126,3 +127,5 @@ Rules:
 - **The stock and the lousa** are the queries of `own_stock_by_month` and `board_price_by_month`, with their rules: a reversed movement is read on the date of what it undoes. The current month's point equals `value`, since neither accepts a future date. The months come from `evaluated_at`, and the balances from the snapshot opened right after it: a movement of the new month registered between the two, at the very turn of a month, is in `value` and not in that point until the next read. `harvest: current` with a `season` uses today's harvest in every month.
 - **Calls:** two per distinct figure (today's and the months', once for one stock in two units) besides the products and the harvests, at most 24, in the charts' caps and log.
 - `uses` works as in `/dashboard/preview`. Nothing is stored.
+
+The charts of what was paid or received (categories, month series and suppliers) carry `encontro_amount`, the part of what they draw that was settled by encontro de contas; it is left out when zero (ADR 0048 D10.3).

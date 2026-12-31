@@ -280,7 +280,10 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
             .lines()
             .find(|line| line.contains(&contract.id().to_string()))
             .unwrap();
-        assert!(line.trim_end().ends_with(by), "{line}");
+        assert!(
+            line.trim_end().ends_with(&format!("{by};;;;;;;;;")),
+            "{line}"
+        );
     }
 }
 
@@ -290,7 +293,6 @@ async fn a_contract_by_value_is_written_and_its_delivered_value_is_summed(pool: 
     let kit = Kit::new();
     let real = repositories(&pool);
     let registered = RegisterContractUseCase::new(real.clone(), kit.ports.clone())
-        .opening_by_value()
         .handle(
             &kit.owner(),
             RegisterContractRequest {
@@ -368,9 +370,9 @@ async fn a_contract_by_value_is_written_and_its_delivered_value_is_summed(pool: 
 }
 
 /// Three loads of 100,004 g at R$ 118,00: each is worth R$ 196,67, and their sum in one rounding
-/// would be a cent more. The last one is reversed with its account kept.
+/// would be a cent more. The last one is reversed with its account kept, and counts in no contract.
 #[sqlx::test(migrations = false)]
-async fn a_reversed_load_counts_in_grams_only_in_a_contract_by_quantity(pool: PgPool) {
+async fn a_reversed_load_counts_in_no_contract_by_value_or_by_quantity(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
     let real = repositories(&pool);
@@ -505,7 +507,7 @@ async fn a_reversed_load_counts_in_grams_only_in_a_contract_by_quantity(pool: Pg
         assert_eq!(totals.delivered_value, 39_334);
     }
     for contract in [sale_by_quantity, purchase_by_quantity] {
-        assert_eq!(totals[&contract.id()].delivered, 300_012);
+        assert_eq!(totals[&contract.id()].delivered, 200_008);
     }
 
     let page = PageRequest::new(Some(1), Some(20)).unwrap();
@@ -541,13 +543,13 @@ async fn a_reversed_load_counts_in_grams_only_in_a_contract_by_quantity(pool: Pg
         assert_eq!(groups.len(), 2);
         for group in groups {
             assert_eq!(group.by_value, a_cent);
-            assert_eq!(group.to_move.quantity, sacks(1_000) - 300_012);
+            assert_eq!(group.to_move.quantity, sacks(1_000) - 200_008);
         }
         let capacity = ReceivingCapacityUseCase::new(repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), ReceivingCapacityRequest)
             .await
             .unwrap();
-        assert_eq!(capacity.data.contracts_to_deliver, 11_740_999);
+        assert_eq!(capacity.data.contracts_to_deliver, 11_760_666);
     }
     let mut conn = pool.acquire().await.unwrap();
     let open = find_contract_open_quantities(&mut conn, kit.company_id, &[kit.harvest.id])
@@ -559,7 +561,7 @@ async fn a_reversed_load_counts_in_grams_only_in_a_contract_by_quantity(pool: Pg
         find_receiving_capacity_totals(&mut conn, kit.company_id, None, &[], chrono::Utc::now())
             .await
             .unwrap();
-    assert_eq!(capacity.total, Some(11_740_999));
+    assert_eq!(capacity.total, Some(11_760_666));
 }
 
 #[sqlx::test(migrations = false)]

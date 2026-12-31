@@ -1,11 +1,12 @@
 "use client";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { Badge } from "@/components/ui/badge";
 import { isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
-import { useRemoveHarvestRecord, type HarvestRecord } from "../api/harvest-records";
+import { useRemoveHarvestRecord, type HarvestRecord, type HarvestRecordTicket } from "../api/harvest-records";
 import { REMOVED_FIELD_LABEL, REMOVED_HARVEST_LABEL } from "../lib/labels";
 
 export const HARVEST_RECORD_TEXTS = {
@@ -19,6 +20,21 @@ export const HARVEST_RECORD_TEXTS = {
   noStock: "Aqui é só o registro: a colheita não muda o estoque.",
   removedDestination: "Parceiro removido",
 };
+
+const TICKET_MARKS: Record<NonNullable<HarvestRecordTicket["state"]>, string | null> = {
+  same: null,
+  changed: "Ticket corrigido pela cerealista",
+  gone: "Ticket não está mais na cerealista",
+};
+
+export function TicketMark({ ticket }: { ticket: HarvestRecordTicket | null }) {
+  const mark = ticket?.state ? TICKET_MARKS[ticket.state] : null;
+  return mark ? (
+    <Badge variant="warning" className="w-fit whitespace-normal">
+      {mark}
+    </Badge>
+  ) : null;
+}
 
 export function harvestFieldName(record: Pick<HarvestRecord, "field_name">): string {
   return record.field_name ?? REMOVED_FIELD_LABEL;

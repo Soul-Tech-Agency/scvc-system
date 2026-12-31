@@ -16,6 +16,7 @@ const UPLOAD: Duration = Duration::from_secs(5 * 60);
 const SEFAZ: Duration = Duration::from_secs(3 * 60);
 const MEDIA_UPLOAD: Duration = Duration::from_secs(10 * 60);
 const PART: Duration = Duration::from_secs(50);
+const CODE_CONFIRMATION: Duration = Duration::from_secs(50);
 const INTERNAL: Duration = Duration::from_secs(5);
 const BODY_WAIT: Duration = Duration::from_secs(30);
 const BODY_BYTES_PER_SECOND: u64 = 18 * 1024;
@@ -72,6 +73,7 @@ pub struct Timeouts {
     media_upload: Duration,
     sefaz: Duration,
     part: Duration,
+    code_confirmation: Duration,
 }
 
 impl Timeouts {
@@ -82,6 +84,7 @@ impl Timeouts {
             media_upload: MEDIA_UPLOAD,
             sefaz: SEFAZ,
             part: PART,
+            code_confirmation: CODE_CONFIRMATION,
         }
     }
 
@@ -92,6 +95,7 @@ impl Timeouts {
             media_upload: INTERNAL,
             sefaz: INTERNAL,
             part: INTERNAL,
+            code_confirmation: INTERNAL,
         }
     }
 
@@ -112,6 +116,8 @@ impl Timeouts {
             self.sefaz
         } else if is_part_upload(method, path) {
             self.part
+        } else if confirms_code(method, path) {
+            self.code_confirmation
         } else {
             self.default
         }
@@ -215,11 +221,20 @@ fn is_attachment_upload(path: &str) -> bool {
     })
 }
 
-fn calls_sefaz(method: &Method, path: &str) -> bool {
+pub(super) fn calls_sefaz(method: &Method, path: &str) -> bool {
     method == Method::POST
         && (path == "/invoices/issue"
             || is_invoice_action(path, "retry")
             || is_invoice_action(path, "cancel"))
+}
+
+/// A wrong code is refused after a wait of up to 30 seconds (ADR 0014, Amendment 1, A3).
+pub(super) fn confirms_code(method: &Method, path: &str) -> bool {
+    method == Method::POST
+        && matches!(
+            path,
+            "/auth/sessions" | "/auth/contact-changes" | "/auth/company-purge-confirmations"
+        )
 }
 
 fn is_invoice_action(path: &str, action: &str) -> bool {
@@ -325,6 +340,7 @@ mod tests {
             media_upload: Duration::from_secs(5),
             sefaz: Duration::from_secs(5),
             part: Duration::from_secs(5),
+            code_confirmation: Duration::from_secs(5),
         }
     }
 
@@ -411,6 +427,21 @@ mod tests {
                 StatusCode::OK,
                 "{path}"
             );
+        }
+    }
+
+    #[test]
+    fn only_the_routes_that_confirm_a_code_have_fifty_seconds() {
+        for (method, path, limit) in [
+            (Method::POST, "/auth/sessions", 50),
+            (Method::POST, "/auth/contact-changes", 50),
+            (Method::POST, "/auth/company-purge-confirmations", 50),
+            (Method::GET, "/auth/sessions", 30),
+            (Method::DELETE, "/auth/sessions", 30),
+            (Method::POST, "/auth/codes", 30),
+        ] {
+            let timeout = Timeouts::new().for_request(&method, path);
+            assert_eq!(timeout, seconds(limit), "{method} {path}");
         }
     }
 
@@ -850,6 +881,7 @@ mod tests {
             media_upload: Duration::from_secs(5),
             sefaz: Duration::from_secs(5),
             part: Duration::from_secs(5),
+            code_confirmation: Duration::from_secs(5),
         });
 
         for path in ["/invoices", "/fiscal-profile/certificate"] {
@@ -871,6 +903,7 @@ mod tests {
             media_upload: Duration::from_secs(5),
             sefaz: Duration::from_millis(200),
             part: Duration::from_secs(5),
+            code_confirmation: Duration::from_secs(5),
         });
         let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
 
@@ -899,6 +932,7 @@ mod tests {
                     media_upload: Duration::from_secs(5),
                     sefaz: Duration::from_secs(5),
                     part: Duration::from_secs(5),
+                    code_confirmation: Duration::from_secs(5),
                 },
                 limit,
             ));

@@ -6,28 +6,35 @@ use uuid::Uuid;
 use super::company_data_repository::PgCompanyDataRepository;
 use super::field_repository::PgFieldRepository;
 use super::harvest_record_repository::PgHarvestRecordRepository;
+use super::machine_repository::PgMachineRepository;
 use super::planting_repository::PgPlantingRepository;
 use super::property_repository::PgPropertyRepository;
 use super::testing::migrate;
+use crate::application::queries::machine::MachineSummary;
 use crate::application::queries::planting::{PlantingCost, PlantingYield};
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::field_repository::FieldRepository;
 use crate::application::repositories::traits::harvest_record_repository::{
     HarvestRecordFilter, HarvestRecordRepository, HarvestTotals,
 };
+use crate::application::repositories::traits::machine_repository::{
+    MachineFilter, MachineRepository,
+};
 use crate::application::repositories::traits::planting_repository::PlantingRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
 use crate::enterprise::entities::field::Field;
 use crate::enterprise::entities::harvest_record::{
-    HarvestRecord, NewHarvestRecord, StoredHarvestRecord,
+    HarvestRecord, LinkedTicket, NewHarvestRecord, StoredHarvestRecord,
 };
+use crate::enterprise::entities::machine::Machine;
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
 use crate::enterprise::entities::property::Property;
+use crate::enterprise::value_objects::machine_kind::MachineKind;
 use crate::infra::database::dashboard_queries::{
     find_harvested_by_month, find_planting_costs, find_planting_yields,
 };
 use crate::infra::database::export::export_company;
-use crate::infra::database::queries::find_plantings;
+use crate::infra::database::queries::{find_machines, find_plantings};
 
 fn action(company_id: Uuid, id: Uuid) -> ActionPerformed {
     ActionPerformed::new(&Actor::system(None, company_id), "farming.test", "test", id)
@@ -368,6 +375,18 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
         .await
         .unwrap();
 
+    let machine = Machine::new(
+        s.company_id,
+        "Caminhão",
+        MachineKind::Truck,
+        Some("ABC1D23"),
+    )
+    .unwrap();
+    PgMachineRepository::new(pool.clone())
+        .register(&machine, &action(s.company_id, machine.id()))
+        .await
+        .unwrap();
+
     let files = export_company(&pool, s.company_id).await.unwrap();
     let none = export_company(&pool, Uuid::now_v7()).await.unwrap();
 
@@ -380,7 +399,8 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
             "lavoura/plantios.csv",
             "lavoura/aplicacoes.csv",
             "lavoura/itens_das_aplicacoes.csv",
-            "lavoura/colheitas.csv"
+            "lavoura/colheitas.csv",
+            "lavoura/maquinas.csv"
         ]
     );
     let text = |index: usize| String::from_utf8_lossy(files[index].bytes()).to_string();
@@ -407,14 +427,109 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     )));
     assert!(text(5).contains(
         "Id;Id do plantio;Data da colheita;Peso líquido (kg);Peso final (kg);Id do destino;\
-         Código do ticket;Observação;Criada em;Removida em"
+         Código do ticket;Observação;Criada em;Removida em\r\n"
     ));
     assert!(text(5).contains(&format!(
         "{};{};10/03/2026;30000,5;28500;;T-1;Úmida;",
         record.id(),
         s.planting.id()
     )));
+    assert!(text(6).contains("Id;Nome;Tipo;Placa ou número de série;Ativa;Criada em"));
+    assert!(text(6).contains(&format!("{};Caminhão;Caminhão;ABC1D23;Sim;", machine.id())));
     assert!(none.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn machines_are_filtered_versioned_and_keep_their_name_in_any_case(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let machines = PgMachineRepository::new(pool.clone());
+    let tractor = Machine::new(company_id, "Trator azul", MachineKind::Tractor, None).unwrap();
+    let truck = Machine::new(company_id, "Caminhão", MachineKind::Truck, Some("ABC1D23")).unwrap();
+    let elsewhere =
+        Machine::new(Uuid::now_v7(), "Trator azul", MachineKind::Tractor, None).unwrap();
+    for machine in [&tractor, &truck, &elsewhere] {
+        machines
+            .register(machine, &action(machine.company_id(), machine.id()))
+            .await
+            .unwrap();
+    }
+    let mut sold = truck.clone();
+    sold.set_active(false);
+    machines
+        .save(&sold, &action(company_id, sold.id()))
+        .await
+        .unwrap();
+
+    let listed = async |search: Option<&str>, active: Option<bool>| {
+        let filter = MachineFilter {
+            search: search.map(str::to_string),
+            active,
+        };
+        let page = machines
+            .list(
+                company_id,
+                &filter,
+                &shared_kernel::PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.total, page.items.len() as i64);
+        page.items.iter().map(Machine::id).collect::<Vec<_>>()
+    };
+    assert_eq!(listed(None, None).await, [truck.id(), tractor.id()]);
+    assert_eq!(listed(None, Some(true)).await, [tractor.id()]);
+    assert_eq!(listed(Some("abc1"), None).await, [truck.id()]);
+    assert!(matches!(
+        machines.save(&sold, &action(company_id, sold.id())).await,
+        Err(RepositoryError::Conflict(_))
+    ));
+    let stored = machines.find(company_id, truck.id()).await.unwrap();
+    assert_eq!(
+        stored.map(|machine| (machine.is_active(), machine.version())),
+        Some((false, 1))
+    );
+    assert_eq!(
+        machines.find(company_id, elsewhere.id()).await.unwrap(),
+        None
+    );
+
+    for (name, except, taken) in [
+        ("TRATOR AZUL", None, true),
+        ("Trator azul", Some(tractor.id()), false),
+        ("caminhão", None, true),
+        ("Grade", None, false),
+    ] {
+        assert_eq!(
+            machines.name_taken(company_id, name, except).await.unwrap(),
+            taken,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        find_machines(&pool, company_id, &[truck.id(), elsewhere.id()])
+            .await
+            .unwrap(),
+        [MachineSummary {
+            id: truck.id(),
+            name: "Caminhão".to_string(),
+            active: false,
+        }]
+    );
+    let insert = |name: &str, kind: &str| {
+        format!(
+            "INSERT INTO farming.machines (id, company_id, name, kind, created_at)
+             VALUES (gen_random_uuid(), '{company_id}', '{name}', '{kind}', now())"
+        )
+    };
+    assert_eq!(
+        refused_by(&pool, &insert("trator AZUL", "tractor")).await,
+        "machines_name_key"
+    );
+    assert_eq!(
+        refused_by(&pool, &insert("Grade", "plow")).await,
+        "machines_kind_check"
+    );
 }
 
 fn harvest_record(s: &Seed, net_grams: i64, final_grams: i64) -> HarvestRecord {
@@ -631,7 +746,9 @@ async fn a_planting_never_shows_another_companys_field_or_property_name(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool: PgPool) {
+async fn the_ticket_code_filter_takes_the_whole_code_in_any_case_and_the_period_is_inclusive(
+    pool: PgPool,
+) {
     migrate(&pool).await;
     let s = seed(&pool).await;
     let records = PgHarvestRecordRepository::new(pool.clone());
@@ -654,7 +771,7 @@ async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool
     for record in [
         &exact,
         &on("2026-03-11", "T-10"),
-        &on("2026-03-12", "t-1"),
+        &on("2026-03-09", "t-1"),
         &on("2026-03-13", "XT-1"),
     ] {
         records
@@ -670,13 +787,13 @@ async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool
     };
 
     let by_ticket = list(HarvestRecordFilter {
-        ticket_code: Some("T-1".to_string()),
+        ticket_code: Some(" t-1 ".to_string()),
         ..HarvestRecordFilter::default()
     })
     .await;
     let by_period = list(HarvestRecordFilter {
-        harvested_from: Some("2026-03-11".parse().unwrap()),
-        harvested_to: Some("2026-03-12".parse().unwrap()),
+        harvested_from: Some("2026-03-10".parse().unwrap()),
+        harvested_to: Some("2026-03-11".parse().unwrap()),
         ..HarvestRecordFilter::default()
     })
     .await;
@@ -686,10 +803,103 @@ async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool
     })
     .await;
 
-    assert_eq!(by_ticket.total, 1);
+    assert_eq!(by_ticket.total, 2);
     assert_eq!(by_ticket.items[0].id(), exact.id());
     assert_eq!(by_period.total, 2);
     assert_eq!(wildcard.total, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_repeated_ticket_code_is_found_ignoring_case_and_spaces_only_in_the_company(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let record = harvest_record(&s, 1_000, 900);
+    records
+        .register(&record, &action(s.company_id, record.id()), None)
+        .await
+        .unwrap();
+    let id_of = async |company_id: Uuid, code: &str, except: Uuid| {
+        records
+            .find_by_ticket(company_id, code, None, except)
+            .await
+            .unwrap()
+            .map(|found| found.id())
+    };
+    let other = Uuid::now_v7();
+
+    let found = id_of(s.company_id, " t-1 ", other).await;
+    let different = id_of(s.company_id, "T-10", other).await;
+    let itself = id_of(s.company_id, "T-1", record.id()).await;
+    let elsewhere = id_of(Uuid::now_v7(), "T-1", other).await;
+    let mut removed = record.clone();
+    removed.remove(chrono::Utc::now());
+    records
+        .save(&removed, &action(s.company_id, removed.id()))
+        .await
+        .unwrap();
+    let after_removal = id_of(s.company_id, "T-1", other).await;
+
+    assert_eq!(found, Some(record.id()));
+    assert_eq!([different, itself, elsewhere, after_removal], [None; 4]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_ticket_of_the_grain_merchant_is_kept_changed_and_cleared(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let ticket = LinkedTicket {
+        company_id: Uuid::now_v7(),
+        id: Uuid::now_v7(),
+        code: "4521".to_string(),
+        weighed_on: "2026-03-09".parse().unwrap(),
+        net_grams: 30_000,
+        final_grams: 29_000,
+    };
+    let mut record = harvest_record(&s, 1_000, 900);
+    record.link_ticket(Some(ticket.clone()));
+    records
+        .register(&record, &action(s.company_id, record.id()), None)
+        .await
+        .unwrap();
+    let stored = async || {
+        records
+            .find(s.company_id, record.id())
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let linked = async |company_id: Uuid| {
+        records
+            .linked_to_tickets(company_id, &[ticket.id, Uuid::now_v7()])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|found| found.id())
+            .collect::<Vec<_>>()
+    };
+
+    let mut kept = stored().await;
+    let repeated = records
+        .find_by_ticket(s.company_id, "outro", Some(ticket.id), Uuid::now_v7())
+        .await
+        .unwrap();
+    let (own, elsewhere) = (linked(s.company_id).await, linked(Uuid::now_v7()).await);
+    assert_eq!(kept.ticket(), Some(&ticket));
+    kept.link_ticket(None);
+    records
+        .save(&kept, &action(s.company_id, kept.id()))
+        .await
+        .unwrap();
+
+    assert_eq!(repeated.map(|found| found.id()), Some(record.id()));
+    assert_eq!(own, [record.id()]);
+    assert!(elsewhere.is_empty());
+    assert_eq!(stored().await.ticket(), None);
+    assert!(linked(s.company_id).await.is_empty());
 }
 
 #[sqlx::test(migrations = false)]
@@ -707,6 +917,7 @@ async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
             final_grams: i64::MAX - 1,
             destination_id: None,
             ticket_code: None,
+            ticket: None,
             notes: None,
             version: 0,
             created_at: chrono::Utc::now(),
@@ -991,4 +1202,61 @@ async fn the_planting_yields_leave_out_a_field_without_a_colheita(pool: PgPool) 
         }]
     );
     assert!(elsewhere.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_migrations_refuse_to_erase_a_saved_machine_or_ticket(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let mut record = harvest_record(&s, 1_000, 900);
+    record.link_ticket(Some(LinkedTicket {
+        company_id: Uuid::now_v7(),
+        id: Uuid::now_v7(),
+        code: "4521".to_string(),
+        weighed_on: "2026-03-09".parse().unwrap(),
+        net_grams: 30_000,
+        final_grams: 29_000,
+    }));
+    records
+        .register(&record, &action(s.company_id, record.id()), None)
+        .await
+        .unwrap();
+    let ticket =
+        include_str!("../../../migrations/20270202110000_add_harvest_record_ticket.down.sql");
+    let machine =
+        include_str!("../../../migrations/20270202100000_add_application_machine.down.sql");
+    let undo = async |down: &'static str| sqlx::raw_sql(down).execute(&pool).await;
+
+    assert!(undo(ticket).await.is_err());
+    sqlx::query("UPDATE farming.harvest_records SET deleted_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(undo(ticket).await.is_err());
+    sqlx::query("DELETE FROM farming.harvest_records")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(undo(ticket).await.is_ok());
+
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO farming.machines (id, company_id, name, kind, active, version, created_at)
+         VALUES ('{0}', '{0}', 'Trator azul', 'tractor', true, 0, now());
+         INSERT INTO farming.applications
+           (id, company_id, planting_id, started_on, applied_area_m2, stock_status, created_at,
+            machine_id)
+         VALUES ('{0}', '{0}', '{1}', '2026-01-10', 10000, 'posted', now(), '{0}');",
+        s.company_id,
+        s.planting.id()
+    )))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(undo(machine).await.is_err());
+    sqlx::query("UPDATE farming.applications SET machine_id = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(undo(machine).await.is_ok());
 }

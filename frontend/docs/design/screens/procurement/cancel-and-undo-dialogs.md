@@ -17,7 +17,7 @@ A `Dialog` (not an `AlertDialog`, because it has a field), `sm:max-w-md`.
 ```
 +--------------------------------------------------------------+
 | Cancelar o pedido 012/2026?                                  |
-| Cimento CP-II 50 kg, 10 Saco.                                |
+| Cimento CP-II 50 kg, 10 sacos.                               |
 |                                                              |
 | O pedido fica guardado com as cotações, mas não pode mais    |
 | ser comprado nem mudar. Esta ação não pode ser desfeita.     |
@@ -31,7 +31,7 @@ A `Dialog` (not an `AlertDialog`, because it has a field), `sm:max-w-md`.
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Motivo do cancelamento | `Textarea`, 2 rows, max 200 characters (trimmed); autofocus | yes | empty | "Informe o motivo do cancelamento." · "Use no máximo 200 caracteres." | `reason` |
+| Motivo do cancelamento | `Textarea`, 2 rows, no limit shown (10.000 at most) (trimmed); autofocus | yes | empty | "Informe o motivo do cancelamento." · "Use no máximo 10.000 caracteres." | `reason` |
 
 - The confirm button "Cancelar pedido" is `destructive` (the end of a request cannot be undone). It stays enabled while the reason is empty; the message shows on submit, as every form does (6.3).
 - **When it is offered:** any status but Comprado and Cancelado. In a bought request the menu item is disabled with "Já foi comprado. Desfaça a compra antes." (AC-14).
@@ -52,7 +52,7 @@ A `simple` `ConfirmDialog` (6.5), `default` confirm, because the choice can be m
 A `simple` `ConfirmDialog`, `default` confirm.
 
 - Title: "Desfazer a compra na {loja}?"
-- Text: "A compra de {R$} em {data} sai do pedido, que volta para {Aprovado | Em cotação | Aguardando}. Você pode marcar a compra de novo." It says **Aprovado** when the request has an approval (`approval` is not `null`); otherwise **Em cotação** when it has quotes and **Aguardando** when it has none (AC-12). From slice 2 the text adds "O pedido sai de “Falta lançar”."
+- Text: "A compra de {R$} em {data} sai do pedido, que volta para {Aprovado | Em cotação | Aguardando}. Você pode marcar a compra de novo. O pedido sai de “Falta lançar”." The last sentence is always true: a purchase is undone only while its expense isn't recorded (below). It says **Aprovado** when the request has an approval (`approval` is not `null`); otherwise **Em cotação** when it has quotes and **Aguardando** when it has none (AC-12).
 - Buttons "Voltar" and "Desfazer compra" (pending "Desfazendo…").
 - **Call:** `POST /purchase-requests/{id}/undo-buy` with `version`. Success: toast "Compra desfeita."
 - **While the expense is recorded** the menu item is disabled with the API's message under it, "O pedido já tem despesa lançada. Desfaça a despesa antes." (AC-25), and the request's "A despesa" section has the link to where it is undone. If the page was out of date and the API answers `purchase_request_has_expense`, the same message shows in the dialog's `Alert` with "Atualizar" and the link "Ver a despesa".

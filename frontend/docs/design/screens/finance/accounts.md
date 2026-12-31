@@ -64,6 +64,8 @@ The menu button is named "Ações da conta {nome}".
 
 **Remover confirmation (`simple`):** title "Remover a conta {nome}?"; text "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Se precisar dela de novo, restaure em “Contas removidas”."; buttons "Cancelar" and "Remover". Success: toast "Conta removida." and the list reloads. If the API refuses with `account_has_balance`, its message appears in an `Alert` inside the dialog, with the line "Zere o saldo com uma transferência ou um lançamento e tente de novo." and the link "Ver lançamentos" (with `transaction:read`). Purging an account (owner only, only one with no lançamentos) has no screen (Q11).
 
+**With closed months** (`last_closed_month` not null; user, 2026-12-29): the same title and buttons, and the text is "Esta conta tem meses fechados até {mm/aaaa}. Removida, ela sai do fechamento. O histórico fica guardado." Only an owner removes it: "Remover" sends `confirm_closed_months=true`; for anyone else the text ends with "Só um dono pode removê-la." and "Remover" is disabled. A 422 `account_has_closed_months` (a month closed meanwhile) shows its message inside the dialog.
+
 ## Actions
 
 | Action | What it does | Call |

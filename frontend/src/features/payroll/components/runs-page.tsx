@@ -38,7 +38,6 @@ import {
   chargesPath,
   correctRunPath,
   newRunPath,
-  reconciliationPath,
   runPath,
 } from "../lib/paths";
 import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
@@ -66,7 +65,6 @@ export const RUNS_TEXTS = {
   menu: (month: string) => `Ações da folha de ${month}`,
   view: "Ver folha",
   correct: "Corrigir (nova versão)",
-  reconciliation: "Ver conciliação",
   charges: "Ver encargos",
   reverse: "Estornar folha",
   difference: (value: string) => `Dif. ${value}`,
@@ -142,9 +140,6 @@ function RunsList() {
     return [
       { kind: "link", label: RUNS_TEXTS.view, href: runPath(run.id) },
       ...(canCreate && !run.void ? [{ kind: "link" as const, label: RUNS_TEXTS.correct, href: correctRunPath(run.id) }] : []),
-      ...(run.run_type === "monthly"
-        ? [{ kind: "link" as const, label: RUNS_TEXTS.reconciliation, href: reconciliationPath(month) }]
-        : []),
       { kind: "link", label: RUNS_TEXTS.charges, href: chargesPath(month) },
       ...(canCreate && !run.void
         ? [

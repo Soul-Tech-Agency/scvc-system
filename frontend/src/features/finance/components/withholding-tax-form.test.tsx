@@ -178,9 +178,13 @@ describe("WithholdingTaxEditPage", () => {
     expect(rate).toHaveValue("1,63");
     await userEvent.clear(rate);
     await userEvent.type(rate, "1,50");
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Por que o percentual mudou?" }),
+      "Nova lei do Funrural",
+    );
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
-    expect(bodies).toEqual([{ rate: "1.50" }]);
+    expect(bodies).toEqual([{ rate: "1.50", rate_reason: "Nova lei do Funrural" }]);
     expect(router.push).toHaveBeenCalledWith("/financeiro/impostos-retidos/impostos");
   });
 
@@ -201,6 +205,7 @@ describe("WithholdingTaxEditPage", () => {
     capture("patch", { status: 409, code: "conflict", message: "O registro mudou ao mesmo tempo." });
     renderPage(<WithholdingTaxEditPage id={FUNRURAL_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Ativo" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }), "Lei nova dispensou");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("O registro mudou ao mesmo tempo.");
@@ -250,6 +255,7 @@ describe("WithholdingTaxEditPage", () => {
     renderPage(<WithholdingTaxEditPage id={FUNRURAL_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover imposto" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o imposto Funrural?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Cadastrado em dobro");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/impostos-retidos/impostos"));
   });

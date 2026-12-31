@@ -2,6 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { aMachine, serveMachines } from "@/features/farming/test/helpers";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { aHarvest, aPartner, errorBody } from "@/test/factories";
@@ -100,6 +101,58 @@ describe("TitleCreatePage", () => {
         installments: [{ due_on: todayInBrasilia(), amount: 184_000 }],
       },
     ]);
+  });
+
+  const repeated = {
+    error: {
+      ...errorBody("possible_duplicate_title", "Já existe uma conta igual a esta.").error,
+      duplicates: [
+        { id: "t-1", description: "Energia já lançada", amount: 184_000, due_on: "2026-10-10" },
+        { id: null, description: null, amount: 184_000, due_on: "2026-10-10" },
+      ],
+    },
+  };
+
+  async function submitRepeated() {
+    setup();
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/titles", async ({ request, response }) => {
+        const body = await request.json();
+        bodies.push(body);
+        return body.confirm_duplicate ? response(201).json({ data: aTitle() }) : response(409).json(repeated);
+      }),
+    );
+    renderPage(<TitleCreatePage kind="payable" />, { searchParams: `?parceiro=${PARTNER_ID}` });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
+    await choose("Categoria", "Energia");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    return { bodies, dialog: await screen.findByRole("alertdialog", { name: "Esta conta parece repetida" }) };
+  }
+
+  it("shows the bills that look the same and saves only when confirmed", async () => {
+    const { bodies, dialog } = await submitRepeated();
+    expect(within(dialog).getByText(/^Energia já lançada: R\$\s1\.840,00, vencimento em 10\/10\/2026$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Uma conta que você não pode ver: /)).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty("confirm_duplicate");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar assim mesmo" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/financeiro/contas-a-pagar/${TITLE_ID}`));
+    expect(bodies).toEqual([bodies[0], { ...bodies[0], confirm_duplicate: true }]);
+  });
+
+  it("goes back to the form with what was typed, saving nothing", async () => {
+    const { bodies, dialog } = await submitRepeated();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveFocus());
+    expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
+    expect(bodies).toHaveLength(1);
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("registers another, keeping the category and moving the focus to the description", async () => {
@@ -258,6 +311,17 @@ describe("TitleEditPage", () => {
     expect(screen.getByRole("table", { name: "Parcelas" })).toBeInTheDocument();
   });
 
+  it("sends who can't reverse a baixa to who can", async () => {
+    setup();
+    serveTitle(() => aTitle({ has_settlements: true, status: "partial", settlements: [aSettlement({ amount: 1_000 })] }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "title:update", "category:read"),
+    });
+    expect(
+      await screen.findByText(/Para mudá-las, peça a quem pode estornar as baixas na página da conta\.$/),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the total of a generated conta and lets the parcelas be moved", async () => {
     const bodies = setup();
     serveTitle(() =>
@@ -287,6 +351,21 @@ describe("TitleEditPage", () => {
         { amount: 92_000 },
       ],
     });
+  });
+
+  it.each([
+    ["links to the operation", ["input_purchase:read"], true],
+    ["says it without the link to who cannot open the operation", [], false],
+  ])("a generated conta %s", async (_name, extra, linked) => {
+    setup();
+    serveTitle(() => aTitle({ origin: "input_purchase", origin_id: "i1" }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "title:update", "category:read", ...extra),
+    });
+    expect(await screen.findByText(/^Esta conta vem de uma compra de insumos\./)).toBeInTheDocument();
+    const link = screen.queryByRole("link", { name: "Ver a compra de insumos" });
+    if (linked) expect(link).toHaveAttribute("href", "/financeiro/compras-de-insumos/i1");
+    else expect(link).not.toBeInTheDocument();
   });
 
   it("asks to reload when the conta changed meanwhile", async () => {
@@ -373,6 +452,39 @@ describe("the field Talhão of a manual conta a pagar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ planting_id: PLANTING_ID });
+  });
+
+  it("warns, without blocking, of purchases of the same supplier or category once a talhão is chosen", async () => {
+    const { bodies } = farmSetup();
+    const asked: URLSearchParams[] = [];
+    server.use(
+      http.get("/input-purchases/alike", ({ request, response }) => {
+        asked.push(new URL(request.url).searchParams);
+        return response(200).json({
+          data: {
+            total: 12,
+            purchases: [
+              { id: TITLE_ID, purchased_on: "2026-03-10", supplier_name: "Agro Exemplo", category_name: "Energia", total: 50_000 },
+            ],
+          },
+        });
+      }),
+    );
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany, searchParams: `?parceiro=${PARTNER_ID}` });
+    await fillTitle();
+    expect(asked).toHaveLength(0);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    await choose(talhao, "Talhão A");
+
+    expect(await screen.findByText("Esta despesa pode contar duas vezes no custo do talhão")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Compras de insumos parecidas" });
+    expect(list).toHaveTextContent("10/03/2026 · Agro Exemplo · Energia · R$ 500,00");
+    expect(list).toHaveTextContent("e mais 11");
+    expect(asked[0].get("supplier_id")).toBe(PARTNER_ID);
+    expect(asked[0].get("category_id")).not.toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
   });
 
   it("starts on the safra in progress and clears the talhão with its button", async () => {
@@ -510,5 +622,98 @@ describe("the field Talhão of a manual conta a pagar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Registro não encontrado.");
     await waitFor(() => expect(plantings.queries.length).toBeGreaterThan(before));
+  });
+});
+
+describe("the field Máquina of a manual conta a pagar", () => {
+  beforeEach(() => resetNavigation());
+
+  const maquina = "Máquina (opcional)";
+  const tractor = aMachine();
+  const truck = { id: "01960000-0000-7000-8000-000000000b32", name: "Caminhão velho" };
+
+  async function fillRepair() {
+    await userEvent.type(await screen.findByRole("textbox", { name: "Descrição" }), "Conserto do trator");
+    await choose("Categoria", "Energia");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
+    await choose(maquina, "Trator azul");
+  }
+
+  it("offers the active machines of a farm and sends the chosen one", async () => {
+    const bodies = setup();
+    const machines = serveMachines([tractor]);
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany });
+    expect(await screen.findByRole("combobox", { name: maquina })).toHaveTextContent("Não informar");
+    expect(screen.getByText(/^Escolha a máquina se esta despesa é dela/)).toBeInTheDocument();
+    expect(machines.queries.map((query) => query.get("active"))).toEqual(["true"]);
+    await fillRepair();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ machine_id: tractor.id });
+  });
+
+  it("puts the refusal of a machine turned off meanwhile under the field", async () => {
+    setup();
+    serveMachines([tractor]);
+    server.use(
+      http.post("/titles", ({ response }) =>
+        response(422).json(errorBody("invalid", "Esta máquina está desativada. Escolha outra.", "machine_id")),
+      ),
+    );
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany });
+    await fillRepair();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    expect(await screen.findByText("Esta máquina está desativada. Escolha outra.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: maquina })).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it.each([
+    ["changed", "Trator azul", tractor.id],
+    ["cleared", "Não informar", null],
+  ])("goes on offering the machine of the conta after it was turned off, also when it is %s", async (_, option, machine_id) => {
+    const bodies = setup();
+    serveMachines([tractor]);
+    serveTitle(() => aTitle({ machine_id: truck.id, machine_name: truck.name }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, { company: farmCompany });
+    expect(await screen.findByRole("combobox", { name: maquina })).toHaveTextContent("Caminhão velho");
+    await choose(maquina, option);
+    expect(screen.getByRole("combobox", { name: maquina })).toHaveTextContent(option);
+    await userEvent.click(screen.getByRole("combobox", { name: maquina }));
+    expect(await screen.findByRole("option", { name: "Caminhão velho" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(bodies).toEqual([{ machine_id, version: 3 }]));
+  });
+
+  it("is not shown to a grain merchant, on a conta a receber, on a generated one, or without field:read", async () => {
+    setup();
+    const machines = serveMachines([tractor]);
+    serveTitle(() => aTitle({ origin: "freight" }));
+    const pages = [
+      () => renderPage(<TitleCreatePage kind="payable" />),
+      () => renderPage(<TitleCreatePage kind="receivable" />, { company: farmCompany }),
+      () => renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, { company: farmCompany }),
+      () =>
+        renderPage(<TitleCreatePage kind="payable" />, {
+          company: farmCompany,
+          membership: restrictedTo("title:create", "partner:read", "category:read", "harvest:read"),
+        }),
+    ];
+    for (const show of pages) {
+      const { unmount } = show();
+      await screen.findByRole("textbox", { name: "Descrição" });
+      expect(screen.queryByRole("combobox", { name: maquina })).not.toBeInTheDocument();
+      unmount();
+    }
+    expect(machines.queries).toEqual([]);
+  });
+
+  it("is not shown while the farm has no machine", async () => {
+    setup();
+    const machines = serveMachines([]);
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany });
+    await screen.findByRole("textbox", { name: "Descrição" });
+    await waitFor(() => expect(machines.queries).toHaveLength(1));
+    expect(screen.queryByRole("combobox", { name: maquina })).not.toBeInTheDocument();
   });
 });

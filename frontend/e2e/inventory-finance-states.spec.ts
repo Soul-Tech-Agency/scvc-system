@@ -132,7 +132,7 @@ test.describe("Estorno com conta baixada, por operação", () => {
     await expect(page.getByRole("button", { name: "Estornar" })).toBeVisible();
     await page.waitForLoadState("networkidle");
 
-    expect(calls.filter((call) => /\/(purchases|sales|titles|input-purchases)/.test(call))).toEqual([]);
+    expect(calls.filter((call) => /\/(purchases|sales|titles|input-purchases)(\/|$)/.test(call))).toEqual([]);
   });
 });
 
@@ -388,7 +388,7 @@ const dieselForm = {
 };
 
 const SALE_ROUTE = "/estoque/movimentos/novo?tipo=transfer";
-const PRICE = "O financeiro cobra a lousa em vigor mais R$ 15,00 por saca.";
+const PRICE = "O financeiro cobra a última lousa lançada mais R$ 15,00 por saca.";
 
 test.describe("Venda no registro de movimento, estados", () => {
   test("shows a skeleton while the settings load and the line after, accessible at every width", { tag: "@visual" }, async ({
@@ -466,7 +466,7 @@ test.describe("Venda no registro de movimento, estados", () => {
       "GET /movements": () => reply(pageOf([])),
       "POST /movements": (request) => {
         body = request.postDataJSON();
-        return reply({ data: aMovement() }, 201);
+        return reply({ negative_balances: [], data: aMovement() }, 201);
       },
     });
 
@@ -547,6 +547,8 @@ test.describe("Venda no registro de movimento, só com o teclado", () => {
 
     await tabTo(page, page.getByRole("radio", { name: "Correção de dono ou safra" }));
     await page.keyboard.press("ArrowRight", { delay: 60 });
+    await expect(page.getByRole("radio", { name: "Transferência sem cobrança" })).toBeChecked();
+    await page.keyboard.press("ArrowRight", { delay: 60 });
     await expect(page.getByRole("radio", { name: "Venda" })).toBeChecked();
     await tabTo(page, page.getByRole("button", { name: "Continuar" }));
     await page.keyboard.press("Enter");
@@ -572,7 +574,7 @@ test.describe("Venda no registro de movimento, só com o teclado", () => {
     await expect(link).toBeVisible();
     await tabTo(page, buyer);
     await expect(buyer).toHaveAccessibleDescription(
-      /^O financeiro cobra a lousa em vigor mais R\$\s15,00 por saca\. .* Ver as configurações \(abre em outra aba\)$/,
+      /^O financeiro cobra a última lousa lançada mais R\$\s15,00 por saca\. .* Ver as configurações \(abre em outra aba\)$/,
     );
     await page.keyboard.press("Tab");
     await expect(link).toBeFocused();

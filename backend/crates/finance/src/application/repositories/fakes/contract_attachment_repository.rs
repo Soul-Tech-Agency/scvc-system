@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::FakeFinance;
 use crate::application::repositories::traits::contract_attachment_repository::{
-    AttachmentAdded, ContractAttachmentRepository,
+    AttachmentAdded, AttachmentRemoved, ContractAttachmentRepository,
 };
 use crate::enterprise::entities::contract_attachment::{ContractAttachment, LIMIT};
 
@@ -82,17 +82,26 @@ impl ContractAttachmentRepository for FakeFinance {
         &self,
         attachment: &ContractAttachment,
         action: ActionPerformed,
-    ) -> Result<bool, RepositoryError> {
+        even_closed: bool,
+    ) -> Result<AttachmentRemoved, RepositoryError> {
         let mut state = self.state();
+        let closed = state.contracts.iter().any(|contract| {
+            contract.company_id() == attachment.company_id()
+                && contract.id() == attachment.contract_id()
+                && contract.closed_at().is_some()
+        });
+        if closed && !even_closed {
+            return Ok(AttachmentRemoved::ContractClosed);
+        }
         let Some(stored) = state.contract_attachments.iter_mut().find(|stored| {
             stored.company_id() == attachment.company_id()
                 && stored.id() == attachment.id()
                 && !stored.is_removed()
         }) else {
-            return Ok(false);
+            return Ok(AttachmentRemoved::Gone);
         };
         *stored = attachment.clone();
         state.actions.push(action);
-        Ok(true)
+        Ok(AttachmentRemoved::Removed)
     }
 }

@@ -1,5 +1,5 @@
 # OpenAPI 3.1 fragment for ADR 0029 (chunked and resumable upload, #81), for the backend, MSW and the frontend helper.
-# The four /uploads routes are mounted by app (operationIds app_upload_*). Only a user session with a company opens a session:
+# The /uploads routes are mounted by app (operationIds app_upload_*). GET /uploads (Delta 3) is only in backend/openapi.json. Only a user session with a company opens a session:
 # integration keys, System and assistant actors get 403 on open, parts and cancel (all four operations closed to the assistant). Sizes in bytes, digests lowercase hex SHA-256, date-times UTC with Z.
 # Synthetic ids. Error texts are provisional (ux-ui-designer). The examples follow session ...0001, opened 2026-11-26T14:00:00Z:
 # expires_at is 15:00 at opening (1 h with no part) and 2026-11-27T14:00:00Z from its first part on (24 h after the opening).
@@ -19,8 +19,8 @@ paths:
         Opens a staging session for one file on one target, or returns the live session of the same user, company,
         purpose, target, size and sha256 (resume, 200). Checks in order: user session (403 for keys and assistant tokens),
         shape (422), the module's precheck of the target (the route's own 403/404/422 codes and texts, before anything is
-        stored), resume, opens budget 60 per hour per user (429 too_many_requests), 100 MB in flight per user across
-        companies, counting every session not settled whose parts are not yet cleaned (429 upload_budget). A session with no part expires 1 h after opening; the first part sets the expiry to
+        stored), resume, opens budget 200 per hour per user (429 too_many_requests; 60 until Delta 3), 100 MB in flight per user across
+        companies, counting every session not settled that is live or still keeps a part (429 upload_budget). A session with no part expires 1 h after opening; the first part sets the expiry to
         24 h after the opening, never moved again (shown on the screen).
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
@@ -74,7 +74,7 @@ paths:
     delete:
       operationId: app_upload_cancel
       tags: [app]
-      description: Cancels an open or complete session (204); already ended is 204; claimed is 409 upload_in_use.
+      description: Cancels an open or complete session and deletes its parts, which frees their room (204); already ended is 204; claimed is 409 upload_in_use.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
       responses:
         '204': { description: Canceled. }

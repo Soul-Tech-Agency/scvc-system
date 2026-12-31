@@ -11,6 +11,9 @@ use uuid::Uuid;
 use super::common::{FinanceState, TitleSummaryData};
 use super::title::{InstallmentBody, inputs};
 use crate::application::usecases::Labels;
+use crate::application::usecases::input_purchase::alike::{
+    AlikeInputPurchasesRequest, AlikeInputPurchasesUseCase,
+};
 use crate::application::usecases::input_purchase::get::{
     GetInputPurchaseRequest, GetInputPurchaseUseCase,
 };
@@ -18,7 +21,8 @@ use crate::application::usecases::input_purchase::list::{
     ListInputPurchasesRequest, ListInputPurchasesUseCase,
 };
 use crate::application::usecases::input_purchase::register::{
-    InputItemInput, PaidFromInput, RegisterInputPurchaseRequest, RegisterInputPurchaseUseCase,
+    InputItemInput, PaidFromInput, PurchaseFreightInput, RegisterInputPurchaseRequest,
+    RegisterInputPurchaseUseCase,
 };
 use crate::enterprise::entities::input_purchase::InputPurchase;
 
@@ -34,9 +38,9 @@ pub struct InputPurchaseItemBody {
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct PaidFromBody {
     pub account_id: Uuid,
-    /// Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    /// Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own
     pub card_id: Option<Uuid>,
-    /// On a credit card only: in how many bills it falls, one when absent
+    /// Credit card only: in how many bills it falls, one when absent
     #[schema(minimum = 1, maximum = 99, example = 3)]
     pub installments: Option<i16>,
     #[schema(example = "2026-03-10")]
@@ -54,6 +58,27 @@ impl From<PaidFromBody> for PaidFromInput {
     }
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+pub struct InputPurchaseFreightBody {
+    #[schema(minimum = 1, example = 100_000)]
+    value: i64,
+    /// Absent when the freight is in the supplier's own nota
+    carrier_id: Option<Uuid>,
+    /// The carrier's payable: required with `carrier_id`, else refused
+    #[schema(example = "2026-04-10")]
+    due_on: Option<NaiveDate>,
+}
+
+impl From<InputPurchaseFreightBody> for PurchaseFreightInput {
+    fn from(freight: InputPurchaseFreightBody) -> Self {
+        Self {
+            value: freight.value,
+            carrier_id: freight.carrier_id,
+            due_on: freight.due_on,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterInputPurchaseBody {
     supplier_id: Uuid,
@@ -65,9 +90,10 @@ pub struct RegisterInputPurchaseBody {
     items: Vec<InputPurchaseItemBody>,
     installments: Option<Vec<InstallmentBody>>,
     paid_from: Option<PaidFromBody>,
+    freight: Option<InputPurchaseFreightBody>,
     /// The bought purchase request this input purchase is the expense of
     purchase_request_id: Option<Uuid>,
-    /// The version of that purchase request the caller saw; when sent, another one refuses the register
+    /// That purchase request's version the caller saw; refused if it is another now
     purchase_request_version: Option<i64>,
 }
 
@@ -84,6 +110,11 @@ pub struct InputPurchaseItemData {
     product_unit: Option<String>,
     quantity: i64,
     cost: i64,
+    /// What the item enters the stock with: its cost and its share of the freight
+    stock_cost: i64,
+    /// Seeds in kg: grams per package, as they were when it was bought
+    #[schema(required = true, example = 20_000)]
+    package_grams: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -100,7 +131,14 @@ pub struct InputPurchaseData {
     category_name: Option<String>,
     #[schema(example = "registered")]
     status: String,
+    /// What the supplier is paid: the items and the freight of the same nota
     total: i64,
+    /// The freight in the cost of the items, `null` without one
+    #[schema(required = true, example = 100_000)]
+    freight_value: Option<i64>,
+    /// The freight paid to a carrier, `null` when it is in the supplier's nota
+    #[schema(required = true)]
+    freight_id: Option<Uuid>,
     items: Vec<InputPurchaseItemData>,
     #[serde(flatten)]
     title: TitleSummaryData,
@@ -128,10 +166,13 @@ impl InputPurchaseData {
                 .map(|category| category.name().to_string()),
             status: purchase.status().as_str().to_string(),
             total: purchase.total(),
+            freight_value: purchase.freight_value(),
+            freight_id: purchase.freight_id(),
             items: purchase
                 .items()
                 .iter()
-                .map(|item| {
+                .zip(purchase.stock_costs())
+                .map(|(item, stock_cost)| {
                     let product = labels.product(item.product_id());
                     InputPurchaseItemData {
                         product_id: item.product_id(),
@@ -142,6 +183,8 @@ impl InputPurchaseData {
                         product_unit: product.map(|product| product.unit.clone()),
                         quantity: item.quantity(),
                         cost: item.cost(),
+                        stock_cost,
+                        package_grams: item.package_grams(),
                     }
                 })
                 .collect(),
@@ -195,15 +238,15 @@ pub struct InputPurchaseListQuery {
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per purchase, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase the first request saved, and save nothing")),
     request_body(
         content = RegisterInputPurchaseBody,
-        description = "A purchase of supplies (no grain): the supplier, the items with their total costs, and either the payable's `installments` (adding up to the items' total) or `paid_from`, for one already paid (the payable is then settled on that date from that account)"
+        description = "A purchase of supplies (no grain): the supplier, the items with their total costs, and either the payable's `installments` (adding up to the items' total, with the freight of the same nota) or `paid_from`, for one already paid (the payable is then settled on that date from that account). `freight` enters the stock's cost, shared among the items by value: without `carrier_id` it is in the supplier's nota and payable; with it, the carrier gets a payable of its own, due on `freight.due_on`, and the caller also needs `freight:create`"
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the input purchase the first request saved, as it is now, with `barter_contract_id` always `null`, and the payable's fields `null` for a caller without `input_purchase:read`; nothing is saved, and `inventory` registers no other entry", body = InputPurchaseBody),
         (status = 201, description = "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock", body = InputPurchaseBody),
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `input_purchase:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The card, or: The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The card, or: The supplier, the carrier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
         (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -235,6 +278,7 @@ pub async fn register(
                         .collect(),
                     installments: body.installments.map(inputs),
                     paid_from: body.paid_from.map(Into::into),
+                    freight: body.freight.map(Into::into),
                     purchase_request_id: body.purchase_request_id,
                     purchase_request_version: body.purchase_request_version,
                 },
@@ -337,5 +381,85 @@ pub async fn get(
             &response.labels,
             response.barter_contract_id,
         ),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AlikeInputPurchasesQuery {
+    supplier_id: Option<Uuid>,
+    category_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AlikeInputPurchaseData {
+    id: Uuid,
+    purchased_on: NaiveDate,
+    #[schema(required = true, example = "Posto Estrada")]
+    supplier_name: Option<String>,
+    #[schema(required = true, example = "Combustível")]
+    category_name: Option<String>,
+    total: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AlikeInputPurchasesData {
+    total: i64,
+    purchases: Vec<AlikeInputPurchaseData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AlikeInputPurchasesBody {
+    data: AlikeInputPurchasesData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/input-purchases/alike",
+    operation_id = "finance_input_purchase_alike",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(AlikeInputPurchasesQuery),
+    responses(
+        (status = 200, description = "The purchases of supplies that may already count what an expense linked to a talhão pays: `registered`, of the last 120 days, of that supplier or of that category, latest first. `total` counts them all and `purchases` lists up to 10; without `input_purchase:read`, `total` is only 0 or 1 (whether there is one) and `purchases` is empty. Without `supplier_id` and `category_id`, none", body = AlikeInputPurchasesBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "None of `title:create`, `title:update`, `transaction:create`, and `transaction:update` (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn alike(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<AlikeInputPurchasesQuery>,
+) -> Result<Json<AlikeInputPurchasesBody>, UseCaseError> {
+    let response =
+        AlikeInputPurchasesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                AlikeInputPurchasesRequest {
+                    supplier_id: query.supplier_id,
+                    category_id: query.category_id,
+                },
+            )
+            .await?;
+    let labels = &response.labels;
+    Ok(Json(AlikeInputPurchasesBody {
+        data: AlikeInputPurchasesData {
+            total: response.total,
+            purchases: response
+                .data
+                .iter()
+                .map(|purchase| AlikeInputPurchaseData {
+                    id: purchase.id(),
+                    purchased_on: purchase.purchased_on(),
+                    supplier_name: labels.partner(purchase.supplier_id()).map(str::to_string),
+                    category_name: labels
+                        .category(purchase.category_id())
+                        .map(|category| category.name().to_string()),
+                    total: purchase.total(),
+                })
+                .collect(),
+        },
     }))
 }

@@ -25,13 +25,20 @@ One per company. Until the owner first changes it, `get` answers the defaults wi
 | Field | Type | Rules |
 |---|---|---|
 | company_id | `Uuid` | the primary key |
-| approval_required | `bool` | default `false`; while `true`, every request needs an approval before it is bought, with or without quotes, whatever its value (there is no value threshold) |
+| approval_required | `bool` | default `false`; while `true`, a request needs an approval before it is bought, with or without quotes, from `approval_from` on |
+| approval_from | `Option<i64>` | cents, above 0 ("Informe um valor maior que zero, ou deixe vazio."); only purchases of this amount or more, inclusive, need the approval. `None`, the default: every purchase does. Kept, and without effect, while `approval_required` is `false` |
 
-The setting is read when a store is chosen or bought. A request already in `AwaitingApproval` or `Approved` keeps its status when the setting changes: once it is turned off, the approver may still decide, or the buyer undoes the choice and buys directly.
+**The amount compared** is the total of the quote chosen (`quote_id`), with labor and freight, or the `amount` typed on a request without quotes; an `amount` sent on a request with quotes never counts. When the amount can't be told (no `quote_id` on a request with quotes, a quote that isn't its own, no `amount` typed), the purchase needs the approval. "Approval required" and "not required" below mean this answer for the purchase at hand (`Settings.needs_approval`). Decided by the user on 2026-12-29.
+
+**After a refusal** (`approval_refused`, set by `reject` and never cleared), while the approval is on, every `choose` and `buy` of the request needs the approval, whatever the amount; an approved choice is bought as usual. With the approval off, nothing changes.
+
+**A warning, never a block:** when a request was bought without approval and its recorded expense reaches `approval_from`, the request's page and the expense form say so.
+
+The settings are read when a store is chosen or bought. A request already in `AwaitingApproval` or `Approved` keeps its status when they change: once the approval is turned off, or the amount rises above the purchase's, the approver may still decide, or the buyer undoes the choice and buys directly.
 
 ## The mark
 
-A quote can be marked "Escolhida" before the purchase, with an optional `reason` (up to 200 characters), also above the lowest total. The mark changes no status, locks nothing, and commits nothing: the reason is asked at the choice or the purchase, by the rule in Choosing the store.
+A quote can be marked "Escolhida" before the purchase, with an optional `reason` (no limit shown (10.000 at most)), also above the lowest total. The mark changes no status, locks nothing, and commits nothing: the reason is asked at the choice or the purchase, by the rule in Choosing the store.
 
 - `Mark`: `quote_id` (one of the request's quotes), `reason` (`Option<String>`), `marked_by` (`Option<Uuid>`: `None` for a caller without a user), and `marked_at`. A request has at most one; the last one wins.
 - **`mark`** and **`unmark`**, for who has `quote:update` or is the task's responsible (see `docs/requests-and-quotes.md`), in `Quoting` or `Rejected` (a `Waiting` request has no quote to mark). A quote that isn't the request's answers 404 `not_found`; another status answers the codes of a quote change. The same quote with the same reason, and `unmark` without a mark, write nothing.
@@ -57,11 +64,11 @@ A quote can be marked "Escolhida" before the purchase, with an optional `reason`
 
 ## Notices
 
-The approval's notices go by WhatsApp, and also by e-mail to whoever has one (`notification`, templates `PurchaseApprovalRequested` and `PurchaseApprovalDecided`). The events are published in the transaction of the change; their payloads are in the catalog in `crates/shared_kernel/docs/events.md`.
+The approval's notices are only in the bell, with a toast and the sound; none goes by WhatsApp or e-mail (user, 2026-12-29, BAL-52). The screens make them from `GET /purchase-requests` (`frontend/docs/design/system/app-shell.md`, 3.3): this module publishes no event for them and keeps nothing about who was told.
 
-- **Waiting for approval:** `choose` publishes `PurchaseApprovalRequested` to the company's owners and the members holding `purchase_approval:create` (`MemberDirectory.approvers`), except whoever chose; with nobody left, it publishes nothing. The message names who chose, the request's number and item, the store and the value, and how it compares: the cheapest of the quotes, the only quote, not the cheapest (with the reason), or a purchase without a quote.
-- **Approved or not approved:** `approve` and `reject` publish `PurchaseApprovalDecided` to whoever chose (`Choice.chosen_by`), with the decision and the note; nothing when the choice has no user or when he is the one who decided.
-- The recipients are taken when the event is published; `notification` sends only to those still members of the company. The company's name comes from `CompanyDirectory`; when it doesn't find the name, neither event is published (the change is saved, without a notice).
+- **Waiting for approval:** a request in `AwaitingApproval`, to who has `purchase_approval:create`.
+- **Approved or not approved:** a request in `Approved` or `Rejected`, to who has `quote:update`, while it stays so.
+- Both only to who has `purchase_request:read`, and only while the company requires approval. Whoever chose the store sees the first card, and whoever decided sees the second, with no toast and no sound.
 
 ## Buying
 
@@ -88,14 +95,16 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 - **Its payment** (`payment`: `open`, `partial`, or `paid`) is read from `finance` on each answer, through `ExpensePaymentDirectory`, and never stored or audited: `open` with nothing settled, `paid` only when the account is settled in full, `partial` in between. What was not charged or forgiven doesn't count, what was settled in a troca does. An input purchase answers for its payable, a reverted one included. It is `null` when `recorded` is `false`, and while `finance` has no live account for the expense. `finance` is asked once per answer (the general list and the list by task too), only about the requests whose prices the caller sees; it needs no `title:read`.
 - The screen shows "Despesa lançada: R$ {expense.amount}" while `payment` is `open` or `null`, "Pago em parte" when `partial`, and "Pago: R$ {expense.amount}" when `paid`, with a link to the payable or input purchase and, beside it, what was bought, from the choice: the quote used ("Loja B, cotação de R$ 410,00") or, without a quote, the store and value typed ("Agropecuária São José, R$ 380,00, sem cotação"); "Despesa desfeita" when `recorded` is `false`.
 
+**What waits to be recorded** is `GET /purchase-requests?pending_expense=true` (`meta.total` is the count; `per_page=1` reads only it): a bought request leaves it once `finance` tells its expense, and comes back if that expense is undone. The screens show it to who may record the expense (`title:create` or `input_purchase:create`) and reads the requests (`purchase_request:read`), inside the system only: no WhatsApp and no e-mail (user, 2026-12-29).
+
 ## Usecases
 
 | Usecase | Who can | Rules |
 |---|---|---|
 | mark / unmark | owner or `quote:update` | see The mark |
-| choose | owner or `quote:update` | see Choosing the store; publishes `PurchaseApprovalRequested` (see Notices) |
+| choose | owner or `quote:update` | see Choosing the store |
 | undo choice | owner or `quote:update` | see Choosing the store |
-| approve / reject | owner or `purchase_approval:create`, a logged user | see Approval; publishes `PurchaseApprovalDecided` (see Notices) |
+| approve / reject | owner or `purchase_approval:create`, a logged user | see Approval |
 | buy / undo buy | owner or `quote:update` | see Buying |
 | cancel | owner or `purchase_request:delete` | see Canceling |
 | record expense | `System` | `RecordExpenseUseCase`, by the subscriber of `PurchaseRequestExpenseChanged`; see The expense; a request not found in the event's company is ignored |
@@ -107,14 +116,14 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 - `POST /purchase-requests/{id}/mark` takes `quote_id` and `reason` (an unknown field answers 400 `bad_request`); `/unmark` takes nothing. Both take the optional `version` and answer the request.
 - `POST /purchase-requests/{id}/choose` takes `quote_id`, or `store_name` and `amount`, and `reason`; `/undo-choice` and `/undo-buy` take nothing; `/approve` and `/reject` take `note`; `/buy` takes `quote_id`, or `store_name` and `amount`, and `reason`, `bought_on`, and `bought_by`; `/cancel` takes `reason`. Each also takes the optional `version` and answers the request.
 - In a request: `mark` is `{ quote_id, reason, marked_by, marked_by_name, marked_at }`; `choice` is `{ quote_id, store_name, amount, lowest, reason, chosen_by, chosen_by_name, chosen_at }`, where `quote_id` is `null` without a quote and `lowest` is `true` or `false` for a quote and `null` without one; `approval` is `{ decision, quote_id, store_name, amount, note, decided_by, decided_by_name, decided_at }`; `bought` is `{ bought_on, bought_by }`; `cancellation` is `{ reason, canceled_at }`; `expense` is `{ origin, origin_id, amount, recorded, payment }`; each `null` when absent.
-- `GET /procurement/settings` answers `{ approval_required }`; `PATCH /procurement/settings` takes it.
+- `GET /procurement/settings` answers `{ approval_required, approval_from }`; `PATCH /procurement/settings` takes them: a field left out keeps its value, and `approval_from: null` clears it.
 
 ## Errors
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `approval_required` | 422 | A companhia exige aprovação antes da compra. Escolha a loja e envie para aprovação. | `buy` from `Waiting`, `Quoting`, or `Rejected` while approval is required |
-| `approval_not_required` | 422 | A companhia não exige aprovação. Marque a compra direto. | `choose` while approval isn't required |
+| `approval_required` | 422 | A companhia exige aprovação antes da compra. Escolha a loja e envie para aprovação. | `buy` from `Waiting`, `Quoting`, or `Rejected` while approval is required for this amount |
+| `approval_not_required` | 422 | A companhia não exige aprovação para esta compra. Marque a compra direto. | `choose` while approval isn't required for this amount |
 | `purchase_request_awaiting_approval` | 422 | O pedido aguarda aprovação. | `buy` from `AwaitingApproval` |
 | `purchase_request_not_awaiting_approval` | 422 | O pedido não está aguardando aprovação. | `approve` or `reject` in another status but `Canceled` |
 | `purchase_request_no_choice` | 422 | O pedido não tem loja escolhida. | `undo-choice` without a choice, in a status but `Canceled` |
@@ -133,4 +142,4 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 | `procurement.request_buys` | the purchase, 1:1: `bought_on`, `bought_by` |
 | `procurement.request_cancellations` | the cancellation, 1:1: `reason`, `canceled_at` |
 | `procurement.request_expenses` | the expense, 1:1: `origin` (`CHECK`: `input_purchase`, `title`), `origin_id`, `amount`, `recorded`, `changed_at` |
-| `procurement.settings` | one row per company |
+| `procurement.settings` | one row per company: `approval_required`, `approval_from` (nullable, `CHECK > 0`) |

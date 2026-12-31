@@ -94,6 +94,16 @@ describe("ContractsPage", () => {
     expect(within(toFix).getAllByText("Preço a fixar").length).toBeGreaterThan(0);
   });
 
+  it("names the margin in the cell it shares with the coverage below 1280 px (#105)", async () => {
+    serveContracts(() => [saleFixed]);
+    renderPage(<ContractsPage />);
+    await screen.findByRole("table", { name: "Lista de contratos de compra e venda" });
+
+    const shared = within(rowOf("Empresa B")).getByText("Margem bruta").parentElement;
+    expect(shared).toHaveClass("xl:hidden");
+    expect(plain(shared)).toContain("R$ 5,00 / sc");
+  });
+
   it("lists a contract without a quantity with what was delivered and no total", async () => {
     serveContracts(() => [{ ...saleToBeFixed, ...WITHOUT_QUANTITY }, purchase]);
     renderPage(<ContractsPage />);
@@ -130,7 +140,7 @@ describe("ContractsPage", () => {
     serveContracts(() => [], (query) => (query.has("status") ? 0 : 4));
     const second = renderPage(<ContractsPage />);
     expect(await screen.findByRole("heading", { name: "Nenhum contrato aberto" })).toBeInTheDocument();
-    expect(screen.getByText("Os contratos encerrados aparecem em «Situação: Todos».")).toBeInTheDocument();
+    expect(screen.getByText("Os contratos encerrados aparecem em “Situação: Todos”.")).toBeInTheDocument();
     second.unmount();
 
     serveContracts(() => []);
@@ -153,9 +163,7 @@ describe("ContractsPage", () => {
       "href",
       `/comercial/contratos/${CONTRACT_ID}/editar`,
     );
-    const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
-    expect(remove).toHaveAttribute("aria-disabled", "true");
-    expect(remove).toHaveAccessibleDescription("Tem entregas ou fixações.");
+    expect(within(menu).getByRole("menuitem", { name: "Remover" })).not.toHaveAttribute("aria-disabled");
     expect(within(menu).queryByRole("menuitem", { name: "Registrar fixação" })).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
 
@@ -207,7 +215,7 @@ describe("ContractsPage", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Contratos" })).toHaveFocus());
   });
 
-  it("keeps the removal open when the contract is in use", async () => {
+  it("says what to undo first when the server refuses a removal the list saw nothing against", async () => {
     serveContracts(() => [aContract({ id: SALE_CONTRACT_ID, partner_name: "Cerealista Sul" })]);
     server.use(
       http.delete("/contracts/{id}", ({ response }) =>
@@ -220,11 +228,16 @@ describe("ContractsPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Ações do contrato com Cerealista Sul" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o contrato de compra com Cerealista Sul?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Digitado duas vezes.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "O contrato já tem compras, vendas ou fixações e não pode ser removido.",
+    const steps = await screen.findByRole("alertdialog", { name: "Ainda não dá para remover" });
+    expect(steps).toHaveTextContent("O contrato já tem compras, vendas ou fixações e não pode ser removido.");
+    expect(within(steps).getAllByRole("listitem").map((step) => step.textContent)).toEqual([
+      "Estorne as baixas (pagamentos e recebimentos) das contas deste contrato e das cargas dele.",
+    ]);
+    expect(steps).toHaveTextContent(
+      "Uma carga dividida e já desfeita ainda conta enquanto o pagamento da parte dela existir.",
     );
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
   it("shows the forbidden state without contract:read", () => {

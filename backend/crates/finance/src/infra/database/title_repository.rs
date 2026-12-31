@@ -7,10 +7,13 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::document_repository::is_payroll_payment;
 use super::figure_rules::{is_open, is_past_due, open_amount};
+use super::payroll_records::is_intercompany_payroll_title;
 use crate::application::repositories::traits::title_repository::{
-    Presence, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
+    Presence, TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
+use crate::application::usecases::document::PAYROLL_LINE;
 use crate::enterprise::entities::title::{Installment, Reimbursement, Title, TitleRecord};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
@@ -18,8 +21,9 @@ use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKin
 macro_rules! select_titles {
     () => {
         "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id, t.origin,
-                t.origin_id, t.planting_id, t.purchase_request_id, t.fiscal_invoice_id, t.version,
-                t.created_at, t.deleted_at, t.origin_seq, t.reversed_by_offset_id
+                t.origin_id, t.planting_id, t.machine_id, t.purchase_request_id,
+                t.fiscal_invoice_id, t.version, t.created_at, t.deleted_at, t.origin_seq,
+                t.reversed_by_offset_id
          FROM finance.titles t"
     };
 }
@@ -72,6 +76,7 @@ macro_rules! filtered_titles {
              AND ($5::text IS NULL OR t.origin = $5 OR ($5 = 'sale' AND t.origin = 'sale_allocation'))
              AND ($6::uuid IS NULL OR t.origin_id = $6)
              AND ($11::uuid IS NULL OR t.planting_id = $11)
+             AND ($12::uuid IS NULL OR t.machine_id = $12)
            GROUP BY t.id
          ), filtered AS (
            SELECT summary.* FROM summary
@@ -114,6 +119,7 @@ pub(super) struct TitleRow {
     origin: String,
     origin_id: Option<Uuid>,
     planting_id: Option<Uuid>,
+    machine_id: Option<Uuid>,
     purchase_request_id: Option<Uuid>,
     fiscal_invoice_id: Option<Uuid>,
     version: i64,
@@ -195,6 +201,7 @@ pub(super) async fn assemble(
                 )
                 .map_err(corrupt)?,
                 planting_id: row.planting_id,
+                machine_id: row.machine_id,
                 purchase_request_id: row.purchase_request_id,
                 fiscal_invoice_id: row.fiscal_invoice_id,
                 installments: installments.remove(&row.id).unwrap_or_default(),
@@ -298,15 +305,43 @@ pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
         );
     }
     if filter.q.is_some() {
-        clauses.push_str(&format!(" AND t.description ILIKE ${q_param} ESCAPE '\\'"));
+        let read = if filter.hide_payroll {
+            format!(
+                "CASE WHEN {} THEN '{PAYROLL_LINE}' ELSE t.description END",
+                is_intercompany_payroll_title!("t")
+            )
+        } else {
+            "t.description".to_string()
+        };
+        clauses.push_str(&format!(" AND {read} ILIKE ${q_param} ESCAPE '\\'"));
     }
     clauses
 }
 
+const OFFSETTABLE: &str = "
+             AND t.origin NOT IN ('employee_payment', 'monthly_withholding',
+                                  'intercompany_receivable', 'intercompany_payable',
+                                  'intercompany_refund_receivable', 'intercompany_refund_payable')
+             AND NOT EXISTS (SELECT 1 FROM finance.categories c
+                             WHERE c.id = t.category_id AND c.company_id = t.company_id
+                               AND (c.is_payroll OR c.system_key = 'withheld_tax'))
+             AND EXISTS (SELECT 1 FROM finance.installments oi
+                         LEFT JOIN finance.title_reimbursements m
+                           ON m.title_id = oi.title_id AND m.installment_number = oi.number
+                             AND m.undone_at IS NULL
+                         WHERE oi.title_id = t.id AND oi.settled < oi.amount
+                           AND COALESCE(m.partner_id, t.partner_id) = $3)
+             AND NOT EXISTS (SELECT 1 FROM finance.shareholder_bill_marks k
+                             WHERE k.title_id = t.id AND k.company_id = t.company_id
+                               AND k.unmarked_at IS NULL)";
+
 /// The list's CTE with the documents clauses spliced into its `WHERE`.
 pub(super) fn filtered_sql(filter: &TitleFilter, tail: &str, q_param: usize) -> String {
     let base = filtered_titles!();
-    let clauses = document_clauses(filter, q_param);
+    let mut clauses = document_clauses(filter, q_param);
+    if filter.offsettable {
+        clauses.push_str(OFFSETTABLE);
+    }
     format!(
         "{}{tail}",
         base.replacen(
@@ -363,8 +398,52 @@ pub(super) async fn titles_by_id(
         .collect())
 }
 
+fn author_of(kind: Option<&str>, user: Option<Uuid>) -> Option<TitleAuthor> {
+    match (kind?, user) {
+        ("user", Some(user)) => Some(TitleAuthor::User(user)),
+        ("assistant", Some(user)) => Some(TitleAuthor::Assistant(user)),
+        ("integration", _) => Some(TitleAuthor::Integration),
+        _ => None,
+    }
+}
+
 #[async_trait]
 impl TitleRepository for PgTitleRepository {
+    async fn author(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TitleAuthor>, RepositoryError> {
+        let row: Option<(Option<String>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT created_by_kind, created_by FROM finance.titles
+             WHERE company_id = $1 AND id = $2",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.and_then(|(kind, user)| author_of(kind.as_deref(), user)))
+    }
+
+    async fn authors(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, TitleAuthor>, RepositoryError> {
+        let rows: Vec<(Uuid, Option<String>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT id, created_by_kind, created_by FROM finance.titles
+             WHERE company_id = $1 AND id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, kind, user)| Some((id, author_of(kind.as_deref(), user)?)))
+            .collect())
+    }
+
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError> {
         self.load(
             concat!(
@@ -468,13 +547,13 @@ impl TitleRepository for PgTitleRepository {
         let rows = sqlx::query_as::<_, TitleRow>(sqlx::AssertSqlSafe(filtered_sql(
             filter,
             " SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                     t.origin, t.origin_id, t.planting_id, t.purchase_request_id,
+                     t.origin, t.origin_id, t.planting_id, t.machine_id, t.purchase_request_id,
                      t.fiscal_invoice_id, t.version, t.created_at,
                      t.deleted_at, t.origin_seq, t.reversed_by_offset_id
               FROM filtered f JOIN finance.titles t ON t.id = f.id
               ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC
-              LIMIT $12 OFFSET $13",
-            14,
+              LIMIT $13 OFFSET $14",
+            15,
         )))
         .bind(company_id)
         .bind(kind)
@@ -487,6 +566,7 @@ impl TitleRepository for PgTitleRepository {
         .bind(today)
         .bind(status)
         .bind(filter.planting_id)
+        .bind(filter.machine_id)
         .bind(page.limit())
         .bind(page.offset());
         let rows = match like_pattern(filter.q.as_deref()) {
@@ -500,7 +580,7 @@ impl TitleRepository for PgTitleRepository {
             " SELECT count(*), COALESCE(SUM(owed_amount), 0)::bigint,
                      COALESCE(SUM(owed_overdue), 0)::bigint
               FROM filtered",
-            12,
+            13,
         )))
         .bind(company_id)
         .bind(kind)
@@ -512,7 +592,8 @@ impl TitleRepository for PgTitleRepository {
         .bind(filter.due.to())
         .bind(today)
         .bind(status)
-        .bind(filter.planting_id);
+        .bind(filter.planting_id)
+        .bind(filter.machine_id);
         let (total, open_amount, overdue_amount): (i64, i64, i64) =
             match like_pattern(filter.q.as_deref()) {
                 Some(pattern) => totals.bind(pattern),

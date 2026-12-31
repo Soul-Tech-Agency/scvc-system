@@ -119,6 +119,8 @@ describe("stock params", () => {
     const all = { ticket: true, purchase: true, inputPurchase: true, harvestClosing: true };
     const none = { ticket: false, purchase: false, inputPurchase: false, harvestClosing: false };
     expect(originHref({ origin: "ticket", origin_id: "t1" }, all)).toBe("/balanca/tickets/t1");
+    expect(originHref({ origin: "ticket_residue", origin_id: "t1" }, all)).toBe("/balanca/tickets/t1");
+    expect(originHref({ origin: "ticket_residue", origin_id: "t1" }, none)).toBeNull();
     expect(originHref({ origin: "purchase", origin_id: "c1" }, all)).toBe("/comercial/compras/c1");
     expect(originHref({ origin: "input_purchase", origin_id: "i1" }, all)).toBe(
       "/financeiro/compras-de-insumos/i1",

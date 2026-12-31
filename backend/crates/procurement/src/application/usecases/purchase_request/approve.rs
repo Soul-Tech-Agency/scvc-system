@@ -2,10 +2,9 @@ use chrono::Utc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{change_action, decision_notice};
+use super::change_action;
 use crate::application::usecases::{Labels, Ports, Repositories, find_for_change, labels};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
-use crate::enterprise::value_objects::approval::ApprovalDecision;
 
 pub struct ApprovePurchaseRequestRequest {
     pub id: Uuid,
@@ -42,20 +41,11 @@ impl ApprovePurchaseRequestUseCase {
         let mut purchase_request =
             find_for_change(&self.repositories, actor, request.id, request.version).await?;
         let before = purchase_request.clone();
-        let choice = purchase_request.approve(request.note.as_deref(), decided_by, Utc::now())?;
-        let events = decision_notice(
-            &self.ports,
-            actor,
-            &purchase_request,
-            &choice,
-            ApprovalDecision::Approved,
-            decided_by,
-        )
-        .await?;
+        purchase_request.approve(request.note.as_deref(), decided_by, Utc::now())?;
         let action = change_action(actor, "approve", &before, &purchase_request);
         self.repositories
             .requests
-            .save(&purchase_request, &action, &events)
+            .save(&purchase_request, &action)
             .await?;
         purchase_request.saved();
 
@@ -70,7 +60,6 @@ impl ApprovePurchaseRequestUseCase {
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
-    use shared_kernel::events::PurchaseApprovalDecided;
 
     use super::*;
     use crate::application::usecases::fixtures::Kit;
@@ -89,10 +78,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn approving_tells_whoever_chose() {
+    async fn approving_lets_the_store_chosen_be_bought() {
         let kit = Kit::new();
-        let ana = Uuid::now_v7();
-        let (stored, _) = kit.awaiting(Some(ana));
+        let (stored, _) = kit.awaiting(Some(Uuid::now_v7()));
 
         let approved = usecase(&kit)
             .handle(
@@ -104,12 +92,10 @@ mod tests {
             .data;
 
         assert_eq!(approved.status(), PurchaseRequestStatus::Approved);
-        let notice: PurchaseApprovalDecided = kit.store.events()[0].decode().unwrap();
-        assert_eq!(notice.decision, "approved");
-        assert_eq!(notice.recipient_id, ana);
-        assert_eq!(notice.store_name, "Loja C");
-        assert_eq!(notice.amount, 44_500);
-        assert_eq!(notice.note, None);
+        let approval = approved.approval().unwrap();
+        assert_eq!(approval.store_name(), "Loja C");
+        assert_eq!(approval.amount(), 44_500);
+        assert_eq!(approval.note(), None);
         assert_eq!(
             kit.store.action_names(),
             ["procurement.purchase_request.approve"]
@@ -117,29 +103,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn approving_ones_own_choice_tells_nobody() {
+    async fn whoever_chose_may_approve_his_own_choice() {
         let kit = Kit::new();
         let (stored, _) = kit.awaiting(Some(kit.owner_id));
 
-        usecase(&kit)
+        let approved = usecase(&kit)
             .handle(&kit.owner(), approve(stored.id()))
             .await
-            .unwrap();
+            .unwrap()
+            .data;
 
-        assert!(kit.store.events().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_choice_without_a_user_tells_nobody() {
-        let kit = Kit::new();
-        let (stored, _) = kit.awaiting(None);
-
-        usecase(&kit)
-            .handle(&kit.owner(), approve(stored.id()))
-            .await
-            .unwrap();
-
-        assert!(kit.store.events().is_empty());
+        assert_eq!(approved.status(), PurchaseRequestStatus::Approved);
     }
 
     #[tokio::test]
@@ -253,7 +227,6 @@ mod tests {
             .data;
 
         assert_eq!(approved.status(), PurchaseRequestStatus::Approved);
-        assert_eq!(kit.store.events().len(), 1);
     }
 
     #[tokio::test]
@@ -299,7 +272,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 ApprovePurchaseRequestRequest {
-                    note: Some("a".repeat(201)),
+                    note: Some("a".repeat(10_001)),
                     ..approve(stored.id())
                 },
             )
@@ -316,29 +289,6 @@ mod tests {
             kit.stored(stored.id()).status(),
             PurchaseRequestStatus::AwaitingApproval
         );
-    }
-
-    #[tokio::test]
-    async fn without_the_company_name_the_decision_is_saved_and_nobody_is_told() {
-        let kit = Kit::new();
-        let (stored, _) = kit.awaiting(Some(Uuid::now_v7()));
-        let ports = Ports {
-            companies: std::sync::Arc::new(
-                crate::application::ports::fakes::company_directory::FakeCompanyDirectory::default(
-                ),
-            ),
-            ..kit.ports.clone()
-        };
-
-        let approved = ApprovePurchaseRequestUseCase::new(kit.repositories.clone(), ports)
-            .handle(&kit.owner(), approve(stored.id()))
-            .await
-            .unwrap()
-            .data;
-
-        assert_eq!(approved.status(), PurchaseRequestStatus::Approved);
-        assert!(kit.store.events().is_empty());
-        assert_eq!(kit.store.actions().len(), 1);
     }
 
     #[tokio::test]

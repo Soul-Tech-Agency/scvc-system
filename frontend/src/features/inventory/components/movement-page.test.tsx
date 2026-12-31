@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aCompany, aMovement, aMovementLine, errorBody, pageOf } from "@/test/factories";
+import { aMovement, aMovementLine, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -157,8 +157,38 @@ describe("MovementPage", () => {
       aMovement({ id: "m3", kind: "entry", origin: "ticket", origin_id: "t1", transfer_purpose: null, lines: [aMovementLine()] }),
     );
     renderPage(<MovementPage id="m3" />);
-    expect(await screen.findByText(/desfaça o lançamento no ticket/)).toBeInTheDocument();
+    expect(
+      await screen.findByText("Este movimento veio de um ticket. Para desfazer, desfaça o lançamento no ticket."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver o ticket" })).toHaveAttribute("href", "/balanca/tickets/t1");
+  });
+
+  it("sends the residue of a load's cleaning to its ticket and offers no estorno", async () => {
+    serveMovement(
+      aMovement({
+        id: "m5",
+        kind: "entry",
+        origin: "ticket_residue",
+        origin_id: "t1",
+        transfer_purpose: null,
+        lines: [
+          aMovementLine({
+            product_name: "Resíduo de Soja",
+            category: "animal_feed",
+            subcategory: "soybean_meal",
+            harvest_id: null,
+            harvest_name: null,
+          }),
+        ],
+      }),
+    );
+    renderPage(<MovementPage id="m5" />);
+
+    expect(await screen.findByText(/desfaça o lançamento no ticket/)).toBeInTheDocument();
+    for (const name of ["Resíduo da limpeza", "Ver o ticket"]) {
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/balanca/tickets/t1");
+    }
+    expect(screen.queryByRole("button", { name: /Estornar/ })).not.toBeInTheDocument();
   });
 
   it("explains that a harvest closing adjustment is fixed with another adjustment", async () => {
@@ -194,10 +224,6 @@ describe("MovementPage", () => {
   });
 
   it("names the companies of a transfer between companies", async () => {
-    const sister = aCompany({ id: "c2", name: "Cerealista Filial" });
-    server.use(
-      http.get("/companies", ({ response }) => response(200).json(pageOf([aCompany(), sister]))),
-    );
     serveMovement(
       aMovement({
         origin: "manual",
@@ -205,7 +231,7 @@ describe("MovementPage", () => {
         transfer_purpose: null,
         lines: [
           aMovementLine({ line: 1, quantity: -5_000_000 }),
-          aMovementLine({ line: 2, company_id: "c2", product_name: null, category: null, unit: null, harvest_name: null, quantity: 5_000_000 }),
+          aMovementLine({ line: 2, company_id: "c2", company_name: "Cerealista Filial", product_id: null, product_name: null, category: null, subcategory: null, unit: null, harvest_id: null, harvest_name: null, quantity: 5_000_000 }),
         ],
       }),
     );
@@ -215,7 +241,7 @@ describe("MovementPage", () => {
     const rows = within(table).getAllByRole("row");
     expect(rows[0]).toHaveTextContent("Companhia");
     expect(rows[1]).toHaveTextContent("Cerealista Boa Safra");
-    expect(await within(table).findByText("Cerealista Filial")).toBeInTheDocument();
+    expect(rows[2]).toHaveTextContent("Cerealista Filial");
     expect(rows[2]).toHaveTextContent("Produto de outra companhia");
     expect(rows[2]).toHaveTextContent("+5.000 kg");
     expect(screen.queryByText("Objetivo")).toBeNull();

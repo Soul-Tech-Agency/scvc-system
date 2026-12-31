@@ -22,6 +22,13 @@ export type NoteDuplicatasTitle = {
   hidden: boolean;
 };
 
+export type NotePurchase = {
+  id: string | null;
+  purchasedOn: string | null;
+  status: string | null;
+  openedFromNote: boolean;
+};
+
 export type NoteImportFields = {
   source: NoteSource | null;
   signature: NoteSignature | null;
@@ -30,6 +37,7 @@ export type NoteImportFields = {
   signatureKeptAt: string | null;
   protocol: string | null;
   title: NoteDuplicatasTitle | null;
+  purchase: NotePurchase | null | undefined;
   companyRole: string | null;
   linkSuggestion: ImportLinkSuggestion | null;
   duplicatas: NoteDuplicatas;
@@ -83,6 +91,19 @@ function titleOf(value: unknown): NoteDuplicatasTitle | null {
   return null;
 }
 
+function purchaseOf(value: unknown): NotePurchase | null | undefined {
+  if (value === undefined) return undefined;
+  const raw = record(value);
+  const id = text(raw.id);
+  if (id === null && raw.hidden !== true) return null;
+  return {
+    id,
+    purchasedOn: text(raw.purchased_on),
+    status: text(raw.status),
+    openedFromNote: raw.opened_from_note === true,
+  };
+}
+
 function protocolOf(value: unknown): string | null {
   const raw = record(value);
   return raw.status === 100 && typeof raw.number === "string" && raw.number !== "" ? raw.number : null;
@@ -91,14 +112,13 @@ function protocolOf(value: unknown): string | null {
 function suggestionOf(value: unknown): ImportLinkSuggestion | null {
   const raw = record(value);
   if (typeof raw.id !== "string" || typeof raw.label !== "string" || typeof raw.date !== "string") return null;
-  const kind = ["purchase", "input_purchase", "freight", "sale", "title"].find((item) => item === raw.kind);
+  const kind = ["purchase", "input_purchase", "freight", "sale"].find((item) => item === raw.kind);
   if (!kind) return null;
   return {
     kind: kind as ImportLinkSuggestion["kind"],
     id: raw.id,
     label: raw.label,
     date: raw.date,
-    total: typeof raw.total === "number" ? raw.total : null,
   };
 }
 
@@ -112,6 +132,7 @@ export function noteImportFields(invoice: Invoice): NoteImportFields {
     signatureKeptAt: text(raw.signature_kept_at),
     protocol: protocolOf(raw.protocol),
     title: titleOf(raw.title),
+    purchase: purchaseOf(raw.purchase),
     companyRole: text(raw.company_role),
     linkSuggestion: suggestionOf(raw.link_suggestion),
     duplicatas: duplicatasOf(raw.duplicatas),

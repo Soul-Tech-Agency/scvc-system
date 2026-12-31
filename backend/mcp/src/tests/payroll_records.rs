@@ -19,19 +19,26 @@ const SALARY_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e4";
 const OPEN_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e5";
 const OPEN_SETTLEMENT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e6";
 const ENERGY_CATEGORY: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e7";
+const PAYROLL_TRANSACTION: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ec";
 const SCOPES: [&str; 3] = [TOKEN, WRITER, FULL];
 const PLANTING: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e8";
+const PAYROLL_ENTRY: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e9";
 const PAYROLL_INVOICE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ea";
 const OPEN_INVOICE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000eb";
 
 fn employees(payroll: bool) -> Router {
     let (records, categories) = if payroll {
         (
-            json!([PAYROLL_TITLE, PAYROLL_SETTLEMENT]),
+            json!([
+                PAYROLL_TITLE,
+                PAYROLL_SETTLEMENT,
+                PAYROLL_ENTRY,
+                PAYROLL_TRANSACTION
+            ]),
             json!([PAYROLL_CATEGORY]),
         )
     } else {
-        (json!([]), json!([]))
+        (json!([PAYROLL_TRANSACTION]), json!([]))
     };
     Router::new().route(
         "/assistant/employees",
@@ -40,6 +47,7 @@ fn employees(payroll: bool) -> Router {
                 "data": [{ "id": EMPLOYEE, "name": "Funcionário", "document": "11144477735" }],
                 "payroll_record_ids": records,
                 "payroll_category_ids": categories,
+                "has_payroll_titles": payroll,
             });
             async move { Json(body) }
         }),
@@ -103,8 +111,10 @@ fn finance(resource: String, payroll: bool) -> Router {
             get(|| async {
                 Json(json!({ "data": [
                     { "id": "t1", "origin": "settlement", "origin_id": PAYROLL_SETTLEMENT, "title_id": null, "amount": 3000 },
+                    { "id": PAYROLL_ENTRY, "origin": "manual", "origin_id": null, "title_id": null, "planting_id": PLANTING, "amount": 3000 },
                     { "id": "t2", "origin": "manual", "origin_id": null, "title_id": null, "amount": 50 },
-                ], "meta": { "page": 1, "per_page": 20, "total": 2 } }))
+                    { "id": PAYROLL_TRANSACTION, "origin": "manual", "origin_id": null, "title_id": null, "amount": 70 },
+                ], "meta": { "page": 1, "per_page": 20, "total": 3 } }))
             }),
         )
         .route(
@@ -192,6 +202,21 @@ async fn finance_lists_drop_payroll_titles_settlements_and_their_transactions_in
 }
 
 #[tokio::test]
+async fn a_plantio_s_transactions_leave_out_its_manual_payroll_entry_in_every_scope() {
+    let server = server_with(|resource| finance(resource, true)).await;
+    for token in SCOPES {
+        let (error, answer) = read(
+            &server,
+            token,
+            json!({ "operation_id": "finance_transaction_list", "query": { "planting_id": PLANTING } }),
+        )
+        .await;
+        assert!(!error, "{answer}");
+        assert_eq!(ids(&answer), vec!["t2"], "{token}");
+    }
+}
+
+#[tokio::test]
 async fn the_title_list_drops_its_totals_when_the_company_has_payroll_titles() {
     let server = server_with(|resource| finance(resource, true)).await;
     let (_, answer) = read(
@@ -267,7 +292,50 @@ fn write_server(resource: String, ledger: Shared) -> Router {
                 Json(json!({ "data": { "id": id, "name": "Energia", "kind": "expense", "is_payroll": false, "version": 1 } }))
             }),
         )
+        .route(
+            "/transactions/{id}",
+            get(|Path(id): Path<String>| async move {
+                Json(json!({ "data": {
+                    "id": id, "origin": "manual", "direction": "out", "title_id": null,
+                    "account_id": OPEN_TITLE, "account_name": "Caixa",
+                    "category_id": null, "category_name": "Diesel",
+                    "planting_id": null, "planting_name": null, "amount": 100,
+                    "occurred_on": "2026-11-05", "description": "Pagamento", "version": 1,
+                } }))
+            }),
+        )
+        .route(
+            "/drying/cost-items",
+            get(|| async {
+                Json(json!({ "data": { "items": [
+                    { "category_id": ENERGY_CATEGORY, "category_name": "Energia", "share": 100 },
+                ] } }))
+            }),
+        )
         .fallback_service(write_api(resource, ledger))
+}
+
+fn input_purchase(category: &str) -> Value {
+    json!({ "operation_id": "finance_input_purchase_register", "body": {
+        "supplier_id": OPEN_SETTLEMENT, "purchased_on": "2026-11-05", "category_id": category,
+        "items": [{ "product_id": OPEN_TITLE, "quantity": 10, "cost": 100 }],
+        "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
+    } })
+}
+
+fn transaction(category: &str) -> Value {
+    json!({ "operation_id": "finance_transaction_register", "body": {
+        "account_id": OPEN_SETTLEMENT, "direction": "out", "amount": 100,
+        "occurred_on": "2026-11-05", "description": "Pagamento", "category_id": category,
+    } })
+}
+
+fn drying_cost_items(categories: &[&str]) -> Value {
+    let items: Vec<Value> = categories
+        .iter()
+        .map(|category| json!({ "category_id": category, "share": 80 }))
+        .collect();
+    json!({ "operation_id": "drying_cost_items_update", "body": { "items": items } })
 }
 
 #[tokio::test]
@@ -282,10 +350,12 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
             "kind": "payable", "description": "INSS", "category_id": PAYROLL_CATEGORY,
             "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
         } }),
+        input_purchase(PAYROLL_CATEGORY),
+        transaction(PAYROLL_CATEGORY),
+        drying_cost_items(&[ENERGY_CATEGORY, PAYROLL_CATEGORY]),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": OPEN_TITLE }, "body": { "category_id": PAYROLL_CATEGORY } }),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": PAYROLL_TITLE }, "body": { "description": "Outra" } }),
-        json!({ "operation_id": "finance_settlement_update", "path_params": { "id": PAYROLL_SETTLEMENT }, "body": { "amount": 100 } }),
-        json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": PAYROLL_SETTLEMENT } }),
+        json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": PAYROLL_SETTLEMENT }, "body": { "reason": "Lançada em duplicidade." } }),
         json!({ "operation_id": "finance_settlement_register", "body": {
             "title_id": PAYROLL_TITLE, "installment_number": 1, "account_id": OPEN_SETTLEMENT,
             "amount": 100, "settled_on": "2026-11-05",
@@ -304,11 +374,39 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
             "kind": "payable", "description": "Luz", "category_id": ENERGY_CATEGORY,
             "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
         } }),
+        input_purchase(ENERGY_CATEGORY),
+        transaction(ENERGY_CATEGORY),
+        drying_cost_items(&[ENERGY_CATEGORY]),
     ] {
         let (_, text) = server
             .call_as(FULL, "preview_write", json!({ "items": [item.clone()] }))
             .await;
         assert!(!text.contains(UNAVAILABLE), "{item} {text}");
+    }
+}
+
+#[tokio::test]
+async fn a_manual_transaction_among_the_payroll_records_is_never_read_or_changed() {
+    let server = server_with(|resource| write_server(resource, Shared::default())).await;
+    for (id, refused) in [(PAYROLL_TRANSACTION, true), (OPEN_SETTLEMENT, false)] {
+        for token in SCOPES {
+            let (error, answer) = read(
+                &server,
+                token,
+                json!({ "operation_id": "finance_transaction_get", "path": { "id": id } }),
+            )
+            .await;
+            assert_eq!(error, refused, "{token} {answer}");
+            assert_eq!(answer == UNAVAILABLE, refused, "{token} {answer}");
+        }
+        let item = json!({
+            "operation_id": "finance_transaction_remove", "path_params": { "id": id },
+            "body": { "reason": "Lançado em duplicidade." },
+        });
+        let (_, text) = server
+            .call_as(FULL, "preview_write", json!({ "items": [item.clone()] }))
+            .await;
+        assert_eq!(text.contains(UNAVAILABLE), refused, "{item} {text}");
     }
 }
 
@@ -359,4 +457,101 @@ async fn a_fiscal_invoice_whose_title_is_a_payroll_one_is_refused_in_every_scope
         assert!(!error, "{token} {answer}");
         assert_eq!(answer["data"]["title"]["id"], OPEN_TITLE);
     }
+}
+
+#[tokio::test]
+async fn a_shareholder_s_position_says_when_its_totals_are_left_out() {
+    for payroll in [true, false] {
+        let server = server_with(move |resource| {
+            employees(payroll)
+                .route(
+                    "/shareholder-positions",
+                    get(|| async {
+                        Json(json!({ "data": [{ "partner_id": "p1", "net": 900 }] }))
+                    }),
+                )
+                .route(
+                    "/shareholder-positions/{title}",
+                    get(|Path(title): Path<String>| async move {
+                        Json(json!({ "data": {
+                            "company_owes": { "total": 900, "open_payables": [{ "title_id": title }] },
+                            "net": { "amount": 900, "grain_value_missing": false },
+                        } }))
+                    }),
+                )
+                .fallback_service(fake_api(resource))
+        })
+        .await;
+        for (arguments, left_out) in [
+            (
+                json!({ "operation_id": "finance_shareholder_position_list" }),
+                payroll,
+            ),
+            (
+                json!({ "operation_id": "finance_shareholder_position_get", "path": { "partner_id": PAYROLL_TITLE } }),
+                payroll,
+            ),
+            (
+                json!({ "operation_id": "finance_shareholder_position_get", "path": { "partner_id": OPEN_TITLE } }),
+                false,
+            ),
+        ] {
+            let (error, answer) = read(&server, FULL, arguments).await;
+            assert!(!error, "{answer}");
+            let net = answer["data"].get("net").or(answer["data"][0].get("net"));
+            assert_eq!(net.is_none(), left_out, "{answer}");
+            assert_eq!(answer["note"].is_string(), left_out, "{answer}");
+        }
+    }
+}
+
+async fn with_payroll_records(count: u128) -> super::Server {
+    let records: Vec<String> = (0..count)
+        .map(|n| uuid::Uuid::from_u128(n).to_string())
+        .collect();
+    let body = json!({ "data": [], "payroll_record_ids": records, "payroll_category_ids": [] });
+    server_with(move |resource| {
+        super::fake_api_with(resource, get(move || async move { Json(body) }))
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_long_payroll_never_turns_a_small_read_into_a_page_that_is_too_large() {
+    let arguments = json!({ "operation_id": "party_partner_list" });
+    let server = with_payroll_records(30_000).await;
+    let (error, answer) = read(&server, FULL, arguments.clone()).await;
+    assert!(!error, "{answer}");
+
+    let server = with_payroll_records(220_000).await;
+    let (error, answer) = read(&server, FULL, arguments).await;
+    assert!(error, "{answer}");
+    assert_eq!(answer, Value::String(crate::api::REFUSED.to_owned()));
+}
+
+#[tokio::test]
+async fn a_company_s_employee_lists_are_read_one_at_a_time() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let running = Arc::new(AtomicUsize::new(0));
+    let highest = Arc::new(AtomicUsize::new(0));
+    let (now, most) = (Arc::clone(&running), Arc::clone(&highest));
+    let list = get(move || {
+        let (now, most) = (Arc::clone(&now), Arc::clone(&most));
+        async move {
+            most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            now.fetch_sub(1, Ordering::SeqCst);
+            Json(json!({ "data": [], "payroll_record_ids": [], "payroll_category_ids": [] }))
+        }
+    });
+    let server = server_with(move |resource| super::fake_api_with(resource, list)).await;
+    let arguments = json!({ "operation_id": "party_partner_list" });
+    let call = || read(&server, FULL, arguments.clone());
+    let (one, two, three, four, five) = tokio::join!(call(), call(), call(), call(), call());
+    for (error, answer) in [one, two, three, four, five] {
+        assert!(!error, "{answer}");
+    }
+    assert_eq!(highest.load(Ordering::SeqCst), 1);
 }

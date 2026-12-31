@@ -1,4 +1,8 @@
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
@@ -6,16 +10,20 @@ use super::{
     InstallmentInput, TitleView, capped_installments, check_version, drafts, label_ids, title_json,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::document::{PAYROLL_LINE, sees_payroll};
+use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::purchase_request_expense::{
     named_by, refuse_payroll, title_changed,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, require_partner, require_planting,
+    Labels, Ports, Repositories, invalid, load_labels, require_machine, require_partner,
+    require_planting,
 };
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
+use crate::enterprise::value_objects::calendar::first_of_month;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -55,6 +63,7 @@ pub struct UpdateTitleRequest {
     pub category_id: Option<Uuid>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub planting_id: Option<Option<Uuid>>,
+    pub machine_id: Option<Option<Uuid>>,
     pub partner_id: Option<Option<Uuid>>,
 }
 
@@ -106,10 +115,20 @@ impl UpdateTitleUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
         check_version(&stored, request.version)?;
+        let payroll = stored.origin().is_intercompany()
+            && may_be_payroll(&self.repositories, actor, &stored).await?;
+        let hidden = payroll && !sees_payroll(actor);
         let mut title = stored.clone();
         let mut moved_into = None;
-        if let Some(description) = &request.description {
-            title.describe(description)?;
+        match &request.description {
+            Some(description) if !hidden => title.describe(description)?,
+            Some(description) if description.trim() != PAYROLL_LINE => {
+                return Err(invalid(
+                    "description",
+                    "Só quem vê a folha de pagamento muda a descrição desta conta.",
+                ));
+            }
+            _ => {}
         }
         if let Some(partner_id) = request.partner_id
             && partner_id != title.partner_id()
@@ -144,7 +163,23 @@ impl UpdateTitleUseCase {
             && planting_id != title.planting_id()
         {
             title.plant(planting_id)?;
-            require_planting(&self.ports, actor.company_id(), planting_id).await?;
+            require_planting(
+                self.ports.plantings.as_ref(),
+                actor.company_id(),
+                planting_id,
+            )
+            .await?;
+        }
+        if let Some(machine_id) = request.machine_id
+            && machine_id != title.machine_id()
+        {
+            title.name_machine(machine_id)?;
+            require_machine(
+                self.ports.plantings.as_ref(),
+                actor.company_id(),
+                machine_id,
+            )
+            .await?;
         }
         if let Some(installments) = &request.installments {
             let drafts = drafts(installments);
@@ -173,15 +208,19 @@ impl UpdateTitleUseCase {
                 .chain(title.partner_id())
                 .collect();
             subjects.dedup();
-            let action = ActionPerformed::new(actor, "finance.title.update", "title", title.id())
-                .before(title_json(&stored))
-                .after(title_json(&title))
-                .personal_fields(["/description"])
-                .subject_ids(subjects);
+            let mut action =
+                ActionPerformed::new(actor, "finance.title.update", "title", title.id())
+                    .before(title_json(&stored))
+                    .after(title_json(&title))
+                    .personal_fields(["/description"])
+                    .subject_ids(subjects);
+            if payroll {
+                action = action.read_permission(PAYROLL_READ);
+            }
             let mut changes = Changes::audited(action);
-            if title.category_id() != stored.category_id()
-                || title.planting_id() != stored.planting_id()
-            {
+            let reclassified = title.category_id() != stored.category_id()
+                || title.planting_id() != stored.planting_id();
+            if reclassified {
                 let settlements = self
                     .repositories
                     .settlements
@@ -219,6 +258,9 @@ impl UpdateTitleUseCase {
                     })
                     .collect();
             }
+            changes
+                .periods
+                .extend(changed_due_months(&stored, &title, reclassified));
             changes.titles.push(Stored::Changed(title.clone()));
             if title.amount() != stored.amount() {
                 changes.events.extend(title_changed(actor, &title, true));
@@ -229,17 +271,20 @@ impl UpdateTitleUseCase {
                     scope: PeriodScope::Month,
                     month,
                     ..
-                }) => return Err(period_lock::title_month_closed(month, owner)),
+                }) if reclassified => return Err(period_lock::title_month_closed(month, owner)),
                 other => other?,
             };
         }
 
-        let title = self
+        let mut title = self
             .repositories
             .titles
             .find(actor.company_id(), title.id())
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
+        if hidden {
+            title.describe(PAYROLL_LINE)?;
+        }
         let settlements = self
             .repositories
             .settlements
@@ -317,6 +362,32 @@ impl UpdateTitleUseCase {
     }
 }
 
+/// The months of the bill's installments without a settlement that change: all of them with its
+/// category, planting or partner, only those of the changed installments otherwise. Its
+/// description changes nothing of a month.
+fn changed_due_months(stored: &Title, title: &Title, reclassified: bool) -> Vec<PeriodTouch> {
+    let whole = reclassified || title.partner_id() != stored.partner_id();
+    let by_month = |title: &Title| {
+        let mut months: BTreeMap<NaiveDate, Vec<(NaiveDate, i64)>> = BTreeMap::new();
+        for installment in title.installments() {
+            if installment.settled() == 0 {
+                months
+                    .entry(first_of_month(installment.due_on()))
+                    .or_default()
+                    .push((installment.due_on(), installment.amount()));
+            }
+        }
+        months
+    };
+    let (before, after) = (by_month(stored), by_month(title));
+    before
+        .keys()
+        .chain(after.keys())
+        .filter(|&month| whole || before.get(month) != after.get(month))
+        .map(|month| PeriodTouch::month(title.company_id(), *month))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use shared_kernel::{DomainError, RepositoryError};
@@ -335,6 +406,7 @@ mod tests {
             category_id: None,
             installments: None,
             planting_id: None,
+            machine_id: None,
             partner_id: None,
         }
     }
@@ -350,6 +422,74 @@ mod tests {
                 amount: second,
             },
         ]
+    }
+
+    #[tokio::test]
+    async fn a_closed_month_locks_its_installments_and_the_classification_of_a_bill() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let change = |installments: Vec<InstallmentInput>| UpdateTitleRequest {
+            installments: Some(installments),
+            ..request(title.id())
+        };
+        usecase
+            .handle(&kit.owner(), change(split(600, 600)))
+            .await
+            .unwrap();
+        let taxes = kit.category("Impostos");
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+
+        for refused in [
+            change(split(500, 600)),
+            UpdateTitleRequest {
+                category_id: Some(taxes.id()),
+                ..request(title.id())
+            },
+        ] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), refused).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+            ));
+        }
+        for free in [
+            change(split(600, 700)),
+            UpdateTitleRequest {
+                description: Some("Energia".to_string()),
+                ..request(title.id())
+            },
+        ] {
+            usecase.handle(&kit.owner(), free).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn the_due_date_of_a_generated_bill_does_not_leave_or_enter_a_closed_month() {
+        let kit = Kit::new();
+        kit.freight(true);
+        let title = kit.store.live_titles()[0].clone();
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let due = |day: &str| UpdateTitleRequest {
+            installments: Some(vec![InstallmentInput {
+                due_on: date(day),
+                amount: 80_000,
+            }]),
+            ..request(title.id())
+        };
+
+        for closed in ["2026-04-01", "2026-05-01"] {
+            kit.store.seed(|state| state.month_closes.clear());
+            kit.store.close_month(kit.company_id, date(closed));
+            assert!(matches!(
+                usecase.handle(&kit.owner(), due("2026-05-10")).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date(closed)
+            ));
+        }
+        kit.store.seed(|state| state.month_closes.clear());
+        usecase
+            .handle(&kit.owner(), due("2026-05-10"))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -954,6 +1094,118 @@ mod tests {
             response.labels.planting(planting).as_deref(),
             Some("Talhão A · Soja 2025/26")
         );
+    }
+
+    #[tokio::test]
+    async fn a_manual_payable_takes_changes_and_clears_its_machine() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let first = kit.machine("Trator azul", true);
+        let second = kit.machine("Caminhão", true);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for machine in [Some(first), Some(second), None] {
+            let response = usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateTitleRequest {
+                        machine_id: Some(machine),
+                        ..request(title.id())
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.data.title.machine_id(), machine);
+        }
+
+        let actions = kit.store.actions();
+        let machines: Vec<_> = actions
+            .iter()
+            .map(|action| {
+                (
+                    action.before.as_ref().unwrap()["machine_id"].clone(),
+                    action.after.as_ref().unwrap()["machine_id"].clone(),
+                )
+            })
+            .collect();
+        let null = serde_json::Value::Null;
+        assert_eq!(
+            machines,
+            [
+                (null.clone(), serde_json::json!(first)),
+                (serde_json::json!(first), serde_json::json!(second)),
+                (serde_json::json!(second), null),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_receivable_or_a_generated_bill_takes_no_machine() {
+        let kit = Kit::new();
+        let receivable = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
+        let generated = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.supplier),
+            description: "Diesel",
+            category_id: kit.expense().id(),
+            origin: TitleOrigin::InputPurchase(Uuid::now_v7()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&generated);
+        let machine = kit.machine("Trator azul", true);
+
+        for id in [receivable.id(), generated.id()] {
+            assert!(matches!(
+                UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        UpdateTitleRequest {
+                            machine_id: Some(Some(machine)),
+                            ..request(id)
+                        }
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid { field: "machine_id", ref message }))
+                    if message == "Só uma conta a pagar lançada à mão pode ter uma máquina."
+            ));
+        }
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_machine_turned_off_stays_on_its_bill_and_is_refused_on_another() {
+        let kit = Kit::new();
+        let machine = kit.machine("Trator velho", false);
+        let mut named = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        named.name_machine(Some(machine)).unwrap();
+        kit.store_title(&named);
+        let other = kit.manual_title(TitleKind::Payable, "2026-04-10", 2_000);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let change = |id| UpdateTitleRequest {
+            description: Some("Óleo do motor".to_string()),
+            machine_id: Some(Some(machine)),
+            ..request(id)
+        };
+
+        let kept = usecase
+            .handle(&kit.owner(), change(named.id()))
+            .await
+            .unwrap();
+        let refused = usecase.handle(&kit.owner(), change(other.id())).await;
+
+        assert_eq!(kept.data.title.description(), "Óleo do motor");
+        assert_eq!(kept.labels.machine(machine), Some("Trator velho"));
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid { field: "machine_id", ref message }))
+                if message == "Esta máquina está desativada. Escolha outra."
+        ));
+        assert_eq!(kit.store.actions().len(), 1);
     }
 
     mod forgiven {

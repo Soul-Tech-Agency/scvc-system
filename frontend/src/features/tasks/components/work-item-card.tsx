@@ -1,8 +1,20 @@
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 import { TextLink } from "@/components/shared/text-link";
+
+export function CardsSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-3">
+      <span className="sr-only">Carregando…</span>
+      {Array.from({ length: 3 }, (_, index) => (
+        <Skeleton key={index} className="h-36 rounded-lg" />
+      ))}
+    </div>
+  );
+}
 
 export function WorkItemCard({
   id,
@@ -18,7 +30,7 @@ export function WorkItemCard({
   href: string;
   context: ReactNode;
   badges?: ReactNode;
-  dateLine: ReactNode;
+  dateLine?: ReactNode;
   action?: { label: string; name: string; onClick: () => void };
 }) {
   return (
@@ -28,7 +40,7 @@ export function WorkItemCard({
       </TextLink>
       <p className="text-sm text-muted-foreground">{context}</p>
       {badges ? <div className="flex flex-wrap gap-2">{badges}</div> : null}
-      <p className="text-sm">{dateLine}</p>
+      {dateLine ? <p className="text-sm">{dateLine}</p> : null}
       {action ? (
         <Button type="button" variant="outline" aria-label={action.name} className="w-full" onClick={action.onClick}>
           {action.label}

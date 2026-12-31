@@ -5,6 +5,7 @@ import { alsoReopens } from "./months";
 import { reconciliationPath, systemRowPath } from "./paths";
 import {
   closeReason,
+  entryDescription,
   memoOf,
   reconciliationFallback,
   originLine,
@@ -12,7 +13,7 @@ import {
   selectionSums,
   suggestionSelection,
 } from "./reconciliation";
-import { DIALOG_TEXTS, MONTH_TEXTS, MONTHS_TEXTS, RECONCILIATION_TEXTS } from "./texts";
+import { DIALOG_TEXTS, MONTH_TEXTS, MONTHS_TEXTS, RECONCILIATION_TEXTS, lockLines } from "./texts";
 
 function text(value: string): string {
   return value.replace(/ /g, " ");
@@ -44,6 +45,28 @@ describe("systemRowPath", () => {
 describe("memoOf", () => {
   it("shows the API's memo_display", () => {
     expect(memoOf(aSampleLine())).toBe("CESTA DE RELACIONAMENTO");
+  });
+});
+
+describe("entryDescription", () => {
+  it.each([
+    ["TARIFA PACOTE", "TARIFA PACOTE"],
+    ["PIX ENVIADO 123.456.789-09 JOSE", "PIX ENVIADO JOSE"],
+    ["PIX ENVIADO 12345678909", "PIX ENVIADO"],
+    ["TED 12.345.678/0001-95 CEREAIS EXEMPLO", "TED CEREAIS EXEMPLO"],
+    ["12345678000195 CEREAIS EXEMPLO", "CEREAIS EXEMPLO"],
+    ["PIX CEREAIS EXEMPLO 12.ABC.345/01DE-35", "PIX CEREAIS EXEMPLO"],
+    ["Pix para cnpj ab.cde.345/01fg-35 em 12/11", "Pix para cnpj em 12/11"],
+    ["PIX 12/11-123.456.789-09 JOSE", "PIX 12/11- JOSE"],
+    ["123.456.789-09 987.654.321-00", ""],
+    ["TARIFA 11/2026 DOC 123456789", "TARIFA 11/2026 DOC 123456789"],
+    ["BOLETO 1234567890123", "BOLETO 1234567890123"],
+  ])("takes the CPF and the CNPJ out of the bank's text: %s", (memo, description) => {
+    expect(entryDescription(aSampleLine({ memo_display: memo }))).toBe(description);
+  });
+
+  it("stops at the 200 letters an entry takes", () => {
+    expect(entryDescription(aSampleLine({ memo_display: "A".repeat(250) }))).toHaveLength(200);
   });
 });
 
@@ -147,6 +170,7 @@ describe("originLine", () => {
     expect(originLine(aSystemRow({ origin: "intercompany" }))).toBe("Pagamento entre companhias");
     expect(originLine(aSystemRow({ origin: "card_bill" }))).toBe("Pagamento de fatura");
     expect(originLine(aSystemRow({ origin: "card_refund" }))).toBe("Reembolso no cartão");
+    expect(originLine(aSystemRow({ origin: "credit_return" }))).toBe("Devolução a cliente");
   });
 });
 
@@ -157,12 +181,12 @@ describe("alsoReopens", () => {
         accountName: "Sicredi Principal",
         month: "2026-11",
         preview: { account_months: ["2026-11", "2026-12"], company_months: ["2026-11", "2026-12"] },
-        withFunrural: true,
+        stockLocked: true,
       }),
     ).toEqual([
       "Sicredi Principal em 12/2026",
-      "O mês 11/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)",
-      "O mês 12/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)",
+      "O mês 11/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque)",
+      "O mês 12/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque)",
     ]);
   });
 
@@ -172,7 +196,7 @@ describe("alsoReopens", () => {
         accountName: "Caixa",
         month: "2026-11",
         preview: { account_months: ["2026-11"], company_months: [] },
-        withFunrural: false,
+        stockLocked: true,
       }),
     ).toEqual([]);
   });
@@ -184,49 +208,32 @@ describe("texts", () => {
     expect(RECONCILIATION_TEXTS.suggestions(3)).toBe("Sugestão: 3 lançamentos");
   });
 
-  it("lists what a reopened month frees for each kind of company (T-73, T-112)", () => {
-    expect(DIALOG_TEXTS.alsoMonth("2026-11", DIALOG_TEXTS.alsoMonthDetail(false))).toBe(
-      "O mês 11/2026 (notas fiscais, folha, encontros de contas e pagamentos entre companhias)",
+  it("lists what a reopened month frees (T-73, T-112)", () => {
+    expect(DIALOG_TEXTS.alsoMonth("2026-11", DIALOG_TEXTS.alsoMonthDetail(false))).toBe("O mês 11/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários)");
+    expect(DIALOG_TEXTS.reopenMonthBody(false)).toBe(
+      "Só o mês reabre: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários deste mês voltam a aceitar alterações. As contas continuam fechadas.",
     );
-    expect(DIALOG_TEXTS.reopenMonthBody(false, false)).toBe(
-      "Só o mês reabre: notas fiscais, folha, encontros de contas e pagamentos entre companhias deste mês voltam a aceitar alterações. As contas continuam fechadas.",
+    expect(DIALOG_TEXTS.reopenMonthBody(true)).toBe(
+      "Só o mês reabre: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque deste mês voltam a aceitar alterações. As contas continuam fechadas.",
     );
-    expect(MONTH_TEXTS.reopened(true)).toBe(
-      "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
-    );
-    expect(MONTH_TEXTS.reopened(false)).toBe(
-      "Este mês está reaberto: notas, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
-    );
+    expect(MONTH_TEXTS.reopened(false)).toBe("Este mês está reaberto: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários voltam a aceitar alterações.");
   });
 
-  it("lists what the month locks for each kind of company", () => {
-    expect(DIALOG_TEXTS.lastAccount("2026-11", true, false)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias.",
+  it("lists only what the month locks today", () => {
+    expect(DIALOG_TEXTS.lastAccount("2026-11", false)).toBe(
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários. Lance antes as contas e os salários que faltam.",
     );
-    expect(DIALOG_TEXTS.lastAccount("2026-11", false, false)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, folha, encontros de contas e pagamentos entre companhias.",
+    expect(DIALOG_TEXTS.lastAccount("2026-11", true)).toBe(
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque. Lance antes as contas e os salários que faltam.",
     );
-    expect(DIALOG_TEXTS.lastAccount("2026-11", true, true)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, Funrural, folha, encontros de contas, pagamentos entre companhias e estoque.",
-    );
-    expect(DIALOG_TEXTS.closeMonthBody(false, false)).toBe(
-      "O mês volta a travar notas fiscais, folha, encontros de contas e pagamentos entre companhias. As contas continuam fechadas.",
-    );
-    expect(DIALOG_TEXTS.lastAccount("2026-11", false, true)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, folha, encontros de contas, pagamentos entre companhias e estoque.",
-    );
-    expect(DIALOG_TEXTS.closeMonthBody(false, true)).toBe(
-      "O mês volta a travar notas fiscais, folha, encontros de contas, pagamentos entre companhias e estoque. As contas continuam fechadas.",
-    );
-    expect(DIALOG_TEXTS.reopenMonthBody(false, true)).toBe(
-      "Só o mês reabre: notas fiscais, folha, encontros de contas, pagamentos entre companhias e estoque deste mês voltam a aceitar alterações. As contas continuam fechadas.",
-    );
-    expect(DIALOG_TEXTS.closeMonthBody(true, true)).toBe(
-      "O mês volta a travar notas fiscais, Funrural, folha, encontros de contas, pagamentos entre companhias e estoque. As contas continuam fechadas.",
-    );
-    expect(DIALOG_TEXTS.reopenMonthBody(true, true)).toBe(
-      "Só o mês reabre: notas fiscais, Funrural, folha, encontros de contas, pagamentos entre companhias e estoque deste mês voltam a aceitar alterações. As contas continuam fechadas.",
-    );
+    expect(DIALOG_TEXTS.closeMonthBody(false)).toBe("O mês volta a travar notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários. As contas continuam fechadas.");
+    expect(DIALOG_TEXTS.closeMonthBody(true)).toBe("O mês volta a travar notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque. As contas continuam fechadas.");
+  });
+
+  it("says that only the stock may still be out of the lock", () => {
+    const unlocked = (stockLocked: boolean) => lockLines(stockLocked).filter((line) => line.closed === null).map((line) => line.key);
+    expect(unlocked(false)).toEqual(["stock"]);
+    expect(unlocked(true)).toEqual([]);
   });
 
   it("has a singular for every count", () => {

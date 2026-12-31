@@ -110,7 +110,7 @@ function PartTitle({ part }: { part: SaleAllocation }) {
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {canRead ? <TextLink href={titleHref(part.title_id, "receivable")}>{due}</TextLink> : <span>{due}</span>}
       {part.title_status ? (
-        <TitleBadges kind="receivable" status={part.title_status} overdue={part.title_overdue ?? false} />
+        <TitleBadges kind="receivable" status={part.title_status} overdue={part.title_overdue ?? false} offsetOnly={part.title_offset_only} offsetAmount={part.title_encontro_amount} />
       ) : null}
     </span>
   );
@@ -270,12 +270,14 @@ export function SaleContractsSection({ sale }: { sale: Sale }) {
   );
 }
 
-export function SaleContractsCell({ sale }: { sale: Sale }): ReactNode {
+export function takesNoContract(sale: Sale): boolean {
   const ended = sale.status === "canceled" || sale.status === "reverted";
+  return sale.movement_kind === "transfer" || (ended && sale.allocations.length === 0 && reversedQuantity(sale) === 0);
+}
+
+export function SaleContractsCell({ sale }: { sale: Sale }): ReactNode {
+  if (takesNoContract(sale)) return <EmptyValue />;
   const reversed = reversedQuantity(sale);
-  if (sale.movement_kind === "transfer" || (ended && sale.allocations.length === 0 && reversed === 0)) {
-    return <EmptyValue />;
-  }
   const status = allocationStatus(sale);
   const names =
     sale.allocations.length > 0

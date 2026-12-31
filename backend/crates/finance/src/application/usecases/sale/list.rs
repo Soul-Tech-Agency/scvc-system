@@ -9,14 +9,18 @@ use crate::application::usecases::{Labels, Ports, Repositories, load_labels, pag
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::period::DatePeriod;
 
-fn unallocated_filter(unallocated: Option<&str>) -> Result<Option<bool>, DomainError> {
-    match unallocated.filter(|unallocated| !unallocated.is_empty()) {
+fn boolean_filter(
+    field: &'static str,
+    name: &str,
+    value: Option<&str>,
+) -> Result<Option<bool>, DomainError> {
+    match value.filter(|value| !value.is_empty()) {
         None => Ok(None),
         Some("true") => Ok(Some(true)),
         Some("false") => Ok(Some(false)),
         Some(_) => Err(DomainError::Invalid {
-            field: "unallocated",
-            message: "Filtro de saldo não alocado inválido: use true ou false.".to_string(),
+            field,
+            message: format!("Filtro de {name} inválido: use true ou false."),
         }),
     }
 }
@@ -47,6 +51,8 @@ pub struct ListSalesRequest {
     pub movement_id: Option<Uuid>,
     pub unallocated: Option<String>,
     pub movement_kind: Option<String>,
+    /// The loads a person must put in a contract; also asks for `sale:update` and `contract:read`.
+    pub awaiting_contract: Option<String>,
 }
 
 pub struct ListSalesResponse {
@@ -75,6 +81,15 @@ impl ListSalesUseCase {
     ) -> Result<ListSalesResponse, UseCaseError> {
         actor.require("sale:read")?;
         let page = page(request.page, request.per_page)?;
+        let awaiting_contract = boolean_filter(
+            "awaiting_contract",
+            "espera de contrato",
+            request.awaiting_contract.as_deref(),
+        )?;
+        if awaiting_contract.is_some() {
+            actor.require("sale:update")?;
+            actor.require("contract:read")?;
+        }
         let filter = SaleFilter {
             buyer_id: request.buyer_id,
             product_id: request.product_id,
@@ -84,8 +99,13 @@ impl ListSalesUseCase {
             contract_id: request.contract_id,
             ticket_id: request.ticket_id,
             movement_id: request.movement_id,
-            unallocated: unallocated_filter(request.unallocated.as_deref())?,
+            unallocated: boolean_filter(
+                "unallocated",
+                "saldo não alocado",
+                request.unallocated.as_deref(),
+            )?,
             movement_kind: movement_kind_filter(request.movement_kind.as_deref())?,
+            awaiting_contract,
         };
 
         let sales = self
@@ -129,7 +149,57 @@ mod tests {
             movement_id: None,
             unallocated: None,
             movement_kind: None,
+            awaiting_contract: None,
         }
+    }
+
+    #[tokio::test]
+    async fn the_awaiting_contract_filter_is_of_who_may_choose_the_contract() {
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let load = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let another = kit.sale(kit.supplier, 100, "2026-03-09T15:00:00Z");
+        kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let usecase = ListSalesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let list = async |permissions: &[&str], awaiting: &str| {
+            let request = ListSalesRequest {
+                awaiting_contract: Some(awaiting.to_string()),
+                ..request()
+            };
+            usecase
+                .handle(&kit.member(permissions), request)
+                .await
+                .map(|response| response.data.iter().map(Sale::id).collect::<Vec<_>>())
+        };
+
+        let chooser = ["sale:read", "sale:update", "contract:read"];
+        assert_eq!(list(&chooser, "true").await.unwrap(), [load.id()]);
+        assert_eq!(list(&chooser, "false").await.unwrap(), [another.id()]);
+        assert!(matches!(
+            list(&chooser, "maybe").await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "awaiting_contract",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            list(&["sale:read", "contract:read"], "true").await,
+            Err(UseCaseError::Forbidden("sale:update"))
+        ));
+        assert!(matches!(
+            list(&["sale:read", "sale:update"], "false").await,
+            Err(UseCaseError::Forbidden("contract:read"))
+        ));
     }
 
     #[tokio::test]
@@ -303,6 +373,8 @@ mod tests {
                 quantity: sale.quantity(),
                 gross: None,
                 alternate: None,
+                withheld: 0,
+                load: None,
             },
         )
         .unwrap()

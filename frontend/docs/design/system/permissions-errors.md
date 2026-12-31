@@ -11,6 +11,7 @@ The member's role and permissions in the active company (see Q1 in section 14 ab
 - **Owner-only actions** (removing the company, making someone an owner, asking for the company to be erased and cancelling that request, the fiscal profile and its certificate) are hidden from everyone who is not an owner.
 - A page the member may not open shows `ForbiddenState`. A 403 from the API on a page's first query does the same; a 403 on an action shows the API's message in a toast ("Você não tem permissão para esta ação.") and the interface refreshes the member's permissions.
 - Members without `:read` of a list never see its menu item, even though the API would answer 403.
+- **A step the member can't take is asked of who can**, in the same sentence: "Estorne a baixa antes." reads "Peça a quem pode estornar a baixa antes." for who lacks `settlement:delete` or `title:read` (`useSettlementAdvice`, in `features/finance`), and what only an owner undoes reads "Peça a um dono para…". The screen specs write the sentence of who can take the step.
 
 ---
 
@@ -44,14 +45,15 @@ The client turns `{ error: { code, message, field } }` into an `ApiError` (`stat
 | 422 with another `code` (a business rule: `user_not_found`, `invalid_code`, `contact_unchanged`, `contact_in_use`, `harvest_overlap`, `harvest_has_stock`, `product_has_stock`, `movement_not_reversible`, `cancel_rejected`...) | a toast with the API's message, unless the spec names the code and says where it appears (a field, the form's or dialog's `Alert`, a state of the page) |
 | 403 `forbidden` on a task, an observation, or a run the person may not read (tasks) | `ForbiddenState` (the API answers 403 also for an id that does not exist, so the page never says which) |
 | 403 `forbidden` on a harvest's closing (finance) | `ForbiddenState` (first query); a toast on the close and the reopening |
-| 503 `busy` (any upload) | the file waits and tries again 3 times, then shows the API's message on its row with "Reenviar" (`screens/tasks/attachments.md`) |
+| 503 `busy` (any upload) | the file waits and tries again 3 times, then shows the API's message on its row with "Tentar de novo" (`screens/tasks/attachments.md`) |
 | 422 `area_in_use` (tasks) | `Alert` inside the removal dialog (`screens/tasks/areas-and-sectors.md`) |
 | 422 `task_concluded` (tasks) | `Alert` inside the cancel dialog (`screens/tasks/task-status-dialogs.md`) |
-| 422 `run_concluded` (tasks) | the dialog closes, a toast shows the API's message, and the page reads the run again (`screens/tasks/routine-run.md`) |
+| 422 `run_concluded` (tasks) | the page reads the run again and shows it concluded; what the person had marked and is not in it is listed on the page (`screens/tasks/routine-run.md`) |
 | 422 `attachment_limit` (tasks) | the message on the file's row, "Remover da lista" only (`screens/tasks/attachments.md`) |
 | 422 `invalid_recipient` (tasks) | `Alert` above the list (`screens/tasks/recipients.md`) |
 | 422 `not_an_employee` (staff) | the employee's screens turn into the state "Você não está cadastrado como funcionário" (`screens/staff/employee-home.md`); on a punch, an `Alert` with the API's message |
 | 422 `month_closed`, `punch_disregarded` (staff) | `Alert` destructive inside the adjustment dialog with the API's message; the sheet is read again (`screens/staff/punch-adjustments.md`) |
+| 422 `month_closed`, `only_registered`, `absence_overlaps` on the expected hours and the absences (staff); `month_closed` on the admission, the termination, and Mudar tipo | `Alert` destructive inside the dialog, or at the top of the employee's form, with the API's message; what was typed stays (`screens/staff/expected-hours-dialogs.md`) |
 | 422 `month_not_ended`; 409 `month_already_closed` (staff) | `Alert` destructive inside the closing dialog; the page reads the sheet again (`screens/staff/time-sheet-closing-dialogs.md`) |
 | 422 `employee_has_records` (staff) | `Alert` inside the removal dialog; its confirm button becomes "Desligar" (`screens/staff/employees.md`) |
 | 409 `employee_exists`, `employee_account_in_use`; 422 `not_a_member` (staff) | `Alert` destructive inside the form or the dialog (`screens/staff/employee-form.md`, `employee-access-dialog.md`) |

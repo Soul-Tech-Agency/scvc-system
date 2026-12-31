@@ -27,6 +27,22 @@ pub fn not_applied(failed: usize) -> String {
     format!("Não aplicado: o lote foi desfeito porque o item {failed} falhou.")
 }
 
+/// "safra Soja 2025/26", the name alone when it already starts with the word ("Safra 25/26"), or
+/// "sem safra".
+fn harvest_text(harvest: Option<&str>) -> String {
+    let Some(name) = harvest else {
+        return "sem safra".to_owned();
+    };
+    let first = name
+        .split(|character: char| !character.is_alphanumeric())
+        .next();
+    if first.is_some_and(|word| word.eq_ignore_ascii_case("safra")) {
+        name.to_owned()
+    } else {
+        format!("safra {name}")
+    }
+}
+
 /// AC-22: a partner's balance the movement leaves below zero.
 pub fn negative_line(
     partner: &str,
@@ -36,10 +52,7 @@ pub fn negative_line(
     resulting: i64,
     unit: &str,
 ) -> String {
-    let harvest = match harvest {
-        Some(harvest) => format!("safra {harvest}"),
-        None => "sem safra".to_owned(),
-    };
+    let harvest = harvest_text(harvest);
     format!(
         "Saldo negativo: este lançamento deixa o saldo de {partner} em {product}, {harvest}, em {} (hoje: {}). Ao confirmar, ele é lançado mesmo assim.",
         quantity(resulting, unit),
@@ -61,10 +74,7 @@ pub fn balance_line(
         Some(name) => format!("Saldo de {name}"),
         None => "Saldo da companhia".to_owned(),
     };
-    let harvest = match harvest {
-        Some(harvest) => format!("safra {harvest}"),
-        None => "sem safra".to_owned(),
-    };
+    let harvest = harvest_text(harvest);
     format!(
         "{owner} em {product}, {harvest}: {} → {}.",
         quantity(current, unit),
@@ -148,14 +158,11 @@ pub fn takes_from_partner(body: &Value) -> Option<&str> {
     body["lines"][0]["owner_id"].as_str()
 }
 
-/// ADR 0039 D7 (AC-14): the manual exits that take from a sócio's balance
-/// while the company's Settings (`GET /finance/settings`) has
-/// `shareholder_withdrawals_fee_free` on; a forecast, the withdrawal follows
-/// the Settings when it is created.
+/// ADR 0039 D7 (AC-14): the manual exits that take from a sócio's balance,
+/// by the company's Settings (`GET /finance/settings`); a forecast, the
+/// withdrawal follows the sócios when it is created. The old switch
+/// `shareholder_withdrawals_fee_free` decides nothing.
 pub fn shareholder_exits(bodies: &[Value], settings: &Value) -> Vec<usize> {
-    if settings["shareholder_withdrawals_fee_free"] != true {
-        return Vec::new();
-    }
     let shareholders: Vec<&str> = settings["shareholders"]
         .as_array()
         .into_iter()
@@ -264,7 +271,28 @@ mod tests {
     }
 
     #[test]
-    fn only_a_shareholders_exit_with_the_switch_on_is_told_fee_free() {
+    fn a_harvest_named_safra_is_not_called_safra_twice() {
+        for (harvest, text) in [
+            (Some("Soja 2025/26"), "safra Soja 2025/26"),
+            (Some("Safra 25/26"), "Safra 25/26"),
+            (Some("SAFRA-2026"), "SAFRA-2026"),
+            (Some("Safrinha 2026"), "safra Safrinha 2026"),
+            (None, "sem safra"),
+        ] {
+            let negative = negative_line("João", "Milho", harvest, 0, -1_000, "kilogram");
+            assert!(
+                negative.contains(&format!("em Milho, {text}, em -1,00 kg")),
+                "{negative}"
+            );
+            assert_eq!(
+                balance_line(None, "Milho", harvest, 2_000, 1_000, "kilogram"),
+                format!("Saldo da companhia em Milho, {text}: 2,00 kg → 1,00 kg.")
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_shareholders_exit_is_told_fee_free_whatever_the_old_switch_says() {
         let exit = |kind: &str, owner: Option<&str>| json!({ "kind": kind, "lines": [{ "owner_id": owner, "product_id": "p", "quantity": 5 }] });
         let bodies = [
             exit("exit", Some("a")),
@@ -276,8 +304,8 @@ mod tests {
         let settings = |on: Value| json!({ "shareholder_withdrawals_fee_free": on, "shareholders": [{ "partner_id": "a", "partner_name": null }] });
 
         assert_eq!(shareholder_exits(&bodies, &settings(json!(true))), [0]);
-        assert!(shareholder_exits(&bodies, &settings(json!(false))).is_empty());
-        assert!(shareholder_exits(&bodies, &settings(Value::Null)).is_empty());
+        assert_eq!(shareholder_exits(&bodies, &settings(json!(false))), [0]);
+        assert_eq!(shareholder_exits(&bodies, &settings(Value::Null)), [0]);
         assert!(shareholder_exits(&bodies, &Value::Null).is_empty());
     }
 

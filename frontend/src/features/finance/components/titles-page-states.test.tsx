@@ -60,6 +60,7 @@ describe("TitlesPage: the filters", () => {
       "Em aberto",
       "Vencidas",
       "Pagas",
+      "Estornadas",
       "Todas",
     ]);
     await userEvent.click(screen.getByRole("option", { name: "Pagas" }));
@@ -92,6 +93,17 @@ describe("TitlesPage: the filters", () => {
 
     await waitFor(() => expect(lastQuery(titles).get("status")).toBe("reversed"));
     expect(screen.queryByText(/^Em aberto R\$/)).not.toBeInTheDocument();
+  });
+
+  it("filters a pagar by Estornadas, the bills of undone operations", async () => {
+    const titles = setup();
+    renderPage(<TitlesPage kind="payable" />);
+    await screen.findByRole("table");
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Situação: Em aberto" }));
+    await userEvent.click(screen.getByRole("option", { name: "Estornadas" }));
+
+    await waitFor(() => expect(lastQuery(titles).get("status")).toBe("reversed"));
   });
 
   it("sends the due-date period as dates and explains it in the period popover", async () => {
@@ -282,7 +294,7 @@ describe("TitlesPage: states", () => {
     expect(await screen.findByRole("heading", { name: "Nenhuma conta em aberto" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em «Situação: Recebidas».",
+        "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em “Situação: Recebidas”.",
       ),
     ).toBeInTheDocument();
     for (const link of screen.getAllByRole("link", { name: "Nova conta a receber" })) {

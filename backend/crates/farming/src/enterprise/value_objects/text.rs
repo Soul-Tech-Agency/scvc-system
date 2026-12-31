@@ -1,6 +1,7 @@
 use shared_kernel::DomainError;
 
 const LIMIT: usize = 200;
+const LONG_LENGTH: usize = 10_000;
 
 pub struct TextRules {
     pub field: &'static str,
@@ -34,7 +35,7 @@ pub const NOTES: TextRules = TextRules {
     field: "notes",
     missing: "Informe a observação.",
     invalid: "A observação tem caracteres inválidos.",
-    too_long: "A observação deve ter no máximo 200 caracteres.",
+    too_long: "A observação deve ter no máximo 10.000 caracteres.",
 };
 
 pub const TICKET_CODE: TextRules = TextRules {
@@ -42,6 +43,20 @@ pub const TICKET_CODE: TextRules = TextRules {
     missing: "Informe o código do ticket.",
     invalid: "O código do ticket tem caracteres inválidos.",
     too_long: "O código do ticket deve ter no máximo 200 caracteres.",
+};
+
+pub const MACHINE_NAME: TextRules = TextRules {
+    field: "name",
+    missing: "Informe o nome da máquina.",
+    invalid: "O nome da máquina tem caracteres inválidos.",
+    too_long: "O nome da máquina deve ter no máximo 200 caracteres.",
+};
+
+pub const MACHINE_IDENTIFICATION: TextRules = TextRules {
+    field: "identification",
+    missing: "Informe a placa ou o número de série.",
+    invalid: "A placa ou número de série tem caracteres inválidos.",
+    too_long: "A placa ou número de série deve ter no máximo 200 caracteres.",
 };
 
 pub const SEARCH: TextRules = TextRules {
@@ -66,7 +81,12 @@ impl TextRules {
         if text.chars().any(char::is_control) {
             return Err(self.error(self.invalid));
         }
-        if text.chars().count() > LIMIT {
+        let max = if self.field == "notes" {
+            LONG_LENGTH
+        } else {
+            LIMIT
+        };
+        if text.chars().count() > max {
             return Err(self.error(self.too_long));
         }
         Ok(Some(text.to_string()))

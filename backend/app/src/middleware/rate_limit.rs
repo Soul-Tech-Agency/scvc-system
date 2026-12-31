@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -10,19 +10,23 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use sha2::{Digest, Sha256};
+use shared_kernel::client_key;
 use shared_kernel::http::error_response;
 use subtle::ConstantTimeEq;
 
+use crate::config::Environment;
 use crate::middleware::client_ip;
 
 const LIMIT: usize = 20;
 const WINDOW: Duration = Duration::from_secs(60);
-const IPV6_NETWORK_MASK: u128 = u128::MAX << 64;
 const MAX_KEYS: usize = 100_000;
 const PRUNE_BACKOFF: Duration = Duration::from_secs(1);
 const INTROSPECT_LIMIT: usize = 600;
 const INTROSPECT_GLOBAL_LIMIT: usize = 6000;
 const AUTHORIZE_LIMIT: usize = 30;
+const TOKEN_LIMIT: usize = 120;
+const SIGN_UP_LIMIT: usize = 30;
+const SIGN_UP_WINDOW: Duration = Duration::from_secs(60 * 60);
 const ASSISTANT_TOKEN_PREFIX: &str = "sca_";
 const MCP_SECRET_HEADER: &str = "x-mcp-secret";
 
@@ -115,6 +119,14 @@ impl<K: Eq + Hash> RateLimiter<K> {
         })
     }
 
+    /// Counts a refunded hit again, at the moment it was made, even above the limit.
+    pub fn restore(&self, key: K, at: Instant) {
+        let mut hits = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let times = hits.by_key.entry(key).or_default();
+        let index = times.partition_point(|hit| *hit <= at);
+        times.insert(index, at);
+    }
+
     pub fn refund(&self, key: &K, at: Instant) {
         let mut hits = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(times) = hits.by_key.get_mut(key)
@@ -158,11 +170,14 @@ pub struct RateLimit {
     introspect: Arc<RateLimiter<IpAddr>>,
     introspect_global: Arc<RateLimiter<()>>,
     authorize: Arc<RateLimiter<IpAddr>>,
+    token: Arc<RateLimiter<IpAddr>>,
+    sign_ups: Arc<RateLimiter<IpAddr>>,
     introspection_secret_hash: Option<[u8; 32]>,
+    environment: Environment,
 }
 
 impl RateLimit {
-    pub fn new(introspection_secret: Option<&str>) -> Self {
+    pub fn new(introspection_secret: Option<&str>, environment: Environment) -> Self {
         Self {
             introspection_secret_hash: introspection_secret
                 .map(|secret| Sha256::digest(secret.as_bytes()).into()),
@@ -170,6 +185,9 @@ impl RateLimit {
             introspect: RateLimiter::shared(INTROSPECT_LIMIT, WINDOW),
             introspect_global: RateLimiter::shared(INTROSPECT_GLOBAL_LIMIT, WINDOW),
             authorize: RateLimiter::shared(AUTHORIZE_LIMIT, WINDOW),
+            token: RateLimiter::shared(TOKEN_LIMIT, WINDOW),
+            sign_ups: RateLimiter::shared(SIGN_UP_LIMIT, SIGN_UP_WINDOW),
+            environment,
         }
     }
 }
@@ -205,6 +223,10 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .map(|(_, token)| token.trim())
 }
 
+fn is_sign_up(method: &Method, path: &str) -> bool {
+    method == Method::POST && path == "/users"
+}
+
 fn is_member_addition(method: &Method, path: &str) -> bool {
     method == Method::POST && path == "/members"
 }
@@ -217,13 +239,6 @@ fn is_limited(method: &Method, path: &str) -> bool {
                 || path == "/me/contact-changes"
                 || path == "/members"
                 || is_company_purge(path)))
-}
-
-fn client_key(ip: IpAddr) -> IpAddr {
-    match ip.to_canonical() {
-        IpAddr::V6(address) => IpAddr::V6(Ipv6Addr::from(u128::from(address) & IPV6_NETWORK_MASK)),
-        address => address,
-    }
 }
 
 fn is_company_purge(path: &str) -> bool {
@@ -254,6 +269,8 @@ pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: 
     }
     let limiter = if method == Method::GET && path == "/oauth/authorize" {
         &rate_limit.authorize
+    } else if method == Method::POST && matches!(path, "/oauth/token" | "/oauth/revoke") {
+        &rate_limit.token
     } else if is_member_addition(method, path) && rate_limit.is_assistant(request.headers()) {
         return next.run(request).await;
     } else if is_limited(method, path) {
@@ -262,19 +279,34 @@ pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: 
         return next.run(request).await;
     };
 
-    if limiter.allow(ip, now) {
-        next.run(request).await
-    } else {
-        error_response(
+    if !limiter.allow(ip, now) {
+        return error_response(
             StatusCode::TOO_MANY_REQUESTS,
             "too_many_requests",
             "Muitas tentativas. Aguarde um minuto.",
-        )
+        );
     }
+    if !is_sign_up(method, path) || rate_limit.environment == Environment::Development {
+        return next.run(request).await;
+    }
+    if !rate_limit.sign_ups.allow(ip, now) {
+        return error_response(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_requests",
+            "Muitas contas foram criadas nesta internet na última hora. Tente de novo mais tarde.",
+        );
+    }
+    let response = next.run(request).await;
+    if response.status() != StatusCode::CREATED {
+        rate_limit.sign_ups.refund(&ip, now);
+    }
+    response
 }
 
 #[cfg(test)]
 mod tests {
+    use std::net::Ipv6Addr;
+
     use super::*;
 
     fn ip(value: &str) -> IpAddr {
@@ -391,37 +423,6 @@ mod tests {
         let hits = limiter.state.lock().unwrap();
         assert!(!hits.by_key.contains_key(&ip("203.0.113.7")));
         assert!(hits.by_key.contains_key(&ip("198.51.100.4")));
-    }
-
-    #[test]
-    fn an_ipv6_client_is_counted_by_its_64_network() {
-        assert_eq!(
-            client_key(ip("2001:db8:aa:bb:1:2:3:4")),
-            ip("2001:db8:aa:bb::")
-        );
-        assert_eq!(
-            client_key(ip("2001:db8:aa:bb:ffff:ffff:ffff:ffff")),
-            client_key(ip("2001:db8:aa:bb::1"))
-        );
-        assert_ne!(
-            client_key(ip("2001:db8:aa:bb::1")),
-            client_key(ip("2001:db8:aa:bc::1"))
-        );
-    }
-
-    #[test]
-    fn an_ipv4_client_is_counted_by_its_full_address() {
-        assert_eq!(client_key(ip("203.0.113.7")), ip("203.0.113.7"));
-        assert_ne!(client_key(ip("203.0.113.7")), client_key(ip("203.0.113.8")));
-    }
-
-    #[test]
-    fn an_ipv4_mapped_ipv6_client_is_counted_as_its_ipv4_address() {
-        assert_eq!(client_key(ip("::ffff:203.0.113.7")), ip("203.0.113.7"));
-        assert_ne!(
-            client_key(ip("::ffff:203.0.113.7")),
-            client_key(ip("::ffff:203.0.113.8"))
-        );
     }
 
     #[test]
@@ -570,7 +571,7 @@ mod tests {
         fn router(max_keys: usize) -> Router {
             let rate_limit = RateLimit {
                 limiter: Arc::new(RateLimiter::new(LIMIT, WINDOW).with_max_keys(max_keys)),
-                ..RateLimit::new(None)
+                ..RateLimit::new(None, Environment::Production)
             };
             Router::new()
                 .route("/auth/codes", post(|| async { "ok" }))
@@ -659,6 +660,81 @@ mod tests {
             assert_eq!(same_network.status(), StatusCode::OK);
             assert_eq!(other_network.status(), StatusCode::TOO_MANY_REQUESTS);
         }
+
+        fn sign_ups(environment: Environment, answer: StatusCode) -> (RateLimit, Router) {
+            let rate_limit = RateLimit {
+                limiter: Arc::new(RateLimiter::new(1_000, WINDOW)),
+                ..RateLimit::new(None, environment)
+            };
+            (rate_limit.clone(), sign_ups_under(rate_limit, answer))
+        }
+
+        fn sign_ups_under(rate_limit: RateLimit, answer: StatusCode) -> Router {
+            Router::new()
+                .route("/users", post(move || async move { answer }))
+                .route("/auth/codes", post(|| async { "ok" }))
+                .layer(axum::middleware::from_fn_with_state(rate_limit, limit))
+        }
+
+        #[tokio::test]
+        async fn an_address_creates_at_most_30_accounts_an_hour() {
+            let (_, router) = sign_ups(Environment::Production, StatusCode::CREATED);
+            for _ in 0..30 {
+                assert_eq!(
+                    call(&router, "/users", "203.0.113.1").await.status(),
+                    StatusCode::CREATED
+                );
+            }
+
+            let over = call(&router, "/users", "203.0.113.1").await;
+            let another = call(&router, "/users", "203.0.113.2").await;
+            let code = call(&router, "/auth/codes", "203.0.113.1").await;
+
+            assert_eq!(over.status(), StatusCode::TOO_MANY_REQUESTS);
+            let bytes = to_bytes(over.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&bytes).unwrap(),
+                json!({ "error": {
+                    "code": "too_many_requests",
+                    "message": "Muitas contas foram criadas nesta internet na última hora. Tente de novo mais tarde."
+                } })
+            );
+            assert_eq!(another.status(), StatusCode::CREATED);
+            assert_eq!(code.status(), StatusCode::OK);
+        }
+
+        #[tokio::test]
+        async fn the_30_accounts_hold_every_address_and_are_left_out_only_in_development() {
+            for (environment, after_the_30th) in [
+                (Environment::Production, StatusCode::TOO_MANY_REQUESTS),
+                (Environment::Development, StatusCode::CREATED),
+            ] {
+                let (_, router) = sign_ups(environment, StatusCode::CREATED);
+                for _ in 0..30 {
+                    call(&router, "/users", "127.0.0.1").await;
+                }
+
+                let over = call(&router, "/users", "127.0.0.1").await;
+
+                assert_eq!(over.status(), after_the_30th, "{environment:?}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_refused_sign_up_does_not_count_toward_the_30_accounts() {
+            let (rate_limit, refusing) = sign_ups(Environment::Production, StatusCode::CONFLICT);
+            let router = sign_ups_under(rate_limit, StatusCode::CREATED);
+            for _ in 0..40 {
+                call(&refusing, "/users", "203.0.113.1").await;
+            }
+
+            for _ in 0..30 {
+                assert_eq!(
+                    call(&router, "/users", "203.0.113.1").await.status(),
+                    StatusCode::CREATED
+                );
+            }
+        }
     }
 
     #[test]
@@ -744,21 +820,22 @@ mod tests {
         assert!(limiter.allow(ip("198.51.100.7"), start + Duration::from_secs(71)));
     }
 
-    async fn statuses(method: Method, path: &str, times: usize) -> Vec<StatusCode> {
+    async fn statuses(method: Method, paths: &[&str], times: usize) -> Vec<StatusCode> {
         use tower::ServiceExt;
         let router = axum::Router::new()
             .route("/oauth/introspect", axum::routing::post(|| async { "ok" }))
             .route("/oauth/authorize", axum::routing::get(|| async { "ok" }))
             .route("/oauth/token", axum::routing::post(|| async { "ok" }))
+            .route("/oauth/revoke", axum::routing::post(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(
-                RateLimit::new(None),
+                RateLimit::new(None, Environment::Production),
                 limit,
             ));
         let mut statuses = Vec::new();
-        for _ in 0..times {
+        for path in paths.iter().cycle().take(times) {
             let request = Request::builder()
                 .method(method.clone())
-                .uri(path)
+                .uri(*path)
                 .body(axum::body::Body::empty())
                 .unwrap();
             statuses.push(router.clone().oneshot(request).await.unwrap().status());
@@ -768,7 +845,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_introspection_takes_six_hundred_a_minute_per_ip() {
-        let statuses = statuses(Method::POST, "/oauth/introspect", 601).await;
+        let statuses = statuses(Method::POST, &["/oauth/introspect"], 601).await;
 
         assert!(
             statuses[..600]
@@ -785,7 +862,7 @@ mod tests {
         let router = axum::Router::new()
             .route("/oauth/introspect", axum::routing::post(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(
-                RateLimit::new(Some(SECRET)),
+                RateLimit::new(Some(SECRET), Environment::Production),
                 limit,
             ));
         let call = |secret: &'static str| {
@@ -816,7 +893,7 @@ mod tests {
         let router = axum::Router::new()
             .route("/members", axum::routing::post(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(
-                RateLimit::new(Some(SECRET)),
+                RateLimit::new(Some(SECRET), Environment::Production),
                 limit,
             ));
         let call = |token: &'static str, secret: Option<&'static str>| {
@@ -851,9 +928,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_authorization_takes_thirty_a_minute_per_ip_and_the_token_is_not_limited() {
-        let authorize = statuses(Method::GET, "/oauth/authorize", 31).await;
-        let token = statuses(Method::POST, "/oauth/token", 100).await;
+    async fn the_authorization_takes_thirty_a_minute_per_ip() {
+        let authorize = statuses(Method::GET, &["/oauth/authorize"], 31).await;
 
         assert!(
             authorize[..30]
@@ -861,6 +937,13 @@ mod tests {
                 .all(|status| *status == StatusCode::OK)
         );
         assert_eq!(authorize[30], StatusCode::TOO_MANY_REQUESTS);
-        assert!(token.iter().all(|status| *status == StatusCode::OK));
+    }
+
+    #[tokio::test]
+    async fn the_token_and_the_revocation_share_120_a_minute_per_ip() {
+        let calls = statuses(Method::POST, &["/oauth/token", "/oauth/revoke"], 122).await;
+
+        assert!(calls[..120].iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(calls[120..], [StatusCode::TOO_MANY_REQUESTS; 2]);
     }
 }

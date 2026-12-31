@@ -65,14 +65,14 @@ describe("ChangeRecordPage diff", () => {
 
     const rows = await diffRowsOf("Dados cadastrados");
     expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual([
-      "lines · 1 · quantity",
-      "lines · 1 · cost",
-      "lines · 2 · quantity",
-      "lines · 2 · cost",
+      "Linhas · 1 · Quantidade",
+      "Linhas · 1 · Custo",
+      "Linhas · 2 · Quantidade",
+      "Linhas · 2 · Custo",
     ]);
   });
 
-  it("shows money only for cost, value, and price, and every other number as it came", async () => {
+  it("shows money only for the fields always in cents, and every other number as it came", async () => {
     serveChangeRecord(
       aChangeRecord({
         before: null,
@@ -82,20 +82,14 @@ describe("ChangeRecordPage diff", () => {
     renderPage(<ChangeRecordPage id="cr1" />);
 
     const rows = await diffRowsOf("Dados cadastrados");
-    const byName = Object.fromEntries(
-      rows.map((row) => [
-        within(row).getByRole("rowheader").textContent,
-        row.lastElementChild?.textContent?.replace(/\u00a0/g, " "),
-      ]),
-    );
-    expect(byName).toMatchObject({
-      cost: "R$ 1.234,56",
-      value: "R$ 50,00",
-      price: "R$ 0,99",
-      quantity: "12000000",
-      unit_price: "250",
-      amount: "1000",
-    });
+    expect(rows.map((row) => row.textContent?.replace(/\u00a0/g, " "))).toEqual([
+      "CustoR$ 1.234,56",
+      "ValorR$ 50,00",
+      "PreçoR$ 0,99",
+      "Quantidade12000000",
+      "Preço unitárioR$ 2,50",
+      "ValorR$ 10,00",
+    ]);
   });
 
   it("masks a CPF, a numeric CNPJ, and an alphanumeric CNPJ in the document field", async () => {
@@ -188,16 +182,34 @@ describe("ChangeRecordPage diff", () => {
 
   it("shows a kind of record and an action it does not know as they came", async () => {
     serveChangeRecord(
-      aChangeRecord({ action: "weighing.partner_purged", entity: "ticket_group", before: null, after: { tickets: 3 } }),
+      aChangeRecord({ action: "exemplo.coisa_feita", entity: "ticket_group", before: null, after: { tickets: 3 } }),
     );
     renderPage(<ChangeRecordPage id="cr1" />);
 
-    expect(await screen.findByRole("heading", { level: 1, name: "weighing.partner_purged" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "exemplo.coisa_feita" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Quem e quando" })).toHaveTextContent("Registroticket_group");
     expect(screen.getByRole("link", { name: "Ver o histórico deste registro" })).toHaveAttribute(
       "href",
       "/auditoria/alteracoes?entidade=ticket_group&registro=p1",
     );
+  });
+
+  it("names the settings by the module, with the value in reais", async () => {
+    serveChangeRecord(
+      aChangeRecord({
+        action: "procurement.settings.update",
+        entity: "settings",
+        before: { approval_from: 100_000 },
+        after: { approval_from: 500_000 },
+      }),
+    );
+    renderPage(<ChangeRecordPage id="cr1" />);
+
+    expect(await screen.findByRole("region", { name: "Quem e quando" })).toHaveTextContent(
+      "RegistroConfigurações dos pedidos de compra",
+    );
+    const rows = await diffRowsOf();
+    expect(rows[0].textContent?.replace(/\u00a0/g, " ")).toBe("Aprovação a partir deR$ 1.000,00R$ 5.000,00");
   });
 
   it("shows the counts of an anonymization as ordinary fields", async () => {
@@ -219,8 +231,8 @@ describe("ChangeRecordPage diff", () => {
       await screen.findByRole("heading", { level: 1, name: "Anonimização de dados pessoais" }),
     ).toBeInTheDocument();
     const rows = await diffRowsOf("Dados cadastrados");
-    expect(rows[0]).toHaveTextContent("request_records12");
-    expect(rows[1]).toHaveTextContent("change_records3");
+    expect(rows[0]).toHaveTextContent("Requisições12");
+    expect(rows[1]).toHaveTextContent("Registros do histórico3");
     expect(screen.getByRole("region", { name: "Quem e quando" })).toHaveTextContent("Quem fezSistema");
   });
 
@@ -388,13 +400,21 @@ describe("RequestRecordPage details", () => {
   });
 
   it("shows a code it has no word for as a code", async () => {
-    serveRequestRecord(aRequestRecord({ method: "PUT", route: "/x", status: 302 }));
+    serveRequestRecord(aRequestRecord({ method: "HEAD", route: "/x", status: 302 }));
     renderPage(<RequestRecordPage id="rr1" />);
 
-    expect(await screen.findByRole("heading", { level: 1, name: "PUT de /x" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "HEAD de /x" })).toBeInTheDocument();
     expect(screen.getAllByText("Código 302").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByRole("region", { name: "O pedido" })).toHaveTextContent("TipoPUT");
-    expect(screen.queryByRole("link", { name: /alterações feitas/ })).not.toBeNull();
+    expect(screen.getByRole("region", { name: "O pedido" })).toHaveTextContent("TipoHEAD");
+  });
+
+  it("names a PUT a Substituição and leads to its changes", async () => {
+    serveRequestRecord(aRequestRecord({ method: "PUT", route: "/dashboard", status: 200 }));
+    renderPage(<RequestRecordPage id="rr1" />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Substituição de /dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "O pedido" })).toHaveTextContent("TipoSubstituição (PUT)");
+    expect(screen.getByRole("link", { name: /alterações feitas/ })).toBeInTheDocument();
   });
 
   it("shows the moment in Brasília time with seconds, across the UTC day change", async () => {

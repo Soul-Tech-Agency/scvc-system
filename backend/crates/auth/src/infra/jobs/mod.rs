@@ -23,10 +23,7 @@ pub async fn clean_up(pool: PgPool, request_id: Option<Uuid>) -> Result<usize, U
     let assistant = CleanUpAssistantUseCase::new(Arc::new(PgAssistantRepository::new(pool)))
         .handle(&Caller::system(request_id), CleanUpAssistantRequest)
         .await?;
-    let deleted = response.data.sessions
-        + response.data.login_codes
-        + response.data.login_code_attempts
-        + assistant.data;
+    let deleted = response.data.total() + assistant.data;
     Ok(usize::try_from(deleted).unwrap_or(usize::MAX))
 }
 

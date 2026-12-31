@@ -123,6 +123,24 @@ async fn remove(
         .await
 }
 
+fn change(kit: &Kit, contract_id: Uuid, change: fn(&mut Contract)) {
+    kit.store.seed(|state| {
+        let stored = state
+            .contracts
+            .iter_mut()
+            .find(|stored| stored.id() == contract_id);
+        change(stored.unwrap());
+    });
+}
+
+fn is_for_the_owner(result: &Result<(), UseCaseError>) -> bool {
+    matches!(
+        result,
+        Err(UseCaseError::ForbiddenBecause { permission: "owner", message })
+            if message == "Este contrato está encerrado. Só o dono pode remover a via assinada, pela tela do contrato."
+    )
+}
+
 async fn file(
     kit: &Kit,
     actor: &Actor,
@@ -583,6 +601,89 @@ async fn whoever_sent_a_file_needs_contract_update_to_remove_it() {
 }
 
 #[tokio::test]
+async fn only_the_owner_removes_a_copy_of_a_closed_contract() {
+    let kit = Kit::new();
+    let contract = contract(&kit);
+    let copy = sent(&kit, &kit.owner(), contract.id(), &pdf("a")).await;
+    change(&kit, contract.id(), Contract::close);
+    let editor = kit.member(&["contract:read", "contract:update", "contract:delete"]);
+    let elsewhere = Kit::new().owner();
+
+    let refused = remove(&kit, &editor, contract.id(), copy.id()).await;
+    let missing = remove(&kit, &editor, contract.id(), Uuid::now_v7()).await;
+    let foreign = remove(&kit, &elsewhere, contract.id(), copy.id()).await;
+    let (_, _, kept) = file(&kit, &editor, contract.id(), copy.id(), false)
+        .await
+        .unwrap();
+    remove(&kit, &kit.owner(), contract.id(), copy.id())
+        .await
+        .unwrap();
+
+    assert!(is_for_the_owner(&refused), "{refused:?}");
+    assert!(matches!(missing, Err(UseCaseError::NotFound("attachment"))));
+    assert!(matches!(foreign, Err(UseCaseError::NotFound("contract"))));
+    assert_eq!(kept, pdf("a"));
+    assert!(stored(&kit)[0].is_removed());
+    assert!(kit.storage.keys().is_empty());
+}
+
+#[tokio::test]
+async fn a_member_removes_a_copy_once_the_contract_is_reopened() {
+    let kit = Kit::new();
+    let contract = contract(&kit);
+    let copy = sent(&kit, &kit.owner(), contract.id(), &pdf("a")).await;
+    let editor = kit.member(&["contract:update"]);
+    change(&kit, contract.id(), Contract::close);
+    let closed = remove(&kit, &editor, contract.id(), copy.id()).await;
+    change(&kit, contract.id(), Contract::reopen);
+
+    remove(&kit, &editor, contract.id(), copy.id())
+        .await
+        .unwrap();
+
+    assert!(is_for_the_owner(&closed), "{closed:?}");
+    assert!(stored(&kit)[0].is_removed());
+}
+
+#[tokio::test]
+async fn a_contract_removed_while_closed_still_gives_its_copy_only_to_the_owner() {
+    let kit = Kit::new();
+    let contract = contract(&kit);
+    let copy = sent(&kit, &kit.owner(), contract.id(), &pdf("a")).await;
+    change(&kit, contract.id(), Contract::close);
+    change(&kit, contract.id(), Contract::remove);
+    let editor = kit.member(&["contract:update", "contract:delete"]);
+
+    let refused = remove(&kit, &editor, contract.id(), copy.id()).await;
+    let kept = kit.storage.keys();
+    remove(&kit, &kit.owner(), contract.id(), copy.id())
+        .await
+        .unwrap();
+
+    assert!(is_for_the_owner(&refused), "{refused:?}");
+    assert_eq!(kept, [copy.key()]);
+    assert!(stored(&kit)[0].is_removed());
+}
+
+#[tokio::test]
+async fn the_assistant_of_an_owner_removes_a_copy_only_from_an_open_contract() {
+    let kit = Kit::new();
+    let (open, closed) = (contract(&kit), contract(&kit));
+    let of_open = sent(&kit, &kit.owner(), open.id(), &pdf("a")).await;
+    let of_closed = sent(&kit, &kit.owner(), closed.id(), &pdf("b")).await;
+    change(&kit, closed.id(), Contract::close);
+    let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+
+    let refused = remove(&kit, &assistant, closed.id(), of_closed.id()).await;
+    remove(&kit, &assistant, open.id(), of_open.id())
+        .await
+        .unwrap();
+
+    assert!(is_for_the_owner(&refused), "{refused:?}");
+    assert_eq!(kit.storage.keys(), [of_closed.key()]);
+}
+
+#[tokio::test]
 async fn a_failed_object_delete_still_removes_the_attachment() {
     let kit = Kit::new();
     let contract = contract(&kit);
@@ -659,75 +760,47 @@ async fn the_contract_shows_its_attachments_and_the_list_filters_by_signed() {
 }
 
 #[tokio::test]
-async fn removing_the_contract_removes_its_attachments_and_deletes_their_objects() {
+async fn a_removed_contract_keeps_its_copies_which_open_and_can_be_erased_but_takes_no_other() {
     let kit = Kit::new();
     let contract = contract(&kit);
     let owner = kit.owner();
-    let first = sent(&kit, &owner, contract.id(), &pdf("a")).await;
-    let second = sent(
-        &kit,
-        &owner,
-        contract.id(),
-        &photo(32, 32, ImageFormat::Png),
-    )
-    .await;
-    let remover = kit.member(&["contract:delete"]);
+    let copy = sent(&kit, &owner, contract.id(), &pdf("a")).await;
+    let kept = stored(&kit);
 
-    let removed = RemoveContractUseCase::new(
-        kit.repositories.clone(),
-        kit.ports.clone(),
-        kit.storage.clone(),
-    )
-    .handle(&remover, RemoveContractRequest { id: contract.id() })
-    .await
-    .unwrap();
+    let removed = RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.member(&["contract:delete"]),
+            RemoveContractRequest {
+                id: contract.id(),
+                reason: Some("Digitado duas vezes".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+    let reader = kit.member(&["contract:read"]);
+    let (_, _, opened) = file(&kit, &reader, contract.id(), copy.id(), false)
+        .await
+        .unwrap();
+    let late = send(&kit, &owner, contract.id(), &pdf("b")).await;
+    let by_reader = remove(&kit, &reader, contract.id(), copy.id()).await;
 
-    let attachments = stored(&kit);
-    assert!(attachments.iter().all(|attachment| {
-        attachment.removal().map(|removal| removal.removed_by) == remover.user_id()
-    }));
-    assert!(!removed.data.signed());
-    assert_eq!(removed.data.attachments, attachments);
+    assert!(removed.data.signed());
+    assert_eq!(removed.data.attachments, kept);
+    assert_eq!(opened, pdf("a"));
+    assert!(matches!(late, Err(UseCaseError::NotFound(_))));
+    assert!(matches!(
+        by_reader,
+        Err(UseCaseError::Forbidden("contract:update"))
+    ));
+    assert_eq!(stored(&kit), kept);
+
+    let updater = kit.member(&["contract:update"]);
+    remove(&kit, &updater, contract.id(), copy.id())
+        .await
+        .unwrap();
+
+    assert!(stored(&kit)[0].is_removed());
     assert!(kit.storage.keys().is_empty());
-    let names = kit.store.action_names();
-    assert_eq!(
-        names
-            .iter()
-            .filter(|name| *name == "finance.contract_attachment.remove")
-            .count(),
-        2
-    );
-    let actions = kit.store.actions();
-    let removal_ids: Vec<String> = actions
-        .iter()
-        .filter(|action| action.action == "finance.contract_attachment.remove")
-        .map(|action| {
-            action.after.as_ref().unwrap()["id"]
-                .as_str()
-                .unwrap()
-                .to_string()
-        })
-        .collect();
-    assert_eq!(
-        removal_ids,
-        [first.id().to_string(), second.id().to_string()]
-    );
-    let removal_names: Vec<&str> = actions
-        .iter()
-        .filter(|action| action.action == "finance.contract_attachment.remove")
-        .map(|action| {
-            action.after.as_ref().unwrap()["file_name"]
-                .as_str()
-                .unwrap()
-        })
-        .collect();
-    assert_eq!(
-        removal_names,
-        [
-            first.file_name(contract.number(), 1),
-            second.file_name(contract.number(), 2)
-        ]
-    );
 }
 
 #[tokio::test]

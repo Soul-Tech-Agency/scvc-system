@@ -2,7 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CertificateExpiryBanner } from "@/components/shared/certificate-expiry-banner";
+import { NoticeBell } from "@/components/shared/notice-bell";
 import { notify } from "@/lib/notify";
 import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -205,7 +205,7 @@ describe("CertificateDialog while sending", () => {
     const success = vi.spyOn(notify, "success");
     const { set } = serveProfile(aFiscalProfile());
     serveCertificate(() => {
-      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2027-10-01T12:00:00Z" } });
+      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2099-10-01T12:00:00Z" } });
       set(renewed);
       return Response.json({ data: renewed });
     });
@@ -216,13 +216,13 @@ describe("CertificateDialog while sending", () => {
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Certificado enviado."));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Certificado digital" })).toHaveFocus());
-    expect(screen.getByText("01/10/2027")).toBeInTheDocument();
+    expect(screen.getByText("01/10/2099")).toBeInTheDocument();
   });
 
   it("clears the link of the banner and focuses the section when it was opened by it", async () => {
     const { set } = serveProfile(aFiscalProfile());
     serveCertificate(() => {
-      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2027-10-01T12:00:00Z" } });
+      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2099-10-01T12:00:00Z" } });
       set(renewed);
       return Response.json({ data: renewed });
     });
@@ -408,64 +408,67 @@ describe("CertificateDialog refusals", () => {
   });
 });
 
-describe("the expiry banner after a certificate change", () => {
+describe("the expiry notice of the bell after a certificate change", () => {
   it("warns before and disappears as soon as a certificate with more than 30 days is sent", async () => {
     const { set } = serveProfile(
       aFiscalProfile({ certificate: { owner: "BOA SAFRA", expires_at: "2026-10-26T20:00:00Z" } }),
     );
     serveCertificate(() => {
-      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2027-10-01T12:00:00Z" } });
+      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2099-10-01T12:00:00Z" } });
       set(renewed);
       return Response.json({ data: renewed });
     });
     renderPage(
       <>
-        <CertificateExpiryBanner />
+        <NoticeBell kind="farm" membership={{ role: "owner", permissions: [] }} />
         <ProfilePage />
       </>,
     );
 
-    expect(await screen.findByText("O certificado digital vence em 10 dias (26/10/2026).")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Enviar novo certificado" })).toHaveAttribute(
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 1" }));
+    expect(screen.getByRole("link", { name: /Certificado digital vencendo.*Vence em 10 dias/ })).toHaveAttribute(
       "href",
       "/fiscal/perfil?certificado=enviar",
     );
+    await userEvent.keyboard("{Escape}");
     const { dialog } = await openReplacing();
     await fillAndSend(dialog);
 
-    await waitFor(() => expect(screen.queryByText(/O certificado digital vence/)).toBeNull());
-    expect(screen.queryByRole("link", { name: "Enviar novo certificado" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos" }));
+    expect(screen.getByText("Nenhum aviso.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Certificado digital/ })).toBeNull();
   });
 
-  it("keeps the destructive banner for an expired certificate and drops it after a new one", async () => {
+  it("keeps the destructive notice for an expired certificate and drops it after a new one", async () => {
     const { set } = serveProfile(
       aFiscalProfile({ certificate: { owner: "BOA SAFRA", expires_at: "2026-10-10T12:00:00Z" } }),
     );
     serveCertificate(() => {
-      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2027-10-01T12:00:00Z" } });
+      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2099-10-01T12:00:00Z" } });
       set(renewed);
       return Response.json({ data: renewed });
     });
     renderPage(
       <>
-        <CertificateExpiryBanner />
+        <NoticeBell kind="farm" membership={{ role: "owner", permissions: [] }} />
         <ProfilePage />
       </>,
     );
 
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 1" }));
     expect(
-      await screen.findByText(
-        "O certificado digital venceu em 10/10/2026 e a companhia não pode emitir notas fiscais.",
-      ),
+      screen.getByText("Venceu em 10/10/2026. A companhia não pode emitir notas fiscais."),
     ).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(await screen.findByRole("button", { name: "Enviar novo certificado" }));
     const dialog = await screen.findByRole("dialog", { name: "Trocar certificado digital" });
     await fillAndSend(dialog);
 
-    await waitFor(() => expect(screen.queryByText(/O certificado digital venceu/)).toBeNull());
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos" }));
+    expect(screen.getByText("Nenhum aviso.")).toBeInTheDocument();
   });
 
-  it("keeps the banner when the new certificate still expires within 30 days", async () => {
+  it("keeps the notice when the new certificate still expires within 30 days", async () => {
     const { set } = serveProfile(
       aFiscalProfile({ certificate: { owner: "BOA SAFRA", expires_at: "2026-10-20T12:00:00Z" } }),
     );
@@ -476,15 +479,20 @@ describe("the expiry banner after a certificate change", () => {
     });
     renderPage(
       <>
-        <CertificateExpiryBanner />
+        <NoticeBell kind="farm" membership={{ role: "owner", permissions: [] }} />
         <ProfilePage />
       </>,
     );
 
-    expect(await screen.findByText("O certificado digital vence em 4 dias (20/10/2026).")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 1" }));
+    expect(screen.getByRole("link", { name: /Certificado digital vencendo.*Vence em 4 dias/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     const { dialog } = await openReplacing();
     await fillAndSend(dialog);
 
-    expect(await screen.findByText("O certificado digital vence em 20 dias (05/11/2026).")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 1" }));
+    expect(
+      await screen.findByRole("link", { name: /Certificado digital vencendo.*Vence em 20 dias/ }),
+    ).toBeInTheDocument();
   });
 });

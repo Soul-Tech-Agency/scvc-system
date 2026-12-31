@@ -96,6 +96,18 @@ describe("CompanyLinksSection", { timeout: 20_000 }, () => {
     });
     renderSection();
     const table = await screen.findByRole("table", { name: "Fazendas vinculadas" });
+    expect(
+      screen.getByText(
+        "A fazenda vinculada vê o próprio grão nesta cerealista: o saldo, os tickets de entrada e as saídas (dia, produto, peso e número do ticket).",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Nada de outro produtor, nem comprador ou preço.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Só vê quem também tem acesso a esta cerealista, e esse acesso mostra os dados de todos os produtores daqui."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Quando a fazenda escolhe um ticket numa colheita, o número, o dia e os pesos ficam lá, para quem vê as colheitas dela."),
+    ).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: "Cadastro na cerealista" })).toBeInTheDocument();
     expect(within(table).getByRole("link", { name: partner.name })).toHaveAttribute(
       "href",
@@ -121,6 +133,15 @@ describe("CompanyLinksSection", { timeout: 20_000 }, () => {
     serve({ links: [aLink({ partner: null, partner_removed: true })] });
     renderSection(farm);
     const table = await screen.findByRole("table", { name: "Cerealistas vinculadas" });
+    expect(
+      screen.getByText("Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets de entrada e as saídas."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Só vê quem também tem acesso à cerealista\. O ticket já escolhido .* mesmo sem esse acesso\.$/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Quem cria o vínculo é o dono da cerealista. Ele precisa ser membro desta fazenda, mesmo sem nenhuma permissão."),
+    ).toBeInTheDocument();
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
       "Cerealista",
       "Desde",
@@ -162,6 +183,9 @@ describe("CompanyLinksSection", { timeout: 20_000 }, () => {
     const dialog = screen.getByRole("dialog", { name: "Vincular fazenda" });
     expect(await within(dialog).findByText(foundByDocumentText(partner.name))).toBeInTheDocument();
     expect(within(dialog).getByRole("combobox", { name: "Fazenda" })).toHaveTextContent(farm.name);
+    expect(dialog).toHaveAccessibleDescription(
+      /Nada de outro produtor, .* escolhe um ticket numa colheita, .* para quem vê as colheitas dela\.$/,
+    );
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular fazenda" }));
@@ -255,7 +279,7 @@ describe("CompanyLinksSection", { timeout: 20_000 }, () => {
     await userEvent.click(await screen.findByRole("button", { name: `Desfazer o vínculo com ${farm.name}` }));
     const dialog = screen.getByRole("alertdialog", { name: `Desfazer o vínculo com ${farm.name}?` });
     expect(dialog).toHaveTextContent(
-      `A ${farm.name} deixa de ver o saldo dela nesta cerealista. Nada é apagado aqui, e o vínculo pode ser criado de novo.`,
+      `A ${farm.name} deixa de ver o saldo, os tickets e as saídas dela nesta cerealista. Os tickets já escolhidos em colheitas continuam na fazenda. Nada é apagado aqui, e o vínculo pode ser criado de novo.`,
     );
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer vínculo" }));

@@ -2,7 +2,7 @@
 
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { PendingButton } from "@/components/shared/pending-button";
 import { TextLink } from "@/components/shared/text-link";
@@ -33,14 +33,19 @@ import {
   type TicketLink,
 } from "../api/scale-removals";
 import { oldRedoOf, useRejectScaleRedo } from "../api/scale-changes";
-import type { Ticket } from "../api/tickets";
+import { useTicketLinks, type Ticket } from "../api/tickets";
+import { revertWarning } from "../lib/closed-month";
 import { NETWORK_TEXT, REFRESH_LABEL, correctionHref } from "../lib/labels";
 import {
+  ACCEPT_LABEL,
   BY_EX_MEMBER,
   BY_SYSTEM,
+  LINKS_NOT_READ,
   deletionReasonLabel,
   hasNfe,
   isNotInStockForRevert,
+  keepLabel,
+  linksNotRead,
   removedAt,
   stayingText,
 } from "../lib/scale-removal";
@@ -53,6 +58,7 @@ import {
   type ReasonPreset,
 } from "./scale-removal-reason-fields";
 import { kilos, movementWord } from "./stock-dialogs";
+import { NoteStays, RefusedInReview, isUndoRefused } from "./undo-links";
 
 export type DecisionMode = "revert" | "keep" | "keep-correct";
 
@@ -68,11 +74,11 @@ const REFRESH_CODES = new Set([
 ]);
 
 export const OUTBOUND_REVIEW_FINANCE =
-  "O financeiro cancela a venda ou a retirada que este ticket gerou. Títulos que já têm pagamento ficam para acerto manual.";
+  "O financeiro cancela a venda ou a retirada que este ticket gerou. Se uma baixa da conta impedir, o sistema avisa e não desfaz o lançamento: estorne a baixa antes.";
 export const INBOUND_REVIEW_FINANCE =
   "O estoque estorna a entrada; o financeiro não cria nem cancela cobrança por ela.";
 export const ALREADY_REVERSED_STOCK =
-  "O estoque já foi estornado: o ticket fica como «Lançamento desfeito» e alguém precisa relançá-lo no estoque.";
+  "O lançamento no estoque já foi desfeito: o ticket fica como “Lançamento desfeito” e alguém precisa relançá-lo no estoque.";
 
 function problemOf(error: unknown): Problem | null {
   if (!isApiError(error)) {
@@ -117,10 +123,6 @@ function ownerText(ticket: Ticket): string {
   return producer.partner_name ?? producer.name ?? `código ${producer.external_id ?? ""}`;
 }
 
-export function revertLabel(ticket: Ticket): string {
-  return isNotInStockForRevert(ticket) ? "Confirmar exclusão" : "Estornar do estoque";
-}
-
 export function NfeWarning({ links }: { links: readonly TicketLink[] }) {
   const canOpenInvoice = useCan("invoice:read");
   const nfe = hasNfe(links);
@@ -158,6 +160,7 @@ function RevertBody({ ticket }: { ticket: Ticket }) {
       <p>
         {`O estoque estorna ${movementWord(ticket)} de ${kilos(stockWeightOf(ticket))} de ${productText(ticket)}${owner ? ` de ${owner}` : ""} e o movimento continua no histórico.`}
       </p>
+      {ticket.closed_month ? <p>{revertWarning(ticket.closed_month)}</p> : null}
       <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>
       {staying ? <p>{staying}</p> : null}
       <NfeWarning links={links} />
@@ -178,14 +181,14 @@ function KeepBody({ ticket, correct }: { ticket: Ticket; correct: boolean }) {
   );
 }
 
-function decisionTexts(ticket: Ticket, mode: DecisionMode) {
+function decisionTexts(ticket: Ticket, removal: ScaleRemoval | null, mode: DecisionMode) {
   const code = ticket.scale_code;
   if (mode === "revert") {
     const notInStock = isNotInStockForRevert(ticket);
     return {
-      title: notInStock ? `Confirmar a exclusão do ticket ${code}?` : `Estornar o ticket ${code} do estoque?`,
-      confirm: revertLabel(ticket),
-      pending: "Estornando…",
+      title: notInStock ? `Confirmar a exclusão do ticket ${code}?` : `Aceitar a exclusão e desfazer o lançamento do ticket ${code}?`,
+      confirm: ACCEPT_LABEL,
+      pending: "Desfazendo…",
       destructive: true,
     };
   }
@@ -199,7 +202,7 @@ function decisionTexts(ticket: Ticket, mode: DecisionMode) {
   }
   return {
     title: `Manter o ticket ${code} no sistema?`,
-    confirm: "Manter no sistema",
+    confirm: removal ? keepLabel(removal) : "Manter no sistema",
     pending: "Mantendo…",
     destructive: false,
   };
@@ -226,13 +229,20 @@ export function ScaleRemovalDecisionDialog({
   const removal = removalOf(ticket);
   const revert = useRevertScaleRemoval();
   const keep = useKeepScaleRemoval();
+  const links = useTicketLinks(ticket.id, open && mode === "revert");
+  const refused = mode === "revert" && isUndoRefused(links);
   const form = useScaleRemovalReasonForm(removal, ticket);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [editing, setEditing] = useState(removal?.reason == null);
   const [wasOpen, setWasOpen] = useState(open);
   const pending = revert.isPending || keep.isPending;
-  const texts = decisionTexts(ticket, mode);
+  const texts = decisionTexts(ticket, removal, mode);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (refused && !pending) closeButton.current?.focus();
+  }, [refused, pending]);
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -286,6 +296,7 @@ export function ScaleRemovalDecisionDialog({
         return;
       }
       if (isApiError(error) && error.status === 403) {
+        if (mode === "revert" && (await links.refetch()).data?.undo_refused) return;
         notify.error(error.message);
         onOpenChange(false);
         return;
@@ -302,8 +313,15 @@ export function ScaleRemovalDecisionDialog({
       };
 
   let body: ReactNode;
-  if (mode === "revert") body = <RevertBody ticket={ticket} />;
-  else body = <KeepBody ticket={ticket} correct={mode === "keep-correct"} />;
+  if (refused) body = <RefusedInReview links={links} />;
+  else if (mode === "revert") {
+    body = (
+      <>
+        <RevertBody ticket={ticket} />
+        <NoteStays links={links} />
+      </>
+    );
+  } else body = <KeepBody ticket={ticket} correct={mode === "keep-correct"} />;
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
@@ -318,7 +336,7 @@ export function ScaleRemovalDecisionDialog({
         }}
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
-          if (editing) {
+          if (editing && !refused) {
             event.preventDefault();
             form.setFocus("reason");
           }
@@ -332,37 +350,50 @@ export function ScaleRemovalDecisionDialog({
               {removal ? `Excluído na balança em ${removedAt(removal)}.` : null}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-3 text-sm">{body}</div>
+          <div className="flex flex-col gap-3 text-sm">
+            {body}
+            {linksNotRead(removal) && !refused ? <p>{LINKS_NOT_READ}</p> : null}
+          </div>
           {problem ? <ProblemAlert problem={problem} onRefresh={refresh} /> : null}
-          <fieldset disabled={pending} className="flex flex-col gap-2">
-            {editing ? (
-              <ScaleRemovalReasonFields
-                form={form}
-                label="Motivo da exclusão"
-                current={removal?.reason ?? null}
-                ticket={ticket}
-              />
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span>{`Motivo da exclusão: ${removal?.reason ? deletionReasonLabel(removal.reason) : ""}`}</span>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
-                  Alterar
-                </Button>
-              </div>
-            )}
-          </fieldset>
+          {refused ? null : (
+            <fieldset disabled={pending} className="flex flex-col gap-2">
+              {editing ? (
+                <ScaleRemovalReasonFields
+                  form={form}
+                  label="Motivo da exclusão"
+                  current={removal?.reason ?? null}
+                  ticket={ticket}
+                />
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span>{`Motivo da exclusão: ${removal?.reason ? deletionReasonLabel(removal.reason) : ""}`}</span>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                    Alterar
+                  </Button>
+                </div>
+              )}
+            </fieldset>
+          )}
           <DialogFooter className="max-sm:flex-col-reverse">
-            <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
-              Cancelar
-            </Button>
-            <PendingButton
-              type="submit"
-              variant={texts.destructive ? "destructive" : "default"}
-              pending={pending}
-              pendingLabel={texts.pending}
+            <Button
+              ref={closeButton}
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => onOpenChange(false)}
             >
-              {texts.confirm}
-            </PendingButton>
+              {refused ? "Fechar" : "Cancelar"}
+            </Button>
+            {refused ? null : (
+              <PendingButton
+                type="submit"
+                variant={texts.destructive ? "destructive" : "default"}
+                pending={pending}
+                pendingLabel={texts.pending}
+              >
+                {texts.confirm}
+              </PendingButton>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

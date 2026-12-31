@@ -2,7 +2,8 @@ import { configure, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aHarvest, errorBody } from "@/test/factories";
+import { seriousAxeViolations } from "@/test/axe";
+import { aCompany, aHarvest, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -123,5 +124,90 @@ describe("HarvestCostsPage states and math", () => {
     expect(items[0]).toHaveTextContent("R$ 7.320,00");
     expect(items.at(-1)).toHaveTextContent("Total");
     expect(items.at(-1)).toHaveTextContent("R$ 7.320,00");
+  });
+});
+
+describe("HarvestCostsPage on a farm, where defensivo and fertilizante leave by an application", () => {
+  const FARM_TEXT =
+    "Quando você registrar uma aplicação no talhão, ou uma saída ou perda de outro insumo dizendo que foi usado nesta safra, o custo aparece aqui.";
+  const MERCHANT_TEXT =
+    "Quando você registrar uma saída ou uma perda de insumo dizendo que foi usado nesta safra, o custo aparece aqui.";
+  const farm = aCompany({ kind: "farm" });
+
+  beforeEach(() => resetNavigation());
+
+  it("asks for an application when nothing was used, and keeps the exit for the other products", async () => {
+    serveCosts([], 0);
+    renderPage(<HarvestCostsPage id="h1" />, { company: farm });
+
+    expect(await screen.findByText(FARM_TEXT)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Registrar aplicação" })).toHaveAttribute("href", "/lavoura/aplicacoes/nova");
+    expect(screen.getByRole("link", { name: "Registrar uso" })).toBeInTheDocument();
+  });
+
+  it("offers no application to who can't register one", async () => {
+    serveCosts([], 0);
+    renderPage(<HarvestCostsPage id="h1" />, {
+      company: farm,
+      membership: restrictedTo("harvest:read", "stock_entry_exit:create"),
+    });
+
+    expect(await screen.findByText(FARM_TEXT)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar aplicação" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Registrar uso" })).toHaveLength(2);
+  });
+
+  it.each([
+    ["talhões", "product:read"],
+    ["produtos", "field:read"],
+  ])("offers no application to who can't see the %s its form asks for", async (_missing, permission) => {
+    serveCosts([], 0);
+    renderPage(<HarvestCostsPage id="h1" />, {
+      company: farm,
+      membership: restrictedTo("harvest:read", "field_application:create", permission),
+    });
+
+    expect(await screen.findByText(FARM_TEXT)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar aplicação" })).toBeNull();
+  });
+
+  it("says under the table that the applications count", async () => {
+    serveCosts();
+    renderPage(<HarvestCostsPage id="h1" />, { company: farm });
+
+    expect(await screen.findByText(/As aplicações nos talhões entram aqui; as canceladas não\.$/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a computer", 1280],
+    ["a phone", 360],
+  ])("goes to the cost of each talhão of this harvest on %s", async (_, width) => {
+    setViewportWidth(width);
+    serveCosts();
+    renderPage(<HarvestCostsPage id="h1" />, { company: farm });
+
+    const link = await screen.findByRole("link", { name: "Ver o custo por talhão" });
+    expect(link).toHaveAttribute("href", "/lavoura/comparacao?safra=h1");
+    expect(screen.getByText(/as canceladas não\.$/).nextElementSibling).toBe(link);
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it.each([
+    ["who can't see the costs of the fields", { company: farm, membership: restrictedTo("harvest:read") }],
+    ["a cerealista", {}],
+  ])("has no link to the talhões for %s", async (_, options) => {
+    serveCosts();
+    renderPage(<HarvestCostsPage id="h1" />, options);
+
+    expect(await screen.findByText(/^Saídas e perdas marcadas como usadas nesta safra/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver o custo por talhão" })).toBeNull();
+  });
+
+  it("speaks of no application to a cerealista", async () => {
+    serveCosts([], 0);
+    renderPage(<HarvestCostsPage id="h1" />);
+
+    expect(await screen.findByText(MERCHANT_TEXT)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar aplicação" })).toBeNull();
   });
 });

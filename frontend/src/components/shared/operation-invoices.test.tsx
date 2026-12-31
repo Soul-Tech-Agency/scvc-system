@@ -1,10 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Invoice } from "@/lib/records/invoices";
-import { aCompany, anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
+import { aCompany, anInvoice, anInvoicePreview, anIssue, errorBody, pageOf } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, setLocation } from "@/test/navigation";
@@ -15,6 +16,7 @@ import { OperationInvoices, type OperationInvoicesSale } from "./operation-invoi
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 const SALE_ID = "01960000-0000-7000-8000-0000000000e9";
+const ATTACH = { name: "Anexar nota" };
 
 const pricedSale: OperationInvoicesSale = {
   priced: true,
@@ -56,7 +58,7 @@ function renderSale(sale: OperationInvoicesSale = pricedSale, options = {}) {
 describe("OperationInvoices on a sale", () => {
   beforeEach(() => resetNavigation());
 
-  it("asks for the issued notes of the sale and lists them with their situation", async () => {
+  it("asks for every note of the sale and lists them with their situation", async () => {
     const seen = listInvoices([[anInvoice()]]);
     renderSale();
 
@@ -71,7 +73,7 @@ describe("OperationInvoices on a sale", () => {
     expect(within(table).getByText("R$ 78.000,00")).toBeInTheDocument();
     expect(seen[0]?.get("operation")).toBe("sale");
     expect(seen[0]?.get("operation_id")).toBe(SALE_ID);
-    expect(seen[0]?.get("direction")).toBe("issued");
+    expect(seen[0]?.has("direction")).toBe(false);
     expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
   });
 
@@ -85,21 +87,44 @@ describe("OperationInvoices on a sale", () => {
     expect(screen.getByRole("menuitem", { name: "Baixar DANFE (PDF)" })).toBeInTheDocument();
   });
 
-  it("invites to issue the first note of a priced sale", async () => {
+  it("invites to issue the first note of a priced sale, or to attach one, coming back here", async () => {
+    setLocation(`/comercial/vendas/${SALE_ID}`);
     listInvoices([[]]);
     renderSale();
 
     expect(await screen.findByText("Esta venda ainda não tem nota fiscal.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+    expect(screen.getByRole("link", ATTACH)).toHaveAttribute(
+      "href",
+      `/fiscal/notas/anexar?operacao=sale&operacao_id=${SALE_ID}&retorno=%2Fcomercial%2Fvendas%2F${SALE_ID}`,
+    );
   });
 
-  it("keeps the button disabled with its reason for a sale that is not priced", async () => {
+  it("still attaches a note to a sale that already has one issued here", async () => {
+    listInvoices([[anInvoice()]]);
+    renderSale();
+
+    expect(await screen.findByRole("link", ATTACH)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
+  });
+
+  it("only says that there is no note to a member who can't issue or attach", async () => {
+    listInvoices([[]]);
+    renderSale(pricedSale, { membership: restrictedTo("invoice:read") });
+
+    expect(await screen.findByText("Esta venda ainda não tem nota fiscal.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", ATTACH)).not.toBeInTheDocument();
+  });
+
+  it("keeps the button disabled with its reason for a sale that is not priced, which can receive a note already", async () => {
     listInvoices([[]]);
     renderSale({ ...pricedSale, priced: false });
 
     const button = await screen.findByRole("button", { name: "Emitir nota fiscal" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription("Só uma venda precificada recebe nota fiscal.");
+    expect(button).toHaveAccessibleDescription("A nota só é emitida para uma venda precificada.");
+    expect(screen.getByRole("link", ATTACH)).toBeInTheDocument();
   });
 
   it("points to the rejected note instead of offering a new one", async () => {
@@ -170,11 +195,12 @@ describe("OperationInvoices on a sale", () => {
     }
   });
 
-  it("shows only the button to a member who may issue but not read notes", async () => {
+  it("shows only the buttons to a member who may issue but not read notes", async () => {
     const seen = listInvoices([[anInvoice()]]);
     renderSale(pricedSale, { membership: restrictedTo("invoice:create") });
 
     expect(await screen.findByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+    expect(screen.getByRole("link", ATTACH)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(seen).toHaveLength(0);
   });
@@ -195,6 +221,132 @@ describe("OperationInvoices on a sale", () => {
 
     expect(await screen.findByText("Não foi possível ler as vendas.", {}, { timeout: 5_000 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  });
+});
+
+describe("OperationInvoices on a sale with a note issued outside the system", () => {
+  const outside = (overrides: Partial<Invoice> = {}) =>
+    anInvoice({
+      id: "01960000-0000-7000-8000-0000000000da",
+      number: "1203",
+      direction: "received",
+      issue: null,
+      ...overrides,
+    });
+  const ISSUE = { name: "Emitir nota fiscal" };
+
+  beforeEach(() => resetNavigation());
+
+  it("lists it with who issued it, and issuing another is no longer the main action", async () => {
+    listInvoices([[outside()]]);
+    renderSale({ ...pricedSale, primary: true });
+
+    const table = await screen.findByRole("table", { name: "Notas fiscais desta venda" });
+    expect(within(table).getByRole("link", { name: "1203" })).toHaveAttribute(
+      "href",
+      "/fiscal/notas/01960000-0000-7000-8000-0000000000da",
+    );
+    expect(within(table).getByText("Emitida fora do sistema")).toBeInTheDocument();
+    expect(within(table).getByText("Cerealista Boa Safra")).toBeInTheDocument();
+    expect(screen.queryByText("Esta venda ainda não tem nota fiscal.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", ISSUE)).toHaveAttribute("data-variant", "outline");
+  });
+
+  it("says the same on a phone", async () => {
+    setViewportWidth(320);
+    listInvoices([[outside()]]);
+    renderSale();
+
+    const list = await screen.findByRole("list", { name: "Notas fiscais desta venda" });
+    expect(within(list).getByRole("link", { name: "Nota 1203" })).toBeInTheDocument();
+    expect(within(list).getByText("Emitida fora do sistema")).toBeInTheDocument();
+    expect(within(list).getByText("Cerealista Boa Safra")).toBeInTheDocument();
+  });
+
+  it("asks before issuing another, and Voltar changes nothing", async () => {
+    listInvoices([[outside()]]);
+    renderSale();
+
+    const issue = await screen.findByRole("button", ISSUE);
+    await userEvent.click(issue);
+    const question = await screen.findByRole("alertdialog", { name: "Emitir outra nota para esta venda?" });
+    expect(question).toHaveTextContent(
+      "Esta venda já tem a nota 1203, emitida fora do sistema por Cerealista Boa Safra. Se emitir outra, a venda fica com duas notas. Se a nota 1203 foi cancelada na SEFAZ, remova-a antes, na página dela.",
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await userEvent.click(within(question).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(issue).toHaveFocus());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("tells who can't remove notes to ask for it", async () => {
+    listInvoices([[outside()]]);
+    renderSale(pricedSale, { membership: restrictedTo("invoice:read", "invoice:create") });
+
+    await userEvent.click(await screen.findByRole("button", ISSUE));
+    const question = await screen.findByRole("alertdialog");
+    expect(question).toHaveTextContent(
+      "Se a nota 1203 foi cancelada na SEFAZ, peça a quem pode remover notas que a remova antes.",
+    );
+    expect(question).not.toHaveTextContent("na página dela");
+  });
+
+  it("sends the yes with the plates and with the note", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.post("/invoices/issue/preview", async ({ request, response }) => {
+        sent.push(await request.json());
+        return response(200).json({ data: anInvoicePreview() });
+      }),
+      http.post("/invoices/issue", async ({ request, response }) => {
+        sent.push(await request.json());
+        return response(201).json({ data: anInvoice() });
+      }),
+    );
+    listInvoices([[outside()]]);
+    renderSale({ ...pricedSale, fromTicket: true });
+
+    await userEvent.click(await screen.findByRole("button", ISSUE));
+    await userEvent.click(await screen.findByRole("button", { name: "Emitir outra nota" }));
+    const submit = within(await screen.findByRole("dialog", ISSUE)).getByRole("button", { name: "Emitir nota" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await userEvent.click(submit);
+
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { sale_id: SALE_ID, confirm_second_note: true },
+        { sale_id: SALE_ID, additional_info: null, confirm_second_note: true },
+      ]),
+    );
+  });
+
+  it("opens the window to issue after the yes, and closing it goes back to the button", async () => {
+    server.use(
+      http.post("/invoices/issue/preview", ({ response }) => response(200).json({ data: anInvoicePreview() })),
+    );
+    listInvoices([[outside()]]);
+    renderSale();
+
+    const issue = await screen.findByRole("button", ISSUE);
+    await userEvent.click(issue);
+    await userEvent.click(await screen.findByRole("button", { name: "Emitir outra nota" }));
+    expect(await screen.findByRole("dialog", { name: "Emitir nota fiscal" })).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(issue).toHaveFocus());
+  });
+
+  it("names every note when there are several", async () => {
+    listInvoices([[outside(), outside({ id: "01960000-0000-7000-8000-0000000000db", number: "1204" })]]);
+    renderSale();
+
+    await userEvent.click(await screen.findByRole("button", ISSUE));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "Esta venda já tem as notas 1203 e 1204, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota. Se alguma delas foi cancelada na SEFAZ, remova-a antes, na página dela.",
+    );
   });
 });
 
@@ -223,6 +375,70 @@ describe("OperationInvoices on a purchase, a purchase of supplies, and a freight
       "/fiscal/notas/anexar?operacao=purchase&operacao_id=p1&retorno=%2Fcomercial%2Fcompras%2Fp1",
     );
   });
+
+  it("says what the screen knows in place of the empty text, or nothing while it is still reading", async () => {
+    listInvoices([[]]);
+    const known = renderInCompany(
+      <OperationInvoices operation="purchase" operationId="p1" empty="A nota está na conta a pagar desta compra." />,
+    );
+    expect(await screen.findByText("A nota está na conta a pagar desta compra.")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Anexar nota" })).toBeInTheDocument();
+    known.unmount();
+
+    const { queryClient } = renderInCompany(<OperationInvoices operation="purchase" operationId="p1" empty={null} />);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.getByRole("link", { name: "Anexar nota" })).toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
+  });
+
+  it("waits for the note the purchase was registered from, never says that there is none, and tells when it arrives", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const note = anInvoice({ direction: "received", issue: null, number: "4821", operation: "purchase" });
+      listInvoices([[], [note]]);
+      renderInCompany(
+        <OperationInvoices operation="purchase" operationId="p1" expected={{ invoice_id: note.id, number: "4821" }} />,
+      );
+
+      expect(await screen.findByText("Ligando a nota 4821…")).toHaveAttribute("role", "status");
+      expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
+      expect(screen.queryByText("Nota ligada à compra.")).not.toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(3_100);
+
+      expect(await screen.findByText("Nota ligada à compra.")).toHaveAttribute("role", "status");
+      expect(screen.getByRole("table", { name: "Notas fiscais desta compra" })).toBeInTheDocument();
+      expect(screen.queryByText("Ligando a nota 4821…")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops asking after 40 tries, says that the note didn't show up, and leads to it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const seen = listInvoices([[]]);
+      renderInCompany(
+        <OperationInvoices operation="purchase" operationId="p1" expected={{ invoice_id: "n1", number: "4821" }} />,
+      );
+
+      await screen.findByText("Ligando a nota 4821…");
+      for (let step = 1; step <= 42; step += 1) {
+        await vi.advanceTimersByTimeAsync(3_000);
+        await waitFor(() => expect(seen.length).toBeGreaterThanOrEqual(Math.min(step + 1, 41)));
+      }
+
+      expect(await screen.findByText("A nota 4821 ainda não apareceu aqui.")).toHaveAttribute("role", "status");
+      expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Abrir a nota" })).toHaveAttribute("href", "/fiscal/notas/n1");
+      const settled = seen.length;
+      await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+      await waitFor(() => expect(seen.length).toBeGreaterThan(settled));
+      expect(await screen.findByText("Ligando a nota 4821…")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
 
   it("names the freight in its empty text and hides the button without invoice:create", async () => {
     listInvoices([[]]);

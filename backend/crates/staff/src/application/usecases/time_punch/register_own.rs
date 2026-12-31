@@ -25,6 +25,8 @@ pub const PUNCHES_CHANGED_MESSAGE: &str =
 #[derive(Default)]
 pub struct RegisterOwnPunchRequest {
     pub last_punch_id: Option<Option<Uuid>>,
+    /// The role the employee picked; the same as the suggestion, it isn't kept as a choice.
+    pub role: Option<PunchRole>,
     pub retry: Option<RequestKey>,
 }
 
@@ -97,6 +99,7 @@ impl RegisterOwnPunchUseCase {
                 &employee,
                 &closed,
                 request.last_punch_id,
+                request.role,
                 attempt.as_ref(),
             ),
         )
@@ -133,9 +136,26 @@ impl RegisterOwnPunchUseCase {
         employee: &Employee,
         closed: &ClosedMonths,
         last_punch: Option<Option<Uuid>>,
+        role: Option<PunchRole>,
         attempt: Option<&Attempt>,
     ) -> Result<TimePunch, UseCaseError> {
-        let punch = TimePunch::new(employee, PunchOrigin::Employee, None, self.clock.now())?;
+        let now = self.clock.now();
+        let mut punch = TimePunch::new(employee, PunchOrigin::Employee, None, now)?;
+        if let Some(role) = role {
+            let mut around = self
+                .time_punch_repository
+                .for_pairing(
+                    actor.company_id(),
+                    &[employee.id()],
+                    punch.punched_at(),
+                    None,
+                )
+                .await?;
+            around.push(punch.clone());
+            if role_of(&pair_punches(&around, closed, now), punch.id()) != Some(role) {
+                punch.choose_role(role);
+            }
+        }
         let action =
             ActionPerformed::new(actor, "staff.time_punch.register", "time_punch", punch.id())
                 .after(punch_json(&punch, None))
@@ -450,6 +470,31 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.role, PunchRole::Saida);
+    }
+
+    #[tokio::test]
+    async fn a_role_against_the_suggestion_is_kept_to_check_and_the_same_one_is_not() {
+        for (picked, to_check) in [(PunchRole::Entrada, true), (PunchRole::Saida, false)] {
+            let world = World::new();
+            world.punch(&world.jose, Utc::now() - Duration::hours(5));
+
+            let response = usecase(&world)
+                .handle(
+                    &world.jose_actor(),
+                    RegisterOwnPunchRequest {
+                        role: Some(picked),
+                        ..RegisterOwnPunchRequest::default()
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.role, picked);
+            let stored = world.store.punch(response.data.id()).unwrap();
+            assert_eq!(stored.role_to_check(), to_check);
+            let after = world.store.actions()[0].after.clone().unwrap();
+            assert_eq!(after.get("chosen_role").is_some(), to_check);
+        }
     }
 
     #[tokio::test]

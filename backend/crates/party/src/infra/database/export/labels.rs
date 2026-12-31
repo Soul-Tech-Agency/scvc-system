@@ -7,7 +7,7 @@ use crate::enterprise::value_objects::payment_account::bank_account::BankAccount
 use crate::enterprise::value_objects::payment_account::method::PaymentMethod;
 use crate::enterprise::value_objects::payment_account::pix_key::PixKeyType;
 
-const RESOURCES: [(&str, &str); 38] = [
+const RESOURCES: [(&str, &str); 42] = [
     ("company", "Dados da companhia"),
     ("member", "Membros"),
     ("partner", "Parceiros"),
@@ -19,6 +19,7 @@ const RESOURCES: [(&str, &str); 38] = [
     ("product", "Produtos"),
     ("harvest", "Safras"),
     ("movement", "Movimentos"),
+    ("stock_entry_exit", "Entradas e saídas de estoque"),
     ("stock_balance", "Saldos de estoque"),
     ("request_record", "Registros de requisições"),
     ("change_record", "Registros de alterações"),
@@ -30,6 +31,11 @@ const RESOURCES: [(&str, &str); 38] = [
     ("account", "Contas e caixa"),
     ("transaction", "Lançamentos"),
     ("title", "Contas a pagar e a receber"),
+    (
+        "title_without_salary",
+        "Contas a pagar e a receber, sem os salários",
+    ),
+    ("salary", "Salário de cada pessoa"),
     ("settlement", "Baixas"),
     ("shared_account", "Conta de outra companhia"),
     ("shareholder_account", "Conta corrente de sócios"),
@@ -39,6 +45,7 @@ const RESOURCES: [(&str, &str); 38] = [
     ("purchase", "Compras de grão"),
     ("sale", "Vendas"),
     ("board_price", "Lousa"),
+    ("price", "Preço"),
     ("freight", "Fretes"),
     ("withdrawal", "Retiradas"),
     ("input_purchase", "Compras de insumos"),
@@ -226,6 +233,7 @@ fn action_word<'a>(resource: &str, action: &'a str) -> &'a str {
         (_, "delete") => "Remover",
         (_, "use") => "Usar",
         (_, "post") => "Lançar",
+        (_, "negotiate") => "Negociar",
         _ => action,
     }
 }
@@ -383,6 +391,21 @@ mod tests {
     }
 
     #[test]
+    fn the_pay_permissions_read_in_words_after_the_bills() {
+        assert_eq!(
+            permissions(
+                Role::Restricted,
+                &codes(&[
+                    "salary:read",
+                    "settlement:read",
+                    "title_without_salary:read"
+                ])
+            ),
+            "Contas a pagar e a receber, sem os salários: Ver; Salário de cada pessoa: Ver; Baixas: Ver"
+        );
+    }
+
+    #[test]
     fn the_shareholder_account_permissions_read_as_their_screen_labels() {
         assert_eq!(
             permissions(
@@ -390,6 +413,17 @@ mod tests {
                 &codes(&["shareholder_account:post", "shareholder_account:read"])
             ),
             "Conta corrente de sócios: Ver, Lançar"
+        );
+    }
+
+    #[test]
+    fn the_price_permission_reads_in_words_after_the_lousa() {
+        assert_eq!(
+            permissions(
+                Role::Restricted,
+                &codes(&["price:negotiate", "freight:read", "board_price:read"])
+            ),
+            "Lousa: Ver; Preço: Negociar; Fretes: Ver"
         );
     }
 

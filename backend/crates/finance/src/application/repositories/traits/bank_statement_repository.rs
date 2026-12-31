@@ -39,6 +39,7 @@ pub enum SystemOrigin {
     Intercompany,
     CardBill,
     CardRefund,
+    CreditReturn,
 }
 
 impl SystemOrigin {
@@ -50,6 +51,7 @@ impl SystemOrigin {
             SystemOrigin::Intercompany => "intercompany",
             SystemOrigin::CardBill => "card_bill",
             SystemOrigin::CardRefund => "card_refund",
+            SystemOrigin::CreditReturn => "credit_return",
         }
     }
 }
@@ -212,10 +214,13 @@ pub trait BankStatementRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<StatementWrite<MatchWrite>, RepositoryError>;
 
+    /// Its pairs are excluded too, or an equal date and value would match again by itself.
     async fn remove_match(
         &self,
         statement: &BankStatement,
         match_id: Uuid,
+        by: Uuid,
+        at: DateTime<Utc>,
         action: &ActionPerformed,
     ) -> Result<StatementWrite<bool>, RepositoryError>;
 

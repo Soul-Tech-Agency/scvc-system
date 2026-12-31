@@ -15,8 +15,6 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 
 vi.setConfig({ testTimeout: 90_000 });
 
-const FIXED =
-  "As guias (DARF e FGTS) serão registradas aqui numa próxima atualização. Por enquanto os encargos mostram o valor estimado pelo perfil do empregador.";
 const october = aRunSummary({ id: "run-oct", competence: "2026-10-01" });
 
 beforeEach(() => {
@@ -28,13 +26,12 @@ afterEach(() => {
 });
 
 describe("ChargesPage", () => {
-  it("shows the estimate per group with 'Sem guia', the fixed line and the withholdings, read-only", async () => {
+  it("shows the estimate per group with 'Sem guia' and the withholdings, read-only for who only reads", async () => {
     const served = serveCharges(aCharges(), { runs: [october] });
-    const { container } = renderPayrollPage(<ChargesPage />);
+    const { container } = renderPayrollPage(<ChargesPage />, { membership: restrictedTo("payroll:read") });
 
     const table = await screen.findByRole("table", { name: "Encargos estimados e guias de 10/2026" });
     expect(served.competences[0]).toBe("2026-10-01");
-    expect(screen.getByText(FIXED)).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "folha Mensal de 10/2026" })).toHaveAttribute("href", "/folha/run-oct");
     expect(screen.getByRole("link", { name: "perfil do empregador de 01/2026" })).toHaveAttribute("href", "/folha/configuracoes");
 
@@ -46,7 +43,6 @@ describe("ChargesPage", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3);
 
     const withholdings = screen.getByRole("table", { name: "Retenções dos funcionários em 10/2026" });
-    // N1: the table scrolls in its own named, focusable region (axe scrollable-region-focusable).
     expect(withholdings.parentElement).toBe(screen.getByRole("region", { name: "Retenções dos funcionários em 10/2026" }));
     expect(withholdings.parentElement).toHaveAttribute("tabindex", "0");
     expect(within(withholdings).getByRole("row", { name: /INSS descontado/ })).toHaveTextContent("R$ 1.612,49");
@@ -126,7 +122,7 @@ describe("ChargesPage", () => {
       "/financeiro/contas-a-pagar/t1",
     );
     expect(screen.getByText("Guia sem discriminação por código de receita.")).toBeInTheDocument();
-    expect(screen.getByText(FIXED)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /guia/i })).not.toBeInTheDocument();
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 

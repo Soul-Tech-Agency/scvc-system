@@ -7,20 +7,17 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::Repositories;
-use super::document::{may_attach, sees_payroll};
+use super::document::{hidden_partners, may_attach, sees_payroll};
 use super::invalid;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::document_repository::TargetInfo;
 use crate::enterprise::entities::contract_attachment::{
     LIMIT as CONTRACT_LIMIT, limit_reached as contract_limit_reached,
 };
-use crate::enterprise::entities::document::{
-    LIMIT_PER_TARGET, LinkTarget, limit_reached, settlement_reversed,
-};
+use crate::enterprise::entities::document::{LinkTarget, limit_reached, settlement_reversed};
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 
 pub const MAX_IDS: usize = 50;
-pub const LIMIT: i64 = LIMIT_PER_TARGET;
 
 const TITLE_TYPES: [DocType; 6] = [
     DocType::NotaFiscal,
@@ -151,6 +148,7 @@ pub enum TargetLabelData {
     Title {
         kind: String,
         description: String,
+        partner_id: Option<Uuid>,
         partner_name: Option<String>,
     },
     Settlement {
@@ -160,12 +158,14 @@ pub enum TargetLabelData {
         title_id: Uuid,
         title_kind: String,
         title_description: String,
+        partner_id: Option<Uuid>,
         partner_name: Option<String>,
     },
     Contract {
         kind: String,
         number: Option<String>,
         status: &'static str,
+        partner_id: Option<Uuid>,
         partner_name: Option<String>,
     },
 }
@@ -266,10 +266,11 @@ impl ListAttachTargetsUseCase {
         let infos = documents.targets(company_id, &links).await?;
         let labels = documents.target_labels(company_id, &links).await?;
         let payroll_ok = sees_payroll(actor);
+        let hidden_partners = hidden_partners(self.partners.as_ref(), actor).await?;
         let title_ids: Vec<Uuid> = infos.iter().filter_map(|info| info.title_id).collect();
         let restricted: HashMap<Uuid, bool> = if !payroll_ok {
             documents
-                .title_documents(company_id, &title_ids)
+                .title_documents(company_id, &title_ids, &hidden_partners, payroll_ok)
                 .await?
                 .into_iter()
                 .map(|(id, found)| (id, found.restricted))
@@ -341,6 +342,7 @@ impl ListAttachTargetsUseCase {
                 } else {
                     "open"
                 },
+                partner_id: None,
                 partner_name: None,
             }),
         };
@@ -364,11 +366,23 @@ impl ListAttachTargetsUseCase {
         }
         let names = self.partners.names(company_id, &ids).await?;
         for (target, partner) in entries.iter_mut() {
-            let name = partner.and_then(|id| names.get(&id).cloned());
+            let named = partner.and_then(|id| names.get(&id).map(|name| (id, name.clone())));
             match &mut target.label {
-                Some(TargetLabelData::Title { partner_name, .. })
-                | Some(TargetLabelData::Settlement { partner_name, .. })
-                | Some(TargetLabelData::Contract { partner_name, .. }) => *partner_name = name,
+                Some(TargetLabelData::Title {
+                    partner_id,
+                    partner_name,
+                    ..
+                })
+                | Some(TargetLabelData::Settlement {
+                    partner_id,
+                    partner_name,
+                    ..
+                })
+                | Some(TargetLabelData::Contract {
+                    partner_id,
+                    partner_name,
+                    ..
+                }) => (*partner_id, *partner_name) = named.unzip(),
                 None => {}
             }
         }
@@ -441,7 +455,7 @@ fn entry_of(
             TargetState::Reversed,
             Some(domain_message(settlement_reversed())),
         )
-    } else if info.visible_links >= LIMIT {
+    } else if info.is_full(false) {
         (TargetState::Full, Some(domain_message(limit_reached())))
     } else {
         (TargetState::Ok, None)
@@ -454,11 +468,13 @@ fn entry_of(
             title_id,
             title_kind: label.title_kind.clone(),
             title_description: label.title_description.clone(),
+            partner_id: None,
             partner_name: None,
         },
         _ => TargetLabelData::Title {
             kind: label.title_kind.clone(),
             description: label.title_description.clone(),
+            partner_id: None,
             partner_name: None,
         },
     };

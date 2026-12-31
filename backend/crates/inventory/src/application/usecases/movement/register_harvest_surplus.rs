@@ -5,17 +5,18 @@ use shared_kernel::events::{
     EventEnvelope, HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected,
     InboxEntry,
 };
+use shared_kernel::text::harvest_text;
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    HARVEST_NOT_FOUND, INVALID, Outcome, PRODUCT_NOT_FOUND, insufficient_stock, movement_action,
-    movement_registered, not_after_now, unavailable_code,
+    HARVEST_NOT_FOUND, INVALID, Outcome, PERIOD_CLOSED, PRODUCT_NOT_FOUND, insufficient_stock,
+    movement_action, movement_registered, not_after_now, unavailable_code,
 };
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, NegativeBalance, Registration,
+    AcceptedByFinance, MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -124,7 +125,10 @@ impl RegisterHarvestSurplusUseCase {
         }
 
         let occurred_at = not_after_now(request.occurred_at);
-        let reason = format!("Sobra técnica do fechamento da safra {}", harvest.name());
+        let reason = format!(
+            "Sobra técnica do fechamento da {}",
+            harvest_text(harvest.name())
+        );
         let mut adjustments = Vec::with_capacity(items.len());
         for (item, product) in items.iter().zip(&products) {
             let Ok(adjustment) = Movement::new(MovementDraft {
@@ -168,7 +172,12 @@ impl RegisterHarvestSurplusUseCase {
         };
         match self
             .movement_repository
-            .register(&adjustments, Some(&request.inbox), &records)
+            .register_accepted(
+                AcceptedByFinance::HarvestClosing,
+                &adjustments,
+                &request.inbox,
+                &records,
+            )
             .await?
         {
             Registration::Registered(saved, _) => Ok(RegisterHarvestSurplusResponse {
@@ -178,6 +187,7 @@ impl RegisterHarvestSurplusUseCase {
                 self.reject(actor, &request, unavailable_code(entity)).await
             }
             Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
+            Registration::PeriodClosed(_) => self.reject(actor, &request, PERIOD_CLOSED).await,
             Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
                 Err(insufficient_stock())
             }

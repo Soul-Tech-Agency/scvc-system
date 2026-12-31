@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
@@ -29,6 +31,14 @@ impl inventory::HarvestClosingDirectory for FinanceHarvestClosingDirectory {
 
     async fn all_in_force(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
         Ok(finance::find_closed_harvest_ids(&self.pool, company_id).await?)
+    }
+
+    async fn stock_kept(
+        &self,
+        company_id: Uuid,
+        harvest_ids: &[Uuid],
+    ) -> Result<HashMap<(Uuid, Uuid), i64>, UseCaseError> {
+        Ok(finance::find_closing_stocks(&self.pool, company_id, harvest_ids).await?)
     }
 }
 

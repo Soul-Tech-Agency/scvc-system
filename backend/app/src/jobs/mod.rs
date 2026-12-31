@@ -14,6 +14,7 @@ mod invoice_import_expiry;
 mod invoice_import_zips;
 mod notes_in_processing;
 mod request_keys;
+mod routine_runs;
 mod run_pool;
 mod salary_launch;
 mod scale_auto_reversal_summaries;
@@ -24,6 +25,7 @@ mod stream_watch;
 mod ticket_alerts;
 mod ticket_reposts;
 mod ticket_stock;
+mod time_clock_invitations;
 mod unconfirmed_users;
 #[cfg(test)]
 mod unfinished_runs_tests;
@@ -66,8 +68,8 @@ const QUICK_RUN_AT_MOST: Duration = Duration::from_secs(2 * 60);
 const EXTERNAL_RUN_EXPECTED_WITHIN: Duration = Duration::from_secs(15 * 60);
 const LONG_RUN_EXPECTED_WITHIN: Duration = Duration::from_secs(2 * 60 * 60);
 /// How many jobs of one lane run at once. A run holds the connection of its lock while its usecase
-/// takes others from the same pool, so what all the lanes hold, plus the outbox dispatcher, must
-/// stay below `MIN_DATABASE_MAX_CONNECTIONS`.
+/// takes others from the same pool, so what all the lanes hold, plus the two outbox dispatchers,
+/// must stay below `MIN_DATABASE_MAX_CONNECTIONS`.
 const RUNS_PER_LANE: usize = 1;
 
 type RunFuture = Pin<Box<dyn Future<Output = Result<usize, UseCaseError>> + Send>>;
@@ -298,10 +300,12 @@ pub fn all(
         expired_documents::job(gateways.file_storage.clone()),
         expired_statements::job(),
         upload_sessions::job(gateways.file_storage.clone()),
+        routine_runs::job(),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
         employee_terminations::daily(chrono::Utc::now()),
         employee_terminations::at_startup(),
+        time_clock_invitations::job(),
     ];
     if cameras_enabled {
         jobs.push(stream_event_cleanup::job(chrono::Utc::now()));
@@ -589,6 +593,7 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
+            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         }
     }
 
@@ -629,10 +634,12 @@ mod tests {
                 ("expired_documents", DAY),
                 ("expired_statements", DAY),
                 ("upload_sessions", 5 * MINUTE),
+                ("routine_runs", 15 * MINUTE),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
                 ("employee_terminations", DAY),
                 ("employee_terminations_startup", DAY),
+                ("time_clock_invitations", DAY),
                 ("stream_event_cleanup", DAY),
             ]
         );
@@ -875,6 +882,7 @@ mod tests {
                 "scale_removals",
                 "ticket_alerts",
                 "scheduled_company_purges",
+                "routine_runs",
                 "employee_terminations",
                 "employee_terminations_startup",
             ]
@@ -1015,10 +1023,9 @@ mod tests {
     #[sqlx::test]
     async fn every_job_at_once_never_makes_a_request_wait_a_second(pool: PgPool) {
         let pool = small_pool(&pool).await;
-        let listener = pool.acquire().await.unwrap();
-        let dispatcher = tokio::spawn({
-            let pool = pool.clone();
-            async move {
+        let listeners = [pool.acquire().await.unwrap(), pool.acquire().await.unwrap()];
+        let dispatchers = [pool.clone(), pool.clone()].map(|pool| {
+            tokio::spawn(async move {
                 for _ in 0..40 {
                     let tx = pool.begin().await.unwrap();
                     sqlx::query("SELECT pg_sleep(0.02)")
@@ -1027,7 +1034,7 @@ mod tests {
                         .unwrap();
                     tx.commit().await.unwrap();
                 }
-            }
+            })
         });
         let stop = CancellationToken::new();
         let requests: Vec<JoinHandle<Duration>> = (0..8)
@@ -1061,7 +1068,12 @@ mod tests {
             .enumerate()
             .map(|(index, name)| {
                 let lane = [Lane::Quick, Lane::External, Lane::Long][index % 3];
-                working_job(name, lane, done.clone())
+                let job = working_job(name, lane, done.clone());
+                if lane == Lane::Quick {
+                    job.quick()
+                } else {
+                    job
+                }
             })
             .collect();
         let handles = start(pool.clone(), jobs, shutdown.clone());
@@ -1075,8 +1087,10 @@ mod tests {
         for request in requests {
             slowest = slowest.max(request.await.unwrap());
         }
-        dispatcher.await.unwrap();
-        drop(listener);
+        for dispatcher in dispatchers {
+            dispatcher.await.unwrap();
+        }
+        drop(listeners);
         shutdown.cancel();
         for handle in handles {
             handle.await.unwrap();

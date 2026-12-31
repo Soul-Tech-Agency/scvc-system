@@ -1,31 +1,41 @@
 pub mod attach;
 pub mod cancel;
+pub mod check_corrections;
 pub mod check_processing;
+pub mod correct;
+pub mod correction_file;
+pub mod correction_preview;
 pub mod detail;
 pub mod download;
 pub mod file_content;
+pub mod future_delivery;
 pub mod get;
 pub mod hand_restore;
 pub mod issue;
 pub mod issuing;
+pub mod link_purchase;
 pub mod list;
 pub mod maintenance;
 pub mod partner_draft;
 pub mod payroll;
 pub mod preview;
+pub mod purchase_draft;
 pub mod purge;
 pub mod received_xml;
+pub mod recipients;
 pub mod remove;
 pub mod retry;
+pub mod ticket;
 pub mod update;
 pub mod xml_depth;
 
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
-use shared_kernel::UseCaseError;
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use self::issuing::document_sent_to;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::invoice_repository::{
@@ -108,9 +118,11 @@ pub fn invoice_json(invoice: &Invoice) -> Value {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InvoiceLabels {
     pub tax_rules: HashMap<Uuid, String>,
-    pub recipients: HashMap<Uuid, String>,
+    pub recipients: HashMap<Uuid, (Uuid, String)>,
+    pub recipient_units: HashMap<Uuid, String>,
     pub files: HashMap<Uuid, Vec<FileInfo>>,
     pub details: HashMap<Uuid, ReceivedDetails>,
+    pub late_remarks: HashMap<Uuid, String>,
 }
 
 impl InvoiceLabels {
@@ -119,8 +131,23 @@ impl InvoiceLabels {
         self.tax_rules.get(&id).map(String::as_str)
     }
 
+    pub fn late_remark(&self, invoice: &Invoice) -> Option<&str> {
+        self.late_remarks.get(&invoice.id()).map(String::as_str)
+    }
+
     pub fn recipient(&self, invoice: &Invoice) -> Option<&str> {
-        self.recipients.get(&invoice.id()).map(String::as_str)
+        self.recipients
+            .get(&invoice.id())
+            .map(|(_, name)| name.as_str())
+    }
+
+    pub fn recipient_id(&self, invoice: &Invoice) -> Option<Uuid> {
+        self.recipients.get(&invoice.id()).map(|(id, _)| *id)
+    }
+
+    /// The branch of the sale's buyer that the note went to (#139).
+    pub fn recipient_unit(&self, invoice: &Invoice) -> Option<&str> {
+        self.recipient_units.get(&invoice.id()).map(String::as_str)
     }
 
     pub fn details(&self, invoice: &Invoice) -> Option<&ReceivedDetails> {
@@ -175,12 +202,13 @@ pub struct LabelSources<'a> {
 
 pub async fn load_labels(
     sources: LabelSources<'_>,
-    company_id: Uuid,
+    actor: &Actor,
     invoices: &[Invoice],
 ) -> Result<InvoiceLabels, UseCaseError> {
     if invoices.is_empty() {
         return Ok(InvoiceLabels::default());
     }
+    let company_id = actor.company_id();
     let ids: Vec<Uuid> = invoices.iter().map(Invoice::id).collect();
     let files = sources.invoices.files(company_id, &ids).await?;
     let received: Vec<Uuid> = invoices
@@ -189,6 +217,7 @@ pub async fn load_labels(
         .map(Invoice::id)
         .collect();
     let details = sources.invoices.details(company_id, &received).await?;
+    let late_remarks = sources.invoices.late_remarks(company_id, &received).await?;
 
     let rule_ids = unique(
         invoices
@@ -208,15 +237,15 @@ pub async fn load_labels(
             .collect()
     };
 
-    let sale_of: Vec<(Uuid, Uuid)> = invoices
+    let sale_of: Vec<(&Invoice, Uuid)> = invoices
         .iter()
-        .filter(|invoice| invoice.issue().is_some())
         .filter_map(|invoice| match invoice.operation() {
-            Some(InvoiceOperation::Sale(sale_id)) => Some((invoice.id(), sale_id)),
+            Some(InvoiceOperation::Sale(sale_id)) => Some((invoice, sale_id)),
             _ => None,
         })
         .collect();
     let mut recipients = HashMap::new();
+    let mut recipient_units = HashMap::new();
     if !sale_of.is_empty() {
         let sale_ids = unique(sale_of.iter().map(|(_, sale_id)| *sale_id).collect());
         let buyers: HashMap<Uuid, Uuid> = sources
@@ -226,15 +255,24 @@ pub async fn load_labels(
             .into_iter()
             .filter_map(|sale| sale.buyer_id.map(|buyer| (sale.id, buyer)))
             .collect();
-        let names = partners(
-            sources.partners,
-            company_id,
-            buyers.values().copied().collect(),
-        )
-        .await?;
-        for (invoice_id, sale_id) in sale_of {
-            if let Some(partner) = buyers.get(&sale_id).and_then(|buyer| names.get(buyer)) {
-                recipients.insert(invoice_id, partner.name.clone());
+        let buyer_ids = unique(buyers.values().copied().collect());
+        let names = partners(sources.partners, company_id, buyer_ids.clone()).await?;
+        let documents = if actor.has("partner:read") {
+            sources.partners.documents(company_id, &buyer_ids).await?
+        } else {
+            Vec::new()
+        };
+        for (invoice, sale_id) in sale_of {
+            let Some(buyer) = buyers.get(&sale_id) else {
+                continue;
+            };
+            if let Some(partner) = names.get(buyer).filter(|_| invoice.issue().is_some()) {
+                recipients.insert(invoice.id(), (*buyer, partner.name.clone()));
+            }
+            if let Some(unit) = document_sent_to(&documents, *buyer, invoice.recipient_document())
+                .and_then(|document| document.unit_name.clone())
+            {
+                recipient_units.insert(invoice.id(), unit);
             }
         }
     }
@@ -242,8 +280,10 @@ pub async fn load_labels(
     Ok(InvoiceLabels {
         tax_rules,
         recipients,
+        recipient_units,
         files,
         details,
+        late_remarks,
     })
 }
 
@@ -254,6 +294,8 @@ mod hotfix_xml_qa_tests;
 mod numbering_tests;
 #[cfg(test)]
 mod partner_incomplete_qa_tests;
+#[cfg(test)]
+mod recipients_tests;
 #[cfg(test)]
 mod vehicles_tests;
 #[cfg(test)]

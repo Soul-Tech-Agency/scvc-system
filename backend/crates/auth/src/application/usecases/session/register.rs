@@ -9,14 +9,16 @@ use shared_kernel::{Caller, UseCaseError};
 use tokio::time::Instant;
 
 use super::{PERSONAL_FIELDS, session_json};
-use crate::application::ports::user_directory::UserDirectory;
+use crate::application::ports::user_directory::{DirectoryUser, UserDirectory};
 use crate::application::repositories::traits::login_code_repository::{
     Attempt, LoginCodeRepository,
 };
 use crate::application::repositories::traits::session_repository::SessionRepository;
 use crate::application::usecases::answer_floor::{ANSWER_FLOOR, wait_out};
+use crate::application::usecases::lockout_protection::LockoutProtection;
 use crate::application::usecases::login_code;
 use crate::application::usecases::random_secret;
+use crate::enterprise::entities::login_activity::{LoginActivity, MAX_DELAY, Tried};
 use crate::enterprise::entities::login_code::invalid_code;
 use crate::enterprise::entities::session::Session;
 use crate::enterprise::value_objects::contact::Contact;
@@ -36,11 +38,13 @@ pub struct RegisterSessionRequest {
     pub code: String,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
+    pub device: Option<String>,
 }
 
 pub struct RegisterSessionResponse {
     pub data: Session,
     pub token: Secret,
+    pub device: Secret,
 }
 
 pub struct RegisterSessionUseCase {
@@ -49,6 +53,7 @@ pub struct RegisterSessionUseCase {
     user_directory: Arc<dyn UserDirectory>,
     code_secret: CodeSecret,
     refusal_floor: Duration,
+    lockout_protection: Option<Arc<LockoutProtection>>,
 }
 
 impl RegisterSessionUseCase {
@@ -64,7 +69,13 @@ impl RegisterSessionUseCase {
             user_directory,
             code_secret,
             refusal_floor: ANSWER_FLOOR,
+            lockout_protection: None,
         }
+    }
+
+    pub fn protected_by(mut self, lockout_protection: Option<Arc<LockoutProtection>>) -> Self {
+        self.lockout_protection = lockout_protection;
+        self
     }
 
     #[cfg(test)]
@@ -82,22 +93,26 @@ impl RegisterSessionUseCase {
         let contact = Contact::parse(&request.contact)?;
         match self.open(caller, &contact, &request).await {
             Ok(Ok(response)) => Ok(response),
-            Ok(Err(refusal)) => {
+            Ok(Err((refusal, delay))) => {
                 if refusal == Refusal::NotCompared {
                     black_box(self.code_secret.matches_dummy(black_box(&request.code)));
                 }
-                self.wait_out_refusal(started).await;
+                self.wait_out_refusal(started, delay).await;
                 Err(invalid_code().into())
             }
             Err(error) => {
-                self.wait_out_refusal(started).await;
+                self.wait_out_refusal(started, Duration::ZERO).await;
                 Err(error)
             }
         }
     }
 
-    async fn wait_out_refusal(&self, started: Instant) {
-        wait_out(started, self.refusal_floor, "login refusal").await;
+    async fn wait_out_refusal(&self, started: Instant, delay: Duration) {
+        let delay = delay.max(self.refusal_floor);
+        match &self.lockout_protection {
+            Some(protection) => protection.wait_out(started, delay, "login refusal").await,
+            None => wait_out(started, delay, "login refusal").await,
+        }
     }
 
     async fn open(
@@ -105,15 +120,37 @@ impl RegisterSessionUseCase {
         caller: &Caller,
         contact: &Contact,
         request: &RegisterSessionRequest,
-    ) -> Result<Result<RegisterSessionResponse, Refusal>, UseCaseError> {
-        let Some(user) = self
+    ) -> Result<Result<RegisterSessionResponse, (Refusal, Duration)>, UseCaseError> {
+        let user = self
             .user_directory
             .find_by_contact(contact)
             .await?
-            .filter(|user| user.logs_in_with(contact))
-        else {
-            return Ok(Err(Refusal::NotCompared));
+            .filter(|user| user.logs_in_with(contact));
+        let (counted_try, delay) = match &self.lockout_protection {
+            Some(protection) => {
+                let user_id = user.as_ref().map(|user| user.id);
+                let (ip, device) = (request.ip.as_deref(), request.device.as_deref());
+                match protection.count_login(contact, user_id, ip, device).await? {
+                    (_, Tried::Locked) => return Ok(Err((Refusal::NotCompared, MAX_DELAY))),
+                    (activity, Tried::Counted { delay }) => (Some(activity), delay),
+                }
+            }
+            None => (None, Duration::ZERO),
         };
+        let Some(user) = user else {
+            return Ok(Err((Refusal::NotCompared, delay)));
+        };
+        let opened = self.open_for(caller, &user, counted_try, request).await?;
+        Ok(opened.map_err(|refusal| (refusal, delay)))
+    }
+
+    async fn open_for(
+        &self,
+        caller: &Caller,
+        user: &DirectoryUser,
+        counted_try: Option<LoginActivity>,
+        request: &RegisterSessionRequest,
+    ) -> Result<Result<RegisterSessionResponse, Refusal>, UseCaseError> {
         let now = Utc::now();
 
         let Some(mut code) = self
@@ -123,6 +160,7 @@ impl RegisterSessionUseCase {
             .into_iter()
             .filter(|code| code.is_usable(now))
             .max_by_key(|code| (code.created_at(), code.id()))
+            .map(|code| code.tried_by(counted_try))
         else {
             return Ok(Err(Refusal::NotCompared));
         };
@@ -148,12 +186,17 @@ impl RegisterSessionUseCase {
         }
 
         let token = random_secret()?;
+        let device = match request.device.as_deref().and_then(Secret::parse) {
+            Some(device) => device,
+            None => random_secret()?,
+        };
         let session = Session::new(
             user.id,
             token.hash(),
             request.ip.as_deref(),
             request.user_agent.as_deref(),
-        )?;
+        )?
+        .with_device(device.hash());
         let events = match code.purpose() {
             LoginCodePurpose::SignUp => vec![EventEnvelope::new(
                 caller,
@@ -180,6 +223,7 @@ impl RegisterSessionUseCase {
         Ok(Ok(RegisterSessionResponse {
             data: session,
             token,
+            device,
         }))
     }
 }
@@ -194,11 +238,14 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::application::ports::user_directory::DirectoryUser;
+    use crate::application::repositories::fakes::login_activity_repository::FakeLoginActivityRepository;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
     use crate::application::usecases::fixtures::{
-        SlowDirectory, ana, anonymous, code_secret, directory_user,
+        OFFICE, SlowDirectory, ana, anonymous, code_secret, directory_user, lockout_protection,
+        tries_from, tries_on,
     };
+    use crate::application::usecases::session::list::tests::session_of;
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
     use crate::enterprise::value_objects::login_code::code::Code;
 
@@ -261,6 +308,7 @@ mod tests {
             code: code.to_string(),
             ip: Some("203.0.113.7".to_string()),
             user_agent: Some("Mozilla/5.0".to_string()),
+            device: None,
         }
     }
 
@@ -294,6 +342,37 @@ mod tests {
         assert_eq!(setup.sessions.stored(session.id()).as_ref(), Some(session));
         assert!(setup.codes.stored(code.id()).unwrap().used_at().is_some());
         assert!(setup.sessions.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_login_keeps_the_browser_it_came_from_and_names_a_new_one() {
+        let kept = random_secret().unwrap();
+        for (brought, keeps) in [
+            (Some(kept.as_str()), true),
+            (Some("malformed"), false),
+            (None, false),
+        ] {
+            let user = ana();
+            let setup = setup(
+                vec![user.clone()],
+                vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+            );
+
+            let response = setup
+                .usecase
+                .handle(
+                    &anonymous(),
+                    RegisterSessionRequest {
+                        device: brought.map(str::to_string),
+                        ..request("ana@example.com", "123456")
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.device == kept, keeps, "{brought:?}");
+            assert_eq!(response.data.device_hash(), Some(&response.device.hash()));
+        }
     }
 
     #[tokio::test]
@@ -385,7 +464,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn audits_the_session_with_its_personal_fields_and_never_the_token() {
+    async fn audits_the_session_with_its_personal_fields_and_never_the_token_or_the_browser() {
         let user = ana();
         let setup = setup(
             vec![user.clone()],
@@ -405,6 +484,8 @@ mod tests {
         assert_eq!(action.subject_ids, [user.id]);
         let after = action.after.as_ref().unwrap().to_string();
         assert!(!after.contains(response.token.as_str()));
+        assert!(!after.contains(response.device.as_str()));
+        assert!(!after.contains(response.device.hash().as_str()));
         assert!(!after.contains("123456"));
     }
 
@@ -1008,6 +1089,7 @@ mod tests {
                     code: "123456".to_string(),
                     ip: None,
                     user_agent: None,
+                    device: None,
                 },
             )
             .await
@@ -1072,7 +1154,7 @@ mod tests {
     async fn refusal_of(contact: &str, code: &str) -> (Refusal, usize, Duration) {
         let setup = timed_setup();
         let contact = Contact::parse(contact).unwrap();
-        let refusal = setup
+        let (refusal, _) = setup
             .usecase
             .open(&anonymous(), &contact, &request(contact.as_str(), code))
             .await
@@ -1223,6 +1305,192 @@ mod tests {
 
         assert!(!finished_halfway);
         assert_invalid_code(result);
+    }
+
+    fn protected(
+        users: Vec<DirectoryUser>,
+        codes: Vec<LoginCode>,
+        sessions: Vec<Session>,
+        tries: Vec<LoginActivity>,
+    ) -> (Setup, Arc<FakeLoginActivityRepository>) {
+        let activity = Arc::new(FakeLoginActivityRepository::with(tries, vec![]));
+        let codes = FakeLoginCodeRepository::with(codes).protected_by(activity.clone());
+        let codes = Arc::new(codes);
+        let sessions = Arc::new(FakeSessionRepository::with_codes(codes.clone(), sessions));
+        let usecase = RegisterSessionUseCase::new(
+            codes.clone(),
+            sessions.clone(),
+            Arc::new(FakeUserDirectory::with(users)),
+            code_secret(),
+        )
+        .protected_by(lockout_protection(&activity, &sessions));
+        let setup = Setup {
+            codes,
+            sessions,
+            usecase,
+        };
+        (setup, activity)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wrong_tries_wait_longer_and_longer_for_an_account_and_for_an_unknown_contact_alike() {
+        let user = ana();
+        for contact in ["ana@example.com", "ninguem@example.com"] {
+            let code = code_for(&user, LoginCodePurpose::Login, "123456");
+            let (setup, _) = protected(vec![user.clone()], vec![code], vec![], vec![]);
+
+            for seconds in [1, 1, 1, 1, 1, 2, 4, 8, 16, 30, 30] {
+                let started = Instant::now();
+                let result = setup
+                    .usecase
+                    .handle(&anonymous(), request(contact, "000000"))
+                    .await;
+
+                assert_invalid_code(result);
+                assert_eq!(started.elapsed(), ONE_SECOND * seconds, "{contact}");
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_eleventh_wrong_try_of_an_address_waits_whatever_the_contact() {
+        let (setup, _) = protected(vec![ana()], vec![], vec![], tries_from(OFFICE, 10));
+        let started = Instant::now();
+
+        let result = setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com", "000000"))
+            .await;
+
+        assert_invalid_code(result);
+        assert_eq!(started.elapsed(), ONE_SECOND * 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_right_code_is_answered_at_once_however_many_wrong_tries_the_account_had() {
+        let user = ana();
+        let (setup, activity) = protected(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+            vec![],
+            tries_on("ana@example.com", 40),
+        );
+        setup.codes.add_failed_tries(user.id, 40, Utc::now());
+        let started = Instant::now();
+
+        let result = setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com", "123456"))
+            .await;
+
+        assert!(result.is_ok());
+        assert_eq!(started.elapsed(), Duration::ZERO);
+        assert_eq!(activity.all().len(), 40);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn from_a_locked_address_no_code_is_compared_and_its_tries_do_not_rise() {
+        let user = ana();
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let (setup, activity) = protected(
+            vec![user],
+            vec![code.clone()],
+            vec![],
+            tries_from(OFFICE, 30),
+        );
+
+        for contact in ["ana@example.com", "ninguem@example.com"] {
+            let dummies = CodeSecret::dummy_comparisons();
+            let started = Instant::now();
+            let result = setup
+                .usecase
+                .handle(&anonymous(), request(contact, "123456"))
+                .await;
+
+            assert_invalid_code(result);
+            assert_eq!(started.elapsed(), ONE_SECOND * 30, "{contact}");
+            assert_eq!(CodeSecret::dummy_comparisons() - dummies, 1, "{contact}");
+        }
+        assert_eq!(setup.codes.stored(code.id()).unwrap().attempts(), 0);
+        assert_eq!(activity.all().len(), 30);
+
+        let elsewhere = RegisterSessionRequest {
+            ip: Some("198.51.100.4".to_string()),
+            ..request("ana@example.com", "123456")
+        };
+        assert!(setup.usecase.handle(&anonymous(), elsewhere).await.is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_browser_that_signed_in_to_the_account_logs_in_from_a_locked_address() {
+        let user = ana();
+        let (known, made_up) = (random_secret().unwrap(), random_secret().unwrap());
+        let (setup, _) = protected(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+            vec![session_of(user.id).with_device(known.hash())],
+            tries_from(OFFICE, 30),
+        );
+        let with = |device: &Secret| RegisterSessionRequest {
+            device: Some(device.as_str().to_string()),
+            ..request("ana@example.com", "123456")
+        };
+
+        let refused = setup.usecase.handle(&anonymous(), with(&made_up)).await;
+        let opened = setup.usecase.handle(&anonymous(), with(&known)).await;
+
+        assert_invalid_code(refused);
+        assert!(opened.is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_wrong_tries_of_others_hold_back_a_new_browser_and_never_a_known_one() {
+        let user = ana();
+        let known = random_secret().unwrap();
+        let session = session_of(user.id).with_device(known.hash());
+        let tries = tries_on("ana@example.com", 10);
+        let (setup, _) = protected(vec![user], vec![], vec![session], tries);
+
+        for (device, seconds) in [(Some(known.as_str().to_string()), 1), (None, 30)] {
+            let started = Instant::now();
+            let wrong = RegisterSessionRequest {
+                device,
+                ..request("ana@example.com", "000000")
+            };
+
+            assert_invalid_code(setup.usecase.handle(&anonymous(), wrong).await);
+            assert_eq!(started.elapsed(), ONE_SECOND * seconds);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_forgets_its_own_try_and_a_known_browser_also_its_wrong_ones() {
+        let known = random_secret().unwrap();
+        for (device, left) in [(None, 2), (Some(known.as_str().to_string()), 0)] {
+            let user = ana();
+            let (setup, activity) = protected(
+                vec![user.clone()],
+                vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+                vec![session_of(user.id).with_device(known.hash())],
+                vec![],
+            );
+            let with = |code: &str| RegisterSessionRequest {
+                device: device.clone(),
+                ..request("ana@example.com", code)
+            };
+            for wrong in ["000000", "111111"] {
+                assert_invalid_code(setup.usecase.handle(&anonymous(), with(wrong)).await);
+            }
+
+            assert!(
+                setup
+                    .usecase
+                    .handle(&anonymous(), with("123456"))
+                    .await
+                    .is_ok()
+            );
+            assert_eq!(activity.all().len(), left, "{device:?}");
+        }
     }
 
     async fn refused_after(delay: Duration, fails: bool) -> (UseCaseError, Duration) {

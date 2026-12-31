@@ -18,7 +18,7 @@ The user: "Let's record only what is paid; could it be improved in the future?" 
 | Types | `Salário`, `Diária`, `Adiantamento (vale)`, `Hora extra`, `Férias`, `13º salário`, `Rescisão`, `Prêmio`, `Outros`, fixed | EmployeePaymentKind |
 | Diárias | a diarista is paid per day worked: a `Diária` payment carries the days it pays (half days allowed, "meia diária") and the amount paid; nothing computed from a rate; any type to any employee, the screen proposing `Diária` for a diarista | Employee payments |
 | INSS and FGTS | the monthly guide stays a manual payable to the government, not split per employee | Employee payments |
-| Advances | each one is a payment; the salary recorded is what was paid that day; nothing deducted | Employee payments |
+| Advances | each one is a payment; it comes off the automatic salary of its reference month while the salary has no payment (user, 2026-12-29, replaces "nothing deducted") | Employee payments |
 | Who sees the pay | "only who can see the finance": the payments' list needs `employee_payment:read`; the payables, settlements, transactions, and report show to whoever reads them, as any payable | Employee payments |
 | The employee's own payments on his phone | not now | out of scope |
 | Where it lives | `finance`: the payable is created in the same transaction, as for an input purchase | Employee payments |
@@ -48,10 +48,21 @@ Rules in [finance, employee payments](../../../backend/crates/finance/docs/emplo
 - **AC-11** Given a payment to the dryer operator recorded in the category the drying cost counts (e.g., "Salários da secagem"), then the drying cost counts it as it counts that category's other expenses ([drying, drying cost](../../../backend/crates/drying/docs/drying-cost.md)).
 - **AC-12** Both company kinds; nothing existing changes ([production data](../../../backend/docs/production-data.md)).
 - **AC-13** (backlog #74, scheduled salary, user 2026-11-04) Given an employee with a fixed salary ([employees](employees.md), AC-17 to AC-29), then each month's "Salário" is created by the system as an `EmployeePayment` (type `Salário`, month of reference = the previous month worked, see [employees](employees.md), AC-19; due date by the employee's rule) with its payable, with no "Já pago"; it is a system-generated payable and keeps its payee ([payables-without-payee](payables-without-payee.md), AC-3).
-- **AC-14** Given the system launched a month, when the clerk records a manual "Salário" for the same employee and month, then 409 `payment_exists` is **not** raised (several payments per month are allowed, as advances are); the screen warns "Já existe um salário lançado para 10/2026." **[recommended default, Q-P1]**.
+- **AC-14** Given the system launched a month, when the clerk records a manual "Salário" for the same employee and month, then 409 `payment_exists` is **not** raised (several payments per month are allowed, as advances are); the screen warns "Já existe um salário lançado para 10/2026." **[recommended default, Q-P1]**. When the launched one has any payment, the server asks before saving (AC-18 of [salary-advance-carry](salary-advance-carry.md), user 2026-12-30).
 - **AC-15** Given launched salary payables, then they show in "Pagamentos a funcionários" with an origin mark "Lançado automaticamente" and in "Contas a pagar" as any payable; settling one works as AC-2 for a payable already open.
 - **AC-16** Given a launch on a day the clerk already settled the month manually, then it is the clerk's duty to cancel the duplicate; the system never cancels a settled payable.
 - **AC-17** `titulos.csv` names these payables' origin "Pagamento a funcionário" (as AC-10); the export marks automatically launched ones in the payment CSV (`lancado_automaticamente`).
+- **AC-18** (user, 2026-12-29) Given a salary of 11/2026 launched automatically at R$ 3.000,00, when an "Adiantamento (vale)" of R$ 500,00 of 11/2026 is recorded, before or after the launch, then the payable shows R$ 2.500,00 with the lines "Salário bruto R$ 3.000,00" and "Vale -R$ 500,00"; canceling the vale gives the R$ 500,00 back while the salary has no payment; a raise changes the gross and the vale comes off once ([finance, employee payments](../../../backend/crates/finance/docs/employee-payments.md)).
+- **AC-19** Given the month's salary with any payment, when a vale is recorded or canceled, then the salary doesn't change; the form warns before and says how much to settle by hand.
+- **AC-20** Given a vale equal to or above the salary, then the payable keeps one cent and the screen shows the excess; nothing goes to another month.
+- **AC-21** Given a salary launched before this rule with a vale of its month, then nothing changes by itself: it shows "Há vale deste mês não descontado" and the button "Descontar".
+- **AC-22** (user, 2026-12-29) Given the automatic salary of R$ 3.000,00 with a vale of R$ 500,00, when "INSS" R$ 250,00 is typed as a discount and "Hora extra" R$ 100,00 as an addition in "Salários do mês", then the payable shows R$ 2.350,00 and the payment shows each line. No tax, rate or line is suggested.
+- **AC-23** Given discounts that leave less than one cent, then nothing is saved and the message says by how much they pass.
+- **AC-24** Given the month's salary with any payment, or one recorded by hand, then its row is only read. The screen opens with `employee_payment:read` and is changed with `employee_payment:create` too; the assistant has no access.
+- **AC-25** (user, 2026-12-29) Given "Todo mês" of an employee with 7,50% of the gross as a discount from 11/2026, then the automatic salary of R$ 3.000,00 of 11/2026 and later is launched with "7,50% de R$ 3.000,00", R$ 225,00 less; the percentage is always typed, none is suggested.
+- **AC-26** Given a change of what repeats from a chosen month, then the salaries launched already from that month on change, except one with any payment, and earlier months stay. A line may have a last month.
+
+- **AC-27** (user, 2026-12-29) Given an automatic salary of R$ 3.000,00 with no payment, when a manual Salário of R$ 1.000,00 of the same month is registered, then "O automático de R$ 3.000,00 será cancelado e R$ 2.000,00 deixam de aparecer em Contas a pagar." asks for a confirmation, and nothing is saved without it, by any client. The next months stay.
 
 ## Out of scope
 

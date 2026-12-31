@@ -23,9 +23,18 @@ pub async fn employee_partner_ids(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<party::EmployeePartner>, RepositoryError> {
-    let mut former_ids = staff::find_employee_partner_ids(pool, company_id).await?;
-    former_ids.extend(finance::find_employee_payment_partner_ids(pool, company_id).await?);
+    let former_ids = former_employee_partner_ids(pool, company_id).await?;
     party::find_employee_partners(pool, company_id, &former_ids).await
+}
+
+/// The partners with any employee record or any employee payment.
+pub async fn former_employee_partner_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    let mut ids = staff::find_employee_partner_ids(pool, company_id).await?;
+    ids.extend(finance::find_employee_payment_partner_ids(pool, company_id).await?);
+    Ok(ids)
 }
 
 fn ids_in(value: &Value, ids: &mut Vec<Uuid>) {
@@ -39,8 +48,9 @@ fn ids_in(value: &Value, ids: &mut Vec<Uuid>) {
 
 /// A write the assistant never runs (#111, AC-8c), in every scope: one that makes an employee or
 /// names one anywhere in its path or body, one on a payroll title or its settlements, or that
-/// links a document to one, one that sets a category's `is_payroll`, or a title in a payroll
-/// category; and one on a title made elsewhere when the scope doesn't follow the member.
+/// links a document to one, one that sets a category's `is_payroll`, or a title, an input
+/// purchase, a transaction or a drying cost item in a payroll category; and one on a title made
+/// elsewhere when the scope doesn't follow the member.
 async fn refused(
     pool: &PgPool,
     actor: &Actor,
@@ -64,13 +74,20 @@ async fn refused(
     ids_in(body, &mut ids);
     match segments.as_slice() {
         ["categories", ..] if body.get("is_payroll").is_some() => return Ok(true),
-        ["titles", ..] => {
-            if let Some(category_id) = id_of(&body["category_id"])
-                && finance::find_payroll_category_ids(pool, company_id)
-                    .await?
-                    .contains(&category_id)
-            {
-                return Ok(true);
+        ["titles" | "input-purchases" | "transactions" | "drying", ..] => {
+            let categories: Vec<Uuid> = body["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|item| &item["category_id"])
+                .chain([&body["category_id"]])
+                .filter_map(id_of)
+                .collect();
+            if !categories.is_empty() {
+                let payroll = finance::find_payroll_category_ids(pool, company_id).await?;
+                if categories.iter().any(|id| payroll.contains(id)) {
+                    return Ok(true);
+                }
             }
         }
         _ => {}

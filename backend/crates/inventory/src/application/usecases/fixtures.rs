@@ -13,7 +13,7 @@ use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 use crate::enterprise::value_objects::product::category::ProductCategory;
 use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
-use crate::enterprise::value_objects::product::sub_items::{FertilizerType, FuelType};
+use crate::enterprise::value_objects::product::sub_items::{FeedType, FertilizerType, FuelType};
 use shared_kernel::value_objects::MovementKind;
 
 pub fn owner(company_id: Uuid) -> Actor {
@@ -85,6 +85,27 @@ pub fn urea(company_id: Uuid) -> Product {
         company_id,
         "Ureia 46%",
         ProductCategory::Fertilizer(FertilizerType::Urea),
+        MeasurementUnit::Kilogram,
+    )
+    .unwrap()
+}
+
+pub fn seed(company_id: Uuid) -> Product {
+    Product::new(
+        company_id,
+        "Semente Exemplo",
+        ProductCategory::Seed(Crop::Soybean),
+        MeasurementUnit::Kilogram,
+    )
+    .unwrap()
+}
+
+/// The product the soybean's cleaning residue goes into.
+pub fn soybean_residue(company_id: Uuid) -> Product {
+    Product::new(
+        company_id,
+        "Resíduo de Soja",
+        ProductCategory::AnimalFeed(FeedType::SoybeanMeal),
         MeasurementUnit::Kilogram,
     )
     .unwrap()

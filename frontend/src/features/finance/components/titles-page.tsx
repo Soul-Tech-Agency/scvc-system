@@ -38,12 +38,14 @@ import {
   titleOriginLabel,
   type TitleKind,
 } from "../lib/labels";
-import { useCategoryChipName, usePartnerChipName, usePlantingChipName } from "../lib/filter-names";
+import { useCategoryChipName, useMachineChipName, usePartnerChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { cardBillPath, historyPath, newTitlePath, titleEditPath, titleHref, titleOriginPath } from "../lib/paths";
 import { peopleToReimburse } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
+import { useSettlementAdvice } from "../lib/settlement-advice";
+import { GUIDES_TEXTS, isEmptiedGuide } from "../lib/withholding-guides";
 import { TitleDocumentMarkers } from "../documents/components/document-indicators";
 import { DOCUMENT_FILTER_TEXTS, documentFilterChips, documentFilterEmpty, documentFilterParams } from "../documents/lib/filters";
 import { documentInfoOf } from "../documents/lib/info";
@@ -51,6 +53,7 @@ import { CategorySelect } from "./category-select";
 import { CardBillStateBadge } from "./card-bill-parts";
 import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
+import { MACHINE_TEXTS, MachineFilter } from "./machine-field";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { NotChargedDialog } from "./not-charged-dialog";
@@ -91,7 +94,7 @@ export const TITLES_TEXTS: Readonly<Record<TitleKind, KindTexts>> = {
     newLabel: "Nova conta a pagar",
     caption: "Lista de contas a pagar",
     emptyOpenText:
-      "Tudo o que a companhia tinha para pagar foi pago. As contas já pagas aparecem em «Situação: Pagas».",
+      "Tudo o que a companhia tinha para pagar foi pago. As contas já pagas aparecem em “Situação: Pagas”.",
     emptyNoneTitle: "Nenhuma conta a pagar ainda",
     emptyNoneText:
       "As contas a pagar nascem das compras de grão, dos insumos e dos fretes, ou você registra uma à mão.",
@@ -103,7 +106,7 @@ export const TITLES_TEXTS: Readonly<Record<TitleKind, KindTexts>> = {
     newLabel: "Nova conta a receber",
     caption: "Lista de contas a receber",
     emptyOpenText:
-      "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em «Situação: Recebidas».",
+      "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em “Situação: Recebidas”.",
     emptyNoneTitle: "Nenhuma conta a receber ainda",
     emptyNoneText:
       "As contas a receber nascem das vendas, das fixações e das retiradas, ou você registra uma à mão.",
@@ -143,6 +146,7 @@ const titleFilters = {
   origem: parseAsString,
   origem_id: parseAsString,
   plantio: parseAsString,
+  maquina: parseAsString,
   comprovante: parseAsStringLiteral(["sem", "com"] as const),
   nota: parseAsStringLiteral(["sem", "com"] as const),
   divergencia: parseAsStringLiteral(["com"] as const),
@@ -158,6 +162,7 @@ type FilterValues = {
   categoria: string | null;
   origem: string | null;
   plantio: string | null;
+  maquina: string | null;
   comprovante: "sem" | "com" | null;
   nota: "sem" | "com" | null;
   divergencia: "com" | null;
@@ -231,6 +236,15 @@ function DueCell({ title }: { title: Title }) {
   );
 }
 
+function ReversedAmount({ title, className }: { title: Title | null; className?: string }) {
+  if (!title?.reversed_amount) return null;
+  return (
+    <span className={cn("text-sm text-muted-foreground tabular-nums", className)}>
+      {`${GUIDES_TEXTS.reversed} ${formatMoney(title.reversed_amount)}`}
+    </span>
+  );
+}
+
 function useTitleActions(kind: TitleKind) {
   const canSettle = useCan("settlement:create");
   const canUpdate = useCan("title:update");
@@ -243,6 +257,7 @@ function useTitleActions(kind: TitleKind) {
   const canReadInputPurchase = useCan("input_purchase:read");
   const canReadCommissions = useCan("commission:read");
   const isOwner = useIsOwner();
+  const advice = useSettlementAdvice();
   const canReadOrigin: Readonly<Record<string, boolean>> = {
     purchase: canReadPurchase,
     sale: canReadSale,
@@ -261,7 +276,7 @@ function useTitleActions(kind: TitleKind) {
       title.origin !== "manual"
         ? generatedTitleHint(title.origin)
         : title.has_settlements
-          ? TITLES_COMMON_TEXTS.hasSettlements
+          ? advice(TITLES_COMMON_TEXTS.hasSettlements)
           : null;
     return [
       { kind: "link", label: "Ver conta", href: titleHref(title.id, kind) },
@@ -275,7 +290,9 @@ function useTitleActions(kind: TitleKind) {
             },
           ]
         : []),
-      ...(canUpdate ? [{ kind: "link" as const, label: "Editar", href: titleEditPath(title.id, kind) }] : []),
+      ...(canUpdate && !isEmptiedGuide(title)
+        ? [{ kind: "link" as const, label: "Editar", href: titleEditPath(title.id, kind) }]
+        : []),
       ...(origin && canReadOrigin[title.origin] ? [{ kind: "link" as const, label: "Ver origem", href: origin }] : []),
       ...(canSeeHistory
         ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
@@ -347,7 +364,10 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
   const withPlanting = useShowsPlanting() && kind === "payable";
   const [linkedPlanting] = useState(() => filters.plantio !== null);
   const plantingFilter = withPlanting ? filters.plantio : null;
-  const activeKeys = listedKeys.filter((key) => key !== "plantio" || plantingFilter !== null);
+  const machineFilter = withPlanting ? filters.maquina : null;
+  const activeKeys = listedKeys.filter(
+    (key) => (key !== "plantio" || plantingFilter !== null) && (key !== "maquina" || machineFilter !== null),
+  );
   const originOnly = filters.origem !== null && filters.origem_id !== null;
   const notChargedOnly = filters["nao-cobrado"] === "sim";
   const shownStatus: StatusFilter | null = filters.situacao ?? (originOnly || notChargedOnly ? "todas" : null);
@@ -362,6 +382,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
     ...(filters.origem ? { origin: filters.origem } : {}),
     ...(filters.origem && filters.origem_id ? { origin_id: filters.origem_id } : {}),
     ...(plantingFilter ? { planting_id: plantingFilter } : {}),
+    ...(machineFilter ? { machine_id: machineFilter } : {}),
     ...documentFilterParams(filters),
     ...(notChargedOnly ? { not_charged: true } : {}),
   };
@@ -378,6 +399,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
   const partnerChipName = usePartnerChipName(filters.parceiro);
   const categoryChipName = useCategoryChipName(filters.categoria);
   const plantingChipName = usePlantingChipName(plantingFilter);
+  const machineChipName = useMachineChipName(machineFilter);
   const actionsFor = useTitleActions(kind);
   const [removing, setRemoving] = useState<Title | null>(null);
   const [notCharging, setNotCharging] = useState<string | null>(null);
@@ -468,7 +490,12 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
       id: "amount",
       header: "Total",
       meta: { align: "right", className: "max-[90rem]:hidden" },
-      cell: (info) => <Money value={totalOf(info.row.original)} />,
+      cell: ({ row: { original } }) => (
+        <span className="flex flex-col items-end">
+          <Money value={totalOf(original)} />
+          <ReversedAmount title={original.title} />
+        </span>
+      ),
     }),
     helper.display({
       id: "open",
@@ -486,6 +513,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 <Money value={total} />
               </span>
             )}
+            <ReversedAmount title={original.title} className="min-[90rem]:hidden" />
           </span>
         );
       },
@@ -524,8 +552,10 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
               kind={kind}
               status={title.status}
               overdue={title.overdue}
+              difference={title.difference_amount}
               reverted={title.origin_status === "reverted"}
               notChargedAmount={listNotChargedAmount(title)}
+              offsetOnly={title.encontro_amount === title.settled_amount}
               origin={title.origin}
             />
           ),
@@ -596,6 +626,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
     categoria: filters.categoria,
     origem: filters.origem,
     plantio: plantingFilter,
+    maquina: machineFilter,
     comprovante: filters.comprovante,
     nota: filters.nota,
     divergencia: filters.divergencia,
@@ -612,7 +643,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
   const statusOptions = [
     { value: "overdue", label: "Vencidas" },
     { value: "settled", label: kindTexts.settledPlural },
-    ...(kind === "receivable" ? [{ value: "reversed", label: "Estornadas" }] : []),
+    { value: "reversed", label: "Estornadas" },
     { value: "todas", label: "Todas" },
   ];
   const originOptions = ORIGINS[kind].map((origin) => ({ value: origin, label: titleOriginLabel(origin) }));
@@ -674,6 +705,12 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
         value: linkedPlanting ? null : plantingChipName,
         onRemove: () => setFilters({ plantio: null }),
       },
+      {
+        key: "maquina",
+        label: MACHINE_TEXTS.label,
+        value: machineChipName,
+        onRemove: () => setFilters({ maquina: null }),
+      },
     ]),
     ...documentFilterChips(filters, setFilters),
     ...(notChargedOnly
@@ -681,7 +718,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
       : []),
   ];
   const moreActiveCount =
-    (filters.categoria ? 1 : 0) + (filters.origem ? 1 : 0) + (plantingFilter ? 1 : 0) +
+    (filters.categoria ? 1 : 0) + (filters.origem ? 1 : 0) + (plantingFilter ? 1 : 0) + (machineFilter ? 1 : 0) +
     (filters.comprovante ? 1 : 0) + (filters.nota ? 1 : 0) + (filters.divergencia ? 1 : 0) +
     (notChargedOnly ? 1 : 0);
 
@@ -750,6 +787,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
               <PlantingFilter value={draft.plantio} onChange={(plantio) => change({ plantio })} />
             </FilterField>
           ) : null}
+          {withPlanting ? <MachineFilter value={draft.maquina} onChange={(maquina) => change({ maquina })} /> : null}
           <FilterField kind="select">
             <FilterSelect
               label={DOCUMENT_FILTER_TEXTS.receipt.label}
@@ -790,7 +828,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
       )}
       moreActiveCount={moreActiveCount}
       chips={[...linkChips, ...filterChips]}
-      filterCount={9 + (withPlanting ? 1 : 0)}
+      filterCount={9 + (withPlanting ? 2 : 0)}
       activeCount={activeKeys.filter((key) => key !== "origem_id").length + (periodChanged ? 1 : 0)}
       isFiltered={isFiltered}
       onClear={clearAll}
@@ -869,12 +907,15 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 {"de "}
                 <Money value={title.amount} />
               </span>
+              <ReversedAmount title={title} />
               <TitleBadges
                 kind={kind}
                 status={title.status}
                 overdue={title.overdue}
+                difference={title.difference_amount}
                 reverted={title.origin_status === "reverted"}
                 notChargedAmount={listNotChargedAmount(title)}
+                offsetOnly={title.encontro_amount === title.settled_amount}
                 origin={title.origin}
               />
               <TitleDocumentMarkers info={documentInfoOf(title)} />

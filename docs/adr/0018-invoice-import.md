@@ -561,7 +561,7 @@ TOAST space is given back to Postgres by autovacuum. No `VACUUM FULL` is needed 
 | Note items (`det/prod`, quantities, NCM) | **not read** for anything in phase 1 | | no |
 | Remove, purge, retention purge | fiscal rows, objects | `ActionPerformed`, `FiscalNoteChanged` | no |
 
-**Rule for later work.** Any future "create a purchase / input purchase from a note" is out of scope (spec, Out of scope). It would need its own ADR, and the imported note's link must then never re-publish an operation's stock event.
+**Rule for later work.** Any future "create a purchase / input purchase from a note" is out of scope (spec, Out of scope). It would need its own ADR, and the imported note's link must then never re-publish an operation's stock event. For a grain purchase, that is [ADR 0060](0060-grain-purchase-from-a-note.md) (#154).
 
 **Tests that pin it:**
 
@@ -602,6 +602,8 @@ ADR 0016's `attaching_or_linking_a_document_never_moves_stock` covers attachment
 | `fiscal_invoice_import_confirm` | **write_s** | Importar notas do lote |
 | `finance_fiscal_note_title_draft` | read | Prévia da conta a partir das duplicatas |
 | `finance_title_from_fiscal_note` | **write_s** | Criar conta a partir das duplicatas |
+
+**Both `finance` rows stay `closed` for now (2026-12-30):** the create has no enricher in `mcp` yet, the preview leads nowhere without the create, and the catalog is close to its ceiling of 300,000 bytes. A person does it on the note's page.
 
 **Enrichers** (`mcp`):
 - **`fiscal_invoice_import_confirm`** reads `GET /invoice-imports/{id}` and lists one line per file: number, series, issuer name, total, and the result ("nova", "já importada", "já anexada à conta …", "removida: será restaurada", "recusada: motivo", "assinatura não verificada: só importa se você confirmar"). It adds the batch counts and sends `analysis_sha256`.
@@ -1678,7 +1680,7 @@ New error codes: none beyond `invoice_import_in_progress` (Amendment 2, M2) on t
    - `retained_until` and `retention_ended` are added to the note (A7 table).
    - `invoice_retained`'s message (Decision 14) becomes **"Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas."** "prazo legal" is not used anywhere.
    - **The counting stays undecided (user question U-1).** `shared_kernel::retention::COUNTING` (Amendment 2, L8) remains the single switch; this amendment does not change its value. Every place that shows or uses the period (`retained_until`, `invoice_retained`, the retention job's `purgeable_through`) goes through that module, so the user's answer is a one-line change.
-3. **A restored note does not get its link back: confirmed.** Removal deletes the operation link and records it in the audit's `before` (Decision 14). A restore, through the import (Decision 3, Amendment 2 H2/M3) or the hand attach (item 5), clears `deleted_at` only; it never re-creates `invoice_operations`. The member links again (`PATCH /invoices/{id}`), and the link suggestion (Decision 7) is computed again on `GET`. Test: `a_restored_note_comes_back_without_its_link`.
+3. **A restored note does not get its link back: confirmed.** Removal deletes the operation link and records it in the audit's `before` (Decision 14). A restore, through the import (Decision 3, Amendment 2 H2/M3) or the hand attach (item 5), clears `deleted_at` only; it never re-creates `invoice_operations`. The member links again (`PATCH /invoices/{id}`), and the link suggestion (Decision 7) is computed again on `GET`. Test: `a_restored_note_comes_back_without_its_link`. **Changed on 2026-12-31 for a purchase:** a removed note keeps the link to its purchase and comes back linked to it, unless that one was canceled ([note-to-purchase](../product/features/note-to-purchase.md), AC-47). Any other link is still deleted.
 4. **Amendment 2, M10's second-upgrade text** becomes **"Esta nota já foi atualizada por um XML e não aceita outra troca."** The behaviour (`already_imported`, no second superseded row) is unchanged.
 5. **A hand attach (`POST /invoices`) of a removed key** (Amendment 2, M3) restores the deterministic target note under the H2 lock, then treats what the form sent as follows, all in one transaction:
 
@@ -2072,3 +2074,13 @@ This section rules over G-7's table shape.
   - the job test also covers an `invoice:create`-only key, whose open batch stays `open`;
   - Torno's assertion `without_right = ["invoice:create"] -> false` is inverted.
 - Nothing changes in routes, OpenAPI, the catalogue, the frontend or the migrations.
+
+## Note 4 (2026-12-31): the link suggestion is on (backlog #182)
+
+Decision 7 was built except for its adapter, which answered no match. The adapter now reads `finance::find_matching_operations`, and [note-operation-suggestion](../product/features/note-operation-suggestion.md) settles the rule. What changes here:
+
+- **No bills (changes Decision 7).** A note can't be linked to one: `operation_ids(title)` is not integrated. So `fiscal` asks for none, and a bill is neither suggested nor counted.
+- **30 days (replaces L12's window for the suggestion).** Only what is up to 30 days before or after the note's date counts, as in the warning of an equal bill. `fiscal` drops the rest; the query has no window yet.
+- **The permission comes after counting (changes M3).** Each kind asks for its own: `purchase:read`, `input_purchase:read`, `freight:read`, `sale:read`. Filtering first would turn two matches into one, and suggest it as if it were the only one. When the only match can't be read there is no suggestion, with no generic text and no count.
+- **A full answer suggests nothing.** With `MAX_MATCHES` (20) operations that near, `finance` may have left others out.
+- **None once the note made an account** from its duplicatas: the link would answer 422 `invoice_has_title`. A page of the import still makes one search (Amendment 3, A4), plus one read of the account per suggested row that already has a note, at most 100, until `finance` answers for many notes at once.

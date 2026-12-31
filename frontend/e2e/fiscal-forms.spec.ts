@@ -7,6 +7,7 @@ import { continueTo } from "./fiscal-steps";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import {
+  dialogOverflow,
   horizontalOverflow,
   mockApi,
   owner,
@@ -18,18 +19,13 @@ import {
 const PFX = { name: "certificado-boasafra.pfx", mimeType: "application/x-pkcs12", buffer: Buffer.from("pfx") };
 
 function profileApi(profile: ReturnType<typeof aFiscalProfile> | null, extra: Handlers = {}): Handlers {
-  let current = profile;
   return {
     ...signedIn(),
     "GET /fiscal-profile": () =>
-      current
-        ? { status: 200, body: { data: current } }
+      profile
+        ? { status: 200, body: { data: profile } }
         : { status: 404, body: errorBody("not_found", "Registro não encontrado.") },
     "GET /invoices": () => ({ status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: 0 } } }),
-    "POST /fiscal-profile/environment": () => {
-      current = aFiscalProfile({ environment: "production" });
-      return { status: 200, body: { data: current } };
-    },
     ...extra,
   };
 }
@@ -104,22 +100,14 @@ test.describe("Perfil fiscal", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("moves the notes to production after the typed confirmation", { tag: "@visual" }, async ({ page }) => {
+  test("keeps Passar para produção closed with its reason", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil", profileApi(aFiscalProfile({ next_production_number: 1235 })));
 
     await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
-    await waitForHydration(page);
-    await page.getByRole("button", { name: "Passar para produção" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
-    await expect(dialog.getByRole("button", { name: "Passar para produção" })).toBeDisabled();
-    await expect(dialog.getByText("A próxima nota em produção será a nº 1.235.")).toBeVisible();
-    expect(await wcagViolations(page)).toEqual([]);
-
-    await dialog.getByRole("textbox", { name: "Para confirmar, digite PRODUÇÃO" }).fill("producao");
-    await dialog.getByRole("button", { name: "Passar para produção" }).click();
-
-    await expect(page.getByText("Ambiente alterado para produção.")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas" })).toBeVisible();
+    const button = page.getByRole("button", { name: "Passar para produção" });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAccessibleDescription("A emissão em produção ainda não está liberada neste sistema.");
+    await expectAccessible(page);
   });
 });
 
@@ -169,26 +157,6 @@ test.describe("Perfil fiscal numbering", () => {
     await expect(page.getByRole("group", { name: "Homologação" }).getByRole("textbox")).toHaveCount(0);
     await expectAccessible(page);
   });
-
-  test("refuses the switch to production while the production number is empty", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/fiscal/perfil", profileApi(aFiscalProfile({ next_production_number: null })));
-
-    await waitForHydration(page);
-    await page.getByRole("button", { name: "Passar para produção" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
-    await expect(
-      dialog.getByText(
-        "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção.",
-      ),
-    ).toBeVisible();
-    await expect(dialog.getByRole("textbox")).toHaveCount(0);
-    expect(await wcagViolations(page)).toEqual([]);
-
-    await dialog.getByRole("button", { name: "Fechar" }).click();
-    await expect(
-      page.getByRole("group", { name: "Produção" }).getByRole("textbox", { name: LAST_NUMBER }),
-    ).toBeFocused();
-  });
 });
 
 test.describe("Anexar nota recebida", () => {
@@ -199,7 +167,7 @@ test.describe("Anexar nota recebida", () => {
       ...signedIn(),
       "POST /invoices": (request) => {
         body = request.postData() ?? "";
-        return { status: 201, body: { data: attached } };
+        return { status: 201, body: { data: attached, ignored: [], restored: false } };
       },
       "GET /invoices/*": () => ({ status: 200, body: { data: attached } }),
       "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
@@ -230,6 +198,35 @@ test.describe("Anexar nota recebida", () => {
     await expect(page.getByText("Nota anexada.")).toBeVisible();
     expect(body).toContain('name="xml"; filename="nf-4821.xml"');
     expect(body).not.toContain('name="number"');
+  });
+
+  test("a removed note comes back, and a window says what was done with it", { tag: "@visual" }, async ({ page }) => {
+    const back = anInvoice({ id: "n9", direction: "received", number: "4821", issue: null, operation: null, operation_id: null });
+    await open(page, "/fiscal/notas/anexar", {
+      ...signedIn(),
+      "POST /invoices": () => ({ status: 200, body: { data: back, restored: true, ignored: ["xml"] } }),
+      "GET /invoices/*": () => ({ status: 200, body: { data: back } }),
+      "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
+    });
+
+    await waitForHydration(page);
+    await page.getByLabel("XML da nota (opcional)").setInputFiles({
+      name: "nf-4821.xml",
+      mimeType: "application/xml",
+      buffer: Buffer.from("<nfeProc/>"),
+    });
+    await continueTo(page, "A que se refere (opcional)");
+    await page.getByRole("button", { name: "Anexar nota" }).click();
+
+    const restored = page.getByRole("dialog", { name: "Nota restaurada" });
+    await expect(
+      restored.getByText("A nota 4821 estava removida e voltou para a lista com os arquivos que já tinha."),
+    ).toBeVisible();
+    await expect(restored.getByRole("button", { name: "Ver a nota" })).toBeFocused();
+    expect(await dialogOverflow(restored)).toBeLessThanOrEqual(0);
+    await expectAccessible(page);
+    await restored.getByRole("button", { name: "Ver a nota" }).click();
+    await expect(page).toHaveURL(/\/fiscal\/notas\/n9$/);
   });
 
   test("shows the validation of each step of a typed note accessibly", { tag: "@visual" }, async ({ page }) => {

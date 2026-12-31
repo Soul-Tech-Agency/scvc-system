@@ -411,6 +411,43 @@ describe("MemberEditPage", { timeout: 20_000 }, () => {
     );
   });
 
+  it("shows a refusal that explains itself beside the permissions, and keeps what was ticked", async () => {
+    const message =
+      'Estas permissões mostrariam o salário de cada pessoa, e você não tem permissão para ver os salários. Deixe marcado "Ver" em Contas a pagar e a receber ou peça a um dono.';
+    serveMember();
+    const sent: unknown[] = [];
+    server.use(
+      http.get("/permissions", ({ response }) =>
+        response(200).json({ data: [...CATALOG, "transaction:read"], implied: {}, not_configured: [] }),
+      ),
+      http.patch("/members/{id}", async ({ request, response }) => {
+        sent.push(await request.json());
+        return sent.length === 1
+          ? response(403).json(errorBody("forbidden", message))
+          : response(200).json({ data: record });
+      }),
+    );
+    renderInCompany(<MemberEditPage id="m9" />, {
+      membership: restrictedTo("member:read", "member:update", "partner:create", "partner:read", "transaction:read"),
+    });
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Criar Parceiros" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Lançamentos" }));
+    await userEvent.click(submit("Salvar"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    await waitFor(() => expect(alert).toHaveFocus());
+    const role = screen.getByRole("radio", { name: "Restringido" });
+    expect(role.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Lançamentos" }));
+    await userEvent.click(submit("Salvar"));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
+    expect(sent[1]).toMatchObject({ permissions: ["partner:create", "partner:read"] });
+  });
+
   it("shows a reader the data read-only", async () => {
     serveMember();
     renderEdit(restrictedTo("member:read"));

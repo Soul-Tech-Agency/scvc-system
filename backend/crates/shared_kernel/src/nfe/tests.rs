@@ -114,6 +114,7 @@ fn reads_the_fields_of_a_cte() {
     assert_eq!(data.issuer.name, "Transportes Rápidos");
     assert!(data.recipient.is_none());
     assert_eq!(data.duplicatas, Duplicatas::None);
+    assert_eq!(data.items, NoteItems::None);
     assert_eq!(data.protocol, None);
 }
 
@@ -202,6 +203,314 @@ fn a_bad_duplicata_never_refuses_the_note() {
         let data = read(broken.as_bytes()).unwrap();
         assert_eq!(data.duplicatas, Duplicatas::Unreadable, "{broken}");
         assert_eq!(data.total, 2_196_050);
+    }
+}
+
+fn with_items(items: &str) -> NfeData {
+    let xml = processed(&the_key()).replace("<total>", &format!("{items}<total>"));
+    read(xml.as_bytes()).unwrap()
+}
+
+#[test]
+fn one_item_s_code_tells_which_note_of_a_future_delivery_it_is() {
+    let trip = Some(FutureDelivery::Trip);
+    let invoice = Some(FutureDelivery::Invoice);
+    for (codes, expected) in [
+        (&["5922"][..], invoice),
+        (&["6922"][..], invoice),
+        (&["5116"][..], trip),
+        (&["5117"][..], trip),
+        (&["6116"][..], trip),
+        (&["6117"][..], trip),
+        (&["5102", "6117", "5101"][..], trip),
+        (&["5117", "5922"][..], invoice),
+        (&["5101", "5102", "6107"][..], None),
+        (&[][..], None),
+    ] {
+        let items: String = codes
+            .iter()
+            .map(|code| format!("<det><prod><cProd>1</cProd><CFOP>{code}</CFOP></prod></det>"))
+            .collect();
+
+        assert_eq!(with_items(&items).future_delivery, expected, "{codes:?}");
+    }
+}
+
+#[test]
+fn an_odd_item_never_refuses_the_note_nor_makes_it_a_future_delivery() {
+    for items in [
+        "<det/>",
+        "<det>5922</det>",
+        "<det><prod/></det>",
+        "<det><prod><CFOP/></prod></det>",
+        "<det><prod><CFOP>5.922</CFOP></prod></det>",
+        "<det><prod><CFOP>entrega futura</CFOP></prod></det>",
+        "<det><prod><CFOP>59<!-- -->22</CFOP></prod></det>",
+        "<det><prod><CFOP><b>5922</b></CFOP></prod></det>",
+        "<det><prod><CFOP>5922</CFOP><CFOP>5102</CFOP></prod></det>",
+        "<det><prod><CFOP>5922</CFOP></prod><prod><CFOP>5922</CFOP></prod></det>",
+        "<det><imposto><CFOP>5922</CFOP></imposto></det>",
+        r#"<det xmlns="http://example.com"><prod><CFOP>5922</CFOP></prod></det>"#,
+    ] {
+        let data = with_items(items);
+
+        assert_eq!(data.future_delivery, None, "{items}");
+        assert_eq!(data.total, 2_196_050, "{items}");
+    }
+}
+
+#[test]
+fn a_complementary_note_is_neither_note_of_a_future_delivery() {
+    let trip = Some(FutureDelivery::Trip);
+    let invoice = Some(FutureDelivery::Invoice);
+    for (purpose, code, expected) in [
+        (1, "5922", invoice),
+        (1, "5117", trip),
+        (2, "5922", None),
+        (2, "5117", None),
+        (6, "5922", invoice),
+    ] {
+        let xml = processed(&the_key())
+            .replace("</ide>", &format!("<finNFe>{purpose}</finNFe></ide>"))
+            .replace(
+                "<total>",
+                &format!("<det><prod><CFOP>{code}</CFOP></prod></det><total>"),
+            );
+
+        let data = read(xml.as_bytes()).unwrap();
+
+        assert_eq!(data.future_delivery, expected, "finNFe {purpose}, {code}");
+    }
+}
+
+fn names_of(purpose: &str, inside_ide: &str) -> Vec<String> {
+    let xml = processed(&the_key()).replace("</ide>", &format!("{purpose}{inside_ide}</ide>"));
+    named_notes(xml.as_bytes())
+        .iter()
+        .map(|key| key.as_str().to_string())
+        .collect()
+}
+
+fn names(inside_ide: &str) -> Vec<String> {
+    names_of("<finNFe>1</finNFe>", inside_ide)
+}
+
+#[test]
+fn only_a_normal_note_tells_the_notes_it_names() {
+    let key = nfe_key(ISSUER_CNPJ, 11);
+    let named = format!("<NFref><refNFe>{key}</refNFe></NFref>");
+
+    assert_eq!(names(&named), [key]);
+    for purpose in [
+        "",
+        "<finNFe/>",
+        "<finNFe>2</finNFe>",
+        "<finNFe>3</finNFe>",
+        "<finNFe>4</finNFe>",
+        "<finNFe>5</finNFe>",
+        "<finNFe>6</finNFe>",
+        "<finNFe>1</finNFe><finNFe>1</finNFe>",
+    ] {
+        assert!(names_of(purpose, &named).is_empty(), "{purpose}");
+    }
+}
+
+#[test]
+fn the_notes_it_names_come_in_the_file_s_order_and_each_once() {
+    let [first, second, third] = [11, 12, 13].map(|number| nfe_key(ISSUER_CNPJ, number));
+    let named = format!(
+        "<NFref><refNFe>{second}</refNFe></NFref><NFref><refNFe>{first}</refNFe></NFref>\
+         <gPagAntecipado><refNFe>{second}</refNFe><refNFe>{third}</refNFe></gPagAntecipado>"
+    );
+
+    assert_eq!(names(&named), [second, first, third]);
+    assert!(names("").is_empty());
+}
+
+#[test]
+fn an_odd_key_is_left_out_and_a_file_that_cannot_be_read_names_none() {
+    let key = nfe_key(ISSUER_CNPJ, 11);
+    let (start, end) = key.split_at(20);
+    let odd = [
+        "<NFref/>".to_string(),
+        "<NFref><refNFe/></NFref>".to_string(),
+        format!("<NFref><refNFe>{start} {end}</refNFe></NFref>"),
+        format!("<NFref><refNFe>{start}<!-- -->{end}</refNFe></NFref>"),
+        format!("<NFref><refNFe>{}</refNFe></NFref>", "1".repeat(44)),
+        format!("<NFref><refCTe>{key}</refCTe></NFref>"),
+        "<NFref><refNF><nNF>11</nNF></refNF></NFref>".to_string(),
+        format!(r#"<NFref xmlns="http://example.com"><refNFe>{key}</refNFe></NFref>"#),
+        format!("<gCompraGov><refNFe>{key}</refNFe></gCompraGov>"),
+    ]
+    .concat();
+
+    assert!(names(&odd).is_empty());
+    assert_eq!(
+        names(&format!("{odd}<NFref><refNFe>{key}</refNFe></NFref>")),
+        [key]
+    );
+    assert!(named_notes(b"another file").is_empty());
+}
+
+const CORN: &str = "<det nItem=\"1\"><prod><cProd>7</cProd><xProd>MILHO EM GRAOS</xProd><NCM>10059010</NCM><CFOP>5101</CFOP><uCom>KG</uCom><qCom>30000.0000</qCom><vUnCom>1.0333</vUnCom><vProd>30999.00</vProd><uTrib>KG</uTrib><qTrib>30000.0000</qTrib></prod></det>";
+
+fn corn() -> NoteItem {
+    NoteItem {
+        description: "MILHO EM GRAOS".to_string(),
+        ncm: Some("10059010".to_string()),
+        unit: "KG".to_string(),
+        quantity: 300_000_000,
+        unit_price: 10_333_000_000,
+        kilograms: Some(300_000_000),
+    }
+}
+
+#[test]
+fn reads_every_item_as_printed() {
+    let soybeans = CORN
+        .replace("MILHO EM GRAOS", "SOJA EM GRAOS")
+        .replace("10059010", "12019000");
+
+    let read = with_items(&[CORN, &soybeans].concat()).items;
+
+    assert_eq!(
+        read,
+        NoteItems::Read(vec![
+            corn(),
+            NoteItem {
+                description: "SOJA EM GRAOS".to_string(),
+                ncm: Some("12019000".to_string()),
+                ..corn()
+            }
+        ])
+    );
+    assert_eq!(with_items("").items, NoteItems::None);
+}
+
+#[test]
+fn ten_decimals_are_read_exactly() {
+    for (printed, unit_price) in [
+        ("0.0000000001", 1),
+        ("60", 600_000_000_000),
+        ("1.0333000000", 10_333_000_000),
+        ("922337203.6854775807", i64::MAX),
+    ] {
+        let items = with_items(&CORN.replace("1.0333", printed)).items;
+
+        assert_eq!(
+            items,
+            NoteItems::Read(vec![NoteItem {
+                unit_price,
+                ..corn()
+            }]),
+            "{printed}"
+        );
+    }
+}
+
+#[test]
+fn an_odd_item_makes_the_items_unreadable_and_never_refuses_the_note() {
+    let long = "M".repeat(121);
+    for (printed, odd) in [
+        ("<xProd>MILHO EM GRAOS</xProd>", ""),
+        ("MILHO EM GRAOS", long.as_str()),
+        ("MILHO EM GRAOS", "MILHO<!-- --> EM GRAOS"),
+        ("<uCom>KG</uCom>", "<uCom/>"),
+        ("<uCom>KG</uCom>", "<uCom>QUILOS7</uCom>"),
+        ("<qCom>30000.0000", "<qCom>30000.00001"),
+        ("<qCom>30000.0000", "<qCom>30.000,00"),
+        ("<qCom>", "<qCom>1</qCom><qCom>"),
+        ("1.0333", "1.03330000001"),
+        ("1.0333", "922337203.6854775808"),
+        ("1.0333", "-1.0333"),
+        ("<prod>", "<prod/><prod>"),
+    ] {
+        let data = with_items(&[CORN, &CORN.replace(printed, odd)].concat());
+
+        assert_eq!(data.items, NoteItems::Unreadable, "{odd}");
+        assert_eq!(data.total, 2_196_050, "{odd}");
+    }
+}
+
+#[test]
+fn an_item_without_a_whole_ncm_is_read_without_it() {
+    for ncm in [
+        "",
+        "<NCM>00</NCM>",
+        "<NCM>1005.90.10</NCM>",
+        "<NCM>10059010</NCM><NCM>10059010</NCM>",
+    ] {
+        let items = with_items(&CORN.replace("<NCM>10059010</NCM>", ncm)).items;
+
+        assert_eq!(
+            items,
+            NoteItems::Read(vec![NoteItem {
+                ncm: None,
+                ..corn()
+            }]),
+            "{ncm}"
+        );
+    }
+}
+
+#[test]
+fn the_weight_of_a_sack_is_read_only_from_a_note_taxed_by_the_kilogram() {
+    let sacks = CORN
+        .replace("<uCom>KG</uCom>", "<uCom>SC</uCom>")
+        .replace("<qCom>30000.0000", "<qCom>500.0000");
+    for (taxed_by, kilograms) in [
+        ("KG", Some(300_000_000)),
+        ("kg", Some(300_000_000)),
+        ("SC", None),
+    ] {
+        let items =
+            with_items(&sacks.replace("<uTrib>KG</uTrib>", &format!("<uTrib>{taxed_by}</uTrib>")))
+                .items;
+
+        assert_eq!(
+            items,
+            NoteItems::Read(vec![NoteItem {
+                unit: "SC".to_string(),
+                quantity: 5_000_000,
+                kilograms,
+                ..corn()
+            }]),
+            "{taxed_by}"
+        );
+    }
+}
+
+#[test]
+fn up_to_nine_hundred_ninety_items_are_read() {
+    let NoteItems::Read(read) = with_items(&CORN.repeat(990)).items else {
+        panic!("990 items were not read");
+    };
+
+    assert_eq!(read.len(), 990);
+    assert_eq!(with_items(&CORN.repeat(991)).items, NoteItems::Unreadable);
+}
+
+#[test]
+fn an_odd_nature_is_left_out_and_never_refuses_the_note() {
+    let nature = "VENDA DE PRODUCAO DO ESTABELECIMENTO";
+    let long = format!("<natOp>{}</natOp>", "V".repeat(61));
+    for (printed, expected) in [
+        (
+            "<natOp>VENDA DE PRODUCAO DO ESTABELECIMENTO</natOp>",
+            Some(nature),
+        ),
+        ("", None),
+        ("<natOp/>", None),
+        ("<natOp>VENDA</natOp><natOp>REMESSA</natOp>", None),
+        ("<natOp>VEN<!-- -->DA</natOp>", None),
+        (long.as_str(), None),
+    ] {
+        let xml = processed(&the_key()).replace("<ide>", &format!("<ide>{printed}"));
+
+        let data = read(xml.as_bytes()).unwrap();
+
+        assert_eq!(data.nature.as_deref(), expected, "{printed}");
+        assert_eq!(data.total, 2_196_050, "{printed}");
     }
 }
 
@@ -576,6 +885,14 @@ fn many_namespaces_on_one_element(valid: &str) -> Vec<u8> {
         .into_bytes()
 }
 
+fn long_namespace(valid: &str) -> Vec<u8> {
+    let declaration = format!(
+        "<NFe xmlns:p=\"{}\">",
+        "u".repeat(depth::MAX_NAMESPACE_TAG_BYTES)
+    );
+    valid.replace("<NFe>", &declaration).into_bytes()
+}
+
 fn wide_element() -> Vec<u8> {
     let attributes: String = (0..60_000)
         .map(|index| format!(" a{index}=\"1\""))
@@ -651,6 +968,7 @@ pub(super) fn hostile_set(valid: &str) -> Vec<(&'static str, Vec<u8>)> {
             "namespaces on one element",
             many_namespaces_on_one_element(valid),
         ),
+        ("a long namespace", long_namespace(valid)),
         ("1 MB of attributes", wide_element()),
         ("1 MB of siblings", siblings()),
         ("elements over the cap", elements_over_the_cap(valid)),

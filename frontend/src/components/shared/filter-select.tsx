@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useContext, useId, type ReactNode } from "react";
 
-import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
+import { FilterBarContext, narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import {
   Select,
   SelectContent,
@@ -44,6 +44,7 @@ export function FilterSelect({
   active,
 }: FilterSelectProps) {
   const descriptionId = useId();
+  const { surface } = useContext(FilterBarContext);
   const selected = options.find((option) => option.value === value);
   useFilterOnPaper(label, narrowedTo(selected?.label ?? null, allLabel));
   const text = `${label}: ${selected?.label ?? allLabel}`;
@@ -73,7 +74,7 @@ export function FilterSelect({
   );
   if (!description) return select;
   return (
-    <div className="flex flex-col gap-1 md:flex-row md:items-center md:gap-2">
+    <div className={cn("flex flex-col gap-1", surface !== "popover" && "md:flex-row md:items-center md:gap-2")}>
       {select}
       <p id={descriptionId} className="text-sm text-muted-foreground">
         {description}

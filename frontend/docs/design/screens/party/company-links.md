@@ -6,7 +6,7 @@ Rules: `backend/crates/party/docs/company-links.md`, `docs/adr/0002-company-link
 
 ## Purpose
 
-Join a farm to its own record (cadastro) as a producer in the cerealista where it stores grain, so that later (slice 2) the farm's "Posição da safra" shows its balance there. It is set once and rarely touched, so it lives in "Dados da companhia" with the company's other settings, not in the menu.
+Join a farm to its own record (cadastro) as a producer in the cerealista where it stores grain, so that the farm reads there its own grain: the balance in "Posição da safra", the inbound tickets in the colheita, and what left, in "Saídas na cerealista" (`farm-exits.md`). It is set once and rarely touched, so it lives in "Dados da companhia" with the company's other settings, not in the menu.
 
 - **On a cerealista:** the section lists the farms linked to it, with the partner record each one points to, and the owner links a new farm.
 - **On a farm:** the section lists the cerealistas the farm is linked to, **by name only** (AC-8): nothing of the cerealista's data. The farm's owner may remove a link but never creates one (the cerealista owns the data that crosses).
@@ -17,8 +17,14 @@ On a cerealista, desktop, owner:
 
 ```
 | Fazendas vinculadas                               [ Vincular fazenda ] |
-| A fazenda vinculada vê o próprio saldo de grão nesta cerealista.       |
-| Só o saldo do cadastro escolhido sai daqui; nenhum outro produtor.     |
+| A fazenda vinculada vê o próprio grão nesta cerealista: o saldo, os    |
+| tickets de entrada e as saídas (dia, produto, peso e número do         |
+| ticket).                                                               |
+| Nada de outro produtor, nem comprador ou preço.                        |
+| Só vê quem também tem acesso a esta cerealista, e esse acesso mostra   |
+| os dados de todos os produtores daqui.                                 |
+| Quando a fazenda escolhe um ticket numa colheita, o número, o dia e os |
+| pesos ficam lá, para quem vê as colheitas dela.                        |
 | +--------------------------------------------------------------------+ |
 | | Fazenda             Cadastro na cerealista    Desde        [..]    | |
 | | Fazenda Boa Vista   Fazenda Boa Vista         27/10/2026   [Desfazer]| |
@@ -30,8 +36,12 @@ On a farm, desktop, owner:
 
 ```
 | Cerealistas vinculadas                                                 |
-| Esta fazenda vê o próprio saldo de grão nestas cerealistas. Quem cria  |
-| o vínculo é o dono da cerealista.                                      |
+| Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets |
+| de entrada e as saídas.                                                |
+| Só vê quem também tem acesso à cerealista. O ticket já escolhido numa  |
+| colheita aparece para quem vê as colheitas, mesmo sem esse acesso.     |
+| Quem cria o vínculo é o dono da cerealista. Ele precisa ser membro     |
+| desta fazenda, mesmo sem nenhuma permissão.                            |
 | +--------------------------------------------------------------------+ |
 | | Cerealista             Desde        [..]                           | |
 | | Cerealista Central     27/10/2026   [Desfazer]                     | |
@@ -45,6 +55,12 @@ The dialog "Vincular fazenda" (cerealista owner):
 | Vincular fazenda                                             |
 | Escolha uma fazenda da qual você é membro e o cadastro dela  |
 | nesta cerealista.                                            |
+| A fazenda vinculada vê o próprio grão nesta cerealista: o    |
+| saldo, os tickets de entrada e as saídas (dia, produto, peso |
+| e número do ticket). Nada de outro produtor, nem comprador   |
+| ou preço. Quando a fazenda escolhe um ticket numa colheita,  |
+| o número, o dia e os pesos ficam lá, para quem vê as         |
+| colheitas dela.                                              |
 |                                                              |
 | Fazenda                                                      |
 | [ Fazenda Boa Vista · CPF 529.982.247-25        v ]          |
@@ -55,6 +71,8 @@ The dialog "Vincular fazenda" (cerealista owner):
 |                         [ Cancelar ] [ Vincular fazenda ]    |
 +--------------------------------------------------------------+
 ```
+
+The lines under the heading say everything that crosses to the farm: whatever makes another data cross changes them, the window that creates the link (the same sentences, but the one about the access), the empty list, and the confirmation of "Desfazer", in the same delivery. On the cerealista the third line says what the access of the farm's people opens there, so that nobody gives it only for the farm to see its own grain, and the last one what the farm keeps of a ticket picked in a colheita, for its members without that access too. On the farm the second line says the same exception, and the last one what the cerealista's owner needs before creating the link: to be a member of the farm.
 
 The section is a `section` with an `h2` and a `Separator` above it, as the other sections of `/companhia`. The table follows 6.1 (dense, no filters: a company has a handful of links). From 640 px down, each row becomes a block: the name in bold, then "Cadastro: {nome}" (cerealista side), then "Desde {data}", and the button "Desfazer vínculo" full width below.
 
@@ -109,8 +127,8 @@ The button "Vincular fazenda" is drawn only on a cerealista and only for its own
 ### Desfazer o vínculo (`ConfirmDialog`, `simple`)
 
 - Title: "Desfazer o vínculo com {fazenda|cerealista}?"
-- Body on a cerealista: "A {fazenda} deixa de ver o saldo dela nesta cerealista. Nada é apagado aqui, e o vínculo pode ser criado de novo."
-- Body on a farm: "Esta fazenda deixa de ver o saldo dela na {cerealista}. Para vincular de novo, peça ao dono da cerealista."
+- Body on a cerealista: "A {fazenda} deixa de ver o saldo, os tickets e as saídas dela nesta cerealista. Os tickets já escolhidos em colheitas continuam na fazenda. Nada é apagado aqui, e o vínculo pode ser criado de novo."
+- Body on a farm: "Esta fazenda deixa de ver o saldo, os tickets e as saídas dela na {cerealista}. Os tickets já escolhidos em colheitas continuam na fazenda. Para vincular de novo, peça ao dono da cerealista."
 - Buttons: "Cancelar" and "Desfazer vínculo" (`destructive`); pending "Desfazendo…", both disabled; the dialog closes only when the API answers.
 - 404 (the other side removed it first): the dialog closes, toast "Este vínculo não existe mais.", the list is read again. Any other error: toast with the API's message, dialog stays open (9).
 
@@ -119,9 +137,9 @@ The button "Vincular fazenda" is drawn only on a cerealista and only for its own
 | State | What the user sees |
 |---|---|
 | Loading | three `Skeleton` rows in the table area; the heading and the button are drawn |
-| Empty, cerealista owner | `Empty` (small, inside the section): "Nenhuma fazenda vinculada." and "Vincule a fazenda de um produtor ao cadastro dela aqui para ela ver o próprio saldo." with the button "Vincular fazenda" |
+| Empty, cerealista owner | `Empty` (small, inside the section): "Nenhuma fazenda vinculada." and "Vincule a fazenda de um produtor ao cadastro dela aqui para ela ver o próprio grão: o saldo, os tickets de entrada e as saídas. Nada de outro produtor, nem comprador ou preço." with the button "Vincular fazenda" |
 | Empty, cerealista, not owner | "Nenhuma fazenda vinculada." and "Só o dono da cerealista vincula fazendas." |
-| Empty, farm | "Nenhuma cerealista vinculada." and "Para ver o saldo da fazenda numa cerealista, peça ao dono dela para vincular esta fazenda." |
+| Empty, farm | "Nenhuma cerealista vinculada." and "Para ver o grão da fazenda numa cerealista (o saldo, os tickets de entrada e as saídas), peça ao dono dela para vincular esta fazenda." |
 | Error loading | inline `Alert` (`destructive`) in the section: "Não foi possível carregar os vínculos." with "Tentar de novo"; the rest of `/companhia` keeps working |
 | Dialog: the user is a member of no farm | the dialog shows, instead of the fields, `Empty` "Você não é membro de nenhuma fazenda." and "Para vincular, o dono da fazenda precisa adicionar você como membro dela." with only "Fechar" |
 | Dialog: every farm already linked | the `Select` lists them all disabled ("Já vinculada") and the helper "Todas as suas fazendas já estão vinculadas a esta cerealista." |

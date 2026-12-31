@@ -8,6 +8,7 @@ use crate::enterprise::entities::title::{Title, title_has_settlements};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -215,6 +216,7 @@ async fn changing_the_installments_of_a_title_with_a_live_not_charged_is_refused
                     amount: 300,
                 }]),
                 planting_id: None,
+                machine_id: None,
                 partner_id: None,
             },
         )
@@ -350,8 +352,14 @@ async fn removing_a_fixation_whose_receivable_has_a_live_not_charged_is_refused(
     not_charge(&kit, &title, 9_000).await;
     let commits = kit.store.commits();
 
-    let result = RemoveFixationUseCase::new(kit.repositories.clone())
-        .handle(&kit.owner(), RemoveFixationRequest { id: fixation.id() })
+    let result = RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
         .await
         .map(|_| ());
 
@@ -411,6 +419,7 @@ async fn sale_priced_by_a_not_charged_fixation(
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                due_on: None,
                 version: None,
                 confirm_end_allocations: None,
                 confirm_over_contract: None,
@@ -457,6 +466,7 @@ async fn repricing_a_whole_load_whose_fixation_receivable_has_a_live_not_charged
                 buyer_id: None,
                 price_per_sack: Some(14_000),
                 contract_id: None,
+                due_on: None,
                 version: None,
                 confirm_end_allocations: None,
                 confirm_over_contract: None,
@@ -500,8 +510,8 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
         .handle(
             &kit.owner(),
             RegisterPurchaseRequest {
+                farm: false,
                 retry: None,
-                confirm_negative_balance: false,
                 producer_id: kit.producer,
                 product_id: kit.soybean.id,
                 harvest_id: Some(kit.harvest.id),
@@ -513,7 +523,9 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
                     premium: None,
                 }),
                 contract: None,
+                producer_note: Some(ProducerNote::WithNote),
                 withholding_tax_ids: None,
+                withholding_reason: None,
                 installments: None,
             },
         )
@@ -529,6 +541,7 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
             UpdatePurchaseRequest {
                 id: purchase.id(),
                 withholding_tax_ids: Some(vec![]),
+                withholding_reason: Some("Produtor isento por liminar".to_string()),
                 ..UpdatePurchaseRequest::default()
             },
         )
@@ -593,6 +606,7 @@ async fn allocate_to(kit: &Kit, sale: Uuid, contract: Uuid) {
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract),
+                due_on: None,
                 version: None,
                 confirm_end_allocations: None,
                 confirm_over_contract: None,
@@ -711,6 +725,7 @@ mod b_int {
             version: Some(sale.version()),
             confirm_end_allocations: Some(true),
             confirm_over_contract: None,
+            due_on: None,
         }
     }
 

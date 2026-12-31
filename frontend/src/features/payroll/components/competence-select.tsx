@@ -38,7 +38,7 @@ export function CompetenceSelect({
       </Button>
       <MonthInput
         aria-label={label}
-        className="w-32"
+        className="w-32 max-md:w-40"
         value={draft}
         onChange={(next) => {
           setDraft(next);

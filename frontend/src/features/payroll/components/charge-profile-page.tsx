@@ -49,6 +49,7 @@ export const CHARGE_PROFILE_TEXTS = {
   confirmBack: "Voltar",
   confirmed: "Vigência marcada como confirmada.",
   inssReplaced: "Substituído pelo Funrural",
+  ratMissing: "Não preenchido",
   noProfile: (month: string, first: string) =>
     `Nenhum perfil vale em ${month}. A primeira vigência começa em ${first}.`,
   inEffect: (month: string, from: string) => `Em vigor em ${month} (desde ${from})`,
@@ -93,7 +94,17 @@ function ProfileDetails({ profile }: { profile: ChargeProfile }) {
           </span>
         }
       />
-      <LabeledValue label="RAT" value={<span className="tabular-nums">{formatRate(profile.rat_rate)}</span>} />
+      <LabeledValue
+        label="RAT"
+        value={
+          <span className="tabular-nums">
+            {formatRate(profile.rat_rate)}
+            {profile.rat_rate === 0 ? (
+              <span className="ml-2 text-muted-foreground">{CHARGE_PROFILE_TEXTS.ratMissing}</span>
+            ) : null}
+          </span>
+        }
+      />
       <LabeledValue label="Fator FAP" value={<span className="tabular-nums">{formatFap(profile.fap_factor)}</span>} />
       <LabeledValue
         label="RAT ajustado (RAT × FAP)"

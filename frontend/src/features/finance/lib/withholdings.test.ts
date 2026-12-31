@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { WITHHELD_TAX_HINTS, generatedTitleHint, titleOriginLabel } from "./labels";
+import { generatedTitleHint, titleOriginLabel } from "./labels";
 import {
   competenceText,
   monthsRedoneText,
-  pendingCompetenceHint,
-  pendingCompetenceText,
   monthWithholdingsPath,
   ratesReachWhole,
   sameTaxes,
+  taxMonthNotice,
   withholdingBreakdown,
   withholdingCountText,
   withholdingLabel,
@@ -60,12 +59,126 @@ describe("withholdings lib", () => {
     expect(sameTaxes([], [{ tax_id: "a" }])).toBe(false);
   });
 
-  it("names the competence, its pending move, and the months a due date change redid", () => {
+  it("names the competence, with nothing to say while no other month waits", () => {
     expect(competenceText("2026-11-01")).toBe("Competência 11/2026");
-    expect(pendingCompetenceText("2026-12-01")).toBe("Passa para 12/2026");
-    expect(pendingCompetenceHint("2026-12-01")).toBe(
+    expect(
+      taxMonthNotice({ competence: "2026-11-01", competence_pending: null, competence_pending_reason: null }),
+    ).toBeNull();
+  });
+
+  it.each([
+    [
+      "held_leaving_settled",
+      "Mantida no mês já pago",
+      "a guia desse mês já tinha pagamento. Pela nota, o mês seria 12/2026.",
+    ],
+    [
+      "emptying_settled_month",
+      "Mantida no mês já pago",
+      "a guia desse mês já tinha pagamento. Pela nota, o mês seria 12/2026.",
+    ],
+    [
+      "held_entering_settled",
+      "Não mudou de mês",
+      "a guia de 12/2026 já tinha pagamento. Pela nota, o mês seria 12/2026.",
+    ],
+    [
+      "held_installments",
+      "Não mudou de mês",
+      "as parcelas da guia desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo.",
+    ],
+    [
+      "held_period_closed",
+      "Não mudou de mês",
+      "um dos dois meses, 11/2026 ou 12/2026, estava fechado. Com os dois abertos, o dono simula a mudança.",
+    ],
+  ])("says why the tax stayed in its month: %s (#172, AC-1)", (reason, mark, why) => {
+    expect(
+      taxMonthNotice({
+        competence: "2026-11-01",
+        competence_pending: "2026-12-01",
+        competence_pending_reason: reason,
+      }),
+    ).toEqual({ mark, sentence: `O imposto desta compra continua em 11/2026, porque ${why}`, movesTo: null });
+  });
+
+  it("reads the month's state now: closed asks for the reopening, reopened only waits for the owner", () => {
+    const waiting = {
+      competence: "2026-11-01",
+      competence_pending: "2026-12-01",
+      competence_pending_reason: "held_period_closed",
+    };
+    expect(taxMonthNotice(waiting, true)).toEqual({
+      mark: "Mês fechado",
+      sentence:
+        "O imposto desta compra continua em 11/2026, porque um dos dois meses, 11/2026 ou 12/2026, está fechado. O dono precisa reabrir o mês e simular a mudança.",
+      movesTo: null,
+    });
+    expect(taxMonthNotice(waiting, false)).toEqual({
+      mark: "Passa para 12/2026",
+      sentence: "Pela nota, o mês é 12/2026. Falta o dono confirmar a mudança.",
+      movesTo: "2026-12-01",
+    });
+  });
+
+  it.each([
+    ["awaiting_recompute", "Pela nota, o mês é 12/2026. Falta o dono confirmar a mudança."],
+    [
+      "a_reason_of_a_newer_api",
       "As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá.",
-    );
+    ],
+  ])("says the month the tax goes to while the move waits: %s", (reason, sentence) => {
+    expect(
+      taxMonthNotice({
+        competence: "2026-11-01",
+        competence_pending: "2026-12-01",
+        competence_pending_reason: reason,
+      }),
+    ).toEqual({ mark: "Passa para 12/2026", sentence, movesTo: "2026-12-01" });
+  });
+
+  it.each([
+    [
+      "held_leaving_settled",
+      "Esta compra foi desfeita, mas a guia de 12/2026 já foi paga, então o valor continua no mês. Confira com o contador.",
+    ],
+    [
+      "emptying_settled_month",
+      "Esta compra foi desfeita, mas a guia de 12/2026 já foi paga, então o valor continua no mês. Confira com o contador.",
+    ],
+    [
+      "held_installments",
+      "Esta compra foi desfeita, mas as parcelas da guia de 12/2026 não permitem tirar o valor. Acerte as parcelas e simule de novo.",
+    ],
+  ])("says why an undone purchase still counts in the month: %s", (reason, sentence) => {
+    expect(
+      taxMonthNotice({
+        competence: "2026-12-01",
+        competence_pending: "2026-12-01",
+        competence_pending_reason: reason,
+      }),
+    ).toEqual({ mark: "Compra desfeita", sentence, movesTo: null });
+  });
+
+  it.each([
+    [true, "O dono precisa reabrir o mês e simular a mudança."],
+    [false, "O mês já foi reaberto: falta o dono confirmar a mudança."],
+    [undefined, "Com o mês aberto, o dono simula a mudança."],
+  ])("says what is left to do for a purchase undone after its month closed, closed now: %s", (closedNow, next) => {
+    expect(
+      taxMonthNotice(
+        {
+          competence: "2026-12-01",
+          competence_pending: "2026-12-01",
+          competence_pending_reason: "held_period_closed",
+        },
+        closedNow,
+      ),
+    ).toEqual({
+      mark: "Compra desfeita",
+      sentence: `Esta compra foi desfeita depois que o mês 12/2026 fechou, e o valor continua na guia do mês. ${next}`,
+      movesTo: null,
+    });
   });
 
   it.each([
@@ -95,10 +208,6 @@ describe("withholdings lib", () => {
 
   it("labels the conta of a month's withheld tax", () => {
     expect(titleOriginLabel("monthly_withholding")).toBe("Imposto retido");
-    expect(generatedTitleHint("monthly_withholding")).toBe(WITHHELD_TAX_HINTS.short);
-    expect(generatedTitleHint("monthly_withholding", { full: true })).toBe(
-      "Vem dos impostos retidos: sai quando as compras do mês forem desfeitas.",
-    );
-    expect(generatedTitleHint("purchase", { full: true })).toBe("Vem de uma compra: desfaça a compra.");
+    expect(generatedTitleHint("monthly_withholding")).toBe("Vem dos impostos retidos.");
   });
 });

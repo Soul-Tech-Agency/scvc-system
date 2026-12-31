@@ -6,7 +6,9 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Counterparties, OnTheirCard, may_refund, may_refund_now, refund_side_purged};
+use super::{
+    Counterparties, OnTheirCard, audit_readers, may_refund, may_refund_now, refund_side_purged,
+};
 use crate::application::repositories::traits::credit_card_repository::RefundChange;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{
@@ -22,6 +24,7 @@ use crate::enterprise::entities::intercompany_refund::{
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -157,6 +160,7 @@ impl RegisterIntercompanyRefundUseCase {
                 "A data do reembolso não pode ser anterior à compra.",
             ));
         }
+        check_not_future(request.refunded_on, "refunded_on")?;
         let refunded: i64 = repositories
             .sharing
             .intercompany_refunds_of(company_id, &[payment.id()])
@@ -181,9 +185,7 @@ impl RegisterIntercompanyRefundUseCase {
             periods: vec![PeriodTouch::month(expense.company_id, request.refunded_on)],
             ..Changes::default()
         };
-        counterparties
-            .check_expense_month(repositories, &changes)
-            .await?;
+        counterparties.check_months(repositories, &changes).await?;
 
         let payable = repositories
             .titles
@@ -328,6 +330,8 @@ impl RegisterIntercompanyRefundUseCase {
                     "refunded_on": refund.refunded_on,
                     "records": records,
                 }))
+                .personal_fields(["/amount", "/reduced_amount"])
+                .read_permission(audit_readers(payment.payroll()))
             };
             let expense_copy = copy(
                 PaymentSide::Expense,

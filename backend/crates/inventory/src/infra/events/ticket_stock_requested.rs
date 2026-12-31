@@ -48,7 +48,9 @@ impl EventSubscriber for TicketStockRequestedSubscriber {
                     owner_id: payload.owner_id,
                     counterparty_id: payload.counterparty_id,
                     harvest_id: payload.harvest_id,
+                    without_harvest: payload.without_harvest,
                     quantity_grams: payload.quantity_grams,
+                    impurity_grams: payload.impurity_grams,
                     occurred_at: payload.occurred_at,
                     inbox: InboxEntry {
                         event_id: event.id,

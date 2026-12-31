@@ -6,7 +6,7 @@ Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Sale, Purch
 
 ## Purpose
 
-A sale is never typed. It is born from the stock: every exit from the company's own stock (a scale ticket going out, an exit registered by hand with a buyer) and every sale transfer to a producer (the grain he buys to withdraw more than he has) becomes a sale here, with the buyer the stock named. A sale to a producer is priced at once (the lousa in effect plus the acréscimo da retirada). Any other sale waits for a price: a price typed by the buyer, the price of a sale contract, or the prices of the contract's fixations.
+A sale is never typed. It is born from the stock: every exit of grain from the company's own stock (a scale ticket going out, in a grain merchant; an exit registered by hand, with or without a buyer) and every sale transfer to a producer (the grain he buys to withdraw more than he has) becomes a sale here, with the buyer the stock named. A sale to a producer is priced at once (the lousa in effect plus the acréscimo da retirada). Any other sale waits for a price: a price typed by the buyer, the price of a sale contract, or the prices of the contract's fixations.
 
 So the list answers two questions, in this order: "Which sales are missing a price or a buyer?" and "What did we sell, to whom, for how much?" A sale without a price makes no conta a receber, which is why the page puts them first.
 
@@ -18,8 +18,9 @@ Desktop:
 +------------------------------------------------------------------------------------------------------+
 | Vendas                                                                                               |
 | 31 vendas                                                                                            |
-| Cada saída do estoque da companhia com comprador vira uma venda aqui. A venda gera a conta a receber |
+| Cada saída de grão do estoque da companhia vira uma venda aqui. A venda gera a conta a receber       |
 | quando tem comprador e preço.                                                                        |
+| Vendas   Retiradas da companhia                                                                      |
 |                                                                                                      |
 | (!) Vendas que precisam de você                                                                      |
 |     4 vendas estão pendentes e ainda não geraram conta a receber.             [ Ver vendas ]         |
@@ -42,11 +43,11 @@ Desktop:
 
 The first column has two lines: the buyer's name as the link to the sale ("Sem comprador" in `text-muted-foreground` when the stock named none), and the date below. "Preço" is the price per saca when all the sold quantity has one price, "Vários preços" when the items have different ones (a contract a fixar), "Por fixação" with "{x} sc sem preço" under it while part waits for a fixation, and "—" when nothing is priced. "Valor" is the value of the priced part; a sale partly priced adds, under the value, "{x} sc sem preço". "Origem" says where the sale came from: "Ticket {código}" (a link to the ticket with `ticket:read`; a grain merchant only), "Transferência" (a sale to a producer), or "Saída manual".
 
-Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each sale is a list item: the buyer as the link and the badge at the top, "Soja · Soja 2025/26" and the quantity below, the price and the value, and the origin last.
+Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each sale is a list item: the buyer as the link and the badge at the top, "Soja · Soja 2025/26" and the quantity below, the price and the value (no line while the sale has neither), the origin, and the contract last (no line where the table shows "—").
 
 ## Components
 
-`PageHeader` (no primary button: a sale is never created here), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `Dialog` (the price, `sale.md`), `ConfirmDialog` (`simple`: cancelar venda), `ReverseMovementDialog`, `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+`PageHeader` (no primary button: a sale is never created here), `SectionNav` "Vendas · Retiradas da companhia" (the second tab is `company-withdrawals.md`), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `Dialog` (the price, `sale.md`), `ConfirmDialog` (`simple`: cancelar venda of a transfer; an exit's is the `Dialog` of `sale.md`), `ReverseMovementDialog`, `Empty`, `Skeleton`, `Button`, `RequirePermission`.
 
 ## The attention strip
 
@@ -68,8 +69,8 @@ The default view is the last 30 days, newest `sold_on` first (the API's order: `
 | Comprador | "Comprador: Todos" | `PartnerCombobox`, first option "Todos os compradores" | `comprador` (the id) | `buyer_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. No "Sem safra" option: the list takes `harvest_id` only (Q76) | `safra` (an id) | `harvest_id` |
-| Situação | "Situação: Todas" | Todas; Pendentes (`pending`); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
-| Com saldo não alocado (#121 AC-7) | in "Mais filtros" (6.26; until the list is migrated, a `Checkbox` at the end of the bar, inside the "Filtros" sheet on phones): `Checkbox` "Só com peso fora de contrato"; its chip "Com saldo não alocado" | off; on lists only sales with `unallocated_quantity` above 0, not Canceladas (the API's rule; the situation filter still applies) | `nao_alocado=1` | `unallocated=true` |
+| Situação | "Situação: Todas" | Todas; Pendentes (`pending`; choosing it changes the period to "Todo o período", unless another one is chosen with it: what waits is usually old); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
+| Peso fora de contrato (#121 AC-7, #159) | the last one of "Mais filtros" (6.26), as wide as two: "Peso fora de contrato: Todas as vendas" | Todas as vendas; **Esperando você escolher o contrato** (chip "Esperando escolha de contrato"): the loads of the bell's card "Cargas para escolher o contrato", without contract and without price, whose buyer has an open sale contract of that product and harvest. Only for the owner, or who has `sale:update` and `contract:read`, with the line `"Esperando você" são as cargas de cliente com contrato aberto, sem contrato e sem preço.` under the control; choosing it changes the period to "Todo o período", as Pendentes does. **Todas com peso fora de contrato** (chip "Com saldo não alocado"): the sales with `unallocated_quantity` above 0, not Canceladas (the API's rule). The other filters still apply | `escolher_contrato=1`; `nao_alocado=1`. With both, the first one is followed; without its permissions, it is ignored | `awaiting_contract=true`; `unallocated=true` |
 | (chip) Um contrato | "Só deste contrato: {número}" ("{parceiro}" when it has no number: the short form of `contract.md`, "How a contract is named") with an `X`, when opened from a contract. It matches every sale with an active allocation to the contract (#121), so a split ticket shows in each of its contracts; the chip's name comes from the contract query (`GET /contracts/{id}`), never from the rows | none | `contrato` (the id) | `contract_id` |
 | (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
 | (chip) Um movimento | "Só deste movimento" with an `X`, when opened from a stock movement | none | `movimento` (the id) | `movement_id` |
@@ -87,7 +88,7 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 | Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
 | Preço | as described above: the price when every item has the same one; "Vários preços" when they differ; "Por fixação" with "{x} sc sem preço" under it while part waits; "—" when nothing is priced | right, `tabular-nums` | `price_per_sack`, `items[].price_per_sack`, `unpriced_quantity` |
 | Valor | `Money` of the priced part; under it "{x} sc sem preço" when part waits (`unpriced_quantity` above 0) | right, `tabular-nums` | `value`, `unpriced_quantity` |
-| Contrato (#121) | the sale's allocation status badge (approved 2026-12-01 17:40; the badges of `sale.md`, "Contratos"): **Alocada**, **Parcialmente alocada** (with "{x} sc fora de contrato" under it), or **Não alocada**, plus **Acima do contrato** when an allocation passed its contract; under the badge the contract numbers ("008/2026"; "007/2026 e 008/2026"; more than 2: "{n} contratos" with the numbers in the cell's `title` and hidden text; the partner's name for a contract without a number). "—" for a sale to a producer. From 1280 px; below that, the third line of the first column | left | `allocations[]`, `unallocated_quantity` |
+| Contrato (#121) | the sale's allocation status badge (approved 2026-12-01 17:40; the badges of `sale.md`, "Contratos"): **Alocada**, **Parcialmente alocada** (with "{x} sc fora de contrato" under it), or **Não alocada**, plus **Acima do contrato** when an allocation passed its contract; under the badge the contract numbers ("008/2026"; "007/2026 e 008/2026"; more than 2: "{n} contratos" with the numbers in the cell's `title` and hidden text; the partner's name for a contract without a number). "—" for a sale to a producer. With the filter "Esperando você escolher o contrato", the link **Escolher o contrato** under it (44 px high on phones; named "Escolher o contrato da venda de {data} para {comprador}"), to `/comercial/vendas/{id}/dividir`. From 1280 px; below that, the last line of the first column, left out where it would be only the "—" | left | `allocations[]`, `unallocated_quantity` |
 | Origem | "Ticket {ticket_scale_code}" (a link, when `ticket_id` is set), "Transferência" (`movement_kind` is `transfer`), or "Saída manual" (`movement_kind` is `exit`, no ticket) | left | `ticket_id`, `ticket_scale_code`, `movement_kind` |
 | Situação | the badge of 6.9 (Pendente, Precificada, Cancelada, Desfeita) | left | `status` |
 | (Ações) | `MoreHorizontal` menu | right | — |
@@ -101,18 +102,19 @@ The menu button is named "Ações da venda de {data} para {comprador}".
 | Ver venda | always | goes to `/comercial/vendas/{id}` |
 | Definir comprador e preço | owner or `sale:update`, and the status is Pendente | opens the dialog of `sale.md` |
 | Dividir entre contratos (#121) | owner or `sale:update`, the status is Pendente or Precificada, and not a sale to a producer | goes to `/comercial/vendas/{id}/dividir` (`sale-split.md`) |
-| Cancelar venda | owner or `sale:update`, and the status is Pendente; separated by a `Separator` | the confirmation of `sale.md` |
+| Cancelar venda | owner or `sale:update`, and the status is Pendente; separated by a `Separator` | the dialog of `sale.md`, which asks what the grain left for when the sale came from an exit |
 | Ver conta a receber | owner or `title:read`, and the sale has one (`title_id` is not `null`); a sale of a contract a fixar has none of its own (its value is in the fixations' contas), so it opens the sale's page, where they are listed | goes to `/financeiro/contas-a-receber/{title_id}` or to the sale |
 | Ver ticket | owner or `ticket:read`, and the sale came from a ticket | goes to `/balanca/tickets/{id}` |
 | Ver movimento | owner or `movement:read` | goes to `/estoque/movimentos/{movement_id}` |
-| Estornar venda | owner or `movement:create`, and the sale came from a sale transfer (`movement_kind` is `transfer`) and is Precificada | opens the `ReverseMovementDialog` (kind "sale") |
+| Estornar venda | owner or `movement:create`, and the sale came from a sale transfer (`movement_kind` is `transfer`), is Precificada and is not the charge of a grain debt | opens the `ReverseMovementDialog` (kind "sale") |
+| Ver o histórico das dívidas | owner or `stock_balance:read`, and the sale is the charge of a grain debt (`grain_debt_charge`) | `/estoque/dividas-de-grao?aba=historico` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=sale&registro={id}` |
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; filter; page | changes the URL, then the query | `GET /sales?page=&per_page=&buyer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=&ticket_id=&movement_id=&unallocated=` (`finance_sale_list`) |
+| Open the list; filter; page | changes the URL, then the query | `GET /sales?page=&per_page=&buyer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=&ticket_id=&movement_id=&unallocated=&awaiting_contract=` (`finance_sale_list`) |
 | The attention strip | one count | `GET /sales?status=pending&per_page=1` |
 | Definir comprador e preço, Cancelar venda | as in `sale.md` | `PATCH /sales/{id}`, `POST /sales/{id}/cancel` |
 | Estornar venda | the stock's estorno | `POST /movements/{id}/reverse` |
@@ -126,10 +128,11 @@ After a row action the list and the count are fetched again.
 |---|---|
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone). The strip's place stays empty until its count arrives |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty (the default filters) | `Empty` with icon `BadgeDollarSign`, title "Nenhuma venda neste período", text "As vendas nascem sozinhas das saídas do estoque da companhia: um ticket de saída da balança, uma saída com comprador ou uma venda a um produtor. Escolha um período maior para ver mais.", buttons "Mudar o período" and (only with `movement:create`) "Registrar saída", which goes to `/estoque/movimentos/novo?tipo=exit` |
+| Empty (the default filters) | `Empty` with icon `BadgeDollarSign`, title "Nenhuma venda neste período", text "As vendas nascem sozinhas das saídas de grão do estoque da companhia: um ticket de saída da balança, uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais." (in a farm, which has no scale, without "um ticket de saída da balança"), buttons "Mudar o período" and (only with `movement:create`) "Registrar saída", which goes to `/estoque/movimentos/novo?tipo=exit` |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
+| Empty, "Esperando você escolher o contrato" with every period and no other filter | `Empty` with icon `CircleCheck`, title "Nenhuma carga esperando", text "Todas as cargas de clientes com contrato já têm contrato ou preço.", button "Limpar filtros". With a period or another filter, the filtered one, because it knows only of the loads in it |
 | Empty, "Com saldo não alocado" | the filtered one with the text "Todas as vendas do período estão inteiras em contratos ou com preço próprio." |
-| Empty, "Pendentes" | the same as the filtered one, with the text "Nenhuma venda está pendente. Todas as saídas já têm comprador e preço." (a good result, said as such) |
+| Empty, "Pendentes" | the same as the filtered one, with the text "Nenhuma venda está pendente no período e nos filtros escolhidos." |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Error in the strip's count | the strip is not drawn; the list works |
 | No permission | `ForbiddenState` |

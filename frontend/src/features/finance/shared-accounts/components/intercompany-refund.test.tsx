@@ -159,7 +159,7 @@ describe("recording a refund in the company that paid", () => {
     const sent = capture();
     const success = vi.spyOn(notify, "success");
     const { dialog, amount } = await openRefund();
-    expect(within(dialog).getByText("Compra «Peças do secador», paga com Cartão Exemplo")).toBeInTheDocument();
+    expect(within(dialog).getByText("Compra “Peças do secador”, paga com Cartão Exemplo")).toBeInTheDocument();
     expect(amount).toHaveFocus();
     expect(amount).toHaveAccessibleDescription(
       /Pode reembolsar até R\$\s1\.000,00\..*O que passar disso, a Fazenda Modelo fica devendo a esta companhia\./,
@@ -455,7 +455,7 @@ describe("the card's company", () => {
     await openMenu(/^Ações de Pagamento da/);
     await userEvent.click(await screen.findByRole("menuitem", { name: REGISTER }));
     const dialog = await screen.findByRole("dialog", { name: REGISTER });
-    expect(within(dialog).getByText(`Compra «Peças do secador», para a ${PAYER}`)).toBeInTheDocument();
+    expect(within(dialog).getByText(`Compra “Peças do secador”, para a ${PAYER}`)).toBeInTheDocument();
     await within(dialog).findByRole("textbox", { name: "Valor do reembolso" });
     await fill(dialog, "10000", "10/11/2026");
     await press(dialog, REGISTER);

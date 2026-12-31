@@ -7,10 +7,15 @@ pub mod export;
 pub mod grain_debt_repository;
 pub mod harvest_repository;
 pub mod movement_repository;
+pub mod old_exit_repository;
+pub mod owner_exit_repository;
 pub mod product_repository;
 pub mod queries;
 pub mod residue_setting_repository;
 pub mod stock_balance_repository;
+#[cfg(test)]
+mod stored_values_tests;
+pub mod undo_guard;
 pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};
@@ -35,6 +40,18 @@ fn write_error(error: sqlx::Error) -> RepositoryError {
     }
 }
 
+#[cfg(test)]
+mod company_negative_tests;
+#[cfg(test)]
+mod input_receipt_tests;
+#[cfg(test)]
+mod long_text_migration_tests;
+#[cfg(test)]
+mod old_exit_tests;
+#[cfg(test)]
+mod owner_exit_tests;
+#[cfg(test)]
+mod residue_report_tests;
 #[cfg(test)]
 pub(crate) mod testing {
     use shared_kernel::Caller;

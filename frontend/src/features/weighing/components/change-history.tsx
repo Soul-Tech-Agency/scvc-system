@@ -86,7 +86,7 @@ export function HistorySection({ ticket }: { ticket: Ticket }) {
               <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p className="text-sm font-medium">{entry.header}</p>
-                {entry.reason ? <p className="text-sm text-muted-foreground">{entry.reason}</p> : null}
+                {entry.reason ? <p className="text-sm wrap-anywhere text-muted-foreground">{entry.reason}</p> : null}
                 {entry.lines && entry.lines.length > 0 ? <ChangeLines lines={entry.lines} /> : null}
                 {entry.fields ? (
                   <>

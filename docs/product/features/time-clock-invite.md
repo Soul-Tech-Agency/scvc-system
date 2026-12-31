@@ -1,6 +1,6 @@
 # Inviting an employee to the time clock
 
-**Status:** approved by the user on 2026-12-24 (decisions.md): the punch changes, T-1, T-2, T-6, the short menu, the manager's own WhatsApp, and the new table. Slice 1 in review; the rules of slice 2 are below, read and accepted; its code may start. T-3 to T-5, T-7 to T-11, and T-13 are shown to the user before their merge · **Modules:** `staff` (the invitation, the state, the punch guard), `party` (reading an account by phone), `notification` (the address in "member added"); frontend: the employee's page, "Dar acesso", the company picker, "Início", the menu · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** approved by the user on 2026-12-24 (decisions.md), with all its texts and the new table. Both slices are in code; the invitation still has to be tried on a real phone · **Modules:** `staff` (the invitation, the state, the punch guard), `party` (reading an account by phone), `notification` (the address in "member added"); frontend: the employee's page, "Dar acesso", the company picker, "Início", the menu · **Company kinds:** `Farm`, `GrainMerchant`
 
 Item 6 of [improvement-round-2026-12-24](improvement-round-2026-12-24.md). Builds on [time-clock](time-clock.md) (#36), [employees](employees.md) (#34), [add-member](add-member.md), and [accounts-without-email](accounts-without-email.md).
 
@@ -54,8 +54,8 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 
 | Slice | Delivers | Waits for |
 |---|---|---|
-| 1 | the time limit of the punch and its guard (3), the waiting screen after sign-up (4), the address in the message (5), "Início" for who is not linked or not admitted yet (8), the short menu (9) | the user's texts |
-| 2 | the invitation, the three states (6), and the account's name before linking (7) | ready; the texts before the merge |
+| 1 | the time limit of the punch and its guard (3), the waiting screen after sign-up (4), the address in the message (5), "Início" for who is not linked or not admitted yet (8), the short menu (9) | nothing |
+| 2 | the invitation, the three states (6), and the account's name before linking (7) | nothing |
 
 ## Acceptance criteria
 
@@ -82,7 +82,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 
 - **AC-9** Given José without access and with a phone in his register, when the manager taps "Convidar para bater o ponto", confirms the phone, and taps "Abrir o WhatsApp", then the invitation is saved with the phone, who, and when; WhatsApp opens with T-6 to that number; and the page shows "Convidado". No user, member, or permission is created.
 - **AC-10** Given an invitation, when it is made again, with the same phone or another, then the new one replaces it.
-- **AC-11** Given José confirmed his sign-up with the invited phone, then the page shows "Cadastrado". An unconfirmed sign-up, or a phone not proven, is still "Convidado". An account that existed before the invitation shows "Cadastrado" at once.
+- **AC-11** Given José confirmed his sign-up with the invited phone, then the page shows "Cadastrado". An unconfirmed sign-up, or a phone not proven, is still "Convidado". An account that existed before the invitation shows "Cadastrado" at once. A mobile number with or without the ninth digit is the same phone, in the invitation and in the sign-up.
 - **AC-11a** Given an invitation made more than 30 days ago, then the page offers "Convidar para bater o ponto" again, as if it had never been made. The reading decides it by the date, whether or not the daily routine has run.
 - **AC-12** Given "Cadastrado", when the manager taps "Liberar o ponto", then the confirmation shows the phone and part of the account's name (T-8). When he confirms, one operation of the server adds the member without permissions and links the account, and the page shows "Pronto para bater ponto". Someone who is already a member is only linked, and keeps his permissions.
 - **AC-12a** Given the account of that phone changed, the invitation was made again, or 10 minutes passed since the name was shown, when the manager confirms, then the answer is 409 and nothing is written: no member and no link.
@@ -90,7 +90,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 - **AC-14** Given a member without one of the four permissions, an integration key, or the assistant, then every route of the invitation answers 403 and the page shows today's text. An employee of another company answers 404.
 - **AC-15** Inviting is audited as `staff.employee.invite`, with the last 4 digits of the phone as a personal field; showing the name is audited with the employee and without the name. The invitation is deleted when the account is linked, when the employee is terminated, removed, or purged, when the partner is purged, and when the company is purged. The export doesn't carry it.
 - **AC-16** Given an employee terminated or removed, then he can't be invited.
-- **AC-17** Given the phone typed differs from the one in the employee's register, then the window shows T-11, the invitation is allowed, and the register doesn't change.
+- **AC-17** Given the phone typed differs from the one in the employee's register, then the window shows T-11, the invitation is allowed, and the register doesn't change. The server compares them too (security, 2026-12-30): the audit says that the phone differs from the register, never the number, and the state carries it (`differs_from_register`), so "Liberar o ponto" repeats the notice. A register without a phone has nothing to compare (`null`), and a mobile number written without the ninth digit is the same number.
 - **AC-18** Over a limit of the table below, the answer is 429 `too_many_requests`.
 
 ## Rules of slice 2
@@ -117,7 +117,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 
 **The table:** `employee_id` is the primary key, and `company_id` is required and part of every query. A daily routine deletes the rows older than 30 days.
 
-**The audit:** `staff.employee.invite` keeps only the last 4 digits of the phone (`/phone_ending`, in the personal fields), the partner in `subject_ids`, and `employee:read` as its read permission.
+**The audit:** `staff.employee.invite` keeps only the last 4 digits of the phone (`/phone_ending`, in the personal fields), whether it differs from the register (`differs_from_register`), the partner in `subject_ids`, and `employee:read` as its read permission. Showing the name has the partner and the account in `subject_ids`.
 
 **Tests the code brings**
 
@@ -145,14 +145,15 @@ One list, for the user. `{…}` is filled by the system. There is no T-12: an ex
 | T-2 | after sign-up, without a company | Title: "Sua conta está pronta". Text: "Se você vai bater o ponto, avise seu gestor que já se cadastrou. Quando ele liberar, a companhia abre aqui sozinha. Se a companhia é sua, crie agora." |
 | T-3 | "member added", at the end | "Para acessar, entre com o seu telefone em {endereço}." (by e-mail and WhatsApp: "…com o seu e-mail ou telefone em {endereço}."; by e-mail only: "…com o seu e-mail em {endereço}.") |
 | T-4 | "Início" before the admission | Title: "Seu ponto começa em {dd/mm/aaaa}". Text: "É a data da sua admissão. Se estiver errada, fale com seu gestor." |
-| T-5 | "Início" without a linked record | Title: "Falta ligar sua conta ao ponto". Text: "Você já está na companhia {companhia}. Peça ao seu gestor para ligar sua conta ao seu cadastro de funcionário." Button: "Ver minhas tarefas" |
-| T-6 | the invitation's WhatsApp message | "Olá, {nome}! Para bater o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este número. O código chega por WhatsApp. Quando terminar, me avise." |
+| T-5 | "Início" without a linked record | Title: "Sua conta não está ligada a um cadastro ativo nesta companhia". Text: "Fale com seu gestor." Buttons: "Minhas tarefas de hoje" and "Ver minhas tarefas" |
+| T-6 | the invitation's WhatsApp message | "Olá, {nome}! Para bater o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este número. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim. Quando terminar, me avise." |
 | T-7 | the invitation's window | Title: "Convidar {nome} para bater o ponto". Text: "Abrimos o seu WhatsApp com a mensagem pronta. É você quem envia." Field: "Celular do funcionário". Button: "Abrir o WhatsApp" |
 | T-8 | "Liberar o ponto" | Title: "Liberar o ponto para {nome}?". Text: "A conta do celular {celular} está no nome de {nome na conta}. Confira se é a mesma pessoa. Ela vai ver só o que é dela." Buttons: "Voltar", "É esta pessoa, liberar" |
 | T-9 | the states on the employee's page | "Convidado em {dd/mm/aaaa}, no celular {celular}. Ainda não criou a conta." · "Cadastrado. Falta você liberar o ponto." · "Pronto para bater ponto, com o celular {celular}." · "Pronto a partir de {dd/mm/aaaa}, com o celular {celular}." |
 | T-10 | buttons on the employee's page | "Convidar para bater o ponto" · "Convidar de novo" · "Liberar o ponto" |
 | T-11 | the invitation's window, when the phone differs from the register | "Este celular é diferente do que está no cadastro de {nome}. Confira antes de enviar. O cadastro não muda." |
 | T-13 | a punch sent from a list that is no longer the current one (AC-3) | "Seus pontos mudaram. Confira a lista antes de registrar de novo." |
+| T-14 | "Liberar o ponto", when its 10 minutes end (2026-12-30, not approved yet) | "O tempo para confirmar acabou. Toque em «Liberar o ponto» de novo." |
 
 ## Docs to change with the code
 

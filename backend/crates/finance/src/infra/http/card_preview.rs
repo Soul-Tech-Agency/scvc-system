@@ -376,7 +376,7 @@ impl From<CardAccountPreview> for CardAccountPreviewData {
     path = "/card-accounts/preview",
     operation_id = "finance_card_account_preview",
     tag = "finance",
-    description = "What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone, and someone else's card without the reading of its entries.",
+    description = "What each card account from before the bills would become as a credit card with bills, by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone, and someone else's card without the reading of its entries.",
     security(("session" = [])),
     request_body = PreviewCardAccountsBody,
     responses(

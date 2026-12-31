@@ -74,6 +74,7 @@ mod tests {
     use super::*;
     use crate::enterprise::entities::company_export::tests::file_of;
     use crate::enterprise::entities::company_export::{CompanyExport, NewCompanyExport};
+    use crate::enterprise::value_objects::company_export::refusal::Refusal;
     use crate::infra::database::testing::migrate;
     use shared_kernel::storage::InMemoryFileStorage;
 
@@ -195,6 +196,36 @@ mod tests {
                 .unwrap()
                 .contains("company-exports/")
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_refused_export_lists_with_why_its_file_is_not_going_to_be_built(pool: PgPool) {
+        let (repository, storage) = setup(&pool).await;
+        let ana = Uuid::now_v7();
+        let mut refused = saved(&repository, ana, None).await;
+        refused
+            .record_failure(&Refusal::TooLarge.key(), Utc::now())
+            .unwrap();
+        repository.save_failure(&refused, None).await.unwrap();
+        let mut failed = saved(&repository, ana, None).await;
+        failed
+            .record_failure("source:fiscal/unexpected", Utc::now())
+            .unwrap();
+        repository.save_failure(&failed, None).await.unwrap();
+        let app = router(pool, storage);
+
+        let reply = send(&app, user(ana), "/company-exports").await;
+
+        let body = reply.json();
+        assert_eq!(body["data"][0]["id"], failed.id().to_string());
+        assert!(body["data"][0]["refusal"].is_null());
+        assert_eq!(body["data"][1]["status"], "building");
+        assert_eq!(
+            body["data"][1]["refusal"],
+            "Esta companhia tem dados demais para um arquivo só, por isso ele não foi montado. \
+             Nada foi apagado. Fale com o suporte."
+        );
+        assert!(!body.to_string().contains("last_error"));
     }
 
     #[sqlx::test(migrations = false)]
@@ -584,6 +615,7 @@ mod tests {
                     "expires_at",
                     "id",
                     "ready_at",
+                    "refusal",
                     "size_bytes",
                     "status"
                 ]

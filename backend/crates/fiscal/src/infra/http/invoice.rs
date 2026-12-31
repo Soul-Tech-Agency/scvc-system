@@ -11,7 +11,8 @@ use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::{FiscalState, bad_request, double_option};
+use super::invoice_ticket::InvoiceTicketData;
+use super::{FiscalState, UseCases, bad_request, double_option};
 use crate::application::usecases::import::may_import;
 use crate::application::usecases::invoice::InvoiceLabels;
 use crate::application::usecases::invoice::attach::{
@@ -20,7 +21,10 @@ use crate::application::usecases::invoice::attach::{
 use crate::application::usecases::invoice::cancel::{
     CANCEL_STATUS_UNKNOWN, CANCEL_STATUS_UNKNOWN_MESSAGE, CancelInvoiceRequest, is_status_unknown,
 };
-use crate::application::usecases::invoice::detail::{InvoiceDetail, TitleView};
+use crate::application::usecases::invoice::correct::CorrectInvoiceRequest;
+use crate::application::usecases::invoice::correction_file::DownloadCorrectionRequest;
+use crate::application::usecases::invoice::correction_preview::PreviewCorrectionRequest;
+use crate::application::usecases::invoice::detail::{InvoiceDetail, PurchaseView, TitleView};
 use crate::application::usecases::invoice::download::{DownloadFormat, DownloadInvoiceRequest};
 use crate::application::usecases::invoice::get::GetInvoiceRequest;
 use crate::application::usecases::invoice::hand_restore::{
@@ -35,6 +39,7 @@ use crate::application::usecases::invoice::purge::PurgeInvoiceRequest;
 use crate::application::usecases::invoice::remove::RemoveInvoiceRequest;
 use crate::application::usecases::invoice::retry::RetryInvoiceRequest;
 use crate::application::usecases::invoice::update::UpdateInvoiceRequest;
+use crate::enterprise::entities::correction::InvoiceCorrection;
 use crate::enterprise::entities::invoice::Invoice;
 
 #[derive(Debug, ToSchema)]
@@ -63,8 +68,15 @@ pub struct AttachInvoiceForm {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum AttachedInvoiceData {
+    Note(Box<InvoiceData>),
+    Id { id: Uuid },
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct AttachInvoiceBody {
-    data: InvoiceData,
+    data: AttachedInvoiceData,
     restored: bool,
     #[schema(example = json!(["fields"]))]
     ignored: Vec<String>,
@@ -94,6 +106,8 @@ fn vehicle_inputs(vehicles: Option<Vec<VehicleBody>>) -> Vec<VehicleInput> {
 #[serde(deny_unknown_fields)]
 pub struct IssueInvoiceBody {
     sale_id: Uuid,
+    /// Which CNPJ of the buyer (`GET /invoices/issue/recipients`), only needed when he has several
+    recipient_document_id: Option<Uuid>,
     #[schema(example = "Pedido 123")]
     additional_info: Option<String>,
     #[schema(
@@ -102,6 +116,9 @@ pub struct IssueInvoiceBody {
     )]
     document_sha256: Option<String>,
     vehicles: Option<Vec<VehicleBody>>,
+    /// `true`: the person saw the notes of `sale_has_outside_note` and wants another one
+    #[serde(default)]
+    confirm_second_note: bool,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -113,21 +130,32 @@ pub struct RetryInvoiceBody {
         example = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
     )]
     document_sha256: Option<String>,
+    /// `true`: the person saw the notes of `sale_has_outside_note` and wants another one
+    #[serde(default)]
+    confirm_second_note: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssuePreviewBody {
     sale_id: Uuid,
+    /// Which CNPJ of the buyer (`GET /invoices/issue/recipients`), only needed when he has several
+    recipient_document_id: Option<Uuid>,
     #[schema(example = "Pedido 123")]
     additional_info: Option<String>,
     vehicles: Option<Vec<VehicleBody>>,
+    /// `true`: the person saw the notes of `sale_has_outside_note` and wants another one
+    #[serde(default)]
+    confirm_second_note: bool,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RetryPreviewBody {
     additional_info: Option<String>,
+    /// `true`: the person saw the notes of `sale_has_outside_note` and wants another one
+    #[serde(default)]
+    confirm_second_note: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -150,6 +178,16 @@ pub struct InvoicePreviewVehicle {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct InvoicePreviewRecipient {
+    id: Uuid,
+    /// The branch
+    #[schema(required = true, example = "Filial Sul")]
+    unit_name: Option<String>,
+    #[schema(example = "11222333000343")]
+    document: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct InvoicePreviewData {
     #[schema(example = "issue")]
     operation: String,
@@ -162,8 +200,11 @@ pub struct InvoicePreviewData {
     series: i32,
     #[schema(example = 12)]
     expected_number: i64,
+    buyer_id: Uuid,
     #[schema(example = "João da Silva")]
     buyer_name: String,
+    /// Where the note goes
+    recipient_document: InvoicePreviewRecipient,
     tax_rule: InvoicePreviewTaxRule,
     #[schema(value_type = Object)]
     document: serde_json::Value,
@@ -188,7 +229,13 @@ impl InvoicePreviewBody {
                 environment: preview.environment.as_str().to_string(),
                 series: preview.series,
                 expected_number: preview.expected_number,
+                buyer_id: preview.buyer_id,
                 buyer_name: preview.buyer_name,
+                recipient_document: InvoicePreviewRecipient {
+                    id: preview.recipient.id,
+                    unit_name: preview.recipient.unit_name,
+                    document: preview.recipient.document.as_str().to_string(),
+                },
                 tax_rule: InvoicePreviewTaxRule {
                     id: preview.tax_rule_id,
                     name: preview.tax_rule_name,
@@ -227,6 +274,10 @@ pub struct UpdateInvoiceBody {
     #[serde(default, deserialize_with = "double_option")]
     #[schema(nullable = true)]
     operation_id: Option<Option<Uuid>>,
+    /// The operation the screen showed (`null`: none): another one now answers 409
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(nullable = true)]
+    expected_operation_id: Option<Option<Uuid>>,
     kind: Option<String>,
     access_key: Option<String>,
     number: Option<String>,
@@ -301,8 +352,13 @@ pub struct InvoiceData {
     issuer_name: String,
     #[schema(required = true)]
     recipient_document: Option<String>,
+    /// The partner `recipient_name` names.
+    recipient_id: Option<Uuid>,
     #[schema(required = true, example = "João da Silva")]
     recipient_name: Option<String>,
+    /// The branch of the sale's buyer the note went to; `null` without `partner:read`
+    #[schema(example = "Filial Sul")]
+    recipient_unit_name: Option<String>,
     issued_on: NaiveDate,
     #[schema(example = 6_500_000)]
     total: i64,
@@ -319,6 +375,9 @@ pub struct InvoiceData {
     signature: Option<String>,
     #[schema(required = true, example = "recipient")]
     company_role: Option<String>,
+    /// Set on a received note recorded after its month was closed
+    #[schema(required = true)]
+    late_remark: Option<String>,
     #[schema(required = true)]
     retained_until: Option<NaiveDate>,
     #[schema(required = true)]
@@ -342,7 +401,9 @@ impl InvoiceData {
             recipient_document: invoice
                 .recipient_document()
                 .map(|document| document.as_str().to_string()),
+            recipient_id: labels.recipient_id(invoice),
             recipient_name: labels.recipient(invoice).map(str::to_string),
+            recipient_unit_name: labels.recipient_unit(invoice).map(str::to_string),
             issued_on: invoice.issued_on(),
             total: invoice.total(),
             operation: invoice
@@ -390,6 +451,7 @@ impl InvoiceData {
             source: labels.source(invoice).map(str::to_string),
             signature: labels.signature(invoice).map(str::to_string),
             company_role: labels.company_role(invoice).map(str::to_string),
+            late_remark: labels.late_remark(invoice).map(str::to_string),
             retained_until: labels.retained_until(invoice),
             retention_ended: labels.retention_ended(invoice),
             created_at: invoice.created_at(),
@@ -436,6 +498,22 @@ pub enum InvoiceTitleData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum InvoicePurchaseData {
+    Visible {
+        id: Uuid,
+        purchased_on: NaiveDate,
+        #[schema(example = "priced")]
+        status: String,
+        /// Registered from this note, which links to nothing else until the purchase is canceled.
+        opened_from_note: bool,
+    },
+    Hidden {
+        hidden: bool,
+    },
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct LinkSuggestionData {
     #[schema(example = "purchase")]
     kind: String,
@@ -444,10 +522,121 @@ pub struct LinkSuggestionData {
     date: NaiveDate,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CorrectInvoiceBody {
+    #[schema(
+        min_length = 15,
+        max_length = 1000,
+        example = "A transportadora correta é a Boa Viagem"
+    )]
+    text: String,
+    #[schema(minimum = 1, maximum = 20, example = 1)]
+    expected_sequence: i16,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CorrectionPreviewRequestBody {
+    #[schema(
+        min_length = 15,
+        max_length = 1000,
+        example = "A transportadora correta é a Boa Viagem"
+    )]
+    text: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceCorrectionData {
+    id: Uuid,
+    #[schema(example = 1)]
+    sequence: i16,
+    #[schema(example = "registered")]
+    status: String,
+    #[schema(example = "A transportadora correta é a Boa Viagem")]
+    text: String,
+    #[schema(required = true)]
+    sent_by: Option<Uuid>,
+    sent_at: DateTime<Utc>,
+    #[schema(required = true, example = "141260000000088")]
+    protocol: Option<String>,
+    #[schema(required = true)]
+    registered_at: Option<DateTime<Utc>>,
+    #[schema(required = true, example = "135")]
+    code: Option<String>,
+    #[schema(required = true, example = "Evento registrado e vinculado a NF-e")]
+    message: Option<String>,
+}
+
+impl InvoiceCorrectionData {
+    fn new(letter: InvoiceCorrection) -> Self {
+        let (protocol, registered_at) = letter
+            .protocol
+            .map(|protocol| (protocol.number, protocol.registered_at))
+            .unzip();
+        Self {
+            id: letter.id,
+            sequence: letter.sequence,
+            status: letter.status.as_str().to_string(),
+            text: letter.text,
+            sent_by: letter.sent_by,
+            sent_at: letter.sent_at,
+            protocol,
+            registered_at,
+            code: letter.code,
+            message: letter.message,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceCorrectionBody {
+    data: InvoiceCorrectionData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceCorrectionItemData {
+    #[serde(flatten)]
+    letter: InvoiceCorrectionData,
+    in_force: bool,
+    late: bool,
+    #[schema(required = true, example = "Ana Souza")]
+    sent_by_name: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CorrectionPreviewData {
+    invoice_id: Uuid,
+    #[schema(example = "homologation")]
+    environment: String,
+    number: String,
+    #[schema(required = true)]
+    series: Option<String>,
+    #[schema(required = true)]
+    access_key: Option<String>,
+    #[schema(required = true, example = "João da Silva")]
+    recipient_name: Option<String>,
+    issued_on: NaiveDate,
+    #[schema(example = 6_500_000)]
+    total: i64,
+    #[schema(required = true)]
+    in_force: Option<InvoiceCorrectionData>,
+    #[schema(example = "A transportadora correta é a Boa Viagem")]
+    text: String,
+    #[schema(example = 1)]
+    expected_sequence: i16,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CorrectionPreviewBody {
+    data: CorrectionPreviewData,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct InvoiceDetailData {
     #[serde(flatten)]
     note: InvoiceData,
+    corrections: Vec<InvoiceCorrectionItemData>,
     #[schema(required = true, example = "digest_mismatch")]
     signature_problem: Option<String>,
     #[schema(required = true)]
@@ -462,8 +651,12 @@ pub struct InvoiceDetailData {
     duplicatas: Option<InvoiceDuplicatasData>,
     #[schema(required = true)]
     title: Option<InvoiceTitleData>,
+    /// The one registered from the note, even before its link arrives, or the one linked to it.
+    purchase: Option<InvoicePurchaseData>,
     #[schema(required = true)]
     link_suggestion: Option<LinkSuggestionData>,
+    #[schema(required = true)]
+    ticket: Option<InvoiceTicketData>,
     purge_on_removal: bool,
 }
 
@@ -471,6 +664,16 @@ impl InvoiceDetailData {
     fn new(invoice: &Invoice, labels: &InvoiceLabels, detail: InvoiceDetail) -> Self {
         Self {
             note: InvoiceData::new(invoice, labels),
+            corrections: detail
+                .corrections
+                .into_iter()
+                .map(|view| InvoiceCorrectionItemData {
+                    in_force: view.in_force,
+                    late: view.letter.is_late(Utc::now()),
+                    letter: InvoiceCorrectionData::new(view.letter),
+                    sent_by_name: view.sent_by_name,
+                })
+                .collect(),
             signature_problem: detail.signature_problem,
             signature_kept_by: detail.signature_kept_by,
             signature_kept_by_name: detail.signature_kept_by_name,
@@ -492,12 +695,22 @@ impl InvoiceDetailData {
                 },
                 TitleView::Hidden => InvoiceTitleData::Hidden { hidden: true },
             }),
+            purchase: detail.purchase.map(|purchase| match purchase {
+                PurchaseView::Visible(purchase) => InvoicePurchaseData::Visible {
+                    id: purchase.id,
+                    purchased_on: purchase.purchased_on,
+                    status: purchase.status,
+                    opened_from_note: purchase.opened_from_note,
+                },
+                PurchaseView::Hidden => InvoicePurchaseData::Hidden { hidden: true },
+            }),
             link_suggestion: detail.link_suggestion.map(|operation| LinkSuggestionData {
                 kind: operation.kind.as_str().to_string(),
                 id: operation.id,
                 label: operation.label,
                 date: operation.date,
             }),
+            ticket: detail.ticket.map(InvoiceTicketData::from),
             purge_on_removal: detail.purge_on_removal,
         }
     }
@@ -509,11 +722,17 @@ pub struct InvoiceDetailBody {
 }
 
 impl InvoiceBody {
-    fn new(invoice: &Invoice) -> Self {
+    fn new(invoice: &Invoice, labels: &InvoiceLabels) -> Self {
         Self {
-            data: InvoiceData::new(invoice, &InvoiceLabels::default()),
+            data: InvoiceData::new(invoice, labels),
         }
     }
+}
+
+/// The note just saved, as `GET /invoices/{id}` shows it.
+async fn saved(usecases: &UseCases, actor: &Actor, invoice: &Invoice) -> Json<InvoiceBody> {
+    let labels = usecases.get_invoice.labels_of_saved(actor, invoice).await;
+    Json(InvoiceBody::new(invoice, &labels))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -542,6 +761,7 @@ pub struct InvoiceListQuery {
     document: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    ticket_id: Option<Uuid>,
 }
 
 fn invalid(field: &'static str, message: &str) -> Response {
@@ -645,13 +865,13 @@ fn refused(refusal: AttachRefusal) -> Response {
     ),
     responses(
         (status = 201, description = "The received note, with `restored: false`", body = AttachInvoiceBody),
-        (status = 200, description = "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved", body = AttachInvoiceBody),
+        (status = 200, description = "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved. For a caller without `invoice:read`, unless the note is as he sent it, `data` has only the `id`, and `ignored` never says `xml` nor `pdf`", body = AttachInvoiceBody),
         (status = 400, description = "Not a multipart form, an unknown part, a malformed `operation_id` or `Idempotency-Key` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` or `invoice_import:create` (`forbidden`), or `operation_id` sent by a caller who may only import (`invoice_link_not_allowed` on `operation_id`; nothing is stored)", body = ErrorBody),
         (status = 404, description = "The linked operation does not exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A note with this access key is already kept (`conflict`), the XML differs from the removed note's (`conflicting_content` on `xml`; nothing is restored), or an integration key sent the key of a removed note (`removed_note_needs_member`)", body = ErrorBody),
-        (status = 422, description = "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`); the `Idempotency-Key` already saved another note, or one changed since for a caller without `invoice:read` (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`); the `Idempotency-Key` already saved another note (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -680,7 +900,14 @@ pub async fn attach(
                 StatusCode::CREATED
             };
             let body = AttachInvoiceBody {
-                data: InvoiceData::new(&response.data, &InvoiceLabels::default()),
+                data: if response.hidden {
+                    AttachedInvoiceData::Id {
+                        id: response.data.id(),
+                    }
+                } else {
+                    let Json(note) = saved(&usecases, &actor, &response.data).await;
+                    AttachedInvoiceData::Note(Box::new(note.data))
+                },
                 restored: response.restored,
                 ignored: response
                     .ignored
@@ -710,9 +937,9 @@ pub async fn attach(
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also an issue without `document_sha256`", body = ErrorBody),
-        (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such sale, product, or profile in the company (`not_found`), or `recipient_document_id` isn't in use by the sale's buyer (`not_found`, with this `field`)", body = ErrorBody),
         (status = 409, description = "Another note took the number at the same time, three times (`conflict`), the note changed after its preview (`invoice_preview_changed`; no number is taken), or the sale changed while its note was built (`sale_changed`; no number is taken; a sale that changes after the numbering answers 201 with the note `rejected`, never sent, its answer `sale_changed`, to be sent again with the same number)", body = ErrorBody),
-        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the accountant's data not defined yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken", body = ErrorBody),
+        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_document_required` (field `recipient_document_id`: the buyer has several CNPJs, and none was chosen), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the taxes of the rule and the profile's payment means), `production_issuing_closed` (the note is of the production environment, not open yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken", body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -728,16 +955,19 @@ pub async fn issue(
             &actor,
             IssueInvoiceRequest {
                 sale_id: body.sale_id,
+                recipient_document_id: body.recipient_document_id,
                 additional_info: body.additional_info,
                 document_sha256: body.document_sha256,
                 vehicles: vehicle_inputs(body.vehicles),
+                confirm_second_note: body.confirm_second_note,
             },
         )
         .await?;
-    Ok((StatusCode::CREATED, Json(InvoiceBody::new(&response.data))))
+    let note = saved(&usecases, &actor, &response.data).await;
+    Ok((StatusCode::CREATED, note))
 }
 
-const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
+const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_document_required` (field `recipient_document_id`: the buyer has several CNPJs, and none was chosen), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `production_issuing_closed`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
 
 #[utoipa::path(
     post,
@@ -754,7 +984,7 @@ const PREVIEW_422: &str = "The check that fails first, in the issue's order, wit
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such sale, product, or profile in the company (`not_found`), or `recipient_document_id` isn't in use by the sale's buyer (`not_found`, with this `field`)", body = ErrorBody),
         (status = 422, description = PREVIEW_422, body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -771,8 +1001,10 @@ pub async fn issue_preview(
             &actor,
             PreviewInvoiceRequest::Issue {
                 sale_id: body.sale_id,
+                recipient_document_id: body.recipient_document_id,
                 additional_info: body.additional_info,
                 vehicles: vehicle_inputs(body.vehicles),
+                confirm_second_note: body.confirm_second_note,
             },
         )
         .await?;
@@ -796,7 +1028,7 @@ pub async fn issue_preview(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_document_removed` (the note's CNPJ is no longer the buyer's, who has several others), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -821,6 +1053,7 @@ pub async fn retry_preview(
             PreviewInvoiceRequest::Retry {
                 id,
                 additional_info: body.additional_info,
+                confirm_second_note: body.confirm_second_note,
             },
         )
         .await
@@ -836,7 +1069,7 @@ pub async fn retry_preview(
     security(("session" = []), ("integration_key" = [])),
     params(InvoiceListQuery),
     responses(
-        (status = 200, description = "The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), and `from`/`to` on `issued_on`, both included", body = InvoiceListBody),
+        (status = 200, description = "The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), `ticket_id`, and `from`/`to` on `issued_on`, both included", body = InvoiceListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
@@ -865,6 +1098,7 @@ pub async fn list(
                 document: query.document,
                 from: query.from,
                 to: query.to,
+                ticket_id: query.ticket_id,
             },
         )
         .await?;
@@ -886,7 +1120,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The note's id")),
     responses(
-        (status = 200, description = "The note, an issued one with its answers and cancellation; a received one with its signature, protocol, duplicatas, title and link suggestion", body = InvoiceDetailBody),
+        (status = 200, description = "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, purchase, link suggestion and scale ticket (null without `ticket:read`)", body = InvoiceDetailBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
@@ -926,8 +1160,8 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company, or the linked operation does not exist (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another kept note has this access key, or it was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 409, description = "Another kept note has this access key, or the note or its link was changed by somebody else (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -946,6 +1180,7 @@ pub async fn update(
                 id,
                 operation: body.operation,
                 operation_id: body.operation_id,
+                expected_operation_id: body.expected_operation_id,
                 fields: TypedFields {
                     kind: body.kind,
                     access_key: body.access_key,
@@ -960,7 +1195,7 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+    Ok(saved(&usecases, &actor, &response.data).await)
 }
 
 #[utoipa::path(
@@ -990,7 +1225,7 @@ pub async fn remove(
         .remove_invoice
         .handle(&actor, RemoveInvoiceRequest { id })
         .await?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+    Ok(saved(&usecases, &actor, &response.data).await)
 }
 
 #[utoipa::path(
@@ -1011,7 +1246,7 @@ pub async fn remove(
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also a retry without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), the note changed after its preview (`invoice_preview_changed`; nothing is sent), or the sale changed while its note was built (`sale_changed`; nothing is sent; a change just before the sending answers 200 with the note still `rejected`, its last answer `sale_changed`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_document_removed` (the note's CNPJ is no longer the buyer's, who has several others), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read, or the note could not be signed (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1037,11 +1272,12 @@ pub async fn retry(
                 id,
                 additional_info: body.additional_info,
                 document_sha256: body.document_sha256,
+                confirm_second_note: body.confirm_second_note,
             },
         )
         .await
         .map_err(IntoResponse::into_response)?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+    Ok(saved(&usecases, &actor, &response.data).await)
 }
 
 #[utoipa::path(
@@ -1081,7 +1317,9 @@ pub async fn cancel(
         )
         .await
     {
-        Ok(response) => Json(InvoiceBody::new(&response.data)).into_response(),
+        Ok(response) => saved(&usecases, &actor, &response.data)
+            .await
+            .into_response(),
         Err(error) if is_status_unknown(&error) => (
             StatusCode::BAD_GATEWAY,
             Json(ErrorBody::new(
@@ -1092,6 +1330,142 @@ pub async fn cancel(
             .into_response(),
         Err(error) => error.into_response(),
     }
+}
+
+#[utoipa::path(
+    post,
+    path = "/invoices/{id}/corrections",
+    operation_id = "fiscal_invoice_correct",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    request_body(
+        content = CorrectInvoiceBody,
+        description = "Sends a correction letter (CC-e) of an authorized note to SEFAZ, in the note's own environment. `text` has 15 to 1,000 characters in one line, only those of the event's official schema (from the space to `ÿ`), and replaces every earlier letter. `expected_sequence` is the one the preview answered: the letter is sent only if it is still the note's next sequence"
+    ),
+    responses(
+        (status = 201, description = "The letter registered at SEFAZ, with its protocol", body = InvoiceCorrectionBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The earlier letter has no answer yet (`correction_pending`), or the note changed after the preview: it is not authorized any more, has an unanswered cancellation, or has another next sequence (`correction_preview_changed`); nothing is sent", body = ErrorBody),
+        (status = 422, description = "A text outside the limits or with a character SEFAZ does not accept (`invalid` on `text`), 20 numbers already taken (`correction_limit_reached`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`correction_rejected`, with SEFAZ's message; the letter is kept as refused)", body = ErrorBody),
+        (status = 502, description = "SEFAZ could not be reached (`gateway_error`): the letter stays `sending` and the 5-minute check settles it", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn correct(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CorrectInvoiceBody>,
+) -> Result<(StatusCode, Json<InvoiceCorrectionBody>), UseCaseError> {
+    let response = usecases
+        .correct_invoice
+        .handle(
+            &actor,
+            CorrectInvoiceRequest {
+                id,
+                text: body.text,
+                expected_sequence: body.expected_sequence,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(InvoiceCorrectionBody {
+            data: InvoiceCorrectionData::new(response.data),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/invoices/{id}/corrections/preview",
+    operation_id = "fiscal_invoice_correct_preview",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    request_body(
+        content = CorrectionPreviewRequestBody,
+        description = "Runs every check of the correction letter without saving, signing, or calling SEFAZ"
+    ),
+    responses(
+        (status = 200, description = "The note, the letter in force that this one would replace, the text as it would be sent, and `expected_sequence`, to send with the letter", body = CorrectionPreviewBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The earlier letter has no answer yet (`correction_pending`)", body = ErrorBody),
+        (status = 422, description = "The letter's own codes: `invoice_not_correctable`, `invalid` on `text`, `correction_limit_reached`, `fiscal_profile_incomplete`", body = ErrorBody),
+        (status = 502, description = "finance or party could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn correct_preview(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CorrectionPreviewRequestBody>,
+) -> Result<Json<CorrectionPreviewBody>, UseCaseError> {
+    let response = usecases
+        .preview_correction
+        .handle(
+            &actor,
+            PreviewCorrectionRequest {
+                id,
+                text: body.text,
+            },
+        )
+        .await?;
+    let invoice = &response.invoice;
+    Ok(Json(CorrectionPreviewBody {
+        data: CorrectionPreviewData {
+            invoice_id: invoice.id(),
+            environment: response.environment.as_str().to_string(),
+            number: invoice.number().to_string(),
+            series: invoice.series().map(str::to_string),
+            access_key: invoice.access_key().map(|key| key.as_str().to_string()),
+            recipient_name: response.recipient_name,
+            issued_on: invoice.issued_on(),
+            total: invoice.total(),
+            in_force: response.in_force.map(InvoiceCorrectionData::new),
+            text: response.text,
+            expected_sequence: response.expected_sequence,
+        },
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/invoices/{id}/corrections/{sequence}/xml",
+    operation_id = "fiscal_invoice_correction_download",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The note's id"),
+        ("sequence" = i16, Path, description = "The letter's sequence in the note, 1 to 20")
+    ),
+    responses(
+        (status = 200, description = "The registered letter's event XML (`procEventoNFe`), named `<access_key>-cce-<sequence>.xml`", content_type = "application/xml", body = String),
+        (status = 400, description = "Malformed id or sequence (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company, or no registered letter with this sequence (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn correction_xml(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath((id, sequence)): ApiPath<(Uuid, i16)>,
+) -> Result<Response, UseCaseError> {
+    let file = usecases
+        .download_correction
+        .handle(&actor, DownloadCorrectionRequest { id, sequence })
+        .await?;
+    Ok(attachment(&file.file_name, "application/xml", file.data))
 }
 
 #[utoipa::path(
@@ -1121,7 +1495,10 @@ pub async fn purge(
         .purge_invoice
         .handle(&actor, PurgeInvoiceRequest { id })
         .await?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+    Ok(Json(InvoiceBody::new(
+        &response.data,
+        &InvoiceLabels::default(),
+    )))
 }
 
 async fn download(
@@ -1135,19 +1512,26 @@ async fn download(
         .download_invoice
         .handle(&actor, DownloadInvoiceRequest { id, format })
         .await?;
-    let disposition =
-        HeaderValue::from_str(&format!("attachment; filename=\"{}\"", response.file_name))
-            .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
-    let content_type = HeaderValue::from_str(&response.data.info.content_type)
+    Ok(attachment(
+        &response.file_name,
+        &response.data.info.content_type,
+        response.data.bytes,
+    ))
+}
+
+pub(super) fn attachment(file_name: &str, content_type: &str, bytes: Vec<u8>) -> Response {
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{file_name}\""))
+        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    let content_type = HeaderValue::from_str(content_type)
         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
-    Ok((
+    (
         [
             (header::CONTENT_TYPE, content_type),
             (header::CONTENT_DISPOSITION, disposition),
         ],
-        response.data.bytes,
+        bytes,
     )
-        .into_response())
+        .into_response()
 }
 
 #[utoipa::path(
@@ -1211,18 +1595,23 @@ mod tests {
             )
             .is_err()
         );
-        let unlink: UpdateInvoiceBody =
-            serde_json::from_value(serde_json::json!({ "operation": null, "operation_id": null }))
-                .unwrap();
+        let unlink: UpdateInvoiceBody = serde_json::from_value(serde_json::json!({
+            "operation": null,
+            "operation_id": null,
+            "expected_operation_id": null
+        }))
+        .unwrap();
         let untouched: UpdateInvoiceBody = serde_json::from_value(serde_json::json!({})).unwrap();
 
         assert_eq!(unlink.operation, Some(None));
+        assert_eq!(unlink.expected_operation_id, Some(None));
         assert_eq!(untouched.operation, None);
+        assert_eq!(untouched.expected_operation_id, None);
     }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct DraftPartnerData {
+pub struct PartnerDraftPartnerData {
     id: Uuid,
     name: String,
     removed: bool,
@@ -1267,7 +1656,7 @@ pub struct PartnerDraftFieldsData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PartnerDraftData {
     #[schema(required = true)]
-    partner: Option<DraftPartnerData>,
+    partner: Option<PartnerDraftPartnerData>,
     #[schema(required = true)]
     partner_draft: Option<PartnerDraftFieldsData>,
 }
@@ -1306,7 +1695,7 @@ pub async fn partner_draft(
         .await?;
     Ok(Json(PartnerDraftBody {
         data: PartnerDraftData {
-            partner: response.partner.map(|partner| DraftPartnerData {
+            partner: response.partner.map(|partner| PartnerDraftPartnerData {
                 id: partner.id,
                 name: partner.name,
                 removed: partner.removed,

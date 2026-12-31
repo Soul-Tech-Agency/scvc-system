@@ -141,6 +141,8 @@ pub struct StatementView {
     pub title: Option<Title>,
     /// The receivable's live "Não cobrar" sum, for its status (#140 W-8 (a)).
     pub title_not_charged: i64,
+    /// What a live encontro settled of the receivable.
+    pub title_encontro: i64,
 }
 
 impl StatementView {
@@ -184,6 +186,9 @@ pub async fn views(
                 title_not_charged: title
                     .as_ref()
                     .map_or(0, |title| labels.not_charged_share(title.id(), None)),
+                title_encontro: title
+                    .as_ref()
+                    .map_or(0, |title| labels.encontro_share(title.id(), None)),
                 title,
                 partner_id,
                 statement,

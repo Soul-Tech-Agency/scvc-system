@@ -8,7 +8,7 @@ import { restrictedTo } from "@/test/render";
 
 import { TITLE_ID, aTitle } from "../test/factories";
 import { farmCompany, renderPage, serveTitle } from "../test/helpers";
-import { PARTNER_ID, aSummary, failure, shareholderHttp } from "../test/shareholder";
+import { PARTNER_ID, shareholderHttp } from "../test/shareholder";
 import { TitlePage } from "./title-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -37,112 +37,14 @@ async function openMenu() {
 }
 
 describe("Pago em nome do sócio on the conta (AC-26a)", () => {
-  it("marks a paid conta for the only sócio, preselected", async () => {
-    vi.spyOn(notify, "success").mockImplementation(() => 1);
-    let title = paidTitle();
-    serveTitle(() => title);
-    let sent: unknown = null;
-    server.use(
-      shareholderHttp.get("/shareholder-positions", ({ response }) => response(200).json({ data: [aSummary()] })),
-      shareholderHttp.post("/shareholder-bill-marks", async ({ request, response }) => {
-        sent = await request.json();
-        title = paidTitle({}, MARK);
-        return response(201).json({
-          data: {
-            id: MARK.id,
-            title_id: TITLE_ID,
-            partner_id: PARTNER_ID,
-            partner_name: MARK.partner_name,
-            marked_by_name: "Lauro",
-            marked_at: MARK.marked_at,
-            unmarked_by_name: null,
-            unmarked_at: null,
-            unmark_reason: null,
-          },
-        });
-      }),
-    );
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: MARKER });
-
-    await openMenu();
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Pago em nome do sócio" }));
-    const dialog = await screen.findByRole("dialog", { name: "Pago em nome do sócio" });
-    expect(within(dialog).getByText("Energia de setembro · CPFL")).toBeInTheDocument();
-    expect(
-      within(dialog).getByText(
-        "A Cerealista pagou esta conta por conta de um sócio. Ela entra como dívida dele na posição. A conta e os relatórios não mudam.",
-      ),
-    ).toBeInTheDocument();
-    expect(await within(dialog).findByRole("combobox", { name: "Sócio" })).toHaveTextContent(
-      "Magno Antônio Moreira Lemos",
-    );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
-
-    await waitFor(() =>
-      expect(notify.success).toHaveBeenCalledWith("Conta marcada como paga em nome de Magno Antônio Moreira Lemos."),
-    );
-    expect(sent).toEqual({ title_id: TITLE_ID, partner_id: PARTNER_ID });
-    expect(await screen.findByText("Magno Antônio Moreira Lemos, desde 11/12/2026")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver a posição" })).toHaveAttribute(
-      "href",
-      `/financeiro/posicao-de-socios/${PARTNER_ID}`,
-    );
-  });
-
-  it("asks to choose when there are several sócios and shows the API's refusal in the dialog", async () => {
+  it("offers no new mark on a paid conta", async () => {
     serveTitle(() => paidTitle());
-    server.use(
-      shareholderHttp.get("/shareholder-positions", ({ response }) =>
-        response(200).json({ data: [aSummary(), aSummary({ partner_id: "0c000000-0000-4000-8000-000000000002", partner_name: "Clovis" })] }),
-      ),
-      shareholderHttp.post("/shareholder-bill-marks", ({ response }) =>
-        response.untyped(failure(422, "shareholder_bill_own_payable", "Esta conta é a pagar ao próprio sócio: ela já entra na posição.")),
-      ),
-    );
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("shareholder_account:read", "shareholder_account:post", "title:read", "change_record:read"),
+    });
     await openMenu();
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Pago em nome do sócio" }));
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByRole("combobox", { name: "Sócio" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
-    expect(await within(dialog).findByText("Escolha o sócio.")).toBeInTheDocument();
-
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Sócio" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Clovis" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Esta conta é a pagar ao próprio sócio: ela já entra na posição.",
-    );
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-  });
-
-  it("closes with a toast when the conta is gone", async () => {
-    vi.spyOn(notify, "error").mockImplementation(() => 1);
-    serveTitle(() => paidTitle());
-    server.use(
-      shareholderHttp.get("/shareholder-positions", ({ response }) => response(200).json({ data: [aSummary()] })),
-      shareholderHttp.post("/shareholder-bill-marks", ({ response }) =>
-        response.untyped(failure(404, "not_found", "Registro não encontrado.")),
-      ),
-    );
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-    await openMenu();
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Pago em nome do sócio" }));
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByRole("combobox", { name: "Sócio" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
-    await waitFor(() => expect(notify.error).toHaveBeenCalledWith("Essa conta não existe mais."));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
-
-  it("explains that an unpaid conta must be settled first", async () => {
-    serveTitle(() => paidTitle({ settled_amount: 0, has_settlements: false }));
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-    await openMenu();
-    const item = await screen.findByRole("menuitem", { name: /Pago em nome do sócio/ });
-    expect(item).toHaveAttribute("aria-disabled", "true");
-    expect(item).toHaveAccessibleDescription("Dê baixa na conta antes de marcar.");
+    await screen.findByRole("menuitem", { name: "Ver histórico" });
+    expect(screen.queryByRole("menuitem", { name: /Pago em nome do sócio/ })).not.toBeInTheDocument();
   });
 
   it("hides the item on a salary, a conta a receber, a farm, and without every needed permission", async () => {

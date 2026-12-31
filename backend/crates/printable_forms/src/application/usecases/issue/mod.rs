@@ -20,8 +20,8 @@ use crate::application::ports::print_sources::{
     CompanyPrintSource, ContractPrintSource, PartnerPrintSource,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
-use crate::application::usecases::template::{load, not_found};
-use crate::enterprise::entities::template::{TemplateState, TemplateVersion};
+use crate::application::usecases::template::{load_to_issue, not_found};
+use crate::enterprise::entities::template::TemplateVersion;
 use crate::enterprise::services::document_snapshot::{PrintContext, freeze, resolve_variables};
 use crate::enterprise::services::free_values::{CheckedFreeValues, check_free_values};
 use crate::enterprise::services::record_permissions::{
@@ -142,19 +142,19 @@ impl IssueSources {
         actor: &Actor,
         template_id: Uuid,
         template_version: i32,
-    ) -> Result<(TemplateState, TemplateVersion), UseCaseError> {
-        let state = load(self.templates.as_ref(), actor, template_id).await?;
+    ) -> Result<TemplateVersion, UseCaseError> {
+        let state = load_to_issue(self.templates.as_ref(), actor, template_id).await?;
         if state.template.kind() != TemplateKind::Document {
             return Err(not_found());
         }
-        let version = state.published.clone().ok_or_else(not_found)?;
+        let version = state.published.ok_or_else(not_found)?;
         if state.template.is_archived() {
             return Err(template_archived());
         }
         if version.number != template_version {
             return Err(version_changed());
         }
-        Ok((state, version))
+        Ok(version)
     }
 
     pub async fn read_record(
@@ -218,7 +218,7 @@ impl IssueSources {
         record_id: Option<Uuid>,
         free_values: &Value,
     ) -> Result<Prepared, UseCaseError> {
-        let (_, version) = self
+        let version = self
             .usable_version(actor, template_id, template_version)
             .await?;
         check_record_permission(actor, &version)?;

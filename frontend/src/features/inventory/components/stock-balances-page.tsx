@@ -16,13 +16,18 @@ import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-value
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { phoneChips } from "@/lib/filter-chip-sources";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { EVERY_MOVEMENT_CREATE, REGISTER_MOVEMENT } from "@/lib/permissions";
 import { isGrain, productCategory, productCategoryText, subcategoryLabel } from "@/lib/product-categories";
 import { useProductChipName } from "@/lib/record-chip-names";
-import type { StockBalance, StockBalanceListParams } from "@/lib/records/stock-balances";
+import {
+  coveringTransferHref,
+  type StockBalance,
+  type StockBalanceListParams,
+} from "@/lib/records/stock-balances";
 import { productUnitSymbol } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
@@ -156,10 +161,14 @@ function BalanceOwner({ balance }: { balance: StockBalance }) {
 
 function useBalanceActions() {
   const canSeeMovements = useCan("movement:read");
-  const canRegister = useCan("movement:create");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
+  const canTransfer = useCan(EVERY_MOVEMENT_CREATE);
   return (balance: StockBalance): RowAction[] => [
     ...(canSeeMovements
       ? [{ label: "Ver movimentos", href: `/estoque/movimentos?${balanceQuery(balance)}` }]
+      : []),
+    ...(canTransfer && balance.negative
+      ? [{ label: "Registrar transferência", href: coveringTransferHref(balance) }]
       : []),
     ...(canRegister
       ? [{ label: "Registrar movimento", href: `/estoque/movimentos/novo?${balanceQuery(balance)}` }]
@@ -192,7 +201,7 @@ function focusNegativeSwitch(container: HTMLElement | null): void {
 }
 
 function BalancesList() {
-  const canRegister = useCan("movement:create");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys: rawKeys } =
     useListFilters(balanceFilters);

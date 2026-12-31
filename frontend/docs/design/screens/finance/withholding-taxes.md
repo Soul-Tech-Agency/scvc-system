@@ -82,11 +82,11 @@ The menu button is named "Ações do imposto {nome}".
 | Desativar (an active tax) / Ativar (an inactive one) | owner or `withholding_tax:update` | the confirmation below |
 | Remover | owner or `withholding_tax:delete`; after a `Separator`, `text-destructive` | the confirmation below |
 
-**Desativar (`simple`):** title "Desativar o imposto {nome}?"; text "Ele deixa de ser retido nas compras novas. As compras que já retiveram o imposto continuam como estão."; buttons "Cancelar" and "Desativar" (pending "Desativando…"). Success: toast "Imposto desativado."
+**Desativar (`simple`):** title "Desativar o imposto {nome}?"; text "Ele deixa de ser retido nas compras novas. As compras que já retiveram o imposto continuam como estão."; buttons "Cancelar" and "Desativar" (pending "Desativando…"). It asks "Por que o imposto deixa de ser retido?" (at least 10 characters; the owners are told in the bell with it; user, 2026-12-29, FIS-P5), and "Desativar em vez de remover" asks the same. Ativar asks nothing. Success: toast "Imposto desativado."
 
 **Ativar (`simple`):** title "Ativar o imposto {nome}?"; text "Ele volta a ser retido nas compras novas, como o padrão dele e o de cada produtor mandam."; buttons "Cancelar" and "Ativar" (pending "Ativando…"). Success: toast "Imposto ativado."
 
-**Remover (`simple`):** title "Remover o imposto {nome}?"; text "Ele sai do cadastro, e o padrão de cada produtor para este imposto também. Só é possível se nenhuma compra reteve o imposto. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Imposto removido." If the API refuses with `withholding_tax_in_use` ("Este imposto já foi retido em compras. Desative-o em vez de removê-lo."), its message shows in an `Alert` inside the dialog, which stays open, and a button "Desativar em vez de remover" is added beside "Cancelar" (it sends the deactivation and closes with the toast "Imposto desativado."). Any other error is a toast (section 9).
+**Remover (`simple`):** title "Remover o imposto {nome}?"; text "Ele sai do cadastro, e o padrão de cada produtor para este imposto também. Só é possível se nenhuma compra reteve o imposto. Esta ação não pode ser desfeita."; the field "Motivo" (one line, required, at least 10 characters; user, 2026-12-30), with the help "Pelo menos 10 caracteres. Fica guardado no histórico."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Without a reason, "Diga por que o imposto está sendo removido."; with a short one, "Escreva o motivo com pelo menos 10 caracteres."; a 422 `invalid` on `reason` goes under the field too. It is sent as `reason` in the `DELETE`, and nobody is told in the bell. Success: toast "Imposto removido." If the API refuses with `withholding_tax_in_use` ("Este imposto já foi retido em compras. Desative-o em vez de removê-lo."), its message shows in an `Alert` inside the dialog, which stays open, a button "Desativar em vez de remover" is added beside "Cancelar", and the field becomes the one of Desativar with what was typed kept in it (the button sends the deactivation with that reason and closes with the toast "Imposto desativado."). Any other error is a toast (section 9).
 
 ## Actions
 
@@ -94,7 +94,7 @@ The menu button is named "Ações do imposto {nome}".
 |---|---|---|
 | Novo imposto (`withholding_tax:create`) | goes to `/financeiro/impostos-retidos/impostos/novo` | none |
 | Open the list; filter | changes the URL, then the query | `GET /withholding-taxes?active=&per_page=100` (`finance_withholding_tax_list`) → `{ data: [{ id, name, rate, withheld_by_default, active, payee_id, payee_name, due_day, created_at, deleted_at }], meta }`, ordered by `name`, `id` |
-| Desativar, Ativar | the confirmation | `PATCH /withholding-taxes/{id}` `{ active }` (`finance_withholding_tax_update`) |
+| Desativar, Ativar | the confirmation | `PATCH /withholding-taxes/{id}` `{ active }`, with `withholding_reason` when it is turned off (`finance_withholding_tax_update`) |
 | Remover | the confirmation | `DELETE /withholding-taxes/{id}` (`finance_withholding_tax_remove`); also removes the producers' settings for it |
 
 After a row action the list is fetched again.

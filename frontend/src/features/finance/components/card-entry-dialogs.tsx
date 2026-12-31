@@ -128,7 +128,7 @@ export function FormDialog({
   children,
 }: {
   title: string;
-  description: string;
+  description: ReactNode;
   pending: boolean;
   children: ReactNode;
 } & Pick<DialogProps, "open" | "onOpenChange" | "onCloseAutoFocus">) {
@@ -155,13 +155,25 @@ export function FormDialog({
   );
 }
 
-export function Footer({ onCancel, submit, pending }: { onCancel: () => void; submit: string; pending: string }) {
+export function Footer({
+  onCancel,
+  submit,
+  pending,
+  disabled,
+}: {
+  onCancel: () => void;
+  submit: string;
+  pending: string;
+  disabled?: boolean;
+}) {
   return (
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onCancel}>
         {CANCEL_LABEL}
       </Button>
-      <SubmitButton pendingLabel={pending}>{submit}</SubmitButton>
+      <SubmitButton pendingLabel={pending} disabled={disabled}>
+        {submit}
+      </SubmitButton>
     </DialogFooter>
   );
 }

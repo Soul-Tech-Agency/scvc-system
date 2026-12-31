@@ -61,6 +61,7 @@ async function fillCorrectionUpToTheDestination() {
     within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" }),
   );
   await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Lançado no dono errado");
 }
 
 beforeEach(() => {
@@ -169,6 +170,7 @@ describe("MovementFormPage draft by step", () => {
           productCategory: "fuel",
           quantity: 100_000,
           destinationOwner: "pj",
+          reason: "Lançado no dono errado",
         },
         "destino",
       ),
@@ -187,6 +189,7 @@ describe("MovementFormPage draft by step", () => {
     expect(harness.sent[0]).toMatchObject({
       kind: "transfer",
       transfer_purpose: "correction",
+      reason: "Lançado no dono errado",
       lines: [
         { product_id: "d1", owner_id: null, quantity: 100_000 },
         { product_id: "d1", owner_id: "pj", quantity: 100_000 },
@@ -347,7 +350,7 @@ describe("MovementFormPage accessibility", () => {
     expect(await seriousAxeViolations()).toEqual([]);
 
     await continueStep(DESTINATION_STEP);
-    await screen.findByText(/O financeiro cobra a lousa em vigor mais/);
+    await screen.findByText(/O financeiro cobra a última lousa lançada mais/);
     expect(await seriousAxeViolations()).toEqual([]);
   });
 

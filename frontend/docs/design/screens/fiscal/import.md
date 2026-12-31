@@ -83,7 +83,7 @@ Each file is checked before it is queued, in this order. A refused file becomes 
 | Extension is `.xml`, `.pdf` or `.zip` | "Envie arquivos XML, PDF ou .zip." |
 | Empty | "O arquivo está vazio." |
 | Size: XML 1 MB, PDF 5 MB, zip 50 MB | "O XML passa de 1 MB." · "O PDF passa de 5 MB." · "O .zip passa de 50 MB." |
-| The batch's 100 files (loose files plus what is already in it) | the first files that fit are kept and an `Alert` (`warning`) says "Só cabem 100 arquivos em um lote. {n} ficaram de fora: envie em outro lote." with the names in a `Collapsible` |
+| The batch's 100 files (loose files plus what is already in it) | the first files that fit are kept and an `Alert` (`warning`) says "Só cabem 100 arquivos em um lote. {n} ficaram de fora: envie em outro lote." (for 1, "1 ficou de fora") with the names in a `Collapsible` |
 | The same bytes twice | not checked here: the API answers 200 with the existing row; a polite status says "{nome} já estava no lote." and no second row is drawn (AC-4). A file taken out of the batch can be sent again |
 
 Local rows, and a file the API refuses **before storing it** (422 `invalid` on `file`, or `invoice_import_limit`), do not exist on the server, so they are **not in the CSV**; the result says so (section 8). A file stored and then refused by the analysis is a `refused` row and is in the CSV (A6).
@@ -185,10 +185,10 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 
 ### 4.4 Progress
 
-- **`Progress` with words:** "{analisados} de {total} arquivos analisados" from `progress`, plus "Enviando {n} arquivos…" while the queue is running. It disappears when all is read, leaving the counts.
+- **`Progress` with words:** "{analisados} de {total} arquivos analisados", plus "Enviando {n} arquivos…" while the queue is running (for 1, "0 de 1 arquivo analisado" and "Enviando 1 arquivo…"). The numbers move with each file: they come from the rows and the queue, and {total} counts the files still being sent (`progress` is only read again when the queue ends). It disappears when all is read, leaving the counts.
 - **Queue:** at most **2 uploads at a time** (the server allows 2 per caller), one request per file with its own `Idempotency-Key`. Percent is written at most every 10 %, in the row only.
 - **Zip:** the answer is 202 with `expanding`. The page asks `GET /invoice-imports/{id}` every 3 seconds while a row is `expanding` (6.13), paused while the tab is hidden. After 2 minutes: "O .zip está demorando mais que o normal." and "Atualizar". Entries appear under their zip, whose line becomes "Expandido: {n} arquivos".
-- **Announced politely,** never per file: "{n} de {total} arquivos analisados." at each quarter, then "Análise concluída: {n} novas, {m} precisam de você, {k} recusados."
+- **Announced politely,** never per file: "{n} de {total} arquivos analisados." at each quarter, then "Análise concluída: {n} novas, {m} precisam de você, {k} recusados." (for 1, "1 nova", "1 precisa de você", "1 recusado"), with the numbers of the filters. The last one waits for the queue, the zips, the PDFs' key search, and the reading of the batch that follows. A batch that opens already read says nothing.
 
 **"Sair"** goes to `/fiscal/notas`; the batch stays open until it expires (section 6). **"Importar" is disabled while anything is sending or being read, a PDF's key search included,** with the visible line "Aguarde o fim da leitura para importar.", because a new row or a saved key changes `analysis_sha256`.
 
@@ -294,7 +294,7 @@ A failure is a toast with the API's message and the row stays. `invoice_import_c
 
 | Case | Checkbox | Help under it |
 |---|---|---|
-| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha, sem vínculo." (AC-36) |
+| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha. Se tinha uma compra de grão que ainda vale, volta ligada a ela. Outro vínculo não volta." (AC-36, and AC-47 of `docs/product/features/note-to-purchase.md`) |
 | Stronger XML (Amendment 1 M8) | "Usar este XML na nota" | "Os dados passam a vir do XML e não mudam mais. O arquivo antigo fica guardado." |
 
 Both start unchecked. Unchecked means "not imported", so the button's count only rises when a person checks it.
@@ -340,8 +340,8 @@ The partner **never blocks the import** (Decision 3, "enrichment never blocks"),
 
 - **The draft is not in the URL.** Document, address and phone must not reach browser history and logs. The form reads `partner_draft` with `GET /invoice-imports/{id}` when it sees `lote` and `arquivo`. The behaviour is in `partner-form.md`, "What the link can preset".
 - **Pre-filled and editable:** name (the suggested form of Decision 6 and Errata 1), CPF or CNPJ, types, state registration, address, phone. A line on top: "Dados da nota. O nome foi ajustado para maiúsculas e minúsculas: confira." Saved through the normal `POST /partners`; all party rules apply (AC-6, AC-28). The form's own draft in `sessionStorage` is ignored when `lote` is present.
-- **Each CNPJ is its own partner:** no suggestion of the head office for a branch. The form's 409 `partner_document_in_use` shows as today, under the field.
-- **Coming back.** Save adds `parceiro={id}` to `retorno`. The batch page refetches and clears the parameter (`replace`), and says politely "Parceiro cadastrado." The partner is matched at read time, so every row with that document now shows the name, and this never causes a 409 (A4). "Cancelar" returns with nothing created. The queue in memory is empty on return, so the button is **disabled while the queue is running**, with the title "Aguarde o fim do envio."
+- **Each CNPJ is its own partner:** no suggestion of the head office for a branch. The form's 409 `partner_document_in_use` shows as today, under the field, with the way back with that partner chosen.
+- **Coming back.** Save adds `parceiro={id}` to `retorno`. When it comes, the batch page refetches, clears the parameter (`replace`), and says politely "Parceiro cadastrado." The partner is matched at read time, so every row with that document now shows the name, and this never causes a 409 (A4). "Cancelar" returns without it: nothing created, nothing said, the decisions kept. The queue in memory is empty on return, so the button is **disabled while the queue is running**, with the title "Aguarde o fim do envio."
 - **Decisions kept across the hand-off:** decisions live in memory (4.2), so this navigation would lose them. They are written to `sessionStorage` under the 6.20 draft key (user, company, batch) only for this hand-off, and read and erased on return. They hold row ids and booleans, no file content and no typed data.
 
 ### 5.7 Link suggestion in the review
@@ -441,7 +441,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 | [Todos 40] [Importadas 32] [Já cadastradas 4] [Recusados 2] [Não importadas 2]     |
 | | Arquivo     | Nota | Parceiro      | Total    | Resultado                        | |
 | | nf-4821.xml | 4821 | Agro Insumos  | 21.960,00| [Importada] Ver a nota           | |
-| |   Sugestão: Compra de insumos, 10/10/2026, R$ 21.960,00            [ Vincular ]  | |
+| |   Sugestão: Compra de insumos, 10/10/2026                          [ Vincular ]  | |
 | | nf-4830.xml | 4830 | Transp. Xavier|  3.400,00| [Importada] [Assinatura não ver.]| |
 | | foto.xml    | —    | —             | —        | [Recusado] Este arquivo não é... | |
 +------------------------------------------------------------------------------------+
@@ -453,7 +453,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 |---|---|---|
 | `imported` | `success` "Importada" | "Ver a nota"; marks "Sem XML" or "Assinatura não verificada" when they apply; the suggestion of 8.2 |
 | `imported`, `attached_to` not empty | `success` "Importada" | "Importada; já era anexo da conta {descrição}" (link); several: "Importada; já era anexo de {n} contas" and the list; a member who may not see them: "Importada; já era anexo de uma conta", with no description, count or link (AC-33) |
-| `restored` | `success` "Restaurada" | "Ver a nota"; "Ela voltou sem vínculo." (AC-36, AC-38). No suggestion is assumed: the member links it again |
+| `restored` | `success` "Restaurada" | "Ver a nota"; "Se tinha uma compra de grão que ainda vale, voltou ligada a ela. Outro vínculo não volta." (AC-36, AC-38). No suggestion is assumed: the member links it again |
 | `upgraded` | `success` "Confirmada pelo XML" | "Ver a nota" |
 | `already_imported` | `secondary` "Já importada" | "Ver a nota" |
 | `already_imported`, a note the system issued | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37) |
@@ -464,14 +464,16 @@ A file can change result at confirm (the authoritative re-check): the result is 
 
 ### 8.2 Link from the result
 
-Rows with `invoice_id` and `link_suggestion`, for a member with `invoice:update` or the owner: the line "Sugestão: {rótulo}, {data}, {total}" and an `outline` `sm` **"Vincular"**, named "Vincular a nota {número} a {rótulo}". The press is the confirmation (AC-7, AC-27): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…", then "Vinculada a {rótulo}" as a link, with a polite status. Errors as in section 11. **No bulk link:** each one is a person's confirmation. Linking moves no stock (AC-34). Without the permission the line stays with no button.
+Rows with `invoice_id` and `link_suggestion`, for a member with `invoice:update` or the owner: the line "Sugestão: {rótulo}, {data}" and an `outline` `sm` **"Vincular"**, named "Vincular a nota {número} a {rótulo}". The press is the confirmation (AC-7, AC-27): `PATCH /invoices/{id}` `{ operation, operation_id, expected_operation_id: null }`, "Vinculando…", then "Vinculada a {rótulo}" as a link, with a polite status. Errors as in section 11; a 409 shows in the place of the line, and its "Atualizar" reads the batch again and leaves the focus on the row. **No bulk link:** each one is a person's confirmation. Linking moves no stock (AC-34). Without the permission the line stays with no button.
+
+Two equal notes come with the same suggestion, and the API accepts both. So the press takes it from the other rows at once, and the batch is read again when the answer comes, also after "Vincular" on the note's page (11.2). A refused link gives the suggestion back.
 
 ### 8.3 Downloads and exits
 
 - **"Baixar resumo (CSV)":** `GET /invoice-imports/{id}/summary.csv` (6.18, first case; "Baixando…", "Arquivo baixado."). The line under it, when there were local rows: "{n} arquivos não foram enviados e não aparecem no CSV." Available while the batch exists (it is deleted 7 days after confirmation; then the page is Not found).
 - **"Ver notas sem operação":** `/fiscal/notas?operacao=none&periodo=todos`. Shown with `invoice:read`.
 - **"Importar mais notas":** `/fiscal/importar`.
-- Polite status on arrival: "Importação concluída: {n} importadas, {m} recusadas."
+- Polite status on arrival: "Importação concluída: {n} importadas, {m} recusadas." (for 1, "1 importada" and "1 recusada")
 
 ### 8.4 Expired
 
@@ -603,10 +605,10 @@ Header badge "Assinatura não verificada" when it applies, a word with an icon. 
 An `Alert` (`info`, `Link2`), after the status line, only on a note with `link_suggestion` (the API sends it only with no operation, and for owner or `invoice:update`):
 
 > **Sugestão de vínculo**
-> {rótulo} · {data} · {valor}: mesmo parceiro e mesmo valor.
+> {rótulo} · {data}: mesmo parceiro e mesmo valor.
 > [ Vincular ] [ Escolher outro ]
 
-- **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value (the link; plain text gets `tabIndex=-1` and takes the focus), not on the "A nota" heading. The press is the confirmation (AC-27); never applied alone.
+- **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id, expected_operation_id: null }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value (the link; plain text gets `tabIndex=-1` and takes the focus), not on the "A nota" heading. The press is the confirmation (AC-27); never applied alone.
 - **"Escolher outro":** `/fiscal/notas/{id}/editar` at the link. `OperationPicker` gains "Conta" for `operation = title` (a conta a pagar on a received note, a receber on an own note).
 - The alert has no dismiss: with no storage for it, a dismissal would be a lie on reload. It goes away when the note is linked.
 - A link to a title goes to `/financeiro/contas-a-pagar/{id}` or `/financeiro/contas-a-receber/{id}` by `company_role`. The label "Conta" is added to `invoices.md`'s Vínculo values.
@@ -614,14 +616,14 @@ An `Alert` (`info`, `Link2`), after the status line, only on a note with `link_s
 | Error | Treatment |
 |---|---|
 | `invoice_has_title` (422) | `Alert` destructive inside: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.", with "Ver a conta" |
-| 409 `conflict` | `Alert` with "Atualizar" |
+| 409 `conflict` (somebody else linked the note first) | `Alert` with the API's message and "Atualizar", which reads the note again and puts the focus on the "Vínculo" value |
 | Network, 5xx | toast with the API's message; the alert stays |
 
 Linking moves no stock (AC-34) and changes no amount (AC-18); the alert does not need to say it.
 
 ### 11.3 "Criar conta a pagar a partir das duplicatas" (AC-25)
 
-**Where:** a button in a new section **"Duplicatas"** after "A nota", plus the same item in "Mais ações". The name follows the kind: "Criar conta a receber a partir das duplicatas" on an own note (`kind = receivable`, AC-25).
+**Where:** a button in a new section **"Duplicatas"** after "A nota", plus the same item in "Mais ações". On a free note the button is in "O que fazer com esta nota" instead, and a note with a purchase has no action (`invoice.md`). The name follows the kind: "Criar conta a receber a partir das duplicatas" on an own note (`kind = receivable`, AC-25).
 
 | `duplicatas.state`, `title` (A7) | The section |
 |---|---|
@@ -658,10 +660,14 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 | Descrição (opcional)                                           |
 | [NF-e 4821 – Agro Insumos Ltda                              ]  |
 |                                                                |
-| Cria só a conta, com estas parcelas. O estoque não muda.       |
+| Cria só a conta, com estas parcelas. O estoque não muda. Se o  |
+| item entra no estoque, registre antes em Compras de insumos e  |
+| ligue a nota; não crie a conta aqui.                           |
 |                       [ Cancelar ] [ Criar conta a pagar ]     |
 +----------------------------------------------------------------+
 ```
+
+The sentence of the stock ("Se o item entra no estoque…") shows only on a conta a pagar: the purchase of supplies makes its own conta, and a second one would be paid twice. Without `input_purchase:create` it reads "Se o item entra no estoque, não crie a conta aqui: peça a quem pode registrar em Compras de insumos e ligar a nota."
 
 `sm:max-w-lg`, `grid-cols-[minmax(0,1fr)]`, full screen below 640 px; the table has `caption` "Parcelas das duplicatas" and scrolls inside the form with up to 120 rows, the totals in `tfoot`. The note's marks ("Assinatura não verificada", "Sem XML") sit next to the title (Amendment 1 L6).
 
@@ -674,12 +680,19 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 |---|---|
 | `total_differs` | `Alert` `warning`, as drawn: **a warning, not a stop** (AC-25) |
 | `past_due { count }` | `Alert` `warning`: "{n} parcelas têm vencimento no passado." |
-| `partner_missing`, or 422 `partner_missing` | `Alert` `warning`: "Cadastre o parceiro da nota antes de criar a conta." with "Cadastrar parceiro", to `/parceiros/novo?nota={invoice_id}&retorno=/fiscal/notas/{invoice_id}` (`partner-form.md`, A8; with `partner:create` or owner); confirm disabled. On return the note says politely "Parceiro cadastrado.", and the member opens the action again |
+| `registered` | `Alert` `warning`, above the others: "Este parceiro já tem registro com este valor:", one line per item ("Compra de 10/11/2026: R$ 21.960,00"; an account also ", lançada em 12/11/2026"; one the member may not read, of any kind, "Um registro que você não pode ver: R$ 21.000,00, de 12/11/2026"), and "Se for o mesmo negócio, não crie outra conta. Para ligar a nota a uma compra, venda ou frete, use Editar." |
+| `from_producer` | `Alert` `warning`: "Nota de produtor: esta conta sai sem o desconto do Funrural. Compra de grão se registra em Compras." |
+| `file_unread` | `Alert` `warning`: "Não foi possível ler o arquivo guardado desta nota. Confira no DANFE se ela não é uma nota de entrada antes de criar a conta." |
+| `partner_missing`, or 422 `partner_missing` | `Alert` `warning`: "Cadastre o parceiro da nota antes de criar a conta." with "Cadastrar parceiro", to `/parceiros/novo?nota={invoice_id}&retorno=/fiscal/notas/{invoice_id}` (`partner-form.md`, A8; with `partner:create` or owner); confirm disabled. On return with `parceiro` the note clears the parameter (`replace`), reads itself again and says politely "Parceiro cadastrado.", and the member opens the action again; "Cancelar" returns and says nothing |
 | `existing_title` | no form: "Esta nota já gerou a conta {descrição}." and "Ver a conta" |
 | Submit | disabled from the first press, "Criando…"; Esc and `X` blocked |
 | 201 | closes; toast "Conta criada." (no action: `notify` has none, and the focus already lands on the conta's link in "Duplicatas"; accepted deviation, S7 9e7918d3); the section reloads; focus on the conta's link |
 | 200 `created: false` | closes; toast "Esta nota já tinha uma conta." (no action, as above); focus on the conta's link. Never a duplicate |
 | 409 `fiscal_note_draft_changed` | the draft reloads; `Alert`: "A nota mudou. Confira as parcelas e confirme de novo." Category and description stay |
+| 409 `possible_duplicate_title` | the dialog "Esta conta parece repetida" of `finance/title-form.md`, over this one; "Salvar assim mesmo" creates the conta, "Voltar" keeps what was typed |
+| 409 `possible_duplicate_title` without `duplicates`, or `fiscal_note_unread` | the same dialog as "Confira antes de criar a conta", with the API's message |
+| 422 `fiscal_note_is_entry` | the API's message, in place of the preview |
+| 422 `fiscal_note_future_delivery` | the API's message, in place of the preview |
 | 422 `invoice_operation_has_title` | `Alert`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
 | 422 `invoice_linked_to_title` | `Alert` with the API's message and "Ver a conta" |
 | 422 `fiscal_note_without_duplicatas` | `Alert` with the API's message and "Atualizar" |
@@ -687,14 +700,20 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 
 ### 11.5 Remove: retention (AC-22, user decision 1a)
 
-`simple` confirmation (AC-36), title "Remover a nota {número}?", buttons "Cancelar" and "Remover". {data} is `retained_until` and the row is chosen by `retention_ended`, both from the API, in the list and on the note (A7); the screen never computes the period.
+`simple` confirmation (AC-36), title "Remover a nota {número}?", buttons "Cancelar" and "Remover". {data} is `retained_until` and the row is chosen by `retention_ended`, both from the API, in the list and on the note (A7); the screen never computes the period. `purge_on_removal` says whether the files are erased and comes only on the note, so the list reads it first (`invoices.md`). It is false while the automatic deletion is off (ADR 0018), as it is today.
 
 | The note | Text |
 |---|---|
 | Period still running | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo." |
-| Period already over (an old note) | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
+| Period still running, with a purchase that isn't canceled (AC-47) | "Ela sai da lista. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, ligada à compra, se a compra ainda valer." |
+| Period still running, `access_key` null (kind "Outra") | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes." |
+| Period already over, `purge_on_removal` true | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
+| Period already over, `purge_on_removal` false | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}; os arquivos continuam guardados." |
+| Period already over, `purge_on_removal` false, `access_key` null | the text above, followed by "Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes." |
+| Period already over, the note couldn't be read | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}. Se ainda precisa dos arquivos, baixe-os antes." |
+| `retained_until` null | "Ela sai da lista e fica sem vínculo." |
 
-A restored note comes back with no link. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
+With a purchase that isn't canceled, every text starts with only "Ela sai da lista.", since the link stays. A restored note comes back with no link, except the one to a purchase not canceled. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
 
 ## 12. Part B states
 

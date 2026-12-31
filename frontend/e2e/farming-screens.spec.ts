@@ -48,6 +48,7 @@ const screens: { path: string; heading: string; loaded?: string }[] = [
   { path: `/lavoura/talhoes/${FIELD_ID}`, heading: "Talhão A" },
   { path: `/lavoura/plantios/${PLANTING_ID}`, heading: "Talhão A · Soja 2025/26" },
   { path: "/lavoura/propriedades", heading: "Propriedades" },
+  { path: "/lavoura/maquinas", heading: "Máquinas", loaded: "ABC1D23" },
   { path: "/lavoura/colheitas", heading: "Colheitas", loaded: "ticket 48213" },
   { path: "/lavoura/colheitas/nova", heading: "Registrar colheita" },
   { path: `/lavoura/colheitas/${HARVEST_RECORD_ID}`, heading: "Colheita de 02/04/2026" },
@@ -73,7 +74,7 @@ test.describe("Lavoura screens", () => {
     const menu = await openMenu(page);
     const group = menu.locator("ul[aria-labelledby]").nth(1);
     await expect(menu.getByText("Lavoura", { exact: true })).toBeVisible();
-    await expect(group.getByRole("link")).toHaveText(["Aplicações", "Colheitas", "Comparação da safra", "Talhões"]);
+    await expect(group.getByRole("link")).toHaveText(["Aplicações", "Colheitas", "Comparação da safra", "Talhões", "Máquinas"]);
   });
 
   test("hides Lavoura from a grain merchant and refuses its addresses", async ({ page }) => {

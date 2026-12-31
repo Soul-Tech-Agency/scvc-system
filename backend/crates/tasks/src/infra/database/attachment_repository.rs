@@ -6,7 +6,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
-use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
+use crate::application::repositories::traits::attachment_repository::{
+    Added, AttachmentRepository,
+};
 use crate::enterprise::entities::attachment::{Attachment, AttachmentRecord, Removal};
 
 macro_rules! attachment_select {
@@ -63,6 +65,72 @@ pub struct PgAttachmentRepository {
 impl PgAttachmentRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    async fn insert(
+        &self,
+        attachment: &Attachment,
+        action: &ActionPerformed,
+        once: bool,
+    ) -> Result<Added, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM tasks.observations WHERE company_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(attachment.company_id())
+        .bind(attachment.observation_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if locked.is_none() {
+            return Err(RepositoryError::Conflict("observation".to_string()));
+        }
+        if once {
+            let same: Option<AttachmentRow> = sqlx::query_as(concat!(
+                attachment_select!(),
+                "WHERE company_id = $1 AND observation_id = $2 AND sha256 = $3
+                   AND removed_at IS NULL
+                 ORDER BY uploaded_at, id LIMIT 1"
+            ))
+            .bind(attachment.company_id())
+            .bind(attachment.observation_id())
+            .bind(attachment.sha256())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(same) = same {
+                return Ok(Added::Same(same.into_attachment()?));
+            }
+        }
+        let taken: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM tasks.attachments
+             WHERE observation_id = $1 AND kind = $2 AND removed_at IS NULL",
+        )
+        .bind(attachment.observation_id())
+        .bind(attachment.kind().as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if usize::try_from(taken).unwrap_or(usize::MAX) >= attachment.kind().limit() {
+            return Ok(Added::Full);
+        }
+        sqlx::query(
+            "INSERT INTO tasks.attachments
+               (id, company_id, observation_id, kind, content_type, size_bytes, sha256,
+                uploaded_by, uploaded_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(attachment.id())
+        .bind(attachment.company_id())
+        .bind(attachment.observation_id())
+        .bind(attachment.kind().as_str())
+        .bind(attachment.content_type())
+        .bind(attachment.size_bytes())
+        .bind(attachment.sha256())
+        .bind(attachment.uploaded_by())
+        .bind(attachment.uploaded_at())
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(Added::Saved)
     }
 }
 
@@ -139,48 +207,15 @@ impl AttachmentRepository for PgAttachmentRepository {
         attachment: &Attachment,
         action: ActionPerformed,
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        let locked: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM tasks.observations WHERE company_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(attachment.company_id())
-        .bind(attachment.observation_id())
-        .fetch_optional(&mut *tx)
-        .await?;
-        if locked.is_none() {
-            return Err(RepositoryError::Conflict("observation".to_string()));
-        }
-        let taken: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM tasks.attachments
-             WHERE observation_id = $1 AND kind = $2 AND removed_at IS NULL",
-        )
-        .bind(attachment.observation_id())
-        .bind(attachment.kind().as_str())
-        .fetch_one(&mut *tx)
-        .await?;
-        if usize::try_from(taken).unwrap_or(usize::MAX) >= attachment.kind().limit() {
-            return Ok(false);
-        }
-        sqlx::query(
-            "INSERT INTO tasks.attachments
-               (id, company_id, observation_id, kind, content_type, size_bytes, sha256,
-                uploaded_by, uploaded_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-        )
-        .bind(attachment.id())
-        .bind(attachment.company_id())
-        .bind(attachment.observation_id())
-        .bind(attachment.kind().as_str())
-        .bind(attachment.content_type())
-        .bind(attachment.size_bytes())
-        .bind(attachment.sha256())
-        .bind(attachment.uploaded_by())
-        .bind(attachment.uploaded_at())
-        .execute(&mut *tx)
-        .await?;
-        outbox::enqueue(&mut tx, &action, &[]).await?;
-        tx.commit().await?;
-        Ok(true)
+        Ok(self.insert(attachment, &action, false).await? == Added::Saved)
+    }
+
+    async fn add_once(
+        &self,
+        attachment: &Attachment,
+        action: ActionPerformed,
+    ) -> Result<Added, RepositoryError> {
+        self.insert(attachment, &action, true).await
     }
 
     async fn mark_removed(
@@ -503,6 +538,51 @@ mod tests {
             .unwrap();
         assert_eq!(count, 3);
         assert_eq!(actions(&pool).await.len(), 3);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_same_bytes_are_added_once_until_they_are_removed(pool: PgPool) {
+        migrate(&pool).await;
+        let observation = observation(&pool, Uuid::now_v7()).await;
+        let repository = PgAttachmentRepository::new(pool.clone());
+        let mut kept = Vec::new();
+        for _ in 0..3 {
+            let video = attachment(&observation, MediaType::Mp4);
+            repository.add(&video, action(&video)).await.unwrap();
+            kept.push(video);
+        }
+        let again = attachment(&observation, MediaType::Mp4);
+
+        let same = repository.add_once(&again, action(&again)).await.unwrap();
+        for video in &mut kept {
+            video.remove(Uuid::now_v7());
+            repository.mark_removed(video, action(video)).await.unwrap();
+        }
+        let removed = repository.add_once(&again, action(&again)).await.unwrap();
+
+        assert!(matches!(same, Added::Same(found) if found.id() == kept[0].id()));
+        assert_eq!(removed, Added::Saved);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_same_bytes_added_at_once_are_saved_once(pool: PgPool) {
+        migrate(&pool).await;
+        let observation = observation(&pool, Uuid::now_v7()).await;
+        let repository = std::sync::Arc::new(PgAttachmentRepository::new(pool.clone()));
+        let adds = (0..6).map(|_| {
+            let repository = repository.clone();
+            let video = attachment(&observation, MediaType::Mp4);
+            tokio::spawn(async move { repository.add_once(&video, action(&video)).await.unwrap() })
+        });
+
+        let results = futures_util::future::join_all(adds).await;
+
+        let saved = results
+            .into_iter()
+            .filter(|result| *result.as_ref().unwrap() == Added::Saved)
+            .count();
+        assert_eq!(saved, 1);
+        assert_eq!(actions(&pool).await.len(), 1);
     }
 
     #[sqlx::test(migrations = false)]

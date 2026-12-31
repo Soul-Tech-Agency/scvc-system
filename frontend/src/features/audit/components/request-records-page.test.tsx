@@ -45,7 +45,7 @@ const failed = aRequestRecordSummary({
   route: "/tickets",
   status: 500,
 });
-const odd = aRequestRecordSummary({ id: "rr4", method: "PUT", status: 302, actor_kind: "anonymous", actor_id: null, actor_name: null });
+const odd = aRequestRecordSummary({ id: "rr4", method: "HEAD", status: 302, actor_kind: "anonymous", actor_id: null, actor_name: null });
 
 describe("RequestRecordsPage", () => {
   beforeEach(() => {
@@ -87,7 +87,7 @@ describe("RequestRecordsPage", () => {
     expect(rows[3]).toHaveTextContent("Envio");
     expect(rows[3]).toHaveTextContent("Automação da balança");
     expect(rows[3]).toHaveTextContent("Com erro 500");
-    expect(within(rows[4]).getByRole("link", { name: "PUT" })).toBeInTheDocument();
+    expect(within(rows[4]).getByRole("link", { name: "HEAD" })).toBeInTheDocument();
     expect(rows[4]).toHaveTextContent("Código 302");
     expect(rows[4]).toHaveTextContent("Sem login");
     expect(screen.getByText("3.812 registros")).toBeInTheDocument();

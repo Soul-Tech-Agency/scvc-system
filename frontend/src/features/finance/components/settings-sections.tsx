@@ -9,7 +9,6 @@ import { useForm } from "react-hook-form";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
-import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -17,10 +16,7 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
-import { Separator } from "@/components/ui/separator";
-import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
-import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
@@ -54,26 +50,22 @@ export const SETTINGS_SECTION_TEXTS = {
   termsSentence:
     "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
   buyer: "Prazo do comprador",
-  buyerHelp: "Quantos dias úteis o comprador leva para pagar a companhia.",
+  buyerHelp:
+    "Depois da venda sem contrato, em quantos dias úteis vence a conta a receber. Em branco, vence no dia da venda.",
   producer: "Prazo do produtor",
-  producerHelp: "Quantos dias úteis a companhia leva para pagar o produtor.",
+  producerHelp:
+    "Depois da compra sem contrato, em quantos dias úteis vence a conta a pagar. Em branco, vence no dia da compra.",
   shortfall: "Prazo da cobrança de isenção",
   shortfallHelp:
-    "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação.",
+    "Proposto como vencimento quando o financeiro aprova uma taxa de secagem e limpeza a cobrar (isenção excedida). Em branco, vence no dia da aprovação.",
   clearHelp: "Deixe em branco para limpar.",
   termsNote:
-    "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas.",
+    "Os prazos do comprador e do produtor valem para as próximas compras e vendas sem contrato, e dá para mudar a data em cada uma. Se o preço vier dias depois, o prazo conta do dia do preço. Contas que já existem não mudam. Contratos e retiradas não usam estes prazos. O assistente também os usa para dizer quanto grão a companhia ainda pode receber.",
   businessDays: "dias úteis",
   notInformed: "Não informado",
   saved: "Alterações salvas.",
-  feeFree: "Retiradas de sócios sem taxa",
-  feeFreeHelp:
-    "Quando ligado, as retiradas dos sócios não pagam a taxa de secagem e limpeza. Vale só para as retiradas registradas depois.",
-  feeFreeOn: "Retiradas de sócios sem taxa: ligado.",
-  feeFreeOff: "Retiradas de sócios sem taxa: desligado.",
-  feeFreeNoShareholders: "Nenhum sócio informado: por enquanto nenhuma retirada sai sem taxa.",
-  on: "Ligado",
-  off: "Desligado",
+  feeFree:
+    "As retiradas dos sócios saem sem a taxa de secagem e limpeza. Para cobrar em uma retirada, abra a retirada e defina a taxa.",
 };
 
 type Shareholder = FinanceSettings["shareholders"][number];
@@ -138,66 +130,8 @@ function sameIds(left: Shareholder[], right: Shareholder[]): boolean {
   return left.length === right.length && left.every((item, index) => item.partner_id === right[index]?.partner_id);
 }
 
-function FeeFreeNoShareholders({ settings }: { settings: FinanceSettings }) {
-  if (!settings.shareholder_withdrawals_fee_free || settings.shareholders.length > 0) return null;
-  return <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_SECTION_TEXTS.feeFreeNoShareholders}</p>;
-}
-
-export function ShareholderFeeFreeSwitch({ settings }: { settings: FinanceSettings }) {
-  const update = useUpdateFinanceSettings();
-  const id = useId();
-  const stored = settings.shareholder_withdrawals_fee_free;
-  const pendingValue = update.isPending ? update.variables.shareholder_withdrawals_fee_free : undefined;
-  const checked = typeof pendingValue === "boolean" ? pendingValue : stored;
-
-  const toggle = async (next: boolean) => {
-    if (update.isPending) return;
-    try {
-      await update.mutateAsync({ shareholder_withdrawals_fee_free: next });
-      notify.success(next ? SETTINGS_SECTION_TEXTS.feeFreeOn : SETTINGS_SECTION_TEXTS.feeFreeOff);
-    } catch (error) {
-      if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between gap-3">
-        <label htmlFor={`${id}-switch`} className="text-sm font-medium">
-          {SETTINGS_SECTION_TEXTS.feeFree}
-        </label>
-        <span className="flex min-h-11 items-center gap-2">
-          {update.isPending ? <Spinner aria-hidden="true" role={undefined} aria-label={undefined} /> : null}
-          <Switch
-            id={`${id}-switch`}
-            checked={checked}
-            aria-describedby={`${id}-help`}
-            aria-disabled={update.isPending || undefined}
-            onCheckedChange={(next) => void toggle(next)}
-          />
-        </span>
-      </div>
-      <p id={`${id}-help`} className="max-w-prose text-sm text-muted-foreground">
-        {SETTINGS_SECTION_TEXTS.feeFreeHelp}
-      </p>
-      <FeeFreeNoShareholders settings={settings} />
-    </div>
-  );
-}
-
-function ShareholderFeeFreeReadOnly({ settings }: { settings: FinanceSettings }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <LabeledValueList>
-        <LabeledValue
-          label={SETTINGS_SECTION_TEXTS.feeFree}
-          value={settings.shareholder_withdrawals_fee_free ? SETTINGS_SECTION_TEXTS.on : SETTINGS_SECTION_TEXTS.off}
-        />
-      </LabeledValueList>
-      <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_SECTION_TEXTS.feeFreeHelp}</p>
-      <FeeFreeNoShareholders settings={settings} />
-    </div>
-  );
+function ShareholderFeeFreeNote() {
+  return <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_SECTION_TEXTS.feeFree}</p>;
 }
 
 export function ShareholdersSection({ settings, grainMerchant }: { settings: FinanceSettings; grainMerchant: boolean }) {
@@ -245,7 +179,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
     setNotFound(null);
     try {
       const saved = await update.mutateAsync({ shareholder_ids: list.map((item) => item.partner_id) });
-      setList(saved.shareholders);
+      setList(saved.data.shareholders);
       notify.success(SETTINGS_SECTION_TEXTS.saved);
     } catch (error) {
       if (isApiError(error) && error.status === 404) {
@@ -361,12 +295,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
         variant="default"
         onConfirm={save}
       />
-      {grainMerchant ? (
-        <>
-          <Separator />
-          <ShareholderFeeFreeSwitch settings={settings} />
-        </>
-      ) : null}
+      {grainMerchant ? <ShareholderFeeFreeNote /> : null}
     </section>
   );
 }
@@ -436,7 +365,7 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
           name="buyer"
           label={termLabel(SETTINGS_SECTION_TEXTS.buyer)}
           optional
-          description={`${SETTINGS_SECTION_TEXTS.buyerHelp} ${SETTINGS_SECTION_TEXTS.clearHelp}`}
+          description={SETTINGS_SECTION_TEXTS.buyerHelp}
           render={({ field, controlProps }) => (
             <InputGroup className="max-md:h-11 md:max-w-56">
               <NumberTextInput
@@ -462,7 +391,7 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
           name="producer"
           label={termLabel(SETTINGS_SECTION_TEXTS.producer)}
           optional
-          description={`${SETTINGS_SECTION_TEXTS.producerHelp} ${SETTINGS_SECTION_TEXTS.clearHelp}`}
+          description={SETTINGS_SECTION_TEXTS.producerHelp}
           render={({ field, controlProps }) => (
             <InputGroup className="max-md:h-11 md:max-w-56">
               <NumberTextInput
@@ -546,12 +475,7 @@ export function ShareholdersReadOnly({ settings, grainMerchant }: { settings: Fi
           ))}
         </ul>
       )}
-      {grainMerchant ? (
-        <>
-          <Separator />
-          <ShareholderFeeFreeReadOnly settings={settings} />
-        </>
-      ) : null}
+      {grainMerchant ? <ShareholderFeeFreeNote /> : null}
     </section>
   );
 }

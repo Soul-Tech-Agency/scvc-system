@@ -138,7 +138,9 @@ pub fn code(error: &UseCaseError) -> String {
         UseCaseError::FieldRule { code, field, .. } => format!("{code}:{field}"),
         UseCaseError::Conflict { code, .. } => code.to_string(),
         UseCaseError::NotFound(entity) => format!("not_found:{entity}"),
-        UseCaseError::Forbidden(permission) => format!("forbidden:{permission}"),
+        UseCaseError::Forbidden(permission) | UseCaseError::ForbiddenBecause { permission, .. } => {
+            format!("forbidden:{permission}")
+        }
         UseCaseError::AtIndex { index, error } => format!("{}@{index}", code(error)),
         UseCaseError::Repository(shared_kernel::RepositoryError::Conflict(_)) => {
             "conflict".to_string()

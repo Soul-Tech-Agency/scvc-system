@@ -37,8 +37,7 @@ pub struct RegisterCategoryBody {
 #[serde(deny_unknown_fields)]
 pub struct UpdateCategoryBody {
     name: Option<String>,
-    /// "Categoria de folha": its accounts' documents follow the Folha permission; only the
-    /// owner changes it, only on an expense category
+    /// "Categoria de folha": its accounts' documents follow the Folha permission; only the owner, only on an expense category
     is_payroll: Option<bool>,
 }
 
@@ -162,6 +161,9 @@ pub struct CategoryReportLineData {
     /// (ADR 0053)
     #[schema(example = 0)]
     paid_by_other: i64,
+    /// The part of `done` settled by an encontro de contas (ADR 0048 D10.3): no money moved
+    #[schema(example = 0)]
+    encontro_done: i64,
     /// "Estornado": what reversals took back in the period from its titles, in part or in full.
     /// `due` already leaves it out: show it, never deduct it from `due`
     #[schema(example = 0)]
@@ -171,6 +173,9 @@ pub struct CategoryReportLineData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CategoryReportBody {
     data: Vec<CategoryReportLineData>,
+    /// Only `true`, and only for the assistant: no figure holds the payroll
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payroll_left_out: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -388,7 +393,7 @@ pub async fn remove(
     security(("session" = []), ("integration_key" = [])),
     params(CategoryReportQuery),
     responses(
-        (status = 200, description = "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period, less what a reversal took from them; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a \"Não cobrar\"; `not_charged`, the live \"Não cobrado\" and \"Perdoado pelo credor\" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back; `reversed`, what reversals took back in the period from its titles, already out of `due`", body = CategoryReportBody),
+        (status = 200, description = "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period, less what a reversal took from them; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a \"Não cobrar\"; `not_charged`, the live \"Não cobrado\" and \"Perdoado pelo credor\" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back; `reversed`, what reversals took back in the period from its titles, already out of `due`. For the assistant, a period that isn't whole months already ended has no payroll (then `payroll_left_out` is `true`): neither its categories nor an employee's pay in another one", body = CategoryReportBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -426,8 +431,10 @@ pub async fn report(
                 done: line.done,
                 not_charged: line.not_charged,
                 paid_by_other: line.paid_by_other,
+                encontro_done: line.encontro_done,
                 reversed: line.reversed,
             })
             .collect(),
+        payroll_left_out: response.payroll_left_out.then_some(true),
     }))
 }

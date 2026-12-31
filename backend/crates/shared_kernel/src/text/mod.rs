@@ -33,6 +33,19 @@ pub fn normalize_for_search(input: &str) -> String {
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A harvest inside a sentence: "safra Soja 2025/26", or the name alone when it already starts
+/// with the word ("Safra 25/26").
+pub fn harvest_text(name: &str) -> String {
+    let first = name
+        .split(|character: char| !character.is_alphanumeric())
+        .next();
+    if first.is_some_and(|word| word.eq_ignore_ascii_case("safra")) {
+        name.to_string()
+    } else {
+        format!("safra {name}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +95,18 @@ mod tests {
             normalize_for_search("João")
         );
         assert_eq!(normalize_for_search("AÇÃO ÕES ÜBER"), "acao oes uber");
+    }
+
+    #[test]
+    fn a_harvest_named_safra_is_not_called_safra_twice() {
+        for (name, text) in [
+            ("Soja 2025/26", "safra Soja 2025/26"),
+            ("Safra 25/26", "Safra 25/26"),
+            ("SAFRA-2026", "SAFRA-2026"),
+            ("Safrinha 2026", "safra Safrinha 2026"),
+        ] {
+            assert_eq!(harvest_text(name), text);
+        }
     }
 
     #[test]

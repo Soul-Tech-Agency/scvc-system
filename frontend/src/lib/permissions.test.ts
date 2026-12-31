@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ACCOUNTANT_PERMISSIONS,
   RESOURCE_LABELS,
   RESOURCE_MODULES,
   actionLabel,
@@ -55,6 +56,13 @@ describe("permissionsForKind (Q66)", () => {
     expect(servesKind("ticket", "grain_merchant")).toBe(true);
   });
 
+  it("shows each contract of sócio or service only to a grain merchant, and the fields only to a farm", () => {
+    const merchant = ["partner_contract:read", "service_contract:read", "service_statement:read"];
+    const farm = ["field:read", "field_application:read", "field_harvest:read", "field_cost:read"];
+    expect(permissionsForKind([...merchant, ...farm], "grain_merchant")).toEqual(merchant);
+    expect(permissionsForKind([...merchant, ...farm], "farm")).toEqual(farm);
+  });
+
   it("hides the receiving capacity from a farm, although finance serves both kinds", () => {
     expect(servesKind("receiving_capacity", "farm")).toBe(false);
     expect(servesKind("receiving_capacity", "grain_merchant")).toBe(true);
@@ -96,6 +104,11 @@ describe("labels", () => {
     expect(resourceLabel("new_thing")).toBe("new_thing");
   });
 
+  it("names the two codes of each person's pay", () => {
+    expect(permissionLabel("title_without_salary:read")).toBe("Ver Contas a pagar e a receber, sem os salários");
+    expect(permissionLabel("salary:read")).toBe("Ver Salário de cada pessoa");
+  });
+
   it("names actions, with Revogar for integration keys", () => {
     expect(actionLabel("partner", "read")).toBe("Ver");
     expect(actionLabel("partner", "create")).toBe("Criar");
@@ -124,6 +137,7 @@ describe("resource labels of the design system (6.10)", () => {
     ["product", "Produtos"],
     ["harvest", "Safras"],
     ["movement", "Movimentos"],
+    ["stock_entry_exit", "Entradas e saídas de estoque"],
     ["stock_balance", "Saldos de estoque"],
     ["request_record", "Registros de requisições"],
     ["change_record", "Registros de alterações"],
@@ -137,6 +151,9 @@ describe("resource labels of the design system (6.10)", () => {
     ["title", "Contas a pagar e a receber"],
     ["settlement", "Baixas"],
     ["contract", "Contratos"],
+    ["partner_contract", "Contratos de sócios"],
+    ["service_contract", "Contratos de prestação de serviço"],
+    ["service_statement", "Medições dos contratos de serviço"],
     ["fixation", "Fixações"],
     ["contract_link", "Ligações entre contratos"],
     ["purchase", "Compras de grão"],
@@ -160,7 +177,14 @@ describe("resource labels of the design system (6.10)", () => {
     ["tax_profile", "Perfis fiscais de cliente"],
     ["partner_tax_profile", "Perfis fiscais dos parceiros"],
     ["product_tax", "Dados fiscais dos produtos"],
-  ])("names the fiscal resource %s as %s", (resource, label) => {
+    ["fiscal_profile", "Perfil fiscal"],
+    ["payroll", "Folha"],
+    ["payroll_summary", "Custos de pessoal (totais)"],
+    ["field", "Talhões, propriedades e plantios"],
+    ["field_application", "Aplicações nos talhões"],
+    ["field_harvest", "Colheitas dos talhões"],
+    ["field_cost", "Custos dos talhões"],
+  ])("names the resource %s as %s", (resource, label) => {
     expect(resourceLabel(resource)).toBe(label);
   });
 
@@ -169,6 +193,17 @@ describe("resource labels of the design system (6.10)", () => {
     expect(`${actionLabel("integration_key", "delete")} ${resourceLabel("integration_key")}`).toBe(
       "Revogar Chaves de integração",
     );
+  });
+
+  it("gives the accountant no removal, no partner data and, outside the fiscal module, only the list of products", () => {
+    expect(ACCOUNTANT_PERMISSIONS).toHaveLength(10);
+    expect(ACCOUNTANT_PERMISSIONS).toContain("product:read");
+    for (const code of ACCOUNTANT_PERMISSIONS.filter((held) => held !== "product:read")) {
+      const parsed = parsePermission(code);
+      expect(parsed && RESOURCE_MODULES[parsed.resource]).toBe("fiscal");
+      expect(parsed?.action).not.toBe("delete");
+      expect(parsed?.resource).not.toBe("partner_tax_profile");
+    }
   });
 
   it("knows the module of every resource that has a label", () => {
@@ -197,6 +232,59 @@ describe("Criar ticket manual", () => {
       "Tickets: Ver",
       "Criar ticket manual",
     ]);
+  });
+});
+
+describe("Aprovar ticket manual", () => {
+  it("is owner-granted, with its own label and line", () => {
+    expect(isOwnerGrantedPermission("manual_ticket:manage")).toBe(true);
+    expect(permissionLabel("manual_ticket:manage")).toBe("Aprovar ticket manual");
+    expect(permissionLines(["manual_ticket:manage", "manual_ticket:create"])).toEqual([
+      "Criar ticket manual",
+      "Aprovar ticket manual",
+    ]);
+  });
+});
+
+describe("Desfazer ticket ligado a nota, contrato ou conta (#173)", () => {
+  const code = "linked_ticket:manage";
+
+  it("is owner-granted, with its own label, and its line comes after Aprovar ticket manual", () => {
+    expect(isOwnerGrantedPermission(code)).toBe(true);
+    expect(permissionLabel(code)).toBe("Desfazer ticket ligado a nota, contrato ou conta");
+    expect(permissionLines(["payroll_guide:manage", code, "manual_ticket:manage"])).toEqual([
+      "Aprovar ticket manual",
+      "Desfazer ticket ligado a nota, contrato ou conta",
+      "Registrar as guias de encargos da folha",
+    ]);
+  });
+
+  it("is kept only for a grain merchant, whose kind the scale serves", () => {
+    expect(permissionsForKind([code], "grain_merchant")).toEqual([code]);
+    expect(permissionsForKind([code], "farm")).toEqual([]);
+  });
+});
+
+describe("Registrar as guias de encargos da folha", () => {
+  it("is owner-granted, with its own label and line", () => {
+    expect(isOwnerGrantedPermission("payroll_guide:manage")).toBe(true);
+    expect(permissionLabel("payroll_guide:manage")).toBe("Registrar as guias de encargos da folha");
+    expect(permissionLines(["payroll_guide:manage"])).toEqual(["Registrar as guias de encargos da folha"]);
+  });
+});
+
+describe("Enviar extrato and Conciliar extrato (PER-09)", () => {
+  it("are owner-granted, each with its own label and line, on both kinds", () => {
+    const codes = ["bank_statement:create", "bank_statement:reconcile"];
+    for (const code of codes) expect(isOwnerGrantedPermission(code)).toBe(true);
+    expect(codes.map(permissionLabel)).toEqual(["Enviar extrato", "Conciliar extrato"]);
+    expect(permissionLines(["bank_statement:reconcile", "account:read", "bank_statement:create"])).toEqual([
+      "Contas e caixa: Ver",
+      "Enviar extrato",
+      "Conciliar extrato",
+    ]);
+    expect(permissionsForKind(codes, "farm")).toEqual(codes);
+    expect(permissionsForKind(codes, "grain_merchant")).toEqual(codes);
   });
 });
 
@@ -245,7 +333,7 @@ describe("lockedCodes", () => {
     expect(lockedCodes(implied, ["camera:watch"]).get("camera:read")).toBe("camera:watch");
     expect(lockedCodes(implied, ["camera:read"]).size).toBe(0);
     expect(lockedCodes({}, ["camera:watch"]).size).toBe(0);
-    expect(impliedLockText("camera:watch")).toBe("Incluído em «Assistir às câmeras ao vivo».");
+    expect(impliedLockText("camera:watch")).toBe("Incluído em “Assistir às câmeras ao vivo”.");
   });
 
   it("lists an extra permission in the read-only lines", () => {
@@ -268,5 +356,23 @@ describe("the sócio permissions (#128 S0)", () => {
     const catalog = ["partner:read", "shareholder_account:read", "shareholder_account:post", "shared_account:use"];
     expect(permissionsForKind(catalog, "farm")).toEqual(["partner:read", "shared_account:use"]);
     expect(permissionsForKind(catalog, "grain_merchant")).toEqual(catalog);
+  });
+});
+
+describe("Negociar preço (#97)", () => {
+  it("has its own label and line, is not owner-granted, and is kept only for a grain merchant", () => {
+    const catalog = ["partner:read", "price:negotiate"];
+
+    expect(permissionLabel("price:negotiate")).toBe("Negociar preço");
+    expect(permissionLines(catalog)).toEqual(["Parceiros: Ver", "Negociar preço"]);
+    expect(isOwnerGrantedPermission("price:negotiate")).toBe(false);
+    expect(permissionsForKind(catalog, "farm")).toEqual(["partner:read"]);
+    expect(permissionsForKind(catalog, "grain_merchant")).toEqual(catalog);
+  });
+
+  it("is always the owner's, and a restricted member's only when granted", () => {
+    expect(hasPermission({ role: "owner", permissions: [] }, "price:negotiate")).toBe(true);
+    expect(hasPermission({ role: "restricted", permissions: ["purchase:create"] }, "price:negotiate")).toBe(false);
+    expect(hasPermission({ role: "restricted", permissions: ["price:negotiate"] }, "price:negotiate")).toBe(true);
   });
 });

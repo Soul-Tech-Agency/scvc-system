@@ -93,6 +93,7 @@ impl SaveTemplateDraftUseCase {
         let state = load(repository, actor, request.id).await?;
         Ok(SaveTemplateDraftResponse {
             data: TemplateDetails {
+                draft_unreadable: false,
                 state,
                 show_draft: true,
                 show_issued_count: true,

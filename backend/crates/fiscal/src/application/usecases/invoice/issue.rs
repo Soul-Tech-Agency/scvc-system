@@ -6,9 +6,10 @@ use uuid::Uuid;
 
 use super::issuing::{
     Fingerprinted, IssuingDeps, PREVIEW_CHANGED, PrepareInput, PrepareMode, PreviewOperation,
-    ReadSale, VehicleInput, VehicleSource, already_invoiced, check_plates, note_vehicles, prepare,
-    preview_document, priced_sale, read_fingerprint, ready_profile, registered_action,
-    sale_conflict, sale_unchanged, same_as_preview, sign_and_send_detached, today, typed_vehicles,
+    ReadSale, RecipientSource, VehicleInput, VehicleSource, already_invoiced, check_plates,
+    note_vehicles, prepare, preview_document, priced_sale, read_fingerprint, ready_profile,
+    registered_action, sale_conflict, sale_unchanged, same_as_preview, second_note_confirmed,
+    sign_and_send_detached, today, typed_vehicles,
 };
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, RULE_CHANGED_CONFLICT,
@@ -20,9 +21,13 @@ const ATTEMPTS: usize = 3;
 
 pub struct IssueInvoiceRequest {
     pub sale_id: Uuid,
+    /// Which of the buyer's documents the note goes to, only needed when he has several.
+    pub recipient_document_id: Option<Uuid>,
     pub additional_info: Option<String>,
     pub document_sha256: Option<String>,
     pub vehicles: Vec<VehicleInput>,
+    /// The sale already has a note issued outside the system, and another is wanted.
+    pub confirm_second_note: bool,
 }
 
 pub struct IssueInvoiceResponse {
@@ -55,6 +60,7 @@ impl IssueInvoiceUseCase {
         let (series, number) = profile.numbering(profile.environment())?;
         let sale = priced_sale(deps, company_id, request.sale_id).await?;
         already_invoiced(deps, company_id, sale.id, None).await?;
+        second_note_confirmed(deps, company_id, sale.id, request.confirm_second_note).await?;
         let total = sale.value;
         let sale_read = sale.clone();
         let mut prepared = prepare(
@@ -67,6 +73,7 @@ impl IssueInvoiceUseCase {
                 environment: profile.environment(),
                 profile,
                 sale,
+                recipient: RecipientSource::Chosen(request.recipient_document_id),
                 additional_info: user_info.clone(),
                 stored_version: None,
                 vehicles: VehicleSource::Typed(typed),
@@ -108,7 +115,7 @@ impl IssueInvoiceUseCase {
                 series: prepared.document.series,
                 issuer_document: prepared.issuer_document.clone(),
                 issuer_name: prepared.profile.legal_name().to_string(),
-                recipient_document: prepared.recipient_document.clone(),
+                recipient_document: prepared.recipient.document.clone(),
                 issued_on: today(now),
                 total,
                 sale_id: request.sale_id,
@@ -162,6 +169,7 @@ impl IssueInvoiceUseCase {
 pub(crate) mod tests {
     use serde_json::json;
     use shared_kernel::DomainError;
+    use shared_kernel::events::ActionPerformed;
     use shared_kernel::value_objects::Address;
 
     use super::*;
@@ -181,19 +189,24 @@ pub(crate) mod tests {
     use crate::application::repositories::fakes::partner_tax_profile_repository::FakePartnerTaxProfileRepository;
     use crate::application::repositories::fakes::product_tax_repository::FakeProductTaxRepository;
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
+    use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
     use crate::application::usecases::fixtures::{
         BUYER_CNPJ, COMPANY_CNPJ, FARMER_CPF, certificate, member, partner, product_tax, profile,
-        ready_profile, sale, tax_profile, tax_rule, without_document,
+        ready_profile, received_data, sale, tax_profile, tax_rule, taxes, without_document,
     };
     use crate::application::usecases::invoice::issuing::HOMOLOGATION_RECIPIENT;
     use crate::application::usecases::invoice::retry::{RetryInvoiceRequest, RetryInvoiceUseCase};
     use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
     use crate::enterprise::entities::fiscal_profile::FiscalProfile;
+    use crate::enterprise::entities::invoice::ReceivedData;
     use crate::enterprise::entities::partner_tax_profile::PartnerTaxProfile;
-    use crate::enterprise::entities::tax_rule::TaxRule;
+    use crate::enterprise::entities::tax_rule::{
+        TaxRule, TaxRuleRecord, TaxRuleVersion, TaxRuleVersionRecord, VersionData,
+    };
     use crate::enterprise::value_objects::destination::Destination;
-    use crate::enterprise::value_objects::invoice::{FileKind, IssueStatus};
+    use crate::enterprise::value_objects::invoice::{FileKind, InvoiceOperation, IssueStatus};
     use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+    use crate::enterprise::value_objects::payment_means::PaymentMeans;
     use crate::enterprise::value_objects::system_tax_profile::SystemTaxProfile;
 
     pub struct World {
@@ -353,16 +366,47 @@ pub(crate) mod tests {
         member(company_id, &["invoice:create"])
     }
 
+    pub fn outside_note(company_id: Uuid, seed: u64, number: &str, sale_id: Uuid) -> Invoice {
+        let data = ReceivedData {
+            number: number.to_string(),
+            ..received_data(seed)
+        };
+        Invoice::received(company_id, data, Some(InvoiceOperation::Sale(sale_id))).unwrap()
+    }
+
     impl World {
+        pub async fn link_outside_note(&self, number: &str) {
+            let note = outside_note(self.company_id, 1, number, self.sale_id);
+            let action = ActionPerformed::new(
+                &actor(self.company_id),
+                "fiscal.invoice.attach",
+                "invoice",
+                note.id(),
+            );
+            self.invoices
+                .register_received(&note, &[], &action, None)
+                .await
+                .unwrap();
+        }
+
         async fn issue(&self) -> Result<Invoice, UseCaseError> {
+            self.issue_confirming(false).await
+        }
+
+        async fn issue_confirming(
+            &self,
+            confirm_second_note: bool,
+        ) -> Result<Invoice, UseCaseError> {
             IssueInvoiceUseCase::new(self.deps.clone())
                 .handle(
                     &actor(self.company_id),
                     IssueInvoiceRequest {
                         sale_id: self.sale_id,
+                        recipient_document_id: None,
                         additional_info: Some("Pedido 123".to_string()),
                         document_sha256: None,
                         vehicles: Vec::new(),
+                        confirm_second_note,
                     },
                 )
                 .await
@@ -585,7 +629,7 @@ pub(crate) mod tests {
         );
         let document = &world.gateway.documents()[0];
         assert_eq!(document.items[0].cfop, "5101");
-        assert_eq!(document.items[0].taxes, json!({ "accountant": "5101" }));
+        assert_eq!(document.items[0].taxes, taxes());
         assert_eq!(document.destination, Destination::InState);
         assert_eq!(
             world.invoices.file_kinds(invoice.id()),
@@ -811,6 +855,8 @@ pub(crate) mod tests {
         let item = &document.items[0];
         assert_eq!(item.quantity_grams, 30_000_000);
         assert_eq!(item.unit_price, 217);
+        assert_eq!(item.unit_price_decimal, "2.1666666667");
+        assert_eq!(document.payment_means, PaymentMeans::BankSlip);
         assert_eq!(item.value, 6_500_000);
         assert_eq!(item.unit, "KG");
         assert_eq!(item.description, "Milho em grão");
@@ -883,6 +929,7 @@ pub(crate) mod tests {
                 &actor(company_id),
                 IssueInvoiceRequest {
                     sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     document_sha256: None,
                     vehicles: vec![
@@ -895,6 +942,7 @@ pub(crate) mod tests {
                             uf: "PR".to_string(),
                         },
                     ],
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -971,6 +1019,82 @@ pub(crate) mod tests {
         );
     }
 
+    fn without_taxes(rule: &TaxRule) -> TaxRule {
+        let version = rule.version().unwrap();
+        TaxRule::restore(TaxRuleRecord {
+            id: rule.id(),
+            company_id: rule.company_id(),
+            name: rule.name().to_string(),
+            scope: rule.scope().clone(),
+            revision: rule.revision(),
+            version: Some(
+                TaxRuleVersion::restore(TaxRuleVersionRecord {
+                    id: version.id(),
+                    company_id: version.company_id(),
+                    rule_id: version.rule_id(),
+                    data: VersionData {
+                        taxes: json!({}),
+                        ..version.data()
+                    },
+                    created_at: version.created_at(),
+                    deleted_at: None,
+                })
+                .unwrap(),
+            ),
+            next_change_on: None,
+            created_at: rule.created_at(),
+            deleted_at: None,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn each_setting_not_filled_has_its_sentence_and_no_number_is_taken() {
+        const TAXES: &str = "Falta preencher os impostos na regra fiscal Venda 5101 in_state todos. Preencha em Fiscal > Regras fiscais.";
+        const MEANS: &str =
+            "Falta preencher o meio de pagamento das parcelas. Preencha no Perfil fiscal.";
+        for (empty_taxes, empty_means, expected) in [
+            (true, false, TAXES.to_string()),
+            (false, true, MEANS.to_string()),
+            (true, true, format!("{TAXES}\n{MEANS}")),
+        ] {
+            let ids = ids();
+            let mut profile = ready_profile(ids.0);
+            if empty_means {
+                profile
+                    .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                        payment_means: None,
+                        ..profile.data()
+                    })
+                    .unwrap();
+            }
+            let world = world(ids, |producer| {
+                let rule = tax_rule(ids.0, producer.id(), Destination::InState, None, "5101");
+                Options {
+                    profile: Some(profile),
+                    rules: vec![if empty_taxes {
+                        without_taxes(&rule)
+                    } else {
+                        rule
+                    }],
+                    ..Options::default()
+                }
+            });
+
+            assert_eq!(pending_message(world.issue().await), expected);
+            assert!(world.invoices.all().is_empty());
+            assert!(world.gateway.calls().is_empty());
+            assert_eq!(
+                world
+                    .profiles
+                    .stored(world.company_id)
+                    .unwrap()
+                    .next_number(),
+                Some(1)
+            );
+        }
+    }
+
     #[tokio::test]
     async fn an_empty_production_counter_does_not_block_a_homologation_note() {
         let ids = ids();
@@ -1022,6 +1146,65 @@ pub(crate) mod tests {
         let world = world(ids(), |_| Options::default());
         world.issue().await.unwrap();
         assert_eq!(rule_code(world.issue().await), "sale_already_invoiced");
+    }
+
+    #[tokio::test]
+    async fn a_sale_with_outside_notes_takes_another_only_when_confirmed() {
+        for (numbers, which) in [
+            (&["1203"][..], "a nota 1203, emitida"),
+            (
+                &["1205", "1204", "1203"][..],
+                "as notas 1203, 1204 e 1205, emitidas",
+            ),
+        ] {
+            let ids = ids();
+            let (company_id, sale_id, ..) = ids;
+            let notes = numbers
+                .iter()
+                .zip(1..)
+                .map(|(number, seed)| outside_note(company_id, seed, number, sale_id))
+                .collect();
+            let world = world(ids, |_| Options {
+                invoices: FakeInvoiceRepository::with(notes),
+                ..Options::default()
+            });
+
+            let refused = world.issue().await;
+
+            let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = refused else {
+                panic!("a second note was issued without being confirmed");
+            };
+            assert_eq!(code, "sale_has_outside_note");
+            assert_eq!(
+                message,
+                format!("Esta venda já tem {which} fora do sistema. Confirme para emitir outra.")
+            );
+            assert_eq!(world.invoices.all().len(), numbers.len());
+            assert!(world.gateway.calls().is_empty());
+
+            let issued = world.issue_confirming(true).await.unwrap();
+            assert_eq!(issued.status(), Some(IssueStatus::Authorized));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_outside_note_removed_or_of_another_sale_or_company_asks_nothing() {
+        let ids = ids();
+        let (company_id, sale_id, ..) = ids;
+        let mut removed = outside_note(company_id, 1, "1203", sale_id);
+        removed.remove().unwrap();
+        let world = world(ids, |_| Options {
+            invoices: FakeInvoiceRepository::with(vec![
+                removed,
+                outside_note(company_id, 2, "1204", Uuid::now_v7()),
+                outside_note(Uuid::now_v7(), 3, "1205", sale_id),
+            ]),
+            ..Options::default()
+        });
+
+        let issued = world.issue().await.unwrap();
+
+        assert_eq!(issued.status(), Some(IssueStatus::Authorized));
     }
 
     #[tokio::test]
@@ -1100,6 +1283,7 @@ pub(crate) mod tests {
                     id: unsent.id(),
                     additional_info: None,
                     document_sha256: None,
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -1604,9 +1788,11 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice:read"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
+                        confirm_second_note: false,
                     }
                 )
                 .await,
@@ -1618,9 +1804,11 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice_import:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
+                        confirm_second_note: false,
                     }
                 )
                 .await,
@@ -1645,9 +1833,11 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: Uuid::now_v7(),
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
+                        confirm_second_note: false,
                     }
                 )
                 .await,

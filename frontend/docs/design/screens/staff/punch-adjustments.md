@@ -51,9 +51,10 @@ A `Sheet` from the right on a desktop (`sm:max-w-md`) and from the bottom below 
 - **A pair over 12 hours** (the pairing window is 24 hours; AC-4a): both of its punches carry the mark **Jornada com mais de 12 horas**, and above the blocks an `Alert` (`warning`, `role="status"`) says "A jornada de 13:00 de 16/10 até 07:00 de 17/10 passou de 12 horas (18h00). Se faltou uma Saída, inclua a marcação que falta." with the button "Incluir marcação" (the same as the header's). The pair counts in full until it is fixed; once the manager adds the forgotten Saída (with a reason), the sheet is read again and the day shows the right pairs, with the next morning's punch an Entrada of its own day. A real long shift (06:00 to 20:00) keeps the mark and counts 14h00: the mark asks to look, it does not say the pair is wrong. The pair may span two days, so the alert is drawn on the sheet of either day.
 - **An Entrada open for more than 24 hours** has the mark **Marcação incompleta** and counts nothing; the same `Alert` text reads "A Entrada de 13:00 não tem Saída. Se faltou uma Saída, inclua a marcação que falta."
 - **A disregarded punch** is under its own heading, "Desconsideradas", with its time struck through and the word. It has no buttons: a disregarded punch cannot change or be disregarded again (`punch_disregarded`).
+- **A role the employee picked** (mark "Conferir") says "O funcionário escolheu Entrada, diferente da sugestão do sistema. Falta conferir." and has, with `time_punch:update`, "Aceitar escolha" (saves at once) and "Usar a ordem do sistema" (a dialog with the required "Motivo"). In a closed month only "Aceitar escolha" works. Checked, the line says so, with when and the reason.
 - **Buttons** per punch ("Alterar", "Desconsiderar", `outline` `sm`, 44 px on a phone) appear only with `time_punch:update`. In a closed month they are present and disabled, with the reason written once at the top of the sheet (state, not permission: section 8).
-- **A closed month:** an `Alert` (`info`) at the top: "O mês de outubro de 2026 está fechado. Para ajustar, reabra o mês." with the link "Ver o mês" (`/funcionarios/{id}/ponto?mes=2026-10`). "Incluir marcação" is disabled too.
-- **Empty day:** "Sem marcação neste dia." and the button "Incluir marcação".
+- **A closed month:** an `Alert` (`info`) at the top: "O mês de outubro de 2026 está fechado. Para ajustar, o dono precisa reabrir o mês." with the link "Ver o mês" (`/funcionarios/{id}/ponto?mes=2026-10`). "Incluir marcação" is disabled too.
+- **Empty day:** "Sem marcação neste dia." and the button "Incluir marcação", which a day after today doesn't have.
 
 **Reading the pairs.** The punches are paired by the order of the time (Entrada, Saída, Entrada, Saída), so an included or disregarded punch can change the role of the ones after it. Every dialog below says so in one line.
 
@@ -88,7 +89,7 @@ All are `Dialog`s (`sm:max-w-lg`, at most 4 fields), with the same reason field.
 |---|---|---|---|---|---|---|
 | Data | `DateInput` (7.5) | `dd/mm/aaaa` | yes | the sheet's day (or today from a row's "Incluir marcação" on today) | "Informe a data." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | part of `punched_at` |
 | Hora | text, `inputMode="numeric"`, mask `00:00`, `autocomplete="off"`, `max-w-32` | `HH:mm` | yes | empty; autofocus | "Informe a hora." · "Hora inválida. Use hh:mm." · from the API: `invalid` on `punched_at` ("O horário não pode ser no futuro nem fora do período de trabalho do funcionário.") | `punched_at` (the date and time in Brasília, to the minute, sent with the offset; built with `@date-fns/tz`) |
-| Motivo | `Textarea`, 2 rows, counter "0/200" | none | yes | empty | "Informe o motivo do ajuste." (empty, or under 3 characters, as the API says) · "Use no máximo 200 caracteres." | `reason` |
+| Motivo | `Textarea`, 2 rows, no counter; under it, "Não escreva sobre doença ou saúde." | none | yes | empty | "Informe o motivo do ajuste." (empty, or under 3 characters, as the API says) · "Use no máximo 10.000 caracteres." | `reason` |
 
 Call: `POST /employees/{id}/time-punches` `{ punched_at, reason }` (`staff_time_punch_add`) → 201, or 200 when it was already saved. Toast: "Marcação incluída."
 
@@ -113,7 +114,7 @@ Call: `POST /time-punches/{id}/disregard` `{ reason }` (`staff_time_punch_disreg
 | Submitting | the button with `Spinner` and its pending label; the fields disabled |
 | 422 `invalid` on `reason` | `FieldError` under "Motivo": the API's message, "Informe o motivo do ajuste."; focus on it |
 | 422 `invalid` on `punched_at` | `FieldError` under "Hora" with the API's message; focus on it |
-| 422 `month_closed` | `Alert` destructive in the dialog: the API's message, "Este mês já foi fechado. Reabra o mês para ajustar."; when the punch's own month is open, the line "Esta marcação faz parte de uma jornada que começou no mês anterior, que está fechado." is added; the dialog stays open and its button is disabled |
+| 422 `month_closed` | `Alert` destructive in the dialog: the API's message, "Este mês já foi fechado. Para ajustar, o dono precisa reabrir o mês."; when the punch's own month is open, the line "Esta marcação faz parte de uma jornada que começou no mês anterior, que está fechado." is added; the dialog stays open and its button is disabled |
 | 422 `punch_disregarded` | `Alert` destructive with the API's message ("Esta marcação foi desconsiderada."); the sheet is read again |
 | 409 `conflict` (someone changed the punch) | `Alert` destructive with the API's message and "Atualizar", which reads the punch again |
 | 403 `forbidden` | `Alert` destructive with the API's message |

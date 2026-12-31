@@ -105,9 +105,11 @@ async fn issue(scene: &Scene) -> Result<Invoice, UseCaseError> {
             &member(scene.world.company_id, &["invoice:create"]),
             IssueInvoiceRequest {
                 sale_id: scene.world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -228,9 +230,11 @@ async fn a_rule_with_only_future_versions_is_not_chosen() {
             &member(company_id, &["invoice:create"]),
             IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -322,6 +326,7 @@ async fn a_retry_chooses_the_version_again_by_its_own_day() {
                 id: rejected.id(),
                 additional_info: None,
                 document_sha256: None,
+                confirm_second_note: false,
             },
         )
         .await

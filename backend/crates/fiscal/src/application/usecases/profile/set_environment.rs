@@ -55,6 +55,9 @@ impl SetEnvironmentUseCase {
             .ok_or(UseCaseError::NotFound("fiscal_profile"))?;
         let document = company_document(self.companies.as_ref(), actor.company_id()).await?;
         let before = profile.environment();
+        if before != environment {
+            environment.require_open()?;
+        }
         profile.set_environment(environment, Utc::now())?;
         if before == environment {
             return Ok(SetEnvironmentResponse {
@@ -97,8 +100,9 @@ mod tests {
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::repositories::fakes::fiscal_profile_repository::FakeFiscalProfileRepository;
     use crate::application::usecases::fixtures::{
-        COMPANY_CNPJ, certificate, member, owner, profile, ready_profile,
+        COMPANY_CNPJ, member, owner, profile, ready_profile,
     };
+    use crate::enterprise::value_objects::nfe_environment::PRODUCTION_CLOSED;
 
     fn usecase(
         profiles: Arc<FakeFiscalProfileRepository>,
@@ -116,126 +120,77 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn the_owner_moves_a_ready_profile_to_production() {
-        let company_id = Uuid::now_v7();
-        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![ready_profile(
-            company_id,
-        )]));
-
-        let profile = usecase(profiles.clone(), company_id)
-            .handle(&owner(company_id), production())
-            .await
-            .unwrap()
-            .data;
-
-        assert_eq!(profile.environment(), NfeEnvironment::Production);
-        let action = &profiles.actions()[0];
-        assert_eq!(action.action, "fiscal.profile.set_environment");
-        assert_eq!(action.after.as_ref().unwrap()["environment"], "production");
+    fn in_production(company_id: Uuid) -> FiscalProfile {
+        let mut stored = ready_profile(company_id);
+        stored
+            .set_environment(NfeEnvironment::Production, Utc::now())
+            .unwrap();
+        stored
     }
 
     #[tokio::test]
-    async fn production_needs_a_valid_certificate() {
+    async fn production_is_refused_while_it_is_closed_whatever_the_profile_lacks() {
         let company_id = Uuid::now_v7();
-        let mut expired = profile(company_id);
-        expired.set_certificate(certificate(-1));
 
-        for stored in [profile(company_id), expired] {
+        for stored in [ready_profile(company_id), profile(company_id)] {
             let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![stored]));
             assert!(matches!(
                 usecase(profiles.clone(), company_id)
                     .handle(&owner(company_id), production())
                     .await,
-                Err(UseCaseError::Domain(DomainError::Rule {
-                    code: "fiscal_profile_incomplete",
-                    ..
-                }))
+                Err(UseCaseError::Domain(DomainError::Rule { code: "production_issuing_closed", message }))
+                    if message == PRODUCTION_CLOSED
             ));
             assert!(profiles.actions().is_empty());
+            assert_eq!(
+                profiles.stored(company_id).unwrap().environment(),
+                NfeEnvironment::Homologation
+            );
         }
     }
 
     #[tokio::test]
-    async fn a_missing_certificate_is_refused_before_an_empty_production_counter() {
+    async fn a_profile_already_in_production_stays_there_when_asked_again() {
         let company_id = Uuid::now_v7();
-        let mut stored = profile(company_id);
-        stored
-            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
-                next_production_number: None,
-                ..stored.data()
-            })
-            .unwrap();
-        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![stored]));
-
-        assert!(matches!(
-            usecase(profiles.clone(), company_id)
-                .handle(&owner(company_id), production())
-                .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "fiscal_profile_incomplete",
-                ..
-            }))
-        ));
-        assert!(profiles.actions().is_empty());
-    }
-
-    #[tokio::test]
-    async fn production_is_refused_while_its_counter_is_empty() {
-        let company_id = Uuid::now_v7();
-        let mut stored = ready_profile(company_id);
-        stored
-            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
-                next_production_number: None,
-                ..stored.data()
-            })
-            .unwrap();
-        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![stored]));
-
-        match usecase(profiles.clone(), company_id)
-            .handle(&owner(company_id), production())
-            .await
-        {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "production_number_missing");
-                assert_eq!(
-                    message,
-                    "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção."
-                );
-            }
-            other => panic!("expected production_number_missing, got {:?}", other.err()),
-        }
-        assert!(profiles.actions().is_empty());
-        assert_eq!(
-            profiles.stored(company_id).unwrap().environment(),
-            NfeEnvironment::Homologation
-        );
-    }
-
-    #[tokio::test]
-    async fn production_is_refused_after_a_series_change_emptied_its_counter() {
-        let company_id = Uuid::now_v7();
-        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![ready_profile(
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![in_production(
             company_id,
         )]));
-        profiles.change_series(company_id, 2);
 
-        match usecase(profiles.clone(), company_id)
+        let kept = usecase(profiles.clone(), company_id)
             .handle(&owner(company_id), production())
             .await
-        {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "production_number_missing");
-                assert_eq!(
-                    message,
-                    "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção."
-                );
-            }
-            other => panic!("expected production_number_missing, got {:?}", other.err()),
-        }
+            .unwrap()
+            .data;
+
+        assert_eq!(kept.environment(), NfeEnvironment::Production);
+        assert!(profiles.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_owner_takes_a_profile_in_production_back_to_homologation() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![in_production(
+            company_id,
+        )]));
+
+        let back = usecase(profiles.clone(), company_id)
+            .handle(
+                &owner(company_id),
+                SetEnvironmentRequest {
+                    environment: "homologation".to_string(),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(back.environment(), NfeEnvironment::Homologation);
+        let action = &profiles.actions()[0];
+        assert_eq!(action.action, "fiscal.profile.set_environment");
+        assert_eq!(action.before.as_ref().unwrap()["environment"], "production");
         assert_eq!(
-            profiles.stored(company_id).unwrap().environment(),
-            NfeEnvironment::Homologation
+            action.after.as_ref().unwrap()["environment"],
+            "homologation"
         );
     }
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
-import { aCompany, aMovement, errorBody } from "@/test/factories";
+import { aCompany, aMovement, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -14,6 +14,7 @@ import { renderPage, servePartners } from "../test/helpers";
 import {
   continueStep,
   freezeClock,
+  newHarvest,
   quantityBox,
   serveMovementForm,
   sister,
@@ -54,6 +55,7 @@ async function sendCorrection() {
     within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" }),
   );
   await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Lançado no dono errado");
   await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
 }
 
@@ -278,6 +280,18 @@ describe("MovementFormPage API errors", () => {
     await waitFor(() => expect(quantityBox()).toHaveFocus());
   });
 
+  it("says which closed harvest refuses the movement in the alert and keeps what was typed", async () => {
+    const message = "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de registrar este movimento.";
+    fail("harvest_closing_in_force", message);
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=d1" });
+
+    await sendExit();
+
+    await waitFor(() => expect(document.querySelector("[data-form-alert]")).toHaveTextContent(message));
+    expect(quantityBox()).toHaveValue("1");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("shows a conflict as a toast and keeps what was typed", async () => {
     const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
     fail("conflict", "Dois registros ao mesmo tempo. Tente de novo.", undefined, 409);
@@ -359,6 +373,7 @@ describe("MovementFormPage API errors", () => {
 
     servePartners([]);
     server.use(
+      http.get("/harvests", ({ response }) => response(200).json(pageOf([newHarvest]))),
       http.get("/harvests/{id}", ({ response }) =>
         response(404).json(errorBody("not_found", "Registro não encontrado.")),
       ),
@@ -367,7 +382,9 @@ describe("MovementFormPage API errors", () => {
 
     await waitFor(() => expect(screen.queryByText("Registro não encontrado.")).toBeNull());
     expect(screen.getByRole("combobox", { name: "De quem é o estoque" })).toHaveTextContent("Estoque da companhia");
-    expect(screen.getByRole("combobox", { name: "Safra" })).not.toHaveTextContent("Soja 2025/26");
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Safra" })).not.toHaveTextContent("Soja 2025/26"),
+    );
     expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Soja");
   });
 

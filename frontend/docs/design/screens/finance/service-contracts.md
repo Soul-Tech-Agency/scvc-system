@@ -160,6 +160,7 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 | Action | What it does | Call |
 |---|---|---|
 | Novo contrato de serviço (`service_contract:create`) | goes to `/comercial/contratos/servico/novo` | none |
+| Contratos de sócios | as in `contracts.md` | none |
 | Open the list; filter; page | changes the URL, then the query | `GET /service-contracts?page=&per_page=&status=&partner_id=&product_id=&harvest_id=&number=&signed=` (`finance_service_contract_list`) |
 | Encerrar contrato | the confirmation above | `POST /service-contracts/{id}/close` (`finance_service_contract_close`) |
 | Reabrir contrato | the confirmation above | `POST /service-contracts/{id}/reopen` with `{ version }` (the list item's `version`; ADR 0034 D13.7) |
@@ -173,7 +174,7 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 | Loading, first | the real header, the tab bar, and the filter bar; 8 skeleton rows (5 list items on a phone) |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, the company has none | `Empty`, icon `Wrench`. Title "Nenhum contrato de serviço". Text "Cadastre aqui a limpeza e a secagem que a companhia faz no grão de um cliente. Você escolhe os serviços, digita os preços e cobra por medição." Button "Cadastrar contrato de serviço" (only with `service_contract:create`). Known when "Situação: Todos" also returns none |
-| Empty, default filters | `Empty`, icon `Wrench`. Title "Nenhum contrato de serviço aberto". Text "Os encerrados aparecem em «Situação: Todos»." Button "Cadastrar contrato de serviço" (only with the permission) |
+| Empty, default filters | `Empty`, icon `Wrench`. Title "Nenhum contrato de serviço aberto". Text "Os encerrados aparecem em “Situação: Todos”." Button "Cadastrar contrato de serviço" (only with the permission) |
 | Empty, filtered or a number searched | as `contracts.md`: `SearchX`, "Nada encontrado", "Nenhum contrato de serviço corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros." (a number: "Nenhum contrato de serviço com o número {número}. Digite o número inteiro, como 001/2026."), "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |

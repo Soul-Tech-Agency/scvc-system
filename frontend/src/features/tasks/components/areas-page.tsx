@@ -18,7 +18,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import { useAreas, useSectors, type Area, type Sector } from "../api/areas";
-import { NEW_SECTOR_PATH, OBSERVATIONS_PATH, auditHref, frequencyText, sectorHref } from "../lib/labels";
+import { NEW_SECTOR_PATH, NO_CARETAKER, OBSERVATIONS_PATH, auditHref, frequencyText, sectorHref } from "../lib/labels";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { AreaDialog, RemoveAreaDialog, RemoveSectorDialog } from "./area-dialog";
 import { AreaFirstUse } from "./area-first-use";
@@ -28,7 +28,6 @@ import { TextLink } from "@/components/shared/text-link";
 export const AREAS_DESCRIPTION =
   "As áreas organizam as tarefas e a vistoria. Cada setor diz quem cuida dele e de quantos em quantos dias é visitado.";
 export const AREAS_READ_ONLY = "Você pode ver as áreas e os setores, mas não pode alterá-los.";
-export const NO_CARETAKER = "Sem responsável";
 export const NO_SECTOR_IN_AREA = "Nenhum setor nesta área.";
 
 const SECTOR_PERMISSIONS = ["sector:create", "sector:update", "sector:delete"] as const;

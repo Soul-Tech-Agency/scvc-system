@@ -1,6 +1,6 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, IdempotentJson};
@@ -9,6 +9,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::common::FinanceState;
+use super::intercompany_not_charged::OwnerDirectoryHandle;
+use crate::application::usecases::shareholder::farm_debts::{FarmDebt, FarmNotLinked};
 use crate::application::usecases::shareholder::get_position::{
     GetShareholderPositionRequest, GetShareholderPositionUseCase, ShareholderPosition,
 };
@@ -75,6 +77,9 @@ pub struct TitleLineData {
     amount: i64,
     /// Without what a reversal took back
     settled_amount: i64,
+    /// The part of `settled_amount` settled by an encontro de contas
+    #[schema(required = false)]
+    encontro_amount: i64,
     /// "Estornado": what a reversal took back; `amount` = settled + reversed + open
     reversed_amount: i64,
     open_amount: i64,
@@ -90,6 +95,7 @@ impl TitleLineData {
             next_due_on: line.next_due_on,
             amount: line.amount,
             settled_amount: line.settled_amount,
+            encontro_amount: line.encontro_amount,
             reversed_amount: line.reversed_amount,
             open_amount: line.open_amount,
         }
@@ -139,6 +145,8 @@ impl PayableLineData {
 pub struct PaidBillLineData {
     mark_id: Uuid,
     title_id: Uuid,
+    #[schema(required = true)]
+    payee_id: Option<Uuid>,
     /// `null` = Sem favorecido
     #[schema(required = true, example = "Copel")]
     payee_name: Option<String>,
@@ -158,6 +166,7 @@ impl PaidBillLineData {
         Self {
             mark_id: bill.line.mark_id,
             title_id: bill.line.title_id,
+            payee_id: bill.line.payee_id.filter(|_| bill.payee_name.is_some()),
             payee_name: bill.payee_name.clone(),
             description: bill.line.description.clone(),
             last_settled_on: bill.line.last_settled_on,
@@ -295,6 +304,44 @@ pub struct PositionNetData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = FarmDebtLine)]
+pub struct FarmDebtLineData {
+    #[schema(example = "Fazenda Exemplo")]
+    farm_name: String,
+    #[schema(example = 1_250_000)]
+    open_amount: i64,
+}
+
+impl From<FarmDebt> for FarmDebtLineData {
+    fn from(debt: FarmDebt) -> Self {
+        Self {
+            farm_name: debt.farm_name,
+            open_amount: debt.open_amount,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = FarmNotLinked)]
+pub struct FarmNotLinkedData {
+    #[schema(example = "Fazenda Exemplo")]
+    farm_name: String,
+    /// `other_cpf`: no sócio has its CPF; `several_partners` or `other_partner`: a sócio has it, and
+    /// the farm's own Settings name more than one sócio, or one with another CPF
+    #[schema(example = "other_cpf")]
+    reason: String,
+}
+
+impl From<FarmNotLinked> for FarmNotLinkedData {
+    fn from(farm: FarmNotLinked) -> Self {
+        Self {
+            farm_name: farm.farm_name,
+            reason: farm.reason.as_str().to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 #[schema(as = ShareholderPosition)]
 pub struct PositionData {
     partner_id: Uuid,
@@ -308,6 +355,12 @@ pub struct PositionData {
     #[schema(max_items = 500)]
     not_charged: Vec<NotChargedLineData>,
     not_charged_truncated: bool,
+    /// What each farm with the sócio's CPF owes this company in bills; in no total
+    #[schema(required = false)]
+    farm_debts: Vec<FarmDebtLineData>,
+    /// Farms that owe this company and are linked to no sócio; for the screen, not for his paper
+    #[schema(required = false)]
+    farms_not_linked: Vec<FarmNotLinkedData>,
 }
 
 impl From<ShareholderPosition> for PositionData {
@@ -367,6 +420,18 @@ impl From<ShareholderPosition> for PositionData {
             },
             not_charged: Vec::new(),
             not_charged_truncated: false,
+            farm_debts: position
+                .farms
+                .of_partner
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            farms_not_linked: position
+                .farms
+                .not_linked
+                .into_iter()
+                .map(Into::into)
+                .collect(),
         }
     }
 }
@@ -512,13 +577,17 @@ pub async fn list(
 )]
 pub async fn get(
     State(finance): FinanceState,
+    Extension(OwnerDirectoryHandle(owners)): Extension<OwnerDirectoryHandle>,
     actor: Actor,
     ApiPath(partner_id): ApiPath<Uuid>,
 ) -> Result<Json<ShareholderPositionBody>, UseCaseError> {
-    let response =
-        GetShareholderPositionUseCase::new(finance.repositories.clone(), finance.ports.clone())
-            .handle(&actor, GetShareholderPositionRequest { partner_id })
-            .await?;
+    let response = GetShareholderPositionUseCase::new(
+        finance.repositories.clone(),
+        finance.ports.clone(),
+        owners,
+    )
+    .handle(&actor, GetShareholderPositionRequest { partner_id })
+    .await?;
     Ok(Json(ShareholderPositionBody {
         data: response.data.into(),
     }))
@@ -594,7 +663,7 @@ pub async fn set_reference_price(
     security(("session" = [])),
     request_body(
         content = BillMarkBody,
-        description = "Marks an existing company payable as paid on the sócio's behalf (\"Pago em nome do sócio\"). The title, its settlements and every report stay unchanged"
+        description = "No longer offered: always refused. The marks that exist stay and can be unmarked"
     ),
     responses(
         (status = 201, description = "The mark", body = BillMarkResponseBody),
@@ -603,7 +672,7 @@ pub async fn set_reference_price(
         (status = 403, description = "Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company, or it was removed (`not_found`); or the company is not a grain merchant (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title is already marked for a sócio (`shareholder_bill_already_marked`)", body = ErrorBody),
-        (status = 422, description = "In this order: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`)", body = ErrorBody),
+        (status = 422, description = "New marks are no longer made: every well formed request of who may mark answers `shareholder_bill_mark_closed`. The codes that follow are not reached: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

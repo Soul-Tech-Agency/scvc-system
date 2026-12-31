@@ -9,12 +9,16 @@ use crate::application::ports::employee_directory::{EmployeeDirectory, EmployeeP
 use crate::application::ports::member_directory::{MemberDirectory, Person};
 use crate::application::repositories::traits::area_repository::AreaRepository;
 use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
+use crate::application::repositories::traits::routine_repository::RoutineRepository;
+use crate::application::repositories::traits::routine_run_repository::RoutineRunRepository;
 use crate::application::repositories::traits::sector_repository::SectorRepository;
 use crate::application::repositories::traits::task_repository::TaskRepository;
 use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
+use crate::enterprise::entities::routine::Routine;
+use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::person_ref::{Me, PersonRef};
@@ -52,12 +56,14 @@ pub struct Labels {
     areas: HashMap<Uuid, Area>,
     sectors: HashMap<Uuid, Sector>,
     tasks: HashMap<Uuid, Task>,
+    runs: HashMap<Uuid, RoutineRun>,
     opened: HashMap<Uuid, Task>,
     attachments: HashMap<Uuid, Vec<Attachment>>,
     people: HashMap<Uuid, Person>,
     employees: HashMap<Uuid, EmployeePerson>,
     partner_of: HashMap<Uuid, Uuid>,
     caller: Option<Uuid>,
+    new: HashSet<Uuid>,
 }
 
 impl Labels {
@@ -75,6 +81,10 @@ impl Labels {
 
     pub fn task(&self, id: Uuid) -> Option<&Task> {
         self.tasks.get(&id)
+    }
+
+    pub fn run(&self, id: Uuid) -> Option<&RoutineRun> {
+        self.runs.get(&id)
     }
 
     pub fn opened_by(&self, observation_id: Uuid) -> Option<&Task> {
@@ -157,7 +167,8 @@ impl Labels {
         self.people_of(sector.caretakers())
     }
 
-    fn people_of(&self, people: &[PersonRef]) -> Vec<Responsible> {
+    /// Read-normalized and in stored order.
+    pub fn people_of(&self, people: &[PersonRef]) -> Vec<Responsible> {
         self.normalized_all(people)
             .into_iter()
             .map(|person| self.responsible(person))
@@ -174,6 +185,15 @@ impl Labels {
     pub fn caller_is_responsible(&self, task: &Task) -> bool {
         self.me().is_some_and(|me| task.is_responsible(&me))
     }
+
+    /// Someone else gave the caller this task and he hasn't opened it.
+    pub fn is_new(&self, task: &Task) -> bool {
+        self.new.contains(&task.id())
+    }
+
+    pub fn mark_new(&mut self, task_ids: HashSet<Uuid>) {
+        self.new = task_ids;
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -181,6 +201,7 @@ pub struct Needs {
     areas: BTreeSet<Uuid>,
     sectors: BTreeSet<Uuid>,
     tasks: BTreeSet<Uuid>,
+    runs: BTreeSet<Uuid>,
     opened_by: BTreeSet<Uuid>,
     people: BTreeSet<Uuid>,
     responsible_users: BTreeSet<Uuid>,
@@ -213,13 +234,41 @@ impl Needs {
     }
 
     pub fn task(&mut self, task: &Task) -> &mut Self {
-        self.areas.insert(task.area_id());
+        self.areas.extend(task.area_id());
         self.sectors.extend(task.sector_id());
         self.people.insert(task.requester_id());
         for person in task.responsibles() {
             self.responsible(*person);
         }
         self
+    }
+
+    fn place(
+        &mut self,
+        area_id: Uuid,
+        sector_id: Option<Uuid>,
+        responsibles: &[PersonRef],
+    ) -> &mut Self {
+        self.areas.insert(area_id);
+        self.sectors.extend(sector_id);
+        for person in responsibles {
+            self.responsible(*person);
+        }
+        self
+    }
+
+    pub fn routine(&mut self, routine: &Routine) -> &mut Self {
+        self.place(
+            routine.area_id(),
+            routine.sector_id(),
+            routine.responsibles(),
+        )
+    }
+
+    pub fn run(&mut self, run: &RoutineRun) -> &mut Self {
+        self.people
+            .extend(run.conclusion.map(|conclusion| conclusion.by));
+        self.place(run.area_id, run.sector_id, &run.responsibles)
     }
 
     pub fn sector_id(&mut self, sector_id: Uuid) -> &mut Self {
@@ -239,6 +288,7 @@ impl Needs {
     pub fn observation(&mut self, observation: &Observation) -> &mut Self {
         self.sectors.extend(observation.sector_id());
         self.tasks.extend(observation.record_of().task_id());
+        self.runs.extend(observation.record_of().run_id());
         self.opened_by.insert(observation.id());
         self.people.insert(observation.author_id());
         self
@@ -256,6 +306,8 @@ pub struct Lookups {
     pub tasks: Arc<dyn TaskRepository>,
     pub attachments: Arc<dyn AttachmentRepository>,
     pub steps: Arc<dyn TaskStepRepository>,
+    pub routines: Arc<dyn RoutineRepository>,
+    pub runs: Arc<dyn RoutineRunRepository>,
     pub members: Arc<dyn MemberDirectory>,
     pub employees: Arc<dyn EmployeeDirectory>,
 }
@@ -305,6 +357,16 @@ impl Lookups {
                 tasks.insert(task.id(), task);
             }
         }
+        let runs = if needs.runs.is_empty() {
+            HashMap::new()
+        } else {
+            self.runs
+                .find_many(company_id, &ids(&needs.runs))
+                .await?
+                .into_iter()
+                .map(|run| (run.id, run))
+                .collect()
+        };
         let mut sectors = HashMap::new();
         if !needs.sectors.is_empty() {
             for sector in self
@@ -356,12 +418,14 @@ impl Lookups {
             areas,
             sectors,
             tasks,
+            runs,
             opened,
             attachments,
             people,
             employees,
             partner_of,
             caller: needs.caller,
+            new: HashSet::new(),
         })
     }
 }

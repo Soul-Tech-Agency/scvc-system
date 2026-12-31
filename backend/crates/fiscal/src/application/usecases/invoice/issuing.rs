@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{Address, Document};
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{
+    Actor, Detailed, DetailedStatus, DomainError, PageRequest, RepositoryError, UseCaseError,
+};
 use tracing::Instrument;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -18,13 +20,15 @@ use crate::application::gateways::nfe_gateway::{
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::{FinanceDirectory, FreightTerms, SaleInfo};
-use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::partner_directory::{
+    PartnerDirectory, PartnerDocument, PartnerInfo,
+};
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
 use crate::application::repositories::traits::invoice_repository::{
-    ACTIVE_SALE_CONFLICT, InvoiceRepository, NewFile, RULE_CHANGED_CONFLICT,
+    ACTIVE_SALE_CONFLICT, InvoiceFilter, InvoiceRepository, NewFile, RULE_CHANGED_CONFLICT,
 };
 use crate::application::repositories::traits::partner_tax_profile_repository::PartnerTaxProfileRepository;
 use crate::application::repositories::traits::product_tax_repository::ProductTaxRepository;
@@ -36,16 +40,18 @@ use crate::application::usecases::tax_profile::ensure_defaults;
 use crate::enterprise::entities::certificate::brasilia_date;
 use crate::enterprise::entities::fiscal_profile::{FiscalProfile, incomplete};
 use crate::enterprise::entities::invoice::{Invoice, SefazAnswer};
-use crate::enterprise::entities::tax_rule::{RULE_CHANGED, TaxRule, missing_rule};
+use crate::enterprise::entities::tax_rule::{RULE_CHANGED, TaxRule, TaxRuleVersion, missing_rule};
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{
-    FileKind, InvoiceOperation, IssueStatus, SefazStep,
+    FileKind, InvoiceDirection, InvoiceOperation, IssueStatus, OperationKind, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
-use crate::enterprise::value_objects::unit_price::price_per_kilogram;
+use crate::enterprise::value_objects::text::formatted_document;
+use crate::enterprise::value_objects::unit_price::{exact_price_per_kilogram, price_per_kilogram};
 use crate::enterprise::value_objects::vehicle::{
     NoteVehicle, VehicleRole, VehicleUf, plate_invalid, plate_key, uf_missing,
 };
@@ -94,17 +100,20 @@ pub struct IssuingDeps {
 pub struct Prepared {
     pub profile: FiscalProfile,
     pub issuer_document: Document,
-    pub recipient_document: Document,
+    pub recipient: PartnerDocument,
+    pub buyer_id: Uuid,
     pub buyer_name: String,
     pub rule: TaxRule,
     pub document: NfeDocument,
 }
 
-fn recipient_incomplete(missing: &str) -> UseCaseError {
+const CUSTOMER: &str = "do cliente";
+
+fn recipient_incomplete(whose: &str, missing: &str) -> UseCaseError {
     rule(
         "recipient_incomplete",
         &format!(
-            "O cadastro do cliente está incompleto: {missing}. Complete-o antes de emitir a nota."
+            "O cadastro {whose} está incompleto: {missing}. Complete-o antes de emitir a nota."
         ),
     )
 }
@@ -123,6 +132,86 @@ pub fn carrier_without_document(name: &str) -> UseCaseError {
         "carrier_incomplete",
         &format!("Não é possível emitir NF-e: o transportador {name} está sem CPF/CNPJ."),
     )
+}
+
+fn carrier_with_several_documents(name: &str) -> UseCaseError {
+    rule(
+        "carrier_incomplete",
+        &format!("O transportador {name} tem mais de um CNPJ, e a nota leva um só."),
+    )
+}
+
+/// Which of the buyer's documents the note goes to (#139).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecipientSource {
+    /// The one chosen for a new note, only needed when the buyer has several.
+    Chosen(Option<Uuid>),
+    /// The one a rejected note went to.
+    Retried(Option<Document>),
+    /// The one of a note whose answer was lost, even when it is of a branch removed since.
+    Stored(Option<Document>),
+}
+
+pub fn active_documents(documents: &[PartnerDocument], partner_id: Uuid) -> Vec<&PartnerDocument> {
+    documents
+        .iter()
+        .filter(|document| document.partner_id == partner_id && !document.removed)
+        .collect()
+}
+
+/// The buyer's document a note went to: the one still in use before a removed one.
+pub fn document_sent_to<'a>(
+    documents: &'a [PartnerDocument],
+    buyer_id: Uuid,
+    sent: Option<&Document>,
+) -> Option<&'a PartnerDocument> {
+    documents
+        .iter()
+        .filter(|document| document.partner_id == buyer_id && Some(&document.document) == sent)
+        .min_by_key(|document| document.removed)
+}
+
+fn recipient_of(
+    source: &RecipientSource,
+    buyer: &PartnerInfo,
+    documents: &[PartnerDocument],
+) -> Result<PartnerDocument, UseCaseError> {
+    let active = active_documents(documents, buyer.id);
+    let only = match active.as_slice() {
+        [only] => Some(*only),
+        _ => None,
+    };
+    let found = match source {
+        RecipientSource::Chosen(Some(id)) => {
+            active.iter().copied().find(|document| document.id == *id)
+        }
+        RecipientSource::Chosen(None) => only,
+        RecipientSource::Retried(sent) => document_sent_to(documents, buyer.id, sent.as_ref())
+            .filter(|document| !document.removed)
+            .or(only),
+        RecipientSource::Stored(sent) => document_sent_to(documents, buyer.id, sent.as_ref())
+            .filter(|document| !document.removed || document.unit_name.is_some())
+            .or(only),
+    };
+    found.cloned().ok_or_else(|| match source {
+        RecipientSource::Chosen(Some(_)) => Detailed::new(
+            DetailedStatus::NotFound,
+            "not_found",
+            "Este CNPJ não está mais no cadastro. Escolha outro.",
+        )
+        .with_field("recipient_document_id")
+        .into(),
+        _ if active.is_empty() => recipient_without_document(&buyer.name),
+        RecipientSource::Chosen(None) => rule(
+            "recipient_document_required",
+            "Escolha o CNPJ do comprador para esta nota.",
+        )
+        .on_field("recipient_document_id"),
+        RecipientSource::Retried(_) | RecipientSource::Stored(_) => rule(
+            "recipient_document_removed",
+            "O CNPJ desta nota não está mais no cadastro do cliente. Emita uma nota nova e escolha o CNPJ.",
+        ),
+    })
 }
 
 pub fn sale_conflict(error: RepositoryError) -> UseCaseError {
@@ -162,6 +251,39 @@ pub async fn already_invoiced(
         return Err(rule("sale_already_invoiced", ALREADY_INVOICED));
     }
     Ok(())
+}
+
+/// A sale whose note was issued outside the system takes another only when the caller confirms it.
+pub async fn second_note_confirmed(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    sale_id: Uuid,
+    confirmed: bool,
+) -> Result<(), UseCaseError> {
+    if confirmed {
+        return Ok(());
+    }
+    let outside = InvoiceFilter {
+        direction: Some(InvoiceDirection::Received),
+        operation: Some(OperationKind::Sale),
+        operation_id: Some(sale_id),
+        ..InvoiceFilter::default()
+    };
+    let notes = deps
+        .invoices
+        .list(company_id, &outside, &PageRequest::new(None, None)?)
+        .await?
+        .items;
+    let numbers: Vec<&str> = notes.iter().map(Invoice::number).collect();
+    let which = match numbers.split_last() {
+        None => return Ok(()),
+        Some((number, [])) => format!("a nota {number}, emitida"),
+        Some((last, others)) => format!("as notas {} e {last}, emitidas", others.join(", ")),
+    };
+    Err(rule(
+        "sale_has_outside_note",
+        &format!("Esta venda já tem {which} fora do sistema. Confirme para emitir outra."),
+    ))
 }
 
 pub async fn ready_profile(
@@ -343,10 +465,40 @@ async fn ticket_vehicles(
         .collect()
 }
 
+const PAYMENT_MEANS_MISSING: &str =
+    "Falta preencher o meio de pagamento das parcelas. Preencha no Perfil fiscal.";
+
+fn filled_settings(
+    rule_name: &str,
+    version: &TaxRuleVersion,
+    profile: &FiscalProfile,
+) -> Result<PaymentMeans, UseCaseError> {
+    let taxes_missing = (!version.pending_taxes().is_empty()).then(|| {
+        format!(
+            "Falta preencher os impostos na regra fiscal {rule_name}. Preencha em Fiscal > Regras fiscais."
+        )
+    });
+    match (taxes_missing, profile.payment_means()) {
+        (None, Some(means)) => Ok(means),
+        (taxes, means) => Err(rule(
+            "nfe_data_pending",
+            &[
+                taxes,
+                means.is_none().then(|| PAYMENT_MEANS_MISSING.to_string()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n"),
+        )),
+    }
+}
+
 pub struct PrepareInput {
     pub mode: PrepareMode,
     pub profile: FiscalProfile,
     pub sale: SaleInfo,
+    pub recipient: RecipientSource,
     pub series: i32,
     pub number: i64,
     pub environment: NfeEnvironment,
@@ -366,6 +518,7 @@ pub async fn prepare(
         mode,
         profile,
         sale,
+        recipient,
         series,
         number,
         environment,
@@ -378,38 +531,51 @@ pub async fn prepare(
 
     let buyer_id = sale
         .buyer_id
-        .ok_or_else(|| recipient_incomplete("a venda não tem comprador"))?;
+        .ok_or_else(|| recipient_incomplete(CUSTOMER, "a venda não tem comprador"))?;
     let carrier_id = sale.freight.as_ref().map(|freight| freight.carrier_id);
-    let mut found = partners(
-        deps.partners.as_ref(),
-        company_id,
-        std::iter::once(buyer_id).chain(carrier_id).collect(),
-    )
-    .await?;
+    let partner_ids: Vec<Uuid> = std::iter::once(buyer_id).chain(carrier_id).collect();
+    let mut found = partners(deps.partners.as_ref(), company_id, partner_ids.clone()).await?;
     let buyer = found
         .get(&buyer_id)
         .cloned()
-        .ok_or_else(|| recipient_incomplete("o comprador não foi encontrado"))?;
-    let buyer_document = buyer
-        .document
-        .clone()
-        .ok_or_else(|| recipient_without_document(&buyer.name))?;
+        .ok_or_else(|| recipient_incomplete(CUSTOMER, "o comprador não foi encontrado"))?;
+    let documents = deps.partners.documents(company_id, &partner_ids).await?;
+    let recipient = recipient_of(&recipient, &buyer, &documents)?;
     let carrier = match carrier_id.and_then(|id| found.remove(&id)) {
         Some(carrier) => {
-            let document = carrier
-                .document
-                .clone()
-                .ok_or_else(|| carrier_without_document(&carrier.name))?;
+            let document = carrier.document.clone().ok_or_else(|| {
+                if active_documents(&documents, carrier.id).len() > 1 {
+                    carrier_with_several_documents(&carrier.name)
+                } else {
+                    carrier_without_document(&carrier.name)
+                }
+            })?;
             Some((carrier, document))
         }
         None => None,
     };
+    let whose = match &recipient.unit_name {
+        _ if active_documents(&documents, buyer_id).len() < 2 => CUSTOMER.to_string(),
+        Some(name) => format!("da unidade {name}"),
+        None => format!(
+            "do CNPJ {}",
+            formatted_document(recipient.document.as_str())
+        ),
+    };
+    let buyer = PartnerInfo {
+        document: Some(recipient.document.clone()),
+        state_registration: recipient.state_registration.clone(),
+        address: recipient.address.clone(),
+        ..buyer
+    };
     let buyer_address = buyer
         .address
         .clone()
-        .ok_or_else(|| recipient_incomplete("falta o endereço"))?;
-    let registration = StateRegistration::read(buyer.state_registration.as_deref())
-        .map_err(|_| recipient_incomplete("a inscrição estadual não é numérica nem ISENTO"))?;
+        .ok_or_else(|| recipient_incomplete(&whose, "falta o endereço"))?;
+    let unreadable =
+        || recipient_incomplete(&whose, "a inscrição estadual não é numérica nem ISENTO");
+    let registration =
+        StateRegistration::read(buyer.state_registration.as_deref()).map_err(|_| unreadable())?;
 
     let tax = deps
         .product_taxes
@@ -448,9 +614,7 @@ pub async fn prepare(
                     .await?
                     .ok_or(UseCaseError::NotFound("tax_profile"))?,
                 None => {
-                    let key = derived_key(&buyer).ok_or_else(|| {
-                        recipient_incomplete("a inscrição estadual não é numérica nem ISENTO")
-                    })?;
+                    let key = derived_key(&buyer).ok_or_else(unreadable)?;
                     match deps.tax_profiles.system(company_id, key).await? {
                         Some(profile) => profile,
                         None if mode == PrepareMode::Preview => {
@@ -485,6 +649,7 @@ pub async fn prepare(
         .version()
         .cloned()
         .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
+    let payment_means = filled_settings(chosen.name(), &version, &profile)?;
 
     let transport = match &sale.freight {
         None => NfeTransport {
@@ -552,7 +717,7 @@ pub async fn prepare(
         recipient: NfeRecipient {
             registration_indicator: StateRegistration::recipient_indicator(registration.as_ref()),
             party: NfeParty {
-                document: buyer_document.clone(),
+                document: recipient.document.clone(),
                 name: recipient_name,
                 state_registration: registration,
                 address: buyer_address,
@@ -569,11 +734,13 @@ pub async fn prepare(
                 cfop: version.cfop().as_str().to_string(),
                 quantity_grams: item.quantity,
                 unit_price: price_per_kilogram(item.price_per_sack),
+                unit_price_decimal: exact_price_per_kilogram(item.price_per_sack),
                 value: item.value,
                 taxes: version.taxes().clone(),
             })
             .collect(),
         transport,
+        payment_means,
         installments: sale
             .installments
             .iter()
@@ -591,7 +758,8 @@ pub async fn prepare(
     Ok(Prepared {
         profile,
         issuer_document,
-        recipient_document: buyer_document,
+        recipient,
+        buyer_id,
         buyer_name: buyer.name,
         rule: chosen,
         document,
@@ -887,6 +1055,7 @@ pub fn preview_document(document: &NfeDocument) -> Value {
             "cfop": item.cfop,
             "quantity_grams": item.quantity_grams,
             "unit_price": item.unit_price,
+            "unit_price_decimal": item.unit_price_decimal,
             "value": item.value,
             "taxes": item.taxes,
         })).collect::<Vec<_>>(),
@@ -904,6 +1073,7 @@ pub fn preview_document(document: &NfeDocument) -> Value {
                 "uf": vehicle.uf.as_ref().map(VehicleUf::as_str),
             })).collect::<Vec<_>>(),
         },
+        "payment_means": document.payment_means.as_str(),
         "installments": document.installments.iter().map(|installment| json!({
             "number": installment.number,
             "due_on": installment.due_on,
@@ -958,15 +1128,18 @@ pub struct Fingerprinted<'a> {
 }
 
 pub fn fingerprint(input: Fingerprinted<'_>) -> String {
-    let value = json!({
+    hash_of(&json!({
         "company_id": input.company_id,
         "operation": input.operation.as_str(),
         "sale_id": input.sale_id,
         "invoice_id": input.invoice_id,
         "tax_rule_id": input.tax_rule_id,
         "document": input.document,
-    });
-    Sha256::digest(canonical(&value).as_bytes())
+    }))
+}
+
+pub fn hash_of(value: &Value) -> String {
+    Sha256::digest(canonical(value).as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()

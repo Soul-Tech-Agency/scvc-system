@@ -203,7 +203,7 @@ test.describe("Regras fiscais", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: "Nova regra fiscal" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Nome da regra" })).toHaveValue("Venda a produtor rural fora do estado");
-    await expect(page.getByRole("button", { name: "Cadastrar regra" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Cadastrar regra" })).toBeEnabled();
     await expectAccessible(page);
 
     await page.goto("/fiscal/regras/r2");

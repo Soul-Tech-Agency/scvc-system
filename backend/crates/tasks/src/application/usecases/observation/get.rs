@@ -58,6 +58,7 @@ mod tests {
     use crate::enterprise::entities::observation::NewObservation;
     use crate::enterprise::value_objects::brasilia::today;
     use crate::enterprise::value_objects::observation_situation::ObservationSituation;
+    use crate::enterprise::value_objects::person_ref::PersonRef;
     use crate::enterprise::value_objects::record_of::RecordOf;
 
     fn usecase(world: &World) -> GetObservationUseCase {
@@ -93,6 +94,33 @@ mod tests {
         assert!(matches!(
             unknown,
             Err(UseCaseError::NotFound("observation"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_responsible_of_its_run_sees_it_without_observation_read() {
+        let world = World::new();
+        let area = world.area("Criações");
+        let sector = world.sector(&area, "Galinheiro", 7, &[]);
+        let routine = world.routine(&area, &[PersonRef::Member(world.joao)], &[]);
+        let run = world.run(&routine, today());
+        let observation = world.observation_on(RecordOf::RoutineRun(run.id), &sector);
+        let request = || GetObservationRequest {
+            id: observation.id(),
+        };
+
+        let his = usecase(&world)
+            .handle(&world.member(world.joao, &[]), request())
+            .await
+            .unwrap();
+        let by_pedro = usecase(&world)
+            .handle(&world.member(world.pedro, &["routine:read"]), request())
+            .await;
+
+        assert_eq!(his.data, observation);
+        assert!(matches!(
+            by_pedro,
+            Err(UseCaseError::Forbidden("observation:read"))
         ));
     }
 

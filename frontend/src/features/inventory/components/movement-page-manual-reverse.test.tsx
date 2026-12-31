@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "@/lib/notify";
 import { plantingCostKeys } from "@/lib/records/farming-keys";
 import { harvestClosingKeys } from "@/lib/records/finance-keys";
-import { aMovement, aMovementLine, errorBody } from "@/test/factories";
+import { WAITING_LOADS_KEY } from "@/lib/records/waiting-loads";
+import { aCompany, aMovement, aMovementLine, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -238,6 +239,15 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(dialog).toHaveAccessibleDescription(
       expect.stringContaining("O financeiro cancela a retirada e a conta a receber da taxa dela."),
     );
+  });
+
+  it("says nothing of a fee on a farm, which charges none", async () => {
+    serveMovement(withdrawal);
+    renderPage(<MovementPage id="m4" />, { company: aCompany({ kind: "farm" }) });
+
+    const dialog = await openDialog("Estornar a saída de Soja?");
+    expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/O financeiro cancela a retirada\.$/));
+    expect(dialog).not.toHaveTextContent("taxa");
   });
 
   it("confirms a partner's negative balance, resends with the flag and the same reason, and toasts the balance", async () => {
@@ -505,7 +515,7 @@ describe("MovementPage, estorno of a manual movement", () => {
   });
 
   it("links to the ticket that the exit covers, and leaves only Fechar", async () => {
-    const message = "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes.";
+    const message = "Esta saída cobre o ticket 1234. Desfaça o “Não lançar” do ticket antes.";
     serveMovement();
     serveReverse(() =>
       refusal(422, {
@@ -524,6 +534,32 @@ describe("MovementPage, estorno of a manual movement", () => {
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
     expect(within(dialog).getByRole("link", { name: "Ver o ticket 1234" })).toHaveAttribute("href", "/balanca/tickets/t1");
+    expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
+  });
+
+  it("names the conta that still has a baixa, links to it, and leaves only Fechar", async () => {
+    const message = "Conta \"Retirada\": A conta já tem baixas. Estorne as baixas antes.";
+    serveMovement();
+    serveReverse(() =>
+      refusal(422, {
+        code: "title_has_settlements",
+        message,
+        details: [
+          { path: "title_id", message: "c1" },
+          { path: "title_kind", message: "receivable" },
+        ],
+      }),
+    );
+    renderPage(<MovementPage id="m1" />);
+
+    const dialog = await openDialog("Estornar a saída de Score Flexi?");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("link", { name: "Ver a conta a receber" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-receber/c1",
+    );
     expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
   });
 
@@ -589,7 +625,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("invalidates the harvest costs, the planting costs and the closing preview after an estorno", async () => {
+  it("invalidates the harvest costs, the planting costs, the harvest closings and the waiting loads after an estorno", async () => {
     serveMovement();
     serveReverse(() => ok());
     vi.spyOn(notify, "success").mockImplementation(() => 1);
@@ -604,7 +640,8 @@ describe("MovementPage, estorno of a manual movement", () => {
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toContainEqual(harvestCostKeys.all);
     expect(keys).toContainEqual(plantingCostKeys.all);
-    expect(keys).toContainEqual(harvestClosingKeys.previews());
+    expect(keys).toContainEqual(harvestClosingKeys.all);
+    expect(keys).toContainEqual(WAITING_LOADS_KEY);
   });
 
   it("shows no Estornar without movement:create and says who can", async () => {

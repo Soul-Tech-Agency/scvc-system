@@ -1,11 +1,16 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{corrupt, like_pattern};
-use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
+use crate::application::repositories::traits::task_repository::{
+    TaskFilter, TaskNotice, TaskRepository,
+};
 use crate::enterprise::entities::task::{Task, TaskRecord};
 use crate::enterprise::value_objects::person_ref::{Me, PersonRef};
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
@@ -51,7 +56,15 @@ macro_rules! task_filter {
                    AND (r.user_id = ANY($9) OR r.partner_id = ANY($16))))
            AND ($10::date IS NULL OR (t.created_at AT TIME ZONE 'America/Sao_Paulo')::date >= $10)
            AND ($11::date IS NULL OR (t.created_at AT TIME ZONE 'America/Sao_Paulo')::date <= $11)
-           AND ($12::text IS NULL OR t.title ILIKE $12 OR t.number = $13::bigint) "
+           AND ($12::text IS NULL OR t.title ILIKE $12 OR t.number = $13::bigint)
+           AND (NOT $17::bool OR t.area_id IS NULL) "
+    };
+}
+
+/// The row `r` of the caller (`$2`) is one someone else gave him and he hasn't opened.
+macro_rules! unseen {
+    () => {
+        "r.assigned_at IS NOT NULL AND r.seen_at IS NULL AND r.assigned_by IS DISTINCT FROM $2"
     };
 }
 
@@ -63,7 +76,7 @@ struct TaskRow {
     title: String,
     description: Option<String>,
     notes: Option<String>,
-    area_id: Uuid,
+    area_id: Option<Uuid>,
     sector_id: Option<Uuid>,
     requester_id: Uuid,
     responsible_user_ids: Vec<Option<Uuid>>,
@@ -136,7 +149,7 @@ struct Binds<'a> {
     filter: &'a TaskFilter,
 }
 
-fn split(people: &[PersonRef]) -> (Vec<Uuid>, Vec<Uuid>) {
+pub(super) fn split(people: &[PersonRef]) -> (Vec<Uuid>, Vec<Uuid>) {
     (
         people
             .iter()
@@ -208,6 +221,7 @@ impl<'a> Binds<'a> {
                     .as_ref()
                     .map(|(_, partners)| partners.as_slice()),
             )
+            .bind(self.filter.without_area)
     }
 }
 
@@ -263,7 +277,7 @@ impl TaskRepository for PgTaskRepository {
                 sqlx::query_as(concat!(
                     task_select!(),
                     task_filter!(),
-                    "ORDER BY t.number DESC LIMIT $17 OFFSET $18"
+                    "ORDER BY t.number DESC LIMIT $18 OFFSET $19"
                 )),
                 company_id,
             )
@@ -371,5 +385,94 @@ impl TaskRepository for PgTaskRepository {
         .fetch_all(&self.pool)
         .await?;
         tasks(rows)
+    }
+
+    async fn notice(
+        &self,
+        company_id: Uuid,
+        me: &Me,
+        today: NaiveDate,
+    ) -> Result<TaskNotice, RepositoryError> {
+        let (new, due_today, overdue, total): (i64, i64, i64, i64) = sqlx::query_as(concat!(
+            "SELECT count(*) FILTER (WHERE mine.unseen),
+                    count(*) FILTER (WHERE mine.deadline = $4),
+                    count(*) FILTER (WHERE mine.deadline < $4),
+                    count(*) FILTER (WHERE mine.unseen OR mine.deadline <= $4)
+             FROM (
+               SELECT t.deadline, bool_or(",
+            unseen!(),
+            ") AS unseen
+               FROM tasks.tasks t
+               JOIN tasks.task_responsibles r ON r.task_id = t.id
+               WHERE t.company_id = $1 AND t.status IN ('to_do', 'in_progress')
+                 AND (r.user_id = $2 OR r.partner_id = $3)
+               GROUP BY t.id
+             ) mine"
+        ))
+        .bind(company_id)
+        .bind(me.user_id)
+        .bind(me.partner_id)
+        .bind(today)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(TaskNotice {
+            new,
+            due_today,
+            overdue,
+            total,
+        })
+    }
+
+    async fn new_among(
+        &self,
+        company_id: Uuid,
+        me: &Me,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let ids: Vec<Uuid> = sqlx::query_scalar(concat!(
+            "SELECT t.id
+             FROM tasks.tasks t
+             JOIN tasks.task_responsibles r ON r.task_id = t.id
+             WHERE t.company_id = $1 AND t.id = ANY($4) AND t.status IN ('to_do', 'in_progress')
+               AND (r.user_id = $2 OR r.partner_id = $3) AND ",
+            unseen!()
+        ))
+        .bind(company_id)
+        .bind(me.user_id)
+        .bind(me.partner_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(ids.into_iter().collect())
+    }
+
+    async fn mark_seen(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        me: &Me,
+        action: ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let marked = sqlx::query(concat!(
+            "UPDATE tasks.task_responsibles r
+             SET seen_at = $5
+             FROM tasks.tasks t
+             WHERE t.id = r.task_id AND t.company_id = $1 AND t.id = $4
+               AND (r.user_id = $2 OR r.partner_id = $3) AND ",
+            unseen!()
+        ))
+        .bind(company_id)
+        .bind(me.user_id)
+        .bind(me.partner_id)
+        .bind(id)
+        .bind(Utc::now())
+        .execute(&mut *tx)
+        .await?;
+        if marked.rows_affected() > 0 {
+            outbox::enqueue(&mut tx, &action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 }

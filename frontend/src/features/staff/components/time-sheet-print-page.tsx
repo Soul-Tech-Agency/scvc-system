@@ -16,22 +16,28 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { documentTypeLabel, formatCalendarDate, formatDate, formatDocument, formatDuration, formatTime } from "@/lib/formatters";
 import { formatYearMonth, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
+import { onlyWhileShown } from "@/lib/only-while-shown";
 
 import { useTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
+import { DIFFERENCE_NOTE, SITUATION_LABELS, countsText, hasExpectedHours, periodText } from "../lib/expected-hours";
 import { EMPLOYEES_PATH, KIND_LABELS, employeeHref, employeeTimeHref, startLabel } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { dayLabel, instantDate, isClosed, monthEnded, pairText } from "../lib/time";
-import { daysOf, sheetName } from "./employee-time-sheet-page";
+import { closingChecks, dayLabel, instantDate, isClosed, monthEnded, pairText } from "../lib/time";
+import { daysOf, daysWithPunchesText, sheetName } from "./employee-time-sheet-page";
+import { Difference } from "./expected-hours";
 
 const PAPER_CLASS = "time-sheet-paper";
-const PRINT_CSS = `@page { size: A4 portrait; margin: 15mm; }
+const PRINT_CSS = `@page { size: A4 portrait; margin: 10mm 15mm; }
 @media print {
   body * { visibility: hidden; }
+  body, [data-slot="sidebar-wrapper"] { min-height: 0; }
   .${PAPER_CLASS}, .${PAPER_CLASS} * { visibility: visible; }
-  .${PAPER_CLASS} { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; padding: 0; font-size: 10pt; color-scheme: light; }
+  .${PAPER_CLASS} { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; padding: 0; font-size: 9pt; line-height: 1.2; color-scheme: light; }
+  .${PAPER_CLASS} :is(th, td) { padding-block: 0.4mm; }
   .${PAPER_CLASS} tr { break-inside: avoid; }
   .${PAPER_CLASS} thead { display: table-header-group; }
 }`;
+const COMPARED_WIDTHS = ["w-[16mm]", "w-[78mm]", "w-[17mm]", "w-[16mm]", "w-[18mm]", "w-[35mm]"];
 const DECLARATION = "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.";
 
 export type Note = "adjusted" | "incomplete" | "long" | "disregarded";
@@ -52,6 +58,10 @@ export function notesOf(day: SheetDay): Note[] {
   return notes;
 }
 
+function observationOf(day: SheetDay): string {
+  return [...(day.situation ? [SITUATION_LABELS[day.situation]] : []), ...notesOf(day).map((note) => NOTE_TEXT[note])].join(", ");
+}
+
 function legendOf(days: readonly SheetDay[]): string[] {
   const notes = new Set(days.flatMap(notesOf));
   const nextDay = days.some((day) =>
@@ -65,12 +75,29 @@ function legendOf(days: readonly SheetDay[]): string[] {
   ];
 }
 
+function toCheckText(sheet: TimeSheet, ended: boolean): string | null {
+  if (isClosed(sheet.closing)) return null;
+  const { missing, roleDays } = closingChecks(sheet.days);
+  const incomplete = ended ? missing : sheet.days.filter((day) => day.incomplete).map((day) => day.date);
+  const datesText = (dates: readonly string[]) => dates.map((date) => formatCalendarDate(date)).join(", ");
+  const lines = [
+    ...(incomplete.length > 0 ? [`Falta marcação em: ${datesText(incomplete)}.`] : []),
+    ...(roleDays.length > 0 ? [`Falta conferir a Entrada ou Saída escolhida pelo funcionário em: ${datesText(roleDays)}.`] : []),
+  ];
+  return lines.length > 0 ? `${lines.join(" ")} As horas ainda podem mudar.` : null;
+}
+
 export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; serverTime: string }) {
   const days = daysOf(sheet);
   const name = sheetName(sheet);
   const dayLaborer = sheet.employee_kind === "day_laborer";
   const closing = isClosed(sheet.closing) ? sheet.closing : null;
-  const total = `Total do mês: ${formatDuration(sheet.total_minutes)} em ${sheet.days_with_punches} dias com marcação${dayLaborer ? " (dias trabalhados)" : ""}`;
+  const toCheck = toCheckText(sheet, monthEnded(sheet.month, serverTime));
+  const compared = hasExpectedHours(days);
+  const columns = compared ? 6 : 4;
+  const hours = sheet.totals?.hours;
+  const counts = countsText(sheet.totals?.situations ?? []);
+  const total = `Total do mês: ${formatDuration(sheet.total_minutes)} em ${daysWithPunchesText(sheet)}`;
   return (
     <article className={`${PAPER_CLASS} mx-auto w-full max-w-[180mm] border bg-background p-6 text-sm text-foreground print:max-w-none`}>
       <header className="flex flex-col gap-1">
@@ -78,7 +105,7 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
         {sheet.company_document ? (
           <p>{`${documentTypeLabel(sheet.company_document)} ${formatDocument(sheet.company_document)}`}</p>
         ) : null}
-        <div className="mt-3 flex justify-between gap-4">
+        <div className="mt-3 flex justify-between gap-4 print:mt-[1.5mm]">
           <p className="text-[14pt] font-semibold">Folha de ponto</p>
           <p className="text-[14pt]">{monthTitle(sheet.month)}</p>
         </div>
@@ -87,7 +114,7 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
             {`Folha parcial até ${formatDate(serverTime)} às ${formatTime(serverTime)}. O mês ainda não terminou.`}
           </p>
         ) : null}
-        <dl className="mt-3 grid grid-cols-[auto_1fr_auto_1fr] gap-x-3 gap-y-1">
+        <dl className="mt-3 grid grid-cols-[auto_1fr_auto_1fr] gap-x-3 gap-y-1 print:mt-[1.5mm]">
           <dt>Funcionário</dt>
           <dd>{dayLaborer ? `${name} (${KIND_LABELS.day_laborer})` : name}</dd>
           <dt>CPF</dt>
@@ -98,11 +125,18 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
           <dd className="tabular-nums">{formatCalendarDate(sheet.admitted_on)}</dd>
         </dl>
       </header>
-      <table className="mt-4 w-full border-collapse text-[9pt]">
+      <table className="mt-4 w-full border-collapse text-[9pt] print:mt-[2mm]">
         <caption className="sr-only">{`Marcações de ${name} em ${spokenMonth(sheet.month)}`}</caption>
+        {compared ? (
+          <colgroup>
+            {COMPARED_WIDTHS.map((width, index) => (
+              <col key={index} className={width} />
+            ))}
+          </colgroup>
+        ) : null}
         <thead>
           <tr>
-            <th scope="colgroup" colSpan={4} className="border-b py-1 text-left font-normal">
+            <th scope="colgroup" colSpan={columns} className="border-b py-1 text-left font-normal">
               {`${name} · ${formatYearMonth(sheet.month)}`}
             </th>
           </tr>
@@ -113,9 +147,19 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
             <th scope="col" className="py-1 text-left">
               Marcações
             </th>
-            <th scope="col" className="py-1 text-right">
+            {compared ? (
+              <th scope="col" className="py-1 pl-2 text-right">
+                Previsto
+              </th>
+            ) : null}
+            <th scope="col" className="py-1 pl-2 text-right">
               Horas
             </th>
+            {compared ? (
+              <th scope="col" className="py-1 pl-2 text-right">
+                Diferença
+              </th>
+            ) : null}
             <th scope="col" className="py-1 pl-2 text-left">
               Observação
             </th>
@@ -131,27 +175,50 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
                   <span key={punch.punch_id} className="block">{`Desconsiderada: ${formatTime(punch.at)}`}</span>
                 ))}
               </td>
-              <td className="py-1 text-right tabular-nums">{day.pairs.length > 0 ? formatDuration(day.minutes) : "—"}</td>
-              <td className="py-1 pl-2">{notesOf(day).map((note) => NOTE_TEXT[note]).join(", ")}</td>
+              {compared ? (
+                <td className="py-1 pl-2 text-right tabular-nums">
+                  {day.expected_minutes != null ? formatDuration(day.expected_minutes) : "—"}
+                </td>
+              ) : null}
+              <td className="py-1 pl-2 text-right tabular-nums">{day.pairs.length > 0 ? formatDuration(day.minutes) : "—"}</td>
+              {compared ? (
+                <td className="py-1 pl-2 text-right">
+                  <Difference minutes={day.difference_minutes} />
+                </td>
+              ) : null}
+              <td className="py-1 pl-2">{observationOf(day)}</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={4} className="py-2 font-semibold">
+            <td colSpan={columns} className="py-2 font-semibold">
               {total}
             </td>
           </tr>
         </tfoot>
       </table>
-      <section className="mt-4 flex break-inside-avoid flex-col gap-3">
+      <section className="mt-4 flex break-inside-avoid flex-col gap-3 print:mt-[2mm] print:gap-[1mm]">
+        {sheet.totals && hours ? (
+          <div className="flex flex-col gap-1">
+            <p className="font-semibold">
+              {`Total ${periodText(sheet.month, hours.from, sheet.totals.until)}: Previsto ${formatDuration(hours.expected_minutes)} · Horas ${formatDuration(hours.worked_minutes)} · Diferença `}
+              <Difference minutes={hours.difference_minutes} />
+            </p>
+            {counts ? <p>{counts}</p> : null}
+            <p>{DIFFERENCE_NOTE}</p>
+          </div>
+        ) : null}
         {legendOf(days).map((line) => (
           <p key={line}>{line}</p>
         ))}
         {closing ? (
           <p>{`Mês fechado em ${formatDate(closing.created_at)}. Folha assinada em ${formatCalendarDate(closing.signed_on)}.`}</p>
         ) : null}
-        <p>{DECLARATION}</p>
+        {toCheck ? <p className="font-semibold">{toCheck}</p> : null}
+        <p>
+          <span className="font-semibold">{`Folha de ${formatYearMonth(sheet.month)}.`}</span> {DECLARATION}
+        </p>
         <div className="mt-10 grid grid-cols-2 gap-8">
           <div className="flex flex-col border-t pt-1">
             <span>Funcionário</span>
@@ -170,6 +237,7 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
 
 function PrintView({ id, month }: { id: string; month: string }) {
   const sheet = useTimeSheet(id, month);
+  const canUpdate = useCan("time_punch:update");
   const title = `Folha de ponto de ${spokenMonth(month)}`;
   if (isForbidden(sheet.error)) return <ForbiddenState />;
   if (isNotFound(sheet.error)) return <NotFoundState listName="funcionários" listHref={EMPLOYEES_PATH} />;
@@ -182,15 +250,16 @@ function PrintView({ id, month }: { id: string; month: string }) {
   ];
   const closing = data && isClosed(data.closing) ? data.closing : null;
   const ended = serverTime ? monthEnded(month, serverTime) : true;
+  const toCheck = data ? toCheckText(data, ended) : null;
 
   return (
     <div className="flex flex-col gap-4">
-      <style>{PRINT_CSS}</style>
+      <style ref={onlyWhileShown}>{PRINT_CSS}</style>
       <DocumentTitle title={title} />
       <PageHeader
         title={title}
         breadcrumb={<PageBreadcrumb trail={trail} current="Folha" />}
-        description="Na janela de impressão, escolha papel A4 e desmarque «Cabeçalhos e rodapés»."
+        description="Na janela de impressão, escolha papel A4 e desmarque “Cabeçalhos e rodapés”."
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             {sheet.error ? null : (
@@ -211,11 +280,19 @@ function PrintView({ id, month }: { id: string; month: string }) {
             <CheckCircle2 aria-hidden="true" />
             <AlertDescription>{`Mês fechado: folha assinada em ${formatCalendarDate(closing.signed_on)}.`}</AlertDescription>
           </Alert>
+        ) : ended && toCheck ? (
+          <Alert variant="warning">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>
+              {`${toCheck} ${canUpdate ? "Toque em “Voltar ao ponto” e confira" : "Peça a quem ajusta o ponto para conferir"} antes de imprimir.`}
+            </AlertDescription>
+          </Alert>
         ) : ended ? (
           <Alert variant="info">
             <Info aria-hidden="true" />
             <AlertDescription>
-              {`Confira a folha antes de imprimir. Depois que ${data.employee_name ?? "o funcionário"} assinar, feche o mês.`}
+              {`Confira a folha antes de imprimir. Depois que ${data.employee_name ?? "o funcionário"} assinar, `}
+              {canUpdate ? "feche o mês." : "peça a quem ajusta o ponto para fechar o mês."}
             </AlertDescription>
           </Alert>
         ) : (

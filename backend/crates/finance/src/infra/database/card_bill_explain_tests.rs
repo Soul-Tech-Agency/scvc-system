@@ -135,7 +135,7 @@ async fn the_bills_reads_hold_on_a_large_company(pool: PgPool) {
     };
     sqlx::raw_sql(AssertSqlSafe(format!(
         "PREPARE payables AS {}",
-        payables_sql(&filter, PAYABLES_PAGE, 14)
+        payables_sql(&filter, PAYABLES_PAGE, 15)
     )))
     .execute(&mut conn)
     .await
@@ -163,7 +163,7 @@ async fn the_bills_reads_hold_on_a_large_company(pool: PgPool) {
             mode,
             &format!(
                 "EXECUTE payables ('{company_id}', 'payable', NULL, NULL, NULL, NULL, NULL, NULL,
-                                   current_date, NULL, NULL, 20, 0)"
+                                   current_date, NULL, NULL, NULL, 20, 0)"
             ),
         )
         .await;
@@ -190,7 +190,11 @@ async fn the_bills_reads_hold_on_a_large_company(pool: PgPool) {
     let figures = repository.figures(company_id, card).await.unwrap();
     println!("one card {:?}", start.elapsed());
     let start = Instant::now();
-    let detail = repository.bill(company_id, bill).await.unwrap().unwrap();
+    let detail = repository
+        .bill(company_id, bill, &[])
+        .await
+        .unwrap()
+        .unwrap();
     println!("one bill {:?}", start.elapsed());
 
     assert_eq!(titles.total, 20_000);
@@ -452,6 +456,7 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
                 settlements: true,
                 payroll: false,
             },
+            &[],
             &PageRequest::new(None, None).unwrap(),
         )
         .await
@@ -465,7 +470,9 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
             .await
             .unwrap();
     let mut conn = logged.acquire().await.unwrap();
-    let restricted = restricted_in(&mut conn, company_id, &bills).await.unwrap();
+    let restricted = restricted_in(&mut conn, company_id, &bills, &[])
+        .await
+        .unwrap();
     println!("restricted {:?}", start.elapsed());
     let start = Instant::now();
     let in_view: Vec<Uuid> = sqlx::query_scalar(
@@ -527,7 +534,7 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
         .unwrap();
     println!("paid by partner {:?}", start.elapsed());
     let start = Instant::now();
-    let planted = find_totals_of_plantings(&mut conn, company_id, &plantings)
+    let planted = find_totals_of_plantings(&mut conn, company_id, &plantings, true)
         .await
         .unwrap();
     println!("totals of plantings {:?}", start.elapsed());
@@ -597,7 +604,7 @@ async fn what_is_owed_to_a_partner_is_read_by_the_partner_index(pool: PgPool) {
     for statement in [
         format!(
             "PREPARE payables AS {}",
-            payables_sql(&filter, PAYABLES_PAGE, 14)
+            payables_sql(&filter, PAYABLES_PAGE, 15)
         ),
         format!(
             "PREPARE position (uuid, uuid[]) AS {TITLE_LINES}
@@ -614,7 +621,7 @@ async fn what_is_owed_to_a_partner_is_read_by_the_partner_index(pool: PgPool) {
     for execute in [
         format!(
             "EXECUTE payables ('{company_id}', 'payable', '{partner}', NULL, NULL, NULL, NULL, NULL,
-                               current_date, NULL, NULL, 20, 0)"
+                               current_date, NULL, NULL, NULL, 20, 0)"
         ),
         format!("EXECUTE position ('{company_id}', ARRAY['{partner}']::uuid[])"),
     ] {

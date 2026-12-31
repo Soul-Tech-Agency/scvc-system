@@ -2,23 +2,27 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
-use shared_kernel::value_objects::{MovementKind, TransferPurpose, capped_money};
+use shared_kernel::value_objects::{CompanyKind, MovementKind, TransferPurpose, capped_money};
 use shared_kernel::{
     Actor, CallerKind, DomainError, RepositoryError, StockShortfall, UseCaseError,
 };
 use uuid::Uuid;
 
+use super::reverse::honours_confirmation;
 use super::{
-    INSUFFICIENT_STOCK, NEGATIVE_BALANCE_UNCONFIRMED, balance_overflow, movement_action,
-    movement_batch_action, movement_labels, movement_registered, registered, single,
+    APPLICATION_REQUIRED, INSUFFICIENT_STOCK, NEGATIVE_BALANCE_UNCONFIRMED, balance_overflow,
+    movement_action, movement_batch_action, movement_labels, movement_registered_with_coverage,
+    period_closed, refuse_a_closed_harvest, registered, single,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 pub use crate::application::repositories::traits::movement_repository::BatchLimits;
 use crate::application::repositories::traits::movement_repository::{
-    Checked, MovementRecords, MovementRepository, NegativeBalance, Registration, Shortfall,
+    Checked, MovementRecords, MovementRepository, NegativeBalance, PARTNER_DEBT, Registration,
+    Shortfall,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::{Labels, rule};
@@ -47,6 +51,10 @@ pub struct RegisterMovementRequest {
     pub occurred_at: Option<DateTime<Utc>>,
     pub lines: Vec<MovementLineInput>,
     pub confirm_negative_balance: bool,
+    /// The price typed for a sale of grain by transfer, in cents per saca.
+    pub price_per_sack: Option<i64>,
+    /// Grain given from one partner to another without money.
+    pub without_charge: bool,
     pub retry: Option<RequestKey>,
 }
 
@@ -70,6 +78,7 @@ pub struct RegisterMovementUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
     company_directory: Arc<dyn CompanyDirectory>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
     limits: BatchLimits,
 }
 
@@ -95,6 +104,38 @@ fn field(index: usize, field: Field) -> &'static str {
         (_, Field::Quantity) => "lines.1.quantity",
         (_, Field::Cost) => "lines.1.cost",
     }
+}
+
+/// Entries, exits, sales by transfer and transfers to another company; `movement:create` implies it.
+const ENTRY_EXIT: &str = "stock_entry_exit:create";
+
+const EXIT_NEEDS_APPLICATION: &str = "Defensivo e fertilizante só saem do estoque por uma aplicação no talhão. Registre a aplicação; em venda ou devolução ao fornecedor, informe o comprador, sem a safra em que foi usado.";
+const LOSS_NEEDS_APPLICATION: &str = "Defensivo e fertilizante só entram no custo da safra por uma aplicação no talhão. Registre a aplicação; em perda, não informe a safra em que foi usado.";
+/// Also losses, adjustments and corrections.
+const EVERY_MOVEMENT: &str = "movement:create";
+
+/// A correction between a partner and the company's own stock.
+fn crosses_company_stock(company_id: Uuid, request: &RegisterMovementRequest) -> bool {
+    request.transfer_purpose == Some(TransferPurpose::Correction)
+        && matches!(
+            request.lines.as_slice(),
+            [from, to] if to.company_id.is_none_or(|id| id == company_id)
+                && from.owner_id.is_none() != to.owner_id.is_none()
+        )
+}
+
+fn authorize(actor: &Actor, request: &RegisterMovementRequest) -> Result<(), UseCaseError> {
+    actor.require(ENTRY_EXIT)?;
+    if matches!(request.kind, MovementKind::Loss | MovementKind::Adjustment)
+        || request.transfer_purpose == Some(TransferPurpose::Correction)
+        || request.without_charge
+    {
+        actor.require(EVERY_MOVEMENT)?;
+    }
+    if crosses_company_stock(actor.company_id(), request) {
+        actor.require_owner()?;
+    }
+    Ok(())
 }
 
 fn invalid(field: &'static str, message: &str) -> UseCaseError {
@@ -148,10 +189,8 @@ fn own_stock_message(error: UseCaseError, own_stock: bool) -> UseCaseError {
 /// `Correction` transfer or a decrease adjustment; a manual exit keeps
 /// today's confirmation.
 fn may_confirm(actor: &Actor, kind: MovementKind) -> bool {
-    let caller = actor.caller();
-    let restricted = matches!(caller.kind(), CallerKind::Integration(_))
-        || caller.assistant_connection_id().is_some();
-    !(restricted && matches!(kind, MovementKind::Transfer | MovementKind::Adjustment))
+    honours_confirmation(actor)
+        || !matches!(kind, MovementKind::Transfer | MovementKind::Adjustment)
 }
 
 pub const MAX_BATCH: usize = 50;
@@ -190,10 +229,34 @@ fn contended() -> UseCaseError {
     }
 }
 
+const PARTNER_DEBT_REFUSAL: &str = "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Não cobrar.";
+
+/// AC-14a, checked by the repository under the balance's lock.
+fn partner_debt(error: RepositoryError, batch: bool) -> UseCaseError {
+    let index = match &error {
+        RepositoryError::Conflict(code) => code
+            .strip_prefix(PARTNER_DEBT)
+            .and_then(|index| index.parse().ok()),
+        _ => None,
+    };
+    let Some(index) = index else {
+        return error.into();
+    };
+    let refusal = UseCaseError::ForbiddenBecause {
+        permission: "owner",
+        message: PARTNER_DEBT_REFUSAL.to_string(),
+    };
+    if batch {
+        refusal.at_index(index)
+    } else {
+        refusal
+    }
+}
+
 fn contention(error: RepositoryError) -> UseCaseError {
     match error {
         RepositoryError::Conflict(code) if code == CONTENTION => contended(),
-        other => UseCaseError::Repository(other),
+        other => partner_debt(other, true),
     }
 }
 
@@ -216,7 +279,9 @@ pub(super) fn refusal(
                     actor,
                     products.get(shortfall.index),
                     NEGATIVE_BALANCE_UNCONFIRMED,
-                    if grain {
+                    if shortfall.owner_id.is_none() {
+                        "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo."
+                    } else if grain {
                         "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."
                     } else {
                         "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo."
@@ -293,6 +358,7 @@ impl RegisterMovementUseCase {
         partner_directory: Arc<dyn PartnerDirectory>,
         membership_directory: Arc<dyn MembershipDirectory>,
         company_directory: Arc<dyn CompanyDirectory>,
+        harvest_closings: Arc<dyn HarvestClosingDirectory>,
     ) -> Self {
         Self {
             movement_repository,
@@ -301,6 +367,7 @@ impl RegisterMovementUseCase {
             partner_directory,
             membership_directory,
             company_directory,
+            harvest_closings,
             limits: BatchLimits::default(),
         }
     }
@@ -315,7 +382,7 @@ impl RegisterMovementUseCase {
         actor: &Actor,
         request: RegisterMovementRequest,
     ) -> Result<RegisterMovementResponse, UseCaseError> {
-        actor.require("movement:create")?;
+        authorize(actor, &request)?;
         let attempt = request
             .retry
             .clone()
@@ -364,7 +431,9 @@ impl RegisterMovementUseCase {
                 .collect(),
             events: saved
                 .iter()
-                .map(|movement| movement_registered(actor, movement, category, None))
+                .map(|movement| {
+                    movement_registered_with_coverage(actor, movement, category, negatives)
+                })
                 .collect(),
         };
         let own_stock = movement.first_line().owner_id().is_none();
@@ -372,22 +441,22 @@ impl RegisterMovementUseCase {
             Some(attempt) => {
                 self.movement_repository
                     .register_attempt(&movement, attempt, &records)
-                    .await?
+                    .await
             }
             None => {
                 self.movement_repository
                     .register(std::slice::from_ref(&movement), None, &records)
-                    .await?
+                    .await
             }
-        };
+        }
+        .map_err(|error| partner_debt(error, false))?;
         let (saved, negative_balances) = match registration {
-            Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) => {
-                return Err(refusal(
-                    actor,
-                    std::slice::from_ref(&product),
-                    registration,
-                    false,
-                ));
+            Registration::NegativeUnconfirmed(_)
+            | Registration::InsufficientStock(_)
+            | Registration::PeriodClosed(_) => {
+                return Err(self
+                    .refused(actor, std::slice::from_ref(&product), registration, false)
+                    .await);
             }
             other => registered(other).map_err(|error| own_stock_message(error, own_stock))?,
         };
@@ -406,6 +475,7 @@ impl RegisterMovementUseCase {
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             self.partner_directory.as_ref(),
+            Some(self.company_directory.as_ref()),
             actor.company_id(),
             std::slice::from_ref(&movement),
         )
@@ -444,7 +514,9 @@ impl RegisterMovementUseCase {
             events: saved
                 .iter()
                 .zip(&categories)
-                .map(|(movement, category)| movement_registered(actor, movement, category, None))
+                .map(|(movement, category)| {
+                    movement_registered_with_coverage(actor, movement, category, negatives)
+                })
                 .collect(),
         };
         let registration = self
@@ -454,12 +526,13 @@ impl RegisterMovementUseCase {
             .map_err(contention)?;
         let (saved, negatives) = match registration {
             Registration::Registered(saved, negatives) => (saved, negatives),
-            refused => return Err(refusal(actor, &products, refused, true)),
+            refused => return Err(self.refused(actor, &products, refused, true).await),
         };
         let labels = movement_labels(
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             self.partner_directory.as_ref(),
+            Some(self.company_directory.as_ref()),
             company_id,
             &saved,
         )
@@ -508,7 +581,9 @@ impl RegisterMovementUseCase {
             events: saved
                 .iter()
                 .zip(&categories)
-                .map(|(movement, category)| movement_registered(actor, movement, category, None))
+                .map(|(movement, category)| {
+                    movement_registered_with_coverage(actor, movement, category, negatives)
+                })
                 .collect(),
         };
         let checked = self
@@ -551,7 +626,34 @@ impl RegisterMovementUseCase {
                 balance_checked: false,
                 balances: Vec::new(),
             }),
-            Checked::Refused(refused) => Err(refusal(actor, &products, refused, true)),
+            Checked::Refused(refused) => Err(self.refused(actor, &products, refused, true).await),
+        }
+    }
+
+    /// `refusal`, naming the other company of a transfer when its month is the closed one.
+    async fn refused(
+        &self,
+        actor: &Actor,
+        products: &[Product],
+        registration: Registration,
+        batch: bool,
+    ) -> UseCaseError {
+        let Registration::PeriodClosed(closed) = registration else {
+            return refusal(actor, products, registration, batch);
+        };
+        let error = if closed.company_id == actor.company_id() {
+            period_closed(closed, None)
+        } else {
+            match self.company_directory.name(closed.company_id).await {
+                Ok(Some(name)) => period_closed(closed, Some(&name)),
+                Ok(None) => UseCaseError::NotFound("company"),
+                Err(error) => error,
+            }
+        };
+        if batch {
+            error.at_index(closed.index)
+        } else {
+            error
         }
     }
 
@@ -560,9 +662,9 @@ impl RegisterMovementUseCase {
         actor: &Actor,
         requests: Vec<RegisterMovementRequest>,
     ) -> Result<(Vec<Movement>, Vec<Product>), UseCaseError> {
-        actor.require("movement:create")?;
+        actor.require(ENTRY_EXIT)?;
         if matches!(actor.caller().kind(), CallerKind::Integration(_)) {
-            return Err(UseCaseError::Forbidden("movement:create"));
+            return Err(UseCaseError::Forbidden(ENTRY_EXIT));
         }
         if requests.is_empty() || requests.len() > MAX_BATCH {
             return Err(invalid("movements", "Um lote tem de 1 a 50 movimentos."));
@@ -587,8 +689,19 @@ impl RegisterMovementUseCase {
         request: RegisterMovementRequest,
         confirm: bool,
     ) -> Result<(Movement, Product), UseCaseError> {
+        authorize(actor, &request)?;
+        if request.price_per_sack.is_some() {
+            actor.require("sale:update")?;
+        }
         let company_id = actor.company_id();
         let kind = request.kind;
+        // EST-10: only a person may take the company's own stock below zero, on every route.
+        let within_balance = !honours_confirmation(actor)
+            && request
+                .lines
+                .first()
+                .is_some_and(|line| line.owner_id.is_none());
+        let needs_reason = request.without_charge || crosses_company_stock(company_id, &request);
 
         if kind == MovementKind::Reversal {
             return Err(invalid(
@@ -690,6 +803,22 @@ impl RegisterMovementUseCase {
             }
         };
 
+        let used_in_harvest = request.used_in_harvest_id.is_some();
+        let skips_application = match kind {
+            MovementKind::Exit if request.counterparty_id.is_none() || used_in_harvest => {
+                Some(EXIT_NEEDS_APPLICATION)
+            }
+            MovementKind::Loss if used_in_harvest => Some(LOSS_NEEDS_APPLICATION),
+            _ => None,
+        };
+        if let Some(message) = skips_application
+            && origin.owner_id.is_none()
+            && matches!(product.category().category(), "agrochemical" | "fertilizer")
+            && self.company_directory.kind(company_id).await? == Some(CompanyKind::Farm)
+        {
+            return Err(rule(APPLICATION_REQUIRED, message));
+        }
+
         self.check_harvest(company_id, &product, origin.harvest_id, 0)
             .await?;
         if let (Some(line), Some(other)) = (destination, &destination_product) {
@@ -766,7 +895,7 @@ impl RegisterMovementUseCase {
             ));
         }
 
-        let movement = Movement::new(MovementDraft {
+        let mut movement = Movement::new(MovementDraft {
             company_id,
             kind,
             origin: MovementOrigin::Manual,
@@ -777,7 +906,36 @@ impl RegisterMovementUseCase {
             occurred_at: request.occurred_at.unwrap_or_else(Utc::now),
             lines,
         })?
-        .confirming_negative_balance(confirm);
+        .confirming_negative_balance(confirm)
+        .keeping_within_balance(within_balance)
+        .keeping_partner_debt(
+            !actor.is_owner() && request.transfer_purpose != Some(TransferPurpose::Sale),
+        );
+        if let Some(price) = request.price_per_sack {
+            if !product.is_grain() {
+                return Err(invalid(
+                    "price_per_sack",
+                    "Só a venda de grão tem preço por saca.",
+                ));
+            }
+            movement = movement.selling_at(price)?;
+        }
+        if request.without_charge {
+            movement = movement.giving_without_charge()?;
+        }
+        if needs_reason && movement.reason().is_none() {
+            return Err(invalid("reason", "Informe o motivo."));
+        }
+        if kind == MovementKind::Exit && origin.owner_id.is_some() && product.is_grain() {
+            refuse_a_closed_harvest(
+                self.harvest_closings.as_ref(),
+                self.harvest_repository.as_ref(),
+                company_id,
+                &movement,
+                "registrar este movimento",
+            )
+            .await?;
+        }
         Ok((movement, product))
     }
 
@@ -789,10 +947,10 @@ impl RegisterMovementUseCase {
         let user_id = actor.user_id().ok_or(UseCaseError::Forbidden("user"))?;
         if !self
             .membership_directory
-            .allows(destination, user_id, "movement:create")
+            .allows(destination, user_id, ENTRY_EXIT)
             .await?
         {
-            return Err(UseCaseError::Forbidden("movement:create"));
+            return Err(UseCaseError::Forbidden(ENTRY_EXIT));
         }
         Ok(())
     }
@@ -816,7 +974,7 @@ impl RegisterMovementUseCase {
                 "companies_not_same_owner",
                 "A companhia de destino não é do mesmo dono. Entre donos diferentes, o grão vai como venda.",
             )),
-            _ => Err(UseCaseError::Forbidden("movement:create")),
+            _ => Err(UseCaseError::Forbidden(ENTRY_EXIT)),
         }
     }
 
@@ -867,20 +1025,23 @@ impl RegisterMovementUseCase {
 #[cfg(test)]
 mod tests {
     use chrono::Duration;
+    use shared_kernel::AssistantReach;
     use shared_kernel::events::MovementRegistered;
 
     use super::*;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
     use crate::application::usecases::fixtures::{
-        decode, diesel, integration, member, soybean, soybean_harvest,
+        decode, diesel, integration, member, owner, soybean, soybean_harvest,
     };
     use crate::enterprise::entities::harvest::Harvest;
     use crate::enterprise::value_objects::crop::Crop;
+    use crate::enterprise::value_objects::movement::entry_reversal_acceptance::EntryReversalAcceptance;
 
     struct World {
         company_id: Uuid,
@@ -924,8 +1085,7 @@ mod tests {
         ]));
         let mut memberships = FakeMembershipDirectory::default();
         if member_of_other {
-            memberships =
-                memberships.allowing(other_company, actor.user_id().unwrap(), "movement:create");
+            memberships = memberships.allowing(other_company, actor.user_id().unwrap(), ENTRY_EXIT);
         }
         let companies = FakeCompanyDirectory::default()
             .with(company_id, "11222333000181")
@@ -956,6 +1116,7 @@ mod tests {
             ),
             Arc::new(memberships),
             Arc::new(companies),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         World {
             company_id,
@@ -1001,6 +1162,8 @@ mod tests {
             occurred_at: None,
             lines,
             confirm_negative_balance: false,
+            price_per_sack: None,
+            without_charge: false,
         }
     }
 
@@ -1037,6 +1200,149 @@ mod tests {
 
     fn own(world: &World, product: &Product) -> (Uuid, Uuid, Option<Uuid>, Option<Uuid>) {
         (world.company_id, product.id(), None, None)
+    }
+
+    #[tokio::test]
+    async fn a_farm_takes_fertilizer_out_only_by_an_application_or_a_sale() {
+        let company_id = Uuid::now_v7();
+        let actor = member(company_id, &["movement:create"]);
+        let urea = crate::application::usecases::fixtures::urea(company_id);
+        let buyer = Uuid::now_v7();
+        let movements =
+            Arc::new(FakeMovementRepository::default().with_products(std::slice::from_ref(&urea)));
+        let usecase = RegisterMovementUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![urea.clone()])),
+            Arc::new(FakeHarvestRepository::with(vec![soybean_harvest(
+                company_id,
+            )])),
+            Arc::new(FakePartnerDirectory::default().with(company_id, buyer, "João")),
+            Arc::new(FakeMembershipDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default().farm(company_id)),
+            Arc::new(FakeHarvestClosingDirectory::default()),
+        );
+        usecase
+            .handle(&actor, entry_of(&urea, 100, 500))
+            .await
+            .unwrap();
+        let exit = || request(MovementKind::Exit, vec![line(&urea, 10)]);
+
+        assert!(matches!(
+            usecase.handle(&actor, exit()).await,
+            Err(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == "application_required"
+        ));
+        assert!(
+            usecase
+                .handle_batch(&actor, vec![exit()], None)
+                .await
+                .is_err()
+        );
+        assert!(usecase.check_batch(&actor, vec![exit()]).await.is_err());
+        assert_eq!(movements.actions().len(), 1);
+
+        let sold_but_used = RegisterMovementRequest {
+            counterparty_id: Some(buyer),
+            used_in_harvest_id: Some(Uuid::now_v7()),
+            ..exit()
+        };
+        assert!(matches!(
+            usecase.handle(&actor, sold_but_used).await,
+            Err(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == "application_required"
+        ));
+
+        let sale_or_return_to_the_supplier = RegisterMovementRequest {
+            counterparty_id: Some(buyer),
+            ..exit()
+        };
+        usecase
+            .handle(&actor, sale_or_return_to_the_supplier)
+            .await
+            .unwrap();
+
+        let third_party = RegisterMovementRequest {
+            confirm_negative_balance: true,
+            ..request(
+                MovementKind::Exit,
+                vec![MovementLineInput {
+                    owner_id: Some(buyer),
+                    ..line(&urea, 10)
+                }],
+            )
+        };
+        usecase.handle(&actor, third_party).await.unwrap();
+        let loss = RegisterMovementRequest {
+            reason: Some("Vazou".to_string()),
+            ..request(MovementKind::Loss, vec![line(&urea, 10)])
+        };
+        usecase.handle(&actor, loss).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_farm_loses_fertilizer_only_without_a_harvest_of_use() {
+        let company_id = Uuid::now_v7();
+        let actor = member(company_id, &["movement:create"]);
+        let urea = crate::application::usecases::fixtures::urea(company_id);
+        let diesel = diesel(company_id);
+        let harvest = soybean_harvest(company_id);
+        let neighbour = Uuid::now_v7();
+        let products = [urea.clone(), diesel.clone()];
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(&products)
+                .with_balance((company_id, urea.id(), Some(neighbour), None), 100, 0),
+        );
+        let usecase = |companies: FakeCompanyDirectory| {
+            RegisterMovementUseCase::new(
+                movements.clone(),
+                Arc::new(FakeProductRepository::with(products.to_vec())),
+                Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
+                Arc::new(FakePartnerDirectory::default().with(company_id, neighbour, "João")),
+                Arc::new(FakeMembershipDirectory::default()),
+                Arc::new(companies),
+                Arc::new(FakeHarvestClosingDirectory::default()),
+            )
+        };
+        let farm = usecase(FakeCompanyDirectory::default().farm(company_id));
+        for product in &products {
+            farm.handle(&actor, entry_of(product, 100, 500))
+                .await
+                .unwrap();
+        }
+        let loss_of = |lost: MovementLineInput| RegisterMovementRequest {
+            reason: Some("Vazou".to_string()),
+            used_in_harvest_id: Some(harvest.id()),
+            ..request(MovementKind::Loss, vec![lost])
+        };
+
+        match farm.handle(&actor, loss_of(line(&urea, 10))).await {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "application_required");
+                assert_eq!(
+                    message,
+                    "Defensivo e fertilizante só entram no custo da safra por uma aplicação no talhão. Registre a aplicação; em perda, não informe a safra em que foi usado."
+                );
+            }
+            other => panic!("expected the loss refused, got {:?}", other.err()),
+        }
+        let batch = || vec![loss_of(line(&urea, 10))];
+        assert!(farm.handle_batch(&actor, batch(), None).await.is_err());
+        assert!(farm.check_batch(&actor, batch()).await.is_err());
+        assert_eq!(movements.actions().len(), 2);
+
+        farm.handle(&actor, loss_of(line(&diesel, 10)))
+            .await
+            .unwrap();
+        let of_the_neighbour = MovementLineInput {
+            owner_id: Some(neighbour),
+            ..line(&urea, 10)
+        };
+        farm.handle(&actor, loss_of(of_the_neighbour))
+            .await
+            .unwrap();
+        usecase(FakeCompanyDirectory::default())
+            .handle(&actor, loss_of(line(&urea, 10)))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -1143,7 +1449,8 @@ mod tests {
     #[tokio::test]
     async fn a_transfer_that_would_overflow_its_destination_is_invalid_on_the_destination_quantity()
     {
-        let world = world();
+        let mut world = world();
+        world.actor = owner(world.company_id);
         stock_joao(&world, 10).await;
         register(
             &world,
@@ -1410,6 +1717,7 @@ mod tests {
     ) -> RegisterMovementRequest {
         RegisterMovementRequest {
             transfer_purpose: purpose,
+            reason: Some("Acerto".to_string()),
             ..request(
                 MovementKind::Transfer,
                 vec![
@@ -1535,6 +1843,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_withdrawal_by_hand_says_how_much_of_it_the_balance_covered_alone_and_in_a_batch() {
+        let world = world();
+        stock_joao(&world, 1_000).await;
+
+        register(&world, joao_exit(&world, 600, false))
+            .await
+            .unwrap();
+        world
+            .usecase
+            .handle_batch(
+                &world.actor,
+                vec![joao_exit(&world, 600, true), joao_exit(&world, 600, true)],
+                None,
+            )
+            .await
+            .unwrap();
+
+        let covered: Vec<_> = world
+            .movements
+            .events()
+            .iter()
+            .map(|event| decode::<MovementRegistered>(event).covered_quantity)
+            .collect();
+        assert_eq!(covered, [None, Some(600), Some(400), Some(0)]);
+    }
+
+    #[tokio::test]
     async fn a_member_without_stock_balance_read_learns_a_balance_went_negative_but_not_the_figure()
     {
         let world = world();
@@ -1577,7 +1912,110 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_loss_never_goes_negative_even_confirmed() {
+    async fn an_own_withdrawal_past_the_stock_asks_a_person_and_refuses_everyone_else() {
+        let world = world();
+        let own_exit = |confirm| RegisterMovementRequest {
+            confirm_negative_balance: confirm,
+            ..request(MovementKind::Exit, vec![line(&world.soybean, 10)])
+        };
+        let refused = (
+            "insufficient_stock",
+            "Saldo insuficiente no estoque da companhia.".to_string(),
+        );
+        assert_eq!(
+            rule_of(register(&world, own_exit(false)).await),
+            (
+                "negative_balance_unconfirmed",
+                "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo."
+                    .to_string()
+            )
+        );
+        let key = integration(world.company_id, &["movement:create"]);
+        for confirm in [false, true] {
+            let answer = world.usecase.handle(&key, own_exit(confirm)).await;
+            assert_eq!(rule_of(answer.map(|response| response.data)), refused);
+        }
+        let assistant = owner(world.company_id).with_assistant_connection(Uuid::now_v7());
+        let answer = world.usecase.handle(&assistant, own_exit(true)).await;
+        assert_eq!(rule_of(answer.map(|response| response.data)), refused);
+        let checked = world
+            .usecase
+            .check_batch(&assistant, vec![own_exit(true)])
+            .await;
+        let batch = world
+            .usecase
+            .handle_batch(&assistant, vec![own_exit(true)], Some(Uuid::now_v7()))
+            .await;
+        for error in [checked.err(), batch.err()] {
+            let Some(UseCaseError::AtIndex { index: 0, error }) = error else {
+                panic!("expected the first item refused, got {error:?}");
+            };
+            assert!(matches!(
+                *error,
+                UseCaseError::StockShortfall {
+                    code: "insufficient_stock",
+                    ..
+                }
+            ));
+        }
+
+        let response = world
+            .usecase
+            .handle(&world.actor, own_exit(true))
+            .await
+            .unwrap();
+        assert_eq!(response.negative_balances[0].owner_id, None);
+        assert_eq!(response.negative_balances[0].quantity, -10);
+    }
+
+    #[tokio::test]
+    async fn an_own_loss_or_sale_past_the_stock_asks_a_person_and_refuses_everyone_else() {
+        let world = world();
+        let requests = |confirm| {
+            [
+                RegisterMovementRequest {
+                    reason: Some("Quebra".to_string()),
+                    confirm_negative_balance: confirm,
+                    ..request(MovementKind::Loss, vec![line(&world.soybean, 10)])
+                },
+                RegisterMovementRequest {
+                    confirm_negative_balance: confirm,
+                    ..transfer(
+                        &world,
+                        Some(TransferPurpose::Sale),
+                        (None, None),
+                        (Some(world.joao), None),
+                        10,
+                    )
+                },
+            ]
+        };
+        for request in requests(false) {
+            let (code, _) = rule_of(register(&world, request).await);
+            assert_eq!(code, "negative_balance_unconfirmed");
+        }
+        for actor in [
+            integration(world.company_id, &["movement:create"]),
+            owner(world.company_id).with_assistant_connection(Uuid::now_v7()),
+        ] {
+            for request in requests(true) {
+                let answer = world.usecase.handle(&actor, request).await;
+                let (code, _) = rule_of(answer.map(|response| response.data));
+                assert_eq!(code, "insufficient_stock");
+            }
+        }
+        assert!(world.movements.actions().is_empty());
+
+        for (request, left) in requests(true).into_iter().zip([-10, -20]) {
+            let response = world.usecase.handle(&world.actor, request).await.unwrap();
+            assert_eq!(response.negative_balances[0].owner_id, None);
+            assert_eq!(response.negative_balances[0].quantity, left);
+        }
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (10, 0));
+    }
+
+    #[tokio::test]
+    async fn a_partners_loss_never_goes_negative_even_confirmed() {
         let world = world();
         stock_joao(&world, 1_000).await;
         let loss = RegisterMovementRequest {
@@ -1626,30 +2064,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sale_that_covers_a_producer_still_needs_the_company_grain() {
-        let world = world();
-
-        let (code, message) = rule_of(
-            register(
-                &world,
-                transfer(
-                    &world,
-                    Some(TransferPurpose::Sale),
-                    (None, None),
-                    (Some(world.joao), None),
-                    600,
-                ),
-            )
-            .await,
-        );
-
-        assert_eq!(code, "insufficient_stock");
-        assert_eq!(message, "Saldo insuficiente no estoque da companhia.");
-    }
-
-    #[tokio::test]
     async fn a_correction_moves_stock_to_another_owner_or_harvest() {
-        let world = world();
+        let mut world = world();
+        world.actor = owner(world.company_id);
         stock_joao(&world, 8_000).await;
 
         let correction = register(
@@ -1720,6 +2137,89 @@ mod tests {
         assert_eq!(field_of_after(&world, wrong).await, "transfer_purpose");
     }
 
+    fn priced_sale(world: &World, price_per_sack: i64) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            price_per_sack: Some(price_per_sack),
+            ..transfer(
+                world,
+                Some(TransferPurpose::Sale),
+                (None, None),
+                (Some(world.joao), None),
+                3_000_000,
+            )
+        }
+    }
+
+    fn seller(world: &mut World) {
+        world.actor = member(world.company_id, &["movement:create", "sale:update"]);
+    }
+
+    #[tokio::test]
+    async fn a_sale_by_transfer_carries_the_typed_price_to_finance_and_to_the_audit() {
+        let mut world = world();
+        seller(&mut world);
+        register(
+            &world,
+            request(MovementKind::Entry, vec![line(&world.soybean, 3_000_000)]),
+        )
+        .await
+        .unwrap();
+
+        register(&world, priced_sale(&world, 6_500)).await.unwrap();
+
+        let events = world.movements.events();
+        let entry: MovementRegistered = decode(&events[0]);
+        let sale: MovementRegistered = decode(&events[1]);
+        assert_eq!(entry.price_per_sack, None);
+        assert_eq!(sale.price_per_sack, Some(6_500));
+        assert_eq!(sale.origin, None);
+        let after = world.movements.actions()[1].after.clone().unwrap();
+        assert_eq!(after["price_per_sack"], 6_500);
+    }
+
+    #[tokio::test]
+    async fn a_typed_price_needs_the_permission_to_price_a_sale() {
+        let world = world();
+
+        assert!(matches!(
+            register(&world, priced_sale(&world, 6_500)).await,
+            Err(UseCaseError::Forbidden("sale:update"))
+        ));
+        assert!(world.movements.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_typed_price_is_only_for_a_sale_of_grain_and_worth_at_least_a_cent() {
+        let mut world = world();
+        seller(&mut world);
+        let mut correction = RegisterMovementRequest {
+            transfer_purpose: Some(TransferPurpose::Correction),
+            ..priced_sale(&world, 6_500)
+        };
+        correction.lines[0].owner_id = Some(world.joao);
+        correction.lines[0].harvest_id = None;
+        correction.lines[1].owner_id = Some(world.joao);
+        correction.lines[1].harvest_id = Some(world.harvest.id());
+        let mut fuel = priced_sale(&world, 6_500);
+        for line in &mut fuel.lines {
+            line.product_id = world.diesel.id();
+        }
+        let mut dust = priced_sale(&world, 1);
+        for line in &mut dust.lines {
+            line.quantity = 1;
+        }
+
+        for wrong in [
+            correction,
+            fuel,
+            dust,
+            priced_sale(&world, 0),
+            priced_sale(&world, i64::MAX),
+        ] {
+            assert_eq!(field_of(&world, wrong).await, "price_per_sack");
+        }
+    }
+
     async fn field_of_after(world: &World, request: RegisterMovementRequest) -> &'static str {
         match register(world, request).await {
             Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => field,
@@ -1771,7 +2271,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_destination_moves_the_same_quantity_of_the_same_product() {
-        let world = world();
+        let mut world = world();
+        world.actor = owner(world.company_id);
         let mut uneven = transfer(
             &world,
             Some(TransferPurpose::Correction),
@@ -1909,7 +2410,7 @@ mod tests {
 
         assert!(matches!(
             register(&world, to_other_company(&world, &world.other_soybean, None)).await,
-            Err(UseCaseError::Forbidden("movement:create"))
+            Err(UseCaseError::Forbidden(ENTRY_EXIT))
         ));
     }
 
@@ -2144,7 +2645,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn requires_movement_create() {
+    async fn requires_the_permission_of_entries_and_exits() {
         let world = world();
 
         assert!(matches!(
@@ -2155,8 +2656,229 @@ mod tests {
                     entry_of(&world.diesel, 10, 1)
                 )
                 .await,
+            Err(UseCaseError::Forbidden(ENTRY_EXIT))
+        ));
+    }
+
+    fn joao_loss(world: &World) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            reason: Some("Quebra".to_string()),
+            ..request(
+                MovementKind::Loss,
+                vec![MovementLineInput {
+                    owner_id: Some(world.joao),
+                    ..line(&world.soybean, 10)
+                }],
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn entries_and_exits_alone_never_allow_a_loss_an_adjustment_or_a_correction() {
+        let world = world();
+        let clerk = member(world.company_id, &[ENTRY_EXIT]);
+        world
+            .usecase
+            .handle(&clerk, stock_joao_request(&world, 1_000))
+            .await
+            .unwrap();
+        world
+            .usecase
+            .handle(&clerk, joao_exit(&world, 100, false))
+            .await
+            .unwrap();
+
+        let refused: [fn(&World) -> RegisterMovementRequest; 3] = [
+            joao_loss,
+            |world| joao_decrease(world, 10, false),
+            |world| joao_correction(world, 10, false),
+        ];
+        let key = integration(world.company_id, &[ENTRY_EXIT]);
+        let assistant =
+            member(world.company_id, &[ENTRY_EXIT]).with_assistant_connection(Uuid::now_v7());
+        for request in refused {
+            for actor in [&clerk, &key, &assistant] {
+                assert!(matches!(
+                    world.usecase.handle(actor, request(&world)).await,
+                    Err(UseCaseError::Forbidden("movement:create"))
+                ));
+            }
+            let batch = || vec![stock_joao_request(&world, 1), request(&world)];
+            for refusal in [
+                world
+                    .usecase
+                    .handle_batch(&clerk, batch(), None)
+                    .await
+                    .err(),
+                world.usecase.check_batch(&clerk, batch()).await.err(),
+            ] {
+                match refusal {
+                    Some(UseCaseError::AtIndex { index: 1, error }) => {
+                        assert!(matches!(*error, UseCaseError::Forbidden("movement:create")));
+                    }
+                    other => panic!("expected item 1 forbidden, got {other:?}"),
+                }
+            }
+        }
+        assert_eq!(world.movements.actions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn who_already_had_movement_create_keeps_every_kind_and_the_owner_can_be_told() {
+        let world = world();
+        stock_joao(&world, 1_000).await;
+
+        for request in [
+            joao_loss(&world),
+            joao_decrease(&world, 10, false),
+            joao_correction(&world, 10, false),
+        ] {
+            register(&world, request).await.unwrap();
+        }
+
+        let actions = world.movements.actions();
+        assert_eq!(actions.len(), 4);
+        for action in &actions {
+            assert!(crate::STOCK_CHANGE_ACTIONS.contains(&action.action.as_str()));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_correction_between_a_partner_and_the_company_is_only_for_the_owner_with_a_reason() {
+        let mut world = world();
+        stock_joao(&world, 1_000).await;
+        let to_the_company = |reason: Option<&str>| RegisterMovementRequest {
+            reason: reason.map(str::to_string),
+            ..transfer(
+                &world,
+                Some(TransferPurpose::Correction),
+                (Some(world.joao), None),
+                (None, None),
+                10,
+            )
+        };
+        let from_the_company = transfer(
+            &world,
+            Some(TransferPurpose::Correction),
+            (None, None),
+            (Some(world.joao), None),
+            10,
+        );
+        for request in [to_the_company(Some("Acerto")), from_the_company] {
+            assert!(matches!(
+                register(&world, request).await,
+                Err(UseCaseError::Forbidden("owner"))
+            ));
+        }
+        let (blank, explained) = (to_the_company(Some("  ")), to_the_company(Some("Acerto")));
+        world.actor = owner(world.company_id);
+
+        assert_eq!(field_of_after(&world, blank).await, "reason");
+        register(&world, explained).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_owners_assistant_corrects_between_a_partner_and_the_company_and_no_other_does() {
+        let world = world();
+        stock_joao(&world, 1_000).await;
+        let correction = || RegisterMovementRequest {
+            reason: Some("Acerto".to_string()),
+            ..transfer(
+                &world,
+                Some(TransferPurpose::Correction),
+                (Some(world.joao), None),
+                (None, None),
+                10,
+            )
+        };
+        let members_assistant =
+            member(world.company_id, &[EVERY_MOVEMENT]).with_assistant_connection(Uuid::now_v7());
+        let key = integration(world.company_id, &[EVERY_MOVEMENT]);
+        let owners_limited_assistant = Actor::assistant(
+            None,
+            Uuid::now_v7(),
+            world.company_id,
+            false,
+            [ENTRY_EXIT, EVERY_MOVEMENT].map(str::to_string).into(),
+            AssistantReach::Only([ENTRY_EXIT, EVERY_MOVEMENT].map(str::to_string).into()),
+            Uuid::now_v7(),
+        );
+        for refused in [members_assistant, key, owners_limited_assistant] {
+            assert!(matches!(
+                world.usecase.handle(&refused, correction()).await,
+                Err(UseCaseError::Forbidden("owner"))
+            ));
+            assert!(
+                world
+                    .usecase
+                    .check_batch(&refused, vec![correction()])
+                    .await
+                    .is_err()
+            );
+        }
+        let owners_assistant = owner(world.company_id).with_assistant_connection(Uuid::now_v7());
+
+        world
+            .usecase
+            .check_batch(&owners_assistant, vec![correction()])
+            .await
+            .unwrap();
+        world
+            .usecase
+            .handle_batch(&owners_assistant, vec![correction()], Some(Uuid::now_v7()))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_transfer_without_charge_keeps_its_mark_and_needs_a_reason_and_two_partners() {
+        let mut world = world();
+        let bento = Uuid::now_v7();
+        world.usecase.partner_directory = Arc::new(
+            FakePartnerDirectory::default()
+                .with(world.company_id, world.joao, "João")
+                .with(world.company_id, bento, "Bento"),
+        );
+        stock_joao(&world, 1_000).await;
+        let free = |to: Option<Uuid>, reason: &str| RegisterMovementRequest {
+            without_charge: true,
+            reason: Some(reason.to_string()),
+            ..transfer(
+                &world,
+                Some(TransferPurpose::Correction),
+                (Some(world.joao), None),
+                (to, None),
+                10,
+            )
+        };
+
+        assert_eq!(
+            field_of_after(&world, free(Some(bento), " ")).await,
+            "reason"
+        );
+        let harvest_only = RegisterMovementRequest {
+            without_charge: true,
+            ..joao_correction(&world, 10, false)
+        };
+        assert_eq!(field_of_after(&world, harvest_only).await, "without_charge");
+        let clerk = member(world.company_id, &[ENTRY_EXIT]);
+        assert!(matches!(
+            world
+                .usecase
+                .handle(&clerk, free(Some(bento), "Sacas do motorista"))
+                .await,
             Err(UseCaseError::Forbidden("movement:create"))
         ));
+
+        let given = register(&world, free(Some(bento), "Sacas do motorista"))
+            .await
+            .unwrap();
+
+        assert!(given.is_without_charge());
+        let actions = world.movements.actions();
+        let after = actions.last().unwrap().after.clone().unwrap();
+        assert_eq!(after["without_charge"], true);
+        assert_eq!(after["transfer_purpose"], "correction");
     }
 
     #[tokio::test]
@@ -2173,14 +2895,15 @@ mod tests {
             Arc::new(FakeMembershipDirectory::default().allowing(
                 unknown,
                 world.actor.user_id().unwrap(),
-                "movement:create",
+                ENTRY_EXIT,
             )),
             Arc::new(FakeCompanyDirectory::default().with(world.company_id, "11222333000181")),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
 
         assert!(matches!(
             usecase.handle(&world.actor, request).await,
-            Err(UseCaseError::Forbidden("movement:create"))
+            Err(UseCaseError::Forbidden(ENTRY_EXIT))
         ));
     }
 
@@ -2216,6 +2939,7 @@ mod tests {
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeMembershipDirectory::default()),
             Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         (movements, usecase)
     }
@@ -2279,6 +3003,7 @@ mod tests {
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeMembershipDirectory::default()),
             Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         (movements, usecase)
     }
@@ -2466,38 +3191,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac4_company_stock_refuses_a_correction_or_decrease_beyond_its_balance_even_confirmed()
-    {
-        let world = world();
-        for confirm in [false, true] {
-            let correction = RegisterMovementRequest {
-                confirm_negative_balance: confirm,
-                ..transfer(
-                    &world,
-                    Some(TransferPurpose::Correction),
-                    (None, None),
-                    (Some(world.joao), None),
-                    600,
-                )
-            };
-            let decrease = RegisterMovementRequest {
-                direction: Some(AdjustmentDirection::Decrease),
-                reason: Some("Inventário".to_string()),
-                confirm_negative_balance: confirm,
-                ..request(MovementKind::Adjustment, vec![line(&world.soybean, 600)])
-            };
-            for refused in [correction, decrease] {
-                assert_eq!(
-                    rule_of(register(&world, refused).await),
-                    (
-                        "insufficient_stock",
-                        "Saldo insuficiente no estoque da companhia.".to_string()
+    async fn ac4_the_company_grain_is_corrected_or_decreased_below_zero_only_once_confirmed() {
+        let mut world = world();
+        world.actor = owner(world.company_id);
+        let decrease = |product, confirm| RegisterMovementRequest {
+            direction: Some(AdjustmentDirection::Decrease),
+            reason: Some("Inventário".to_string()),
+            confirm_negative_balance: confirm,
+            ..request(MovementKind::Adjustment, vec![line(product, 600)])
+        };
+        let requests = |confirm| {
+            [
+                RegisterMovementRequest {
+                    confirm_negative_balance: confirm,
+                    ..transfer(
+                        &world,
+                        Some(TransferPurpose::Correction),
+                        (None, None),
+                        (Some(world.joao), None),
+                        600,
                     )
-                );
-            }
+                },
+                decrease(&world.soybean, confirm),
+            ]
+        };
+        for unconfirmed in requests(false) {
+            let (code, _) = rule_of(register(&world, unconfirmed).await);
+            assert_eq!(code, "negative_balance_unconfirmed");
         }
+        let (code, _) = rule_of(register(&world, decrease(&world.diesel, true)).await);
+        assert_eq!(code, "insufficient_stock");
         assert!(world.movements.actions().is_empty());
-        assert_eq!(world.movements.balance(own(&world, &world.soybean)), (0, 0));
+
+        for (confirmed, left) in requests(true).into_iter().zip([-600, -1_200]) {
+            register(&world, confirmed).await.unwrap();
+            assert_eq!(
+                world.movements.balance(own(&world, &world.soybean)),
+                (left, 0)
+            );
+        }
     }
 
     #[tokio::test]
@@ -2719,8 +3451,7 @@ mod tests {
         let world = world();
         joao_below_zero(&world, 1_000).await;
         let batch_id = Uuid::now_v7();
-        let assistant = member(world.company_id, &["movement:create", "stock_balance:read"])
-            .with_assistant_connection(Uuid::now_v7());
+        let assistant = owner(world.company_id).with_assistant_connection(Uuid::now_v7());
 
         world
             .usecase
@@ -2796,6 +3527,45 @@ mod tests {
             self.0.find_by_origin(company_id, origin).await
         }
 
+        async fn find_moves_of(
+            &self,
+            company_id: Uuid,
+            entry_id: Uuid,
+        ) -> Result<Vec<Movement>, shared_kernel::RepositoryError> {
+            self.0.find_moves_of(company_id, entry_id).await
+        }
+
+        async fn taken_since(
+            &self,
+            entry: &Movement,
+            balance: crate::enterprise::entities::movement::BalanceKey,
+            page: &shared_kernel::PageRequest,
+        ) -> Result<
+            crate::application::repositories::traits::movement_repository::Taken,
+            shared_kernel::RepositoryError,
+        > {
+            self.0.taken_since(entry, balance, page).await
+        }
+
+        async fn accept_entry_reversal(
+            &self,
+            acceptance: &EntryReversalAcceptance,
+            action: shared_kernel::events::ActionPerformed,
+        ) -> Result<(), shared_kernel::RepositoryError> {
+            self.0.accept_entry_reversal(acceptance, action).await
+        }
+
+        async fn find_entry_reversal_acceptance(
+            &self,
+            company_id: Uuid,
+            movement_id: Uuid,
+            accepted_by: Uuid,
+        ) -> Result<Option<EntryReversalAcceptance>, shared_kernel::RepositoryError> {
+            self.0
+                .find_entry_reversal_acceptance(company_id, movement_id, accepted_by)
+                .await
+        }
+
         async fn list(
             &self,
             company_id: Uuid,
@@ -2827,6 +3597,20 @@ mod tests {
             self.0.register(movements, inbox, records).await
         }
 
+        async fn register_reversal(
+            &self,
+            reversals: &[Movement],
+            inbox: Option<&shared_kernel::events::InboxEntry>,
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+            accounts: &crate::application::ports::undo_check::UndoAccounts,
+        ) -> Result<Registration, shared_kernel::RepositoryError> {
+            self.0
+                .register_reversal(reversals, inbox, records, accounts)
+                .await
+        }
+
         async fn register_exit_reversal(
             &self,
             company_id: Uuid,
@@ -2835,12 +3619,27 @@ mod tests {
             records: crate::application::repositories::traits::movement_repository::RecordMovements<
                 '_,
             >,
+            accounts: &crate::application::ports::undo_check::UndoAccounts,
         ) -> Result<
             crate::application::repositories::traits::movement_repository::ExitReversal,
             shared_kernel::RepositoryError,
         > {
             self.0
-                .register_exit_reversal(company_id, exit_id, reversals, records)
+                .register_exit_reversal(company_id, exit_id, reversals, records, accounts)
+                .await
+        }
+
+        async fn register_accepted(
+            &self,
+            accepted: crate::application::repositories::traits::movement_repository::AcceptedByFinance,
+            movements: &[Movement],
+            inbox: &shared_kernel::events::InboxEntry,
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+        ) -> Result<Registration, shared_kernel::RepositoryError> {
+            self.0
+                .register_accepted(accepted, movements, inbox, records)
                 .await
         }
 
@@ -2907,6 +3706,7 @@ mod tests {
             Arc::new(FakePartnerDirectory::default().with(world.company_id, world.joao, "João")),
             Arc::new(FakeMembershipDirectory::default()),
             Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .with_limits(BatchLimits {
             lock_timeout: std::time::Duration::from_millis(5),
@@ -2940,7 +3740,7 @@ mod tests {
                     vec![RegisterMovementRequest {
                         direction: Some(AdjustmentDirection::Decrease),
                         reason: Some("Inventário".to_string()),
-                        ..request(MovementKind::Adjustment, vec![line(&world.soybean, 600)])
+                        ..request(MovementKind::Adjustment, vec![line(&world.diesel, 600)])
                     }],
                 )
                 .await
@@ -2951,5 +3751,235 @@ mod tests {
                 "{result:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_member_never_adds_to_a_partners_balance_below_zero_and_the_owner_may() {
+        let world = world();
+        let debt = |harvest_id| {
+            (
+                world.company_id,
+                world.soybean.id(),
+                Some(world.joao),
+                harvest_id,
+            )
+        };
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&world.soybean))
+                .with_balance(debt(None), -500, 0)
+                .with_balance(debt(Some(world.harvest.id())), 900, 0),
+        );
+        let usecase = RegisterMovementUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![world.soybean.clone()])),
+            Arc::new(FakeHarvestRepository::with(vec![world.harvest.clone()])),
+            Arc::new(FakePartnerDirectory::default().with(world.company_id, world.joao, "João")),
+            Arc::new(FakeMembershipDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
+        );
+        let joao = |harvest_id| MovementLineInput {
+            owner_id: Some(world.joao),
+            harvest_id,
+            ..line(&world.soybean, 100)
+        };
+        let entry = || request(MovementKind::Entry, vec![joao(None)]);
+        let increase = || RegisterMovementRequest {
+            direction: Some(AdjustmentDirection::Increase),
+            reason: Some("Contagem".to_string()),
+            ..request(MovementKind::Adjustment, vec![joao(None)])
+        };
+        let other_harvest = || RegisterMovementRequest {
+            transfer_purpose: Some(TransferPurpose::Correction),
+            ..request(
+                MovementKind::Transfer,
+                vec![joao(Some(world.harvest.id())), joao(None)],
+            )
+        };
+
+        for refused in [entry(), increase(), other_harvest()] {
+            let result = usecase.handle(&world.actor, refused).await;
+            assert!(matches!(result, Err(UseCaseError::ForbiddenBecause { .. })));
+        }
+        assert!(movements.actions().is_empty());
+
+        usecase
+            .handle(&owner(world.company_id), entry())
+            .await
+            .unwrap();
+        assert_eq!(movements.balance(debt(None)), (-400, 0));
+    }
+
+    fn closing(world: &mut World, company_id: Uuid, harvest_id: Uuid) {
+        world.usecase.harvest_closings =
+            Arc::new(FakeHarvestClosingDirectory::default().closed(company_id, harvest_id));
+    }
+
+    fn assert_harvest_closed(error: UseCaseError, harvest_id: Uuid) {
+        match error {
+            UseCaseError::Refused {
+                code,
+                message,
+                harvest_id: refused,
+                ..
+            } => {
+                assert_eq!(code, "harvest_closing_in_force");
+                assert_eq!(refused, Some(harvest_id));
+                assert_eq!(
+                    message,
+                    "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de registrar este movimento."
+                );
+            }
+            other => panic!("expected the closed harvest, got {other:?}"),
+        }
+    }
+
+    fn of_the_harvest(world: &World, owner_id: Option<Uuid>) -> MovementLineInput {
+        MovementLineInput {
+            owner_id,
+            harvest_id: Some(world.harvest.id()),
+            ..line(&world.soybean, 100)
+        }
+    }
+
+    /// João takes his soybean out of `world.harvest`.
+    fn withdrawal(world: &World) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            confirm_negative_balance: true,
+            ..request(
+                MovementKind::Exit,
+                vec![of_the_harvest(world, Some(world.joao))],
+            )
+        }
+    }
+
+    /// What else a person types in `world.harvest`, one of each kind.
+    fn typed_besides_a_withdrawal(world: &World) -> Vec<RegisterMovementRequest> {
+        let of = |owner_id| of_the_harvest(world, owner_id);
+        let reason = Some("Contagem".to_string());
+        let adjustment = |direction| RegisterMovementRequest {
+            direction: Some(direction),
+            reason: reason.clone(),
+            ..request(MovementKind::Adjustment, vec![of(None)])
+        };
+        vec![
+            request(MovementKind::Entry, vec![of(None)]),
+            request(MovementKind::Entry, vec![of(None)]),
+            request(MovementKind::Exit, vec![of(None)]),
+            RegisterMovementRequest {
+                reason: reason.clone(),
+                ..request(MovementKind::Loss, vec![of(None)])
+            },
+            adjustment(AdjustmentDirection::Increase),
+            adjustment(AdjustmentDirection::Decrease),
+            request(MovementKind::Entry, vec![of(Some(world.joao))]),
+            RegisterMovementRequest {
+                transfer_purpose: Some(TransferPurpose::Correction),
+                ..request(
+                    MovementKind::Transfer,
+                    vec![
+                        of(Some(world.joao)),
+                        MovementLineInput {
+                            harvest_id: None,
+                            ..of(Some(world.joao))
+                        },
+                    ],
+                )
+            },
+        ]
+    }
+
+    #[tokio::test]
+    async fn est_p6_a_closed_harvest_refuses_the_withdrawal_typed_by_hand_and_writes_nothing() {
+        let mut world = world();
+        let (company_id, harvest_id) = (world.company_id, world.harvest.id());
+        closing(&mut world, company_id, harvest_id);
+
+        let refused = register(&world, withdrawal(&world)).await.unwrap_err();
+
+        assert_harvest_closed(refused, harvest_id);
+        assert!(world.movements.stored().is_empty());
+        assert!(world.movements.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_closed_harvest_still_takes_everything_else_typed_by_hand() {
+        let mut world = world();
+        let (company_id, harvest_id) = (world.company_id, world.harvest.id());
+        closing(&mut world, company_id, harvest_id);
+        let typed = typed_besides_a_withdrawal(&world);
+        let expected = typed.len();
+
+        for typed in typed {
+            register(&world, typed).await.unwrap();
+        }
+
+        assert_eq!(world.movements.stored().len(), expected);
+    }
+
+    #[tokio::test]
+    async fn est_p6_the_batch_and_its_check_refuse_a_closed_harvest_naming_the_item() {
+        let mut world = world();
+        let (company_id, harvest_id) = (world.company_id, world.harvest.id());
+        closing(&mut world, company_id, harvest_id);
+        let batch = || {
+            vec![
+                request(MovementKind::Entry, vec![of_the_harvest(&world, None)]),
+                withdrawal(&world),
+            ]
+        };
+
+        let written = world
+            .usecase
+            .handle_batch(&world.actor, batch(), None)
+            .await;
+        let checked = world.usecase.check_batch(&world.actor, batch()).await;
+
+        for error in [written.err().unwrap(), checked.err().unwrap()] {
+            match error {
+                UseCaseError::AtIndex { index, error } => {
+                    assert_eq!(index, 1);
+                    assert_harvest_closed(*error, harvest_id);
+                }
+                other => panic!("expected the item's index, got {other:?}"),
+            }
+        }
+        assert!(world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn est_p6_another_harvest_or_company_closed_changes_nothing_here() {
+        let mut world = world();
+        for (company_id, harvest_id) in [
+            (world.company_id, world.corn_harvest.id()),
+            (world.other_company, world.harvest.id()),
+        ] {
+            closing(&mut world, company_id, harvest_id);
+            let entry = request(
+                MovementKind::Entry,
+                vec![of_the_harvest(&world, Some(world.joao))],
+            );
+            register(&world, entry).await.unwrap();
+            register(&world, withdrawal(&world)).await.unwrap();
+        }
+        assert_eq!(world.movements.stored().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn est_p6_without_the_permission_the_closing_is_never_asked() {
+        let mut world = world();
+        world.actor = member(world.company_id, &["movement:read"]);
+        let closings = Arc::new(
+            FakeHarvestClosingDirectory::default().closed(world.company_id, world.harvest.id()),
+        );
+        world.usecase.harvest_closings = closings.clone();
+
+        assert!(matches!(
+            register(&world, withdrawal(&world)).await,
+            Err(UseCaseError::Forbidden("stock_entry_exit:create"))
+        ));
+
+        assert!(closings.asked().is_empty());
     }
 }

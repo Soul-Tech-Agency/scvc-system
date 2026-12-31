@@ -72,7 +72,7 @@ drying_shift:create  drying_shift:read  drying_shift:update  drying_shift:delete
 The standard routes (`/dryers`, `/silos`, `/drying-shifts`), plus `POST /drying-shifts/{id}/readings`, `PATCH` and `DELETE /drying-shifts/{id}/readings/{reading_id}`, `GET` and `PUT /drying/cost-items`, and `GET /drying/reports/cost?from=&to=` (both dates required).
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; an update that changes nothing writes nothing.
-- Names, the helper's name, and notes are trimmed, and are `invalid` when they hold a control character or exceed 200 characters, the same technical guard as the other modules'.
+- Names, the helper's name, and notes are trimmed, and are `invalid` when they hold a control character, exceed 200 characters (names), or exceed 10,000 (notes).
 - Responses embed the names the screens show as flat fields: `dryer_name`, `silo_name`, `operator_name` (`MembershipDirectory`), `product_name` (`ProductCatalog`), and `category_name` (`FinanceDirectory`). A category, product, or member the other module no longer finds has its name `null`.
 
 ## Errors

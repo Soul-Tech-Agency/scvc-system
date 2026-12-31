@@ -2,9 +2,10 @@ import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient }
 
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
+import { refreshWaitingLoads } from "@/lib/records/waiting-loads";
 
 import type { DuplicateCheck, DuplicateCheckBody, ManualTicketBody } from "../lib/manual-ticket";
-import { manualTicketKeys, ticketKeys } from "./keys";
+import { manualTicketKeys, scaleReviewKeys, ticketKeys } from "./keys";
 import type { Ticket } from "./tickets";
 
 export const REGISTER_MANUAL_TICKET_PATH = "/manual-tickets";
@@ -47,9 +48,11 @@ export function useDuplicateCheck(body: DuplicateCheckBody | null) {
 }
 
 function refreshAfterRegister(queryClient: QueryClient) {
+  refreshWaitingLoads(queryClient);
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),
+    queryClient.invalidateQueries({ queryKey: scaleReviewKeys.summary() }),
     queryClient.invalidateQueries({ queryKey: manualTicketKeys.all }),
   ]);
 }

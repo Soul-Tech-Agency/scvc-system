@@ -29,11 +29,11 @@ describe("scaleRemovalReasonSchema", () => {
     });
   });
 
-  it("asks Outro for 10 to 500 characters after trimming", () => {
+  it("asks Outro for 10 to 10.000 characters after trimming", () => {
     expect(issues({ reason: "other", note: "   curto    " })).toEqual([
       "note: Descreva o motivo com pelo menos 10 caracteres.",
     ]);
-    expect(issues({ reason: "other", note: "x".repeat(501) })).toEqual(["note: Use no máximo 500 caracteres."]);
+    expect(issues({ reason: "other", note: "x".repeat(10_001) })).toEqual(["note: Use no máximo 10.000 caracteres."]);
     expect(scaleRemovalReasonSchema.parse({ reason: "other", note: "  Dez letras  " })).toEqual({
       reason: "other",
       note: "Dez letras",

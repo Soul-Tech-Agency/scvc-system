@@ -1,25 +1,24 @@
-use std::sync::Arc;
-
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::figures::{ContractView, view};
-use super::{contract_json, label_ids};
+use super::{contract_json, find_even_removed, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::repositories::traits::unit_of_work::{ContractMark, ContractNoticeMark};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, linked_refusal, remove_brokerages, write_books,
+    Book, books_json, linked_refusal, remove_brokerages, write_books,
 };
-use crate::application::usecases::contract_attachment::{delete_objects, removal_action, remover};
+use crate::application::usecases::contract_advance::has_live_advance;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
-use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::value_objects::removal_reason::RemovalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct RemoveContractRequest {
     pub id: Uuid,
+    pub reason: Option<String>,
 }
 
 pub struct RemoveContractResponse {
@@ -30,19 +29,13 @@ pub struct RemoveContractResponse {
 pub struct RemoveContractUseCase {
     repositories: Repositories,
     ports: Ports,
-    file_storage: Arc<dyn FileStorage>,
 }
 
 impl RemoveContractUseCase {
-    pub fn new(
-        repositories: Repositories,
-        ports: Ports,
-        file_storage: Arc<dyn FileStorage>,
-    ) -> Self {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
         Self {
             repositories,
             ports,
-            file_storage,
         }
     }
 
@@ -52,6 +45,7 @@ impl RemoveContractUseCase {
         request: RemoveContractRequest,
     ) -> Result<RemoveContractResponse, UseCaseError> {
         actor.require("contract:delete")?;
+        let reason = RemovalReason::parse(request.reason.as_deref().unwrap_or_default())?;
 
         let stored = self
             .repositories
@@ -85,22 +79,27 @@ impl RemoveContractUseCase {
                 "O contrato tem uma cobrança da diferença e não pode ser removido.",
             ));
         }
-        let current = view(&self.repositories, actor.company_id(), stored.clone()).await?;
+        if has_live_advance(&self.repositories, &stored).await? {
+            return Err(rule(
+                "contract_in_use",
+                "O contrato tem adiantamento e não pode ser removido. Estorne o adiantamento antes.",
+            ));
+        }
         let links = self
             .repositories
             .links
             .of_contracts(actor.company_id(), &[stored.id()])
             .await?;
         let books = remove_brokerages(&self.repositories, &stored).await?;
-        let attachments = self
-            .repositories
-            .contract_attachments
-            .of_contracts(actor.company_id(), &[stored.id()])
-            .await?;
         let mut contract = stored.clone();
         contract.remove();
         contract.set_barter(Vec::new())?;
 
+        let people = self
+            .repositories
+            .contracts
+            .people(actor.company_id(), &[contract.id()])
+            .await?;
         let action =
             ActionPerformed::new(actor, "finance.contract.remove", "contract", contract.id())
                 .before(contract_json(&stored))
@@ -108,59 +107,35 @@ impl RemoveContractUseCase {
                     "contract": contract_json(&contract),
                     "removed_link_ids": links.iter().map(ContractLink::id).collect::<Vec<_>>(),
                     "removed_brokerages": books_json(&books),
+                    "removal_reason": reason.as_str(),
                 }))
-                .personal_fields(["/notes", "/contract/notes"])
-                .subject_ids(std::iter::once(contract.partner_id()).chain(brokers(&books)));
+                .personal_fields(["/notes", "/contract/notes", "/removal_reason"])
+                .read_permission("contract:read")
+                .subject_ids(people);
         let mut changes = Changes::audited(action);
-        changes.contracts.push(Stored::Changed(contract.clone()));
+        changes.contract_marks.push(ContractNoticeMark {
+            company_id: actor.company_id(),
+            contract_id: contract.id(),
+            mark: ContractMark::Removed {
+                by: actor.user_id(),
+                reason: reason.as_str().to_string(),
+            },
+        });
+        changes.contracts.push(Stored::Changed(contract));
         write_books(&books, &mut changes);
+        changes
+            .periods
+            .extend(books.iter().flat_map(Book::touched_months));
         changes.deleted_links = links;
-        let mut removed = Vec::new();
-        let kept: Vec<&ContractAttachment> = attachments
-            .iter()
-            .filter(|attachment| !attachment.is_removed())
-            .collect();
-        if !kept.is_empty() {
-            let removed_by = remover(actor)?;
-            for kept in kept {
-                let mut attachment = kept.clone();
-                attachment.remove(removed_by);
-                changes.actions.push(removal_action(
-                    actor,
-                    &contract,
-                    &attachments,
-                    kept,
-                    &attachment,
-                ));
-                removed.push(attachment);
-            }
-        }
-        changes.removed_attachments = removed.clone();
         self.repositories
             .unit_of_work
             .commit(changes)
             .await
-            .map_err(linked_refusal)?;
-        for attachment in &removed {
-            delete_objects(&*self.file_storage, attachment).await;
-        }
+            .map_err(linked_refusal("contract_has_commission_history"))?;
 
-        let attachments = attachments
-            .into_iter()
-            .map(|attachment| {
-                removed
-                    .iter()
-                    .find(|removed| removed.id() == attachment.id())
-                    .cloned()
-                    .unwrap_or(attachment)
-            })
-            .collect();
-        let data = ContractView::plain(
-            contract,
-            current.figures,
-            current.quality_items,
-            attachments,
-        );
+        let removed =
+            find_even_removed(&self.repositories, actor.company_id(), stored.id()).await?;
+        let data = view(&self.repositories, actor.company_id(), removed).await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -177,15 +152,120 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
+    use crate::application::repositories::traits::contract_repository::RemovalNote;
     use crate::application::usecases::fixtures::{
-        Kit, assert_typed_text_is_personal, date, personal_values, sacks,
+        Kit, assert_typed_text_is_personal, assert_typed_text_sits_on_personal_paths, date,
+        personal_values, sacks,
     };
+    use crate::enterprise::entities::contract::Contract;
     use crate::enterprise::entities::fixation::Fixation;
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
     use crate::enterprise::value_objects::title_kind::TitleKind;
+
+    fn request(id: Uuid) -> RemoveContractRequest {
+        RemoveContractRequest {
+            id,
+            reason: Some("Digitado duas vezes".to_string()),
+        }
+    }
+
+    fn sale(kit: &Kit) -> Contract {
+        kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        )
+    }
+
+    #[tokio::test]
+    async fn a_removal_without_a_reason_is_refused_and_writes_nothing() {
+        let kit = Kit::new();
+        let sale = sale(&kit);
+
+        for reason in [None, Some("  nove car  ".to_string())] {
+            let refused = RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RemoveContractRequest {
+                        id: sale.id(),
+                        reason,
+                    },
+                )
+                .await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "reason",
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(kit.store.commits(), 0);
+        assert!(!kit.store.state().contracts[0].is_removed());
+    }
+
+    #[tokio::test]
+    async fn the_answer_and_the_history_tell_who_removed_it_and_why() {
+        let kit = Kit::new();
+        let sale = sale(&kit);
+        let actor = kit.member(&["contract:delete"]);
+
+        let removed = RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &actor,
+                RemoveContractRequest {
+                    id: sale.id(),
+                    reason: Some("  Digitado duas vezes.\nFica o 901/2026.  ".to_string()),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let reason = "Digitado duas vezes.\nFica o 901/2026.";
+        assert_eq!(
+            removed.removal,
+            Some(RemovalNote {
+                by: actor.user_id(),
+                reason: Some(reason.to_string()),
+            })
+        );
+        assert_eq!(removed.contract.version(), sale.version() + 1);
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.after.as_ref().unwrap()["removal_reason"], reason);
+        assert_eq!(action.read_permission.as_deref(), Some("contract:read"));
+        assert_typed_text_sits_on_personal_paths(action, &[reason]);
+    }
+
+    #[tokio::test]
+    async fn a_removal_by_an_integration_key_names_no_person() {
+        let kit = Kit::new();
+        let sale = sale(&kit);
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            kit.company_id,
+            ["contract:delete".to_string()].into(),
+        );
+
+        let note = RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&key, request(sale.id()))
+            .await
+            .unwrap()
+            .data
+            .removal
+            .unwrap();
+
+        assert_eq!(note.by, None);
+        assert!(note.by_integration());
+    }
 
     #[tokio::test]
     async fn removes_a_contract_and_its_links() {
@@ -209,22 +289,41 @@ mod tests {
         let link = ContractLink::new(kit.company_id, sale.id(), purchase.id(), sacks(500)).unwrap();
         kit.store.seed(|state| state.links.push(link));
 
-        let removed = RemoveContractUseCase::new(
-            kit.repositories.clone(),
-            kit.ports.clone(),
-            kit.storage.clone(),
-        )
-        .handle(
-            &kit.member(&["contract:delete"]),
-            RemoveContractRequest { id: sale.id() },
-        )
-        .await
-        .unwrap()
-        .data
-        .contract;
+        let removed = RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.member(&["contract:delete"]), request(sale.id()))
+            .await
+            .unwrap()
+            .data
+            .contract;
 
         assert!(removed.is_removed());
         assert!(kit.store.state().links.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_contract_with_a_commission_of_a_closed_month_is_not_removed() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        let kit = Kit::new();
+        let sale = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.brokerage(&sale, CommissionRate::Fixed(5_000), None);
+        let earned_on = kit.commissions()[0].earned_on();
+        kit.store.close_month(kit.company_id, earned_on);
+
+        assert!(matches!(
+            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(sale.id()))
+                .await,
+            Err(UseCaseError::PeriodClosed { .. })
+        ));
+        assert_eq!(kit.commissions().len(), 1);
     }
 
     #[tokio::test]
@@ -249,13 +348,9 @@ mod tests {
         kit.store.seed(|state| state.fixations.push(fixation));
 
         assert!(matches!(
-            RemoveContractUseCase::new(
-                kit.repositories.clone(),
-                kit.ports.clone(),
-                kit.storage.clone(),
-            )
-            .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
-            .await,
+            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(sale.id()))
+                .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "contract_in_use",
                 ..
@@ -293,13 +388,9 @@ mod tests {
         let mut charge = shortfall_charge(&kit, kit.company_id, purchase.id());
         kit.store_title(&charge);
         let remove = || async {
-            RemoveContractUseCase::new(
-                kit.repositories.clone(),
-                kit.ports.clone(),
-                kit.storage.clone(),
-            )
-            .handle(&kit.owner(), RemoveContractRequest { id: purchase.id() })
-            .await
+            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(purchase.id()))
+                .await
         };
 
         assert!(matches!(
@@ -330,14 +421,10 @@ mod tests {
         );
         kit.store_title(&shortfall_charge(&kit, Uuid::now_v7(), purchase.id()));
 
-        let removed = RemoveContractUseCase::new(
-            kit.repositories.clone(),
-            kit.ports.clone(),
-            kit.storage.clone(),
-        )
-        .handle(&kit.owner(), RemoveContractRequest { id: purchase.id() })
-        .await
-        .unwrap();
+        let removed = RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(purchase.id()))
+            .await
+            .unwrap();
 
         assert!(removed.data.contract.is_removed());
     }
@@ -347,16 +434,9 @@ mod tests {
         let kit = Kit::new();
 
         assert!(matches!(
-            RemoveContractUseCase::new(
-                kit.repositories.clone(),
-                kit.ports.clone(),
-                kit.storage.clone(),
-            )
-            .handle(
-                &kit.member(&["contract:update"]),
-                RemoveContractRequest { id: Uuid::now_v7() }
-            )
-            .await,
+            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.member(&["contract:update"]), request(Uuid::now_v7()))
+                .await,
             Err(UseCaseError::Forbidden("contract:delete"))
         ));
     }
@@ -373,18 +453,17 @@ mod tests {
             None,
         );
 
-        RemoveContractUseCase::new(
-            kit.repositories.clone(),
-            kit.ports.clone(),
-            kit.storage.clone(),
-        )
-        .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
-        .await
-        .unwrap();
+        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(sale.id()))
+            .await
+            .unwrap();
 
         let action = &kit.store.actions()[0];
-        assert_eq!(action.personal_fields, ["/notes", "/contract/notes"]);
-        assert_eq!(personal_values(action).len(), 2);
+        assert_eq!(
+            action.personal_fields,
+            ["/notes", "/contract/notes", "/removal_reason"]
+        );
+        assert_eq!(personal_values(action).len(), 3);
         assert_eq!(action.subject_ids, [kit.buyer]);
     }
 
@@ -403,14 +482,10 @@ mod tests {
             "Entrega na balsa",
         );
 
-        RemoveContractUseCase::new(
-            kit.repositories.clone(),
-            kit.ports.clone(),
-            kit.storage.clone(),
-        )
-        .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
-        .await
-        .unwrap();
+        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(sale.id()))
+            .await
+            .unwrap();
 
         let action = &kit.store.actions()[0];
         assert_eq!(action.before.as_ref().unwrap()["notes"], "Entrega na balsa");
@@ -418,7 +493,7 @@ mod tests {
             action.after.as_ref().unwrap()["contract"]["notes"],
             "Entrega na balsa"
         );
-        assert_typed_text_is_personal(action, &["Entrega na balsa"]);
+        assert_typed_text_is_personal(action, &["Entrega na balsa", "Digitado duas vezes"]);
         assert_eq!(action.subject_ids, [kit.buyer]);
     }
 
@@ -428,7 +503,6 @@ mod tests {
         use crate::application::usecases::contract::register::{
             RegisterContractRequest, RegisterContractUseCase,
         };
-        use crate::enterprise::entities::contract::Contract;
 
         async fn fixed_contract(kit: &Kit) -> Contract {
             RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -459,6 +533,9 @@ mod tests {
                                 value: Some(RateValueInput::Cents(50_000)),
                             }),
                             due_on: Some(Some(date("2026-06-30"))),
+                            on_net: None,
+                            applies_to: None,
+                            previous_due_on: None,
                         }),
                         quality_items: None,
                         barter_purchase_ids: None,
@@ -475,13 +552,9 @@ mod tests {
             kit: &Kit,
             contract: &Contract,
         ) -> Result<RemoveContractResponse, UseCaseError> {
-            RemoveContractUseCase::new(
-                kit.repositories.clone(),
-                kit.ports.clone(),
-                kit.storage.clone(),
-            )
-            .handle(&kit.owner(), RemoveContractRequest { id: contract.id() })
-            .await
+            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(contract.id()))
+                .await
         }
 
         #[tokio::test]
@@ -532,13 +605,30 @@ mod tests {
 
             let result = remove(&kit, &contract).await;
 
-            assert!(matches!(
-                result,
-                Err(UseCaseError::Domain(DomainError::Rule {
-                    code: "title_has_settlements",
-                    ..
-                }))
-            ));
+            let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = result else {
+                panic!("a paid broker's bill let the contract go");
+            };
+            assert_eq!(code, "title_has_settlements");
+            assert_eq!(
+                message,
+                "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato."
+            );
+            assert_eq!(kit.brokerages().len(), 1);
+            assert!(!kit.store.state().contracts[0].is_removed());
+        }
+
+        #[tokio::test]
+        async fn the_closed_month_answers_before_the_paid_broker_s_bill() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = kit.brokerages()[0].clone();
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 10_000);
+            let earned_on = kit.commissions()[0].earned_on();
+            kit.store.close_month(kit.company_id, earned_on);
+
+            let result = remove(&kit, &contract).await;
+
+            assert!(matches!(result, Err(UseCaseError::PeriodClosed { .. })));
             assert_eq!(kit.brokerages().len(), 1);
             assert!(!kit.store.state().contracts[0].is_removed());
         }

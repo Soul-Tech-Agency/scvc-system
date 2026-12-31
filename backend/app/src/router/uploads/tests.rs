@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use axum::http::Method;
+use axum::routing::post;
 use serde_json::{Value, json};
 use shared_kernel::storage::{FileStorage, InMemoryFileStorage, StagedUploads, UploadTargetKey};
 use sqlx::PgPool;
@@ -86,6 +87,7 @@ async fn api(pool: PgPool) -> Api {
         UploadPurpose::FinanceServiceContractAttachment,
         UploadPurpose::TasksTaskFile,
         UploadPurpose::ProcurementQuoteFile,
+        UploadPurpose::TasksObservationAttachment,
     ]
     .into_iter()
     .map(|purpose| (purpose, precheck.clone() as Arc<dyn UploadPrecheck>))
@@ -165,6 +167,14 @@ impl Api {
         let answer = self.open(&input(bytes)).await;
         assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
         answer.body["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    async fn listed(&self, actor: &Actor) -> Answer {
+        let request = Request::builder()
+            .uri("/uploads")
+            .body(Body::empty())
+            .unwrap();
+        self.send_as(actor, request).await
     }
 
     async fn bare(&self, actor: &Actor, method: Method, id: &str) -> Answer {
@@ -277,6 +287,7 @@ async fn only_a_user_session_reaches_the_uploads(pool: PgPool) {
     ] {
         for answer in [
             api.open_as(&actor, &json!({ "malformed": true })).await,
+            api.listed(&actor).await,
             api.part_as(&actor, &id, "1", &bytes).await,
             api.bare(&actor, Method::GET, &id).await,
             api.bare(&actor, Method::DELETE, &id).await,
@@ -316,6 +327,63 @@ async fn another_members_or_companys_upload_answers_as_unknown(pool: PgPool) {
     }
     let kept = api.bare(&api.actor, Method::GET, &id).await;
     assert_eq!(kept.body["data"]["state"], "open");
+}
+
+#[sqlx::test]
+async fn a_member_lists_the_uploads_left_behind_and_cancels_them(pool: PgPool) {
+    let api = api(pool).await;
+    let bytes = pdf(2 * MEGABYTE);
+    let id = api.opened(&bytes).await;
+    let sent = api.part(&id, 1, &bytes[..MEGABYTE]).await;
+    let company = Uuid::now_v7();
+    let member = |company_id| {
+        let user_id = api.actor.user_id().unwrap();
+        Actor::user(None, user_id, company_id, true, BTreeSet::new())
+    };
+
+    let here = api.listed(&api.actor).await;
+    let elsewhere = api.listed(&member(company)).await;
+
+    assert_eq!(here.status, StatusCode::OK, "{}", here.body);
+    let last_activity_at = here.body["data"][0]["last_activity_at"].clone();
+    assert!(last_activity_at.as_str().unwrap().ends_with('Z'));
+    assert_eq!(
+        here.body,
+        json!({
+            "data": [{
+                "id": id,
+                "purpose": "finance_contract_attachment",
+                "size_bytes": 2 * MEGABYTE,
+                "received_bytes": MEGABYTE,
+                "state": "open",
+                "last_activity_at": last_activity_at,
+                "expires_at": sent.body["data"]["expires_at"],
+            }],
+            "meta": {
+                "limit_bytes": 104_857_600,
+                "held_bytes": 2 * MEGABYTE,
+                "held_elsewhere_bytes": 0,
+            },
+        })
+    );
+    assert_eq!(
+        elsewhere.body,
+        json!({
+            "data": [],
+            "meta": {
+                "limit_bytes": 104_857_600,
+                "held_bytes": 0,
+                "held_elsewhere_bytes": 2 * MEGABYTE,
+            },
+        })
+    );
+
+    let canceled = api.bare(&api.actor, Method::DELETE, &id).await;
+    assert_eq!(canceled.status, StatusCode::NO_CONTENT);
+    assert!(api.storage.keys().is_empty());
+    let after = api.listed(&api.actor).await;
+    assert_eq!(after.body["data"], json!([]));
+    assert_eq!(after.body["meta"]["held_bytes"], 0);
 }
 
 #[sqlx::test]
@@ -507,6 +575,15 @@ async fn a_member_above_the_room_is_told_so(pool: PgPool) {
     assert_eq!(
         refused.body["error"]["message"],
         "Você já tem 100 MB de arquivos sendo enviados. Termine ou cancele um envio e tente de novo."
+    );
+
+    let user_id = api.actor.user_id().unwrap();
+    let elsewhere = Actor::user(None, user_id, Uuid::now_v7(), true, BTreeSet::new());
+    let refused = api.open_as(&elsewhere, &input(b"one more")).await;
+    assert_eq!(refused.code(), (429, "upload_budget"));
+    assert_eq!(
+        refused.body["error"]["message"],
+        "Você já tem 100 MB de arquivos sendo enviados, contando os de outra companhia. Termine ou cancele um envio e tente de novo."
     );
 }
 

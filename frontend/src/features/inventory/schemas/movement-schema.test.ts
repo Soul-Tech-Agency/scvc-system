@@ -21,6 +21,8 @@ function input(overrides: Partial<MovementFormInput> = {}): MovementFormInput {
     harvest: null,
     quantity: 1_200_000,
     cost: null,
+    pricesSale: false,
+    salePrice: null,
     usedInHarvest: null,
     destinationCompany: null,
     destinationProduct: null,
@@ -211,16 +213,40 @@ describe("movementBody", () => {
           harvest: "sem-safra",
           destinationOwner: "companhia",
           destinationHarvest: "h1",
+          reason: "Lançado no dono errado",
         }),
       ),
     ).toEqual({
       kind: "transfer",
       transfer_purpose: "correction",
+      reason: "Lançado no dono errado",
       lines: [
         { product_id: "diesel", owner_id: "p1", harvest_id: null, quantity: 1_200_000 },
         { product_id: "diesel", owner_id: null, harvest_id: "h1", quantity: 1_200_000 },
       ],
     });
+  });
+
+  it.each([
+    { sides: "the company's stock to a partner", owner: "companhia", destinationOwner: "p1", reason: "Informe o motivo." },
+    { sides: "a partner to the company's stock", owner: "p1", destinationOwner: "companhia", reason: "Informe o motivo." },
+    { sides: "a partner to another", owner: "p1", destinationOwner: "p2", reason: undefined },
+    { sides: "the company's stock to another harvest", owner: "companhia", destinationOwner: "companhia", reason: undefined },
+    { sides: "an owner not chosen yet to a partner", owner: "", destinationOwner: "p1", reason: undefined },
+    { sides: "the company's stock to an owner not chosen yet", owner: "companhia", destinationOwner: null, reason: undefined },
+  ])("asks for the reason of a correction only between a partner and the company: $sides", ({ owner, destinationOwner, reason }) => {
+    const correction = {
+      kind: "transfer",
+      transferType: "correction",
+      productCategory: "grain",
+      owner,
+      harvest: "h1",
+      destinationOwner,
+      destinationHarvest: "h2",
+    } as const;
+
+    expect(messages({ ...correction, reason: " " }).reason).toBe(reason);
+    expect(messages({ ...correction, reason: "Lançado no dono errado" }).reason).toBeUndefined();
   });
 
   it("sends a sale from the company's stock to the buyer in one harvest", () => {
@@ -243,6 +269,58 @@ describe("movementBody", () => {
         { product_id: "diesel", owner_id: "p2", harvest_id: "h1", quantity: 1_200_000 },
       ],
     });
+  });
+
+  it("sends a transfer without a charge as a correction between two partners in one harvest", () => {
+    const free = {
+      kind: "transfer",
+      transferType: "free",
+      productCategory: "grain",
+      harvest: "h1",
+      owner: "p1",
+      destinationOwner: "p2",
+      reason: "Sacas para o motorista",
+    } as const;
+
+    expect(movementBody(valid(free))).toEqual({
+      kind: "transfer",
+      transfer_purpose: "correction",
+      without_charge: true,
+      reason: "Sacas para o motorista",
+      lines: [
+        { product_id: "diesel", owner_id: "p1", harvest_id: "h1", quantity: 1_200_000 },
+        { product_id: "diesel", owner_id: "p2", harvest_id: "h1", quantity: 1_200_000 },
+      ],
+    });
+    expect(
+      messages({ ...free, owner: "companhia", destinationOwner: "companhia", reason: " " }),
+    ).toEqual({
+      owner: "Escolha o parceiro.",
+      destinationOwner: "Escolha o parceiro.",
+      reason: "Informe o motivo.",
+    });
+    expect(messages({ ...free, destinationOwner: "p1" })).toEqual({
+      destinationOwner: "Escolha outro parceiro para receber.",
+    });
+  });
+
+  it("asks for the price of a sale of grain only from who may price it, and sends it", () => {
+    const sale = {
+      kind: "transfer",
+      transferType: "sale",
+      productCategory: "grain",
+      harvest: "h1",
+      destinationOwner: "p2",
+      pricesSale: true,
+    } as const;
+    expect(messages(sale)).toEqual({ salePrice: "Informe o preço por saca." });
+    expect(messages({ ...sale, pricesSale: false })).toEqual({});
+    expect(messages({ ...sale, productCategory: "fuel" })).toEqual({});
+
+    expect(movementBody(valid({ ...sale, salePrice: 6_500 })).price_per_sack).toBe(6_500);
+    expect(movementBody(valid({ ...sale, pricesSale: false, salePrice: 6_500 }))).not.toHaveProperty(
+      "price_per_sack",
+    );
   });
 
   it("sends a transfer to another company with no purpose and the destination's company", () => {

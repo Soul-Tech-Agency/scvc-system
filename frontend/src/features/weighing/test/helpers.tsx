@@ -1,5 +1,8 @@
+import { waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
+import { expect } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
@@ -10,6 +13,7 @@ import { renderInCompany } from "@/test/render";
 
 import { ME_ID } from "./factories";
 import type { ScaleProgram } from "../api/scale-program";
+import type { TicketLinks } from "../api/tickets";
 
 type ScaleData = components["schemas"]["ScaleData"];
 type TicketData = components["schemas"]["TicketData"];
@@ -17,6 +21,7 @@ type ParticipantAliasData = components["schemas"]["ParticipantAliasData"];
 type ProductAliasData = components["schemas"]["ProductAliasData"];
 type DiscountAliasData = components["schemas"]["DiscountAliasData"];
 type MemberDetailsData = components["schemas"]["MemberDetailsData"];
+type MovementData = components["schemas"]["MovementData"];
 
 export type Served = { queries: URLSearchParams[] };
 
@@ -66,12 +71,7 @@ export function serveScales(rows: ScaleData[], total?: number): Served {
 
 export function serveTickets(
   pick: (query: URLSearchParams) => TicketData[],
-  {
-    total,
-    awaiting = 0,
-    rejected = 0,
-    duplicates = 0,
-  }: { total?: number; awaiting?: number; rejected?: number; duplicates?: number } = {},
+  { total, duplicates = 0 }: { total?: number; duplicates?: number } = {},
 ): Served {
   const served: Served = { queries: [] };
   server.use(
@@ -79,10 +79,6 @@ export function serveTickets(
       const query = new URL(request.url).searchParams;
       if (query.get("per_page") === "1" && query.get("possible_duplicate") === "true") {
         return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: duplicates } });
-      }
-      if (query.get("per_page") === "1" && query.get("stock_status")) {
-        const count = query.get("stock_status") === "awaiting_links" ? awaiting : rejected;
-        return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: count } });
       }
       served.queries.push(query);
       const rows = pick(query);
@@ -98,7 +94,37 @@ export function serveTicket(initial: TicketData | (() => TicketData)) {
       const ticket = typeof initial === "function" ? initial() : initial;
       return ticket.id === params.id ? response(200).json({ data: ticket }) : response(404).json(NOT_FOUND);
     }),
+    http.get("/invoices", ({ request, response }) =>
+      response(200).json({ data: [], meta: meta(new URL(request.url).searchParams, 0) }),
+    ),
+    http.get("/sales", ({ request, response }) =>
+      response(200).json({ data: [], meta: meta(new URL(request.url).searchParams, 0) }),
+    ),
   );
+}
+
+export function serveLinks(data: TicketLinks["data"], undoRefused: string | null = null) {
+  const served = { reads: 0 };
+  const answer: TicketLinks = { data, undo_refused: undoRefused };
+  server.use(
+    http.get("/tickets/{id}/links", ({ response }) => {
+      served.reads += 1;
+      return response(200).json(answer);
+    }),
+  );
+  return served;
+}
+
+export function serveMovements(rows: MovementData[]): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/movements", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
+    }),
+  );
+  return served;
 }
 
 export function serveParticipantAliases(rows: ParticipantAliasData[], total?: number): Served {
@@ -176,4 +202,10 @@ export function renderPage(
     </NuqsTestingAdapter>,
     { company, ...(membership ? { membership } : {}) },
   );
+}
+
+export async function confirmUndo(dialog: HTMLElement, label = "Desfazer lançamento") {
+  await userEvent.type(await within(dialog).findByRole("textbox", { name: "Motivo" }), "Peso errado");
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: label })).toBeEnabled());
+  await userEvent.click(within(dialog).getByRole("button", { name: label }));
 }

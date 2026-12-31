@@ -1,16 +1,21 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http as mswHttp } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { components } from "@/lib/api/schema";
+import { draftKey, writeDraft } from "@/lib/drafts";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
-import { http } from "@/test/msw/http";
+import { aCompany } from "@/test/factories";
+import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { AREA_ID, LUIZ_ID, JOAO, ME_ID, PEDRO, TASK_ID, aTask, anArea } from "../test/factories";
+import type { PersonRef } from "../api/people";
+import { emptyTask } from "../schemas/task-schema";
+import { AREA_ID, LUIZ_ID, JOAO, JOAO_ID, ME_ID, PEDRO, TASK_ID, aTask, anArea } from "../test/factories";
 import { errorJson, serveAreas, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
 import { renderPage, serveTask } from "../test/render-page";
 import { TaskCreatePage, TaskEditPage } from "./task-form";
@@ -194,6 +199,81 @@ describe("TaskCreatePage", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  describe("with an unfinished task brought back", () => {
+    const TO_JOAO: PersonRef = { kind: "member", id: JOAO_ID };
+    const TO_JOSE: PersonRef = { kind: "employee", id: LUIZ_ID };
+    const AS_JOAO = { ...TO_JOAO, name: "João", access: true };
+    const AS_JOSE = { ...TO_JOSE, name: "José", access: false };
+
+    function openUnfinished(responsibles: PersonRef[]) {
+      serveAreas([anArea()]);
+      writeDraft(draftKey(ME_ID, aCompany().id, "tarefa"), {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        step: "quem-e-quando",
+        furthest: "quem-e-quando",
+        values: { ...emptyTask(ME_ID, AREA_ID), title: "Varrer o barracão", responsibles },
+        omitted: [],
+      });
+      renderPage(<TaskCreatePage />, restrictedTo("task:create"));
+    }
+
+    it("shows the name of who stays when somebody is taken out before the names arrive", async () => {
+      const names = Promise.withResolvers<void>();
+      server.use(
+        mswHttp.get(`${API_URL}/tasks/people`, async () => {
+          await names.promise;
+          return HttpResponse.json({ data: [AS_JOAO, AS_JOSE] });
+        }),
+      );
+      openUnfinished([TO_JOAO, TO_JOSE]);
+
+      const buttons = await screen.findAllByRole("button", { name: "Remover … dos responsáveis" });
+      expect(buttons).toHaveLength(2);
+      await userEvent.click(buttons[1]);
+      names.resolve();
+
+      expect(await screen.findByRole("button", { name: "Remover João dos responsáveis" })).toBeInTheDocument();
+      expect(screen.queryByText("…")).not.toBeInTheDocument();
+    });
+
+    it("says that a name was not found when the names can't be read, never that the person was removed", async () => {
+      server.use(
+        mswHttp.get(`${API_URL}/tasks/people`, () =>
+          HttpResponse.json(errorJson("internal", "Erro no servidor."), { status: 500 }),
+        ),
+      );
+      openUnfinished([TO_JOAO, TO_JOSE]);
+
+      expect(await screen.findAllByText("nome não encontrado")).toHaveLength(2);
+      await userEvent.click(screen.getAllByRole("button", { name: "Remover nome não encontrado dos responsáveis" })[0]);
+      expect(screen.getAllByText("nome não encontrado")).toHaveLength(1);
+      expect(screen.queryByText("Funcionário removido")).not.toBeInTheDocument();
+    });
+
+    it("says that nobody has access only when it knows everybody who was chosen", async () => {
+      server.use(
+        mswHttp.get(`${API_URL}/tasks/people`, ({ request }) =>
+          new URL(request.url).searchParams.has("search")
+            ? HttpResponse.json({ data: [AS_JOSE] })
+            : HttpResponse.json(errorJson("internal", "Erro no servidor."), { status: 500 }),
+        ),
+      );
+      openUnfinished([TO_JOAO]);
+
+      await screen.findByText("nome não encontrado");
+      await userEvent.click(screen.getByRole("combobox", { name: "Responsáveis" }));
+      await userEvent.type(await screen.findByRole("combobox", { name: "Buscar pessoa" }), "jos");
+      await userEvent.click(await screen.findByRole("option", { name: /José/ }));
+      await userEvent.keyboard("{Escape}");
+
+      expect(screen.getByText("José (sem acesso)")).toBeInTheDocument();
+      expect(screen.queryByText(/Ninguém escolhido tem acesso/)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Remover nome não encontrado dos responsáveis" }));
+      expect(await screen.findByText(/Ninguém escolhido tem acesso/)).toBeInTheDocument();
+    });
+  });
+
   it("asks for areas when the company has none", async () => {
     serveAreas([]);
     renderPage(<TaskCreatePage />, restrictedTo("task:create"));
@@ -238,6 +318,19 @@ describe("TaskEditPage", () => {
     await waitFor(() => expect(bodies).toEqual([{ title: "Trocar a lâmpada" }]));
     expect(notify.success).toHaveBeenCalledWith("Alterações salvas.");
     expect(router.push).toHaveBeenCalledWith(`/tarefas/${TASK_ID}`);
+  });
+
+  it("saves a task without an area without asking for one", async () => {
+    serveTask(aTask({ area: null, responsibles: [JOAO] }));
+    const bodies = captureUpdate();
+    renderPage(<TaskEditPage id={TASK_ID} />, restrictedTo("task:update"));
+
+    const title = await screen.findByRole("textbox", { name: "Tarefa" });
+    await userEvent.clear(title);
+    await userEvent.type(title, "Trocar a lâmpada");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ title: "Trocar a lâmpada" }]));
   });
 
   it("saves nothing when nothing changed, and blocks when only former members remain", async () => {

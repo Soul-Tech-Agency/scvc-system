@@ -7,6 +7,7 @@ The one NF-e/CT-e XML reader of the project (ADR 0016 Decision 6, ADR 0018 Decis
 ```rust
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
 pub const MAX_DUPLICATAS: usize = 120;
+pub const MAX_ITEMS: usize = 990;
 
 pub struct AccessKey;                     // new(&str) (a paste: cleaned), parse_strict(&str) (as written), as_str, parts() -> KeyParts, model() -> u8
 pub fn check_digit(characters: &[u8]) -> u8;
@@ -16,17 +17,23 @@ pub enum KeyIssuer { Cnpj(Document), Cpf(Document), Either { cnpj, cpf }, Unknow
 pub enum NfeKind { Nfe, Cte }
 pub enum Environment { Production, Homologation }   // tpAmb 1 / 2
 pub enum NoteDirection { Inbound, Outbound }        // tpNF 0 / 1; a CT-e is Outbound
+pub enum FutureDelivery { Invoice, Trip }           // the note of the whole value / of each trip; code() invoice | trip
+pub struct NoteReading { direction, future_delivery: Option<FutureDelivery> }   // what fiscal tells finance about a kept note
 pub struct Party { document: Document, name, trade_name, state_registration, address: Option<RawAddress>, phone }
 pub struct RawAddress { street, number, complement, district, city, city_code, state, zip }   // all Option<String>, as printed
 pub struct Duplicata { position: u16 /* 1.. */, number: Option<String>, due_on: NaiveDate, amount: i64 /* cents > 0 */ }
 pub enum Duplicatas { None, Read(Vec<Duplicata>), Unreadable }
+pub struct NoteItem { description, ncm: Option<String> /* 8 digits */, unit, quantity: i64 /* 1/10^4 of unit */, unit_price: i64 /* 1/10^10 of a real */,
+                      kilograms: Option<i64> /* 1/10^4 kg */ }
+pub enum NoteItems { None, Read(Vec<NoteItem>), Unreadable }
 pub struct Protocol { status: u16, number, received_at, digest_matches: bool, key_matches: bool }   // is_shown()
 pub struct NfeData { kind, model, environment, direction, access_key, number, series, issued_on, issued_at,
-                     issuer: Party, recipient: Option<Party>, total, duplicatas, protocol: Option<Protocol>,
+                     issuer: Party, recipient: Option<Party>, total, duplicatas, nature: Option<String>, items: NoteItems, future_delivery: Option<FutureDelivery>, protocol: Option<Protocol>,
                      content_digest: Option<ContentDigest> }   // computed digest of the signed infNFe; read_verified only, Some only when it matched (M8)
 pub struct ContentDigest;                 // as_str() "sha1:<b64>" | "sha256:<b64>"; parse(stored); no PartialEq (SEC-L6)
 pub fn same_content(a: Option<&ContentDigest>, b: Option<&ContentDigest>) -> bool;   // false if either is None
 pub fn read(bytes: &[u8]) -> Result<NfeData, DomainError>;
+pub fn named_notes(bytes: &[u8]) -> Vec<AccessKey>;   // the notes that an NF-e names
 pub fn read_verified(bytes: &[u8], anchors: &TrustAnchors) -> Result<(NfeData, SignatureVerdict), DomainError>;
 pub fn cents(value: &str) -> Option<i64>;
 pub enum ChainTrust { Checked /* valid */, Legacy /* valid_legacy_chain */, Unchecked /* valid_unchained, tests only */ }
@@ -37,7 +44,7 @@ pub enum SignatureProblem { Malformed, UnsupportedAlgorithm, ReferenceMismatch, 
 pub struct TrustAnchors;                  // from_der / from_pem(roots, intermediates) -> Result<_, String> (both lists required, parsed eagerly); empty() in tests only
 pub enum CompanyRole { Recipient, Issuer }
 pub fn company_role(data: &NfeData, company_documents: &[Document]) -> Option<CompanyRole>;
-pub mod depth { MAX_DEPTH = 64, MAX_ATTRIBUTES = 64, MAX_NAMESPACES_PER_ELEMENT = 4, MAX_NAMESPACES = 16, MAX_ELEMENTS = 100_000, within_limit(bytes), within_limits(bytes) }
+pub mod depth { MAX_DEPTH = 64, MAX_ATTRIBUTES = 64, MAX_NAMESPACES_PER_ELEMENT = 4, MAX_NAMESPACES = 16, MAX_NAMESPACE_TAG_BYTES = 4_096, MAX_ELEMENTS = 100_000, within_limit(bytes), within_limits(bytes) }
 ```
 
 ## Access key (NT Conjunta 2025.001)
@@ -52,7 +59,7 @@ pub mod depth { MAX_DEPTH = 64, MAX_ATTRIBUTES = 64, MAX_NAMESPACES_PER_ELEMENT 
 
 Before any parse, in this order, each refusal being `invalid` on `xml`:
 1. more than `MAX_XML_BYTES` (1 MB): "O XML passa de 1 MB. Escolha um arquivo menor.";
-2. a NUL byte (UTF-16 without a BOM), or the linear pre-scan of `depth::within_limits`: deeper than 64, an element with more than 64 attributes (roxmltree's duplicate-attribute check is quadratic: 60 000 attributes took 185 s), more than 100 000 elements (a 990-item NF-e has far fewer; it bounds the parse time), more than 4 namespace declarations (`xmlns`, `xmlns:*`) on one element or more than 16 in the document (roxmltree copies the in-scope namespaces into every element that declares one, quadratic in their number: 1 024 in scope took 67 s for 200 KB; a real NF-e declares 2 to 5), a `<!` other than a comment or CDATA (so a DOCTYPE, an entity or billion laughs never reach the parser), or markup left open;
+2. a NUL byte (UTF-16 without a BOM), or the linear pre-scan of `depth::within_limits`: deeper than 64, an element with more than 64 attributes, more than 100 000 elements (a 990-item NF-e has far fewer), more than 4 namespace declarations (`xmlns`, `xmlns:*`) on one element or more than 16 in the document (a real NF-e declares 2 to 5), more than 4 KB in all the tags that declare a namespace (in a real NF-e, a few hundred bytes), a `<!` other than a comment or CDATA, or markup left open;
 3. not UTF-8, or an XML declaration naming another encoding.
 
 Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma NF-e ou de um CT-e.".
@@ -69,6 +76,11 @@ Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma
 - `dest` without `CNPJ`/`CPF` (a foreign buyer) gives no recipient; a `dest` with an invalid one refuses the note, as before.
 - `Party` reads `xFant`, `IE`, and `enderEmit`/`enderDest` (with its `fone`).
 - **Duplicatas** (`infNFe/cobr/dup`): none is `None`; more than 120, or any `dup` with a missing or bad `dVenc`, a `vDup` not above zero, or an `nDup` over 60 characters, is `Unreadable`; a bad value never refuses the note, but a split leaf or a repeated `cobr` does. A CT-e has none.
+- **Future delivery** (`infNFe/det/prod/CFOP`, backlog #109): any item with 5922 or 6922 is the `Invoice` note; otherwise any with 5116, 5117, 6116 or 6117 is a `Trip` note. A complementary note (`ide/finNFe` 2) is neither, whatever its codes: it charges something more. A debit note (6) goes by its codes, because a payment made before the delivery has a note of its own, with 5922 or 6922 (Ajuste SINIEF 49/2025).
+- **Notes it names** (`ide/NFref/refNFe`, then `ide/gPagAntecipado/refNFe`, NT 2025.002): `named_notes` answers their keys, in the file's order and each once, under the same limits as `read`. Only a normal note (`ide/finNFe` 1) answers any: a complementary, an adjustment or a return one names the note it is about, not its sale. It is asked apart, and `NfeData` doesn't carry them. An odd key is left out, and a file that can't be read names none.
+- **Items** (`infNFe/det/prod`, #154): `xProd` (up to 120 characters), `NCM`, `uCom` (up to 6), `qCom` with its 4 decimals and `vUnCom` with its 10, as integers so that nothing is rounded; `kilograms` is `qTrib` when `uTrib` is KG, the only thing in a note that tells the weight of a sack or a bag. None is `None`; more than 990, or one item without its description, unit, quantity or price, makes them all `Unreadable`. An `NCM` that isn't eight digits is only left out.
+- **Natureza** (`ide/natOp`): as printed, up to 60 characters.
+- The CFOP, the items and the natureza are the exception to the rule above: one that is missing, repeated, split or odd never refuses the note.
 - **CT-e OS** (model 67, root `CTeOS`/`infCte` under it) is not a shape the locator takes, so it is refused; the old fiscal reader took any `infCte`. Listed for the PO.
 - **Protocol** (`protNFe/infProt`): `cStat`, `nProt`, `dhRecbto`; `key_matches` when `chNFe` is the note's key, `digest_matches` when `digVal` equals the located signature's `DigestValue`. `is_shown()` (status 100, both matching) is the only case the screens may print "Protocolo informado no arquivo (não consultado na SEFAZ)". It drives no decision.
 

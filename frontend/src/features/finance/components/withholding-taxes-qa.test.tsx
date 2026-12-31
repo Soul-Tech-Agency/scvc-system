@@ -36,6 +36,11 @@ async function openMenu(name: string) {
   return screen.findByRole("menu");
 }
 
+async function confirmRemoval(dialog: HTMLElement) {
+  await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Cadastrado em dobro");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+}
+
 describe("WithholdingTaxesPage: states, errors, and phone", () => {
   beforeEach(() => {
     resetNavigation();
@@ -152,6 +157,10 @@ describe("WithholdingTaxesPage: the confirmations", () => {
     const menu = await openMenu("Funrural");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Desativar" }));
     const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(
+      within(dialog).getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }),
+      "Lei nova dispensou",
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Desativar" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno. Tente novamente."));
     expect(success).not.toHaveBeenCalled();
@@ -166,7 +175,7 @@ describe("WithholdingTaxesPage: the confirmations", () => {
     const menu = await openMenu("Funrural");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o imposto Funrural?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await confirmRemoval(dialog);
     await waitFor(() =>
       expect(error).toHaveBeenCalledWith("Sem conexão com o servidor. Confira a internet e tente de novo."),
     );
@@ -185,7 +194,7 @@ describe("WithholdingTaxesPage: the confirmations", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog");
     const before = served.queries.length;
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await confirmRemoval(dialog);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await waitFor(() => expect(served.queries.length).toBeGreaterThan(before));
   });
@@ -203,9 +212,10 @@ describe("WithholdingTaxesPage: the confirmations", () => {
     const menu = await openMenu("Imposto B");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await confirmRemoval(dialog);
     expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Desativar em vez de remover" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveValue("Cadastrado em dobro");
   });
 
   it("moves the focus to the page heading after a tax is removed", async () => {
@@ -215,7 +225,7 @@ describe("WithholdingTaxesPage: the confirmations", () => {
     const menu = await openMenu("Funrural");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await confirmRemoval(dialog);
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Impostos retidos" })).toHaveFocus());
   });
 });
@@ -276,7 +286,8 @@ describe("WithholdingTaxesPage: accessibility", () => {
     const again = await openMenu("Funrural");
     await userEvent.click(within(again).getByRole("menuitem", { name: "Remover" }));
     const remove = await screen.findByRole("alertdialog", { name: "Remover o imposto Funrural?" });
-    await userEvent.click(within(remove).getByRole("button", { name: "Remover" }));
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    await confirmRemoval(remove);
     await within(remove).findByRole("alert");
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });

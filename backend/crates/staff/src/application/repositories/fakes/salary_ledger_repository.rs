@@ -1,26 +1,29 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
-use shared_kernel::{Actor, Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::employee_repository::clashes;
 use super::store::{FakeStore, conflict, paginate};
 use crate::application::repositories::traits::salary_ledger_repository::{
-    LedgerSummary, SalaryLedgerRepository,
+    LedgerSummary, LedgerWrite, SalaryLedgerRepository,
 };
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
+use crate::enterprise::value_objects::expected_hours::keep_closed_months;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary_history::SalaryHistory;
+use crate::enterprise::value_objects::salary_stops::SalaryStops;
 
 fn open_for_retry(launch: &SalaryLaunch) -> bool {
     matches!(
         launch.status(),
         crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Requested
             | crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Rejected
-    )
+            | crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Withdrawing
+    ) || launch.is_held()
 }
 
 pub(super) fn into_repository(error: UseCaseError) -> RepositoryError {
@@ -40,11 +43,49 @@ impl FakeStore {
             .unwrap_or_default()
     }
 
+    fn stops_of(&self, employee_id: Uuid) -> SalaryStops {
+        self.stops
+            .lock()
+            .unwrap()
+            .get(&employee_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     fn rows_of(&self, employee_id: Uuid) -> Vec<SalaryLaunch> {
         self.launches()
             .into_iter()
             .filter(|launch| launch.employee_id() == employee_id)
             .collect()
+    }
+
+    fn other_records(&self, employee: &Employee) -> Vec<Employee> {
+        self.employees()
+            .into_iter()
+            .filter(|stored| {
+                stored.id() != employee.id()
+                    && stored.company_id() == employee.company_id()
+                    && stored.partner_id() == employee.partner_id()
+            })
+            .collect()
+    }
+
+    fn check_closed_months(
+        &self,
+        stored: &Employee,
+        employee: &Employee,
+    ) -> Result<(), DomainError> {
+        let mut schedules = self.schedules();
+        schedules.retain(|schedule| schedule.employee_id() == employee.id());
+        let mut absences = self.absences();
+        absences.retain(|absence| absence.employee_id() == employee.id());
+        keep_closed_months(
+            stored,
+            employee,
+            &schedules,
+            &absences,
+            &self.open_months(employee.id()),
+        )
     }
 
     pub(super) fn run(
@@ -56,16 +97,27 @@ impl FakeStore {
         now: DateTime<Utc>,
     ) -> Result<LedgerEffects, UseCaseError> {
         let history = self.history_of(employee.id());
+        let mut rows = self.rows_of(employee.id());
+        for other in self.other_records(employee) {
+            rows.extend(self.rows_of(other.id()));
+        }
         let effects = decide(
             employee,
-            &self.rows_of(employee.id()),
+            &rows,
             &history,
+            &self.stops_of(employee.id()),
             command,
             origin,
             now,
         )?;
         if let Some(changed) = &effects.history {
             self.histories
+                .lock()
+                .unwrap()
+                .insert(employee.id(), changed.clone());
+        }
+        if let Some(changed) = &effects.stops {
+            self.stops
                 .lock()
                 .unwrap()
                 .insert(employee.id(), changed.clone());
@@ -145,6 +197,7 @@ impl SalaryLedgerRepository for FakeStore {
             }) else {
                 return Err(conflict("staff.employees").into());
             };
+            self.check_closed_months(&employees[index], employee)?;
             let mut saved = employee.clone();
             saved.mark_saved();
             let previous = std::mem::replace(&mut employees[index], saved.clone());
@@ -162,6 +215,57 @@ impl SalaryLedgerRepository for FakeStore {
             }
         } else {
             self.forget_changed_termination(&previous, &saved);
+            self.publish_termination(saved.company_id(), saved.id(), origin, now);
+        }
+        outcome
+    }
+
+    async fn change_kind(
+        &self,
+        ended: LedgerWrite<'_>,
+        started: LedgerWrite<'_>,
+        origin: &Actor,
+        now: DateTime<Utc>,
+    ) -> Result<(LedgerEffects, LedgerEffects), UseCaseError> {
+        let before = self.employees.lock().unwrap().clone();
+        let saved = {
+            let mut employees = self.employees.lock().unwrap();
+            let Some(stored) = employees.iter_mut().find(|stored| {
+                stored.id() == ended.employee.id()
+                    && stored.company_id() == ended.employee.company_id()
+                    && stored.version() == ended.employee.version()
+            }) else {
+                return Err(conflict("staff.employees").into());
+            };
+            self.check_closed_months(stored, ended.employee)?;
+            *stored = ended.employee.clone();
+            stored.mark_saved();
+            let saved = stored.clone();
+            if employees
+                .iter()
+                .any(|stored| clashes(stored, started.employee))
+            {
+                *employees = before;
+                return Err(conflict("staff.employees").into());
+            }
+            employees.push(started.employee.clone());
+            saved
+        };
+        let outcome = self
+            .run(&saved, ended.actions, ended.command, origin, now)
+            .and_then(|withdrawn| {
+                self.run(
+                    started.employee,
+                    started.actions,
+                    started.command,
+                    origin,
+                    now,
+                )
+                .map(|launched| (withdrawn, launched))
+            });
+        if outcome.is_err() {
+            *self.employees.lock().unwrap() = before;
+        } else {
             self.publish_termination(saved.company_id(), saved.id(), origin, now);
         }
         outcome
@@ -208,10 +312,14 @@ impl SalaryLedgerRepository for FakeStore {
         else {
             return Ok(false);
         };
-        Ok(!self
+        let effects = self
             .run(&employee, &[], command, origin, now)
-            .map_err(into_repository)?
-            .is_empty())
+            .map_err(into_repository)?;
+        for other in self.other_records(&employee) {
+            self.run(&other, &[], &LedgerCommand::AskWaiting, origin, now)
+                .map_err(into_repository)?;
+        }
+        Ok(!effects.is_empty())
     }
 
     async fn find_launch(
@@ -258,6 +366,23 @@ impl SalaryLedgerRepository for FakeStore {
             .collect();
         rows.reverse();
         Ok(paginate(rows, page))
+    }
+
+    async fn stops(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<SalaryStops, RepositoryError> {
+        Ok(
+            if self
+                .employee(employee_id)
+                .is_some_and(|employee| employee.company_id() == company_id)
+            {
+                self.stops_of(employee_id)
+            } else {
+                SalaryStops::default()
+            },
+        )
     }
 
     async fn held_months(

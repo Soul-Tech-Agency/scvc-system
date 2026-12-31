@@ -130,6 +130,7 @@ impl AddPunchUseCase {
             ActionPerformed::new(actor, "staff.time_punch.register", "time_punch", punch.id())
                 .after(punch_json(&punch, Some(adjustment.reason())))
                 .personal_fields(["/reason"])
+                .read_permission("time_punch:read")
                 .subject_ids(subjects(&employee));
         match attempt {
             Some(attempt) => {
@@ -226,6 +227,7 @@ mod tests {
         let action = &world.store.actions()[0];
         assert_eq!(action.action, "staff.time_punch.register");
         assert_eq!(action.personal_fields, ["/reason"]);
+        assert_eq!(action.read_permission.as_deref(), Some("time_punch:read"));
     }
 
     #[tokio::test]

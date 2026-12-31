@@ -461,3 +461,60 @@ async fn a_planting_with_an_application_is_in_use_and_members_need_the_permissio
         .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[sqlx::test(migrations = false)]
+async fn an_application_keeps_its_machine_and_refuses_an_inactive_or_unknown_one(pool: PgPool) {
+    let farm = Farm::new(pool, 30_000).await;
+    let machine = farm
+        .api
+        .created(
+            "/machines",
+            json!({ "name": "Trator azul", "kind": "tractor" }),
+        )
+        .await;
+    let on_machine = |machine_id: Value| {
+        let mut body = farm.body(json!([farm.disperse_item(1_000)]));
+        body["machine_id"] = machine_id;
+        body
+    };
+    let refused = async |machine_id: Value| {
+        farm.api
+            .owner(
+                Method::POST,
+                "/field-applications",
+                Some(on_machine(machine_id)),
+            )
+            .await
+    };
+
+    let without = farm.register(1_000).await;
+    let with = farm
+        .api
+        .created("/field-applications", on_machine(machine["id"].clone()))
+        .await;
+    let (unknown, _) = refused(json!(Uuid::now_v7())).await;
+    let uri = format!("/machines/{}", machine["id"].as_str().unwrap());
+    let (status, body) = farm
+        .api
+        .owner(Method::PATCH, &uri, Some(json!({ "active": false })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (inactive, error) = refused(machine["id"].clone()).await;
+    let kept = farm
+        .get(&format!(
+            "/field-applications/{}",
+            Farm::application_id(&with)
+        ))
+        .await;
+
+    assert_eq!(without["machine_id"], Value::Null);
+    assert_eq!(without["machine_name"], Value::Null);
+    assert_eq!(with["machine_name"], "Trator azul");
+    assert_eq!(kept["machine_id"], machine["id"]);
+    assert_eq!(kept["machine_name"], "Trator azul");
+    assert_eq!(unknown, StatusCode::NOT_FOUND);
+    assert_eq!(inactive, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["error"]["field"], "machine_id");
+    let asked = farm.published::<FieldApplicationStockRequested>().await;
+    assert_eq!(asked.len(), 2);
+}

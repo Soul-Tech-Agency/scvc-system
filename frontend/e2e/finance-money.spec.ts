@@ -228,7 +228,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
 
     const filters = await openFilters(page);
     await filters.getByRole("combobox", { name: "Situação: Vencidas" }).click();
-    await expect(page.getByRole("option")).toHaveText(["Em aberto", "Vencidas", "Pagas", "Todas"]);
+    await expect(page.getByRole("option")).toHaveText(["Em aberto", "Vencidas", "Pagas", "Estornadas", "Todas"]);
     await page.getByRole("option", { name: "Pagas" }).click();
     await applyFilters(page);
     await expect(page.getByText(/\(na única conta do filtro\)/)).toHaveCount(0);
@@ -379,7 +379,8 @@ test.describe("Uma conta: baixa and estorno", () => {
     );
     await dialog.getByRole("button", { name: /Juros, multa ou desconto/ }).click();
     await dialog.getByRole("textbox", { name: "Juros e multa" }).fill("120,00");
-    await dialog.getByRole("textbox", { name: "Desconto" }).fill("20,00");
+    await dialog.getByRole("textbox", { name: "Desconto", exact: true }).fill("20,00");
+    await dialog.getByRole("textbox", { name: "Motivo dos juros ou do desconto" }).fill("Combinado com o produtor");
     await expect(dialog.getByText("Sai da conta Sicredi Principal: R$ 8.080,00").first()).toBeVisible();
     await page.mouse.move(0, 0);
     expect(await wcagViolations(page)).toEqual([]);
@@ -476,7 +477,8 @@ test.describe("Uma conta: baixa and estorno", () => {
 
     await value.fill("100,00");
     await dialog.getByRole("button", { name: /Juros, multa ou desconto/ }).click();
-    await dialog.getByRole("textbox", { name: "Desconto" }).fill("100,00");
+    await dialog.getByRole("textbox", { name: "Desconto", exact: true }).fill("100,00");
+    await dialog.getByRole("textbox", { name: "Motivo dos juros ou do desconto" }).fill("Combinado com o produtor");
     await dialog.getByRole("button", { name: "Dar baixa", exact: true }).click();
     await expect(value).toHaveAccessibleDescription(/O valor que sai da conta precisa ser maior que zero\./);
     await expect(dialog.getByText(/Sai da conta Sicredi Principal: R\$\s0,00/).first()).toBeVisible();
@@ -546,6 +548,7 @@ test.describe("Uma conta: baixa and estorno", () => {
       "A baixa é desfeita e o lançamento dela sai da conta Sicredi Principal. A parcela 1 volta a ficar em aberto. A baixa continua no registro de alterações.",
     );
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
+    await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
     await dialog.getByRole("button", { name: "Estornar baixa" }).click();
     await expect(page.getByText("Baixa estornada.")).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Baixas" })).toBeFocused();
@@ -565,7 +568,7 @@ test.describe("Uma conta: baixa and estorno", () => {
       `/comercial/compras/${PURCHASE_ID}`,
     );
     await page.getByRole("button", { name: "Estornar a baixa de 13/11/2026" }).click();
-    await expect(page.getByRole("alertdialog")).toContainText("Depois do estorno, a conta fica em aberto.");
+    await expect(page.getByRole("alertdialog")).toContainText("A operação desta conta foi desfeita: quando não houver mais baixa, a conta fica estornada, sem nada em aberto.");
     expect(await wcagViolations(page)).toEqual([]);
     await page.keyboard.press("Escape");
     await expectAccessible(page);

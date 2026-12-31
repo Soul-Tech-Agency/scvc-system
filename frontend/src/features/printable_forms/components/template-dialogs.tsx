@@ -60,11 +60,11 @@ export const DIALOG_TEXTS = {
   discard: "Descartar",
   discarding: "Descartando…",
   discarded: "Rascunho descartado.",
-  deleteTitle: (name: string) => `Excluir o modelo ${name}?`,
+  deleteTitle: (name: string) => `Remover o modelo ${name}?`,
   deleteBody: "O modelo e o rascunho saem do sistema. Esta ação não pode ser desfeita.",
-  delete: "Excluir",
-  deleting: "Excluindo…",
-  deleted: "Modelo excluído.",
+  delete: "Remover",
+  deleting: "Removendo…",
+  deleted: "Modelo removido.",
 };
 
 const NAME_ERRORS: ApiErrorOptions<TemplateNameInput> = { codes: { template_name_in_use: "name" } };

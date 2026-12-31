@@ -37,13 +37,17 @@ export const BUYER = member([
 
 export function renderPage(
   ui: ReactElement,
-  { membership, searchParams }: { membership?: ActiveCompany["membership"]; searchParams?: string } = {},
+  {
+    membership,
+    company,
+    searchParams,
+  }: { membership?: ActiveCompany["membership"]; company?: ActiveCompany["company"]; searchParams?: string } = {},
 ) {
   return renderInCompany(
     <NuqsTestingAdapter hasMemory searchParams={searchParams}>
       {ui}
     </NuqsTestingAdapter>,
-    membership ? { membership } : {},
+    { membership, company },
   );
 }
 
@@ -51,16 +55,16 @@ export function serveMe(name = "Marcelino") {
   server.use(http.get("/me", ({ response }) => response(200).json({ data: aUser({ id: ME_ID, name }) })));
 }
 
-export function serveSettings(approvalRequired: boolean | "error" = false): Recorded {
+export function serveSettings(approvalRequired: boolean | "error" = false, approvalFrom: number | null = null): Recorded {
   const recorded: Recorded = { bodies: [], queries: [] };
   server.use(
     mswHttp.get(`${API_URL}/procurement/settings`, () =>
       approvalRequired === "error"
         ? HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 })
-        : HttpResponse.json({ data: { approval_required: approvalRequired } }),
+        : HttpResponse.json({ data: { approval_required: approvalRequired, approval_from: approvalFrom } }),
     ),
     mswHttp.patch(`${API_URL}/procurement/settings`, async ({ request }) => {
-      const body = (await request.json()) as { approval_required: boolean };
+      const body = (await request.json()) as { approval_required: boolean; approval_from: number | null };
       recorded.bodies.push(body);
       return HttpResponse.json({ data: body });
     }),

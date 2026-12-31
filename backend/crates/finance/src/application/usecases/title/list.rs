@@ -4,9 +4,10 @@ use uuid::Uuid;
 
 use std::collections::HashMap;
 
-use super::label_ids;
+use super::{hide_payroll, label_ids};
 
 use crate::application::repositories::traits::title_repository::{Presence, TitleFilter};
+use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{TitleDocumentsSummary, title_summaries};
 use crate::application::usecases::invalid;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
@@ -27,6 +28,7 @@ pub struct ListTitlesRequest {
     pub origin: Option<String>,
     pub origin_id: Option<Uuid>,
     pub planting_id: Option<Uuid>,
+    pub machine_id: Option<Uuid>,
     pub receipt: Option<String>,
     pub invoice: Option<String>,
     pub mismatch: Option<bool>,
@@ -36,7 +38,7 @@ pub struct ListTitlesRequest {
 }
 
 impl ListTitlesRequest {
-    pub(super) fn filter(self) -> Result<TitleFilter, UseCaseError> {
+    pub(super) fn filter(self, actor: &Actor) -> Result<TitleFilter, UseCaseError> {
         Ok(TitleFilter {
             kind: parse(self.kind.as_deref())?,
             partner_id: self.partner_id,
@@ -46,13 +48,16 @@ impl ListTitlesRequest {
             origin: parse(self.origin.as_deref())?,
             origin_id: self.origin_id,
             planting_id: self.planting_id,
+            machine_id: self.machine_id,
             receipt: parse::<Presence>(self.receipt.as_deref())?,
             invoice: parse::<Presence>(self.invoice.as_deref())
                 .map_err(|_| invalid("invoice", "Use with ou without."))?,
             mismatch: self.mismatch == Some(true),
             payroll: self.payroll,
             q: self.q.filter(|q| !q.trim().is_empty()),
+            hide_payroll: !sees_payroll(actor),
             not_charged: self.not_charged == Some(true),
+            offsettable: false,
         })
     }
 }
@@ -91,13 +96,14 @@ impl ListTitlesUseCase {
     ) -> Result<ListTitlesResponse, UseCaseError> {
         actor.require("title:read")?;
         let page = page(request.page, request.per_page)?;
-        let filter = request.filter()?;
+        let filter = request.filter(actor)?;
 
-        let titles = self
+        let mut titles = self
             .repositories
             .titles
             .list(actor.company_id(), &filter, today(), &page)
             .await?;
+        hide_payroll(&self.repositories, actor, titles.items.iter_mut().collect()).await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -106,7 +112,13 @@ impl ListTitlesUseCase {
         )
         .await?;
         let ids: Vec<Uuid> = titles.items.iter().map(Title::id).collect();
-        let documents = title_summaries(&self.repositories, actor, &ids).await?;
+        let documents = title_summaries(
+            &self.repositories,
+            self.ports.partners.as_ref(),
+            actor,
+            &ids,
+        )
+        .await?;
 
         Ok(ListTitlesResponse {
             meta: PageMeta::new(&page, titles.total),
@@ -146,6 +158,7 @@ mod tests {
             origin: None,
             origin_id: None,
             planting_id: None,
+            machine_id: None,
             receipt: None,
             invoice: None,
             mismatch: None,
@@ -210,6 +223,7 @@ mod tests {
                     version: None,
                     confirm_end_allocations: None,
                     confirm_over_contract: None,
+                    due_on: None,
                 },
             )
             .await
@@ -228,6 +242,7 @@ mod tests {
                     version: None,
                     confirm_end_allocations: None,
                     confirm_over_contract: None,
+                    due_on: None,
                 },
             )
             .await
@@ -294,6 +309,7 @@ mod tests {
                         version,
                         confirm_end_allocations: Some(true),
                         confirm_over_contract: None,
+                        due_on: None,
                     },
                 )
                 .await
@@ -373,6 +389,7 @@ mod tests {
                 created_by: None,
                 sale_id: None,
                 amount: Some(1_000),
+                due_on: None,
             })
             .unwrap();
         kit.store.seed(|state| {
@@ -486,5 +503,29 @@ mod tests {
             response.labels.planting(planting).as_deref(),
             Some("Talhão A · Soja 2025/26")
         );
+    }
+
+    #[tokio::test]
+    async fn filters_by_machine() {
+        let kit = Kit::new();
+        let machine = kit.machine("Trator azul", true);
+        let mut named = seed(&kit, TitleKind::Payable, "2999-01-10", 1_000, 0);
+        named.name_machine(Some(machine)).unwrap();
+        kit.store_title(&named);
+        seed(&kit, TitleKind::Payable, "2999-01-10", 2_000, 0);
+
+        let response = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ListTitlesRequest {
+                    machine_id: Some(machine),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data, std::slice::from_ref(&named));
+        assert_eq!(response.labels.machine(machine), Some("Trator azul"));
     }
 }

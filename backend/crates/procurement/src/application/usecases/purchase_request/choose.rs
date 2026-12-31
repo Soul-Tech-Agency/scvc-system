@@ -1,5 +1,4 @@
 use chrono::Utc;
-use shared_kernel::events::{EventEnvelope, PurchaseApprovalRequested};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -37,49 +36,6 @@ impl ChoosePurchaseRequestUseCase {
         }
     }
 
-    async fn notice(
-        &self,
-        actor: &Actor,
-        request: &PurchaseRequest,
-    ) -> Result<Vec<EventEnvelope>, UseCaseError> {
-        let Some(choice) = request.choice() else {
-            return Ok(Vec::new());
-        };
-        let mut recipient_ids: Vec<Uuid> = self
-            .ports
-            .members
-            .approvers(actor.company_id())
-            .await?
-            .into_iter()
-            .filter(|approver| Some(*approver) != actor.user_id())
-            .collect();
-        recipient_ids.sort();
-        recipient_ids.dedup();
-        if recipient_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let Some(company_name) = self.ports.companies.name(actor.company_id()).await? else {
-            return Ok(Vec::new());
-        };
-        Ok(vec![EventEnvelope::new(
-            actor,
-            &PurchaseApprovalRequested {
-                company_id: actor.company_id(),
-                company_name,
-                purchase_request_id: request.id(),
-                number: request.number().to_string(),
-                item: request.item().to_string(),
-                store_name: choice.store_name().to_string(),
-                amount: choice.amount(),
-                quote_count: i32::try_from(request.quotes().len()).unwrap_or(i32::MAX),
-                lowest: request.choice_is_lowest(),
-                reason: choice.reason().map(str::to_string),
-                chosen_by: choice.chosen_by(),
-                recipient_ids,
-            },
-        )])
-    }
-
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -94,25 +50,22 @@ impl ChoosePurchaseRequestUseCase {
         let mut purchase_request =
             find_for_purchase(&self.repositories, actor, request.id, request.version).await?;
         let settings = self.repositories.settings.get(actor.company_id()).await?;
-        purchase_request.check_choose(settings.approval_required())?;
+        let selection = Selection {
+            quote_id: request.quote_id,
+            store_name: request.store_name,
+            amount: request.amount,
+            reason: request.reason,
+        };
+        let approval_required =
+            settings.needs_approval(purchase_request.amount_to_approve(&selection));
+        purchase_request.check_choose(approval_required)?;
         quote_known(&purchase_request, request.quote_id)?;
         let before = purchase_request.clone();
-        purchase_request.choose(
-            &Selection {
-                quote_id: request.quote_id,
-                store_name: request.store_name,
-                amount: request.amount,
-                reason: request.reason,
-            },
-            settings.approval_required(),
-            actor.user_id(),
-            Utc::now(),
-        )?;
-        let events = self.notice(actor, &purchase_request).await?;
+        purchase_request.choose(&selection, approval_required, actor.user_id(), Utc::now())?;
         let action = change_action(actor, "choose", &before, &purchase_request);
         self.repositories
             .requests
-            .save(&purchase_request, &action, &events)
+            .save(&purchase_request, &action)
             .await?;
         purchase_request.saved();
 
@@ -128,10 +81,9 @@ impl ChoosePurchaseRequestUseCase {
 mod tests {
     use serde_json::Value;
     use shared_kernel::DomainError;
-    use shared_kernel::events::{Event, PurchaseApprovalRequested};
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, year};
+    use crate::application::usecases::fixtures::Kit;
     use crate::enterprise::value_objects::request_status::PurchaseRequestStatus;
 
     fn usecase(kit: &Kit) -> ChoosePurchaseRequestUseCase {
@@ -194,46 +146,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tells_the_approvers_but_not_whoever_chose() {
+    async fn without_quotes_the_store_and_the_value_typed_are_chosen() {
         let kit = Kit::new();
         kit.require_approval();
-        let (stored, [_, _, c]) = kit.quoted();
-        let (magno, marcelino, ana) = (kit.owner_id, Uuid::now_v7(), Uuid::now_v7());
-        for approver in [magno, marcelino, ana] {
-            kit.members.approver(kit.company_id, approver);
-        }
-
-        usecase(&kit)
-            .handle(
-                &kit.user(ana, &["quote:update", "purchase_approval:create"]),
-                quote(stored.id(), c, Some("Entrega no mesmo dia")),
-            )
-            .await
-            .unwrap();
-
-        let events = kit.store.events();
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].event_type, PurchaseApprovalRequested::TYPE);
-        let notice: PurchaseApprovalRequested = events[0].decode().unwrap();
-        let mut expected = vec![magno, marcelino];
-        expected.sort();
-        assert_eq!(notice.recipient_ids, expected);
-        assert_eq!(notice.company_name, "Fazenda Boa Vista");
-        assert_eq!(notice.number, format!("012/{}", year()));
-        assert_eq!(notice.item, "Cimento CP-II 50 kg");
-        assert_eq!(notice.store_name, "Loja C");
-        assert_eq!(notice.amount, 44_500);
-        assert_eq!(notice.quote_count, 3);
-        assert_eq!(notice.lowest, Some(false));
-        assert_eq!(notice.reason.as_deref(), Some("Entrega no mesmo dia"));
-        assert_eq!(notice.chosen_by, Some(ana));
-    }
-
-    #[tokio::test]
-    async fn without_quotes_the_notice_has_no_lowest() {
-        let kit = Kit::new();
-        kit.require_approval();
-        kit.members.approver(kit.company_id, kit.owner_id);
         let stored = kit.waiting();
 
         let chosen = usecase(&kit)
@@ -244,25 +159,6 @@ mod tests {
 
         assert_eq!(chosen.choice().unwrap().quote_id(), None);
         assert_eq!(chosen.choice().unwrap().amount(), 38_000);
-        let notice: PurchaseApprovalRequested = kit.store.events()[0].decode().unwrap();
-        assert_eq!(notice.quote_count, 0);
-        assert_eq!(notice.lowest, None);
-    }
-
-    #[tokio::test]
-    async fn when_only_whoever_chose_can_approve_nothing_is_sent() {
-        let kit = Kit::new();
-        kit.require_approval();
-        kit.members.approver(kit.company_id, kit.owner_id);
-        let (stored, [_, b, _]) = kit.quoted();
-
-        usecase(&kit)
-            .handle(&kit.owner(), quote(stored.id(), b, None))
-            .await
-            .unwrap();
-
-        assert!(kit.store.events().is_empty());
-        assert_eq!(kit.store.actions().len(), 1);
     }
 
     #[tokio::test]
@@ -275,6 +171,44 @@ mod tests {
             .await;
 
         assert_eq!(rule_code(result), "approval_not_required");
+    }
+
+    #[tokio::test]
+    async fn only_a_purchase_from_the_amount_on_goes_to_approval() {
+        let kit = Kit::new();
+        kit.require_approval_from(43_000);
+        let (stored, [a, b, _]) = kit.quoted();
+        let waiting = kit.new_request(30, "Areia");
+        kit.seed(&waiting);
+
+        let below = usecase(&kit)
+            .handle(&kit.owner(), quote(stored.id(), b, None))
+            .await;
+        let typed_below = usecase(&kit)
+            .handle(&kit.owner(), typed(waiting.id()))
+            .await;
+        let at = usecase(&kit)
+            .handle(&kit.owner(), quote(stored.id(), a, Some("Entrega")))
+            .await
+            .unwrap()
+            .data;
+        let typed_at = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                ChoosePurchaseRequestRequest {
+                    amount: Some(43_000),
+                    ..typed(waiting.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(rule_code(below), "approval_not_required");
+        assert_eq!(rule_code(typed_below), "approval_not_required");
+        assert_eq!(at.choice().unwrap().amount(), 43_000);
+        assert_eq!(at.status(), PurchaseRequestStatus::AwaitingApproval);
+        assert_eq!(typed_at.status(), PurchaseRequestStatus::AwaitingApproval);
     }
 
     #[tokio::test]
@@ -356,7 +290,6 @@ mod tests {
             PurchaseRequestStatus::Quoting
         );
         assert!(kit.store.actions().is_empty());
-        assert!(kit.store.events().is_empty());
     }
 
     #[tokio::test]
@@ -548,37 +481,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn without_the_company_name_the_choice_is_saved_and_nobody_is_told() {
+    async fn a_caller_without_a_user_chooses() {
         let kit = Kit::new();
         kit.require_approval();
-        kit.members.approver(kit.company_id, kit.owner_id);
-        let (stored, [_, b, _]) = kit.quoted();
-        let ports = Ports {
-            companies: std::sync::Arc::new(
-                crate::application::ports::fakes::company_directory::FakeCompanyDirectory::default(
-                ),
-            ),
-            ..kit.ports.clone()
-        };
-
-        let chosen = ChoosePurchaseRequestUseCase::new(kit.repositories.clone(), ports)
-            .handle(&kit.member(&["quote:update"]), quote(stored.id(), b, None))
-            .await
-            .unwrap()
-            .data;
-
-        assert_eq!(chosen.status(), PurchaseRequestStatus::AwaitingApproval);
-        assert!(kit.store.events().is_empty());
-        assert_eq!(kit.store.actions().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_caller_without_a_user_chooses_and_tells_every_approver() {
-        let kit = Kit::new();
-        kit.require_approval();
-        let (magno, marcelino) = (kit.owner_id, Uuid::now_v7());
-        kit.members.approver(kit.company_id, magno);
-        kit.members.approver(kit.company_id, marcelino);
         let (stored, [_, b, _]) = kit.quoted();
 
         let chosen = usecase(&kit)
@@ -590,12 +495,7 @@ mod tests {
             .unwrap()
             .data;
 
+        assert_eq!(chosen.status(), PurchaseRequestStatus::AwaitingApproval);
         assert_eq!(chosen.choice().unwrap().chosen_by(), None);
-        let notice: PurchaseApprovalRequested = kit.store.events()[0].decode().unwrap();
-        let mut expected = vec![magno, marcelino];
-        expected.sort();
-        assert_eq!(notice.recipient_ids, expected);
-        assert_eq!(notice.chosen_by, None);
-        assert_eq!(notice.lowest, Some(true));
     }
 }

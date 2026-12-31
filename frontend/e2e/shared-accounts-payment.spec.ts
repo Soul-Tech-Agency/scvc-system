@@ -90,7 +90,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
     await option.click();
     await expect(select).toContainText(`Cartão SCVC · ${OTHER}`);
     await expect(dialog.getByText("Conta de outra companhia")).toBeVisible();
-    await expect(dialog.getByText(`A ${OTHER} vê a descrição desta conta: «Energia de setembro».`)).toBeVisible();
+    await expect(dialog.getByText(`A ${OTHER} vê a descrição desta conta: “Energia de setembro”.`)).toBeVisible();
     await expect(dialog.getByText(`Sai da conta Cartão SCVC da ${OTHER}: R$ 1.840,00`).first()).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     await dialog.getByRole("button", { name: "Dar baixa" }).click();
@@ -278,6 +278,7 @@ test.describe("B side: conta page label and estorno (AC-10, AC-11, AC-28, AC-31)
     await expect(confirm.getByRole("button", { name: "Cancelar" })).toBeFocused();
     await expect(confirm.getByText(/sai da conta Cartão SCVC da Fazenda São Carlos/)).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
+    await confirm.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
     await confirm.getByRole("button", { name: "Estornar baixa" }).click();
     await expect(page.getByText("Baixa estornada.")).toBeVisible();
     expect(calls).toEqual([PAYMENT_ID]);
@@ -294,6 +295,7 @@ test.describe("B side: conta page label and estorno (AC-10, AC-11, AC-28, AC-31)
       await open(page, paid({ "DELETE /intercompany-payments/*": () => failure(status, code, message) }));
       await page.getByRole("button", { name: "Estornar a baixa de 11/11/2026" }).click();
       const confirm = page.getByRole("alertdialog");
+      await confirm.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
       await confirm.getByRole("button", { name: "Estornar baixa" }).click();
       await expect(confirm.getByText(message)).toBeVisible();
       if (extra) await expect(confirm.getByText(extra)).toBeVisible();
@@ -308,6 +310,7 @@ test.describe("B side: conta page label and estorno (AC-10, AC-11, AC-28, AC-31)
   test("estorno 404 closes with the gone toast", async ({ page }) => {
     await open(page, paid({ "DELETE /intercompany-payments/*": () => failure(404, "not_found", "x") }));
     await page.getByRole("button", { name: "Estornar a baixa de 11/11/2026" }).click();
+    await page.getByRole("alertdialog").getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
     await page.getByRole("alertdialog").getByRole("button", { name: "Estornar baixa" }).click();
     await expect(page.getByText("Essa baixa não existe mais.")).toBeVisible();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -340,7 +343,7 @@ test.describe("A side: statement label and Estornar pagamento (AC-11, AC-30, AC-
       ...extra,
     });
 
-  test("label, origin line, owner menu (Estornar pagamento, Remover disabled with hint, no Corrigir)", async ({ page }) => {
+  test("label, origin line, owner menu (Estornar pagamento, Estornar disabled with hint, no Corrigir)", async ({ page }) => {
     await open(page, statement(), "/financeiro/lancamentos");
     await expect(page.getByText("Pagamento da Cerealista Pioneiro: Energia de setembro").first()).toBeVisible();
     await expect(page.getByText(/Pago para a Cerealista Pioneiro · cria uma conta a receber/).first()).toBeVisible();
@@ -348,7 +351,7 @@ test.describe("A side: statement label and Estornar pagamento (AC-11, AC-30, AC-
     await page.getByRole("button", { name: /Ações do lançamento/ }).first().click();
     await expect(page.getByRole("menuitem", { name: "Estornar pagamento", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Corrigir" })).toHaveCount(0);
-    await expect(page.getByRole("menuitem", { name: /Remover/ })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: /^Estornar\s*Vem de um pagamento/ })).toBeDisabled();
   });
 
   test("owner reverses from A: dialog title, DELETE, toast", { tag: "@visual" }, async ({ page }) => {
@@ -359,6 +362,7 @@ test.describe("A side: statement label and Estornar pagamento (AC-11, AC-30, AC-
     const confirm = page.getByRole("alertdialog", { name: "Estornar o pagamento da Cerealista Pioneiro?" });
     await expect(confirm.getByRole("button", { name: "Cancelar" })).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
+    await confirm.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
     await confirm.getByRole("button", { name: "Estornar pagamento" }).click();
     await expect(page.getByText("Pagamento estornado.")).toBeVisible();
     expect(calls).toEqual([PAYMENT_ID]);
@@ -376,6 +380,7 @@ test.describe("A side: statement label and Estornar pagamento (AC-11, AC-30, AC-
     await page.getByRole("button", { name: /Ações do lançamento/ }).first().click();
     await page.getByRole("menuitem", { name: "Estornar pagamento", exact: true }).click();
     const confirm = page.getByRole("alertdialog");
+    await confirm.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
     await confirm.getByRole("button", { name: "Estornar pagamento" }).click();
     await expect(confirm.getByText("A outra companhia foi excluída; este pagamento não pode mais ser estornado.")).toBeVisible();
     await expect(confirm.getByRole("button", { name: "Fechar" })).toBeVisible();

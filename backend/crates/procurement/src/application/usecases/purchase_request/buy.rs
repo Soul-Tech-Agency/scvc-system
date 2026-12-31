@@ -53,7 +53,15 @@ impl BuyPurchaseRequestUseCase {
         let mut purchase_request =
             find_for_purchase(&self.repositories, actor, request.id, request.version).await?;
         let settings = self.repositories.settings.get(actor.company_id()).await?;
-        purchase_request.check_buy(settings.approval_required())?;
+        let selection = Selection {
+            quote_id: request.quote_id,
+            store_name: request.store_name,
+            amount: request.amount,
+            reason: request.reason,
+        };
+        let approval_required =
+            settings.needs_approval(purchase_request.amount_to_approve(&selection));
+        purchase_request.check_buy(approval_required)?;
         if !purchase_request.buys_approved_choice() {
             quote_known(&purchase_request, request.quote_id)?;
         }
@@ -61,16 +69,11 @@ impl BuyPurchaseRequestUseCase {
         let now = Utc::now();
         purchase_request.buy(
             &Purchase {
-                selection: Selection {
-                    quote_id: request.quote_id,
-                    store_name: request.store_name,
-                    amount: request.amount,
-                    reason: request.reason,
-                },
+                selection,
                 bought_on: request.bought_on,
                 bought_by: request.bought_by,
             },
-            settings.approval_required(),
+            approval_required,
             actor.user_id(),
             date_of(now),
             now,
@@ -78,7 +81,7 @@ impl BuyPurchaseRequestUseCase {
         let action = change_action(actor, "buy", &before, &purchase_request);
         self.repositories
             .requests
-            .save(&purchase_request, &action, &[])
+            .save(&purchase_request, &action)
             .await?;
         purchase_request.saved();
 
@@ -234,6 +237,74 @@ mod tests {
             .await;
 
         assert_eq!(rule_code(result), "approval_required");
+    }
+
+    #[tokio::test]
+    async fn a_purchase_below_the_amount_is_bought_without_approval() {
+        let kit = Kit::new();
+        kit.require_approval_from(43_000);
+        let (stored, [a, b, _]) = kit.quoted();
+        let typed = kit.waiting();
+        let of_quote = |quote_id| BuyPurchaseRequestRequest {
+            quote_id: Some(quote_id),
+            reason: Some("Entrega".to_string()),
+            ..buy(stored.id())
+        };
+        let of_value = |amount| BuyPurchaseRequestRequest {
+            store_name: Some("Agropecuária São José".to_string()),
+            amount: Some(amount),
+            ..buy(typed.id())
+        };
+
+        let at = usecase(&kit).handle(&kit.owner(), of_quote(a)).await;
+        let typed_at = usecase(&kit).handle(&kit.owner(), of_value(43_000)).await;
+        let below = usecase(&kit)
+            .handle(&kit.owner(), of_quote(b))
+            .await
+            .unwrap()
+            .data;
+        let typed_below = usecase(&kit)
+            .handle(&kit.owner(), of_value(42_999))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(rule_code(at), "approval_required");
+        assert_eq!(rule_code(typed_at), "approval_required");
+        assert_eq!(below.status(), PurchaseRequestStatus::Bought);
+        assert_eq!(typed_below.status(), PurchaseRequestStatus::Bought);
+    }
+
+    #[tokio::test]
+    async fn an_amount_typed_beside_the_quotes_does_not_avoid_the_approval() {
+        let kit = Kit::new();
+        kit.require_approval_from(43_000);
+        let (stored, [a, _, _]) = kit.quoted();
+
+        let beside_a_quote = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                BuyPurchaseRequestRequest {
+                    quote_id: Some(a),
+                    amount: Some(1),
+                    reason: Some("Entrega".to_string()),
+                    ..buy(stored.id())
+                },
+            )
+            .await;
+        let without_the_quote = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                BuyPurchaseRequestRequest {
+                    store_name: Some("Loja Z".to_string()),
+                    amount: Some(1),
+                    ..buy(stored.id())
+                },
+            )
+            .await;
+
+        assert_eq!(rule_code(beside_a_quote), "approval_required");
+        assert_eq!(rule_code(without_the_quote), "approval_required");
     }
 
     #[tokio::test]
@@ -510,7 +581,6 @@ mod tests {
                 .contains(&"/bought/bought_by".to_string())
         );
         assert!(action.subject_ids.is_empty());
-        assert!(kit.store.events().is_empty());
     }
 
     #[tokio::test]

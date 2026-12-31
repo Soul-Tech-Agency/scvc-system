@@ -61,6 +61,7 @@ impl ReactivateTemplateUseCase {
         let state = load(repository, actor, request.id).await?;
         Ok(ReactivateTemplateResponse {
             data: TemplateDetails {
+                draft_unreadable: false,
                 state,
                 show_draft: true,
                 show_issued_count: true,

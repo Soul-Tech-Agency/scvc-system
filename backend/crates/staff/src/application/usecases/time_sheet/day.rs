@@ -5,14 +5,14 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{SheetSources, adjusted_punches, punch_ids};
+use super::{SheetSources, adjusted_punches, punch_ids, told_of_absences};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::usecases::{closed_months_of, unique};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::value_objects::calendar::{date_of, end_of, start_of};
 use crate::enterprise::value_objects::collation::collation_key;
-use crate::enterprise::value_objects::employment_kind::EmploymentKind;
+use crate::enterprise::value_objects::expected_hours::ExpectedHours;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::time_sheet::{SheetDay, sheet_days};
 
@@ -36,6 +36,7 @@ pub struct DayToCheck {
     pub date: NaiveDate,
     pub long_pair: bool,
     pub incomplete: bool,
+    pub chosen_role: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +82,12 @@ impl GetTimeSheetDayUseCase {
         let date = request.date.unwrap_or(today);
         let check_from = today - Duration::days(DAYS_TO_CHECK - 1);
         let company_id = actor.company_id();
+        let oldest_role = self
+            .sources
+            .punches
+            .oldest_role_to_check(company_id)
+            .await?
+            .map_or(check_from, date_of);
 
         let employees = self.employee_repository.all(company_id).await?;
         let ids: Vec<Uuid> = employees.iter().map(Employee::id).collect();
@@ -92,7 +99,7 @@ impl GetTimeSheetDayUseCase {
                 .for_pairing(
                     company_id,
                     &ids,
-                    start_of(date.min(check_from)),
+                    start_of(date.min(check_from).min(oldest_role)),
                     Some(end_of(date.max(today)) + Duration::hours(24)),
                 )
                 .await?
@@ -105,6 +112,12 @@ impl GetTimeSheetDayUseCase {
                 .push(punch);
         }
         let closed = closed_months_of(self.sources.closings.as_ref(), company_id, &ids).await?;
+        let schedules = self
+            .sources
+            .schedules
+            .of_employees(company_id, &ids)
+            .await?;
+        let absences = self.sources.absences.of_employees(company_id, &ids).await?;
         let partner_ids = unique(employees.iter().map(Employee::partner_id));
         let names: HashMap<Uuid, String> = if partner_ids.is_empty() {
             HashMap::new()
@@ -130,26 +143,47 @@ impl GetTimeSheetDayUseCase {
                 &months,
                 now,
             );
-            for (day, line) in book.range(check_from..=today) {
-                if (line.has_long_pair() || line.incomplete()) && !months.contains(Month::of(*day))
-                {
+            for (day, line) in book.range(..=today) {
+                let adjustable = *day >= check_from && !months.contains(Month::of(*day));
+                let long_pair = adjustable && line.has_long_pair();
+                let incomplete = adjustable && line.incomplete();
+                let chosen_role = line.has_role_to_check();
+                if long_pair || incomplete || chosen_role {
                     to_check.push(DayToCheck {
                         employee_id: employee.id(),
                         employee_name: name.clone(),
                         date: *day,
-                        long_pair: line.has_long_pair(),
-                        incomplete: line.incomplete(),
+                        long_pair,
+                        incomplete,
+                        chosen_role,
                     });
                 }
             }
             let day = book.remove(&date).unwrap_or_else(|| SheetDay::empty(date));
-            let shown = employee.works_on(date)
-                && (employee.kind() == EmploymentKind::Registered || day.has_punches());
+            let shown =
+                employee.works_on(date) && (employee.shows_without_punches() || day.has_punches());
             if shown {
+                let his_schedules = schedules
+                    .iter()
+                    .filter(|schedule| schedule.employee_id() == employee.id())
+                    .cloned()
+                    .collect();
+                let his_absences: Vec<_> = absences
+                    .iter()
+                    .filter(|absence| absence.employee_id() == employee.id())
+                    .copied()
+                    .collect();
+                let expected =
+                    ExpectedHours::new(&employee, his_schedules, &his_absences).of_day(date);
+                let day = day.expecting(expected, today);
                 listed.push(DayEmployee {
                     employee,
                     name,
-                    day,
+                    day: if told_of_absences(actor) {
+                        day
+                    } else {
+                        day.hours_only()
+                    },
                 });
             }
         }
@@ -184,10 +218,15 @@ impl GetTimeSheetDayUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{World, date, days_ago, member, owner};
+    use crate::application::usecases::fixtures::{
+        FULL_WEEK, World, at, date, days_ago, integration, member, owner,
+    };
+    use crate::enterprise::entities::employee::NewEmployee;
     use crate::enterprise::entities::time_sheet_closing::{
         TimeSheetClosing, TimeSheetClosingRecord,
     };
+    use crate::enterprise::value_objects::pairing::PunchRole;
+    use crate::enterprise::value_objects::time_sheet::DaySituation;
 
     fn usecase(world: &World) -> GetTimeSheetDayUseCase {
         GetTimeSheetDayUseCase::new(world.store.clone(), world.sources())
@@ -244,6 +283,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_choice_of_each_person_says_who_shows_without_a_punch() {
+        let world = World::new();
+        let day = days_ago(3);
+        world.store.update_employee(world.antonio.id(), |antonio| {
+            antonio.change_expected_to_punch(Some(true));
+        });
+        for name in [world.jose.id(), world.maria.id()] {
+            world.store.update_employee(name, |employee| {
+                employee.change_expected_to_punch(Some(false));
+            });
+        }
+        world.punches(&world.jose, day, &["07:00", "16:00"]);
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: Some(day) },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            names(&view),
+            ["Antônio Lima", "José da Silva"],
+            "the diarista shows as absent, and who punched always appears"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pj_without_a_punch_appears_only_when_chosen_for_him() {
+        let world = World::new();
+        let carlos = Employee::new(NewEmployee {
+            company_id: world.company_id,
+            partner_id: world.carlos_partner,
+            kind: Some("contractor"),
+            user_id: None,
+            job_title: Some("Operador"),
+            admitted_on: Some(date("2024-03-01")),
+            notes: None,
+        })
+        .unwrap();
+        world.store.add_employee(carlos.clone());
+
+        for (choice, shown) in [(None, false), (Some(true), true), (Some(false), false)] {
+            world.store.update_employee(carlos.id(), |carlos| {
+                carlos.change_expected_to_punch(choice);
+            });
+
+            let view = usecase(&world)
+                .handle(
+                    &owner(world.company_id),
+                    GetTimeSheetDayRequest {
+                        date: Some(days_ago(3)),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(names(&view).contains(&"Carlos Pereira"), shown);
+        }
+    }
+
+    #[tokio::test]
     async fn an_employee_not_current_on_the_date_is_left_out() {
         let world = World::new();
         world.store.update_employee(world.maria.id(), |maria| {
@@ -290,6 +394,7 @@ mod tests {
                     date: days_ago(2),
                     long_pair: true,
                     incomplete: false,
+                    chosen_role: false,
                 },
                 DayToCheck {
                     employee_id: world.jose.id(),
@@ -297,6 +402,7 @@ mod tests {
                     date: days_ago(5),
                     long_pair: false,
                     incomplete: true,
+                    chosen_role: false,
                 },
             ]
         );
@@ -325,6 +431,52 @@ mod tests {
             .iter()
             .map(|check| check.employee_id)
             .collect()
+    }
+
+    #[tokio::test]
+    async fn a_role_the_employee_picked_is_to_check() {
+        let world = World::new();
+        world.punch_choosing(&world.jose, at(days_ago(2), "07:00"), PunchRole::Entrada);
+        world.punch(&world.jose, at(days_ago(2), "11:00"));
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: None },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(view.to_check.len(), 1);
+        assert!(view.to_check[0].chosen_role);
+        assert!(!view.to_check[0].incomplete);
+    }
+
+    #[tokio::test]
+    async fn a_picked_role_stays_to_check_in_a_closed_month_and_past_the_thirty_days() {
+        let world = World::new();
+        for day in [days_ago(2), days_ago(70)] {
+            world.punch_choosing(&world.jose, at(day, "07:00"), PunchRole::Entrada);
+            closed_on(&world, &world.jose, Month::of(day));
+        }
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: None },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            view.to_check
+                .iter()
+                .map(|check| (check.date, check.chosen_role, check.incomplete))
+                .collect::<Vec<_>>(),
+            [(days_ago(2), true, false), (days_ago(70), true, false)]
+        );
     }
 
     #[tokio::test]
@@ -479,6 +631,56 @@ mod tests {
             .unwrap();
         assert_eq!(antonio.day.minutes(), 0);
         assert_eq!(antonio.day.disregarded().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn each_one_has_what_explains_his_own_day() {
+        let world = World::new();
+        world.schedule(&world.jose, "2026-10-01", FULL_WEEK);
+        world.absence(&world.maria, "vacation", "2026-10-12", "2026-10-16");
+        world.punches(&world.jose, date("2026-10-14"), &["08:00", "17:00"]);
+        let usecase = usecase(&world);
+        let actor = member(world.company_id, &["time_punch:read"]);
+
+        for (day, jose, maria) in [
+            ("2026-10-09", Some(DaySituation::Missing), None),
+            (
+                "2026-10-12",
+                Some(DaySituation::Holiday),
+                Some(DaySituation::Vacation),
+            ),
+            (
+                "2026-10-13",
+                Some(DaySituation::Missing),
+                Some(DaySituation::Vacation),
+            ),
+            ("2026-10-14", None, Some(DaySituation::Vacation)),
+            ("2026-10-18", None, None),
+        ] {
+            let request = GetTimeSheetDayRequest {
+                date: Some(date(day)),
+            };
+            let view = usecase.handle(&actor, request).await.unwrap().data;
+
+            assert_eq!(names(&view), ["José da Silva", "Maria Souza"]);
+            let situations: Vec<Option<DaySituation>> = view
+                .employees
+                .iter()
+                .map(|listed| listed.day.situation())
+                .collect();
+            assert_eq!(situations, [jose, maria], "{day}");
+        }
+        let vacation = GetTimeSheetDayRequest {
+            date: Some(date("2026-10-13")),
+        };
+        let key = integration(world.company_id, &["time_punch:read"]);
+        let view = usecase.handle(&key, vacation).await.unwrap().data;
+        assert_eq!(view.employees.len(), 2);
+        assert!(
+            view.employees
+                .iter()
+                .all(|listed| listed.day.situation().is_none())
+        );
     }
 
     #[tokio::test]

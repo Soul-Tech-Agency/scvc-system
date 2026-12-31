@@ -1,6 +1,7 @@
 import { formatDateTimeText, formatTime } from "@/lib/formatters";
 
 import type { Adjustment, TimePunch } from "../api/time-clock";
+import { ROLE_LABELS } from "./time";
 
 export const REMOVED_MANAGER = "Gestor removido";
 
@@ -27,8 +28,17 @@ export function disregardOf(punch: TimePunch): Adjustment | null {
   return punch.adjustments.find((adjustment) => adjustment.kind === "disregard") ?? null;
 }
 
+function roleLines(punch: TimePunch, who: string): string[] {
+  if (!punch.chosen_role) return [];
+  const chosen = `${who} ${ROLE_LABELS[punch.chosen_role]}, diferente da sugestão do sistema.`;
+  const check = punch.role_check;
+  if (!check) return [`${chosen} Falta conferir.`];
+  const reason = check.reason ? ` Motivo: ${check.reason}.` : "";
+  return [`${chosen} ${check.accepted ? "Escolha aceita" : "Voltou à ordem do sistema"} em ${formatDateTimeText(check.at)}.${reason}`];
+}
+
 export function employeeLines(punch: TimePunch): string[] {
-  return newestFirst(punch).flatMap((adjustment) => {
+  const lines = newestFirst(punch).flatMap((adjustment) => {
     const reason = `Motivo: ${adjustment.reason}`;
     if (adjustment.kind === "add") return [`Incluído por ${who(adjustment)} em ${when(adjustment)}. ${reason}.`];
     if (adjustment.kind === "change") {
@@ -38,6 +48,7 @@ export function employeeLines(punch: TimePunch): string[] {
     }
     return [];
   });
+  return [...roleLines(punch, "Você escolheu"), ...lines];
 }
 
 export function managerLines(punch: TimePunch): string[] {
@@ -54,5 +65,5 @@ export function managerLines(punch: TimePunch): string[] {
     if (adjustment.kind === "disregard") return `Desconsiderada por ${who(adjustment)} em ${when(adjustment)}. ${reason}`;
     return `${formatTime(adjustment.before)} → ${formatTime(adjustment.after)} · ${who(adjustment)} · ${when(adjustment).replace(" às ", " ")}. ${reason}`;
   });
-  return origin ? [origin, ...lines] : lines;
+  return [...(origin ? [origin] : []), ...roleLines(punch, "O funcionário escolheu"), ...lines];
 }

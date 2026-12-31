@@ -16,8 +16,14 @@ use crate::application::repositories::traits::bank_statement_repository::{
     CloseRecord, SystemEntry, SystemOrigin,
 };
 use crate::application::usecases::fixtures::{assert_text_is_absent, date, owner};
+use crate::enterprise::entities::intercompany_payment::{
+    AccountSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
+};
+use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::statement::close_check::{AccountState, CloseBlock};
 use crate::enterprise::statement::reconcile::{Exclusion, MAX_SYSTEM_ROWS, MatchKind};
+use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 const JULY: &str = "2026-07-01";
 const READS: [&str; 2] = [TRANSACTION_READ, ACCOUNT_READ];
@@ -227,6 +233,75 @@ async fn suggests_two_candidates_and_matches_neither() {
     expected.sort();
     assert_eq!(suggestions, expected);
     assert_eq!(view.missing_in_statement.len(), 2);
+}
+
+#[tokio::test]
+async fn names_a_payroll_payment_for_another_company_only_to_who_sees_the_payroll() {
+    let bench = with_sample().await;
+    let payment_id = Uuid::now_v7();
+    for (day, amount) in [("2026-07-25", 4_700), ("2026-07-10", 900)] {
+        let transaction = Transaction::new(TransactionDraft {
+            company_id: bench.company_id,
+            account_id: bench.account.id(),
+            direction: CashDirection::Out,
+            amount,
+            occurred_on: date(day),
+            description: "Peças do secador",
+            origin: TransactionOrigin::Intercompany(payment_id),
+        })
+        .unwrap();
+        bench.add_entry(SystemEntry {
+            id: transaction.id(),
+            description: transaction.description().to_string(),
+            ..entry(day, -amount)
+        });
+        bench
+            .sharing
+            .seed(|state| state.transactions.push(transaction));
+    }
+    bench.add_entry(entry("2026-07-11", -300));
+    let payment = IntercompanyPayment::new(IntercompanyPaymentData {
+        id: payment_id,
+        link_id: None,
+        expense: None,
+        account: Some(AccountSide {
+            company_id: bench.company_id,
+            account_id: bench.account.id(),
+            transaction_id: Uuid::now_v7(),
+            receivable_title_id: Uuid::now_v7(),
+        }),
+        snapshots: PaymentSnapshots {
+            expense_company_name: "Fazenda Exemplo".to_string(),
+            account_company_name: "Cerealista Exemplo".to_string(),
+            account_name: "Banco".to_string(),
+            description: "Peças do secador".to_string(),
+        },
+        net_amount: 4_700,
+        settled_on: date("2026-07-25"),
+        payroll: Some(true),
+        created_by: Uuid::now_v7(),
+        created_at: Utc::now(),
+        reversal: None,
+    });
+    bench
+        .sharing
+        .seed(|state| state.intercompany_payments.push(payment));
+
+    for (actor, text) in [
+        (bench.reconciler(&[]), "Pagamento de pessoal"),
+        (bench.reconciler(&["payroll:read"]), "Peças do secador"),
+    ] {
+        let view = bench.read(&actor).await.unwrap().data;
+
+        let matched = &view.matched[0].transactions[0].entry;
+        assert_eq!(matched.description, text);
+        let missing: Vec<&str> = view
+            .missing_in_statement
+            .iter()
+            .map(|row| row.entry.description.as_str())
+            .collect();
+        assert_eq!(missing, [text, "Tarifa"]);
+    }
 }
 
 #[tokio::test]
@@ -646,6 +721,31 @@ async fn undoing_a_manual_match_returns_both_sides_to_the_lists() {
     assert!(bench.matches().is_empty());
     assert_eq!(view.missing_in_system.len(), 1);
     assert_eq!(view.missing_in_statement.len(), 1);
+}
+
+#[tokio::test]
+async fn undoing_a_manual_match_never_lets_the_system_pair_it_again() {
+    let bench = with_sample().await;
+    let fee = bench.add_entry(entry("2026-07-27", -4_700));
+    let line = bench.line_id();
+    bench
+        .create_match(&bench.owner(), vec![line], vec![fee])
+        .await
+        .unwrap();
+    let match_id = bench.matches()[0].id;
+
+    bench.remove_match(&bench.owner(), match_id).await.unwrap();
+
+    assert_eq!(
+        bench.exclusions(),
+        vec![Exclusion {
+            line_id: line,
+            transaction_id: fee
+        }]
+    );
+    let again = bench.read(&bench.owner()).await.unwrap().data;
+    assert!(again.matched.is_empty());
+    assert_eq!(again.missing_in_statement.len(), 1);
 }
 
 #[tokio::test]

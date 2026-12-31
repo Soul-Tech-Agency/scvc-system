@@ -91,6 +91,37 @@ impl World {
         id
     }
 
+    /// The purchase, its account and its entry in the stock.
+    async fn input_purchase(&self) -> (String, String, Uuid) {
+        let product = self
+            .created(
+                "/products",
+                json!({ "name": "Cimento", "category": "other", "unit": "unit" }),
+            )
+            .await;
+        let purchase = self
+            .created(
+                "/input-purchases",
+                json!({ "supplier_id": self.supplier, "purchased_on": today(),
+                    "category_id": self.category,
+                    "items": [{ "product_id": product, "quantity": 10, "cost": TOTAL }],
+                    "installments": [{ "due_on": today(), "amount": TOTAL }] }),
+            )
+            .await;
+        let entry = self
+            .api
+            .after_delivery("SELECT id FROM inventory.movements")
+            .await;
+        let title: Uuid = sqlx::query_scalar(
+            "SELECT id FROM finance.titles WHERE origin = 'input_purchase' AND origin_id = $1::uuid",
+        )
+        .bind(&purchase)
+        .fetch_one(&self.api.pool)
+        .await
+        .unwrap();
+        (purchase, title.to_string(), entry)
+    }
+
     async fn payable(&self) -> String {
         self.created(
             "/titles",
@@ -222,46 +253,21 @@ async fn ac14c_a_removed_account_has_no_payment_and_the_undone_expense_stays_und
 }
 
 #[sqlx::test]
-async fn ac14c_a_reverted_input_purchase_answers_for_the_account_it_keeps(pool: PgPool) {
+async fn ac14c_an_input_purchase_paid_between_its_reversal_and_the_answer_keeps_the_account(
+    pool: PgPool,
+) {
     let world = World::start(pool).await;
     let request = world.bought().await;
-    let product = world
-        .created(
-            "/products",
-            json!({ "name": "Cimento", "category": "other", "unit": "unit" }),
-        )
+    let (purchase, title, entry) = world.input_purchase().await;
+    world
+        .tell(&request, "input_purchase", &purchase, true)
         .await;
-    let purchase = world
-        .ok(
-            "POST",
-            "/input-purchases",
-            Some(
-                json!({ "supplier_id": world.supplier, "purchased_on": today(),
-                "category_id": world.category,
-                "items": [{ "product_id": product, "quantity": 10, "cost": TOTAL }],
-                "installments": [{ "due_on": today(), "amount": TOTAL }] }),
-            ),
-        )
-        .await;
-    let purchase = purchase["id"].as_str().unwrap();
-    world.tell(&request, "input_purchase", purchase, true).await;
     let open = world.expense(&request).await;
-    let title: Uuid = sqlx::query_scalar(
-        "SELECT id FROM finance.titles WHERE origin = 'input_purchase' AND origin_id = $1::uuid",
-    )
-    .bind(purchase)
-    .fetch_one(&world.api.pool)
-    .await
-    .unwrap();
-    world.pay(&title.to_string(), 25_000).await;
-    let entry: Uuid = sqlx::query_scalar("SELECT id FROM inventory.movements")
-        .fetch_one(&world.api.pool)
-        .await
-        .unwrap();
 
     world
         .ok("POST", &format!("/movements/{entry}/reverse"), None)
         .await;
+    world.pay(&title, 25_000).await;
     let status: String = world
         .api
         .after_delivery("SELECT status FROM finance.input_purchases")
@@ -272,6 +278,76 @@ async fn ac14c_a_reverted_input_purchase_answers_for_the_account_it_keeps(pool: 
     let reverted = world.expense(&request).await;
     assert_eq!(reverted["origin"], "input_purchase");
     assert_eq!(reverted["payment"], "partial");
+}
+
+#[sqlx::test]
+async fn a_paid_input_purchase_is_undone_only_after_its_payment_is_reversed(pool: PgPool) {
+    let world = World::start(pool).await;
+    let (_, title, entry) = world.input_purchase().await;
+    let settlement = world
+        .created(
+            "/settlements",
+            json!({ "title_id": title, "installment_number": 1, "account_id": world.account,
+                "amount": 25_000, "settled_on": today() }),
+        )
+        .await;
+    let reverse = format!("/movements/{entry}/reverse");
+
+    let (status, refused) = world.call("POST", &reverse, None).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "title_has_settlements");
+    assert_eq!(
+        refused["error"]["details"],
+        json!([{ "path": "title_id", "message": title },
+            { "path": "title_kind", "message": "payable" }])
+    );
+    let written: i64 = world
+        .api
+        .after_delivery("SELECT count(*) FROM inventory.movements")
+        .await;
+    assert_eq!(written, 1);
+
+    world
+        .ok(
+            "DELETE",
+            &format!("/settlements/{settlement}"),
+            Some(json!({ "reason": "Pagamento devolvido." })),
+        )
+        .await;
+    world.ok("POST", &reverse, None).await;
+    let status: String = world
+        .api
+        .after_delivery("SELECT status FROM finance.input_purchases")
+        .await;
+    assert_eq!(status, "canceled");
+}
+
+/// The receipt is marked by hand: finance registers none yet.
+#[sqlx::test]
+async fn one_receipt_of_a_paid_input_purchase_goes_back_and_the_purchase_stays(pool: PgPool) {
+    let world = World::start(pool).await;
+    let (_, title, entry) = world.input_purchase().await;
+    sqlx::query("UPDATE inventory.movements SET input_receipt_id = $1 WHERE id = $2")
+        .bind(Uuid::now_v7())
+        .bind(entry)
+        .execute(&world.api.pool)
+        .await
+        .unwrap();
+    world.pay(&title, 25_000).await;
+    let reverse = format!("/movements/{entry}/reverse");
+    let undo = |scope: &str| Some(json!({ "scope": scope, "reason": "Nota trocada" }));
+
+    let (_, whole) = world.call("POST", &reverse, undo("purchase")).await;
+    let one = world.ok("POST", &reverse, undo("receipt")).await;
+
+    assert_eq!(whole["error"]["code"], "title_has_settlements");
+    assert!(one["reversed_by_id"].is_string(), "{one}");
+    let status: String = world
+        .api
+        .after_delivery("SELECT status FROM finance.input_purchases")
+        .await;
+    assert_eq!(status, "registered");
 }
 
 #[sqlx::test]

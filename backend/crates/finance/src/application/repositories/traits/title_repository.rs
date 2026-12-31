@@ -10,6 +10,15 @@ use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
+/// Who inserted the title; a title with none was written before this or by the system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleAuthor {
+    User(Uuid),
+    /// The assistant, at this member's request.
+    Assistant(Uuid),
+    Integration,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleStatusFilter {
     Open,
@@ -72,6 +81,7 @@ pub struct TitleFilter {
     pub origin: Option<TitleOriginKind>,
     pub origin_id: Option<Uuid>,
     pub planting_id: Option<Uuid>,
+    pub machine_id: Option<Uuid>,
     /// Derived from the documents, Folha-restricted ones included (ADR 0016 Decision 9).
     pub receipt: Option<Presence>,
     pub invoice: Option<Presence>,
@@ -79,10 +89,18 @@ pub struct TitleFilter {
     /// `Some(false)` leaves payroll titles out (the "Vincular também a" picker of a member
     /// without Folha); `Some(true)` keeps only them.
     pub payroll: Option<bool>,
-    /// Searches the description, case-insensitively (bound as `$14`).
+    /// Searches the description, case-insensitively (bound as `$15`).
     pub q: Option<String>,
+    /// `q` finds a bill of a payroll payment between companies only by `PAYROLL_LINE`, the text
+    /// who can't see the payroll reads in it.
+    pub hide_payroll: bool,
     /// Only the titles with a live "Não cobrar" (#140 A2.6).
     pub not_charged: bool,
+    /// Only the titles an encontro accepts (ADR 0048 D2.2): no payroll, withheld tax,
+    /// inter-company, monthly withholding or "Pago em nome do sócio" mark. Used with
+    /// `partner_id`: something open is between the company and that partner, by
+    /// `Title::creditor_of`.
+    pub offsettable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +113,19 @@ pub struct TitlePage {
 
 #[async_trait]
 pub trait TitleRepository: Send + Sync {
+    async fn author(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TitleAuthor>, RepositoryError>;
+
+    /// The known authors of the titles; one with none is left out.
+    async fn authors(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, TitleAuthor>, RepositoryError>;
+
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;
 
     async fn find_any(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;
@@ -115,7 +146,6 @@ pub trait TitleRepository: Send + Sync {
     ) -> Result<Vec<Title>, RepositoryError>;
 
     /// As `by_origins` with the reversed ones, by `origin_seq` (ADR 0037 R2 §14.2).
-    #[allow(dead_code)]
     async fn by_origins_with_history(
         &self,
         company_id: Uuid,

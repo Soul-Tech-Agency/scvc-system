@@ -255,6 +255,40 @@ describe("AccountsPage", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   });
 
+  it("tells the owner of the closed months and sends the confirmation", async () => {
+    serveAccounts([anAccount({ balance: 0, last_closed_month: "2026-03" })]);
+    let confirmed: string | null = null;
+    server.use(
+      http.delete("/accounts/{id}", ({ request, response }) => {
+        confirmed = new URL(request.url).searchParams.get("confirm_closed_months");
+        return response(200).json({ data: anAccount() });
+      }),
+    );
+    renderPage(<AccountsPage />);
+    const menu = await openMenu("Sicredi Principal");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText(
+        "Esta conta tem meses fechados até 03/2026. Removida, ela sai do fechamento. O histórico fica guardado.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(confirmed).toBe("true"));
+  });
+
+  it("does not let a member remove an account with closed months", async () => {
+    serveAccounts([anAccount({ balance: 0, last_closed_month: "2026-03" })]);
+    renderPage(<AccountsPage />, { membership: restrictedTo("account:read", "account:delete") });
+    const menu = await openMenu("Sicredi Principal");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/Só um dono pode removê-la\./)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Remover" })).toBeDisabled();
+  });
+
   it("explains a refusal for balance inside the dialog", async () => {
     serveAccounts([anAccount({ balance: 0 })]);
     server.use(

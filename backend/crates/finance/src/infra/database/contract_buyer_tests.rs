@@ -140,6 +140,7 @@ impl Pg {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    due_on: None,
                     version: None,
                     confirm_end_allocations: None,
                     confirm_over_contract: None,
@@ -481,6 +482,49 @@ async fn the_table_refuses_a_repeated_buyer_and_an_unknown_contract(pool: PgPool
 
     assert!(repeated.is_err());
     assert!(orphan.is_err());
+}
+
+#[sqlx::test(migrations = false)]
+async fn who_left_is_kept_once_and_who_came_back_is_not_one_of_them(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let (first, second) = (pg.kit.supplier, pg.kit.carrier);
+    let mut contract = pg.contract(&[first, second]).await;
+
+    for (buyers, left) in [
+        (vec![], Some(vec![first, second])),
+        (vec![first], Some(vec![second])),
+        (vec![], Some(vec![first, second])),
+        (vec![second, first], None),
+    ] {
+        contract = pg.change(contract, &buyers).await;
+        let kept: Option<Vec<Uuid>> =
+            sqlx::query_scalar("SELECT former_partner_ids FROM finance.contracts WHERE id = $1")
+                .bind(contract.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let sorted = |ids: Option<Vec<Uuid>>| {
+            ids.map(|mut ids| {
+                ids.sort();
+                ids
+            })
+        };
+        assert_eq!(sorted(kept), sorted(left));
+    }
+
+    sqlx::query("UPDATE finance.contracts SET former_partner_ids = ARRAY[$1, $2, $2]::uuid[]")
+        .bind(pg.kit.buyer)
+        .bind(pg.kit.broker)
+        .execute(&pool)
+        .await
+        .unwrap();
+    pg.change(contract, &[first, second]).await;
+    let kept: Vec<Uuid> =
+        sqlx::query_scalar("SELECT unnest(former_partner_ids) FROM finance.contracts")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, [pg.kit.broker]);
 }
 
 #[sqlx::test(migrations = false)]

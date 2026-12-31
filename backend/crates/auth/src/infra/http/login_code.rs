@@ -1,7 +1,7 @@
 use std::fmt;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ErrorBody};
@@ -10,7 +10,8 @@ use shared_kernel::{Caller, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{AuthState, CurrentSession, REDACTED};
+use super::session::device_of;
+use super::{AuthState, ClientIp, CurrentSession, REDACTED};
 use crate::application::usecases::login_code::confirm_company_purge::ConfirmCompanyPurgeRequest;
 use crate::application::usecases::login_code::confirm_contact_change::{
     ConfirmContactChangeRequest, NewContact,
@@ -137,7 +138,7 @@ pub struct ConfirmedCompanyPurgeBody {
         description = "The e-mail or the phone of the user; the code goes by e-mail to an e-mail and by WhatsApp to a phone"
     ),
     responses(
-        (status = 202, description = "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, held it back", body = CodeRequestedBody),
+        (status = 202, description = "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, or, for an account not confirmed yet, of 100 codes per hour and 300 per day by the same channel in the whole system, held it back", body = CodeRequestedBody),
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
         (status = 401, description = "A `session` cookie or a key that does not authenticate (`unauthenticated`); a stale cookie is also cleared", body = ErrorBody),
         (status = 403, description = "Sent with the `session` cookie from an `Origin` that is not allowed (`forbidden`)", body = ErrorBody),
@@ -149,6 +150,8 @@ pub struct ConfirmedCompanyPurgeBody {
 pub async fn register(
     State(usecases): AuthState,
     caller: Caller,
+    client_ip: Option<Extension<ClientIp>>,
+    headers: HeaderMap,
     ApiJson(body): ApiJson<RegisterLoginCodeBody>,
 ) -> Result<(StatusCode, Json<CodeRequestedBody>), UseCaseError> {
     let response = usecases
@@ -157,6 +160,8 @@ pub async fn register(
             &caller,
             RegisterLoginCodeRequest {
                 contact: body.contact,
+                ip: client_ip.map(|Extension(ClientIp(ip))| ip.to_string()),
+                device: device_of(&headers),
             },
         )
         .await?;
@@ -196,6 +201,8 @@ pub async fn confirm_contact_change(
     State(usecases): AuthState,
     caller: Caller,
     current: Option<Extension<CurrentSession>>,
+    client_ip: Option<Extension<ClientIp>>,
+    headers: HeaderMap,
     ApiJson(body): ApiJson<ConfirmContactChangeBody>,
 ) -> Result<Json<ConfirmedContactChangeBody>, UseCaseError> {
     caller.require_user()?;
@@ -211,6 +218,8 @@ pub async fn confirm_contact_change(
                 contact,
                 code,
                 current_session_id,
+                ip: client_ip.map(|Extension(ClientIp(ip))| ip.to_string()),
+                device: device_of(&headers),
             },
         )
         .await?;
@@ -246,6 +255,8 @@ pub async fn confirm_contact_change(
 pub async fn confirm_company_purge(
     State(usecases): AuthState,
     caller: Caller,
+    client_ip: Option<Extension<ClientIp>>,
+    headers: HeaderMap,
     ApiJson(body): ApiJson<ConfirmCompanyPurgeBody>,
 ) -> Result<Json<ConfirmedCompanyPurgeBody>, UseCaseError> {
     let purge_request_id = body.purge_request_id;
@@ -256,6 +267,8 @@ pub async fn confirm_company_purge(
             ConfirmCompanyPurgeRequest {
                 purge_request_id,
                 code: body.code,
+                ip: client_ip.map(|Extension(ClientIp(ip))| ip.to_string()),
+                device: device_of(&headers),
             },
         )
         .await?;

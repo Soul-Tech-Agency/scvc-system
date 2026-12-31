@@ -1,14 +1,13 @@
 import { z } from "zod";
 
+import { TEXT_MAX_LENGTH, TEXT_TOO_LONG } from "../lib/text-limits";
 import { reasonLength } from "./reason-schema";
 
 export const NOTE_MIN_LENGTH = 10;
-export const NOTE_MAX_LENGTH = 500;
 
 export const SCALE_REMOVAL_REASON_MESSAGES = {
   required: "Informe o motivo da exclusão para continuar.",
   noteTooShort: "Descreva o motivo com pelo menos 10 caracteres.",
-  noteTooLong: "Use no máximo 500 caracteres.",
 };
 
 const REASON_VALUES = [
@@ -35,14 +34,12 @@ export const scaleRemovalReasonSchema = z
     if (reason !== "other") return { reason };
     const note = values.note.trim();
     const length = reasonLength(note);
-    if (length < NOTE_MIN_LENGTH || length > NOTE_MAX_LENGTH) {
+    if (length < NOTE_MIN_LENGTH || length > TEXT_MAX_LENGTH) {
       context.addIssue({
         code: "custom",
         path: ["note"],
         message:
-          length < NOTE_MIN_LENGTH
-            ? SCALE_REMOVAL_REASON_MESSAGES.noteTooShort
-            : SCALE_REMOVAL_REASON_MESSAGES.noteTooLong,
+          length < NOTE_MIN_LENGTH ? SCALE_REMOVAL_REASON_MESSAGES.noteTooShort : TEXT_TOO_LONG,
       });
       return z.NEVER;
     }

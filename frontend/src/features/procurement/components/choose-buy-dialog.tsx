@@ -2,8 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { TriangleAlert } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -18,12 +19,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
+import { errorMessage } from "@/lib/api/api-error";
 import type { NumberFieldValue } from "@/lib/form-schemas";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDateTimeText, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import { isCalendarDate } from "@/lib/validators";
 
 import { procurementKeys } from "../api/keys";
 import {
@@ -31,17 +34,22 @@ import {
   fetchStoreNames,
   useBuy,
   useChooseStore,
+  type Bought,
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
-import { cheaperText, cheapestQuotes, joinNames, perUnit, requestSummary, TEXT_MAX } from "../lib/labels";
+import { boughtText, launchHref, suggestedKind } from "../lib/expense";
+import { approvalFromLine } from "../lib/status-block";
+import { cheaperText, cheapestQuotes, joinNames, perUnit, requestSummary, LONG_TEXT_MAX, TEXT_MAX } from "../lib/labels";
 import { useFrozenRequest } from "../lib/use-frozen-request";
-import { MESSAGES, pastDate } from "../schemas/procurement-schemas";
+import { BILL_FIELDS, MESSAGES, pastDate, type BillValues } from "../schemas/procurement-schemas";
+import { BillFields, type RenderCategory } from "./bill-fields";
+import { useExpenseRights } from "./request-expense";
 import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
 
 export type BuyFace = "buy" | "choose" | "approved" | "buy-free" | "choose-free";
 
-type Values = {
+type Values = BillValues & {
   reason: string;
   store_name: string;
   amount: NumberFieldValue;
@@ -56,7 +64,12 @@ export function asksReason(request: Pick<PurchaseRequest, "quotes">, quote: Quot
   return (face === "buy" || face === "choose") && quote !== null && (request.quotes?.length ?? 0) >= 2 && !quote.lowest;
 }
 
-function schemaFor(face: BuyFace, reason: boolean, today: string) {
+function faceFor(face: BuyFace, approvalFrom: number | null, amount: NumberFieldValue): BuyFace {
+  if (face !== "buy-free" || approvalFrom === null || typeof amount !== "number") return face;
+  return amount >= approvalFrom ? "choose-free" : face;
+}
+
+function schemaFor(faceOf: (amount: NumberFieldValue) => BuyFace, reason: boolean, billable: boolean, today: string) {
   const boughtOn = pastDate(today, MESSAGES.futureBought, MESSAGES.boughtOnRequired);
   return z
     .object({
@@ -65,13 +78,17 @@ function schemaFor(face: BuyFace, reason: boolean, today: string) {
       amount: z.custom<NumberFieldValue>(),
       bought_on: z.string(),
       bought_by: z.string(),
+      partner_id: z.string(),
+      category_id: z.string(),
+      due_on: z.string(),
     })
     .superRefine((values, context) => {
+      const face = faceOf(values.amount);
       const check = (path: keyof Values, ok: boolean, message: string) => {
         if (!ok) context.addIssue({ code: "custom", message, path: [path] });
       };
       if (reason) check("reason", values.reason.trim() !== "", MESSAGES.reason);
-      if (reason) check("reason", [...values.reason.trim()].length <= TEXT_MAX, MESSAGES.tooLong);
+      if (reason) check("reason", [...values.reason.trim()].length <= LONG_TEXT_MAX, MESSAGES.longTooLong);
       if (isFree(face)) {
         check("store_name", values.store_name.trim() !== "", MESSAGES.store);
         check("store_name", [...values.store_name.trim()].length <= TEXT_MAX, MESSAGES.tooLong);
@@ -81,22 +98,38 @@ function schemaFor(face: BuyFace, reason: boolean, today: string) {
         const date = boughtOn.safeParse(values.bought_on);
         if (!date.success) check("bought_on", false, date.error.issues[0]?.message ?? MESSAGES.invalidDate);
         check("bought_by", values.bought_by.trim() !== "", MESSAGES.boughtBy);
+        if (billable && BILL_FIELDS.some((field) => values[field] !== "")) {
+          for (const field of BILL_FIELDS) check(field, values[field] !== "", MESSAGES.bill);
+          check("due_on", values.due_on === "" || isCalendarDate(values.due_on), MESSAGES.invalidDate);
+        }
       }
     });
 }
 
 const API_ERRORS: ApiErrorOptions<Values> = { fallback: "toast" };
 
-export function noticeSentence(canApprove: boolean): string {
-  return canApprove ? "Os outros que aprovam vão receber um aviso." : "Quem aprova vai receber um aviso.";
-}
-
 function storeOf(request: PurchaseRequest, quote: Quote | null, face: BuyFace): string {
   if (face === "approved") return request.approval?.store_name ?? request.choice?.store_name ?? "";
   return quote?.store_name ?? "";
 }
 
+function amountOf(request: PurchaseRequest, quote: Quote | null, face: BuyFace): number | null {
+  if (face === "approved") return request.approval?.amount ?? request.choice?.amount ?? null;
+  return quote?.total ?? null;
+}
+
+const BILL_FAILURES = {
+  missing: "a conta não foi criada",
+  unknown: "não foi possível saber se a conta foi criada",
+};
+const ALREADY_LAUNCHED = "Compra marcada. O pedido já tem despesa lançada, e nenhuma conta nova foi criada.";
 const SEND_LABEL = "Enviar para aprovação";
+const FREE_TITLE = "Compra sem cotação";
+
+function otherPurchaseText(request: PurchaseRequest): string {
+  const reason = "A conta não foi criada, porque a compra marcada no pedido é outra";
+  return `${[reason, boughtText(request)].filter(Boolean).join(": ")}.`;
+}
 
 export function buyTitle(request: PurchaseRequest, quote: Quote | null, face: BuyFace): string {
   if (face === "buy-free") return "Marcar compra sem cotação";
@@ -111,12 +144,11 @@ function Summary({ request, quote, face }: { request: PurchaseRequest; quote: Qu
   const approval = request.approval;
   const shown =
     face === "approved" ? (request.quotes?.find((item) => item.id === approval?.quote_id) ?? null) : quote;
-  const amount = face === "approved" ? (approval?.amount ?? request.choice?.amount ?? null) : (quote?.total ?? null);
   return (
     <div className="flex flex-col gap-1 text-sm">
       <p className="flex justify-between gap-3 font-medium">
         <span className="wrap-anywhere">{storeOf(request, quote, face)}</span>
-        <span className="tabular-nums">{formatMoney(amount)}</span>
+        <span className="tabular-nums">{formatMoney(amountOf(request, quote, face))}</span>
       </p>
       {shown ? (
         <p className="text-muted-foreground tabular-nums">
@@ -149,11 +181,21 @@ export function notCheapestText(quotes: readonly Quote[], quote: Quote): string 
   return `Esta não é a loja de menor preço. A de menor preço é a ${cheapest[0]?.store_name ?? ""}, com ${formatMoney(total)} (${formatMoney(quote.total - total)} a menos).`;
 }
 
+function useCanCreateBill(): boolean {
+  const { title } = useExpenseRights();
+  const canReadRequest = useCan("purchase_request:read");
+  const canReadPartners = useCan("partner:read");
+  const canReadCategories = useCan("category:read");
+  return title && canReadRequest && canReadPartners && canReadCategories;
+}
+
 function BuyForm({
   request,
   quote,
-  face,
+  face: openedFace,
+  approvalFrom,
   defaultBuyer,
+  renderCategory,
   onDone,
   onClose,
   onRefresh,
@@ -161,22 +203,26 @@ function BuyForm({
   request: PurchaseRequest;
   quote: Quote | null;
   face: BuyFace;
+  approvalFrom: number | null;
   defaultBuyer: string;
-  onDone: (saved: PurchaseRequest) => void;
+  renderCategory: RenderCategory | undefined;
+  onDone: (saved: PurchaseRequest, bill: Bought["bill"]) => void;
   onClose: () => void;
   onRefresh: () => void;
 }) {
   const [today] = useState(() => todayInBrasilia());
+  const router = useRouter();
   const buy = useBuy(request.id);
   const choose = useChooseStore(request.id);
-  const canApprove = useCan("purchase_approval:create");
   const canSuggestStores = useCan("quote:read");
   const stale = useStaleError();
   const warningId = useId();
   const submitRef = useRef<HTMLButtonElement>(null);
-  const reason = asksReason(request, quote, face);
+  const reason = asksReason(request, quote, openedFace);
+  const valueKnown = isFree(openedFace) || amountOf(request, quote, openedFace) !== null;
+  const billable = useCanCreateBill() && renderCategory !== undefined && suggestedKind(request) === "title" && valueKnown;
   const form = useForm<Values>({
-    resolver: zodResolver(schemaFor(face, reason, today)),
+    resolver: zodResolver(schemaFor((amount) => faceFor(openedFace, approvalFrom, amount), reason, billable, today)),
     mode: "onTouched",
     defaultValues: {
       reason: quote && request.mark?.quote_id === quote.id ? (request.mark.reason ?? "") : "",
@@ -184,15 +230,26 @@ function BuyForm({
       amount: null,
       bought_on: today,
       bought_by: defaultBuyer,
+      partner_id: "",
+      category_id: "",
+      due_on: "",
     },
   });
 
+  const [typedAmount, typedStore, supplier, category, dueOn] = useWatch({
+    control: form.control,
+    name: ["amount", "store_name", ...BILL_FIELDS],
+  });
+  const face = faceFor(openedFace, approvalFrom, typedAmount);
+  const value = isFree(face) ? (typeof typedAmount === "number" ? typedAmount : null) : amountOf(request, quote, face);
+  const store = isFree(face) ? typedStore.trim() : storeOf(request, quote, face);
+
   useEffect(() => {
     if (reason) form.setFocus("reason");
-    else if (isFree(face)) form.setFocus("store_name");
-    else if (isBuy(face)) form.setFocus("bought_on");
+    else if (isFree(openedFace)) form.setFocus("store_name");
+    else if (isBuy(openedFace)) form.setFocus("bought_on");
     else submitRef.current?.focus();
-  }, [form, reason, face]);
+  }, [form, reason, openedFace]);
 
   const onSubmit = async (values: Values) => {
     const target = isFree(face)
@@ -203,26 +260,44 @@ function BuyForm({
     const why = reason ? { reason: values.reason.trim() } : {};
     await stale.run(async () => {
       if (isBuy(face)) {
-        const saved = await buy.mutateAsync({
+        const { partner_id, category_id, due_on } = values;
+        const bought = await buy.mutateAsync({
           ...target,
           ...why,
           ...(values.bought_on !== today ? { bought_on: values.bought_on } : {}),
           bought_by: values.bought_by.trim(),
           version: request.version,
+          bill:
+            billable && value !== null && partner_id !== ""
+              ? { partner_id, category_id, due_on, amount: value, store_name: store }
+              : null,
         });
-        notify.success("Compra marcada.");
-        onDone(saved);
+        const launch = { action: { label: "Lançar despesa", onClick: () => router.push(launchHref("title", request.id)) } };
+        if (bought.bill === "missing" || bought.bill === "unknown") {
+          notify.error(`A compra foi marcada, mas ${BILL_FAILURES[bought.bill]}: ${errorMessage(bought.refusal)}`, launch);
+        } else if (bought.bill === "other_purchase") {
+          notify.error(otherPurchaseText(bought.request), bought.request.pending_expense ? launch : {});
+        } else if (bought.bill === "launched") {
+          notify.info(ALREADY_LAUNCHED);
+        } else {
+          notify.success(bought.bill ? "Compra marcada e conta criada." : "Compra marcada.");
+        }
+        onDone(bought.request, bought.bill);
         return;
       }
       const saved = await choose.mutateAsync({ ...target, ...why, version: request.version });
-      notify.success(request.task ? "Enviado para aprovação." : `Loja escolhida. ${noticeSentence(canApprove)}`);
-      onDone(saved);
+      notify.success(request.task ? "Enviado para aprovação." : "Loja escolhida.");
+      onDone(saved, null);
     });
   };
 
+  const createsBill = Boolean(billable && value && supplier && category) && isCalendarDate(dueOn);
+  const afterBuying = createsBill
+    ? `a conta a pagar de ${formatMoney(value)} é criada junto.`
+    : "fica em “Falta lançar” até o financeiro lançar a despesa.";
   const consequence = isBuy(face)
-    ? "Ao marcar, o pedido passa para Comprado e fica em “Falta lançar” até o financeiro lançar a despesa."
-    : `O pedido vai para a aprovação. A compra só pode ser marcada depois de aprovada. ${noticeSentence(canApprove)}`;
+    ? `Ao marcar, o pedido passa para Comprado e ${afterBuying}`
+    : "O pedido vai para a aprovação. A compra só pode ser marcada depois de aprovada. O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos.";
 
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
@@ -245,7 +320,6 @@ function BuyForm({
               {...field}
               aria-describedby={[controlProps["aria-describedby"], warningId].filter(Boolean).join(" ")}
               rows={2}
-              maxLength={TEXT_MAX}
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.stopPropagation();
               }}
@@ -323,9 +397,13 @@ function BuyForm({
           />
         </div>
       ) : null}
+      {renderCategory && billable && isBuy(face) ? (
+        <BillFields storeName={store} renderCategory={renderCategory} />
+      ) : null}
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         {isFree(face) && isBuy(face) ? <p>Sem cotação: não há preço de outras lojas para comparar.</p> : null}
-        <p>{consequence}</p>
+        {approvalFrom !== null ? <p>{approvalFromLine(approvalFrom)}</p> : null}
+        <p role={approvalFrom !== null || billable ? "status" : undefined}>{consequence}</p>
       </div>
       <StaleAlert message={stale.message} onRefresh={onRefresh} />
       <DialogFooter>
@@ -344,7 +422,9 @@ export function ChooseBuyDialog({
   request: live,
   quote: liveQuote = null,
   face,
+  approvalFrom = null,
   open,
+  renderCategory,
   onOpenChange,
   onDone,
   onRefresh,
@@ -353,9 +433,11 @@ export function ChooseBuyDialog({
   request: PurchaseRequest | null;
   quote?: Quote | null;
   face: BuyFace;
+  approvalFrom?: number | null;
   open: boolean;
+  renderCategory?: RenderCategory;
   onOpenChange: (open: boolean) => void;
-  onDone?: (saved: PurchaseRequest) => void;
+  onDone?: (saved: PurchaseRequest, bill: Bought["bill"]) => void;
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
@@ -372,7 +454,7 @@ export function ChooseBuyDialog({
         onSubmit={(event: FormEvent) => event.stopPropagation()}
       >
         <DialogHeader>
-          <DialogTitle>{request ? buyTitle(request, quote, face) : ""}</DialogTitle>
+          <DialogTitle>{request ? (approvalFrom !== null ? FREE_TITLE : buyTitle(request, quote, face)) : ""}</DialogTitle>
           <DialogDescription>{request ? requestSummary(request) : ""}</DialogDescription>
         </DialogHeader>
         {open && request ? (
@@ -380,15 +462,17 @@ export function ChooseBuyDialog({
             request={request}
             quote={quote}
             face={face}
+            approvalFrom={approvalFrom}
             defaultBuyer={me.data?.name ?? ""}
+            renderCategory={renderCategory}
             onClose={close}
             onRefresh={() => {
               close();
               onRefresh();
             }}
-            onDone={(saved) => {
+            onDone={(saved, bill) => {
               close();
-              onDone?.(saved);
+              onDone?.(saved, bill);
             }}
           />
         ) : null}

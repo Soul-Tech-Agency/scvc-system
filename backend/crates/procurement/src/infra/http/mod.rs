@@ -13,7 +13,6 @@ use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
-use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::expense_payment_directory::ExpensePaymentDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
@@ -23,12 +22,10 @@ use crate::infra::database::repositories;
 use crate::infra::quote_files;
 use common::Procurement;
 
-#[allow(clippy::too_many_arguments)]
 pub fn router(
     pool: PgPool,
     products: Arc<dyn ProductCatalog>,
     members: Arc<dyn MemberDirectory>,
-    companies: Arc<dyn CompanyDirectory>,
     tasks: Arc<dyn TaskDirectory>,
     expense_payments: Arc<dyn ExpensePaymentDirectory>,
     file_storage: Arc<dyn FileStorage>,
@@ -42,7 +39,6 @@ pub fn router(
         ports: Ports {
             products,
             members,
-            companies,
             tasks,
             expense_payments,
         },

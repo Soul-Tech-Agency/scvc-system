@@ -5,7 +5,7 @@
 Order (`IssueDocumentUseCase`), never changed without the ADR:
 
 1. Same `(company, request_id)` already issued: 200 with it.
-2. Template by company and id (404), a document, not archived (`template_archived`), the newest published version (`template_version_changed`).
+2. Template by company and id, read without its draft (404), a document, not archived (`template_archived`), the newest published version (`template_version_changed`).
 3. Record permission from the version, before any record is read: `partner:read` for a partner, `contract:read` for a contract, plus `partner:read` when the version prints a `partner.*` key other than `partner.name` (M-25).
 4. The record through its port: unknown or another company's is 404, a contract of the other kind is 404, a removed one is `record_unavailable`; a contract's partner prints even when removed.
 5. Free values (`check_free_values`); empty required fields: `invalid` "Corrija os campos marcados." (warnings in the issue preview).
@@ -17,6 +17,8 @@ Order (`IssueDocumentUseCase`), never changed without the ADR:
 11. Insert, `ActionPerformed` (`printable_forms.form.issue`, ids only, `subject_ids` the printed partner and the broker), commit. A concurrent double click answers the first document.
 
 **A repeated `request_id`** answers 200 only with the same template version, record and free values as the stored ones, compared as stored (`1.50` is `1.5`, a blank text is no value). With other data it answers 422 `idempotency_key_reused`, and nothing is issued.
+
+**At most 60 documents per person in 10 minutes**: above that, 429 `too_many_requests` ("Cada pessoa emite no máximo 60 documentos em 10 minutos. Espere alguns minutos e tente de novo."), before the usecase. What counts, and what gives its request back, is in Rate limit per user in `app/docs/middleware.md`.
 
 ## Snapshot and search
 

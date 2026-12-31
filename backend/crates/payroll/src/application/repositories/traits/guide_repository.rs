@@ -19,6 +19,13 @@ pub trait GuideRepository: Send + Sync {
 
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Guide>, RepositoryError>;
 
+    /// The titles, among `title_ids`, linked to a live guide.
+    async fn linked_titles(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError>;
+
     async fn add(&self, guide: &Guide, action: &ActionPerformed) -> Result<(), RepositoryError>;
 
     async fn save(

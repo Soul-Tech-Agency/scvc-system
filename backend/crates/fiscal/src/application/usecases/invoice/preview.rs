@@ -7,25 +7,30 @@ use uuid::Uuid;
 
 use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, Prepared, PreviewOperation,
-    VehicleInput, VehicleSource, already_invoiced, check_plates, fingerprint, prepare,
-    preview_document, priced_sale, ready_profile, typed_vehicles,
+    RecipientSource, VehicleInput, VehicleSource, already_invoiced, check_plates, fingerprint,
+    prepare, preview_document, priced_sale, ready_profile, second_note_confirmed, typed_vehicles,
 };
 use super::retry::{RejectedNote, rejected_note, stored_vehicles};
+use crate::application::ports::partner_directory::PartnerDocument;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 use crate::enterprise::value_objects::vehicle::{VehicleRole, VehicleUf, plate_key};
 
 pub const RULE_NOTE: &str = "O sistema escolhe a regra fiscal pelo tipo do cliente e pelo destino da venda. Você não precisa escolher.";
+pub const BASES_NOTE: &str = "As bases de cálculo do PIS, da COFINS, do IBS e da CBS ainda precisam ser confirmadas pelo contador.";
 
 pub enum PreviewInvoiceRequest {
     Issue {
         sale_id: Uuid,
+        recipient_document_id: Option<Uuid>,
         additional_info: Option<String>,
         vehicles: Vec<VehicleInput>,
+        confirm_second_note: bool,
     },
     Retry {
         id: Uuid,
         additional_info: Option<String>,
+        confirm_second_note: bool,
     },
 }
 
@@ -45,7 +50,9 @@ pub struct InvoicePreview {
     pub environment: NfeEnvironment,
     pub series: i32,
     pub expected_number: i64,
+    pub buyer_id: Uuid,
     pub buyer_name: String,
+    pub recipient: PartnerDocument,
     pub tax_rule_id: Uuid,
     pub tax_rule_name: String,
     pub document: Value,
@@ -84,16 +91,29 @@ impl PreviewInvoiceUseCase {
         let previewed = match request {
             PreviewInvoiceRequest::Issue {
                 sale_id,
+                recipient_document_id,
                 additional_info,
                 vehicles,
+                confirm_second_note,
             } => {
-                self.issue(actor, sale_id, additional_info, vehicles)
-                    .await?
+                self.issue(
+                    actor,
+                    sale_id,
+                    recipient_document_id,
+                    additional_info,
+                    vehicles,
+                    confirm_second_note,
+                )
+                .await?
             }
             PreviewInvoiceRequest::Retry {
                 id,
                 additional_info,
-            } => self.retry(actor, id, additional_info).await?,
+                confirm_second_note,
+            } => {
+                self.retry(actor, id, additional_info, confirm_second_note)
+                    .await?
+            }
         };
         let Previewed {
             operation,
@@ -111,7 +131,7 @@ impl PreviewInvoiceUseCase {
             tax_rule_id: prepared.rule.id(),
             document: &document,
         });
-        let notes = vec![RULE_NOTE.to_string()];
+        let notes = vec![RULE_NOTE.to_string(), BASES_NOTE.to_string()];
         let keys: Vec<String> = prepared
             .document
             .transport
@@ -147,7 +167,9 @@ impl PreviewInvoiceUseCase {
                 environment: prepared.document.environment,
                 series: prepared.document.series,
                 expected_number,
+                buyer_id: prepared.buyer_id,
                 buyer_name: prepared.buyer_name,
+                recipient: prepared.recipient,
                 tax_rule_id: prepared.rule.id(),
                 tax_rule_name: prepared.rule.name().to_string(),
                 document,
@@ -162,8 +184,10 @@ impl PreviewInvoiceUseCase {
         &self,
         actor: &Actor,
         sale_id: Uuid,
+        recipient_document_id: Option<Uuid>,
         additional_info: Option<String>,
         vehicles: Vec<VehicleInput>,
+        confirm_second_note: bool,
     ) -> Result<Previewed, UseCaseError> {
         let user_info = ADDITIONAL_INFO.optional(additional_info.as_deref())?;
         let typed = typed_vehicles(vehicles)?;
@@ -175,6 +199,7 @@ impl PreviewInvoiceUseCase {
         let (series, number) = profile.numbering(profile.environment())?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale.id, None).await?;
+        second_note_confirmed(deps, company_id, sale.id, confirm_second_note).await?;
         let prepared = prepare(
             deps,
             actor,
@@ -185,6 +210,7 @@ impl PreviewInvoiceUseCase {
                 environment: profile.environment(),
                 profile,
                 sale,
+                recipient: RecipientSource::Chosen(recipient_document_id),
                 additional_info: user_info,
                 stored_version: None,
                 vehicles: VehicleSource::Typed(typed),
@@ -212,6 +238,7 @@ impl PreviewInvoiceUseCase {
         actor: &Actor,
         id: Uuid,
         additional_info: Option<String>,
+        confirm_second_note: bool,
     ) -> Result<Previewed, UseCaseError> {
         let user_info = ADDITIONAL_INFO.optional(additional_info.as_deref())?;
         let deps = self.deps.as_ref();
@@ -231,6 +258,7 @@ impl PreviewInvoiceUseCase {
         let profile = ready_profile(deps, company_id, now).await?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
+        second_note_confirmed(deps, company_id, sale_id, confirm_second_note).await?;
         let vehicles = VehicleSource::Stored(stored_vehicles(&invoice));
         let prepared = prepare(
             deps,
@@ -239,6 +267,7 @@ impl PreviewInvoiceUseCase {
                 mode: PrepareMode::Preview,
                 profile,
                 sale,
+                recipient: RecipientSource::Retried(invoice.recipient_document().cloned()),
                 series,
                 number,
                 environment,
@@ -274,13 +303,14 @@ mod tests {
     use crate::application::gateways::nfe_gateway::NfeDocument;
     use crate::application::ports::finance_directory::SaleInfo;
     use crate::application::ports::partner_directory::PartnerInfo;
+    use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
     use crate::application::usecases::fixtures::{
         FARMER_CPF, address, member, owner, partner, profile, sale, tax_rule, without_document,
     };
     use crate::application::usecases::invoice::issue::tests::{
         CARRIER_WITHOUT_DOCUMENT, Options, RECIPIENT_WITHOUT_DOCUMENT, World, buyer, calls_of,
-        carrier, ids, world, world_with_carrier,
+        carrier, ids, outside_note, world, world_with_carrier,
     };
     use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
     use crate::application::usecases::invoice::issuing::HOMOLOGATION_RECIPIENT;
@@ -302,8 +332,10 @@ mod tests {
                 &actor(world),
                 PreviewInvoiceRequest::Issue {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: Some("Pedido 123".to_string()),
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -317,6 +349,7 @@ mod tests {
                 PreviewInvoiceRequest::Retry {
                     id,
                     additional_info: None,
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -329,9 +362,11 @@ mod tests {
                 &actor(world),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: hash,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -346,6 +381,7 @@ mod tests {
                     id,
                     additional_info: None,
                     document_sha256: hash,
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -466,7 +502,7 @@ mod tests {
         assert_eq!(preview.environment, NfeEnvironment::Homologation);
         assert_eq!(preview.expected_number, 1);
         assert_eq!(preview.buyer_name, "João da Silva");
-        assert_eq!(preview.notes, vec![RULE_NOTE.to_string()]);
+        assert_eq!(preview.notes, [RULE_NOTE, BASES_NOTE]);
         assert_eq!(preview.document_sha256.len(), 64);
         let document = &preview.document;
         assert!(document.get("number").is_none());
@@ -476,6 +512,8 @@ mod tests {
         assert_eq!(document["items"][0]["cfop"], "5101");
         assert_eq!(document["items"][0]["quantity_grams"], 30_000_000);
         assert_eq!(document["items"][0]["unit_price"], 217);
+        assert_eq!(document["items"][0]["unit_price_decimal"], "2.1666666667");
+        assert_eq!(document["payment_means"], "15");
         assert_eq!(document["items"][0]["value"], 6_500_000);
         assert_eq!(document["installments"][0]["amount"], 6_500_000);
         assert_eq!(document["installments"][0]["due_on"], "2026-11-10");
@@ -502,7 +540,7 @@ mod tests {
 
         let preview = preview_issue(&world).await.unwrap();
 
-        assert_eq!(preview.notes, vec![RULE_NOTE.to_string()]);
+        assert_eq!(preview.notes, [RULE_NOTE, BASES_NOTE]);
     }
 
     #[tokio::test]
@@ -672,6 +710,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_second_note_not_confirmed_is_refused_by_the_preview_like_by_the_issue() {
+        let ids = ids();
+        let world = world(ids, |_| Options {
+            invoices: FakeInvoiceRepository::with(vec![outside_note(ids.0, 1, "1203", ids.1)]),
+            ..Options::default()
+        });
+
+        let previewed = failure(preview_issue(&world).await);
+
+        assert!(previewed.starts_with("sale_has_outside_note: "));
+        assert_eq!(previewed, failure(issue(&world, None).await));
+    }
+
+    #[tokio::test]
+    async fn a_second_note_not_confirmed_is_refused_by_the_retry_s_preview_like_by_the_retry() {
+        let world = world(ids(), |_| rejecting());
+        let rejected = issue(&world, None).await.unwrap();
+        world.link_outside_note("1203").await;
+
+        let previewed = failure(preview_retry(&world, rejected.id()).await);
+
+        assert!(previewed.starts_with("sale_has_outside_note: "));
+        assert_eq!(previewed, failure(retry(&world, rejected.id(), None).await));
+    }
+
+    #[tokio::test]
     async fn the_issue_with_the_preview_s_hash_issues_the_previewed_note() {
         let world = world(ids(), |_| Options::default());
         let first = preview_issue(&world).await.unwrap();
@@ -825,8 +889,10 @@ mod tests {
                 &member(world.company_id, &["invoice:read", "invoice:update"]),
                 PreviewInvoiceRequest::Issue {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await;
@@ -861,6 +927,17 @@ mod tests {
         let changes: Vec<(&str, Change)> = vec![
             ("quantity", Box::new(|d| d.items[0].quantity_grams += 1_000)),
             ("price", Box::new(|d| d.items[0].unit_price += 1)),
+            (
+                "exact price",
+                Box::new(|d| d.items[0].unit_price_decimal = "2.1666666668".to_string()),
+            ),
+            (
+                "payment means",
+                Box::new(|d| {
+                    d.payment_means =
+                        crate::enterprise::value_objects::payment_means::PaymentMeans::Cash;
+                }),
+            ),
             ("value", Box::new(|d| d.items[0].value += 1)),
             (
                 "installment",

@@ -30,6 +30,7 @@ import {
 } from "../api/tasks";
 import {
   NEW_TASK_PATH,
+  NO_AREA_LABEL,
   SUMMARY_PATH,
   TASKS_PATH,
   auditHref,
@@ -37,10 +38,9 @@ import {
   taskCountText,
   taskHref,
 } from "../lib/labels";
-import type { Responsible } from "../api/people";
-import { personLabel } from "../lib/person-label";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
+import { FirstResponsibles } from "./responsible-names";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import {
   STATUS_ACTION_LABELS,
@@ -71,17 +71,6 @@ export function overdueLine(count: number): string {
 
 export function dueTodayLine(count: number): string {
   return count === 1 ? "1 tarefa vence hoje" : `${formatCount(count)} tarefas vencem hoje`;
-}
-
-function Responsibles({ people }: { people: readonly Responsible[] }) {
-  const names = people.map(personLabel);
-  const extra = names.length - 2;
-  return (
-    <span title={names.join(", ")}>
-      {names.slice(0, 2).join(", ")}
-      {extra > 0 ? ` +${extra}` : null}
-    </span>
-  );
 }
 
 function Deadline({ value }: { value: string | null }) {
@@ -196,7 +185,7 @@ function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurc
             <TextLink href={taskHref(task.id)}>{task.title}</TextLink>
             {task.sector ? <span className="text-sm text-muted-foreground">{task.sector.name}</span> : null}
             <span className="flex flex-wrap items-center gap-2 text-sm lg:hidden">
-              {task.area.name}
+              {task.area?.name ?? NO_AREA_LABEL}
               <TaskStatusBadge status={task.status} />
             </span>
           </span>
@@ -207,13 +196,13 @@ function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurc
       id: "area",
       header: "Área",
       meta: { className: "whitespace-normal max-lg:hidden" },
-      cell: (info) => info.row.original.area.name,
+      cell: (info) => info.row.original.area?.name ?? NO_AREA_LABEL,
     }),
     helper.display({
       id: "responsibles",
       header: "Responsáveis",
       meta: { className: "whitespace-normal" },
-      cell: (info) => <Responsibles people={info.row.original.responsibles} />,
+      cell: (info) => <FirstResponsibles people={info.row.original.responsibles} />,
     }),
     helper.display({
       id: "priority",
@@ -327,12 +316,12 @@ function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurc
                 <TextLink href={taskHref(task.id)} className="inline-flex min-h-11 items-center">
                   {task.title}
                 </TextLink>
-                <span className="text-sm text-muted-foreground">{`nº ${task.number} · ${task.area.name}`}</span>
+                <span className="text-sm text-muted-foreground">{`nº ${task.number} · ${task.area?.name ?? NO_AREA_LABEL}`}</span>
               </span>
               {actions(task)}
             </div>
             <span className="text-sm">
-              <Responsibles people={task.responsibles} />
+              <FirstResponsibles people={task.responsibles} />
             </span>
             <span className="flex flex-wrap items-center gap-2">
               <TaskSituationBadge situation={task.situation} daysLate={task.days_late} />

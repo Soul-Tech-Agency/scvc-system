@@ -16,11 +16,12 @@ use crate::value_objects::Document;
 pub use access_key::{AccessKey, KeyIssuer, KeyParts, check_digit};
 pub use anchors::{LEGACY_SHA1_HARD_CAP, TrustAnchors};
 pub use content_digest::{ContentDigest, same_content};
-pub use read::{cents, read};
+pub use read::{cents, named_notes, read};
 pub use verdict::{ChainTrust, SignatureProblem, SignatureVerdict};
 
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
 pub const MAX_DUPLICATAS: usize = 120;
+pub const MAX_ITEMS: usize = 990;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NfeKind {
@@ -38,6 +39,30 @@ pub enum Environment {
 pub enum NoteDirection {
     Inbound,
     Outbound,
+}
+
+/// Which note of a sale for future delivery it is: the one of the whole value, before the goods, or
+/// the one that goes with each trip (backlog #109).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FutureDelivery {
+    Invoice,
+    Trip,
+}
+
+impl FutureDelivery {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Invoice => "invoice",
+            Self::Trip => "trip",
+        }
+    }
+}
+
+/// What a kept note says that decides whether its duplicatas may make a bill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoteReading {
+    pub direction: NoteDirection,
+    pub future_delivery: Option<FutureDelivery>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +102,28 @@ pub enum Duplicatas {
     Unreadable,
 }
 
+/// One item of the note, as printed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteItem {
+    pub description: String,
+    /// `None` when it is not eight digits.
+    pub ncm: Option<String>,
+    pub unit: String,
+    /// In ten-thousandths of `unit`.
+    pub quantity: i64,
+    /// Of one `unit`, in ten-billionths of a real.
+    pub unit_price: i64,
+    /// The same quantity in ten-thousandths of a kilogram, when the note is taxed by the kilogram.
+    pub kilograms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoteItems {
+    None,
+    Read(Vec<NoteItem>),
+    Unreadable,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Protocol {
     pub status: u16,
@@ -108,6 +155,12 @@ pub struct NfeData {
     pub recipient: Option<Party>,
     pub total: i64,
     pub duplicatas: Duplicatas,
+    /// Its "natureza da operação"; `None` too when it is odd.
+    pub nature: Option<String>,
+    pub items: NoteItems,
+    /// From the CFOP of its items; `None` too when a code is missing or odd, and for a
+    /// complementary note.
+    pub future_delivery: Option<FutureDelivery>,
     pub protocol: Option<Protocol>,
     /// The digest of the canonical signed `infNFe`, **computed** by `read_verified` and set only
     /// when the digest step ran and matched the signature's `DigestValue`. `None` on

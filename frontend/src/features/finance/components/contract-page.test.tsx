@@ -23,6 +23,7 @@ import {
   aContractLink,
   aFixation,
   aPurchase,
+  aPurchaseAboveContract,
   aSale,
   aSaleContract,
   sacks,
@@ -114,7 +115,6 @@ describe("ContractPage", () => {
 
     const about = section("O contrato");
     expect(within(about).getByRole("link", { name: "Empresa B" })).toHaveAttribute("href", `/parceiros/${BUYER_ID}`);
-    // An unbroken buyer name must break inside its flex row at 360 px (rel-3 e2e unbroken:46, mobile).
     expect(within(about).getByRole("link", { name: "Empresa B" })).toHaveClass("min-w-0", "wrap-anywhere");
     expect(plain(about)).toContain("10.000,00 sc (600.000 kg)");
     expect(plain(about)).toContain("Cada fixação gera uma cobrança, 10 dias depois dela.");
@@ -137,9 +137,9 @@ describe("ContractPage", () => {
       `/financeiro/contas-a-receber/${TITLE_ID}`,
     );
     expect(plain(rows[1])).toContain("Em aberto");
-    const blocked = within(rows[1] as HTMLElement).getByRole("button", { name: "Remover a fixação de 10/03/2026" });
-    expect(blocked).toHaveAttribute("aria-disabled", "true");
-    expect(blocked).toHaveAccessibleDescription("Uma venda usa esta fixação.");
+    expect(
+      within(rows[1] as HTMLElement).getByRole("button", { name: "Remover a fixação de 10/03/2026" }),
+    ).not.toHaveAttribute("aria-disabled");
     expect(plain(rows[2])).toContain("—");
 
     const deliveries = within(section("Entregas (vendas)")).getByRole("table", { name: "Entregas do contrato" });
@@ -197,7 +197,7 @@ describe("ContractPage", () => {
       "href",
       `/comercial/compras/nova?contrato=${CONTRACT_ID}`,
     );
-    expect(plain(section("O contrato"))).toContain("Lousa do momento mais R$ 1,00 / sc");
+    expect(plain(section("O contrato"))).toContain("Última lousa lançada mais R$ 1,00 / sc");
     expect(plain(section("Andamento"))).toContain("Fixado e entregue200,00 de 500,00 sc");
     const table = await within(section("Fixações")).findByRole("table", { name: "Fixações do contrato" });
     const row = within(table).getAllByRole("row")[1];
@@ -207,6 +207,17 @@ describe("ContractPage", () => {
     expect(plain(row)).toContain("R$ 24.200,00");
     expect(screen.queryByRole("heading", { name: /Entregas/ })).not.toBeInTheDocument();
     expect(await within(section("Ligações")).findByText("Nenhuma ligação.")).toBeInTheDocument();
+  });
+
+  it("shows both prices of a delivery above the contract, never the average", async () => {
+    serveContract(() => aContract({ price_per_sack: 11_000, delivered: sacks(600), missing: 0, over_delivered: true }));
+    serveContractLinks(() => []);
+    servePurchases(() => [aPurchaseAboveContract()]);
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+    const table = await screen.findByRole("table", { name: "Entregas do contrato" });
+    const row = plain(within(table).getAllByRole("row")[1]);
+    expect(row).toContain("300,00 sc a R$ 110,00 (preço do contrato)100,00 sc a R$ 120,00 (acima do contrato)R$ 45.000,00");
+    expect(row).not.toContain("112,50");
   });
 
   it("shows a closed contract as history, without actions", async () => {
@@ -224,6 +235,57 @@ describe("ContractPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
     const menu = await screen.findByRole("menu");
     expect(within(menu).queryByRole("menuitem", { name: "Encerrar contrato" })).not.toBeInTheDocument();
+  });
+
+  it("shows on a closed contract the difference that was charged, with a link to its bill when it can be read", async () => {
+    let titleId: string | null = TITLE_ID;
+    serveContract(() =>
+      aContract({
+        status: "closed",
+        closed_at: "2026-04-02T13:00:00Z",
+        shortfall: {
+          owed_by: "partner",
+          quantity: sacks(300),
+          contract_price: 11_000,
+          board_price: 12_500,
+          suggested_amount: 450_000,
+          amount: 450_000,
+          title_id: titleId,
+        },
+      }),
+    );
+    serveContractLinks(() => []);
+    servePurchases(() => []);
+    const { queryClient } = renderPage(<ContractPage id={CONTRACT_ID} />);
+
+    const link = await screen.findByRole("link", { name: "Ver a conta a receber" });
+    expect(link).toHaveAttribute("href", `/financeiro/contas-a-receber/${TITLE_ID}`);
+    expect(plain(section("O contrato"))).toContain("Cobrança da diferençaR$ 4.500,00");
+
+    titleId = null;
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Ver a conta a receber" })).not.toBeInTheDocument());
+    expect(plain(section("O contrato"))).toContain("Cobrança da diferençaR$ 4.500,00");
+  });
+
+  it("lets the owner reopen a closed contract with a reason", async () => {
+    const bodies: unknown[] = [];
+    serveSaleContract({ ...saleContract, status: "closed", closed_at: "2026-04-02T13:00:00Z" });
+    server.use(
+      http.post("/contracts/{id}/reopen", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: saleContract });
+      }),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Reabrir contrato" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Reabrir o contrato?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da reabertura/ }), "Encerrado por engano.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reabrir contrato" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ reason: "Encerrado por engano." }]));
   });
 
   it("warns about a past due date and deliveries above the contract", async () => {
@@ -252,11 +314,28 @@ describe("ContractPage", () => {
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 12/03/2026" }));
     const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
   });
 
-  it("removes a fixation and explains one a sale uses", async () => {
+  it.each([
+    ["who can reverse a baixa", undefined, "estorne a baixa antes."],
+    [
+      "who can't",
+      restrictedTo("contract:read", "fixation:read", "fixation:delete"),
+      "peça a quem pode estornar a baixa antes.",
+    ],
+  ])("says to %s what to do before removing a used fixation already received", async (_, membership, step) => {
+    serveSaleContract();
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />, { membership });
+    await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 10/03/2026" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(`Com algum valor já recebido, ${step}`);
+    expect(dialog).toHaveTextContent("Se a comissão percentual do corretor já foi paga, o valor pago fica como devolução sugerida.");
+  });
+
+  it("removes a fixation and shows a refusal for money received", async () => {
     const success = vi.spyOn(notify, "success");
     serveSaleContract();
     let call = 0;
@@ -264,7 +343,7 @@ describe("ContractPage", () => {
       http.delete("/fixations/{id}", ({ response }) => {
         call += 1;
         if (call === 1) {
-          return response(422).json(errorBody("fixation_in_use", "Uma venda já usa esta fixação."));
+          return response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes."));
         }
         return response(200).json({ data: freeFixation });
       }),
@@ -272,13 +351,11 @@ describe("ContractPage", () => {
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 12/03/2026" }));
     const dialog = await screen.findByRole("alertdialog", { name: /^Remover a fixação de 100,00\ssc a R\$\s130,00 \/ sc\?$/ });
+    expect(dialog).not.toHaveTextContent("corretor");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("Uma venda usa esta fixação. Mesmo se ela for desfeita, a fixação fica no contrato, porque o estorno fica no histórico da conta.");
-    expect(within(alert).getByRole("link", { name: "Ver as vendas deste contrato" })).toHaveAttribute(
-      "href",
-      `/comercial/vendas?contrato=${SALE_CONTRACT_ID}&periodo=todos`,
-    );
+    expect(alert).toHaveTextContent("A conta já tem baixas. Estorne as baixas antes.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Fixação removida."));
     await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Fixações" })).toHaveFocus());
@@ -297,6 +374,7 @@ describe("ContractPage", () => {
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 12/03/2026" }));
     const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(failed).toHaveBeenCalledWith(message));
   });
@@ -335,6 +413,53 @@ describe("ContractPage", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Contrato encerrado."));
   });
 
+  it("asks to tolerate the difference from the menu", async () => {
+    const bodies: unknown[] = [];
+    serveSaleContract();
+    server.use(
+      http.post("/contracts/{id}/tolerance", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: saleContract });
+      }),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Tolerar diferença" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ tolerated: true }]));
+  });
+
+  it("says who tolerated, offers to take it back, and keeps the figures", async () => {
+    const tolerated = { at: "2026-03-12T12:00:00Z", by: { user_id: SALE_CONTRACT_ID, name: "Ana" } };
+    serveSaleContract({ ...saleContract, tolerated });
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+
+    expect(await screen.findByText(/^Diferença tolerada por Ana em /)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Voltar a avisar" })).toBeInTheDocument();
+    expect(plain(section("Andamento"))).toContain("Falta entregar9.000,00 de 10.000,00 sc");
+  });
+
+  it("saves the tolerated percentage from the menu", async () => {
+    const bodies: unknown[] = [];
+    serveSaleContract();
+    server.use(
+      http.post("/contracts/{id}/tolerance-percent", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: saleContract });
+      }),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Tolerância em percentual" }));
+    const dialog = await screen.findByRole("dialog", { name: "Tolerância em percentual" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Percentual tolerado/ }), "0,5");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ percent: "0.50" }]));
+  });
+
   it("shows dashes, and no warning, for a contract without a quantity", async () => {
     serveSaleContract({ ...saleContract, ...WITHOUT_QUANTITY });
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
@@ -354,17 +479,21 @@ describe("ContractPage", () => {
     serveContract(() => aContract());
     serveContractLinks(() => []);
     servePurchases(() => []);
-    server.use(http.delete("/contracts/{id}", ({ response }) => response(200).json({ data: aContract() })));
+    const bodies: unknown[] = [];
+    server.use(
+      http.delete("/contracts/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aContract() });
+      }),
+    );
     renderPage(<ContractPage id={CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
-    await userEvent.click(
-      within(await screen.findByRole("alertdialog", { name: "Remover o contrato de compra com Produtor A?" })).getByRole(
-        "button",
-        { name: "Remover" },
-      ),
-    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover o contrato de compra com Produtor A?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), " Digitado duas vezes. ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Contrato removido."));
+    expect(bodies).toEqual([{ reason: "Digitado duas vezes." }]);
     expect(router.push).toHaveBeenCalledWith("/comercial/contratos");
   });
 

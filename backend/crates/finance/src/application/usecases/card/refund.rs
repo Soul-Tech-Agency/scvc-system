@@ -19,6 +19,7 @@ use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{Repositories, attempt_of, invalid, period_lock};
 use crate::enterprise::entities::credit_card::{CardEntry, ExpenseRefund, RefundOrigin};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -95,10 +96,11 @@ impl RegisterRefundUseCase {
         let company_id = actor.company_id();
         self.check_payroll(actor, request).await?;
         let (lock, card) = card_to_enter(&self.repositories, actor, request.card_id).await?;
-        let refunded = self.refunded(company_id, request).await?;
+        let refunded = self.refunded(actor, request).await?;
         if request.refunded_on < card.controlled_from() {
             return Err(before_start(&card));
         }
+        check_not_future(request.refunded_on, "refunded_on")?;
 
         let refund_id = Uuid::now_v7();
         let transaction = Transaction::new(TransactionDraft {
@@ -180,9 +182,10 @@ impl RegisterRefundUseCase {
 
     async fn refunded(
         &self,
-        company_id: Uuid,
+        actor: &Actor,
         request: &RegisterRefundRequest,
     ) -> Result<Refunded, UseCaseError> {
+        let company_id = actor.company_id();
         match (request.entry_id, request.category_id) {
             (Some(entry_id), None) => {
                 let view = self
@@ -224,6 +227,7 @@ impl RegisterRefundUseCase {
                     .categories
                     .find(company_id, category_id)
                     .await?
+                    .filter(|category| !category.is_payroll() || sees_payroll(actor))
                     .ok_or(UseCaseError::NotFound("category"))?;
                 CashDirection::Out.check_category(category.kind())?;
                 Ok(Refunded {

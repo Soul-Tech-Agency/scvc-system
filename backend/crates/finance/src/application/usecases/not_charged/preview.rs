@@ -1,6 +1,10 @@
+use std::collections::HashMap;
+
 use chrono::{NaiveDate, Utc};
 use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
 
+use super::commission::{BrokerPayable, LiveCommission};
 use super::token::PreviewKey;
 use super::{NotChargedInput, check, claims, issued_on, require_owner};
 use crate::application::usecases::{Ports, Repositories};
@@ -28,7 +32,16 @@ pub struct NotChargedPreview {
     pub installments: Vec<ClosedInstallment>,
     pub settled_on: NaiveDate,
     pub reason: String,
+    pub commission: PreviewedCommission,
     pub preview_token: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewedCommission {
+    /// Each live commission of the bill, with its broker's name.
+    pub commissions: Vec<(LiveCommission, Option<String>)>,
+    pub payable: Option<BrokerPayable>,
+    pub broker_debit_proposed: Option<i64>,
 }
 
 pub struct PreviewNotChargedResponse {
@@ -83,14 +96,44 @@ impl PreviewNotChargedUseCase {
                     })
             })
             .collect();
-        let partner_name = match checked.title.partner_id() {
-            Some(partner_id) => self
-                .ports
+        let mut partner_ids: Vec<Uuid> = checked
+            .title
+            .partner_id()
+            .into_iter()
+            .chain(
+                checked
+                    .commission
+                    .commissions
+                    .iter()
+                    .map(|commission| commission.broker_id),
+            )
+            .collect();
+        partner_ids.sort();
+        partner_ids.dedup();
+        let names = if partner_ids.is_empty() {
+            HashMap::new()
+        } else {
+            self.ports
                 .partners
-                .names(actor.company_id(), &[partner_id])
+                .names(actor.company_id(), &partner_ids)
                 .await?
-                .remove(&partner_id),
-            None => None,
+        };
+        let partner_name = checked
+            .title
+            .partner_id()
+            .and_then(|id| names.get(&id).cloned());
+        let commission = PreviewedCommission {
+            commissions: checked
+                .commission
+                .commissions
+                .into_iter()
+                .map(|commission| {
+                    let name = names.get(&commission.broker_id).cloned();
+                    (commission, name)
+                })
+                .collect(),
+            payable: checked.commission.payable,
+            broker_debit_proposed: checked.commission.broker_debit_proposed,
         };
         Ok(PreviewNotChargedResponse {
             data: NotChargedPreview {
@@ -102,6 +145,7 @@ impl PreviewNotChargedUseCase {
                 installments,
                 settled_on: request.settled_on,
                 reason: checked.reason.into_string(),
+                commission,
                 preview_token,
                 title: checked.title,
             },

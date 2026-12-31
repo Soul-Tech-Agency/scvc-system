@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
@@ -7,12 +8,13 @@ use uuid::Uuid;
 use super::lousa::price_if_left_behind;
 use super::reallocation::{LineRequest, Target, over_contract_json, reallocate};
 use super::{label_ids, sale_json};
-use crate::application::repositories::traits::unit_of_work::UnsettledTitles;
+use crate::application::repositories::traits::unit_of_work::{Stored, UnsettledTitles};
 use crate::application::usecases::brokerage::{books_json, brokers, write_books};
 use crate::application::usecases::commercial::{
-    allocation_title_origins, fixation_titles, reversed_amounts,
+    NEGOTIATION_ENFORCED, allocation_title_origins, fixation_titles, reversed_amounts,
 };
 use crate::application::usecases::not_charged::origin_guard::NOT_CHARGED_LIVE;
+use crate::application::usecases::period_lock;
 use crate::application::usecases::reversal::reversals_json;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner,
@@ -20,12 +22,16 @@ use crate::application::usecases::{
 use crate::enterprise::entities::sale::{RemainderPricing, Sale};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::allocation::AllocationChange;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct UpdateSaleRequest {
     pub id: Uuid,
     pub buyer_id: Option<Uuid>,
     pub price_per_sack: Option<i64>,
     pub contract_id: Option<Uuid>,
+    /// Only with a typed price; without it the receivable takes the date of the one it replaces or,
+    /// with none, the company's term for buyers.
+    pub due_on: Option<NaiveDate>,
     pub version: Option<i64>,
     pub confirm_end_allocations: Option<bool>,
     pub confirm_over_contract: Option<bool>,
@@ -70,6 +76,9 @@ impl UpdateSaleUseCase {
         request: UpdateSaleRequest,
     ) -> Result<UpdateSaleResponse, UseCaseError> {
         actor.require("sale:update")?;
+        if NEGOTIATION_ENFORCED && request.price_per_sack.is_some() {
+            actor.require("price:negotiate")?;
+        }
         request
             .price_per_sack
             .map(|price| capped_money("price_per_sack", price))
@@ -88,6 +97,20 @@ impl UpdateSaleUseCase {
                 "Informe o preço ou o contrato da venda, não os dois.",
             ));
         }
+        if let Some(due_on) = request.due_on {
+            if request.price_per_sack.is_none() {
+                return Err(invalid(
+                    "due_on",
+                    "O vencimento só pode ser escolhido com um preço digitado.",
+                ));
+            }
+            if due_on < stored.sold_on() {
+                return Err(invalid(
+                    "due_on",
+                    "O vencimento não pode ser antes da data da venda.",
+                ));
+            }
+        }
         if request
             .version
             .is_some_and(|version| version != stored.version())
@@ -100,6 +123,8 @@ impl UpdateSaleUseCase {
         let ends_split = ends_split(&stored, &request);
         let mut unsettled = None;
         if ends_split {
+            let month = PeriodTouch::month(stored.company_id(), stored.sold_on());
+            period_lock::refuse_closed(&self.repositories, &[month]).await?;
             unsettled = Some(self.check_not_locked(actor, &stored, &request).await?);
         }
         let redoes_split = ends_split || changes_split_buyer(&stored, &request);
@@ -124,6 +149,12 @@ impl UpdateSaleUseCase {
         if let Some(buyer_id) = request.buyer_id {
             require_partner(&self.ports, actor.company_id(), buyer_id).await?;
             sale.set_buyer(buyer_id)?;
+        }
+        if request.due_on.is_some() && sale.buyer_id().is_none() {
+            return Err(invalid(
+                "due_on",
+                "Informe o comprador para escolher o vencimento.",
+            ));
         }
         let current: Vec<LineRequest> = stored
             .allocations()
@@ -155,6 +186,7 @@ impl UpdateSaleUseCase {
                 lines: &lines,
                 remainder,
                 confirm_over_contract,
+                due_on: request.due_on,
                 paths: false,
                 change: AllocationChange::replaced(actor.user_id()),
             },
@@ -163,6 +195,13 @@ impl UpdateSaleUseCase {
         else {
             return self.respond(actor, stored).await;
         };
+        let due_on = done.changes.titles.iter().find_map(|title| match title {
+            Stored::New(title) if done.created_title_ids.first() == Some(&title.id()) => title
+                .installments()
+                .first()
+                .map(|installment| installment.due_on()),
+            _ => None,
+        });
         let sale = done.sale;
         let mut changes = done.changes;
         let books = done.books;
@@ -179,6 +218,7 @@ impl UpdateSaleUseCase {
                 .after(json!({
                     "sale": sale_json(&sale),
                     "title_id": done.created_title_ids.first(),
+                    "due_on": due_on,
                     "confirm_end_allocations": redoes_split,
                     "confirm_over_contract": confirm_over_contract,
                     "over_contract": over_contract_json(&done.over_contract),
@@ -189,7 +229,7 @@ impl UpdateSaleUseCase {
         );
         write_books(&books, &mut changes);
         changes.unsettled_titles = unsettled;
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         self.respond(actor, sale).await
     }
@@ -202,7 +242,10 @@ impl UpdateSaleUseCase {
     ) -> Result<UnsettledTitles, UseCaseError> {
         let company_id = actor.company_id();
         let fixation_titles = fixation_titles(&self.repositories, company_id, stored).await?;
-        let ids: Vec<Uuid> = fixation_titles.values().map(Title::id).collect();
+        let ids: Vec<Uuid> = fixation_titles
+            .values()
+            .map(|(title, _)| title.id())
+            .collect();
         let reversed = reversed_amounts(&self.repositories, company_id, &ids).await?;
         let mut guarded = UnsettledTitles {
             company_id,
@@ -221,6 +264,7 @@ impl UpdateSaleUseCase {
                 .allocation_items(allocation.id())
                 .filter_map(|item| item.fixation_id())
                 .filter_map(|fixation_id| fixation_titles.get(&fixation_id))
+                .map(|(title, _)| title)
                 .collect();
             guarded
                 .title_ids
@@ -293,9 +337,11 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::enterprise::value_objects::calendar::today;
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::payment_terms::add_business_days;
     use crate::enterprise::value_objects::pricing::Pricing;
     use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -306,10 +352,37 @@ mod tests {
             buyer_id: None,
             price_per_sack: None,
             contract_id: None,
+            due_on: None,
             version: None,
             confirm_end_allocations: None,
             confirm_over_contract: None,
         }
+    }
+
+    #[tokio::test]
+    async fn the_price_and_the_buyer_of_a_sale_of_a_closed_month_do_not_change() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+        let usecase = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for change in [
+            UpdateSaleRequest {
+                price_per_sack: Some(6_500),
+                ..request(sale.id())
+            },
+            UpdateSaleRequest {
+                buyer_id: Some(kit.supplier),
+                ..request(sale.id())
+            },
+        ] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), change).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+            ));
+        }
+        assert!(kit.store.titles().is_empty());
+        assert_eq!(kit.store.state().sales, [sale]);
     }
 
     #[tokio::test]
@@ -339,8 +412,105 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn without_a_typed_date_the_term_for_buyers_counts_from_the_day_of_the_price() {
+        let kit = Kit::new();
+        kit.payment_terms(Some(2), Some(30));
+        let usecase = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let with_buyer = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let waiting = kit.sale_without_buyer(100, "2026-03-12T15:00:00Z");
+        let typed = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let price = |sale: Uuid| UpdateSaleRequest {
+            price_per_sack: Some(6_500),
+            ..request(sale)
+        };
+
+        for change in [
+            price(with_buyer.id()),
+            price(waiting.id()),
+            UpdateSaleRequest {
+                buyer_id: Some(kit.buyer),
+                ..request(waiting.id())
+            },
+            UpdateSaleRequest {
+                due_on: Some(date("2026-03-10")),
+                ..price(typed.id())
+            },
+        ] {
+            usecase.handle(&kit.owner(), change).await.unwrap();
+        }
+
+        let due = |sale: Uuid| {
+            kit.store
+                .titles()
+                .iter()
+                .find(|title| title.origin() == TitleOrigin::Sale(sale))
+                .map(|title| title.installments()[0].due_on())
+        };
+        let by_term = Some(add_business_days(today(), 2));
+        assert_eq!(due(with_buyer.id()), by_term);
+        assert_eq!(due(waiting.id()), by_term);
+        assert_eq!(due(typed.id()), Some(date("2026-03-10")));
+    }
+
+    #[tokio::test]
+    async fn a_price_is_refused_when_its_bill_would_be_due_in_a_closed_month() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+
+        let refused = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    price_per_sack: Some(6_500),
+                    due_on: Some(date("2026-04-20")),
+                    ..request(sale.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+        ));
+        assert_eq!(kit.store.state().sales, [sale]);
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_typed_price_takes_a_typed_due_date_never_before_the_sale() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let usecase = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let priced = |due_on: &str| UpdateSaleRequest {
+            price_per_sack: Some(6_500),
+            due_on: Some(date(due_on)),
+            ..request(sale.id())
+        };
+
+        assert!(matches!(
+            usecase.handle(&kit.owner(), priced("2026-03-09")).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "due_on",
+                ..
+            }))
+        ));
+        assert!(kit.store.titles().is_empty());
+
+        usecase
+            .handle(&kit.owner(), priced("2026-04-20"))
+            .await
+            .unwrap();
+        assert_eq!(
+            kit.store.titles()[0].installments()[0].due_on(),
+            date("2026-04-20")
+        );
+    }
+
+    #[tokio::test]
     async fn a_fixed_contract_a_prazo_of_thirty_days_is_due_thirty_days_later() {
         let kit = Kit::new();
+        kit.payment_terms(Some(2), None);
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
         let contract = kit.contract(
             ContractKind::Sale,
@@ -448,7 +618,7 @@ mod tests {
         assert_eq!(titles.len(), 1);
         assert_eq!(titles[0].origin(), TitleOrigin::Fixation(fixation.id()));
         assert_eq!(titles[0].amount(), 7_800_000);
-        assert_eq!(titles[0].installments()[0].due_on(), date("2026-03-15"));
+        assert_eq!(titles[0].installments()[0].due_on(), date("2026-03-17"));
     }
 
     #[tokio::test]

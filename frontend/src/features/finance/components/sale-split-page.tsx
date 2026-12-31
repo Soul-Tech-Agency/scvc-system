@@ -36,8 +36,10 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { valueOf } from "@/lib/grain-value";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
+import { harvestText } from "@/lib/records/harvests";
 import { useMediaQuery } from "@/lib/use-media-query";
 
+import { useContractCandidates } from "../api/contracts";
 import { saleKeys } from "../api/keys";
 import {
   saleQueryOptions,
@@ -47,7 +49,7 @@ import {
   type Sale,
   type SplitCandidate,
 } from "../api/sales";
-import { buyerName, operationTitle, sacksText, ticketText } from "../lib/commercial";
+import { buyerName, operationTitle, sacksText, spotDueSentence, ticketText } from "../lib/commercial";
 import { TO_BE_FIXED_LABEL, contractCountText, contractShortName, contractTitle } from "../lib/contracts";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractPath, newContractPath, salePath, titleHref } from "../lib/paths";
@@ -61,6 +63,7 @@ import {
   hasSettledFixation,
   hasSettledPart,
   kgAndSacks,
+  keptDueDate,
   keptPrice,
   kgText,
   lineDueDate,
@@ -79,6 +82,7 @@ import {
   type Named,
 } from "../lib/sale-split";
 import { rowBlur } from "../lib/row-blur";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { usePoliteText } from "../lib/use-polite-text";
 import { useSaleHasNote } from "../lib/use-sale-has-note";
 import { oneParagraph, characterCount } from "../schemas/not-charged-schema";
@@ -91,6 +95,7 @@ import {
 } from "../schemas/sale-split-schema";
 import { UNCONFIRMED_CODE, useConfirmInForm, type FormQuestion } from "./confirm-in-form";
 import { BlocksSkeleton, InfoNotice, RefreshAlert, TitleSkeleton } from "./detail-parts";
+import { useDueDate } from "./due-date-field";
 import { ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
 import { SalePriceDialog } from "./sale-price-dialog";
 
@@ -115,12 +120,16 @@ export const SALE_SPLIT_TEXTS = {
     "Esta venda já tem nota fiscal. A divisão só muda como correção, com o motivo, e sem mudar o valor total nem as parcelas da nota.",
   reason: "Motivo da correção",
   reasonHelp: "Fica no histórico da venda, com a divisão de antes e a de depois.",
+  byHand: "A divisão entre contratos é feita por você. Confira as quantidades.",
+  byValue:
+    'O comprador tem contrato por valor aberto. Ele só recebe a carga inteira, por isso não aparece aqui: para usar, abra a venda e clique em "Definir comprador e preço".',
   suggested:
     "Esta divisão é uma sugestão: preenche os contratos na ordem da entrega, até o que falta em cada um. Confira e mude o que for preciso antes de salvar.",
   remainder: "A parte sem contrato",
   remainderPrice: "Preço por saca da parte sem contrato",
   perSack: "por saca",
   noPrice: "Sem preço, esta parte não gera conta a receber.",
+  dueUnread: "Não foi possível ver o vencimento: ele é calculado ao salvar.",
   changes: "O que muda ao salvar",
   submit: "Salvar divisão",
   pending: "Salvando…",
@@ -274,13 +283,15 @@ function rowOf(contractId: string | null, sale: Sale, candidates: readonly Split
 
 function SplitSummary({ id, sum, total }: { id: string; sum: number; total: number }) {
   const allocated = `Alocado ${kgAndSacks(sum)} de ${kgText(total)}`;
-  const status = sum === total ? "allocated" : sum === 0 ? "none" : "partial";
   const over = sum > total;
   const lines = over
     ? [`A soma passa do peso do ticket em ${kgText(sum - total)}.`, allocated]
     : sum === total
       ? [`${allocated} · ${ALLOCATION_STATUS_TEXTS.allocated}`]
-      : [`${allocated} · ${ALLOCATION_STATUS_TEXTS[status]}`, `Não alocado ${kgAndSacks(total - sum)}`];
+      : [
+          sum === 0 ? allocated : `${allocated} · ${ALLOCATION_STATUS_TEXTS.partial}`,
+          `Não alocado ${kgAndSacks(total - sum)}`,
+        ];
   const polite = usePoliteText(lines.join(" "));
   const Icon = over ? CircleAlert : sum === total ? CircleCheck : TriangleAlert;
   return (
@@ -328,7 +339,7 @@ function SplitActions({
       data-bottom-actions
       className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:mx-0 md:flex-row md:items-center md:justify-between md:px-0"
     >
-      <div className="min-w-0">{summary}</div>
+      <div className="min-w-0 md:flex-1">{summary}</div>
       <div className="flex flex-col-reverse gap-2 md:flex-row">
         <Button type="button" variant="outline" onClick={() => (isDirty ? setDiscarding(true) : onCancel())}>
           {CANCEL_LABEL}
@@ -378,6 +389,7 @@ function SplitEditor({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const canCreate = useCan("contract:create");
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const save = useSetSaleAllocations(sale.id);
   const { candidates } = suggestion;
   const [start] = useState(() => startingLines(sale, suggestion, fromContract));
@@ -403,7 +415,29 @@ function SplitEditor({
   const sum = splitSum(lines);
   const rest = sale.quantity - sum;
   const remainderPrice = remainderPriceOf({ lines, remainder }, sale);
+  const billClosed = sale.contract_id === null && sale.title_id !== null && sale.title_next_due_on === null;
+  const billDue = billClosed
+    ? null
+    : keptDueDate(
+        sale,
+        lines.map((line) => line.contract),
+      );
+  const standardDue = useDueDate({
+    word: "receber",
+    date: rest > 0 && remainderPrice > 0 && billDue === null && !billClosed ? sale.sold_on : null,
+    pricedLater: true,
+  });
+  const remainderDue = billDue
+    ? spotDueSentence(billDue, "receber")
+    : standardDue.failed
+      ? SALE_SPLIT_TEXTS.dueUnread
+      : standardDue.sentence;
   const hasLocked = hasSettledPart(sale);
+  const openContracts = useContractCandidates(
+    { kind: "sale", partnerId: sale.buyer_id, productId: sale.product_id, harvestId: sale.harvest_id },
+    { enabled: sale.status === "pending" && sale.allocations.length === 0 },
+  );
+  const hasByValue = openContracts.data?.data.some((contract) => contract.quantity === null) === true;
   const backToLine = useRef<number | null>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const confirmation = useConfirmInForm({
@@ -492,8 +526,8 @@ function SplitEditor({
         lines: [
           ...confirmed.over,
           confirmed.over.length > 1
-            ? "Eles passam a aparecer como «Acima do contrato»."
-            : "Ele passa a aparecer como «Acima do contrato».",
+            ? "Eles passam a aparecer como “Acima do contrato”."
+            : "Ele passa a aparecer como “Acima do contrato”.",
         ],
         confirmLabel: SALE_SPLIT_TEXTS.overConfirm,
       };
@@ -514,7 +548,7 @@ function SplitEditor({
       const titleId = errorTitleId(error);
       const message =
         titleId !== null && sale.items.some((item) => item.fixation_receivable_id === titleId)
-          ? SALE_SPLIT_TEXTS.fixationBelow
+          ? advice(SALE_SPLIT_TEXTS.fixationBelow)
           : error.message;
       const placed = atItsLine(error, message, hasRemainder);
       if (REFRESH_CODES.includes(error.code)) {
@@ -561,7 +595,7 @@ function SplitEditor({
               {row.name}
             </span>
           </p>
-          <p className="text-sm text-muted-foreground">{SALE_SPLIT_TEXTS.settled}</p>
+          <p className="text-sm text-muted-foreground">{advice(SALE_SPLIT_TEXTS.settled)}</p>
           {row.lockedTitle && canSeeTitles ? (
             <TextLink href={titleHref(row.lockedTitle, "receivable")} className="self-start text-sm">
               {SALE_SPLIT_TEXTS.seeTitle}
@@ -589,7 +623,7 @@ function SplitEditor({
               selectedLabel={row.name}
               placeholder="Escolha o contrato"
               searchLabel={CONTRACT_SEARCH}
-              emptyText={`Nenhum contrato de venda aberto de ${buyerName(sale)} para a safra ${sale.harvest_name ?? "Safra removida"}.`}
+              emptyText={`Nenhum contrato de venda ${hasByValue ? "por quantidade " : ""}aberto de ${buyerName(sale)} para a ${harvestText(sale.harvest_name ?? "Safra removida")}.`}
               emptyAction={
                 canCreate ? (
                   <TextLink
@@ -753,8 +787,10 @@ function SplitEditor({
         <p className="font-medium tabular-nums">{`Peso do ticket ${kgAndSacks(sale.quantity)}`}</p>
         <InfoNotice
           messages={[
-            ...(hasLocked ? [SALE_SPLIT_TEXTS.settled] : []),
+            SALE_SPLIT_TEXTS.byHand,
+            ...(hasLocked ? [advice(SALE_SPLIT_TEXTS.settled)] : []),
             ...(start.suggested ? [SALE_SPLIT_TEXTS.suggested] : []),
+            ...(hasByValue ? [SALE_SPLIT_TEXTS.byValue] : []),
           ]}
         />
         <div className="flex flex-col gap-3">
@@ -876,7 +912,8 @@ function SplitEditor({
             ) : null}
             {remainderPrice > 0 ? (
               <p className="text-sm tabular-nums">
-                {`Venda avulsa: ${formatMoney(valueOf(rest, remainderPrice))}. A conta a receber vence em ${formatCalendarDate(sale.sold_on)}.`}
+                {`Venda avulsa: ${formatMoney(valueOf(rest, remainderPrice))}. `}
+                {remainderDue}
               </p>
             ) : (
               <>

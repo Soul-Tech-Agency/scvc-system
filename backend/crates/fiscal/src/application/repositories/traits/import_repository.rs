@@ -70,6 +70,8 @@ pub struct KeyedNote {
     pub signature: Option<String>,
     pub signed_digest: Option<String>,
     pub source: Option<String>,
+    /// The purchase the note is linked to, which it keeps while it is removed.
+    pub purchase_id: Option<Uuid>,
 }
 
 impl KeyedNote {
@@ -119,9 +121,15 @@ pub struct XmlChange {
     pub keep_duplicatas: bool,
 }
 
+/// Asked under the note's lock, which whoever makes a bill or a purchase from the note also takes.
 #[async_trait]
 pub trait TitleGuard: Send + Sync {
-    async fn holds_title(&self, invoice_id: Uuid) -> Result<bool, UseCaseError>;
+    /// Refuses `operation`, or no link, when the note's purchase or bill doesn't allow it.
+    async fn check_link(
+        &self,
+        invoice_id: Uuid,
+        operation: Option<InvoiceOperation>,
+    ) -> Result<(), UseCaseError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,11 +152,15 @@ pub enum NoteWrite {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoteOutcome {
-    Written { invoice_id: Uuid, pdf_added: bool },
+    Written {
+        invoice_id: Uuid,
+        pdf_added: bool,
+    },
     KeyTaken,
     Gone,
     Stale,
-    TitleHeld,
+    /// The note to change is of a closed month.
+    MonthClosed,
 }
 
 pub struct ItemCommit<'a> {

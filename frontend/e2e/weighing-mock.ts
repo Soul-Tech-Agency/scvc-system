@@ -147,8 +147,7 @@ export function weighing(extra: Handlers = {}): Handlers {
     "GET /tickets": (request) => {
       const query = new URL(request.url()).searchParams;
       if (query.get("per_page") === "1") {
-        const total = query.get("stock_status") === "awaiting_links" ? 12 : query.get("possible_duplicate") === "true" ? 0 : 3;
-        return { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total } } };
+        return { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: 0 } } };
       }
       return { status: 200, body: pageOf(tickets, 20) };
     },
@@ -156,6 +155,9 @@ export function weighing(extra: Handlers = {}): Handlers {
       const ticket = tickets.find((each) => each.id === id);
       return ticket ? { status: 200, body: { data: ticket } } : notFound();
     },
+    "GET /tickets/*/links": () => ({ status: 200, body: { data: [] } }),
+    "GET /invoices": () => ({ status: 200, body: pageOf([], 1) }),
+    "GET /sales": () => ({ status: 200, body: pageOf([]) }),
     "GET /participant-aliases": () => ({ status: 200, body: pageOf([magno, joao], 20) }),
     "GET /participant-aliases/*": () => ({ status: 200, body: { data: magno } }),
     "GET /product-aliases": () => ({ status: 200, body: pageOf([milho, soja], 20) }),
@@ -169,9 +171,12 @@ export function weighing(extra: Handlers = {}): Handlers {
       status: 200,
       body: pageOf([aHarvest({ id: "h2", name: "Milho 2026", crop: "corn" }), aHarvest({ id: "h1", name: "Milho 2025", crop: "corn" })], 100),
     }),
-    "GET /stock-balances": () => ({
+    "GET /stock-balances": (request) => ({
       status: 200,
-      body: pageOf([aStockBalance({ harvest_id: "h2", quantity: 12_500_000 })], 100),
+      body:
+        new URL(request.url()).searchParams.get("negative") === "true"
+          ? pageOf([], 1)
+          : pageOf([aStockBalance({ harvest_id: "h2", quantity: 12_500_000 })], 100),
     }),
     ...extra,
   };

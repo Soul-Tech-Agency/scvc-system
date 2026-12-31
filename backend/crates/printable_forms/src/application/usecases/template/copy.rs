@@ -74,6 +74,7 @@ impl CopyTemplateUseCase {
         let state = load(repository, actor, template.id()).await?;
         Ok(CopyTemplateResponse {
             data: TemplateDetails {
+                draft_unreadable: false,
                 state,
                 show_draft: true,
                 show_issued_count: true,

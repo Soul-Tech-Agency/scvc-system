@@ -64,6 +64,7 @@ export const OPERATION_PATHS = {
   employeePayments: "/financeiro/pagamentos-a-funcionarios",
   newEmployeePayment: "/financeiro/pagamentos-a-funcionarios/novo",
   employeePaymentsSummary: "/financeiro/pagamentos-a-funcionarios/resumo",
+  monthSalaries: "/financeiro/pagamentos-a-funcionarios/salarios",
 } as const;
 
 export function titleListPath(kind: "payable" | "receivable"): string {
@@ -98,6 +99,10 @@ export function ticketPath(id: string): string {
   return `/balanca/tickets/${id}`;
 }
 
+export function partnerTicketsPath(partnerId: string): string {
+  return `/balanca/tickets?parceiro=${partnerId}&periodo=todos`;
+}
+
 export function partnerPath(id: string): string {
   return `/parceiros/${id}`;
 }
@@ -113,6 +118,7 @@ export const COMMERCIAL_PATHS = {
   purchases: "/comercial/compras",
   newPurchase: "/comercial/compras/nova",
   sales: "/comercial/vendas",
+  companyWithdrawals: "/comercial/vendas/retiradas",
   withdrawals: "/comercial/retiradas",
 } as const;
 
@@ -140,9 +146,12 @@ export function contractEditPath(id: string): string {
   return `${contractPath(id)}/editar`;
 }
 
-export function newContractPath(prefill: { kind?: string; product?: string; harvest?: string } = {}): string {
+export function newContractPath(
+  prefill: { kind?: string; partner?: string; product?: string; harvest?: string } = {},
+): string {
   const query = new URLSearchParams();
   if (prefill.kind) query.set("tipo", prefill.kind);
+  if (prefill.partner) query.set("parceiro", prefill.partner);
   if (prefill.product) query.set("produto", prefill.product);
   if (prefill.harvest) query.set("safra", prefill.harvest);
   const text = query.toString();
@@ -171,6 +180,10 @@ export function saleSplitPath(id: string, fromContract?: string): string {
   return fromContract ? `${path}?${new URLSearchParams({ contrato: fromContract, voltar: "contrato" })}` : path;
 }
 
+export function movementCompanyWithdrawalPath(movementId: string): string {
+  return `${COMMERCIAL_PATHS.companyWithdrawals}?movimento=${movementId}&periodo=todos`;
+}
+
 export function withdrawalPath(id: string): string {
   return `${COMMERCIAL_PATHS.withdrawals}/${id}`;
 }
@@ -187,6 +200,10 @@ export function newPurchasePath(
   else if (prefill.harvest === null && prefill.product) query.set("safra", WITHOUT_HARVEST_PARAM);
   const text = query.toString();
   return text ? `${COMMERCIAL_PATHS.newPurchase}?${text}` : COMMERCIAL_PATHS.newPurchase;
+}
+
+export function purchaseFromNotePath(noteId: string): string {
+  return `${COMMERCIAL_PATHS.newPurchase}?nota=${encodeURIComponent(noteId)}`;
 }
 
 export function purchaseWithholdingsEditPath(id: string): string {
@@ -237,6 +254,13 @@ export function productPurchasesPath(productId: string): string {
 
 export const HARVESTS_PATH = "/estoque/safras";
 
+export const GRAIN_DEBT_HISTORY_PATH = "/estoque/dividas-de-grao?aba=historico";
+
+export function grainDebtsPath(ownerId: string, productId: string, harvestId: string | null): string {
+  const harvest = harvestId ? `&safra=${harvestId}` : "";
+  return `/estoque/dividas-de-grao?dono=${ownerId}&produto=${productId}${harvest}`;
+}
+
 export function harvestPath(id: string): string {
   return `${HARVESTS_PATH}/${id}`;
 }
@@ -252,6 +276,7 @@ const ORIGIN_ROUTES: Readonly<Record<string, string>> = {
   freight: OPERATION_PATHS.freights,
   input_purchase: OPERATION_PATHS.inputPurchases,
   employee_payment: OPERATION_PATHS.employeePayments,
+  contract_shortfall: "/comercial/contratos",
 };
 
 export const ORIGIN_READ_PERMISSIONS: Readonly<Record<string, string>> = {
@@ -264,6 +289,7 @@ export const ORIGIN_READ_PERMISSIONS: Readonly<Record<string, string>> = {
   fixation: "fixation:read",
   brokerage: "commission:read",
   employee_payment: "employee_payment:read",
+  contract_shortfall: "contract:read",
 };
 
 export function originPath(origin: string, originId: string | null): string | null {

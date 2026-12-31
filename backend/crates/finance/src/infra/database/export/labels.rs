@@ -3,6 +3,8 @@ use std::borrow::Cow;
 use shared_kernel::value_objects::MovementKind;
 
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::broker_debit::{BrokerDebitCause, BrokerDebitEventKind};
+use crate::enterprise::value_objects::broker_leftover::BrokerLeftover;
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
@@ -10,6 +12,7 @@ use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOriginKind;
 use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::company_withdrawal_status::CompanyWithdrawalStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
@@ -20,15 +23,18 @@ use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus
 use crate::enterprise::value_objects::owner_group::OwnerGroup;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::quality_limit::{QualityLimitKind, QualityUnit};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+use crate::enterprise::value_objects::withdrawal_purpose::WithdrawalPurpose;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 const CANCELED: &str = "Cancelada";
 const UNDONE: &str = "Desfeita";
 const PRICED: &str = "Precificada";
+const REGISTERED: &str = "Registrada";
 
 pub fn account_kind(kind: AccountKind) -> &'static str {
     match kind {
@@ -64,6 +70,7 @@ pub fn transaction_origin(origin: TransactionOrigin, direction: CashDirection) -
         TransactionOrigin::Intercompany(_) => "Pagamento com conta de outra companhia",
         TransactionOrigin::CardBill(_) => "Pagamento de fatura",
         TransactionOrigin::CardRefund(_) => "Reembolso no cartão",
+        TransactionOrigin::CreditReturn(_) => "Devolução a cliente",
     }
 }
 
@@ -118,6 +125,32 @@ pub fn commission_rate_kind(kind: CommissionRateKind) -> &'static str {
         CommissionRateKind::PerSack => "Por saca",
         CommissionRateKind::Percentage => "Percentual",
         CommissionRateKind::Fixed => "Valor fixo",
+    }
+}
+
+pub fn broker_debit_event(kind: BrokerDebitEventKind) -> &'static str {
+    match kind {
+        BrokerDebitEventKind::Reduced => "Reduzido",
+        BrokerDebitEventKind::Canceled => "Cancelado",
+        BrokerDebitEventKind::Confirmed => "Confirmado",
+        BrokerDebitEventKind::Declined => "Recusado",
+        BrokerDebitEventKind::ToCheck => "A conferir",
+        BrokerDebitEventKind::Checked => "Conferido",
+        BrokerDebitEventKind::Reopened => "Recusa desfeita",
+    }
+}
+
+pub fn broker_debit_cause(cause: BrokerDebitCause) -> &'static str {
+    match cause {
+        BrokerDebitCause::PaymentUndone => "Pagamento ao corretor estornado",
+        BrokerDebitCause::LoadBack => "A entrega voltou",
+    }
+}
+
+pub fn broker_leftover(leftover: BrokerLeftover) -> &'static str {
+    match leftover {
+        BrokerLeftover::Dropped => "Não pago",
+        BrokerLeftover::Passed => "Passado ao novo corretor",
     }
 }
 
@@ -202,6 +235,14 @@ pub fn purchase_status(status: CommercialStatus) -> &'static str {
     }
 }
 
+pub fn producer_note(note: ProducerNote) -> &'static str {
+    match note {
+        ProducerNote::WithNote => "Com nota",
+        ProducerNote::NoteToCome => "Nota ainda vai chegar",
+        ProducerNote::WithoutNote => "Sem nota",
+    }
+}
+
 pub fn sale_status(status: CommercialStatus) -> &'static str {
     match status {
         CommercialStatus::Pending => "Pendente",
@@ -211,12 +252,33 @@ pub fn sale_status(status: CommercialStatus) -> &'static str {
     }
 }
 
-pub fn withdrawal_status(status: CommercialStatus) -> &'static str {
+/// A farm's withdrawal has no fee.
+pub fn withdrawal_status(status: CommercialStatus, farm: bool) -> &'static str {
     match status {
+        CommercialStatus::Pending | CommercialStatus::Priced if farm => REGISTERED,
+        CommercialStatus::Canceled if farm => CANCELED,
         CommercialStatus::Pending => "Sem taxa",
         CommercialStatus::Priced => "Taxa definida",
         CommercialStatus::Canceled => "Não cobrada",
         CommercialStatus::Reverted => UNDONE,
+    }
+}
+
+pub fn company_withdrawal_status(status: CompanyWithdrawalStatus) -> &'static str {
+    match status {
+        CompanyWithdrawalStatus::Waiting => "Sem motivo",
+        CompanyWithdrawalStatus::Answered => "Com motivo",
+        CompanyWithdrawalStatus::Sold => "Virou venda",
+        CompanyWithdrawalStatus::Undone => UNDONE,
+    }
+}
+
+pub fn withdrawal_purpose(purpose: WithdrawalPurpose) -> &'static str {
+    match purpose {
+        WithdrawalPurpose::OwnUse => "Uso próprio",
+        WithdrawalPurpose::Donation => "Doação",
+        WithdrawalPurpose::Sample => "Amostra",
+        WithdrawalPurpose::Other => "Outro",
     }
 }
 
@@ -228,7 +290,7 @@ pub fn fee_exemption(exemption: FeeExemption) -> &'static str {
 
 pub fn input_purchase_status(status: InputPurchaseStatus) -> &'static str {
     match status {
-        InputPurchaseStatus::Registered => "Registrada",
+        InputPurchaseStatus::Registered => REGISTERED,
         InputPurchaseStatus::Canceled => CANCELED,
         InputPurchaseStatus::Reverted => UNDONE,
     }
@@ -396,6 +458,10 @@ mod tests {
     #[test]
     fn names_the_commissions_as_their_list_does() {
         assert_eq!(
+            words(BrokerLeftover::ALL, broker_leftover),
+            ["Não pago", "Passado ao novo corretor"]
+        );
+        assert_eq!(
             words(CommissionRateKind::ALL, commission_rate_kind),
             ["Por saca", "Percentual", "Valor fixo"]
         );
@@ -449,12 +515,28 @@ mod tests {
             ["Pendente", "Precificada", "Cancelada", "Desfeita"]
         );
         assert_eq!(
-            words(CommercialStatus::ALL, withdrawal_status),
+            words(CommercialStatus::ALL, |status| withdrawal_status(
+                status, false
+            )),
             ["Sem taxa", "Taxa definida", "Não cobrada", "Desfeita"]
+        );
+        assert_eq!(
+            words(CommercialStatus::ALL, |status| withdrawal_status(
+                status, true
+            )),
+            ["Registrada", "Registrada", "Cancelada", "Desfeita"]
         );
         assert_eq!(
             words(InputPurchaseStatus::ALL, input_purchase_status),
             ["Registrada", "Cancelada", "Desfeita"]
+        );
+        assert_eq!(
+            words(CompanyWithdrawalStatus::ALL, company_withdrawal_status),
+            ["Sem motivo", "Com motivo", "Virou venda", "Desfeita"]
+        );
+        assert_eq!(
+            words(WithdrawalPurpose::ALL, withdrawal_purpose),
+            ["Uso próprio", "Doação", "Amostra", "Outro"]
         );
     }
 

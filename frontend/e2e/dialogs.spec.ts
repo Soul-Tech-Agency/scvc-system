@@ -353,6 +353,7 @@ test.describe("AsyncCombobox", () => {
     await page.getByRole("button", { name: "Limpar produto" }).click();
     await expect(trigger).toHaveText("Escolha o produto");
     await expect(page.getByRole("button", { name: "Limpar produto" })).toHaveCount(0);
+    await expect(trigger).toBeFocused();
   });
 
   test("says when nothing was found and offers to register", async ({ page }) => {
@@ -461,6 +462,20 @@ test.describe("AsyncCombobox", () => {
     expect(clear?.height).toBeGreaterThanOrEqual(43.99);
     expect((clear?.y ?? 0) + (clear?.height ?? 0)).toBeLessThanOrEqual((trigger?.y ?? 0) + (trigger?.height ?? 0) + 1);
   });
+
+  for (const width of [360, 1280]) {
+    test(`keeps the clear button off the arrows at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page);
+      const trigger = page.getByRole("combobox", { name: "Produto", exact: true });
+      await trigger.click();
+      await page.getByRole("option", { name: /^Produto 4 / }).click();
+
+      const clear = (await page.getByRole("button", { name: "Limpar produto" }).locator("svg").boundingBox())!;
+      const arrows = (await trigger.locator("svg").last().boundingBox())!;
+      expect(clear.x + clear.width).toBeLessThanOrEqual(arrows.x);
+    });
+  }
 });
 
 test.describe("badges and the permission matrix", () => {

@@ -49,7 +49,7 @@ describe("ScalesPage", () => {
     await waitFor(() => expect(within(rows[2]).getByText("Você")).toBeInTheDocument());
     expect(rows[2]).toHaveTextContent("Nenhum ticket ainda");
     expect(rows[3]).toHaveTextContent("Ex-membro");
-    expect(rows[3]).toHaveTextContent("Os avisos vão para os donos.");
+    expect(rows[3]).toHaveTextContent("Escolha outro responsável.");
     expect(screen.getByText("3 balanças")).toBeInTheDocument();
     expect(screen.getByText("Último ticket")).toHaveAttribute(
       "title",

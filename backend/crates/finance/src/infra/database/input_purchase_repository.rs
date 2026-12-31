@@ -18,7 +18,8 @@ use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus
 macro_rules! select_input_purchases {
     () => {
         "SELECT p.id, p.company_id, p.supplier_id, p.invoice_number, p.purchased_on,
-                p.category_id, p.status, p.purchase_request_id, p.version, p.created_at
+                p.category_id, p.status, p.purchase_request_id, p.freight_value, p.freight_id,
+                p.version, p.created_at
          FROM finance.input_purchases p"
     };
 }
@@ -34,7 +35,9 @@ macro_rules! filter_input_purchases {
             AND ($5::date IS NULL OR p.purchased_on >= $5)
             AND ($6::date IS NULL OR p.purchased_on <= $6)
             AND ($7::boolean IS NULL OR EXISTS (
-              SELECT 1 FROM finance.barter_purchases b WHERE b.input_purchase_id = p.id) = $7)"
+              SELECT 1 FROM finance.barter_purchases b WHERE b.input_purchase_id = p.id) = $7)
+            AND (($8::uuid IS NULL AND $9::uuid IS NULL)
+              OR p.supplier_id = $8 OR p.category_id = $9)"
     };
 }
 
@@ -48,6 +51,8 @@ struct InputPurchaseRow {
     category_id: Uuid,
     status: String,
     purchase_request_id: Option<Uuid>,
+    freight_value: Option<i64>,
+    freight_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -61,18 +66,20 @@ async fn assemble(
     }
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut items: HashMap<Uuid, Vec<InputPurchaseItem>> = HashMap::new();
-    let item_rows: Vec<(Uuid, Uuid, i64, i64)> = sqlx::query_as(
-        "SELECT input_purchase_id, product_id, quantity, cost FROM finance.input_purchase_items
+    let item_rows: Vec<(Uuid, Uuid, i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT input_purchase_id, product_id, quantity, cost, package_grams
+         FROM finance.input_purchase_items
          WHERE input_purchase_id = ANY($1) ORDER BY input_purchase_id, line",
     )
     .bind(&ids)
     .fetch_all(&mut *conn)
     .await?;
-    for (purchase_id, product_id, quantity, cost) in item_rows {
+    for (purchase_id, product_id, quantity, cost, package_grams) in item_rows {
+        let item = InputPurchaseItem::new(product_id, quantity, cost).map_err(corrupt)?;
         items
             .entry(purchase_id)
             .or_default()
-            .push(InputPurchaseItem::new(product_id, quantity, cost).map_err(corrupt)?);
+            .push(item.in_packages_of(package_grams));
     }
     rows.into_iter()
         .map(|row| {
@@ -86,6 +93,8 @@ async fn assemble(
                 items: items.remove(&row.id).unwrap_or_default(),
                 status: row.status.parse::<InputPurchaseStatus>().map_err(corrupt)?,
                 purchase_request_id: row.purchase_request_id,
+                freight_value: row.freight_value,
+                freight_id: row.freight_id,
                 version: row.version,
                 created_at: row.created_at,
             })
@@ -151,7 +160,7 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         let rows = sqlx::query_as::<_, InputPurchaseRow>(concat!(
             select_input_purchases!(),
             filter_input_purchases!(),
-            " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC LIMIT $8 OFFSET $9"
+            " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC LIMIT $10 OFFSET $11"
         ))
         .bind(company_id)
         .bind(filter.supplier_id)
@@ -160,6 +169,8 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         .bind(filter.period.from())
         .bind(filter.period.to())
         .bind(filter.in_barter)
+        .bind(filter.alike_supplier_id)
+        .bind(filter.alike_category_id)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&mut *conn)
@@ -175,10 +186,42 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         .bind(filter.period.from())
         .bind(filter.period.to())
         .bind(filter.in_barter)
+        .bind(filter.alike_supplier_id)
+        .bind(filter.alike_category_id)
         .fetch_one(&mut *conn)
         .await?;
         let items = assemble(&mut conn, rows).await?;
         Ok(Page { items, total })
+    }
+
+    async fn has_freight(
+        &self,
+        company_id: Uuid,
+        freight_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM finance.input_purchases
+             WHERE company_id = $1 AND freight_id = $2 AND status = 'registered')",
+        )
+        .bind(company_id)
+        .bind(freight_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn has_undone_freight(
+        &self,
+        company_id: Uuid,
+        freight_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM finance.input_purchases
+             WHERE company_id = $1 AND freight_id = $2 AND status <> 'registered')",
+        )
+        .bind(company_id)
+        .bind(freight_id)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     async fn barter_contracts(

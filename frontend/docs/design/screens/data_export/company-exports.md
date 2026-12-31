@@ -61,8 +61,8 @@ Phone (360 px): list rows, no table:
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Companhia | the name the company had; below it, for `Building`, "Montando o arquivo. Isso pode levar alguns minutos."; for `Expired`, "O arquivo foi apagado em {data}." | left | `company_name` |
-| Situação | the badge: Preparando (`info`, `Hourglass`), Pronto (`success`, `CheckCircle2`), Expirado (`secondary`, `FileX`) | left | `status` |
+| Companhia | the name the company had; below it, for `Building`, "Montando o arquivo. Isso pode levar alguns minutos."; for `Expired`, "O arquivo foi apagado em {data}."; with a `refusal`, that text as it comes, in place of the others | left | `company_name`, `refusal` |
+| Situação | the badge: Preparando (`info`, `Hourglass`), Pronto (`success`, `CheckCircle2`), Expirado (`secondary`, `FileX`), and Não montado (`destructive`, `CircleAlert`) for a row with `refusal` | left | `status`, `refusal` |
 | Tamanho | `FileSize` ("48,3 MB"); "—" when there is no file | right, `tabular-nums` | `size_bytes` |
 | Pronto em | `dd/MM/yyyy HH:mm`; "—" while building | right, `tabular-nums` | `ready_at` |
 | Disponível até | `dd/MM/yyyy`; for an expired row, the date it expired | right, `tabular-nums` | `expires_at` |
@@ -81,9 +81,9 @@ The order is the API's: newest first (the exports the user asked for). The list 
 
 ## Waiting for the file (6.13)
 
-A job builds the file every minute, and a large company can take longer. While any row is `Building` the page asks for the list every 15 seconds, up to 10 minutes (paused while the tab is hidden). When a row becomes `Ready` a polite status says "O arquivo de {companhia} está pronto." (no toast: the person is looking at the page). After 10 minutes the rows stay as they are and the page shows the `outline` `sm` button "Atualizar" with the line "Ainda estamos montando o arquivo. Avisamos por e-mail e WhatsApp quando estiver pronto." The page does not claim that anything was or will be delivered; "avisamos" is the module's promise of a message, and the screen says it only after the 10 minutes.
+A job builds the file every minute, and a large company can take longer. While any row is `Building` without a `refusal` the page asks for the list every 15 seconds, up to 10 minutes (paused while the tab is hidden). When a row becomes `Ready` a polite status says "O arquivo de {companhia} está pronto." (no toast: the person is looking at the page). After 10 minutes the rows stay as they are and the page shows the `outline` `sm` button "Atualizar" with the line "Ainda estamos montando o arquivo. Avisamos por e-mail e WhatsApp quando estiver pronto." The page does not claim that anything was or will be delivered; "avisamos" is the module's promise of a message, and the screen says it only after the 10 minutes.
 
-If the build fails, the module retries on the next run and the row stays `Building`; the page cannot tell it apart from a slow build (Q57).
+If the build fails, the module retries on the next run and the row stays `Building`; the page cannot tell it apart from a slow build (Q57). When the module is not going to try again, the row has a `refusal`: it says why, that nothing was deleted, and to talk to the support, and the page stops asking for it.
 
 ## Actions
 
@@ -95,7 +95,7 @@ If the build fails, the module retries on the next run and the row stays `Buildi
 
 ## What the response must carry
 
-As built: `id`, `company_name`, `status` (`building`, `ready`, `expired`), `size_bytes`, `ready_at`, `expires_at` (the last three `null` while building; `size_bytes` also `null` once expired). Nothing else is needed, and nothing else is sent: not the storage key, not the file name, not `attempts` (Q57 stays open).
+As built: `id`, `company_name`, `status` (`building`, `ready`, `expired`), `size_bytes`, `ready_at`, `expires_at` (the last three `null` while building; `size_bytes` also `null` once expired), and `refusal` (`null` unless the file is not going to be built). Nothing else is needed, and nothing else is sent: not the storage key, not the file name, not `attempts` (Q57 stays open).
 
 ## States and texts
 
@@ -134,6 +134,6 @@ From `docs/product/features/company-data-export.md`:
 ## Open points
 
 - A plain link cannot show the API's message on a 404 (Q60).
-- The page cannot say a build failed (Q57).
+- The page cannot say that a build failed and will be tried again (Q57).
 - The code of this page belongs in a folder for the backend module `data_export` (`features/data_export`), which `frontend/CLAUDE.md` does not list among the module folders yet.
 - How the person reaches the page: the e-mail and the WhatsApp message say "baixar no {app_name}" without a link, so the shell offers "Dados exportados" in the user menu and a link on the company picker while the user has an export being built or ready (3.7, Q56).

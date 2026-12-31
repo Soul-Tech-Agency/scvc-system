@@ -132,6 +132,20 @@ describe("RequestRecordsPage filters and period", () => {
     expect(screen.getByRole("combobox", { name: "Tipo: Alteração (PATCH)" })).toBeInTheDocument();
   });
 
+  it("filters by Substituição, the requests that store a whole thing over the old one", async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    const served = serveRequestRecords(() => [read]);
+    renderPage(<RequestRecordsPage />, { onUrlUpdate });
+
+    await screen.findByRole("table", { name: TABLE });
+    await userEvent.click(screen.getByRole("combobox", { name: "Tipo: Todos" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Substituição (PUT)" }));
+
+    await waitFor(() => expect(lastQuery(served).get("method")).toBe("PUT"));
+    expect(onUrlUpdate.mock.lastCall?.[0].queryString).toBe("?metodo=PUT");
+    expect(screen.getByRole("combobox", { name: "Tipo: Substituição (PUT)" })).toBeInTheDocument();
+  });
+
   it("lists the types and the common results in the order of the spec", async () => {
     serveRequestRecords(() => [read]);
     renderPage(<RequestRecordsPage />);
@@ -143,6 +157,7 @@ describe("RequestRecordsPage filters and period", () => {
       "Consulta (GET)",
       "Envio (POST)",
       "Alteração (PATCH)",
+      "Substituição (PUT)",
       "Remoção (DELETE)",
     ]);
     await userEvent.keyboard("{Escape}");
@@ -153,6 +168,7 @@ describe("RequestRecordsPage filters and period", () => {
       "Concluída (200)",
       "Criada (201)",
       "Aceita (202)",
+      "Concluída sem retorno (204)",
       "Pedido inválido (400)",
       "Sem login (401)",
       "Sem permissão (403)",
@@ -162,6 +178,7 @@ describe("RequestRecordsPage filters and period", () => {
       "Muitas tentativas (429)",
       "Erro interno (500)",
       "Serviço externo (502)",
+      "Sistema ocupado (503)",
     ]);
   });
 

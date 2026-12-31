@@ -59,6 +59,7 @@ async function fillCorrection() {
     within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" }),
   );
   await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Lançado no dono errado");
 }
 
 describe("MovementFormPage steps", () => {
@@ -186,15 +187,15 @@ describe("MovementFormPage draft", () => {
   it("keeps a harvest the person picked by hand when the draft comes back", async () => {
     window.sessionStorage.setItem(
       KEY,
-      storedDraft({ kind: "exit", product: "p1", productCategory: "grain", harvest: "h1", quantity: 100_000 }),
+      storedDraft({ kind: "exit", product: "p1", productCategory: "grain", harvest: "h2", quantity: 100_000 }),
     );
     renderPage(<MovementFormPage />, { queryClient: meQueryClient() });
 
     await stepHeading(PRODUCT_STEP);
-    expect(await screen.findByText("Disponível: 8.000 kg")).toBeInTheDocument();
+    expect(await screen.findByText("Disponível: 2.000 kg")).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 60));
 
-    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27");
     expect(screen.queryByText("Sugerida")).toBeNull();
   });
 

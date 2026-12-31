@@ -23,12 +23,13 @@ import { ProductCombobox } from "@/components/shared/product-combobox";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAll } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { REGISTER_APPLICATION } from "@/lib/permissions";
 import { useHarvestChipName } from "@/lib/record-chip-names";
 import { productQueryOptions } from "@/lib/records/products";
 
@@ -208,7 +209,7 @@ function ApplicationCost({ application }: { application: Application }) {
 }
 
 function ApplicationsList() {
-  const canCreate = useCan("field_application:create");
+  const canApply = useCanAll(REGISTER_APPLICATION);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(applicationFilters);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
@@ -260,7 +261,7 @@ function ApplicationsList() {
         ]
       : [];
 
-  const createLink = canCreate ? (
+  const createLink = canApply ? (
     <Button asChild className="max-sm:w-full">
       <Link href={FARMING_PATHS.newApplication}>{APPLICATIONS_TEXTS.create}</Link>
     </Button>

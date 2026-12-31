@@ -1,6 +1,6 @@
 import { formatMoney } from "@/lib/formatters";
 
-export const CONTRACTS_BY_VALUE_OFFERED: boolean = false;
+export const CONTRACTS_BY_VALUE_OFFERED: boolean = true;
 
 export const CONTRACT_BASES = ["quantity", "value"] as const;
 export type ContractBasis = (typeof CONTRACT_BASES)[number];

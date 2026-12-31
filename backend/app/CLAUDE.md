@@ -9,7 +9,7 @@ This file is the index of `app`'s docs: the structure and the environment variab
 | File | What it covers | Read it when |
 |---|---|---|
 | `app/docs/startup.md` | The startup steps, the HTTP server and its timeouts, the shutdown, the deploy settings (Traefik, grace period), the binary's commands, logs, and `GET /health` | changing `main.rs`, `server.rs`, the wiring of a module, or the deploy |
-| `app/docs/middleware.md` | Every layer in order (headers, request id, client IP, audit, CORS, catch panic, timeout, rate limits, authentication, CSRF, Caller and Actor, uploads at once), the company kind check, body limits, the IP of a request, and `RequestHandled` | changing a layer, a route's limits, or what the request records hold |
+| `app/docs/middleware.md` | Every layer in order (headers, request id, client IP, audit, CORS, catch panic, timeout, rate limits, authentication, CSRF, Caller and Actor, requests and uploads at once), the company kind check, body limits, the IP of a request, and `RequestHandled` | changing a layer, a route's limits, or what the request records hold |
 | `app/docs/outbox-dispatcher.md` | The `outbox.events` table, delivery, retries, failed events, and `requeue-failed` | changing the dispatcher, or registering subscribers |
 | `app/docs/openapi.md` | Merging the modules' specs, the shared parameters and responses, `export-openapi`, and the development docs routes | changing `openapi.rs` or the docs routes |
 | `app/docs/port-adapters.md` | Every port adapter and the query it calls | adding or changing a port adapter |
@@ -30,6 +30,7 @@ app/
     ├── server.rs      # the HTTP server: accepts connections, the header-read timeout, and the graceful shutdown
     ├── middleware/    # one file per layer
     ├── dispatcher.rs  # outbox dispatcher
+    ├── outbox_events.rs # what the outbox does on CompanyPurged
     ├── upload_events.rs # what the uploads in parts do on MemberRemoved, UserPurged and CompanyPurged
     ├── openapi.rs     # merges the modules' OpenAPI docs
     ├── adapters/      # one file per port adapter
@@ -55,6 +56,7 @@ app/
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`); required only when `APP_ENV=production` (in development messages go to the log, and these aren't read). `SMTP_PORT` 465 uses implicit TLS; any other port uses STARTTLS |
 | `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); required only when `APP_ENV=production`, where `EVOLUTION_API_URL` must be `https://` or the startup stops. The token is the instance's own, never the global key |
 | `CERTIFICATE_KEY` | the AES-256 key that encrypts the companies' A1 certificates in `fiscal`: base64 of exactly 32 random bytes (e.g., `openssl rand -base64 32`); required in every environment, and anything else stops the startup. Losing it means uploading every certificate again |
+| `NFE_SUPPLIER_CNPJ`, `NFE_SUPPLIER_CONTACT`, `NFE_SUPPLIER_EMAIL`, `NFE_SUPPLIER_PHONE`, `NFE_CSRT_PR_HOMOLOGATION_ID`, `NFE_CSRT_PR_HOMOLOGATION_CODE`, `NFE_CSRT_PR_PRODUCTION_ID`, `NFE_CSRT_PR_PRODUCTION_CODE` | optional, the system's supplier on the NF-e of issuers in Paraná, and the secret code (CSRT) the state gave him (`config/technical_supplier.rs`, ADR 0056; formats in The technical supplier in `crates/fiscal/docs/issuing.md`). They never stop the startup: with some of them filled in, each one missing or invalid is logged by name, never by value, and only the notes of Paraná that need it are refused |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the platform's private S3-compatible bucket, where `data_export` keeps the companies' export files and `tasks` the photos and videos (the kernel's `FileStorage`, built here as `S3FileStorage`; see `crates/shared_kernel/docs/file-storage.md`); required in production, where `S3_ENDPOINT` must be `https://` or the startup stops. In development, with none of the five set, the files go to the gitignored folder `backend/.local-storage/` (a warning is logged); with only some set, the startup stops, and `http://` is accepted (e.g., a local MinIO) |
 | `S3_SERVER_SIDE_ENCRYPTION` | optional, `true` or `false` (the default): asks the bucket for SSE-S3 (`AES256`) on each upload; turn it on only for a provider that supports it (see Implementations in `crates/shared_kernel/docs/file-storage.md`) |
 | `AWAITING_ALERT_MODE` | how `weighing` alerts tickets awaiting a link (ADR 0009): `hourly` (the default: the old hourly job `ticket_alerts`, and `register` writes no alert rows) or `immediate` (the job `awaiting_alerts` every minute instead, and `register` decides each ticket's alert); any other value stops the startup. `immediate` requires `APP_URL` |

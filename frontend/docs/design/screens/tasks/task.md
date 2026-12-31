@@ -50,7 +50,7 @@ The person who is only a responsible sees only what the menu lets him: Concluir,
 | Prazo | date, or "Sem prazo" | `deadline` |
 | Concluída em | date; only when Concluída | `concluded_on` |
 | Motivo do cancelamento | text; only when Cancelada | `cancel_reason` |
-| Área | name; a removed area keeps showing its name | `area.name` |
+| Área | name; a removed area keeps showing its name; "Sem área" for a task without one | `area.name` |
 | Setor | name, or "—" | `sector` |
 | Quem pediu | the name; "{nome} (não é mais membro)" when `member` is false; "—" when the user was purged (name `null`) | `requester` |
 | Responsáveis | the names separated by commas, each with its mark when it applies: "(não é mais membro)" (AC-8), and for employees "(sem acesso)", "(desligado)", or "Funcionário removido" (#77, the marks table of `employee-responsibles.md`) | `responsibles` |
@@ -77,7 +77,7 @@ The task's comments, observations and changes of status together, newest first (
 - **The field "Escreva um comentário"** with "Comentar" (`outline`) is on top, for a responsible or `task:update`. After sending, the field is empty and the toast says "Comentário adicionado."; a refused text stays typed. When the answer is lost, the list is read again, the text stays and an `Alert` says "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado." (the text of every register): the same text sent again enters once.
 - **Each item** has who and when: "Ana criou a tarefa", "Ana mudou de A fazer para Em andamento", "Ana concluiu a tarefa", "Ana registrou uma observação"; a comment has the name over its text, line breaks kept and links clickable. "Integração" stands for an integration key.
 - **A comment** has "Editado" after its time once corrected. Only its author sees "Editar", which opens a dialog with the text. When it changed meanwhile, the API's message shows, the list is read again and what was typed stays.
-- **An observation** keeps its situation, sector and point, text (3 lines), "Fotos e vídeos (n)", "Abriu a tarefa nº 12" (link) and "Ver" to `/tarefas/observacoes/{id}`.
+- **An observation** keeps its situation, sector and point, text (3 lines), "Fotos e vídeos (n)" with up to 4 small previews (`attachments.md`), "Abriu a tarefa nº 12" (link) and "Ver" to `/tarefas/observacoes/{id}`.
 - **A task from before the history:** "Tarefa criada" and "Tarefa concluída" with the date, no name.
 - Loading: two skeletons. An error stays inside the block, with "Tentar de novo"; one on "Mostrar mais" keeps what was read.
 
@@ -99,6 +99,7 @@ The task's comments, observations and changes of status together, newest first (
 | A Concluída task | the badges "Concluída" and "No prazo" or "Com atraso · 1 dia"; "Concluída em 16/10/2026"; the primary slot empty; the menu offers "Reabrir" to who may |
 | A Cancelada task | the badge "Cancelada"; "Motivo do cancelamento"; no situation; the menu offers "Reabrir" |
 | A task of a removed area or sector | the names still show |
+| A task new to the person (`is_new`) | opening this page marks it as seen (`POST /tasks/{id}/seen`), once, with no message; in a hidden tab, only when the tab is shown; when that fails the page stays as it is and the next opening tries again. A list, a prefetch or the edit page never marks it |
 | 403 | `ForbiddenState`: "Sem permissão para ver esta página" (the API answers 403 also for an id that does not exist, so the page never says which) |
 | Error loading | `Alert` (destructive) with the API's message and "Tentar de novo" |
 | 409 `conflict` after a change | the dialog's `Alert` and "Atualizar" (`task-status-dialogs.md`) |

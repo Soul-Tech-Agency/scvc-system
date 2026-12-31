@@ -1,22 +1,32 @@
+use std::sync::Arc;
+
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::from_note::note_of;
 use super::label_ids;
+use super::late_note::{LateNote, late_note};
+use crate::application::ports::fiscal_note_reader::FiscalNoteReader;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
-use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
 
 pub struct GetPurchaseRequest {
     pub id: Uuid,
+    /// Whether the company is a farm, which withholds nothing.
+    pub farm: bool,
 }
 
 pub struct GetPurchaseResponse {
     pub data: Purchase,
     pub labels: Labels,
+    pub fiscal_note: Option<PurchaseNote>,
+    pub late_note: Option<LateNote>,
 }
 
 pub struct GetPurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
+    notes: Option<Arc<dyn FiscalNoteReader>>,
 }
 
 impl GetPurchaseUseCase {
@@ -24,7 +34,14 @@ impl GetPurchaseUseCase {
         Self {
             repositories,
             ports,
+            notes: None,
         }
+    }
+
+    /// Tells the note the purchase was opened from.
+    pub fn reading_notes(mut self, notes: Arc<dyn FiscalNoteReader>) -> Self {
+        self.notes = Some(notes);
+        self
     }
 
     pub async fn handle(
@@ -47,10 +64,27 @@ impl GetPurchaseUseCase {
             label_ids(actor, std::iter::once(&purchase)),
         )
         .await?;
+        let late_note = if request.farm {
+            None
+        } else {
+            late_note(
+                &self.repositories,
+                &purchase,
+                labels.title_of(purchase.id()),
+            )
+            .await?
+        };
+
+        let fiscal_note = match &self.notes {
+            Some(notes) => note_of(notes.as_ref(), actor, &purchase).await?,
+            None => None,
+        };
 
         Ok(GetPurchaseResponse {
             data: purchase,
             labels,
+            fiscal_note,
+            late_note,
         })
     }
 }
@@ -81,7 +115,10 @@ mod tests {
         let response = usecase
             .handle(
                 &kit.member(&["purchase:read"]),
-                GetPurchaseRequest { id: purchase.id() },
+                GetPurchaseRequest {
+                    id: purchase.id(),
+                    farm: false,
+                },
             )
             .await
             .unwrap();
@@ -94,13 +131,25 @@ mod tests {
         let other = Kit::new();
         assert!(matches!(
             GetPurchaseUseCase::new(other.repositories.clone(), other.ports.clone())
-                .handle(&other.owner(), GetPurchaseRequest { id: purchase.id() })
+                .handle(
+                    &other.owner(),
+                    GetPurchaseRequest {
+                        id: purchase.id(),
+                        farm: false,
+                    }
+                )
                 .await,
             Err(UseCaseError::NotFound("purchase"))
         ));
         assert!(matches!(
             usecase
-                .handle(&kit.member(&[]), GetPurchaseRequest { id: purchase.id() })
+                .handle(
+                    &kit.member(&[]),
+                    GetPurchaseRequest {
+                        id: purchase.id(),
+                        farm: false,
+                    }
+                )
                 .await,
             Err(UseCaseError::Forbidden("purchase:read"))
         ));
@@ -143,6 +192,8 @@ mod tests {
                 quantity: purchase.quantity(),
                 gross: None,
                 alternate: None,
+                withheld: 0,
+                load: None,
             },
         )
         .unwrap()
@@ -157,7 +208,7 @@ mod tests {
             let usecase = &usecase;
             async move {
                 usecase
-                    .handle(&actor, GetPurchaseRequest { id })
+                    .handle(&actor, GetPurchaseRequest { id, farm: false })
                     .await
                     .unwrap()
                     .labels

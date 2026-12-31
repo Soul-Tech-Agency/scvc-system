@@ -14,6 +14,18 @@ pub const REHIRE_MESSAGE: &str = "A admissão deve ser depois do último desliga
 pub const OVERLAP_MESSAGE: &str =
     "O desligamento não pode passar da admissão do vínculo seguinte desta pessoa.";
 
+/// A punch that counts after the last day, new or left from before the dismissals were checked:
+/// which date, and the two ways out.
+pub fn punched_after(last_day: NaiveDate, punched_on: NaiveDate) -> DomainError {
+    let (last_day, punched_on) = (last_day.format("%d/%m/%Y"), punched_on.format("%d/%m/%Y"));
+    invalid(
+        "terminated_on",
+        &format!(
+            "Há marcação de ponto em {punched_on}, depois do último dia ({last_day}). No ponto do funcionário, desconsidere as marcações depois do último dia, ou mude o desligamento para {punched_on} ou depois."
+        ),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Employee {
     id: Uuid,
@@ -25,6 +37,8 @@ pub struct Employee {
     admitted_on: NaiveDate,
     terminated_on: Option<NaiveDate>,
     notes: Option<String>,
+    expected_to_punch: Option<bool>,
+    cost_center_id: Option<Uuid>,
     salary: Option<SalaryTerms>,
     version: i64,
     created_at: DateTime<Utc>,
@@ -51,6 +65,8 @@ pub struct EmployeeRecord {
     pub admitted_on: NaiveDate,
     pub terminated_on: Option<NaiveDate>,
     pub notes: Option<String>,
+    pub expected_to_punch: Option<bool>,
+    pub cost_center_id: Option<Uuid>,
     pub salary: Option<SalaryTerms>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
@@ -87,6 +103,8 @@ impl Employee {
             admitted_on,
             terminated_on: None,
             notes: NOTES.optional(input.notes)?,
+            expected_to_punch: None,
+            cost_center_id: None,
             salary: None,
             version: 1,
             created_at: Utc::now(),
@@ -111,6 +129,8 @@ impl Employee {
             admitted_on: record.admitted_on,
             terminated_on: record.terminated_on,
             notes: record.notes,
+            expected_to_punch: record.expected_to_punch,
+            cost_center_id: record.cost_center_id,
             salary: record.salary.filter(|_| record.kind.has_fixed_salary()),
             version: record.version,
             created_at: record.created_at,
@@ -152,6 +172,30 @@ impl Employee {
 
     pub fn notes(&self) -> Option<&str> {
         self.notes.as_deref()
+    }
+
+    /// The choice made for this person; `None` follows the kind (FOL F16).
+    pub fn expected_to_punch(&self) -> Option<bool> {
+        self.expected_to_punch
+    }
+
+    pub fn change_expected_to_punch(&mut self, expected: Option<bool>) {
+        self.expected_to_punch = expected;
+    }
+
+    /// The payroll cost center his cost goes to by default; `None` is no sector (FOL F14).
+    pub fn cost_center_id(&self) -> Option<Uuid> {
+        self.cost_center_id
+    }
+
+    pub fn change_cost_center(&mut self, cost_center_id: Option<Uuid>) {
+        self.cost_center_id = cost_center_id;
+    }
+
+    /// Whether the day view lists him on a day without a punch, so his absence shows.
+    pub fn shows_without_punches(&self) -> bool {
+        self.expected_to_punch
+            .unwrap_or(self.kind == EmploymentKind::Registered)
     }
 
     /// The fixed salary (Registrado and PJ only); `None` for a Diarista and for
@@ -261,13 +305,16 @@ impl Employee {
         {
             return Err(invalid("admitted_on", ADMISSION_AFTER_PUNCH_MESSAGE));
         }
-        if let Some(last_day) = self.terminated_on
-            && (last_day < self.admitted_on
-                || valid_punches.is_some_and(|span| last_day < span.last))
-        {
+        let Some(last_day) = self.terminated_on else {
+            return Ok(());
+        };
+        if last_day < self.admitted_on {
             return Err(invalid("terminated_on", TERMINATION_MESSAGE));
         }
-        Ok(())
+        match valid_punches {
+            Some(span) if last_day < span.last => Err(punched_after(last_day, span.last)),
+            _ => Ok(()),
+        }
     }
 
     fn overlaps(&self, other: &Employee) -> bool {
@@ -454,10 +501,11 @@ mod tests {
             field_of(employee.terminate(Some(date("2024-02-28")), None)),
             "terminated_on"
         );
-        assert_eq!(
-            field_of(employee.terminate(Some(date("2026-09-29")), Some(span))),
-            "terminated_on"
-        );
+        assert!(matches!(
+            employee.terminate(Some(date("2026-09-29")), Some(span)),
+            Err(DomainError::Invalid { field: "terminated_on", message })
+                if message == "Há marcação de ponto em 30/09/2026, depois do último dia (29/09/2026). No ponto do funcionário, desconsidere as marcações depois do último dia, ou mude o desligamento para 30/09/2026 ou depois."
+        ));
         assert_eq!(
             field_of(employee.terminate(None, Some(span))),
             "terminated_on"
@@ -582,6 +630,31 @@ mod tests {
     }
 
     #[test]
+    fn the_choice_of_showing_without_punches_wins_over_the_kind() {
+        let of_kind = |kind: &'static str| {
+            Employee::new(NewEmployee {
+                kind: Some(kind),
+                ..input()
+            })
+            .unwrap()
+        };
+
+        for (kind, by_kind) in [
+            ("registered", true),
+            ("contractor", false),
+            ("day_laborer", false),
+        ] {
+            let mut employee = of_kind(kind);
+            assert_eq!(employee.expected_to_punch(), None);
+            assert_eq!(employee.shows_without_punches(), by_kind, "{kind}");
+            for choice in [true, false] {
+                employee.change_expected_to_punch(Some(choice));
+                assert_eq!(employee.shows_without_punches(), choice, "{kind}");
+            }
+        }
+    }
+
+    #[test]
     fn restore_refuses_a_termination_before_admission() {
         let employee = Employee::new(input()).unwrap();
         let record = EmployeeRecord {
@@ -594,6 +667,8 @@ mod tests {
             admitted_on: date("2024-03-01"),
             terminated_on: Some(date("2024-02-01")),
             notes: None,
+            expected_to_punch: None,
+            cost_center_id: None,
             salary: None,
             version: 1,
             created_at: employee.created_at(),

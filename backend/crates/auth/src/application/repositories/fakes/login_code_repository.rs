@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -8,11 +8,13 @@ use shared_kernel::value_objects::LoginCodePurpose;
 use uuid::Uuid;
 
 use super::Inbox;
+use super::login_activity_repository::FakeLoginActivityRepository;
 use crate::application::repositories::traits::login_code_repository::{
     Attempt, Issue, LoginCodeRepository,
 };
 use crate::enterprise::entities::login_code::{
     FAILED_TRY_LIMIT, LimitScope, LoginCode, LoginCodeRecord, MAX_ATTEMPTS, SendLimit,
+    capped_per_user,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +31,7 @@ pub struct FakeLoginCodeRepository {
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
     inbox: Inbox,
+    lockout_protection: Option<Arc<FakeLoginActivityRepository>>,
 }
 
 impl FakeLoginCodeRepository {
@@ -37,6 +40,12 @@ impl FakeLoginCodeRepository {
             codes: Mutex::new(codes),
             ..Self::default()
         }
+    }
+
+    /// With the lock-out protection on, whose tries are kept in `login_activity`.
+    pub fn protected_by(mut self, login_activity: Arc<FakeLoginActivityRepository>) -> Self {
+        self.lockout_protection = Some(login_activity);
+        self
     }
 
     pub fn all(&self) -> Vec<LoginCode> {
@@ -78,6 +87,14 @@ impl FakeLoginCodeRepository {
                 code_try.user_id == user_id && code_try.at > now - FAILED_TRY_LIMIT.window
             })
             .count() as i64
+    }
+
+    fn at_the_failed_try_cap(&self, user_id: Uuid, now: DateTime<Utc>) -> bool {
+        self.lockout_protection.is_none() && self.failed_tries(user_id, now) >= FAILED_TRY_LIMIT.max
+    }
+
+    fn capped_purposes(&self) -> &'static [LoginCodePurpose] {
+        capped_per_user(self.lockout_protection.is_some())
     }
 
     pub fn actions(&self) -> Vec<ActionPerformed> {
@@ -123,6 +140,13 @@ impl FakeLoginCodeRepository {
             .lock()
             .unwrap()
             .retain(|code_try| code_try.login_code_id != code.id());
+        if let (Some(login_activity), Some(right)) = (&self.lockout_protection, code.counted_try())
+        {
+            login_activity.remove_where(|row| {
+                row.id() == right.id()
+                    || (right.clears_account() && row.account_key() == right.account_key())
+            });
+        }
         true
     }
 
@@ -202,9 +226,10 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
         }
 
         let mut codes = self.codes.lock().unwrap();
-        if self.failed_tries(code.user_id(), Utc::now()) >= FAILED_TRY_LIMIT.max {
+        if self.at_the_failed_try_cap(code.user_id(), Utc::now()) {
             return Ok(Issue::Limited);
         }
+        let capped = self.capped_purposes();
         let limited = limits.iter().any(|limit| {
             let since = code.created_at() - limit.window;
             let sent = codes
@@ -212,7 +237,20 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
                 .filter(|stored| {
                     let same = match limit.scope {
                         LimitScope::Destination => stored.destination() == code.destination(),
-                        LimitScope::User => stored.user_id() == code.user_id(),
+                        LimitScope::User => {
+                            stored.user_id() == code.user_id()
+                                && capped.contains(&code.purpose())
+                                && capped.contains(&stored.purpose())
+                        }
+                        LimitScope::SignUps => {
+                            code.purpose() == LoginCodePurpose::SignUp
+                                && stored.purpose() == LoginCodePurpose::SignUp
+                                && stored.channel() == code.channel()
+                        }
+                        LimitScope::ContactChanges => {
+                            code.purpose() == LoginCodePurpose::ContactChange
+                                && stored.purpose() == LoginCodePurpose::ContactChange
+                        }
                     };
                     same && stored.created_at() > since
                 })
@@ -238,7 +276,7 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
     ) -> Result<Attempt, RepositoryError> {
         let now = Utc::now();
         let mut codes = self.codes.lock().unwrap();
-        if self.failed_tries(code.user_id(), now) >= FAILED_TRY_LIMIT.max {
+        if self.at_the_failed_try_cap(code.user_id(), now) {
             return Ok(Attempt::Capped);
         }
         let Some(stored) = codes.iter_mut().find(|stored| stored.id() == code.id()) else {
@@ -259,9 +297,10 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
 
     async fn capped(&self, user_id: Uuid, limits: &[SendLimit]) -> Result<bool, RepositoryError> {
         let now = Utc::now();
-        if self.failed_tries(user_id, now) >= FAILED_TRY_LIMIT.max {
+        if self.at_the_failed_try_cap(user_id, now) {
             return Ok(true);
         }
+        let capped = self.capped_purposes();
         let codes = self.all();
         Ok(limits
             .iter()
@@ -270,7 +309,9 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
                 codes
                     .iter()
                     .filter(|code| {
-                        code.user_id() == user_id && code.created_at() > now - limit.window
+                        code.user_id() == user_id
+                            && capped.contains(&code.purpose())
+                            && code.created_at() > now - limit.window
                     })
                     .count() as i64
                     >= limit.max

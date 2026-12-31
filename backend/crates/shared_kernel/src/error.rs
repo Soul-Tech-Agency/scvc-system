@@ -27,6 +27,22 @@ pub struct ErrorOpenAccount {
     pub name: String,
 }
 
+/// A live title that looks like the one being saved, in `possible_duplicate_title`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "http", derive(utoipa::ToSchema))]
+pub struct ErrorDuplicateTitle {
+    /// `null` when the caller may not see the title
+    #[cfg_attr(feature = "http", schema(required = true))]
+    pub id: Option<uuid::Uuid>,
+    /// `null` when the caller may not see the title
+    #[cfg_attr(feature = "http", schema(required = true))]
+    pub description: Option<String>,
+    /// The total, in cents
+    pub amount: i64,
+    /// The first installment's due date
+    pub due_on: chrono::NaiveDate,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StockShortfall {
     pub index: usize,
@@ -96,8 +112,10 @@ pub struct Detailed {
     pub excess_mm: Option<String>,
     pub conflicting_template_id: Option<uuid::Uuid>,
     pub page_count: Option<u32>,
+    pub duplicates: Vec<ErrorDuplicateTitle>,
     pub title_id: Option<uuid::Uuid>,
     pub contract_id: Option<uuid::Uuid>,
+    pub purchase_id: Option<uuid::Uuid>,
     pub over_contract: Vec<ErrorOverContract>,
 }
 
@@ -114,8 +132,10 @@ impl Detailed {
             excess_mm: None,
             conflicting_template_id: None,
             page_count: None,
+            duplicates: Vec::new(),
             title_id: None,
             contract_id: None,
+            purchase_id: None,
             over_contract: Vec::new(),
         }
     }
@@ -142,6 +162,11 @@ impl Detailed {
 
     pub fn with_contract(mut self, contract_id: uuid::Uuid) -> Self {
         self.contract_id = Some(contract_id);
+        self
+    }
+
+    pub fn with_purchase(mut self, purchase_id: uuid::Uuid) -> Self {
+        self.purchase_id = Some(purchase_id);
         self
     }
 

@@ -26,6 +26,7 @@ import { RUN_ID, aChargeProfile, aDraftEmployee, aRubric, aRunData, json, openPa
 import { chooseFirstOption } from "./support/combobox";
 import { waitForHydration } from "./support/hydration";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers, type Reply } from "./support/mock-api";
+import { answerNote } from "./support/producer-note";
 import { openAs, weighing } from "./weighing-mock";
 
 const POINTERS = [
@@ -166,6 +167,7 @@ const debt = {
   open_quantity: 18_000_000,
   status: "open",
   actions: { charge: true, offset: true, waive: true },
+  offset_sources: [],
 };
 
 const CASES: FieldCase[] = [
@@ -200,7 +202,12 @@ const CASES: FieldCase[] = [
     filled: "0,10",
     typed: "7,55",
     start: (page, keep) => open(page, `/comercial/contratos/${SALE_CONTRACT_ID}/editar`, SHORT, (current) => ({ ...brokerageHandlers(current), "PATCH /contracts/*": keep })),
-    save: save("Salvar"),
+    save: async (page) => {
+      await save("Salvar")(page);
+      const question = page.getByRole("alertdialog", { name: "A nova comissão vale para quais cargas?" });
+      await question.getByRole("radio", { name: "Só para as cargas com data a partir de hoje" }).click();
+      await question.getByRole("button", { name: "Continuar" }).click();
+    },
     sent: ":755",
   },
   {
@@ -263,7 +270,10 @@ const CASES: FieldCase[] = [
     filled: "1,63",
     typed: "7,55",
     start: (page, keep) => openWithholdings(page, `/financeiro/impostos-retidos/impostos/${FUNRURAL_ID}`, { "PATCH /withholding-taxes/*": keep }),
-    save: save("Salvar"),
+    save: async (page) => {
+      await page.getByRole("textbox", { name: "Por que o percentual mudou?" }).fill("Nova lei do Funrural");
+      await save("Salvar")(page);
+    },
     sent: '"rate":"7.55"',
   },
   {
@@ -339,6 +349,7 @@ const CASES: FieldCase[] = [
       await chooseFirstOption(page, page.getByRole("combobox", { name: "Produtor" }));
       await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
       await expect(page.getByRole("combobox", { name: "Safra" })).not.toContainText("Selecione");
+      await answerNote(page);
       await page.getByRole("button", { name: "Usar tudo" }).click();
     },
     save: save("Registrar compra"),

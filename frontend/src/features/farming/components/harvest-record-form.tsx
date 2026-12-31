@@ -6,7 +6,7 @@ import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useController, useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -62,17 +62,22 @@ import {
   useRegisterHarvestRecord,
   useUpdateHarvestRecord,
   type HarvestRecord,
+  type HarvestRecordTicket,
   type UpdateHarvestRecordBody,
 } from "../api/harvest-records";
 import { FARMING_PATHS, plantingPath } from "../lib/paths";
+import type { TicketRemainder } from "../lib/ticket-remainder";
 import { useFillFromPlanting, usePresetPlanting } from "../lib/use-preset-planting";
 import {
   discountText,
   harvestRecordFormSchema,
+  type ChosenTicket,
   type HarvestRecordFormInput,
   type HarvestRecordFormValues,
   type WeightUnit,
 } from "../schemas/harvest-record-schema";
+import { GrainMerchantTicketDialog, TICKET_DIALOG_TEXTS, ticketUseText } from "./grain-merchant-ticket-dialog";
+import { HARVEST_NOT_CONFIRMED, useHarvestConfirm } from "./harvest-record-confirm";
 import {
   HARVEST_RECORD_TEXTS,
   RemoveHarvestRecordDialog,
@@ -88,6 +93,8 @@ export const HARVEST_FORM_TEXTS = {
   pending: "Registrando…",
   save: "Salvar",
   saving: "Salvando…",
+  confirmSubmit: "Confirmar e registrar",
+  confirmSave: "Confirmar e salvar",
   another: "Registrar e adicionar outra carga",
   done: "Colheita registrada.",
   saved: "Alterações salvas.",
@@ -95,20 +102,34 @@ export const HARVEST_FORM_TEXTS = {
   stepPlace: "De onde e para onde",
   stepLoad: "A carga",
   ticket: "Código do ticket",
-  ticketHelp: "O número que está no ticket da cerealista.",
+  ticketHelp:
+    "O número que está no ticket da cerealista. Um ticket que ela digitou à mão tem número próprio, que começa com M, diferente do papel.",
   net: "Peso líquido",
   netHelp: "Antes dos descontos.",
   final: "Peso final",
   finalHelp: "Depois dos descontos. É por ele que contamos as sacas.",
   netUnit: "Unidade do peso líquido",
   finalUnit: "Unidade do peso final",
-  fixedField: "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra.",
+  fixedField: (canRedo: boolean) =>
+    `O talhão e a safra não podem ser trocados. Para isso, ${
+      canRedo ? "remova a colheita e registre outra" : "peça a quem pode remover a colheita e registrar outra"
+    }.`,
   readOnly: "Você pode ver estes dados, mas não pode alterá-los.",
   back: "Voltar",
   refresh: "Atualizar listas",
   noHarvest: "Nenhuma safra encontrada.",
   editTitle: "Colheita",
   removeRecord: "Remover colheita",
+  linkedTicket: "Ticket da cerealista",
+  unlink: "Tirar a ligação com o ticket",
+  unlinked: "Ligação com o ticket retirada. A data, o código e os pesos ficaram como estavam.",
+  ticketFilled: "Ticket escolhido. A data, o código e os pesos foram preenchidos.",
+  ticketPartlyUsed: "Parte deste ticket já está em outra colheita. Preenchemos só o peso que falta.",
+  ticketAllUsed: "Todo o peso deste ticket já está em outra colheita. Confira antes de digitar o peso.",
+  ticketUsedUnknown: "Este ticket já está em outra colheita. Digite só o peso desta carga.",
+  ticketChanged:
+    "A cerealista corrigiu este ticket depois. Nada mudou nesta colheita. Para usar os dados novos, escolha o ticket de novo.",
+  ticketGone: "Este ticket não está mais entre os da fazenda na cerealista. Nada mudou nesta colheita.",
 };
 
 const API_ERRORS: ApiErrorOptions<HarvestRecordFormInput> = {
@@ -126,6 +147,7 @@ const API_ERRORS: ApiErrorOptions<HarvestRecordFormInput> = {
     not_found: "none",
     forbidden: "alert",
     conflict: "toast",
+    [HARVEST_NOT_CONFIRMED]: "none",
     ...REGISTER_KEY_ERRORS,
   },
 };
@@ -137,6 +159,7 @@ function defaultsOf(today: string, preset: Planting | null, safra: string | null
     harvestedOn: today,
     destination: null,
     ticketCode: "",
+    ticket: null,
     netWeight: null,
     netUnit: "kg",
     finalWeight: null,
@@ -152,6 +175,7 @@ function recordDefaults(record: HarvestRecord): HarvestRecordFormInput {
     harvestedOn: record.harvested_on,
     destination: record.destination_id,
     ticketCode: record.ticket_code ?? "",
+    ticket: record.ticket,
     netWeight: record.net_grams,
     netUnit: "kg",
     finalWeight: record.final_grams,
@@ -230,7 +254,101 @@ function WeightFields({ form }: { form: ReturnType<typeof useForm<HarvestRecordF
 
 type HarvestRecordForm = ReturnType<typeof useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>>;
 
-function CargoFields({ form }: { form: HarvestRecordForm }) {
+function linkedTicketText(ticket: ChosenTicket): string {
+  return [
+    ticket.grain_merchant_name,
+    `ticket ${ticket.code}`,
+    formatCalendarDate(ticket.weighed_on),
+    `líquido ${formatQuantity(ticket.net_grams, "kg")}`,
+    `final ${formatQuantity(ticket.final_grams, "kg")}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function remainderNote({ uses, net }: TicketRemainder): string | null {
+  if (uses.length === 0) return net === null ? HARVEST_FORM_TEXTS.ticketUsedUnknown : null;
+  return net === null ? HARVEST_FORM_TEXTS.ticketAllUsed : HARVEST_FORM_TEXTS.ticketPartlyUsed;
+}
+
+function TicketStateAlert({ ticket }: { ticket: HarvestRecordTicket | null }) {
+  if (ticket?.state !== "changed" && ticket?.state !== "gone") return null;
+  return (
+    <Alert variant="warning">
+      <Info aria-hidden="true" />
+      <AlertDescription>
+        {ticket.state === "changed" ? HARVEST_FORM_TEXTS.ticketChanged : HARVEST_FORM_TEXTS.ticketGone}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function TicketLink({ form, record }: { form: HarvestRecordForm; record?: HarvestRecord }) {
+  const [remainder, setRemainder] = useState<TicketRemainder | null>(null);
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState("");
+  const {
+    field: { value: ticket },
+  } = useController({ control: form.control, name: "ticket" });
+
+  const note = remainder ? remainderNote(remainder) : null;
+
+  const choose = (chosen: ChosenTicket, left: TicketRemainder) => {
+    const options = { shouldDirty: true };
+    form.setValue("ticket", chosen, options);
+    form.setValue("harvestedOn", chosen.weighed_on, options);
+    form.setValue("ticketCode", chosen.code, options);
+    form.setValue("netUnit", "kg", options);
+    form.setValue("netWeight", left.net, options);
+    form.setValue("finalUnit", "kg", options);
+    form.setValue("finalWeight", left.final, options);
+    form.clearErrors(["harvestedOn", "ticketCode", "netWeight", "finalWeight"]);
+    setRemainder(left);
+    setStatus(remainderNote(left) ?? HARVEST_FORM_TEXTS.ticketFilled);
+  };
+
+  const unlink = () => {
+    form.setValue("ticket", null, { shouldDirty: true });
+    form.setFocus("ticketCode");
+    setStatus(HARVEST_FORM_TEXTS.unlinked);
+  };
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setOpen(true)}>
+        {TICKET_DIALOG_TEXTS.open}
+      </Button>
+      {ticket ? (
+        <>
+          <p className="text-sm tabular-nums wrap-anywhere">
+            {`${HARVEST_FORM_TEXTS.linkedTicket}: ${linkedTicketText(ticket)}`}
+          </p>
+          {note ? (
+            <Alert variant="warning">
+              <Info aria-hidden="true" />
+              <AlertDescription>
+                <p>{note}</p>
+                {remainder?.uses.map((use) => (
+                  <p key={use.harvest_record_id}>{ticketUseText(use)}</p>
+                ))}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {ticket.id ? null : <TicketStateAlert ticket={record?.ticket ?? null} />}
+          <Button type="button" variant="outline" size="sm" onClick={unlink}>
+            {HARVEST_FORM_TEXTS.unlink}
+          </Button>
+        </>
+      ) : null}
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+      <GrainMerchantTicketDialog open={open} recordId={record?.id} onOpenChange={setOpen} onChoose={choose} />
+    </div>
+  );
+}
+
+function CargoFields({ form, record }: { form: HarvestRecordForm; record?: HarvestRecord }) {
   return (
     <>
       <FormField
@@ -243,6 +361,7 @@ function CargoFields({ form }: { form: HarvestRecordForm }) {
           <Input {...controlProps} {...field} type="text" autoComplete="off" inputMode="text" />
         )}
       />
+      <TicketLink form={form} record={record} />
       <WeightFields form={form} />
       <FormField
         control={form.control}
@@ -286,6 +405,10 @@ function PartnerPicker({
   );
 }
 
+function ticketBody({ grain_merchant_id, id }: ChosenTicket) {
+  return id ? { grain_merchant_id, id } : undefined;
+}
+
 function CreateBody() {
   const router = useFormRouter();
   const queryClient = useQueryClient();
@@ -308,6 +431,7 @@ function CreateBody() {
   const register = useRegisterHarvestRecord();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_HARVEST_RECORD_PATH);
   const outcome = useRegisterOutcome();
+  const confirmation = useHarvestConfirm(HARVEST_FORM_TEXTS.confirmSubmit);
   const answerLost = useRef(false);
   const cleared = useRef("");
   const [missing, setMissing] = useState<string | null>(null);
@@ -347,15 +471,23 @@ function CreateBody() {
     setMissing(null);
     let alreadySaved: boolean;
     try {
-      ({ alreadySaved } = await register.mutateAsync({
-        answerLost: answerLost.current,
-        planting_id: valid.planting_id,
-        harvested_on: valid.harvested_on,
-        net_grams: valid.net_grams,
-        final_grams: valid.final_grams,
-        ...(valid.destination_id ? { destination_id: valid.destination_id } : {}),
-        ...(valid.ticket_code ? { ticket_code: valid.ticket_code } : {}),
-        ...(valid.notes ? { notes: valid.notes } : {}),
+      ({ alreadySaved } = await confirmation.save({
+        typed: JSON.stringify(valid),
+        netGrams: valid.net_grams,
+        netChanged: true,
+        send: (confirmations) =>
+          register.mutateAsync({
+            answerLost: answerLost.current,
+            planting_id: valid.planting_id,
+            harvested_on: valid.harvested_on,
+            net_grams: valid.net_grams,
+            final_grams: valid.final_grams,
+            ...(valid.destination_id ? { destination_id: valid.destination_id } : {}),
+            ...(valid.ticket_code ? { ticket_code: valid.ticket_code } : {}),
+            ...(valid.ticket ? { ticket: ticketBody(valid.ticket) } : {}),
+            ...(valid.notes ? { notes: valid.notes } : {}),
+            ...confirmations,
+          }),
       }));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
@@ -380,7 +512,14 @@ function CreateBody() {
       HARVEST_FORM_TEXTS.done,
       alreadySaved ? ALREADY_SAVED_MESSAGE : HARVEST_FORM_TEXTS.done,
     );
-    form.reset({ ...form.getValues(), ticketCode: "", netWeight: null, finalWeight: null, notes: "" });
+    form.reset({
+      ...form.getValues(),
+      ticketCode: "",
+      ticket: null,
+      netWeight: null,
+      finalWeight: null,
+      notes: "",
+    });
     window.setTimeout(() => form.setFocus("ticketCode"), 0);
   };
 
@@ -535,6 +674,7 @@ function CreateBody() {
         hasPreset={!preset.absent}
         submitDisabled={blockers.length > 0 || (preset.loading && plantingId === null)}
       />
+      {confirmation.dialog}
       <PlantingDialog
         mode={addingTo ? { kind: "from-harvest", harvest: addingTo } : null}
         onClose={() => setAddingTo(null)}
@@ -573,26 +713,40 @@ export function HarvestRecordCreatePage() {
 }
 
 function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): UpdateHarvestRecordBody {
+  const chosen = Boolean(valid.ticket?.id);
   return {
-    ...(valid.harvested_on !== record.harvested_on ? { harvested_on: valid.harvested_on } : {}),
+    ...(chosen || valid.harvested_on !== record.harvested_on ? { harvested_on: valid.harvested_on } : {}),
     ...(valid.destination_id !== record.destination_id ? { destination_id: valid.destination_id } : {}),
-    ...(valid.ticket_code !== record.ticket_code ? { ticket_code: valid.ticket_code } : {}),
-    ...(valid.net_grams !== record.net_grams ? { net_grams: valid.net_grams } : {}),
-    ...(valid.final_grams !== record.final_grams ? { final_grams: valid.final_grams } : {}),
+    ...(chosen || valid.ticket_code !== record.ticket_code ? { ticket_code: valid.ticket_code } : {}),
+    ...(chosen || (!valid.ticket && record.ticket)
+      ? { ticket: valid.ticket ? ticketBody(valid.ticket) : null }
+      : {}),
+    ...(chosen || valid.net_grams !== record.net_grams ? { net_grams: valid.net_grams } : {}),
+    ...(chosen || valid.final_grams !== record.final_grams ? { final_grams: valid.final_grams } : {}),
     ...(valid.notes !== record.notes ? { notes: valid.notes } : {}),
   };
 }
 
 function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () => void }) {
   const router = useFormRouter();
+  const canDelete = useCan("field_harvest:delete");
+  const canCreate = useCan("field_harvest:create");
+  const canReadHarvests = useCan("harvest:read");
+  const canReadFields = useCan("field:read");
+  const canRedo = canDelete && canCreate && canReadHarvests && canReadFields;
   const [today] = useState(() => todayInBrasilia());
-  const schema = useMemo(() => harvestRecordFormSchema(today, { editing: true }), [today]);
+  const [opened] = useState(record);
+  const schema = useMemo(
+    () => harvestRecordFormSchema(today, { savedNetGrams: opened.net_grams }),
+    [today, opened.net_grams],
+  );
   const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
-    defaultValues: recordDefaults(record),
+    defaultValues: recordDefaults(opened),
   });
   const update = useUpdateHarvestRecord(record.id);
+  const confirmation = useHarvestConfirm(HARVEST_FORM_TEXTS.confirmSave);
   const [conflict, setConflict] = useState<string | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
 
@@ -600,7 +754,12 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
     setConflict(null);
     setMissing(null);
     try {
-      await update.mutateAsync(changedBody(record, valid));
+      await confirmation.save({
+        typed: JSON.stringify(valid),
+        netGrams: valid.net_grams,
+        netChanged: valid.net_grams !== opened.net_grams,
+        send: (confirmations) => update.mutateAsync({ ...changedBody(opened, valid), ...confirmations }),
+      });
     } catch (error) {
       if (isApiError(error) && error.status === 409) setConflict(error.message);
       if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
@@ -623,7 +782,7 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
             <LabeledValue label="Safra" value={harvestSeasonName(record)} />
             <LabeledValue label="Talhão" value={harvestFieldName(record)} />
           </LabeledValueList>
-          <p className="text-sm text-muted-foreground">{HARVEST_FORM_TEXTS.fixedField}</p>
+          <p className="text-sm text-muted-foreground">{HARVEST_FORM_TEXTS.fixedField(canRedo)}</p>
           <FormField
             control={form.control}
             name="harvestedOn"
@@ -647,7 +806,7 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
       id: "carga",
       title: HARVEST_FORM_TEXTS.stepLoad,
       fields: ["ticketCode", "netWeight", "finalWeight", "notes"],
-      render: () => <CargoFields form={form} />,
+      render: () => <CargoFields form={form} record={opened} />,
     },
   ];
 
@@ -675,6 +834,7 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
         onCancel={() => router.push(FARMING_PATHS.harvestRecords)}
         apiErrors={API_ERRORS}
       />
+      {confirmation.dialog}
     </>
   );
 }
@@ -693,6 +853,9 @@ function ReadOnlyView({ record }: { record: HarvestRecord }) {
         <LabeledValue label="Data da colheita" value={formatCalendarDate(record.harvested_on)} />
         <LabeledValue label="Destino" value={record.destination_name} />
         <LabeledValue label={HARVEST_FORM_TEXTS.ticket} value={record.ticket_code} />
+        {record.ticket ? (
+          <LabeledValue label={HARVEST_FORM_TEXTS.linkedTicket} value={linkedTicketText(record.ticket)} />
+        ) : null}
         <LabeledValue label={HARVEST_FORM_TEXTS.net} value={formatQuantity(record.net_grams, "kg")} />
         <LabeledValue
           label={HARVEST_FORM_TEXTS.final}
@@ -700,6 +863,7 @@ function ReadOnlyView({ record }: { record: HarvestRecord }) {
         />
         <LabeledValue label="Observações" value={record.notes} />
       </LabeledValueList>
+      <TicketStateAlert ticket={record.ticket} />
       <div>
         <Button type="button" variant="outline" onClick={() => router.push(FARMING_PATHS.harvestRecords)}>
           {HARVEST_FORM_TEXTS.back}

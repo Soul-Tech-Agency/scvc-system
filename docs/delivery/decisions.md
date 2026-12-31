@@ -27,7 +27,7 @@ Append-only log of user decisions.
 - **Open for the user (DB approval): #39 drops an inventory constraint.** Migration `inventory/20261026120000_add_harvest_season` replaces `harvests_no_overlap` (no overlapping safras per crop) with `harvests_no_overlap_per_season` (per crop and season; a safra without a season counts as its own). No data changes; the rule loosens as products-and-harvests.md decided. The project rule requires explicit approval for any drop: the merge of #39 waits for it. Options: approve; or keep the old constraint and add the new one beside it (then two safras of different seasons still can't overlap, which defeats the season rule).
 - **PROVISÓRIA (night mode): #39 slice 1 open choices** taken by the dev: case-sensitive names; a planting on a removed field answers 422 `field_removed`; plantings sorted and paged in memory.
 - **PROVISÓRIA (night mode): #38 drying slice 2 open choices** taken by the dev: reading writes answer the whole shift; an operator other than the caller must be a member; only grains as the shift's product; a removed dryer or silo can't be picked again but stays on old readings; dryer/silo/shift purge is owner-only; the export writes Brasília time, comma decimals, "Dia"/"Noite".
-- **PROVISÓRIA (night mode): tasks frontend, saving an inspection observation** goes to the new observation's page (cancel goes to the observations list) until the inspection round (`/tarefas/vistoria`) ships; the "Ver no relatório do dia" entry is hidden until the daily report ships.
+- **Resolved: tasks frontend, saving an inspection observation** went to the new observation's page (cancel, to the observations list) until the inspection round shipped. Both now go back to the round (`/tarefas/vistoria`), as `observation-form.md` says; with files, saving still goes to the observation's page, which sends them. The "Ver no relatório do dia" entry shows since the daily report shipped.
 - **PROVISÓRIA (night mode): staff screens** hide account-linking actions without `time_punch:update` (follows the user's 2026-10-25 rule); the "Minhas tarefas de hoje" link stays hidden until the tasks "Hoje" screen ships. The designer must add `time_punch:update` to employee-access-dialog.md.
 - **PROVISÓRIA (night mode): employee pay screens** show "pago a {nome}." without the settlement date (the API doesn't send it; adding it is a backend follow-up); the days stepper's buttons read "Menos meio dia" / "Mais meio dia" until the designer names them; harvest position slice 1 hides "Fechar safra" until #32.
 - **PROVISÓRIA (night mode): #21 slice 2 / #31 open choices** taken by the dev: unpriced purchases valued once at the board price; the panel lists every product with a board price in effect; a stored shareholder isn't rechecked when settings change; payment terms count Monday to Friday from the next day.
@@ -1646,10 +1646,11 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **"Não cobrar" and its undo** respect a closed month: the month is reopened first.
 - **Dashboard, after using the new one (user, 2026-12-26).** In the user's words: "ainda está aparecendo o dashboard acima, eu quero que você remova isso, deixe apenas os cards, e eu achei que ficou muito "duro", quero algo mais suave ao arrastar os cards". It replaces D-1 (a) of 2026-12-25 ("Avisos" stays fixed on top).
 - **Dashboard without "Avisos" (user, 2026-12-26), what follows from it.** The home has only the cards of each member. The three notices ("Contratos sem via assinada", "Contratos: compra e venda", "Cadastros incompletos") are not drawn on it, and their specs say so. Who lands on the home does not change: a member with a card or with `contract:read`.
+- **A salary paid with another company's account or card (user, 2026-12-26).** In both companies, who can't see the payroll reads "Pagamento de pessoal" where its description would come, in the entries, in what one company owes the other and in the bill of a card that pays that debt. Amounts and dates stay. Rule: `finance/docs/intercompany-payments.md`, Payroll texts.
 
 ## 2026-12-27: a closed harvest raises no more warnings (user)
 
-- **Rule.** Once a harvest is closed ("Fechar safra"), the system shows no more warnings about it. Reopened, they come back; closed again, they stop. Example: with 3 negative balances in a closed harvest and 2 in an open one, the notice says 2.
+- **Rule.** Once a harvest is closed ("Fechar safra"), the system shows no more warnings about it, except "Desatualizado", asked for later (2026-12-29, below), and the company's own balance below zero (2026-12-30, below). Reopened, they come back; closed again, they stop. Example: with 3 negative balances in a closed harvest and 2 in an open one, the notice says 2.
 - **What stops:** the notice "N saldos negativos" and the list it opens, and the dashboard's "Saldos negativos".
 - **What stays:** the balances, grain debts, accounts and contracts, and the lists and filters that find them; the errors and confirmations of someone registering in a closed harvest; the warnings of balances "sem safra".
 - **Also stays (user, 2026-12-27), because each one is about money, a document or a load still pending:** open grain debts; purchases and a partner's grain without a price; contracts without the signed copy; contracts sold or delivered above the agreed; tickets more than 24 hours out of the stock; the "Saldo negativo" badge on a balance's row. "Faltam X para cobrir as vendas" keeps the number without the warning colour.
@@ -1663,6 +1664,68 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Open, no answer yet:** whether the charge of a contract closed short enters "Capacidade de recebimento". Until the user decides, it stays out, as today.
 - Canonical docs: `backend/crates/finance/docs/titles-and-settlements.md` and `backend/crates/finance/docs/shareholder-position.md`.
 
+## 2026-12-29: exits take the oldest harvest first (user)
+
+- **Rule.** An exit by the scale without a chosen harvest takes the grain sem safra first, then the oldest harvest, split when one isn't enough. Example: 50 sc sem safra, 300 sc in the old harvest, 600 sc in the new one; a load of 500 sc takes 50, 300 and 150. The user: "Precisa estar ligado".
+- **A harvest picked by hand always wins.**
+- **Only new exits.** Nothing already posted is recalculated; the list of what would change in the old ones is a separate step.
+- **Loads sem safra will be rare** (user); the recorded order stays.
+- Canonical docs: `backend/crates/inventory/docs/tickets-and-purchases.md` (Tickets) and `docs/adr/0055-outbound-oldest-harvest-first.md`.
+## 2026-12-29: the automatic reversal of tickets ends (user)
+
+"Não quero mais que exista." Nothing deleted or changed at the scale is reversed, applied, reposted or paired without a person, whatever a scale's stored setting says; everything goes to "Para revisar", with what the ticket is linked to (BAL-32, BAL-36). A remade ticket is neither paired nor suggested by the system: a person pairs it by hand (BAL-41). The daily summary and the cap notice are no longer sent. Kept: plate, driver and carrier on a posted ticket are filled in without review (2026-12-03). Replaces the automatic parts of the decisions of 2026-12-03 (AC-62, AC-67, AC-72, AC-75 to AC-78, AC-21 to AC-27). No stored data changes. Rules: `backend/crates/weighing/docs/scale-removals.md`.
+
+**What it covers (review of 2026-12-29, BAL-32 and BAL-35).** A change at the scale that moves the stock waits for "Aceitar" on every ticket ever posted, also when reversed or kept since, and on a swap between "avulso" and "com produtor". A ticket never posted keeps taking the scale's version by itself, unless a person corrected it by hand: then it waits too (BAL-33). The producer's purchases are not in the links: `finance` does not tie a purchase to a ticket.
+
+**The decision on a change (user, 2026-12-29).** "Aceitar" and "Manter como está" on deletions and changes alike; a change asks for a reason too, and the history shows who, when and why. Changes decided before show no reason.
+
+**The same truck typed and weighed (user, 2026-12-29).** The later of the two tickets waits for a person, in either order, instead of the mark on both (2026-12-15). Rule: `backend/crates/weighing/docs/stock.md`.
+
+**No ticket is deleted for good (user, 2026-12-29).** Removing asks for a reason and keeps the ticket findable in the "Removidos" filter; the purge of one ticket is refused for everyone. The company purge required by law does not change. Rule: `backend/crates/weighing/docs/tickets.md`.
+
+## 2026-12-26 and 2026-12-27: the notices in a bell (user)
+
+- **Notices in a bell (user, 2026-12-26).** The full-width bands of the scale and of the digital certificate leave the top of the screens; a bell in the header, left of the user menu, lists them with the same texts, permissions, and actions, and shows how many there are. Only two bands remain: no connection, and a company scheduled to be erased. Design: `app-shell.md` 3.3 and 3.4.
+- **Sound of the notices (user, 2026-12-26).** In the user's words: "nessas notificações e alertas, tente usar efeitos sonoros, por favor". Two short sounds, only for something new, with the switch "Som dos avisos" inside the bell, on by default. Design: `app-shell.md` 3.3.
+- **Bell with categories (user, 2026-12-27).** Of four looks the user chose the one with a color per category (Balança green, Tickets yellow, Notas fiscais blue) and a filter above. The two lines of the strip "Tickets que precisam de você" (waiting for a link, refused by the stock) leave the Tickets page and become two notices of the bell; the bell counts notices, not tickets. Red is only for what is urgent, in any category. Design: `app-shell.md` 3.3 and `scale-review-banner.md`.
+- **Toast of the bell (2026-12-29).** Warnings live only inside the system, with toast and sound. A new review of the scale, a ticket waiting for a link or for its month, or a refused one shows one grouped toast, in one tab, that opens the bell on its card. The bell still asks the server every 60 seconds. Design: `app-shell.md` 3.3.
+- **Two more notices in the bell (2026-12-29).** "Possíveis tickets repetidos" and "Saldos negativos" (without the closed harvests), from lists the server already answers, read every 5 minutes. "Som dos avisos" controls only the sound; the notices still show. WhatsApp and e-mail go on as before until the bell covers everything. Design: `app-shell.md` 3.3.
+- **"Estou ciente" on the negative balances (2026-12-29).** It hides the balances seen for that person only, until another goes below zero or a hidden one gets at least twice as negative (delivery decision, left to us by the user); the balances do not change. A new table keeps who hid what and when. Rules: `backend/crates/inventory/docs/stock-balances.md`.
+- **Certificate in the bell (user, 2026-12-27).** In its last 7 days the certificate comes right under the urgent notices, in bold and with the date, with no new color. Design: `certificate-expiry-notice.md`.
+- **Closed month in the bell (user, 2026-12-27).** The tickets that wait for a closed month have a card of their own, "Esperando o mês reabrir" / "3 tickets entram sozinhos depois", and leave the count of the refused ones, which need correction. Design: `scale-review-banner.md`.
+- **The sound also plays in a hidden tab (user, 2026-12-27).** In the user's words: "não, quero que toque". With "Som dos avisos" on, the summary of the bell is read every 60 seconds in a hidden tab too, and one tab plays. No push notification and no new permission: that would be a separate decision. What the browser does not let us guarantee is in `app-shell.md` 3.3.
+
+## 2026-12-29: an expense that may count twice in a talhão (FAZ-29, FAZ-P5)
+
+- **Warn, never refuse.** Linking a payable or an outgoing lançamento to a talhão warns when there is an input purchase of the same supplier or category in the last 120 days (a proposal). The form of an application lists the expenses the talhão already has. No figure changes.
+- **Without `input_purchase:read`, only whether there is one** (security review, 2026-12-29): no count, so nobody learns supplier by supplier what the company buys.
+- Canonical doc: `backend/crates/finance/docs/planting-expenses.md`.
+
+## 2026-12-29: plantios that together pass the talhão's area (FAZ-01)
+
+- **Warn, never refuse.** Adding or editing a plantio warns when the talhão's plantios of safras that share dates add up to more than its area. Two plantios of the same safra in one talhão stay refused.
+- Canonical doc: `backend/crates/farming/docs/fields-and-plantings.md`.
+
+## 2026-12-29: general expenses and what was used outside the talhões (FAZ-P3)
+
+- **On lines of their own.** The comparison of the safra shows the products used outside the talhões and the general expenses of the period, and they enter neither the cost per area nor the cost per saca.
+- **Payroll never shows to who cannot read it**, not by subtraction either: without `payroll:read` it is out of the plantio's costs, of the comparison and of the dashboard's cost per hectare before any sum, with a notice. The assistant never gets it, not even the owner's. The general expenses never have it.
+- Canonical docs: `backend/crates/farming/docs/costs-and-yield.md`, `backend/crates/finance/docs/planting-expenses.md`.
+
+## 2026-12-29: the freight of an input purchase is part of its cost (FAZ-27, FAZ-P4)
+
+- **Shared by value.** The freight of a purchase, in the same nota or of a carrier, is divided among its products by value and enters the stock's cost; the last cents go to the largest item.
+- **Nothing is recalculated.** Purchases already registered keep their cost, and freights registered on their own are not linked to any purchase.
+- **It doesn't change after the register.** A missing value is an expense linked to the talhão.
+- Canonical doc: `backend/crates/finance/docs/input-purchases.md`.
+
+## 2026-12-29: two confirmations when saving a colheita (user)
+
+- **Repeated ticket.** A ticket code already in another colheita of the company warns, shows that one, and can still be saved: a load may be split between two talhões. It replaces "the screen does not warn" (Q138).
+- **Heavy load.** From 60 to 100 tonnes of peso líquido, the person confirms; above 100 it stays refused. Confirms the answer of 2026-12-03.
+- **Existing colheitas don't change**, and nothing already saved is checked.
+- Canonical doc: `backend/crates/farming/docs/harvest-records.md` (Confirmations).
+
 ## 2026-12-28: undone sales, contracts and commissions, five rules (user)
 
 - **R1, fixation and contract:** a fixation whose sales were all undone is kept, and so is its contract. A contract registered by mistake, with every sale reversed, must be able to leave the default list (a status or a filter), without being deleted. Not built.
@@ -1672,3 +1735,121 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **R5, deleting a commission:** in two releases. The unpaid commission becomes "Estornada" and the change of broker stays allowed. Until the second release, the change that would delete it is refused with a message that says what to do. Commissions already paid do not change. First release built.
 - **Linking the old receivables and commissions to their allocations:** the code is written and tested with invented data only. Before any run on real data, the user gets the list, with the sales that could not be matched and why. It runs only after the user's "pode aplicar".
 - Canonical docs: `contracts.md` (R1), `brokerage.md` (R2, R5) and `purchases-sales-withdrawals.md` (R3, R4) in `backend/crates/finance/docs/`.
+
+## 2026-12-29: who registers a loss, an adjustment and a correction (EST-P2, EST-P8, user)
+
+- **Their own permission.** `movement:create` keeps its code and reach and implies the new `stock_entry_exit:create` (entries, exits, sales by transfer, other companies), so no saved permission changes and nobody loses it on the day of the release: the owner separates a person by swapping one for the other.
+- **Between a partner and the company** a correction is only for the owner, with a reason.
+- **The owner is told in the bell**, never by e-mail or WhatsApp.
+- Canonical doc: `backend/crates/inventory/docs/movements.md` (Who registers what).
+
+## 2026-12-29: the impurity mark, and the owner's own assistant in a correction
+
+- **Impurity mark (EST E12a).** A discount code of the scale can be marked "É impureza", never together with "É umidade". No ticket changes, and the mark moves no stock yet: the residue entry waits for the answer about undoing a ticket whose residue was already sold.
+- **The owner's own assistant, on a connection with full access,** may register a correction between a partner and the company, with a reason, after the preview and the owner's confirmation. This is our reading of EST-P8, not yet confirmed by the user. On a limited connection it may not, nor may a member's assistant or an integration key.
+- Canonical docs: `backend/crates/weighing/docs/linking.md` and `backend/crates/inventory/docs/movements.md` (Who registers what).
+
+## 2026-12-29: a closed month locks the stock (user)
+
+- **Rule.** Nothing dated in a closed month enters the stock; the server refuses it, and only the owner reopens the month.
+- **An undo takes the original day,** not today, so it is refused while that month is closed. Example: a ticket of 05/03 undone on 10/04 goes back on 05/03; with March closed it is refused until the owner reopens March. Replaces "dated now" of 2026-12-26. Undos already made keep their date.
+- **A load is never lost.** A ticket of a closed month waits in "Mês fechado", in sight, and enters by itself when the month is reopened.
+- **What still went through in a closed month** (the price of a grain purchase, Funrural, offsets of the barter for inputs and notas fiscais) is locked since the same day: see the next section.
+- **Undoing a ticket** asks for a reason, lists what is linked and asks "Eu concordo" (BAL-29, BAL-30, BAL-P2; `backend/crates/weighing/docs/stock.md`).
+- **Not built yet:** undoing a ticket whose money was received, with the proof that it went back.
+- Canonical docs: `backend/crates/inventory/docs/period-close.md` and `backend/crates/weighing/docs/stock.md`.
+
+## 2026-12-29: a closed month locks everything of its finance (user)
+
+- **Rule.** "Quando um mês fica fechado, tudo relacionado ao financeiro daquele mês precisa ficar travado." Each write is refused by its own month: purchases, sales, lousa, fixations, freights, service statements, bills without a payment, commissions, notas fiscais, Funrural and payroll.
+- **What comes by itself waits, in sight:** a Funrural move is held ("Mês fechado") and a load stays without a price until the owner reopens the month.
+- **A late nota fiscal** enters in the current month with a remark; that month locks it from then on.
+- **Paying a salary** is not locked by its competência: the account's own close holds the money. A new salary of the month, or a change in one, is: typed by a person it is refused, asked by the automatic salary it waits for the reopen.
+- **Also locked:** the due date of a bill made by an operation, a withdrawal's fee and its cancellation, removing a contract with a commission of the month, the broker's bill, the charge of a contract's difference, repeating salary lines, paying a grain debt with other grain, and the bill made from a nota fiscal.
+- **A purchase undone in the instant its month closes** keeps its Funrural there, in sight ("Compra desfeita"), until the owner reopens the month and asks for the recompute. When the guide was already paid, the forced recompute keeps it there as "Revertido".
+- **Open with the user (FEC-Q1):** the month of the Funrural of a late nota fiscal. Until the answer, nothing moves.
+- Canonical doc: `backend/crates/finance/docs/period-close.md`.
+
+## 2026-12-29: the farm's machines (FAZ-32, user)
+
+- **A register** in "Lavoura", with the name, the type, an optional plate or serial number, and active or not. A machine is deactivated, never deleted.
+- It uses the talhões' permissions (`field:*`), as the propriedades do.
+- An application may name the machine that did it, chosen when it is registered. The talhão's cost does not change, and the earlier applications stay without one.
+- The expenses per machine and the tie with the payroll's cost center are not built.
+- Canonical doc: `backend/crates/farming/docs/machines.md`.
+
+## 2026-12-29: the colheita from the cerealista's ticket (FAZ-20, user)
+
+- In "Registrar colheita", a farm linked to a cerealista can pick one of its own tickets there: it fills the date, the code, and the weights, and nothing is saved before the person confirms.
+- The person needs access to both companies (`ticket:read` in the cerealista). Integration keys and the assistant are refused. Only the farm's own tickets are read, without other producers, prices, or drivers.
+- A ticket already in another colheita asks for a confirmation, and its weight may be split between talhões: the screen fills only what is left of the ticket and shows the colheitas that took the rest. A ticket corrected later only marks the colheita.
+- Canonical doc: `backend/crates/farming/docs/harvest-records.md`.
+
+## 2026-12-29: "Abater com o saldo" is the owner's decision (SOC-P5, user)
+
+- The owner is asked, per debt: only the owner, in person, offsets a grain debt with another harvest's balance, and only the owner reverses it. Other people see the debt and that the owner decides.
+- Replaces Q-31 (estoque) (a) of 2026-12-15 and the last sentence of AC-14a (`movement:create` was enough).
+- Canonical doc: `backend/crates/inventory/docs/stock-balances.md`.
+
+## 2026-12-28: a paid Funrural guide never changes by itself (user)
+
+- "A guide already paid, in full or in part, is never changed or reversed automatically": the payment stays, the difference is shown, no credit or offset is created. Existing guides are not rewritten.
+- Replaces the 2026-11-27 rule (Q-8, Q-6.1) that let purchases leave a partly paid guide while what was left covered the payment: now the recompute without force, a direct call included, and the live moves hold them; undoing a purchase or taking a tax off it leaves the guide as it is.
+- Canonical doc: `backend/crates/finance/docs/withholdings.md`.
+
+## 2026-12-29: no visible limit on reasons and notes (user, BAL-32)
+
+- No text a person writes shows a character limit; the server keeps a ceiling of 10,000 with a pt-BR message. This wins over the 200 or 500 still written in module docs and screen specs for the fields below.
+- Raised now (the column takes long text and the release before reads it): ticket correction reason; harvest closing reopening; interest or discount reason; payroll version, reversal and import reasons, charge profile notes; staff reasons and employee notes; farming application and colheita notes; drying shift notes; procurement notes and reasons; tasks description, notes, cancel reason, observation and "o que olhar". Broker leftover: the screen no longer stops at 500.
+- Not yet: notes and descriptions the release before refuses when it loads the row (contracts, partner and service contracts, salary payments, bills, entries, stock movement reason, party payment account) need a release that only reads longer text first. Fields the database limits need a widening migration first.
+
+## 2026-12-29: nothing leaves without a producer (user, BAL-22)
+
+- An outbound ticket without a producer waits like any other that awaits a link, also when its buyer is linked, with the notice and its sound, until a person gives it a producer or removes it.
+- Replaces B17 of 2026-11-27, by which such a load would leave the company's own stock with the mark "sem produtor". Backlog #100 is not built.
+- Canonical doc: `backend/crates/weighing/docs/stock.md` (Stock).
+
+## 2026-12-30: "Sobra técnica" for any grain, chosen by the owner at the closing (user)
+
+- Allowed for any grain, soybean included, only when the closing's own maths shows that more went out than there was, and only with the owner's confirmation. Otherwise "Cobrir com entrada". Nothing is preselected.
+- Replaces "Soja não tem sobra técnica" (2026-12-29) and the setting per product, which is not built.
+- Departs from Q-13 (a) of 2026-12-19 ("refused loads keep becoming a sale at the closing, and the stock keeps the same negative"): with "Cobrir com entrada" the loads stay refused and without a sale. The company's own stock may go below zero since the same day (below), and those loads still wait until a person posts them again. Open with the user: should "Cobrir com entrada" post them itself, as sales, and leave the negative balance?
+- The closing only takes the quantity beyond the stock that whoever closes saw; another one is shown first (AC-35).
+- Canonical doc: `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).
+
+## 2026-12-30: the sócio's farm by CPF with no sócio in its Settings (coordinator; the user confirms)
+
+- The user's answer was "pelo CPF" (SOC-P7). A farm with a sócio's CPF is linked to him when its own Settings name no sócio, or only one with that same CPF; more than one, or one with another CPF, is not linked and says why.
+- Why: no farm can fill in that list on a screen, so asking for it linked no farm at all.
+- Risk: a farm of several sócios with an empty list shows whole to the one whose CPF it has. It is outside every total and only for who reads bills in both companies.
+- Open with the user: "o dono liga o sócio à fazenda em Configurações" (another answer of the same day) may replace the link by CPF.
+
+## 2026-12-30: a closed harvest refuses the purchase typed by hand (EST-P6, user, 2026-12-29)
+
+- Built: the `finance` half of the recommendation of question 16, accepted by the user on 2026-12-30 ("Recusar compra e retirada à mão e deixar o ticket da balança entrar com aviso"), and the notice "Desatualizado" for what still enters the harvest after its closing.
+- "Desatualizado" is an exception, asked for later (FEC-P4, user, 2026-12-29), to "a closed harvest raises no more warnings" (2026-12-27): only a closed harvest shows it.
+- A fixação of a purchase contract is a purchase, so it is refused too.
+- "Desatualizado" is read from the stock at each request; nothing is stored.
+- Canonical docs: `backend/crates/finance/docs/harvest-position.md` (The closing), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase).
+
+## 2026-12-30: the company's stock below zero and the approval of manual tickets go out switched on (coordinator)
+
+- **On, in the same release that reads them:** the company's own grain below zero (EST-10), with "Relançar várias", and the approval of a ticket typed by hand (AC-28). The version to go back to reads both; an older one doesn't.
+- **Off:** "Sem safra" (BAL-24), the residue of a cleaning, and the reversal of a grain debt's charge.
+- **A scale load in a closed harvest** enters below zero with a warning, as the user answered in question 16: the company's own balance below zero of a closed harvest stays in the negative balances' notice, in its list and in the dashboard's count. A partner's is still left out.
+- **A load left by "Cobrir com entrada"** stays refused until a person posts it again.
+- **The closing counts** the manual tickets without a harvest that wait for approval only from the harvest's first to its last day.
+- Canonical docs: `backend/crates/inventory/docs/stock-balances.md` (Negative balances), `backend/crates/weighing/docs/manual-tickets.md` (Approval), `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).
+
+## 2026-12-30: the scale program finds unlogged corrections sooner and keeps a ticket for 30 days (BAL-03, BAL-04)
+
+- **User (2026-12-29):** an unsent ticket leaves the queue after 30 days instead of 90 (the warning from 20 is our number) and stays listed until "Reenviar"; a change the scale's log does not record must show up in about 30 seconds without weighing on the scale's computer.
+- **How:** the last 2 days are read again every 30 seconds, the last 30 days stay at every 5 minutes. Of the two, only the 5-minute one takes a missing ticket as deleted; the scale's own log and the 10-second read also find deletions.
+- Canonical doc: `docs/product/features/scale-app.md`.
+
+## 2026-12-30: the withheld-tax guides and the producer's note (#155, user)
+
+- **G-5 (2026-12-30):** the database protection that allows one guide per tax and month may be replaced, in part 10 only. The guides that exist don't change.
+- **G-6 (2026-12-29):** the purchases with a tax withheld and no note linked are shown by guide before it is due. It never stops the payment.
+- **G-7 (2026-12-29):** a note that arrives after the producer was paid only warns: nothing is charged, credited or written by itself until the accountant answers.
+- Canonical docs: `docs/product/features/withholding-guides-history.md` (G-1 to G-9) and `backend/crates/finance/docs/withholdings.md`.

@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
@@ -33,6 +36,12 @@ const removedRow = anAttachment({
 
 function pdf(name = "scan.pdf") {
   return new File(["%PDF-1.4"], name, { type: "application/pdf" });
+}
+
+function manyCopies(count: number) {
+  return Array.from({ length: count }, (_, index) =>
+    anAttachment({ id: `01960000-0000-7000-8000-00000000040${index}`, file_name: `contrato-004-2026-${index + 1}.pdf` }),
+  );
 }
 
 beforeEach(() => resetNavigation());
@@ -95,10 +104,7 @@ describe("Signed copies on the contract page", () => {
   });
 
   it("disables the add button at 10 files and says why", async () => {
-    const ten = Array.from({ length: 10 }, (_, index) =>
-      anAttachment({ id: `01960000-0000-7000-8000-00000000040${index}`, file_name: `contrato-004-2026-${index + 1}.pdf` }),
-    );
-    serveContract(() => withCopies(ten));
+    serveContract(() => withCopies(manyCopies(10)));
     renderPage(<ContractPage id={CONTRACT_ID} />);
 
     expect(await screen.findByRole("button", { name: "Adicionar vias" })).toBeDisabled();
@@ -228,6 +234,25 @@ describe("Signed copies on the contract page", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Vias assinadas (1)" })).toBeInTheDocument();
   });
 
+  it("tells the screen reader about the only file in the singular", async () => {
+    serveContract(() => withCopies([]));
+    serveAttachmentRoutes();
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Adicionar vias" }));
+    const sheet = await screen.findByRole("dialog", { name: "Adicionar vias assinadas" });
+    const said: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const { addedNodes } of records) addedNodes.forEach((node) => said.push(node.textContent ?? ""));
+    });
+    observer.observe(sheet, { childList: true, subtree: true });
+    await userEvent.upload(within(sheet).getByLabelText("Escolher arquivos"), pdf());
+    await userEvent.click(within(sheet).getByRole("button", { name: "Enviar" }));
+
+    await waitFor(() => expect(said).toContain("1 de 1 arquivo enviado."));
+    observer.disconnect();
+  });
+
   it("keeps a failed file in the sheet with Reenviar and sends it again alone", async () => {
     serveContract(() => withCopies([]));
     const calls = serveAttachmentRoutes((call) =>
@@ -270,5 +295,95 @@ describe("Signed copies on the contract page", () => {
     ).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: /Remover da lista/ })).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Enviar" })).toBeDisabled();
+  });
+});
+
+describe("The signed copies of a closed contract", () => {
+  const OWNER_REMOVES = "Contrato encerrado: só o dono remove uma via assinada.";
+  const FULL = "Este contrato já tem 10 arquivos. Como está encerrado, só o dono remove um.";
+  const REFUSAL = "Este contrato está encerrado. Só o dono pode remover a via assinada, pela tela do contrato.";
+  const editor = () => ({ membership: restrictedTo("contract:read", "contract:update") });
+  const closed = (attachments: Parameters<typeof withCopies>[0]) =>
+    withCopies(attachments, { status: "closed", closed_at: "2026-11-20T12:00:00Z" });
+
+  async function openMenu() {
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da via contrato-004-2026-1.pdf" }));
+    await screen.findByRole("menuitem", { name: "Baixar" });
+  }
+
+  it("still takes copies from who edits, and says that only the owner removes one", async () => {
+    serveContract(() => closed([pdfRow]));
+    renderPage(<ContractPage id={CONTRACT_ID} />, editor());
+
+    expect(await screen.findByText(OWNER_REMOVES)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Adicionar vias" })).toBeEnabled();
+    await openMenu();
+    expect(screen.getByRole("menuitem", { name: "Abrir" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Remover" })).not.toBeInTheDocument();
+  });
+
+  it("says nothing about removing when the only copy was already removed", async () => {
+    serveContract(() => closed([removedRow]));
+    renderPage(<ContractPage id={CONTRACT_ID} />, editor());
+
+    expect(await screen.findByText(/^Via removida por Beto em /)).toBeInTheDocument();
+    expect(screen.queryByText(OWNER_REMOVES)).not.toBeInTheDocument();
+  });
+
+  it("doesn't tell who edits to remove one of the 10 files", async () => {
+    serveContract(() => closed(manyCopies(10)));
+    renderPage(<ContractPage id={CONTRACT_ID} />, editor());
+
+    expect(await screen.findByText(FULL)).toBeInTheDocument();
+    expect(screen.getByText(OWNER_REMOVES)).toBeInTheDocument();
+    expect(screen.queryByText(/Remova um para enviar outro/)).not.toBeInTheDocument();
+  });
+
+  it("says the same while the 10th file is being added", async () => {
+    serveContract(() => closed(manyCopies(9)));
+    renderPage(<ContractPage id={CONTRACT_ID} />, editor());
+
+    await userEvent.click(await screen.findByRole("button", { name: "Adicionar vias" }));
+    const sheet = await screen.findByRole("dialog", { name: "Adicionar vias assinadas" });
+    await userEvent.upload(within(sheet).getByLabelText("Escolher arquivos"), pdf());
+    expect(await within(sheet).findByText(FULL)).toBeInTheDocument();
+  });
+
+  it("reminds the owner that the contract is closed before the file is erased", async () => {
+    serveContract(() => closed([pdfRow]));
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+
+    await openMenu();
+    expect(screen.queryByText(OWNER_REMOVES)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+    expect(await screen.findByRole("alertdialog", { name: "Remover esta via?" })).toHaveAccessibleDescription(
+      "O contrato está encerrado. O arquivo contrato-004-2026-1.pdf é apagado de vez e não há como recuperá-lo. O contrato continua. Sem ela, o contrato volta a ficar sem via assinada.",
+    );
+  });
+
+  it("keeps the file of a contract closed after the page opened, and shows who can remove it", async () => {
+    let contract = withCopies([pdfRow]);
+    serveContract(() => contract);
+    server.use(
+      http.delete("/contracts/{id}/attachments/{attachment_id}", ({ response }) =>
+        response(403).json(errorBody("forbidden", REFUSAL)),
+      ),
+    );
+    renderPage(<ContractPage id={CONTRACT_ID} />, editor());
+
+    await openMenu();
+    expect(screen.queryByText(OWNER_REMOVES)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover esta via?" });
+    expect(dialog).not.toHaveTextContent("O contrato está encerrado.");
+    contract = closed([pdfRow]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+
+    expect(await within(dialog).findByText(REFUSAL)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Remover" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Fechar" }));
+    expect(await screen.findByText(OWNER_REMOVES)).toBeInTheDocument();
+    await openMenu();
+    expect(screen.queryByRole("menuitem", { name: "Remover" })).not.toBeInTheDocument();
   });
 });

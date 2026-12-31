@@ -38,7 +38,8 @@ pub struct PaidAtOldAmount {
     pub total_missing: i64,
 }
 
-/// The reference months from `start` on that were paid for less than `new_amount` (AC-47).
+/// The reference months from `start` on that were paid for less than `new_amount` gives for
+/// each (AC-47): the admission month is proportional.
 ///
 /// - The salary of a month is the automatic launch's total when it has a settlement, else the
 ///   sum of the manual payments.
@@ -49,7 +50,7 @@ pub struct PaidAtOldAmount {
 pub fn paid_at_old_amount(
     payments: &[PaidSalary],
     start: Month,
-    new_amount: i64,
+    new_amount: impl Fn(Month) -> i64,
 ) -> Option<PaidAtOldAmount> {
     let mut months: Vec<Month> = payments
         .iter()
@@ -83,11 +84,12 @@ pub fn paid_at_old_amount(
             continue;
         }
         let paid: i64 = of_month.iter().map(|payment| payment.amount).sum();
-        if new_amount - paid > 0 {
+        let missing = new_amount(month) - paid;
+        if missing > 0 {
             listed.push(PaidMonth {
                 reference_month: month,
                 paid_amount: Some(paid),
-                missing_amount: Some(new_amount - paid),
+                missing_amount: Some(missing),
                 several_salaries: false,
             });
         }
@@ -127,7 +129,7 @@ mod tests {
             paid("2026-11", PaymentOrigin::Scheduled, 100_000, true),
         ];
 
-        let list = paid_at_old_amount(&payments, month("2026-10"), 120_000).unwrap();
+        let list = paid_at_old_amount(&payments, month("2026-10"), |_| 120_000).unwrap();
 
         assert_eq!(list.months.len(), 2);
         assert_eq!(list.months[0].missing_amount, Some(20_000));
@@ -142,7 +144,7 @@ mod tests {
             paid("2026-10", PaymentOrigin::Manual, 50_000, false),
         ];
 
-        let list = paid_at_old_amount(&payments, month("2026-10"), 120_000).unwrap();
+        let list = paid_at_old_amount(&payments, month("2026-10"), |_| 120_000).unwrap();
 
         assert_eq!(list.months.len(), 1);
         assert!(list.months[0].several_salaries);
@@ -158,7 +160,7 @@ mod tests {
         let payments = [paid("2026-11", PaymentOrigin::Scheduled, 100_000, false)];
 
         assert_eq!(
-            paid_at_old_amount(&payments, month("2026-10"), 120_000),
+            paid_at_old_amount(&payments, month("2026-10"), |_| 120_000),
             None
         );
     }
@@ -168,11 +170,11 @@ mod tests {
         let payments = [paid("2026-10", PaymentOrigin::Manual, 100_000, false)];
 
         assert_eq!(
-            paid_at_old_amount(&payments, month("2026-10"), 90_000),
+            paid_at_old_amount(&payments, month("2026-10"), |_| 90_000),
             None
         );
         assert_eq!(
-            paid_at_old_amount(&payments, month("2026-10"), 100_000),
+            paid_at_old_amount(&payments, month("2026-10"), |_| 100_000),
             None
         );
     }
@@ -185,7 +187,7 @@ mod tests {
             paid("2026-10", PaymentOrigin::Manual, 30_000, false),
         ];
 
-        let list = paid_at_old_amount(&payments, month("2026-10"), 120_000).unwrap();
+        let list = paid_at_old_amount(&payments, month("2026-10"), |_| 120_000).unwrap();
 
         assert_eq!(list.months.len(), 1);
         assert_eq!(list.months[0].paid_amount, Some(90_000));

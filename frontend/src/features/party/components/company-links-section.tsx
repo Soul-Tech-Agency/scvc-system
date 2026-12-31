@@ -17,18 +17,20 @@ import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
 import { useCompanyLinks, useRemoveCompanyLink, type CompanyLink } from "../api/company-links";
-import { LINK_FARM_LABEL, LinkFarmDialog } from "./link-farm-dialog";
+import { FARM_KEEPS, FARM_SEES, LINK_FARM_LABEL, LinkFarmDialog } from "./link-farm-dialog";
 
 export const COMPANY_LINKS_TEXTS = {
   merchantTitle: "Fazendas vinculadas",
   merchantIntro: [
-    "A fazenda vinculada vê o próprio saldo de grão nesta cerealista.",
-    "Só o saldo do cadastro escolhido sai daqui; nenhum outro produtor.",
+    ...FARM_SEES,
+    "Só vê quem também tem acesso a esta cerealista, e esse acesso mostra os dados de todos os produtores daqui.",
+    FARM_KEEPS,
   ],
   farmTitle: "Cerealistas vinculadas",
   farmIntro: [
-    "Esta fazenda vê o próprio saldo de grão nestas cerealistas.",
-    "Quem cria o vínculo é o dono da cerealista.",
+    "Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets de entrada e as saídas.",
+    "Só vê quem também tem acesso à cerealista. O ticket já escolhido numa colheita aparece para quem vê as colheitas, mesmo sem esse acesso.",
+    "Quem cria o vínculo é o dono da cerealista. Ele precisa ser membro desta fazenda, mesmo sem nenhuma permissão.",
   ],
   farm: "Fazenda",
   partner: "Cadastro na cerealista",
@@ -44,11 +46,12 @@ export const COMPANY_LINKS_TEXTS = {
   partnerRemovedText: "O cadastro da fazenda na cerealista foi removido.",
   loadError: "Não foi possível carregar os vínculos.",
   emptyMerchant: "Nenhuma fazenda vinculada.",
-  emptyMerchantOwner: "Vincule a fazenda de um produtor ao cadastro dela aqui para ela ver o próprio saldo.",
+  emptyMerchantOwner:
+    "Vincule a fazenda de um produtor ao cadastro dela aqui para ela ver o próprio grão: o saldo, os tickets de entrada e as saídas. Nada de outro produtor, nem comprador ou preço.",
   emptyMerchantMember: "Só o dono da cerealista vincula fazendas.",
   emptyFarm: "Nenhuma cerealista vinculada.",
   emptyFarmText:
-    "Para ver o saldo da fazenda numa cerealista, peça ao dono dela para vincular esta fazenda.",
+    "Para ver o grão da fazenda numa cerealista (o saldo, os tickets de entrada e as saídas), peça ao dono dela para vincular esta fazenda.",
 } as const;
 
 const HEADING_ID = "vinculos";
@@ -62,9 +65,10 @@ export function removeTitle(name: string): string {
 }
 
 export function removeDescription(onMerchant: boolean, name: string): string {
+  const kept = "Os tickets já escolhidos em colheitas continuam na fazenda.";
   return onMerchant
-    ? `A ${name} deixa de ver o saldo dela nesta cerealista. Nada é apagado aqui, e o vínculo pode ser criado de novo.`
-    : `Esta fazenda deixa de ver o saldo dela na ${name}. Para vincular de novo, peça ao dono da cerealista.`;
+    ? `A ${name} deixa de ver o saldo, os tickets e as saídas dela nesta cerealista. ${kept} Nada é apagado aqui, e o vínculo pode ser criado de novo.`
+    : `Esta fazenda deixa de ver o saldo, os tickets e as saídas dela na ${name}. ${kept} Para vincular de novo, peça ao dono da cerealista.`;
 }
 
 function linkRowId(id: string): string {

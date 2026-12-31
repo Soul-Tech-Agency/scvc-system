@@ -37,7 +37,7 @@ function settlement(id: string, installment: number, overrides: Partial<AttachTa
     documents_count: 0,
     limit: 10,
     partner_ids: [],
-    label: { net: 5000000, settled_on: "2026-10-03", installment_number: installment, title_id: "t1", title_kind: "receivable", title_description: "Venda soja TX", partner_name: "TX" },
+    label: { net: 5000000, settled_on: "2026-10-03", installment_number: installment, title_id: "t1", title_kind: "receivable", title_description: "Venda soja TX", partner_id: "p1", partner_name: "TX" },
     ...overrides,
   };
 }
@@ -139,6 +139,7 @@ describe("AssistantAttachPage: blocking states", () => {
     open(`empresa=${COMPANY}&alvo=baixa`);
     expect(await screen.findByRole("heading", { level: 1, name: "Link incompleto" })).toBeInTheDocument();
     expect(screen.getByText("Peça um novo link ao assistente.")).toBeInTheDocument();
+    expect(screen.queryByText("Carregando…")).not.toBeInTheDocument();
     for (const link of screen.getAllByRole("link", { name: "Ir para o sistema" })) expect(link).toHaveAttribute("href", "/");
     expect(calls.companies).toBe(0);
     expect(calls.targets).toEqual([]);
@@ -367,7 +368,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Nada foi guardado deste arquivo.")).toBeInTheDocument();
     expect(screen.getByText("1 arquivo não foi anexado. Toque em Tentar de novo ou remova da lista.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo os 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
     expect(posted[1].key).toBe(posted[0].key);
   });
@@ -382,7 +383,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     expect(await screen.findByText("Nada foi guardado deste arquivo.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "Tipo do documento" }));
     await userEvent.click(await screen.findByRole("option", { name: /Recibo/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo os 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
     expect(posted[1].form.get("type")).not.toBe(posted[0].form.get("type"));
     expect(posted[1].key).not.toBe(posted[0].key);
@@ -466,7 +467,7 @@ describe("AssistantAttachPage: contract (AC-14)", () => {
       documents_count: 3,
       limit: 10,
       partner_ids: [],
-      label: { kind: "sale", number: "004/2026", status: "open", partner_name: "Agro Comércio" },
+      label: { kind: "sale", number: "004/2026", status: "open", partner_id: "p2", partner_name: "Agro Comércio" },
     };
     serve(() => HttpResponse.json(body([contract], { target: "contract", types: [] })));
     const seen: (string | null)[] = [];

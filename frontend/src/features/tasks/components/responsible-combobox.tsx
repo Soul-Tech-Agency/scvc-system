@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type Ref } from "react";
 
 import { AsyncCombobox, type ComboboxOption } from "@/components/shared/async-combobox";
 import { Button } from "@/components/ui/button";
+import { CHIP_NAME_LOADING } from "@/lib/chip-name";
 import { formatCount } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
@@ -12,12 +13,13 @@ import {
   PEOPLE_PICKER_LIMIT,
   refKey,
   refOf,
+  sameRef,
   useTaskPeople,
   type PersonRef,
   type PickerPerson,
   type Responsible,
 } from "../api/people";
-import { NO_ACCESS_MARK, personLabel, REMOVED_EMPLOYEE } from "../lib/person-label";
+import { NAME_NOT_FOUND, NO_ACCESS_MARK, personLabel, REMOVED_EMPLOYEE } from "../lib/person-label";
 
 export const RESPONSIBLES_PLACEHOLDER = "Escolha os responsáveis";
 export const RESPONSIBLE_SEARCH_LABEL = "Buscar pessoa";
@@ -91,11 +93,23 @@ export function ResponsibleCombobox({
   const listed = people.slice(0, PEOPLE_PICKER_LIMIT);
 
   const [picked, setPicked] = useState<readonly Responsible[]>([]);
+  const nameless = value.some((ref) => ![...selected, ...picked].some((person) => sameRef(person, ref)));
+  const everyone = useTaskPeople("", nameless, { companyId });
+  const unknown = (ref: PersonRef): Responsible =>
+    everyone.isSuccess
+      ? unknownResponsible(ref)
+      : {
+          ...unknownResponsible(ref),
+          name: everyone.isError ? NAME_NOT_FOUND : CHIP_NAME_LOADING,
+          access: true,
+          status: "active",
+        };
   const known = new Map<string, Responsible>();
+  for (const person of everyone.data?.data ?? []) known.set(refKey(person), responsibleOf(person));
   for (const person of selected) known.set(refKey(person), person);
   for (const person of people) known.set(refKey(person), responsibleOf(person));
   for (const person of picked) known.set(refKey(person), person);
-  const chosen = value.map((ref) => known.get(refKey(ref)) ?? unknownResponsible(ref));
+  const chosen = value.map((ref) => known.get(refKey(ref)) ?? unknown(ref));
   const chosenKeys = new Set(value.map(refKey));
   const atLimit = max !== undefined && value.length >= max;
 
@@ -112,7 +126,11 @@ export function ResponsibleCombobox({
     target?.focus();
   }, [focusAfterRemoval]);
 
-  const commit = (next: Responsible[]) => onChange(next.map(refOf), next);
+  const commit = (next: Responsible[]) =>
+    onChange(
+      next.map(refOf),
+      next.filter((person) => everyone.isSuccess || known.has(refKey(person))),
+    );
 
   const remove = (person: Responsible) => {
     const index = chosen.findIndex((each) => refKey(each) === refKey(person));
