@@ -1467,7 +1467,7 @@ async fn the_withheld_list_follows_the_stored_competence(pool: PgPool) {
 
     assert_eq!(by_competence.items.len(), 1);
     assert_eq!(by_competence.items[0].competence, date("2026-10-01"));
-    assert!(by_competence.items[0].title_id.is_some());
+    assert!(by_competence.items[0].guide.is_some());
     assert!(by_purchase.items.is_empty());
 }
 
@@ -1761,6 +1761,9 @@ mod due_date;
 
 #[path = "waiting_for_note_tests.rs"]
 mod waiting_for_note;
+
+#[path = "withholding_guides_tests.rs"]
+mod withholding_guides;
 
 #[path = "late_note_tests.rs"]
 mod late_note;

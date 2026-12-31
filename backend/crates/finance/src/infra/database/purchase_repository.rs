@@ -104,6 +104,7 @@ struct WithholdingRow {
     rate: i32,
     amount: Option<i64>,
     status: String,
+    guide_title_id: Option<Uuid>,
 }
 
 async fn assemble(pool: &PgPool, rows: Vec<PurchaseRow>) -> Result<Vec<Purchase>, RepositoryError> {
@@ -111,7 +112,7 @@ async fn assemble(pool: &PgPool, rows: Vec<PurchaseRow>) -> Result<Vec<Purchase>
     let mut withholdings: HashMap<Uuid, Vec<PurchaseWithholding>> = HashMap::new();
     if !ids.is_empty() {
         for row in sqlx::query_as::<_, WithholdingRow>(
-            "SELECT purchase_id, tax_id, name, rate, amount, status
+            "SELECT purchase_id, tax_id, name, rate, amount, status, guide_title_id
              FROM finance.purchase_withholdings
              WHERE purchase_id = ANY($1)
              ORDER BY purchase_id, name, tax_id",
@@ -128,7 +129,8 @@ async fn assemble(pool: &PgPool, rows: Vec<PurchaseRow>) -> Result<Vec<Purchase>
                     row.amount,
                     row.status.parse::<WithholdingStatus>().map_err(corrupt)?,
                 )
-                .map_err(corrupt)?,
+                .map_err(corrupt)?
+                .on_guide(row.guide_title_id),
             );
         }
     }

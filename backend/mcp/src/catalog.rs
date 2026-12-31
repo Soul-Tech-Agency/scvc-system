@@ -815,6 +815,24 @@ mod tests {
     }
 
     #[test]
+    fn the_assistant_reads_the_guides_and_never_writes_them() {
+        let catalog = catalog();
+        let offered: Vec<_> = catalog
+            .reachable("full")
+            .filter(|operation| operation.path.starts_with("/purchase-withholdings"))
+            .collect();
+        assert!(offered.iter().all(|operation| !operation.is_write()));
+        for id in ["finance_guide_list", "finance_guide_waiting_for_note_list"] {
+            let read = offered.iter().find(|operation| operation.id == id);
+            assert_eq!(
+                read.and_then(|operation| operation.permission.as_deref()),
+                Some("purchase:read"),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
     fn an_operation_open_to_a_responsible_is_offered_without_a_permission() {
         let spec: Value = serde_json::from_str(OPENAPI).unwrap();
         let conditional: BTreeSet<&str> = spec["paths"]

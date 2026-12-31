@@ -218,6 +218,7 @@ finance_freight_list                       read       -        Listar fretes
 finance_freight_register                   write      -        Cadastrar frete
 finance_freight_remove                     write      soft     Remover frete
 finance_freight_update                     write      -        Atualizar frete
+finance_guide_list                         read       -        Listar guias de impostos retidos
 finance_guide_waiting_for_note_list        read       -        Listar guias à espera de nota
 finance_harvest_closing_close              write      -        Fechar safra
 finance_harvest_closing_get                read       -        Consultar fechamento de safra

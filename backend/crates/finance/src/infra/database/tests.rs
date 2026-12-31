@@ -3477,7 +3477,6 @@ mod withholdings {
     use crate::enterprise::entities::purchase::Purchase;
     use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
     use crate::enterprise::value_objects::category_kind::CategoryKind;
-    use crate::enterprise::value_objects::installment_status::InstallmentStatus;
     use crate::enterprise::value_objects::producer_note::ProducerNote;
     use crate::enterprise::value_objects::system_category::SystemCategory;
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
@@ -3952,8 +3951,7 @@ mod withholdings {
             Uuid,
             i64,
             WithholdingStatus,
-            Option<Uuid>,
-            Option<InstallmentStatus>,
+            Option<(Uuid, i64, &'static str, i64)>,
         );
         let rows: Vec<Row> = all
             .items
@@ -3963,8 +3961,14 @@ mod withholdings {
                     entry.purchase_id,
                     entry.amount,
                     entry.status,
-                    entry.title_id,
-                    entry.title_status,
+                    entry.guide.as_ref().map(|guide| {
+                        (
+                            guide.title_id,
+                            guide.number,
+                            guide.status(),
+                            guide.difference,
+                        )
+                    }),
                 )
             })
             .collect();
@@ -3975,15 +3979,13 @@ mod withholdings {
                     second.id(),
                     48_900,
                     WithholdingStatus::Reverted,
-                    Some(march.id()),
-                    Some(InstallmentStatus::Settled)
+                    Some((march.id(), 1, "settled", 48_900))
                 ),
                 (
                     first.id(),
                     48_900,
                     WithholdingStatus::Withheld,
-                    Some(march.id()),
-                    Some(InstallmentStatus::Settled)
+                    Some((march.id(), 1, "settled", 48_900))
                 ),
             ]
         );

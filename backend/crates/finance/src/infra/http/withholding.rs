@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::common::FinanceState;
 use super::purchase::{CompetenceWarningData, ProducerNoteData};
 use crate::application::repositories::traits::purchase_withholding_repository::{
-    WaitingGuide, WaitingPurchase, WithheldEntry, WithheldTotal,
+    Guide, WaitingGuide, WaitingPurchase, WithheldEntry, WithheldTotal,
 };
 use crate::application::repositories::traits::withholding_tax_repository::ProducerTax;
 use crate::application::usecases::Labels;
@@ -23,6 +23,9 @@ use crate::application::usecases::producer_withholding::get::{
 };
 use crate::application::usecases::producer_withholding::update::{
     ProducerWithholdingInput, UpdateProducerWithholdingsRequest, UpdateProducerWithholdingsUseCase,
+};
+use crate::application::usecases::purchase_withholding::guides::{
+    ListGuidesRequest, ListGuidesUseCase,
 };
 use crate::application::usecases::purchase_withholding::guides_waiting::{
     ListGuidesWaitingRequest, ListGuidesWaitingUseCase,
@@ -54,6 +57,7 @@ use crate::application::usecases::withholding_tax::update::{
 };
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::competence::NoteRef;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -266,6 +270,12 @@ pub struct WithheldAmountData {
     title_id: Option<Uuid>,
     #[schema(required = true, example = "open")]
     title_status: Option<String>,
+    /// The payable's place among the month's, 1 the first
+    #[schema(example = 1)]
+    title_number: Option<i64>,
+    /// The part of the payable that left its purchases after a payment
+    #[schema(example = 0)]
+    title_difference: Option<i64>,
     #[schema(example = "2026-10-01")]
     competence: NaiveDate,
     #[schema(example = "fiscal_invoice")]
@@ -285,6 +295,7 @@ pub struct WithheldAmountData {
 
 impl WithheldAmountData {
     fn new(entry: &WithheldEntry, labels: &Labels) -> Self {
+        let guide = entry.guide.as_ref();
         Self {
             purchase_id: entry.purchase_id,
             purchased_on: entry.purchased_on,
@@ -300,15 +311,17 @@ impl WithheldAmountData {
             rate: entry.rate.as_decimal(),
             amount: entry.amount,
             status: entry.status.as_str().to_string(),
-            title_id: entry.title_id,
-            title_status: entry.title_status.map(|status| status.as_str().to_string()),
+            title_id: guide.map(|guide| guide.title_id),
+            title_status: guide.map(|guide| guide.status().to_string()),
+            title_number: guide.map(|guide| guide.number),
+            title_difference: guide.map(|guide| guide.difference),
             competence: entry.competence,
             competence_source: entry.competence_source.as_str().to_string(),
             competence_pending: entry.competence_pending,
             competence_pending_reason: entry
                 .competence_pending_reason
                 .map(|reason| reason.as_str().to_string()),
-            due_on: entry.due_on,
+            due_on: guide.map(|guide| guide.due_on),
         }
     }
 }
@@ -804,7 +817,7 @@ pub async fn producer_update(
     security(("session" = []), ("integration_key" = [])),
     params(PurchaseWithholdingListQuery),
     responses(
-        (status = 200, description = "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled, or stopped withholding the tax, after its month's payable was paid, even in part, so the amount stays there) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id`, `title_status`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`", body = WithheldAmountListBody),
+        (status = 200, description = "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled, or stopped withholding the tax, after its month's payable was paid, even in part, so the amount stays there) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its own payable of the month (`title_id`, `title_number`, `title_status`, `title_difference`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`", body = WithheldAmountListBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:read` (`forbidden`)", body = ErrorBody),
@@ -1094,6 +1107,145 @@ pub async fn recompute_competence(
     .await?;
     Ok(Json(RecomputeCompetenceResultBody {
         data: RecomputeCompetenceData::new(&response.data, &response.labels),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct WithholdingGuideListQuery {
+    /// A date of the first competence month
+    #[param(example = "2026-11-01")]
+    from: NaiveDate,
+    /// A date of the last competence month
+    #[param(example = "2026-11-30")]
+    to: NaiveDate,
+    tax_id: Option<Uuid>,
+}
+
+/// A month's withheld-tax payable, whole whatever its purchases; amounts in cents
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithholdingGuideData {
+    title_id: Uuid,
+    #[schema(example = "Funrural retido em 11/2026")]
+    description: String,
+    #[schema(example = "Funrural")]
+    tax_name: String,
+    #[schema(example = "2026-11-01")]
+    competence: NaiveDate,
+    /// Its place among the month's, 1 the first
+    #[schema(example = 1)]
+    number: i64,
+    /// Its earliest installment still open, or its last one when all are settled
+    #[schema(example = "2026-12-18")]
+    due_on: NaiveDate,
+    /// Everything that entered it
+    #[schema(example = 48_900)]
+    original: i64,
+    /// What reversals took from it; never a payment
+    #[schema(example = 16_300)]
+    reversed: i64,
+    #[schema(example = 0)]
+    paid: i64,
+    /// `original` less `reversed` and `paid`
+    #[schema(example = 32_600)]
+    open: i64,
+    /// The part of it that left its purchases after a payment
+    #[schema(example = 0)]
+    difference: i64,
+    /// As its bill's: `open` (nothing paid, even after a reversal), `partial`, `settled` or
+    /// `reversed` (emptied by reversals)
+    #[schema(example = "open")]
+    status: String,
+    overdue: bool,
+}
+
+impl From<Guide> for WithholdingGuideData {
+    fn from(guide: Guide) -> Self {
+        Self {
+            reversed: guide.reversed,
+            paid: guide.paid(),
+            open: guide.open(),
+            difference: guide.difference,
+            status: guide.status().to_string(),
+            overdue: guide.is_overdue(today()),
+            title_id: guide.title_id,
+            description: guide.description,
+            tax_name: guide.tax_name,
+            competence: guide.month,
+            number: guide.number,
+            due_on: guide.due_on,
+            original: guide.amount,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithholdingGuideListMeta {
+    /// `original` less `reversed` of the payables listed
+    #[schema(example = 32_600)]
+    in_force: i64,
+    #[schema(example = 0)]
+    paid: i64,
+    #[schema(example = 32_600)]
+    open: i64,
+    #[schema(example = 1)]
+    count: i64,
+    /// Of `count`, the `reversed` ones
+    #[schema(example = 0)]
+    reversed_count: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithholdingGuideListBody {
+    data: Vec<WithholdingGuideData>,
+    meta: WithholdingGuideListMeta,
+}
+
+#[utoipa::path(
+    get,
+    path = "/purchase-withholdings/guides",
+    operation_id = "finance_guide_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(WithholdingGuideListQuery),
+    responses(
+        (status = 200, description = "The withheld-tax payables of the competence months from the one of `from` to the one of `to`, of one tax or of all: by month, tax name and number, not paged. `meta` adds up the ones listed", body = WithholdingGuideListBody),
+        (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase:read` or `title:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company is a farm (`not_found`)", body = ErrorBody),
+        (status = 422, description = "`to` before `from` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn guides(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<WithholdingGuideListQuery>,
+) -> Result<Json<WithholdingGuideListBody>, UseCaseError> {
+    let response = ListGuidesUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            ListGuidesRequest {
+                from: query.from,
+                to: query.to,
+                tax_id: query.tax_id,
+            },
+        )
+        .await?;
+    Ok(Json(WithholdingGuideListBody {
+        meta: WithholdingGuideListMeta {
+            in_force: response.in_force,
+            paid: response.paid,
+            open: response.open,
+            count: response.data.len() as i64,
+            reversed_count: response.reversed_count,
+        },
+        data: response
+            .data
+            .into_iter()
+            .map(WithholdingGuideData::from)
+            .collect(),
     }))
 }
 

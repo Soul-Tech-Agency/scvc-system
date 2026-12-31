@@ -78,6 +78,7 @@ pub fn changed(
         .before(company_withdrawal_json(before))
         .after(company_withdrawal_json(after))
         .personal_fields(["/reason"])
+        .read_permission("sale:read")
         .subject_ids(recipient(before).into_iter().chain(recipient(after)))
 }
 

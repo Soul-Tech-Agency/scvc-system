@@ -274,6 +274,9 @@ pub struct TitleData {
     /// `not_charged_amount` + `reversed_amount` + `open_amount`
     reversed_amount: i64,
     open_amount: i64,
+    /// Of a month's withheld-tax payable: the part of it that left its purchases after a payment
+    #[schema(example = 48_900)]
+    difference_amount: Option<i64>,
     /// `open`, `partial`, `settled`, `not_charged` (closed only by "Não cobrar", #140 W-8 (a)), or
     /// `reversed` ("Estornado": closed only by a reversal, ADR 0042 D2.R 1)
     #[schema(example = "partial")]
@@ -344,6 +347,7 @@ impl TitleData {
             encontro_amount: labels.encontro_share(title.id(), None),
             reversed_amount: reversed,
             open_amount: title.open_amount(),
+            difference_amount: labels.guide(title.id()).map(|guide| guide.difference),
             status: status.to_string(),
             overdue: title.is_overdue(today),
             has_settlements: title.settled() > 0,

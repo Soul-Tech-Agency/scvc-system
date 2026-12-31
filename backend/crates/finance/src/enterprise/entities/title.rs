@@ -220,8 +220,13 @@ pub fn title_status(title: &Title, live_not_charged: i64, reversed: i64) -> &'st
 
 /// The installment's status by the same rule: `reversed` is its own reversed share.
 pub fn installment_status(installment: &Installment, reversed: i64) -> &'static str {
-    only_reversed(installment.settled(), installment.open(), reversed)
-        .unwrap_or_else(|| installment.status().as_str())
+    figures_status(installment.amount(), installment.settled(), reversed)
+}
+
+/// The same rule over the figures alone.
+pub fn figures_status(amount: i64, settled: i64, reversed: i64) -> &'static str {
+    only_reversed(settled, amount - settled, reversed)
+        .unwrap_or_else(|| status_of(amount, settled).as_str())
 }
 
 fn only_reversed(settled: i64, open: i64, reversed: i64) -> Option<&'static str> {

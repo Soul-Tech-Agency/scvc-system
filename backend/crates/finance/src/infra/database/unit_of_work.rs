@@ -1724,12 +1724,16 @@ async fn write_purchase_withholdings(
         .iter()
         .map(|item| item.status().as_str())
         .collect();
+    let guides: Vec<Option<Uuid>> = withholdings
+        .iter()
+        .map(|item| item.guide_title_id())
+        .collect();
     sqlx::query(
         "INSERT INTO finance.purchase_withholdings
-           (purchase_id, tax_id, name, rate, amount, status)
-         SELECT $1, tax_id, name, rate, amount, status
-         FROM unnest($2::uuid[], $3::text[], $4::integer[], $5::bigint[], $6::text[])
-           AS withholding (tax_id, name, rate, amount, status)",
+           (purchase_id, tax_id, name, rate, amount, status, guide_title_id)
+         SELECT $1, tax_id, name, rate, amount, status, guide_title_id
+         FROM unnest($2::uuid[], $3::text[], $4::integer[], $5::bigint[], $6::text[], $7::uuid[])
+           AS withholding (tax_id, name, rate, amount, status, guide_title_id)",
     )
     .bind(purchase.id())
     .bind(&tax_ids)
@@ -1737,6 +1741,7 @@ async fn write_purchase_withholdings(
     .bind(&rates)
     .bind(&amounts)
     .bind(&statuses)
+    .bind(&guides)
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;

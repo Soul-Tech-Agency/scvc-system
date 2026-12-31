@@ -20,7 +20,7 @@ use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// A purchase at R$ 100,00 per saca, before it is stored.
-fn draft(
+pub(super) fn draft(
     kit: &Kit,
     purchased_on: &str,
     sacks_count: i64,
@@ -44,13 +44,13 @@ fn draft(
     purchase
 }
 
-fn store(kit: &Kit, purchase: Purchase) -> Uuid {
+pub(super) fn store(kit: &Kit, purchase: Purchase) -> Uuid {
     let id = purchase.id();
     kit.store.seed(|state| state.purchases.push(purchase));
     id
 }
 
-fn priced(mut purchase: Purchase) -> Purchase {
+pub(super) fn priced(mut purchase: Purchase) -> Purchase {
     purchase
         .price_by_contract(Uuid::now_v7(), 10_000, None)
         .unwrap();
@@ -58,7 +58,7 @@ fn priced(mut purchase: Purchase) -> Purchase {
 }
 
 /// The month's guide of a tax, as the purchases make it.
-fn guide(kit: &Kit, tax: &WithholdingTax, month: &str, amount: i64) -> Title {
+pub(super) fn guide(kit: &Kit, tax: &WithholdingTax, month: &str, amount: i64) -> Title {
     let monthly = MonthlyWithholding::new(tax, date(month));
     let title = Title::new(TitleDraft {
         company_id: kit.company_id,

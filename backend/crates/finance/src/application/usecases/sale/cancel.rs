@@ -133,6 +133,7 @@ impl CancelSaleUseCase {
                 .before(sale_json(&stored))
                 .after(after)
                 .personal_fields(answered.map(|_| "/company_withdrawal/reason"))
+                .read_permission("sale:read")
                 .subject_ids(
                     sale.buyer_id()
                         .into_iter()
@@ -313,6 +314,7 @@ mod tests {
         assert_eq!(kit.store.action_names(), ["finance.sale.cancel"]);
         let action = &kit.store.actions()[0];
         assert_typed_text_is_personal(action, &[WHY]);
+        assert_eq!(action.read_permission.as_deref(), Some("sale:read"));
         assert_eq!(action.subject_ids, [kit.producer]);
     }
 
