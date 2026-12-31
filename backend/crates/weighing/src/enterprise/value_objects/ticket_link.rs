@@ -60,20 +60,25 @@ pub struct TicketLink {
     pub reference: Option<String>,
     pub record_id: Option<Uuid>,
     pub detail: Option<TicketLinkDetail>,
+    /// Some of a sale's load is in a contract, also when the `detail` names none. Only the rule of
+    /// the undo reads it: no answer shows it and a review doesn't keep it.
+    pub allocated: bool,
 }
 
 impl TicketLink {
     /// A nota, a contract or a bill: undoing the ticket takes a permission of its own (#173). The
     /// sale every exit creates by itself isn't one while it has none of them.
     pub fn restricts_undo(&self) -> bool {
-        matches!(
-            self.kind,
-            TicketLinkKind::Nfe | TicketLinkKind::ServiceContract | TicketLinkKind::Title
-        ) || self.detail.as_ref().is_some_and(|detail| {
-            detail.contract_id.is_some()
-                || detail.title_id.is_some()
-                || !detail.fixation_ids.is_empty()
-        })
+        self.allocated
+            || matches!(
+                self.kind,
+                TicketLinkKind::Nfe | TicketLinkKind::ServiceContract | TicketLinkKind::Title
+            )
+            || self.detail.as_ref().is_some_and(|detail| {
+                detail.contract_id.is_some()
+                    || detail.title_id.is_some()
+                    || !detail.fixation_ids.is_empty()
+            })
     }
 
     /// The number people know it by; a closing's `reference` is its harvest's name.
@@ -104,6 +109,7 @@ mod tests {
             reference: None,
             record_id: Some(Uuid::now_v7()),
             detail,
+            allocated: false,
         }
     }
 
@@ -155,6 +161,11 @@ mod tests {
             assert!(!link(kind, None).restricts_undo(), "{kind:?}");
             assert!(!link(kind, with(|_| {})).restricts_undo(), "{kind:?}");
         }
+        let split = TicketLink {
+            allocated: true,
+            ..link(Sale, None)
+        };
+        assert!(split.restricts_undo());
     }
 
     #[test]

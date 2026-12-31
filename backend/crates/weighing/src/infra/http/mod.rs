@@ -5107,6 +5107,7 @@ mod tests {
                     title_settled_cents: Some(50_000),
                     ..TicketLinkDetail::default()
                 }),
+                allocated: false,
             },
         );
         api.router = ticket_links_router(pool, LinkedUndo::switched_on(links));

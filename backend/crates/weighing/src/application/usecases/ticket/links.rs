@@ -80,6 +80,7 @@ mod tests {
                 reference: Some("12".to_string()),
                 record_id: Some(Uuid::now_v7()),
                 detail: None,
+                allocated: false,
             },
         );
         let usecase = ListTicketLinksUseCase::new(
@@ -148,6 +149,7 @@ mod tests {
             reference: Some("4820".to_string()),
             record_id: Some(Uuid::now_v7()),
             detail: None,
+            allocated: false,
         };
         links.tie(world.company_id, ticket.id(), note.clone());
         let usecase =

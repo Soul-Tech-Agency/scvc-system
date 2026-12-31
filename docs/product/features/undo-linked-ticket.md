@@ -31,7 +31,7 @@ Ticket 48213 is an exit of 500 sacas already sold: contract 45, NF-e 1234, a bil
 | What is linked | Needs it | Example |
 |---|---|---|
 | A nota | yes | NF-e 1234 |
-| A contract: of the sale, one of its fixações, or a service contract | yes | contract 45 |
+| A contract: of the sale, also when it is split between contracts or only partly in one; one of its fixações; or a service contract | yes | contract 45 |
 | A bill: of the sale, of the withdrawal's fee, or of the freight | yes | sale of R$ 60.000,00; fee of R$ 150,00; freight of R$ 900,00 |
 | A sale still without price, contract and bill | no | every exit creates one by itself; asking here would stop the whole scale |
 | A withdrawal without a fee, a freight without a bill | no | |
@@ -74,7 +74,7 @@ No migration and nothing rewritten: a ticket undone before stays undone, and a r
 
 ## Notes for the Architect
 
-- One function decides from a `TicketLink`: `nfe`, `service_contract`, `title`, or a `detail` with `contract_id`, `fixation_ids` or `title_id`. It runs in `RevertTicketUseCase`, `RevertScaleRemovalUseCase` and `DecideScaleChangeUseCase` (`Apply`), before anything is saved, when the ticket has a movement to undo. The jobs (`System`) don't pass through it.
+- One function decides from a `TicketLink`: `nfe`, `service_contract`, `title`, a `detail` with `contract_id`, `fixation_ids` or `title_id`, or a sale `allocated` to a contract (split or in part, when `contract_id` is `null`; the page's answer doesn't show it). It runs in `RevertTicketUseCase`, `RevertScaleRemovalUseCase` and `DecideScaleChangeUseCase` (`Apply`), before anything is saved, when the ticket has a movement to undo. The jobs (`System`) don't pass through it.
 - The refusal is `UseCaseError::ForbiddenBecause`, which already answers 403 with its own text.
 - The screens don't repeat the rule: `GET /tickets/{id}/links` has `undo_refused` beside `data`, the text or `null`. The two reviews show the links kept with the review, so they read this route when the decision opens.
 - One constant in the server, off (`LINKED_UNDO_PERMISSION_ACTIVE`); no twin in the frontend.

@@ -1264,6 +1264,7 @@ mod tests {
                 title_amount_cents: Some(150_000),
                 ..TicketLinkDetail::default()
             }),
+            allocated: false,
         };
 
         let undone = undone_json(

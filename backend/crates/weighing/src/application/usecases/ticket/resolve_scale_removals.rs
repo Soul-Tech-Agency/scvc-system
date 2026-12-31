@@ -376,6 +376,7 @@ mod tests {
                     reference: Some("123".to_string()),
                     record_id: Some(Uuid::now_v7()),
                     detail,
+                    allocated: false,
                 },
             );
         }
@@ -677,6 +678,7 @@ mod tests {
                 reference: None,
                 record_id: None,
                 detail: None,
+                allocated: false,
             },
         );
 
