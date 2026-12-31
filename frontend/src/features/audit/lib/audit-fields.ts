@@ -47,7 +47,6 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   residue_product_id: "Produto do resíduo",
   received_tickets: "Tickets já recebidos que mudaram",
   received_with_two_moistures: "Ficaram com duas umidades",
-=======
   "brokerage_leftover.keeps": "Fica com o corretor que saiu",
   "brokerage_leftover.passes": "Passa ao novo corretor",
   "brokerage_leftover.reason": "Motivo da escolha sobre o que faltava pagar ao corretor",
