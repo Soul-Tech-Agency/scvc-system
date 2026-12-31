@@ -7,14 +7,14 @@ macro_rules! all {
 
 #[allow(unused_macros)]
 macro_rules! variants {
-    ($ty:ident: $($variant:ident $($body:tt)?),+ $(,)?) => {{
+    ($ty:ident: $($variant:ident $(($($args:tt)*))? $({$($fields:tt)*})?),+ $(,)?) => {{
         #[allow(dead_code)]
         fn exhaustive(value: &$ty) {
             match value {
                 $($ty::$variant { .. } => {})+
             }
         }
-        [$($ty::$variant $($body)?),+]
+        [$($ty::$variant $(($($args)*))? $({$($fields)*})?),+]
     }};
 }
 
