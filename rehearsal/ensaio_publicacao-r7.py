@@ -31,9 +31,10 @@ Parada, MOTIVO, EstadoR1, com_lugar = r5.Parada, r5.MOTIVO, r5.EstadoR1, r5.com_
 T = r5.T
 SACA = 60_000  # gramas
 GERENCIA = "manual_ticket:manage"
+VINCULADO = "linked_ticket:manage"
 
 ANTIGA = "53e2467f23ed5d46010dc91ffa304d75de8517a4"
-NOVA = "5899c4536026f0c3bdffbe4ae593e66526ba49b7"
+NOVA = "1e14851d70dd630845986b50dc2b52d2920182d3"
 VOLTA = "cde83929d816ad687d06b583e2b39a787547e111"
 
 # ---------- o que nunca se imprime ----------
@@ -108,9 +109,12 @@ def padroes(sql):
     return achados
 
 
-def padroes_das_refs(antiga, nova):
+def sql_novo(antiga, nova):
     novas = git("diff", "--name-only", "--diff-filter=A", antiga, nova, "--", "*.up.sql").stdout.split()
-    return padroes(";".join(git("show", f"{nova}:{arquivo}").stdout for arquivo in novas))
+    return ";".join(git("show", f"{nova}:{arquivo}").stdout for arquivo in novas)
+
+
+CONCORRENTE = re.compile(r"CREATE (?:UNIQUE )?INDEX CONCURRENTLY (?:IF NOT EXISTS )?(\w+)")
 
 
 # ---------- os itens ----------
@@ -133,21 +137,29 @@ NOVOS = (
     "nova: soja fecha com falta de entrada, reabre, e fecha com sobra técnica; sem escolha é recusado",
     "nova: compra e retirada digitadas na safra fechada são recusadas sem gravar",
     "nova: tarefa só com título",
+    "nova: os índices criados sem travar a tabela existem e valem",
+    "nova: a marca de umidade nos tickets já recebidos só grava com os dois números certos",
+    "nova: desfazer compra de safra fechada é recusado sem gravar",
+    "nova: o mês do imposto de uma compra é simulado e corrigido sem mudar dinheiro",
+    "nova: convite para o ponto fica registrado",
+    "nova: compra acima do saldo, aceita na antiga, é recusada sem gravar, e a antiga continua igual",
     "volta: o que foi aberto na nova, na terceira companhia e na fazenda, abre",
     "volta: a taxa de R$ 2,50 cobra só a parte coberta da retirada",
     "volta: o Não cobrar não existe (404) e o movimento dele não se estorna",
     "volta: peso do ticket com descontos recusado, placa aceita, manual_discounts é 400",
     "volta: editar o membro mantém manual_ticket:manage",
     "volta: tarefa editada continua sem área, e lista, página e resumo do mês abrem",
-    "volta: fechamento do milho só lido (prévia), nada gravado",
+    "volta: milho já fechado: prévia recusada (harvest_already_closed), o fechamento abre e nada é gravado",
     "volta: conta de pagamento cadastrada",
+    "volta: excluir o funcionário convidado para o ponto funciona",
     "ida de novo: o que esperava continua contado uma vez",
     "ida de novo: o Não cobrar deixado se desfaz",
     "ida de novo: a tarefa segue sem área, com o título da volta",
     "ida de novo: a conta de pagamento da volta aparece nas mudanças",
 )
-(RETIRADA, DESCONTOS, MEMBRO, SOJA, FECHADA, TAREFA, V_ABREM, V_TAXA, V_PERDAO, V_TICKET, V_MEMBRO, V_TAREFA,
- V_MILHO, V_CONTA, I_ESPERA, I_PERDAO, I_TAREFA, I_CONTA) = NOVOS
+(RETIRADA, DESCONTOS, MEMBRO, SOJA, FECHADA, TAREFA, INDICES, UMIDADE, DESFEITA, IMPOSTO, CONVITE, ACIMA,
+ V_ABREM, V_TAXA, V_PERDAO, V_TICKET, V_MEMBRO, V_TAREFA, V_MILHO, V_CONTA, V_CONVITE,
+ I_ESPERA, I_PERDAO, I_TAREFA, I_CONTA) = NOVOS
 # Interruptores com prova escrita aqui; so rodam quando estao desligados na nova.
 PROVAS_DESLIGADO = {
     "CONTRACT_ADVANCE_ACTIVE": ("contract_advance_unavailable", "off_adiantamento"),
@@ -169,7 +181,7 @@ class Estado(r5.R5):
     respostas_da_3 = r4.r3.Estado.respostas  # esconde locks.stock, que liga na nova
 
     def prepara(self):
-        self.recusadas, self.sem_data, self.presos, self.lidos = set(), set(), {}, []
+        self.recusadas, self.sem_data, self.presos, self.lidos, self.ultimas = set(), set(), {}, [], []
         texto = git("grep", "-hE", r"const [A-Z0-9_]+_(ACTIVE|OPEN|OFFERED)", r1.NOVA, "--", "backend", "frontend")
         self.chaves = interruptores(texto.stdout)
         EstadoR1.prepara(self)
@@ -186,6 +198,24 @@ class Estado(r5.R5):
             self.nota(f"interruptor {nome} na nova: {estado}: nenhuma prova escrita")
         self.escreve()
 
+    # ---------- o codigo de cada recusa vai junto da falha ----------
+
+    def pede(self, empresa, metodo, caminho, corpo=None):
+        codigo, veio = super().pede(empresa, metodo, caminho, corpo)
+        if not 200 <= codigo < 300:
+            erro = veio.get("error", veio) if isinstance(veio, dict) else veio
+            self.ultimas.append(f"{metodo} {caminho.split('?')[0]} {codigo} {json.dumps(erro, ensure_ascii=False)[:200]}")
+        return codigo, veio
+
+    def tenta(self, nomes, passo):
+        self.ultimas = []
+        return super().tenta(nomes, passo)
+
+    def anota(self, nome, certo, detalhe=""):
+        if not certo and self.ultimas:
+            detalhe += " | respostas recusadas: " + " ; ".join(self.ultimas[-4:])
+        super().anota(nome, certo, detalhe)
+
     # ---------- o que se compara ----------
 
     def respostas(self):
@@ -199,7 +229,7 @@ class Estado(r5.R5):
         if not isinstance(corpo, dict) or "data" not in corpo:
             return corpo
         if rota == "/permissions":
-            return {**corpo, "data": [p for p in corpo["data"] if p != GERENCIA]}
+            return {**corpo, "data": [p for p in corpo["data"] if p not in (GERENCIA, VINCULADO)]}
         if rota == "/tickets/{id}" and isinstance(corpo["data"], dict):
             return {**corpo, "data": {"scale_redo_candidates": [], **corpo["data"]}}
         return corpo
@@ -338,7 +368,8 @@ class Estado(r5.R5):
         self.tenta([e7], self.prepara_formulario)
         self.tenta([e8], self.prepara_conta)
         self.tenta([e9], self.prepara_membro)
-        self.tenta([MEMBRO, TAREFA, V_TAREFA, I_TAREFA], self.prepara_fazenda)
+        self.tenta([MEMBRO, TAREFA, V_TAREFA, I_TAREFA, CONVITE, V_CONVITE], self.prepara_fazenda)
+        self.tenta([ACIMA], self.prepara_acima)
         self.sql("ALTER TABLE outbox.events ALTER COLUMN next_attempt_at SET DEFAULT now() + interval '1 day'")
         try:
             self.prende()
@@ -408,6 +439,37 @@ class Estado(r5.R5):
             "employees": [{"employee_id": diarista, "job_title": "Diarista", "base_salary": 50_000,
                            "monthly_hours": 22_000, "inss_base": 50_000, "fgts_base": 50_000, "fgts_amount": 4_000,
                            "irrf_base": 50_000, "lines": [{"rubric_id": rubrica, "amount": 50_000}]}]})
+
+    def pedido_acima(self):
+        return {"producer_id": self.sem_grao, "product_id": self.produto(), "quantity": T, "price_per_sack": 12_000,
+                "purchased_on": self.hoje.isoformat(), "spot_price": {}, "confirm_negative_balance": True}
+
+    def saldo_do(self, produtor):
+        return int(self.sql("SELECT coalesce(sum(quantity), 0) FROM inventory.stock_balances "
+                            f"WHERE owner_id = '{produtor}'")[0][0])
+
+    def prepara_acima(self):
+        """A antiga aceita, com a confirmacao, a compra de quem nao tem grao nenhum."""
+        self.sem_grao = self.pessoa_nova("Produtor Exemplo Sem Grão", "producer", self.f)
+        self.api("POST", "/board-prices", {"product_id": self.produto(), "price_per_sack": 12_000}, empresa=self.f)
+        self.acima = self.api("POST", "/purchases", self.pedido_acima(), empresa=self.f)["id"]
+        self.espera(120, "a compra no estoque", lambda: self.api(
+            "GET", f"/purchases/{self.acima}", empresa=self.f)["stock_movement_id"])
+        self.acima_antes = (self.api("GET", f"/purchases/{self.acima}", empresa=self.f), self.saldo_do(self.sem_grao))
+
+    def prova_acima(self):
+        antes, saldo = self.acima_antes
+        erros = [] if saldo == -T else [f"na antiga o saldo do produtor ficou {saldo}, e não {-T}"]
+        erros += self.recusado("a mesma compra", "purchase_above_balance", lambda: self.pede(
+            self.f, "POST", "/purchases", self.pedido_acima()))
+        agora = self.api("GET", f"/purchases/{self.acima}", empresa=self.f)
+        mudou = sorted(c for c in antes if antes[c] != agora.get(c))
+        if mudou:
+            erros.append(f"a compra antiga mudou em {', '.join(mudou)}")
+        if self.saldo_do(self.sem_grao) != saldo:
+            erros.append("o saldo do produtor mudou")
+        self.confere(ACIMA, erros, "aceita na antiga; 422 purchase_above_balance na nova, nada gravado; "
+                                   "a compra antiga e o saldo iguais")
 
     def segura(self, nome, objeto):
         """Os eventos presos que falam do objeto, fora os de auditoria."""
@@ -567,6 +629,15 @@ class Estado(r5.R5):
             self.tenta([item], getattr(self, metodo))
         if TAREFA not in self.recusadas:
             self.tenta([TAREFA, V_TAREFA, I_TAREFA], self.grava_tarefa)
+        if ACIMA not in self.recusadas:
+            self.tenta([ACIMA], self.prova_acima)
+        self.tenta([INDICES], self.prova_indices)
+        self.tenta([DESFEITA], self.grava_desfeita)
+        self.tenta([UMIDADE], self.grava_umidade)
+        if CONVITE not in self.recusadas:
+            self.tenta([CONVITE, V_CONVITE], self.grava_convite)
+        # Por ultimo: com um imposto ativo, toda compra passa a pedir a nota do produtor.
+        self.tenta([IMPOSTO], self.grava_imposto)
         self.tenta([V_ABREM], self.guarda_lidos)
 
     def grava_retirada(self):
@@ -616,8 +687,9 @@ class Estado(r5.R5):
                      f"{len(t['discounts'])} desconto(s); peso final {t['final_weight_kg']} kg")
 
     def grava_membro(self):
-        self.pede_ok(self.f, "PATCH", f"/members/{self.membro}", {"permissions": [*self.permissoes, GERENCIA]})
-        erros = [] if GERENCIA in self.permissoes_do_membro() else ["a permissão não foi gravada"]
+        self.pede_ok(self.f, "PATCH", f"/members/{self.membro}",
+                     {"permissions": [*self.permissoes, GERENCIA, VINCULADO]})
+        erros = [f"{p} não foi gravada" for p in (GERENCIA, VINCULADO) if p not in self.permissoes_do_membro()]
 
         def cria(caminho, corpo):
             return self.api("POST", caminho, corpo, empresa=self.fazenda)
@@ -625,7 +697,7 @@ class Estado(r5.R5):
         setor = cria("/payroll/cost-centers", {"kind": "silo", "name": "Setor inventado"})["id"]
         parceiro = self.pessoa_nova("Diarista Exemplo Dois", "employee", self.fazenda)
         diarista = cria("/employees", {"partner_id": parceiro, "kind": "day_laborer", "job_title": "Diarista",
-                                       "cost_center_id": setor})["id"]
+                                       "admitted_on": self.primeiro.isoformat(), "cost_center_id": setor})["id"]
         veio = self.api("GET", f"/employees/{diarista}", empresa=self.fazenda)["cost_center_id"]
         if veio != setor:
             erros.append("o diarista ficou sem o setor")
@@ -738,13 +810,13 @@ class Estado(r5.R5):
     # ---------- tarefa ----------
 
     def grava_tarefa(self):
-        codigo, veio = self.pede(self.fazenda, "POST", "/tasks", {"title": "Tarefa só com título"})
+        corpo = {"title": "Tarefa só com título", "responsible_ids": [self.pessoa]}
+        codigo, veio = self.pede(self.fazenda, "POST", "/tasks", corpo)
         if codigo in (200, 201):
             self.tarefa, como = veio["data"]["id"], "criada sem área pela API"
         else:
             area = self.api("POST", "/areas", {"name": "Área inventada"}, empresa=self.fazenda)["id"]
-            self.tarefa = self.api("POST", "/tasks", {"area_id": area, "title": "Tarefa só com título"},
-                                   empresa=self.fazenda)["id"]
+            self.tarefa = self.api("POST", "/tasks", {**corpo, "area_id": area}, empresa=self.fazenda)["id"]
             limpa = self.pede(self.fazenda, "PATCH", f"/tasks/{self.tarefa}", {"area_id": None})[0]
             if limpa == 200:
                 como = f"POST sem área respondeu {codigo}; área tirada pela API (PATCH)"
@@ -754,15 +826,128 @@ class Estado(r5.R5):
         area = self.api("GET", f"/tasks/{self.tarefa}", empresa=self.fazenda)["area"]
         self.confere(TAREFA, [] if area is None else ["a tarefa ficou com área"], como)
 
+    # ---------- o que entrou depois ----------
+
+    def prova_indices(self):
+        nomes = CONCORRENTE.findall(sql_novo(r1.ANTIGA, r1.NOVA))
+        lista = ", ".join(f"'{n}'" for n in nomes) or "''"
+        valem = {n for n, vale in self.sql("SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c "
+                                           f"ON c.oid = i.indexrelid WHERE c.relname IN ({lista})") if vale == "t"}
+        faltam = sorted(set(nomes) - valem)
+        self.confere(INDICES, [f"faltam ou não valem: {faltam}"] if faltam or not nomes else [],
+                     f"{', '.join(nomes)} valem")
+
+    def grava_umidade(self):
+        self.carga += 1
+        agora = dt.datetime.now(dt.timezone.utc)
+        ticket = self.api("POST", "/tickets", {
+            "scale_id": self.balanca, "external_id": f"r7-u{self.carga}", "scale_code": f"{7000 + self.carga}",
+            "direction": "inbound", "tare_weight_kg": 15_000, "gross_weight_kg": 45_000,
+            "first_weighing_at": (agora - dt.timedelta(minutes=30)).isoformat(),
+            "second_weighing_at": (agora - dt.timedelta(minutes=5)).isoformat(), "tractor_plate": "RST9U99",
+            "product": {"external_id": "wheat", "name": "wheat"},
+            "participants": [{"partner_type": "producer", "external_id": "casa", "name": "Estoque próprio"}],
+            "discounts": [{"external_id": c, "name": f"Desconto {c}", "measured_value": "16.0", "weight_kg": "100"}
+                          for c in ("A", "B")]}, empresa=self.f)["id"]
+        self.espera_estoque(ticket, "posted")
+        nomes = {a["external_id"]: a["id"] for a in self.api("GET", "/discount-aliases?per_page=100", empresa=self.f)}
+        erros, vistos = [], []
+        for codigo in ("A", "B"):
+            caminho = f"/discount-aliases/{nomes[codigo]}"
+            n = self.api("GET", f"{caminho}/received-tickets?moisture=true", empresa=self.f)
+            vistos.append((n["tickets"], n["with_two_moistures"]))
+            certo = {"moisture": True, "received_tickets": n["tickets"],
+                     "received_with_two_moistures": n["with_two_moistures"]}
+            if codigo == "B":
+                erros += self.recusado("segundo número errado", "received_tickets_changed", lambda: self.pede(
+                    self.f, "PATCH", caminho, {**certo, "received_with_two_moistures": 0}))
+            if not self.pede_ok(self.f, "PATCH", caminho, certo)["data"]["moisture"]:
+                erros.append(f"{codigo} não ficou marcado")
+        if vistos != [(1, 0), (1, 1)]:
+            erros.append(f"(tickets, com duas umidades) de A e de B: {vistos}")
+        self.confere(UMIDADE, erros, f"A e B mostraram {vistos}; número errado 409; certo grava")
+
+    def compra(self, produtor, **mais):
+        compra = self.api("POST", "/purchases", {
+            "producer_id": produtor, "product_id": self.produto(), "quantity": T, "price_per_sack": 12_000,
+            "purchased_on": self.hoje.isoformat(), "spot_price": {}, **mais}, empresa=self.f)["id"]
+        movimento = self.espera(120, "a compra no estoque", lambda: self.api(
+            "GET", f"/purchases/{compra}", empresa=self.f)["stock_movement_id"])
+        return compra, movimento
+
+    def grava_desfeita(self):
+        dias = dt.timedelta(days=60)
+        safra = self.api("POST", "/harvests", {
+            "name": "Trigo a fechar", "crop": "wheat", "starts_on": (self.hoje - dias).isoformat(),
+            "ends_on": (self.hoje + dias).isoformat()}, empresa=self.f)["id"]
+        produtor = self.pessoa_nova("Produtor Exemplo do Trigo", "producer", self.f)
+        self.api("POST", "/board-prices", {"product_id": self.produto(), "price_per_sack": 12_000}, empresa=self.f)
+        self.movimento("entry", 2 * T, dono=produtor, safra=safra)
+        _, movimento = self.compra(produtor, harvest_id=safra)
+        self.fechados["wheat"] = self.api("POST", "/harvest-closings", {
+            "harvest_id": safra, "products": [{"product_id": self.produto()}]}, empresa=self.f)["id"]
+        erros = self.recusado("desfazer", "harvest_closing_in_force", lambda: self.pede(
+            self.f, "POST", f"/movements/{movimento}/reverse", {}))
+        self.confere(DESFEITA, erros, "422 harvest_closing_in_force, totais e contagens iguais")
+
+    def grava_imposto(self):
+        """A compra fica marcada como as antigas que esperam o recalculo, por SQL; a tela simula e aplica."""
+        recebe = self.pessoa_nova("Fisco Exemplo", "customer", self.f)
+        self.api("POST", "/withholding-taxes", {
+            "name": "Retenção inventada", "rate": "1.5", "payee_id": recebe, "due_day": 20, "active": True,
+            "withheld_by_default": True}, empresa=self.f)
+        produtor = self.pessoa_nova("Produtor Exemplo do Imposto", "producer", self.f)
+        self.movimento("entry", 2 * T, dono=produtor)
+        compra, _ = self.compra(produtor, producer_note="note_to_come")
+        caminho = f"/purchase-withholdings?producer_id={produtor}"
+
+        def retido():
+            return [(w["competence"], w["amount"], w["competence_pending"])
+                    for w in self.api("GET", caminho, empresa=self.f)]
+
+        certo = self.espera(120, "o imposto retido da compra", retido)
+        self.sql("UPDATE finance.purchases SET competence_pending = competence, "
+                 f"competence_pending_reason = 'awaiting_recompute' WHERE id = '{compra}'")
+        antes, pedido = self.totais(), {"purchase_ids": [compra]}
+
+        def recalcula(**mais):
+            return self.api("POST", "/purchase-withholdings/recompute-competence", {**pedido, **mais},
+                            empresa=self.f, aceita=(200,))
+
+        simulado = recalcula(mode="dry_run")
+        recalcula(mode="apply", plan_digest=simulado["plan_digest"])
+        resta = recalcula(mode="dry_run")["summary"]["pending_cleared"]
+        numeros = (simulado["summary"]["pending_cleared"], resta)
+        erros = [] if numeros == (1, 0) else [f"(a corrigir antes, depois) {numeros}"]
+        if retido() != certo:
+            erros.append(f"(mês, valor, pendente) {certo} -> {retido()}")
+        if self.totais() != antes:
+            erros.append("os totais mudaram")
+        self.confere(IMPOSTO, erros, "simulação 1, aplicado, depois 0; mês, valor e totais iguais")
+
+    def grava_convite(self):
+        parceiro = self.pessoa_nova("Diarista Exemplo Convidado", "employee", self.fazenda)
+        self.convidado = self.api("POST", "/employees", {
+            "partner_id": parceiro, "kind": "day_laborer", "job_title": "Diarista",
+            "admitted_on": self.primeiro.isoformat()}, empresa=self.fazenda)["id"]
+        caminho = f"/employees/{self.convidado}/time-clock"
+        self.pede_ok(self.fazenda, "POST", f"{caminho}/invitation", {"phone": "(14) 97777-7777"})
+        estado = self.api("GET", caminho, empresa=self.fazenda)["state"]
+        linhas = self.conta_linhas(f"staff.time_clock_invitations WHERE employee_id = '{self.convidado}'")
+        self.confere(CONVITE, [] if (estado, linhas) == ("invited", 1) else [f"estado {estado}, linhas {linhas}"],
+                     "estado invited, uma linha")
+
     # ---------- o que se abre na nova e na volta ----------
 
     def caminhos_novos(self):
         f = self.f
         caminhos = [(f, c) for c in ("/tickets", "/harvest-closings", "/withdrawals", "/grain-debts",
-                                     "/grain-debts/history", "/movements", "/sales", "/titles", "/members")]
+                                     "/grain-debts/history", "/movements", "/sales", "/titles", "/members",
+                                     "/purchases", "/purchase-withholdings", "/discount-aliases")]
         caminhos += [(f, f"/{rota}/{getattr(self, atributo)}") for rota, atributo in (
             ("tickets", "com_desconto"), ("tickets", "digitado"), ("tickets", "desconhecido"), ("titles", "conta"),
-            ("members", "membro"), ("printable-forms/templates", "modelo"), ("withdrawals", "retirada"))
+            ("members", "membro"), ("printable-forms/templates", "modelo"), ("withdrawals", "retirada"),
+            ("purchases", "acima"))
             if hasattr(self, atributo)]
         caminhos += [(f, f"/harvest-closings/{i}") for i in self.fechados.values()]
         if hasattr(self, "fazenda"):
@@ -783,7 +968,8 @@ class Estado(r5.R5):
     def confere_volta(self):
         for nome, prova in ((V_ABREM, self.volta_abrem), (V_TAXA, self.volta_taxa), (V_PERDAO, self.volta_perdao),
                             (V_TICKET, self.volta_ticket), (V_MEMBRO, self.volta_membro),
-                            (V_TAREFA, self.volta_tarefa), (V_MILHO, self.volta_milho), (V_CONTA, self.volta_conta)):
+                            (V_TAREFA, self.volta_tarefa), (V_MILHO, self.volta_milho), (V_CONTA, self.volta_conta),
+                            (V_CONVITE, self.volta_convite)):
             if nome not in self.recusadas:
                 self.tenta([nome], prova)
 
@@ -829,7 +1015,7 @@ class Estado(r5.R5):
         self.pede_ok(self.f, "PATCH", f"/members/{self.membro}",
                      {"permissions": [*(p for p in visto if p != GERENCIA), "partner:create"]})
         veio = self.permissoes_do_membro()
-        erros = [p for p in (GERENCIA, "partner:create") if p not in veio]
+        erros = [p for p in (GERENCIA, VINCULADO, "partner:create") if p not in veio]
         self.confere(V_MEMBRO, [f"sem {', '.join(erros)}"] if erros else [],
                      f"edição sem a permissão nova na lista; guardadas: {veio}")
 
@@ -844,13 +1030,24 @@ class Estado(r5.R5):
 
     def volta_milho(self):
         antes = self.totais()
-        codigo = self.pede(self.f, "GET", f"/harvest-closings/preview?harvest_id={self.safras['corn']}")[0]
-        erros = [] if codigo == 200 and self.totais() == antes else [f"prévia {codigo}, ou algo foi gravado"]
-        self.confere(V_MILHO, erros, "prévia 200; nada gravado; o milho não é fechado na volta")
+        erros = self.recusado("prévia", "harvest_already_closed", lambda: self.pede(
+            self.f, "GET", f"/harvest-closings/preview?harvest_id={self.safras['corn']}"))
+        codigo = self.pede(self.f, "GET", f"/harvest-closings/{self.fechados['corn']}")[0]
+        if codigo != 200:
+            erros.append(f"o fechamento respondeu {codigo}")
+        if self.totais() != antes:
+            erros.append("os totais mudaram")
+        self.confere(V_MILHO, erros, "422 harvest_already_closed, como nas três versões; fechamento 200; nada gravado")
 
     def volta_conta(self):
         self.pede_ok(self.f, "POST", f"/partners/{self.cliente}/payment-accounts", {"method": "cash"})
         self.confere(V_CONTA, [], "cadastro aceito")
+
+    def volta_convite(self):
+        codigo = self.pede(self.fazenda, "DELETE", f"/employees/{self.convidado}")[0]
+        fica = self.conta_linhas(f"staff.time_clock_invitations WHERE employee_id = '{self.convidado}'")
+        self.confere(V_CONVITE, [] if codigo in (200, 204) else [f"excluir respondeu {codigo}"],
+                     f"excluir {codigo}; convites que sobram dele: {fica}")
 
     # ---------- ida de novo ----------
 
@@ -903,9 +1100,13 @@ ESCRITAS = {
     "nova": rotas("post", "/grain-debts/waive", "/grain-debts/waivers/{action_id}/reverse", "/grain-debts/charge",
                   "/manual-tickets", "/harvest-closings", "/harvest-closings/{id}/reopen", "/purchases", "/areas",
                   "/tasks", "/payroll/cost-centers", "/employees", "/movements/{id}/reverse")
-    + rotas("patch", "/product-aliases/{id}", "/members/{id}", "/withdrawals/{id}", "/tasks/{id}", "/sales/{id}"),
+    + rotas("patch", "/product-aliases/{id}", "/members/{id}", "/withdrawals/{id}", "/tasks/{id}", "/sales/{id}",
+            "/discount-aliases/{id}")
+    + rotas("post", "/tickets", "/board-prices", "/harvests", "/movements", "/withholding-taxes",
+            "/purchase-withholdings/recompute-competence", "/employees/{id}/time-clock/invitation", "/purchases"),
     "volta": rotas("post", "/movements/{id}/reverse", "/partners/{id}/payment-accounts")
-    + rotas("patch", "/withdrawals/{id}", "/tickets/{id}", "/members/{id}", "/tasks/{id}"),
+    + rotas("patch", "/withdrawals/{id}", "/tickets/{id}", "/members/{id}", "/tasks/{id}")
+    + rotas("delete", "/employees/{id}"),
 }
 
 
@@ -922,7 +1123,7 @@ def cronometra(passo, nome):
 
 def instala():
     r1.ESCRITAS = ESCRITAS
-    r1.PADROES.update(padroes_das_refs(r1.ANTIGA, r1.NOVA))
+    r1.PADROES.update(padroes(sql_novo(r1.ANTIGA, r1.NOVA)))
     r1.Estado = Estado
     for dono, passos in (
             (r1.Montagem, ("prepara", "escolhe_versoes", "extrai", "confere_fontes", "constroi", "confere_imagens",
@@ -967,7 +1168,7 @@ def autoteste():
                    "  ADD COLUMN d JSONB NOT NULL DEFAULT '[]';") == {("a.b", "c"): False, ("a.b", "d"): []}
     fica = "20270125100100 19854690 cde83929-d816-4d68-ad06-b583e2b39a78"
     assert sem_pessoal(fica) == fica
-    assert len(set(ESPERAS + NOVOS)) == len(ESPERAS) + len(NOVOS) == 27
+    assert len(set(ESPERAS + NOVOS)) == len(ESPERAS) + len(NOVOS) == 34
     metodos = {metodo for _, metodo in PROVAS_DESLIGADO.values()}
     assert all(callable(getattr(Estado, m, None)) for m in metodos)
     print("autoteste: certo")
