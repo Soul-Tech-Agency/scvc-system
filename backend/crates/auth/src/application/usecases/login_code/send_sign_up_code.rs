@@ -72,7 +72,9 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
-    use crate::application::usecases::fixtures::{code_secret, sent_hours_ago, sign_up_codes_sent};
+    use crate::application::usecases::fixtures::{
+        code_secret, codes_sent_by_email, sent_hours_ago,
+    };
 
     fn request(user_id: Uuid, channel: Channel, destination: &str) -> SendSignUpCodeRequest {
         SendSignUpCodeRequest {
@@ -188,8 +190,11 @@ mod tests {
 
     #[tokio::test]
     async fn the_101st_sign_up_code_in_an_hour_is_not_sent_and_records_the_inbox_entry() {
-        let repository = Arc::new(FakeLoginCodeRepository::with(sign_up_codes_sent(100)));
-        let limited = request(Uuid::now_v7(), Channel::WhatsApp, "+5514999999999");
+        let repository = Arc::new(FakeLoginCodeRepository::with(codes_sent_by_email(
+            LoginCodePurpose::SignUp,
+            100,
+        )));
+        let limited = request(Uuid::now_v7(), Channel::Email, "ana@example.com");
         let inbox = limited.inbox;
 
         let response = usecase(&repository)
@@ -201,6 +206,24 @@ mod tests {
         assert_eq!(repository.all().len(), 100);
         assert!(repository.events().is_empty());
         assert!(repository.inbox_contains(&inbox));
+    }
+
+    #[tokio::test]
+    async fn the_sign_up_codes_by_email_at_their_limit_leave_the_ones_by_whatsapp_open() {
+        let repository = Arc::new(FakeLoginCodeRepository::with(codes_sent_by_email(
+            LoginCodePurpose::SignUp,
+            100,
+        )));
+
+        let response = usecase(&repository)
+            .handle(
+                &Caller::system(None),
+                request(Uuid::now_v7(), Channel::WhatsApp, "+5514999999999"),
+            )
+            .await
+            .unwrap();
+
+        assert!(response.data.is_some());
     }
 
     #[tokio::test]

@@ -4175,7 +4175,7 @@
         },
         "responses": {
           "202": {
-            "description": "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, or, for an account not confirmed yet, of 100 codes per hour and 300 per day in the whole system, held it back",
+            "description": "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, or, for an account not confirmed yet, of 100 codes per hour and 300 per day by the same channel in the whole system, held it back",
             "content": {
               "application/json": {
                 "schema": {
@@ -32514,7 +32514,7 @@
         },
         "responses": {
           "202": {
-            "description": "The pending change. The user's e-mail or phone changes only after the code sent to the new contact is confirmed (`POST /auth/contact-changes`); a new request replaces the pending one of the same channel and its code. Above 1 code per minute or 5 per hour for the same contact, the answer is the same but no code is sent",
+            "description": "The pending change. The user's e-mail or phone changes only after the code sent to the new contact is confirmed (`POST /auth/contact-changes`); a new request replaces the pending one of the same channel and its code. Above 1 code per minute or 5 per hour for the same contact, or 100 of these codes in 24 hours in the whole system, the answer is the same but no code is sent",
             "content": {
               "application/json": {
                 "schema": {

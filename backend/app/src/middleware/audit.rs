@@ -18,7 +18,7 @@ use crate::middleware::client_ip;
 use crate::middleware::request_id::RequestId;
 
 const ANONYMIZED: &str = "[anonymized]";
-const ANONYMIZED_PARAMS: [&str; 2] = ["search", "document"];
+const ANONYMIZED_PARAMS: [&str; 3] = ["search", "document", "q"];
 const MAX_TEXT: usize = 512;
 const MAX_PARAMS: usize = 50;
 pub const VIEW_START_ROUTE: &str = "/cameras/{id}/viewer-tokens";
@@ -105,7 +105,7 @@ pub async fn record(
                 .collect()
         })
         .unwrap_or_default();
-    let query = request.uri().query().map(short);
+    let params = params(&path_params, request.uri().query());
     let ip = client_ip::of(&request).map(|ip| ip.to_string());
     let user_agent = request
         .headers()
@@ -126,7 +126,7 @@ pub async fn record(
         company_id: slot.company(),
         method: short(method.as_str()),
         route,
-        params: params(&path_params, query.as_deref()),
+        params,
         status: response.status().as_u16(),
         duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         ip,
@@ -159,7 +159,7 @@ async fn write(pool: &PgPool, envelope: EventEnvelope) -> Result<(), RepositoryE
 
 /// A text of the request as the record keeps it: at most `MAX_TEXT` characters, the last one
 /// `…` when it was cut, with `U+FFFD` in the place of each `\0`.
-fn short(text: &str) -> String {
+pub(super) fn short(text: &str) -> String {
     let mut characters = text.chars().map(|character| match character {
         '\0' => char::REPLACEMENT_CHARACTER,
         character => character,
@@ -186,11 +186,16 @@ fn params(path: &[(String, String)], query: Option<&str>) -> Value {
         .map(|(name, value)| (name.clone(), recorded(name, value)))
         .collect();
 
-    let pairs: Vec<(String, String)> = query
-        .and_then(|query| serde_urlencoded::from_str(query).ok())
+    let sent = query.map_or(0, |query| {
+        query.split('&').filter(|pair| !pair.is_empty()).count()
+    });
+    let mut pairs: Vec<(String, String)> = query
+        .and_then(|query| serde_urlencoded::from_str(&short(query)).ok())
         .unwrap_or_default();
+    pairs.truncate(MAX_PARAMS);
+    let left_out = sent.saturating_sub(pairs.len());
     let mut query = Map::new();
-    for (name, value) in pairs.into_iter().take(MAX_PARAMS) {
+    for (name, value) in pairs {
         let value = recorded(&name, &value);
         let name = short(&name);
         match query.get_mut(&name) {
@@ -205,7 +210,11 @@ fn params(path: &[(String, String)], query: Option<&str>) -> Value {
         }
     }
 
-    json!({ "path": path, "query": query })
+    let mut params = json!({ "path": path, "query": query });
+    if left_out > 0 {
+        params["left_out"] = json!(left_out);
+    }
+    params
 }
 
 #[cfg(test)]
@@ -271,15 +280,20 @@ mod tests {
     }
 
     #[test]
-    fn anonymizes_search_and_document_keeping_the_keys() {
+    fn anonymizes_search_document_and_q_keeping_the_keys() {
         assert_eq!(
             params(
                 &[],
-                Some("search=Jo%C3%A3o+da+Silva&document=52998224725&page=1")
+                Some("search=Jo%C3%A3o+da+Silva&document=52998224725&q=Jo%C3%A3o&page=1")
             ),
             json!({
                 "path": {},
-                "query": { "search": ANONYMIZED, "document": ANONYMIZED, "page": "1" }
+                "query": {
+                    "search": ANONYMIZED,
+                    "document": ANONYMIZED,
+                    "q": ANONYMIZED,
+                    "page": "1"
+                }
             })
         );
     }
@@ -328,6 +342,17 @@ mod tests {
 
         assert_eq!(kept["query"].as_object().unwrap().len(), MAX_PARAMS);
         assert_eq!(kept["query"]["p49"], "1");
+        assert_eq!(kept["left_out"], 10);
+    }
+
+    #[test]
+    fn says_how_many_parameters_the_512_characters_left_out() {
+        let query = format!("page=1&name={}&type=carrier&&city=1", "a".repeat(600));
+
+        let kept = params(&[], Some(&query));
+
+        assert_eq!(kept["query"].as_object().unwrap().len(), 2);
+        assert_eq!(kept["left_out"], 2);
     }
 
     #[test]
