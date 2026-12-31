@@ -529,7 +529,7 @@ pub async fn get(
         (status = 403, description = "Missing `partner:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another partner of the company has this document (`partner_document_in_use`), or the partner was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`), or a document or IE change on a partner with several fiscal documents (`partner_has_several_documents`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`), or, on a partner with several fiscal documents, a document or IE change (`partner_has_several_documents`) or the carrier type (`carrier_single_document`, on `types`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

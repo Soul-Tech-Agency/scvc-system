@@ -66,6 +66,7 @@ import { useCanAll } from "../lib/use-can-all";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { InputPurchaseStatusBadge } from "./finance-badges";
 import { InputPurchaseReverse, reversibleEntry } from "./input-purchase-reverse";
+import { PURCHASE_REQUEST_TEXTS, PurchaseRequestValue } from "./purchase-request-value";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
@@ -468,6 +469,12 @@ function InputPurchaseView({
               value={<FreightValue value={purchase.freight_value} freightId={purchase.freight_id} />}
             />
           )}
+          {purchase.purchase_request_id ? (
+            <LabeledValue
+              label={PURCHASE_REQUEST_TEXTS.label}
+              value={<PurchaseRequestValue id={purchase.purchase_request_id} number={purchase.purchase_request_number} />}
+            />
+          ) : null}
           {purchase.barter_contract_id ? (
             <LabeledValue label="Troca" value={<BarterValue contractId={purchase.barter_contract_id} />} />
           ) : null}

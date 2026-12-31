@@ -581,6 +581,7 @@ mod tests {
     use crate::application::ports::fakes::ticket_undo_check::FakeTicketUndoCheck;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
+    use crate::application::ports::undo_check::UndoneInputPurchase;
     use crate::application::usecases::fixtures::inbox;
     use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
     use crate::infra::database::covered_tickets::fakes::FakeCoveredTickets;
@@ -613,7 +614,18 @@ mod tests {
                 FakePartnerDirectory::default().with(self.company_id, self.joao, "João da Silva");
             let closings =
                 FakeHarvestClosingDirectory::default().closed(self.company_id, harvest_id);
-            self.reading(pool, partners, closings)
+            self.reading(pool, partners, closings, FakeUndoCheck::default())
+        }
+
+        /// The same company, with the finance keeping this undo of an input purchase.
+        fn keeping(self, pool: &PgPool, undone: UndoneInputPurchase) -> Self {
+            let actor = Actor::user(None, self.user_id, self.company_id, true, BTreeSet::new());
+            self.reading(
+                pool,
+                FakePartnerDirectory::default(),
+                FakeHarvestClosingDirectory::default(),
+                FakeUndoCheck::keeping(&actor, undone),
+            )
         }
 
         /// The same company, after João was purged.
@@ -622,6 +634,7 @@ mod tests {
                 pool,
                 FakePartnerDirectory::default(),
                 FakeHarvestClosingDirectory::default(),
+                FakeUndoCheck::default(),
             )
         }
 
@@ -630,6 +643,7 @@ mod tests {
             pool: &PgPool,
             partners: FakePartnerDirectory,
             closings: FakeHarvestClosingDirectory,
+            undo_check: FakeUndoCheck,
         ) -> Self {
             Api {
                 router: router(
@@ -639,7 +653,7 @@ mod tests {
                     Arc::new(FakeCompanyDirectory::default()),
                     Arc::new(closings),
                     Arc::new(FakeCoveredTickets::default()),
-                    Arc::new(FakeUndoCheck::default()),
+                    Arc::new(undo_check),
                     Arc::new(FakeClosedMonths::default()),
                     BatchLimits::default(),
                     grain_debt_directories(),
@@ -2246,16 +2260,33 @@ mod tests {
             entries.push(id);
         }
         let reverse = format!("/movements/{}/reverse", entries[1]);
+        let one = json!({ "scope": "receipt", "reason": "Nota trocada" });
         let undo = |body: Value| api.owner(Method::POST, &reverse, Some(body));
 
         let (unknown, _) = undo(json!({ "scope": "item", "reason": "Nota trocada" })).await;
         let (without_reason, refused) = undo(json!({ "scope": "receipt" })).await;
-        let (status, undone) = undo(json!({ "scope": "receipt", "reason": "Nota trocada" })).await;
+        let (not_kept, unavailable) = undo(one.clone()).await;
+        let api = api.keeping(
+            &pool,
+            UndoneInputPurchase {
+                id: purchase,
+                receipt_ids: vec![receipts[1]],
+                whole: false,
+                reason: Some("Nota trocada".to_string()),
+            },
+        );
+        let (status, undone) = api.owner(Method::POST, &reverse, Some(one)).await;
 
         assert_eq!(unknown, StatusCode::BAD_REQUEST);
         assert_eq!(without_reason, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(refused["error"]["field"], "reason");
         assert_eq!(refused["error"]["message"], "Informe o motivo do estorno.");
+        assert_eq!(not_kept, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            unavailable["error"],
+            json!({ "code": "input_receipt_reversal_unavailable",
+                "message": "Estornar só um recebimento ainda não está disponível." })
+        );
         assert_eq!(status, StatusCode::OK, "{undone}");
         assert_eq!(undone["data"]["input_receipt_id"], json!(receipts[1]));
         let reversal = undone["data"]["reversed_by_id"].as_str().unwrap();
@@ -2263,7 +2294,7 @@ mod tests {
             .owner(Method::GET, &format!("/movements/{reversal}"), None)
             .await;
         assert_eq!(reversal["data"]["input_receipt_id"], json!(receipts[1]));
-        assert_eq!(reversal["data"]["reason"], "Nota trocada");
+        assert_eq!(reversal["data"]["reason"], Value::Null);
         let (_, other) = api
             .owner(Method::GET, &format!("/movements/{}", entries[0]), None)
             .await;

@@ -59159,7 +59159,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `input_receipt_reversal_unavailable` for `scope` `receipt` while the financeiro keeps no receipts (nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -63636,7 +63636,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`), or a document or IE change on a partner with several fiscal documents (`partner_has_several_documents`) */
+            /** @description Invalid data (`invalid`, with `field`), or, on a partner with several fiscal documents, a document or IE change (`partner_has_several_documents`) or the carrier type (`carrier_single_document`, on `types`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -63805,7 +63805,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet); `document_root_mismatch`; `document_taken`; `state_registration_taken` */
+            /** @description `invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet, or of a partner with a CPF); `carrier_single_document` (a second one of a carrier); `document_root_mismatch`; `document_taken`; `state_registration_taken` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -63888,6 +63888,15 @@ export interface operations {
             };
             /** @description Written at the same time by another request (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `document_in_use`: a CNPJ, one of several, with a note still being sent to it */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -63983,7 +63992,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken` */
+            /** @description As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken`; `document_in_use`: another number for a CNPJ, one of several, with a note still being sent to it */
             422: {
                 headers: {
                     [name: string]: unknown;

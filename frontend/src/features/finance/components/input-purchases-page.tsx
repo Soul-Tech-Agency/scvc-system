@@ -38,10 +38,12 @@ import {
   historyPath,
   inputPurchasePath,
   operationMovementsPath,
+  purchaseRequestPath,
   titleHref,
 } from "../lib/paths";
 import { InputPurchaseStatusBadge } from "./finance-badges";
 import { InputPurchaseReverse } from "./input-purchase-reverse";
+import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -99,6 +101,7 @@ function useInputPurchaseActions() {
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
+  const canReadRequests = useCan("purchase_request:read");
   const canSeeHistory = useCan("change_record:read");
   return (purchase: InputPurchase, reverse: () => void): RowAction[] => [
     { kind: "link", label: "Ver compra", href: inputPurchasePath(purchase.id) },
@@ -116,6 +119,15 @@ function useInputPurchaseActions() {
       : []),
     ...(canReverse && purchase.status === "registered"
       ? [{ kind: "select" as const, label: "Estornar compra", onSelect: reverse }]
+      : []),
+    ...(purchase.purchase_request_id && canReadRequests
+      ? [
+          {
+            kind: "link" as const,
+            label: PURCHASE_REQUEST_TEXTS.see,
+            href: purchaseRequestPath(purchase.purchase_request_id),
+          },
+        ]
       : []),
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("input_purchase", purchase.id) }]

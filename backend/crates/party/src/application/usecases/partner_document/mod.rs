@@ -14,6 +14,7 @@ use shared_kernel::value_objects::{Address, AddressFields, Document};
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::partner_document_repository::{
     DocumentWriteKind, DocumentsWrite, PartnerDocumentRepository,
 };
@@ -120,6 +121,36 @@ fn document_taken() -> UseCaseError {
         message: "Já existe um parceiro com este CPF ou CNPJ nesta companhia.".to_string(),
     }
     .into()
+}
+
+pub fn carrier_single_document() -> UseCaseError {
+    DomainError::Rule {
+        code: "carrier_single_document",
+        message: "Uma transportadora tem um CNPJ só. Cadastre a outra unidade separada."
+            .to_string(),
+    }
+    .into()
+}
+
+/// A note finds its recipient by the number, so a partner with several CNPJs keeps the one of a
+/// note on its way. The note of a partner with a single document follows his registration.
+async fn ensure_not_in_use(
+    fiscal_notes: &dyn FiscalNoteDirectory,
+    set: &PartnerDocuments,
+    document: &PartnerDocument,
+) -> Result<(), UseCaseError> {
+    if set.has_several()
+        && fiscal_notes
+            .is_being_sent_to(document.company_id(), document.document())
+            .await?
+    {
+        return Err(DomainError::Rule {
+            code: "document_in_use",
+            message: "Este CNPJ está em uma nota que ainda está sendo enviada.".to_string(),
+        }
+        .into());
+    }
+    Ok(())
 }
 
 struct Documents {

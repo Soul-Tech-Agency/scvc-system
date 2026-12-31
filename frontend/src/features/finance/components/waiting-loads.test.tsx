@@ -152,6 +152,14 @@ describe("the loads that wait for a contract in Vendas", () => {
     await waitFor(() => expect(asked().has("awaiting_contract")).toBe(false));
   });
 
+  it("says that no customer's load has weight outside a contract when the list shows only those", async () => {
+    setup("?nao_alocado=1", []);
+    expect(await screen.findByRole("heading", { name: "Nada encontrado" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Nenhuma carga de cliente tem peso fora de contrato no período e nos filtros escolhidos."),
+    ).toBeInTheDocument();
+  });
+
   it.each([
     ["a buyer", `${FROM_THE_BELL}&comprador=${BUYER_ID}`],
     ["a period", "?escolher_contrato=1"],

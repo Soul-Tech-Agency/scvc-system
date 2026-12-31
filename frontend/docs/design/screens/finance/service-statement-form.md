@@ -110,7 +110,7 @@ Appears after the first calculation, with the focus on its `h2`. It is **read-on
 | (Ações) | "Tirar da medição" (a `ghost` icon button named "Tirar o ticket 48213 da medição"): see below | |
 
 - The footer row of the table is the total: "Total da medição" in sc and in R$, equal to the API's `total` (the page shows the API's total, and the sum of the visible items agrees; if it ever did not, the API's is the one shown).
-- **A note under the table:** "Os valores são calculados com o peso em gramas. Os sacas na tela são arredondados." (7.2).
+- **A note under the table:** "Os valores são calculados com o peso em gramas. As sacas na tela são arredondadas." (7.2).
 - **"Tirar da medição":** the clerk leaves a ticket out (a dispute, a doubt). The page asks the preview again with `ticket_ids` = the billable ones minus the taken-out ones (the mode becomes "Tickets escolhidos" with the selection set), and a chip says "Você tirou {n} tickets desta medição" ("Você tirou 1 ticket desta medição" for one) with "Voltar a incluir". The ticket is not unlinked: it stays unbilled for the next medição. The recalculation is automatic and one at a time ("Recalculando…"), and the total changes with it. This is why the confirmation can carry `ticket_ids` and the old total never meets a new list.
 - **A truncated period (`truncated: true`):** an `Alert` info above the table: "A medição pega no máximo 500 tickets por vez, pela data de pesagem. Há mais tickets neste período: confirme esta e gere outra medição para o resto."
 - **A zero total:** an `Alert` info under the summary: "O total é R$ 0,00. A medição é registrada e não cria conta a receber."

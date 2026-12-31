@@ -10,7 +10,15 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { PLANTING_ID, aPlanting, aTitle, anAccount, anInstallment, aCategory } from "../test/factories";
+import {
+  PLANTING_ID,
+  REQUEST_EXPENSE,
+  aCategory,
+  aPlanting,
+  aTitle,
+  anAccount,
+  anInstallment,
+} from "../test/factories";
 import {
   farmCompany,
   lastQuery,
@@ -153,6 +161,25 @@ describe("TitlesPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conta removida."));
     expect(await screen.findByRole("heading", { name: "Nenhuma conta a pagar ainda" })).toBeInTheDocument();
+  });
+
+  it("leads to the purchase request of the conta, and says in the removal that it waits for an expense again", async () => {
+    setup([aTitle(REQUEST_EXPENSE)]);
+    renderPage(<TitlesPage kind="payable" />);
+    const menu = await openMenu("Energia de setembro");
+    expect(within(menu).getByRole("menuitem", { name: "Ver pedido" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/pedidos/${REQUEST_EXPENSE.purchase_request_id}`,
+    );
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("O pedido 012/2026 volta para “Falta lançar”.");
+  });
+
+  it("doesn't offer the purchase request to who can't open it", async () => {
+    setup([aTitle(REQUEST_EXPENSE)]);
+    renderPage(<TitlesPage kind="payable" />, { membership: restrictedTo("title:read", "title:delete") });
+    const menu = await openMenu("Energia de setembro");
+    expect(within(menu).queryByRole("menuitem", { name: "Ver pedido" })).not.toBeInTheDocument();
   });
 
   it("shows the API's refusal inside the removal dialog", async () => {

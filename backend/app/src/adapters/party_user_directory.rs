@@ -60,6 +60,7 @@ mod tests {
                 pool.clone(),
             )),
             std::sync::Arc::new(crate::adapters::PartyEmployeeHistory::new(pool.clone())),
+            std::sync::Arc::new(crate::adapters::FiscalNoteDirectory::new(pool.clone())),
         )
         .oneshot(
             axum::http::Request::post("/users")

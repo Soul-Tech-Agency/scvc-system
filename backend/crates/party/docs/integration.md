@@ -8,13 +8,14 @@
 
 ## Ports
 
-Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`). `PartnerPurgeGuard` holds the first and the last, for the partner `purge` (ADR 0058), which asks them again inside its transaction: `app` answers them over connections apart from the pool (ADR 0045 R2.3).
+Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`). `PartnerPurgeGuard` holds `StockDirectory` and `FinanceDirectory`, for the partner `purge` (ADR 0058), which asks them again inside its transaction: `app` answers them over connections apart from the pool (ADR 0045 R2.3).
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `StockDirectory` | `has_partner_balance(company_id, partner_id)`: the partner has a balance other than 0, of any product and harvest | `inventory::has_partner_balance` |
 | `PaymentAccountChangeDirectory` | `changed_since(company_id, since, limit)`: the payment accounts registered or changed, one item for each account and author, newest first, and how many there are; never the key, the account, or the holder | `AuditPaymentAccountChanges`, over `audit::latest_changes_by_author` |
 | `FinanceDirectory` | `partner_open_items(company_id, partner_id)`: `title` and `contract`, whether he has an open one | `finance::find_partner_open_items` |
+| `FiscalNoteDirectory` | `is_being_sent_to(company_id, document)`: a note the company issued to this CPF/CNPJ still waits for SEFAZ's answer | `fiscal::is_note_being_sent_to` |
 
 ## Public queries
 

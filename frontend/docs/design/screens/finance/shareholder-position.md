@@ -12,6 +12,7 @@ Replaces every mention below of the menu entry, the list screen and the old rout
 
 - One sócio's position is `/parceiros/{partner_id}/posicao`, a page of the partner's record: the tab "Posição do sócio" in "Páginas do parceiro", for a current sócio, in a `grain_merchant`, for the owner or `shareholder_account:read`. The page's permission does not ask for `partner:read`. Breadcrumb "Parceiros" and the name; not found offers "Voltar para o cadastro". Without `partner:read` the breadcrumb is "Posição dos sócios" (the list), not found offers "Voltar para a posição dos sócios", and the "Páginas do parceiro" tabs are not shown. The tab of this page does not wait for the list of sócios.
 - The list stays at `/financeiro/posicao-de-socios` (section 1) until the user decides about it, linked as "Posição dos sócios" in the header of Parceiros for who can see it. The menu entry exists only for who has `shareholder_account:read` and no `partner:read`. `/financeiro/posicao-de-socios/{partner_id}` leads to the new page.
+- No new marks (SOC-12, SOC-14): the menu item "Pago em nome do sócio", `MarkBillDialog`, the helper "Para marcar outra conta…" and the action "Marcar a conta" are gone, and `POST /shareholder-bill-marks` answers 422 `shareholder_bill_mark_closed`. The marks that exist still count, with their row on the conta and "Desmarcar".
 - What the sócio's Fazenda owes is on a separate line outside the total ("Fazendas do sócio", below; SOC-P7). A broker's debt is in the total, a line of "Contas a receber do sócio em aberto" (SOC-30).
 
 ## Purpose

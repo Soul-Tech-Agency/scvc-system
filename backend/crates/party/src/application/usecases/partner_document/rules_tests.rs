@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use shared_kernel::value_objects::{Document, PartnerType};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -9,11 +10,13 @@ use super::register::{RegisterPartnerDocumentRequest, RegisterPartnerDocumentUse
 use super::remove::{RemovePartnerDocumentRequest, RemovePartnerDocumentUseCase};
 use super::testing::{Setup, address_fields, clerk, input, setup, stored};
 use super::update::{UpdatePartnerDocumentRequest, UpdatePartnerDocumentUseCase};
+use crate::application::ports::fakes::fiscal_note_directory::{FakeFiscalNoteDirectory, no_notes};
 use crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository;
 use crate::application::repositories::fakes::partner_repository::FakePartnerRepository;
 use crate::application::usecases::fixtures::{owner_of, partner};
 use crate::enterprise::entities::partner_document::PartnerDocument;
 use crate::enterprise::value_objects::partner::person_kind::PersonKind;
+use crate::enterprise::value_objects::partner::unit_name::UnitName;
 
 fn register(setup: &Setup, several_open: bool) -> RegisterPartnerDocumentUseCase {
     RegisterPartnerDocumentUseCase::new(
@@ -24,11 +27,36 @@ fn register(setup: &Setup, several_open: bool) -> RegisterPartnerDocumentUseCase
 }
 
 fn update(setup: &Setup) -> UpdatePartnerDocumentUseCase {
-    UpdatePartnerDocumentUseCase::new(setup.partners.clone(), setup.documents.clone())
+    update_with(setup, &[])
+}
+
+fn update_with(setup: &Setup, being_sent: &[&str]) -> UpdatePartnerDocumentUseCase {
+    UpdatePartnerDocumentUseCase::new(
+        setup.partners.clone(),
+        setup.documents.clone(),
+        notes_to(setup, being_sent),
+    )
 }
 
 fn remove(setup: &Setup) -> RemovePartnerDocumentUseCase {
-    RemovePartnerDocumentUseCase::new(setup.partners.clone(), setup.documents.clone())
+    remove_with(setup, &[])
+}
+
+fn remove_with(setup: &Setup, being_sent: &[&str]) -> RemovePartnerDocumentUseCase {
+    RemovePartnerDocumentUseCase::new(
+        setup.partners.clone(),
+        setup.documents.clone(),
+        notes_to(setup, being_sent),
+    )
+}
+
+fn notes_to(setup: &Setup, being_sent: &[&str]) -> Arc<FakeFiscalNoteDirectory> {
+    Arc::new(FakeFiscalNoteDirectory(
+        being_sent
+            .iter()
+            .map(|document| (setup.company.id(), Document::new(document).unwrap()))
+            .collect(),
+    ))
 }
 
 fn writer(setup: &Setup) -> Actor {
@@ -173,7 +201,7 @@ async fn updating_through_another_partners_path_is_not_found_and_changes_nothing
     let partners = Arc::new(FakePartnerRepository::with(vec![setup.joao.clone(), other]));
     let documents = Arc::new(FakePartnerDocumentRepository::with(vec![foreign.clone()]));
 
-    let result = UpdatePartnerDocumentUseCase::new(partners, documents.clone())
+    let result = UpdatePartnerDocumentUseCase::new(partners, documents.clone(), no_notes())
         .handle(
             &writer(&setup),
             UpdatePartnerDocumentRequest {
@@ -201,7 +229,7 @@ async fn removing_through_another_partners_path_is_not_found_and_changes_nothing
     let partners = Arc::new(FakePartnerRepository::with(vec![setup.joao.clone(), other]));
     let documents = Arc::new(FakePartnerDocumentRepository::with(vec![foreign.clone()]));
 
-    let result = RemovePartnerDocumentUseCase::new(partners, documents.clone())
+    let result = RemovePartnerDocumentUseCase::new(partners, documents.clone(), no_notes())
         .handle(
             &writer(&setup),
             RemovePartnerDocumentRequest {
@@ -482,29 +510,10 @@ async fn updating_a_cnpj_to_the_one_already_on_the_partner_is_document_taken() {
 }
 
 #[tokio::test]
-async fn a_cpf_registered_twice_without_ie_or_with_isento_is_state_registration_taken() {
-    let setup = setup(|joao| vec![stored(joao, "52998224725", None)]);
-
-    let result = register(&setup, true)
-        .handle(
-            &writer(&setup),
-            RegisterPartnerDocumentRequest {
-                partner_id: setup.joao.id(),
-                input: input("52998224725", Some("ISENTO")),
-            },
-        )
-        .await;
-
-    assert_eq!(rule_code(result), "state_registration_taken");
-    assert_eq!(setup.documents.all().len(), 1);
-    assert!(setup.documents.actions().is_empty());
-}
-
-#[tokio::test]
-async fn a_cpf_with_a_different_ie_is_accepted_as_another_farm() {
+async fn a_partner_with_a_cpf_keeps_a_single_document_when_several_are_open() {
     let setup = setup(|joao| vec![stored(joao, "52998224725", Some("111"))]);
 
-    register(&setup, true)
+    let result = register(&setup, true)
         .handle(
             &writer(&setup),
             RegisterPartnerDocumentRequest {
@@ -512,10 +521,130 @@ async fn a_cpf_with_a_different_ie_is_accepted_as_another_farm() {
                 input: input("52998224725", Some("222")),
             },
         )
+        .await;
+
+    assert_eq!(rule_code(result), "partner_documents_not_open");
+    assert!(setup.documents.actions().is_empty());
+}
+
+#[tokio::test]
+async fn a_carrier_takes_its_first_cnpj_and_no_second_one() {
+    let setup = setup(|_| Vec::new());
+    let mut carrier = setup.joao.clone();
+    carrier
+        .change_types(vec![PartnerType::Customer, PartnerType::Carrier])
+        .unwrap();
+    let partners = Arc::new(FakePartnerRepository::with(vec![carrier]));
+    let register = async |document: &str, several_open: bool| {
+        RegisterPartnerDocumentUseCase::new(partners.clone(), setup.documents.clone(), several_open)
+            .handle(
+                &writer(&setup),
+                RegisterPartnerDocumentRequest {
+                    partner_id: setup.joao.id(),
+                    input: input(document, None),
+                },
+            )
+            .await
+    };
+
+    register("11444777000161", true).await.unwrap();
+    let second = register("11444777000242", true).await;
+    let while_closed = register("11444777000242", false).await;
+
+    match second {
+        Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+            assert_eq!(code, "carrier_single_document");
+            assert_eq!(
+                message,
+                "Uma transportadora tem um CNPJ só. Cadastre a outra unidade separada."
+            );
+        }
+        other => panic!("expected the refusal, got {:?}", other.err()),
+    }
+    assert_eq!(rule_code(while_closed), "partner_documents_not_open");
+    assert_eq!(setup.documents.all().len(), 1);
+}
+
+#[tokio::test]
+async fn among_several_the_cnpj_of_a_note_being_sent_neither_changes_nor_leaves() {
+    for unit_name in [None, Some("Filial Sul")] {
+        let setup = setup(|joao| {
+            let mut sent = stored(joao, "11444777000161", None);
+            let mut fields = sent.fields().clone();
+            fields.unit_name = unit_name.and_then(|name| UnitName::new(name).unwrap());
+            sent.change(fields);
+            vec![sent, stored(joao, "11444777000242", None)]
+        });
+        let [sent, other] = <[PartnerDocument; 2]>::try_from(setup.documents.all()).unwrap();
+        let update = update_with(&setup, &["11444777000161"]);
+        let remove = remove_with(&setup, &["11444777000161"]);
+        let removal_of = |document: &PartnerDocument| RemovePartnerDocumentRequest {
+            partner_id: setup.joao.id(),
+            id: document.id(),
+        };
+
+        let changed = update
+            .handle(
+                &writer(&setup),
+                update_request(&setup, &sent, input("11444777000323", None)),
+            )
+            .await;
+        let removed = remove.handle(&writer(&setup), removal_of(&sent)).await;
+
+        for refused in [changed.map(|_| ()), removed] {
+            match refused {
+                Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                    assert_eq!(code, "document_in_use");
+                    assert_eq!(
+                        message,
+                        "Este CNPJ está em uma nota que ainda está sendo enviada."
+                    );
+                }
+                other => panic!("expected the refusal, got {other:?}"),
+            }
+        }
+        assert!(setup.documents.actions().is_empty());
+
+        update
+            .handle(
+                &writer(&setup),
+                update_request(&setup, &sent, input("11444777000161", Some("123"))),
+            )
+            .await
+            .unwrap();
+        remove
+            .handle(&writer(&setup), removal_of(&other))
+            .await
+            .unwrap();
+        assert_eq!(setup.documents.actions().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn the_only_cnpj_changes_and_leaves_while_its_note_is_being_sent() {
+    let setup = setup(|joao| vec![stored(joao, "11444777000161", None)]);
+    let being_sent = ["11444777000161", "11444777000242"];
+    let only = setup.documents.all().remove(0);
+
+    update_with(&setup, &being_sent)
+        .handle(
+            &writer(&setup),
+            update_request(&setup, &only, input("11444777000242", None)),
+        )
+        .await
+        .unwrap();
+    remove_with(&setup, &being_sent)
+        .handle(
+            &writer(&setup),
+            RemovePartnerDocumentRequest {
+                partner_id: setup.joao.id(),
+                id: only.id(),
+            },
+        )
         .await
         .unwrap();
 
-    assert_eq!(setup.documents.all().len(), 2);
+    assert_eq!(setup.documents.actions().len(), 2);
 }
 
 #[tokio::test]
@@ -527,7 +656,7 @@ async fn an_update_to_a_document_another_partner_holds_changes_nothing() {
         [setup.documents.all(), other_documents.all()].concat(),
     ));
 
-    let result = UpdatePartnerDocumentUseCase::new(partners, documents.clone())
+    let result = UpdatePartnerDocumentUseCase::new(partners, documents.clone(), no_notes())
         .handle(
             &writer(&setup),
             update_request(&setup, &existing, input("11222333000181", None)),

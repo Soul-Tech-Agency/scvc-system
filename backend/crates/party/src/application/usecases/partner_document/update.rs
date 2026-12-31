@@ -3,7 +3,8 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Change, DocumentInput, Documents, check_version};
+use super::{Change, DocumentInput, Documents, check_version, ensure_not_in_use};
+use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::partner_document_repository::{
     DocumentWriteKind, PartnerDocumentRepository,
 };
@@ -23,18 +24,21 @@ pub struct UpdatePartnerDocumentResponse {
 
 pub struct UpdatePartnerDocumentUseCase {
     documents: Documents,
+    fiscal_notes: Arc<dyn FiscalNoteDirectory>,
 }
 
 impl UpdatePartnerDocumentUseCase {
     pub fn new(
         partner_repository: Arc<dyn PartnerRepository>,
         document_repository: Arc<dyn PartnerDocumentRepository>,
+        fiscal_notes: Arc<dyn FiscalNoteDirectory>,
     ) -> Self {
         Self {
             documents: Documents {
                 partner_repository,
                 document_repository,
             },
+            fiscal_notes,
         }
     }
 
@@ -63,6 +67,7 @@ impl UpdatePartnerDocumentUseCase {
             .cloned()
             .ok_or(UseCaseError::NotFound("partner_document"))?;
         if updated.document() != stored.document() {
+            ensure_not_in_use(self.fiscal_notes.as_ref(), &loaded.set, &stored).await?;
             self.documents
                 .check_holder(actor, &loaded.partner, updated.document())
                 .await?;
@@ -97,12 +102,17 @@ mod tests {
     use shared_kernel::{DomainError, RepositoryError};
 
     use super::*;
+    use crate::application::ports::fakes::fiscal_note_directory::no_notes;
     use crate::application::usecases::partner_document::testing::{
         Setup, address_fields, clerk, input, setup, stored,
     };
 
     fn usecase(setup: &Setup) -> UpdatePartnerDocumentUseCase {
-        UpdatePartnerDocumentUseCase::new(setup.partners.clone(), setup.documents.clone())
+        UpdatePartnerDocumentUseCase::new(
+            setup.partners.clone(),
+            setup.documents.clone(),
+            no_notes(),
+        )
     }
 
     fn request(

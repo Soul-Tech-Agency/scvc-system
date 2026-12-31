@@ -1,6 +1,6 @@
 # Future delivery: one sale, several notes, one debt (backlog #109)
 
-**Status:** slices 1 and 2 in code (2026-12-30 and 2026-12-31), the first for the big release; slice 3 ready to build; no question for the owner, two for the accountant · **Track:** Full (money); slice 3 Normal · **Modules:** `fiscal`, `finance`, `shared_kernel`, `app`, frontend (`fiscal`) · **Company kinds:** farm and grain merchant · **Input:** user, 2026-11-26 (directive 4.1) and 2026-12-29 (FIS-50) · **Rules:** [Titles from fiscal notes](../../../backend/crates/finance/docs/titles-from-fiscal-notes.md), [Invoices](../../../backend/crates/fiscal/docs/invoices.md)
+**Status:** its three slices in code (2026-12-30 and 2026-12-31), not verified, the first for the big release; no question for the owner, two for the accountant · **Track:** Full (money); slice 3 Normal · **Modules:** `fiscal`, `finance`, `shared_kernel`, `app`, frontend (`fiscal`) · **Company kinds:** farm and grain merchant · **Input:** user, 2026-11-26 (directive 4.1) and 2026-12-29 (FIS-50) · **Rules:** [Titles from fiscal notes](../../../backend/crates/finance/docs/titles-from-fiscal-notes.md), [Invoices](../../../backend/crates/fiscal/docs/invoices.md)
 
 All names and figures here are invented. "Note" is the nota fiscal and "bill" the conta a pagar or a receber.
 
@@ -65,9 +65,9 @@ In production nothing needs repair: there the button doesn't work yet, so no bil
 
 ### The trip note shows its sale (slices 2 and 3)
 
-- **AC-9** Given T's file names N, then T's page says "Entrega da nota 1234", with the link to N; when N isn't in the system, "Entrega da nota 1234, que ainda não está no sistema.". When the file names no note, "Entrega de uma venda para entrega futura.". N's page says "Venda para entrega futura: a mercadoria vem em outras notas.".
+- **AC-9** Given T's file names N, then T's page says "Entrega da nota 1234", with the link to N; when N isn't in the system, "Entrega da nota 1234, que ainda não está no sistema.". When the file names no note, "Entrega de uma venda para entrega futura.". N's page says "Venda para entrega futura: a mercadoria vem em outras notas."; when the company is who sells, "Venda para entrega futura: a mercadoria sai em outras notas." (2026-12-31).
 - **AC-10** Given a normal note (`finNFe` 1) of the same issuer that names N and has another code (6.107, a sale to who isn't a taxpayer in another state), then it is a trip note all the same, for AC-2 too. If N isn't in the system, or the note names more than 20 notes of that issuer, nothing tells it apart, and it is an ordinary note.
-- **AC-11** Given N is linked to a purchase and T to nothing, then T's page, for who may link it, has "Sugestão de vínculo": "A nota 1234, desta mesma venda, já está em uma compra. Vincule esta nota à mesma compra.", with "Vincular" and "Escolher outro", as today. That the purchase already has a note doesn't stop it, and it comes before a suggestion by equal value ([note-operation-suggestion](note-operation-suggestion.md), #182). Before "Vincular" nothing is saved; after it only the link changes, by today's rules.
+- **AC-11** Given N is linked to a purchase and T to nothing, then T's page, for who may link it, has "Sugestão de vínculo": "A nota 1234, desta mesma venda, já está em uma compra. Vincule esta nota à mesma compra.", with "Vincular" and "Escolher outro", as today. That the purchase already has a note doesn't stop it, and it comes before a suggestion by equal value ([note-operation-suggestion](note-operation-suggestion.md), #182). Before "Vincular" nothing is saved; after it only the link changes, by today's rules. A purchase that was canceled or undone, or that the person can't read, isn't suggested.
 - **AC-12** Given N is on one purchase of inputs and T on another, then T's page warns "A nota 1234, desta mesma venda, está em outra compra de insumos. Confira se a compra não foi registrada duas vezes.". Grain isn't warned: each load has its own purchase.
 - **AC-13** Given N is of another company, removed or purged, then for T it isn't in the system. Given N was cancelled at the SEFAZ, then the link stays and N's page shows it cancelled, as today.
 - **AC-14** Given a complementary note (`finNFe` 2) of R$ 2.000,00 that names N, whatever its code, then its page shows no sale and it makes its bill, as an ordinary note. An adjustment (3) or a return (4) note that names N is no trip note by it either.
@@ -103,6 +103,7 @@ No migration, and nothing is rewritten. An older screen shows the server's text,
 - `nfe::read` never refuses a note for the CFOP of its items: what is odd or missing is "not future delivery". Slice 2 of [note-to-purchase](note-to-purchase.md) (#154) reads the items in the same place. Its form (slice 7) shows the text of AC-1 or AC-2 above the fields.
 - No screen in slice 1: `duplicatas-dialog.tsx:321` shows the server's text.
 - **Slice 2 (built):** `GET /invoices/{id}/future-delivery` answers all that slice 3 shows (The notes of a sale for future delivery, in `backend/crates/fiscal/docs/import.md`). The key is in `ide/NFref/refNFe` and, in the notes of the new rule, also in `ide/gPagAntecipado/refNFe`. It is read on request, and not stored. AC-11 and AC-12 need only the kind and id of N's operation, which `fiscal` has: `finance` isn't touched, and gets AC-10 through `find_note_reading`.
+- **Slice 3 (built):** `api/future-delivery.ts` and `components/received-note-notices.tsx`, in the frontend's `fiscal`; the drawing is in `frontend/docs/design/screens/fiscal/invoice.md`. The screen reads the purchase before suggesting it, since `fiscal` knows only its kind and id and the link doesn't refuse an undone one. The warning of AC-12 is the API's: a purchase undone since still counts as another.
 
 ## Slices (each at most a day; none has a migration)
 
@@ -110,6 +111,6 @@ No migration, and nothing is rewritten. An older screen shows the server's text,
 |---|---|---|---|
 | 1 | **Built.** Neither note makes a bill (AC-1 to AC-8) | `shared_kernel`, `fiscal`, `finance`, `app` | nothing; **for the big release**, which opens the hole |
 | 2 | **Built.** The trip note finds its sale, the suggestion and the warning, in the API (AC-10 to AC-14, and what AC-9 shows) | `shared_kernel`, `fiscal` | 1 |
-| 3 | The same on the note's page (AC-9, AC-11, AC-12) | frontend `fiscal` | 2 |
+| 3 | **Built.** The same on the note's page (AC-9, AC-11, AC-12) | frontend `fiscal` | 2 |
 
 **Out of scope:** the list of trip notes on the invoice note's page (it would need storing the key; the purchase's page already lists all its notes); quantities read from the notes; sales delivered to a third party ("venda à ordem"); returns; a warning, when a purchase is registered, that an equal bill exists.
