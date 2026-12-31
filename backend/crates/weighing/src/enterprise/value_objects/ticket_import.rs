@@ -316,17 +316,33 @@ impl TicketImport {
         &self.participants
     }
 
+    pub fn participant(&self, partner_type: PartnerType) -> Option<&ImportedParticipant> {
+        self.participants
+            .iter()
+            .find(|participant| participant.partner_type == partner_type)
+    }
+
     pub fn discounts(&self) -> &[ImportedDiscount] {
         &self.discounts
     }
 
-    /// The same version before the scale had these roles; `None` when it has not all of them.
-    pub fn without(&self, roles: &[PartnerType]) -> Option<Self> {
+    /// The same version with this driver and this carrier.
+    pub fn with_transport(
+        &self,
+        driver: Option<&ImportedParticipant>,
+        carrier: Option<&ImportedParticipant>,
+    ) -> Self {
         let mut import = self.clone();
+        import.participants.retain(|participant| {
+            !matches!(
+                participant.partner_type,
+                PartnerType::Driver | PartnerType::Carrier
+            )
+        });
         import
             .participants
-            .retain(|participant| !roles.contains(&participant.partner_type));
-        (import.participants.len() + roles.len() == self.participants.len()).then_some(import)
+            .extend([driver, carrier].into_iter().flatten().cloned());
+        import
     }
 
     pub fn third_party(&self) -> bool {
@@ -702,21 +718,21 @@ mod tests {
     }
 
     #[test]
-    fn without_a_role_it_is_the_version_sent_before_that_role() {
+    fn with_the_transport_of_an_older_version_it_is_that_version() {
         let mut before = draft();
         before.participants.pop();
         let before = TicketImport::new(before).unwrap();
         let import = TicketImport::new(draft()).unwrap();
+        let driver = import.participant(PartnerType::Driver);
 
-        let stripped = import.without(&[PartnerType::Driver]).unwrap();
-
-        assert_eq!(stripped.fingerprint(), before.fingerprint());
-        for roles in [
-            &[PartnerType::Carrier][..],
-            &[PartnerType::Driver, PartnerType::Carrier],
-        ] {
-            assert_eq!(import.without(roles), None, "{roles:?}");
-        }
+        assert_eq!(
+            import.with_transport(None, None).fingerprint(),
+            before.fingerprint()
+        );
+        assert_eq!(
+            before.with_transport(driver, None).fingerprint(),
+            import.fingerprint()
+        );
     }
 
     #[test]

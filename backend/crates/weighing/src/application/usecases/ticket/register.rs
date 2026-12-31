@@ -21,7 +21,8 @@ use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::{Scale, ScaleKind};
 use crate::enterprise::entities::ticket::{
-    Discount, Participant, ParticipantChange, Ticket, TicketChanges, TicketDraft, TicketProduct,
+    Discount, LastVersion, Participant, ParticipantChange, Ticket, TicketChanges, TicketDraft,
+    TicketProduct,
 };
 use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::enterprise::value_objects::direction::Direction;
@@ -43,11 +44,6 @@ const HELD_OUT_OF_STOCK: &str =
 const CHANGED_IN_THE_FUTURE: &str =
     "A data da alteração na balança está adiantada. Acerte a data e a hora do Windows.";
 const CLOCK_TOLERANCE: chrono::Duration = chrono::Duration::minutes(5);
-const TRANSPORT: [&[PartnerType]; 3] = [
-    &[PartnerType::Driver],
-    &[PartnerType::Carrier],
-    &[PartnerType::Driver, PartnerType::Carrier],
-];
 
 pub struct ImportedCodeRequest {
     pub external_id: String,
@@ -137,7 +133,7 @@ fn hold_change(
     let wrote = next.hold_scale_change(
         fingerprint,
         event_id,
-        resent_changes(ticket, import, aliases)?,
+        resent_changes(ticket, import, aliases, previous)?,
         date_harvest,
         setup.changed_at_scale_at,
         setup.now,
@@ -366,45 +362,48 @@ fn admit(
     })
 }
 
-/// The driver, the carrier or both, when they are all the news since the scale's last version.
-fn only_new_transport(ticket: &Ticket, import: &TicketImport) -> Option<&'static [PartnerType]> {
-    TRANSPORT.into_iter().find(|roles| {
-        import
-            .without(roles)
-            .is_some_and(|before| ticket.was_last_sent_as(&before.fingerprint()))
-    })
+/// Which version at hand the scale sent last, whatever driver and carrier it had.
+fn last_version(ticket: &Ticket, import: &TicketImport, previous: &TicketAliasMap) -> LastVersion {
+    let now = current_import(ticket, previous);
+    let transport = |role: PartnerType| {
+        [
+            import.participant(role),
+            now.as_ref().and_then(|now| now.participant(role)),
+            None,
+        ]
+    };
+    let was_sent = |version: &TicketImport| {
+        transport(PartnerType::Driver).into_iter().any(|driver| {
+            transport(PartnerType::Carrier).into_iter().any(|carrier| {
+                ticket.was_last_sent_as(&version.with_transport(driver, carrier).fingerprint())
+            })
+        })
+    };
+    if was_sent(import) {
+        LastVersion::AsSent
+    } else if now.as_ref().is_some_and(was_sent) {
+        LastVersion::AsTheTicket
+    } else {
+        LastVersion::Unknown
+    }
 }
 
-/// With only transport new, any other difference is what a person corrected, and it stays.
+/// A driver or a carrier a person chose or took off stays, whatever comes with it.
 fn resent_changes(
     ticket: &Ticket,
     import: &TicketImport,
     aliases: &TicketAliases,
+    previous: &TicketAliasMap,
 ) -> Result<TicketChanges, DomainError> {
     let (product, participants, discounts) = body(import, aliases)?;
-    if let Some(roles) = only_new_transport(ticket, import) {
-        return Ok(TicketChanges {
-            participants: participants
-                .into_iter()
-                .filter(|sent| {
-                    roles.contains(&sent.partner_type())
-                        && !ticket.participant_set_by_hand(sent.partner_type())
-                })
-                .map(|sent| ParticipantChange {
-                    partner_type: sent.partner_type(),
-                    participant: Some(sent),
-                })
-                .collect(),
-            ..TicketChanges::default()
-        });
-    }
     let mut types: Vec<PartnerType> = Vec::new();
     for participant in ticket.participants().iter().chain(&participants) {
-        if !types.contains(&participant.partner_type()) {
-            types.push(participant.partner_type());
+        let partner_type = participant.partner_type();
+        if !types.contains(&partner_type) && !ticket.transport_set_by_hand(partner_type) {
+            types.push(partner_type);
         }
     }
-    Ok(TicketChanges {
+    let sent = TicketChanges {
         scale_code: Some(import.scale_code().to_string()),
         direction: Some(import.direction()),
         tare_weight_kg: Some(import.tare_weight_kg()),
@@ -426,7 +425,8 @@ fn resent_changes(
             .collect(),
         discounts: Some(discounts),
         third_party: Some(import.third_party()),
-    })
+    };
+    ticket.news_of(sent, last_version(ticket, import, previous))
 }
 
 fn keep(failure: &Mutex<Option<DomainError>>, error: &DomainError) {
@@ -454,17 +454,14 @@ fn domain_error(error: DomainError) -> UseCaseError {
     }
 }
 
-fn provisional(
-    candidates: &TicketAliases,
-    ticket: &Ticket,
-    current: &TicketAliasMap,
-) -> TicketAliases {
+/// The codes as the ticket and its history already know them.
+fn provisional(candidates: &TicketAliases, known: &TicketAliasMap) -> TicketAliases {
     TicketAliases {
         product: candidates.product.as_ref().map(|candidate| {
-            ticket
-                .product()
-                .and_then(|product| current.product(product.alias_id()))
-                .filter(|alias| alias.external_id() == candidate.external_id())
+            known
+                .products
+                .values()
+                .find(|alias| alias.external_id() == candidate.external_id())
                 .unwrap_or(candidate)
                 .clone()
         }),
@@ -472,10 +469,13 @@ fn provisional(
             .participants
             .iter()
             .map(|candidate| {
-                ticket
-                    .participant(candidate.partner_type())
-                    .and_then(|participant| current.participant(participant.alias_id()))
-                    .filter(|alias| alias.external_id() == candidate.external_id())
+                known
+                    .participants
+                    .values()
+                    .find(|alias| {
+                        alias.partner_type() == candidate.partner_type()
+                            && alias.external_id() == candidate.external_id()
+                    })
                     .unwrap_or(candidate)
                     .clone()
             })
@@ -484,10 +484,9 @@ fn provisional(
             .discounts
             .iter()
             .map(|candidate| {
-                ticket
-                    .discounts()
-                    .iter()
-                    .filter_map(|discount| current.discount(discount.alias_id()))
+                known
+                    .discounts
+                    .values()
                     .find(|alias| alias.external_id() == candidate.external_id())
                     .unwrap_or(candidate)
                     .clone()
@@ -520,7 +519,7 @@ fn amend(
     let moves = next
         .resend_at(
             fingerprint,
-            resent_changes(ticket, import, aliases)?,
+            resent_changes(ticket, import, aliases, previous)?,
             setup.now,
         )?
         .ok_or_else(|| DomainError::Rule {
@@ -874,7 +873,8 @@ impl RegisterTicketUseCase {
         let changes = resent_changes(
             &ticket,
             import,
-            &provisional(&candidates, &ticket, &previous),
+            &provisional(&candidates, &previous),
+            &previous,
         )?;
         match ticket.clone().resend_at(&fingerprint, changes, setup.now) {
             Ok(Some(_)) => {}
@@ -2622,9 +2622,7 @@ mod tests {
             .iter()
             .map(|change| change.field.as_str())
             .collect();
-        assert_eq!(waiting.len(), 2);
-        assert!(waiting.contains(&"gross_weight_kg"));
-        assert!(waiting.contains(&"tractor_plate"));
+        assert_eq!(waiting, ["gross_weight_kg"]);
         assert_eq!(event_ids(&world), ["e-1"]);
     }
 

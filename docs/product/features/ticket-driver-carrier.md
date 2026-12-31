@@ -53,9 +53,9 @@ Neither one moves grain or money, and the code of a driver or a carrier without 
 
 ### The site
 
-- **AC-5** Given 48213 in the stock, with its weight corrected by a person from 30.000 kg to 29.500 kg, when the scale sends it again with José as the only news, then José is there and the weight is still 29.500 kg. No reversal, nothing in "Para revisar", no "Corrigido", and the program gets a yes. The same for a plate, a producer or a date corrected by a person.
-- **AC-6** The same in any state of the stock, in a closed month or harvest, and with a note, contract, freight or payment linked. A driver a person chose stays: the fill-in only completes what is empty.
-- **AC-7** Given one sending with José and also another weight typed at the scale, then today's rule holds: José enters at once, and the weight waits in "Para revisar". (AC-23)
+- **AC-5** Given 48213 in the stock, with its weight corrected by a person from 30.000 kg to 29.500 kg, when the scale sends it again with José as the only news, then José is there and the weight is still 29.500 kg. No reversal, nothing in "Para revisar", no "Corrigido", and the program gets a yes. The same for a plate, a producer or a date corrected by a person, and when the scale renames, replaces or empties the driver.
+- **AC-6** The same in any state of the stock, in a closed month or harvest, and with a note, contract, freight or payment linked. A driver a person chose or took off stays as the person left it, whatever comes with it: the fill-in only completes what is empty.
+- **AC-7** Given one sending with José and also another weight typed at the scale, then today's rule holds: José enters at once, and the weight waits in "Para revisar". Only the weight: a plate a person corrected, sent again as before, stays corrected and doesn't wait. (AC-23)
 - **AC-8** Given code 7 linked once to Transportadora Exemplo, then "Registrar frete" on 48213 opens with it. Without the link it opens empty, as today. The old tickets bring many codes without a link at once, so in the list of codes the producers come first: only theirs hold tickets.
 - **AC-9** Given "Imprimir", then "Transportadora" comes right after "Motorista", only when the ticket has one: the registered name when the code is linked, else the scale's name, else the code. "Motorista" without a driver stays "—".
 - **AC-10** The names are personal data: never in logs, and with the ticket's rules of retention, audit and export. (AC-84)

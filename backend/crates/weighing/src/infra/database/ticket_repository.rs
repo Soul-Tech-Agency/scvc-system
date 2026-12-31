@@ -5035,18 +5035,22 @@ mod resend_tests {
         };
         let mut neither = current();
         neither.discounts[0].weight_kg = Decimal::from(451);
+        let mut half = pg.request();
+        half.scale_code = "48299".to_string();
         let before = tables(&pool).await;
 
-        let as_first_sent = send(&pg, pg.request()).await.unwrap();
-        let as_it_is_now = send(&pg, current()).await.unwrap();
-        assert_eq!(as_first_sent, (corrected.clone(), false));
-        assert_eq!(as_it_is_now, (corrected.clone(), false));
+        for repeated in [pg.request(), current(), half] {
+            let answered = send(&pg, repeated).await.unwrap();
+            assert_eq!(answered, (corrected.clone(), false));
+        }
         assert_eq!(tables(&pool).await, before);
 
-        let half = || {
-            let mut half = pg.request();
-            half.scale_code = "48299".to_string();
-            half
+        let other = || {
+            let mut other = current();
+            other.tractor_plate = Some("XYZ9A88".to_string());
+            other.trailer_plates = vec!["AAA1B22".to_string()];
+            other.discounts[0].weight_kg = Decimal::from(451);
+            other
         };
         let requested = published::<TicketStockRequested>(&pool).await.len();
         let refused = send(&pg, neither).await;
@@ -5080,7 +5084,7 @@ mod resend_tests {
 
         let waits = async || {
             matches!(
-                send(&pg, half()).await,
+                send(&pg, other()).await,
                 Err(UseCaseError::Conflict {
                     code: "ticket_in_stock",
                     ..

@@ -5,6 +5,7 @@ use axum::http::{Request, StatusCode};
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::InboxEntry;
+use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, PageRequest, UseCaseError};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -31,6 +32,9 @@ use crate::application::usecases::ticket::register::{
 };
 use crate::application::usecases::ticket::report_presence::{
     ReportScalePresenceRequest, ReportScalePresenceUseCase,
+};
+use crate::application::usecases::ticket::update::{
+    ParticipantChoice, UpdateTicketRequest, UpdateTicketUseCase,
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldValue};
@@ -509,6 +513,81 @@ async fn no_participant_name_is_copied_into_the_change_or_correction_history(poo
         assert!(!text.contains("Sigiloso"), "{text}");
     }
     assert!(stored.iter().any(|(text,)| text.contains("XYZ9A88")));
+}
+
+async fn correct_by_hand(bench: &Bench, request: UpdateTicketRequest) {
+    UpdateTicketUseCase::new(bench.pg.tickets(), bench.pg.sources())
+        .handle(&owner(bench.pg.company_id()), request)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_the_new_weight_waits_and_the_producer_and_plate_of_a_person_stay(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench
+        .pg
+        .import(weight("9001", 33_000, "e-1", &bench.pg))
+        .await;
+    let mut other = weight("9002", 33_000, "e-2", &bench.pg);
+    other.participants[0].external_id = "16".to_string();
+    other.participants[0].name = "Ana".to_string();
+    let other = bench.pg.import(other).await;
+    let ana = other.participant(PartnerType::Producer).unwrap().alias_id();
+    correct_by_hand(
+        &bench,
+        UpdateTicketRequest {
+            tractor_plate: Some(Some("XYZ9A88".to_string())),
+            participants: vec![ParticipantChoice {
+                partner_type: PartnerType::Producer,
+                alias_id: Some(ana),
+            }],
+            ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+        },
+    )
+    .await;
+
+    let mut request = weight("9001", 33_100, "e-3", &bench.pg);
+    request.participants[1].name = "JOSÉ".to_string();
+    in_stock(bench.send(request).await);
+
+    let stored = bench.pg.stored(ticket.id()).await;
+    let role = |partner_type| stored.participant(partner_type).unwrap();
+    assert_eq!(role(PartnerType::Producer).alias_id(), ana);
+    assert_eq!(role(PartnerType::Driver).name(), Some("JOSÉ"));
+    assert_eq!(stored.tractor_plate().unwrap().as_str(), "XYZ9A88");
+    let waiting = stored.pending_scale_change().unwrap().changes();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].field, "gross_weight_kg");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_correction_older_than_the_history_stays_when_only_the_driver_changes(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    correct_by_hand(
+        &bench,
+        UpdateTicketRequest {
+            tractor_plate: Some(Some("XYZ9A88".to_string())),
+            ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+        },
+    )
+    .await;
+    sqlx::query("UPDATE weighing.ticket_corrections SET changes = NULL")
+        .execute(&bench.pg.pool)
+        .await
+        .unwrap();
+
+    let mut request = weight("9001", 33_000, "e-2", &bench.pg);
+    request.participants[1].name = "JOSÉ".to_string();
+    let sent = bench.send(request).await.unwrap().data;
+
+    assert_eq!(
+        sent.participant(PartnerType::Driver).unwrap().name(),
+        Some("JOSÉ")
+    );
+    assert_eq!(sent.tractor_plate().unwrap().as_str(), "XYZ9A88");
+    assert!(sent.pending_scale_change().is_none());
 }
 
 #[sqlx::test(migrations = false)]
