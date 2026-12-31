@@ -319,9 +319,9 @@ impl GetTitleUseCase {
         self
     }
 
-    /// Lets the tests offer the credit while a release has it off.
-    pub fn allowing_credit(mut self) -> Self {
-        self.credit_active = true;
+    /// As a release that has the customer's credit off.
+    pub fn without_credit(mut self) -> Self {
+        self.credit_active = false;
         self
     }
 }

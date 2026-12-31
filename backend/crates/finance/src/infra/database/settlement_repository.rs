@@ -257,6 +257,10 @@ impl SettlementRepository for PgSettlementRepository {
         )
     }
 
+    async fn open_partner_credits(&self, company_id: Uuid) -> Result<i64, RepositoryError> {
+        super::partner_credits::open_total(&self.pool, company_id).await
+    }
+
     async fn find(
         &self,
         company_id: Uuid,

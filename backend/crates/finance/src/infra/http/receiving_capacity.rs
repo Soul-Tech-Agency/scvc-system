@@ -162,6 +162,8 @@ pub struct ReceivingCapacityData {
     /// What the cards owe, card by card, never below zero
     #[schema(required = true)]
     cash_on_cards: Option<i64>,
+    /// What is left of the customers' credits: in `cash`, but theirs to use or get back
+    customer_credits: i64,
     #[schema(example = 6_000_000)]
     receivable_titles: i64,
     #[schema(example = 24_200_000)]
@@ -194,6 +196,7 @@ impl From<ReceivingCapacity> for ReceivingCapacityData {
             cash: figures.cash,
             cash_in_accounts: figures.cash_in_accounts,
             cash_on_cards: figures.cash_on_cards,
+            customer_credits: figures.customer_credits,
             receivable_titles: figures.receivable_titles,
             contracts_to_deliver: figures.contracts_to_deliver,
             receivable: figures.receivable,
@@ -238,7 +241,7 @@ pub struct ReceivingCapacityBody {
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "How much grain the company can still receive from third parties, computed now: `cash` (every account, each in `accounts`) + `receivable` (`receivable_titles`, the open receivables of sales and fixations, plus `contracts_to_deliver`, the priced part the open sale contracts still have to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams", body = ReceivingCapacityBody),
+        (status = 200, description = "How much grain the company can still receive from third parties, computed now: `cash` (every account, each in `accounts`) − `customer_credits` (what is left of the customers' credits) + `receivable` (`receivable_titles`, the open receivables of sales and fixations, plus `contracts_to_deliver`, the priced part the open sale contracts still have to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams", body = ReceivingCapacityBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `receiving_capacity:read` (`forbidden`)", body = ErrorBody),
@@ -270,6 +273,7 @@ mod tests {
             cash: 0,
             cash_in_accounts: None,
             cash_on_cards: None,
+            customer_credits: 0,
             receivable_titles: 0,
             contracts_to_deliver: 0,
             receivable: 0,

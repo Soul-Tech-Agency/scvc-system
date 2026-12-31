@@ -9,7 +9,7 @@ use super::corrupt;
 use super::credit_card_repository::company_bills;
 use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
-    is_open, is_own_category, is_past_due, is_payroll_title, left_value, open_amount,
+    is_open, is_own_category, is_past_due, is_payroll_title, left_value, open_amount, open_credits,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
@@ -336,7 +336,9 @@ const RECEIVING_CAPACITY_TOTALS: &str = concat!(
        GROUP BY p.product_id
      )
      SELECT ((SELECT amount FROM cash) + (SELECT amount FROM titles)
-             + (SELECT amount FROM to_deliver)
+             + (SELECT amount FROM to_deliver) - ",
+    open_credits!(),
+    "
              - (SELECT COALESCE(SUM(div(o.quantity * b.price_per_sack + 30000, 60000)), 0)
                 FROM owed o JOIN board b USING (product_id)))::bigint AS capacity,
             ARRAY(SELECT DISTINCT o.product_id FROM owed o

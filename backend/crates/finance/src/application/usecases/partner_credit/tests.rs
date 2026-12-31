@@ -9,6 +9,9 @@ use super::*;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::undo_sale;
 use crate::application::usecases::fixtures::{Kit, date};
+use crate::application::usecases::receiving_capacity::{
+    ReceivingCapacityRequest, ReceivingCapacityUseCase,
+};
 use crate::application::usecases::reversal::asked_by;
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
@@ -107,8 +110,8 @@ async fn keep(
         .asking_refund_proof()
         .stating_correction(Some(false))
         .keeping_as_credit(true);
-    if active {
-        usecase = usecase.allowing_credit();
+    if !active {
+        usecase = usecase.without_credit();
     }
     usecase
         .handle(
@@ -124,7 +127,6 @@ async fn keep(
 
 async fn read(kit: &Kit, actor: &Actor, title: &Title) -> GetTitleResponse {
     GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .allowing_credit()
         .handle(actor, GetTitleRequest { id: title.id() })
         .await
         .unwrap()
@@ -321,11 +323,12 @@ async fn no_credit_is_kept_while_the_release_has_it_off() {
     let paid = sold(&kit).await;
     let commits = kit.store.commits();
 
-    let result = keep(&kit, &kit.owner(), &paid.settlement, CUSTOMER_CREDIT_ACTIVE).await;
+    let result = keep(&kit, &kit.owner(), &paid.settlement, false).await;
 
     assert_eq!(code(result), "customer_credit_unavailable");
     assert_nothing_changed(&kit, commits);
     let shown = GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .without_credit()
         .handle(
             &kit.owner(),
             GetTitleRequest {
@@ -476,7 +479,6 @@ async fn use_credit(
     amount: i64,
 ) -> Result<PartnerCreditMove, UseCaseError> {
     UseCreditUseCase::new(kit.repositories.clone())
-        .allowing_credit()
         .handle(
             actor,
             UseCreditRequest {
@@ -552,6 +554,33 @@ async fn a_credit_pays_a_part_of_a_new_bill_and_no_money_moves() {
     let after = action.after.unwrap();
     assert_eq!(after["balance_before"], 1_000);
     assert_eq!(after["balance_after"], 400);
+}
+
+#[tokio::test]
+async fn what_is_left_of_a_credit_is_not_money_to_receive_grain() {
+    let kit = Kit::new();
+    let (credit_id, next) = credited(&kit, 5_000).await;
+    let figures = async || {
+        ReceivingCapacityUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), ReceivingCapacityRequest)
+            .await
+            .unwrap()
+            .data
+    };
+
+    let kept = figures().await;
+    use_credit(&kit, &kit.owner(), credit_id, &next, 600)
+        .await
+        .unwrap();
+    let used = figures().await;
+
+    assert_eq!(
+        (kept.cash, kept.receivable, kept.customer_credits),
+        (1_000, 1_000, 1_000)
+    );
+    assert_eq!(kept.capacity, Some(1_000));
+    assert_eq!((used.cash, used.customer_credits), (1_000, 400));
+    assert_eq!(used.capacity, Some(1_600));
 }
 
 #[tokio::test]
@@ -640,7 +669,6 @@ async fn using_asks_who_settles_and_undoing_or_returning_who_reverses_always_on_
     let give_back = async |actor: &Actor| {
         let request = return_request(credit_id, account.id(), 100);
         ReturnCreditUseCase::new(kit.repositories.clone())
-            .allowing_credit()
             .handle(actor, request)
             .await
     };
@@ -700,6 +728,7 @@ async fn while_the_release_has_it_off_nothing_new_is_made_and_what_was_made_is_u
     let account = kit.account("Banco", 0);
 
     let used = UseCreditUseCase::new(kit.repositories.clone())
+        .without_credit()
         .handle(
             &kit.owner(),
             UseCreditRequest {
@@ -711,6 +740,7 @@ async fn while_the_release_has_it_off_nothing_new_is_made_and_what_was_made_is_u
         )
         .await;
     let returned = ReturnCreditUseCase::new(kit.repositories.clone())
+        .without_credit()
         .handle(&kit.owner(), return_request(credit_id, account.id(), 100))
         .await;
 
@@ -734,7 +764,6 @@ async fn a_closed_month_refuses_the_use_its_undoing_and_the_return() {
 
     let used = use_credit(&kit, &kit.owner(), credit_id, &next, 100).await;
     let returned = ReturnCreditUseCase::new(kit.repositories.clone())
-        .allowing_credit()
         .handle(&kit.owner(), return_request(credit_id, account.id(), 100))
         .await;
 
@@ -753,7 +782,6 @@ async fn a_return_is_not_dated_before_the_money_came_in_nor_after_today() {
 
     for returned_on in [date("2026-04-09"), today() + chrono::Duration::days(1)] {
         let result = ReturnCreditUseCase::new(kit.repositories.clone())
-            .allowing_credit()
             .handle(
                 &kit.owner(),
                 ReturnCreditRequest {
@@ -779,7 +807,6 @@ async fn another_company_neither_uses_returns_nor_undoes_the_credit() {
 
     let used = use_credit(&kit, &stranger, credit_id, &next, 100).await;
     let returned = ReturnCreditUseCase::new(kit.repositories.clone())
-        .allowing_credit()
         .handle(&stranger, return_request(credit_id, account.id(), 100))
         .await;
 

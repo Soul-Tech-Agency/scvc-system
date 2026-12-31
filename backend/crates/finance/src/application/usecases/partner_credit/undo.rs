@@ -62,10 +62,11 @@ impl UndoCreditMoveUseCase {
         entry.undo(user_id, reason.as_str());
 
         let mut changes = Changes::default();
-        match entry.target {
+        let readers = match entry.target {
             CreditMoveTarget::Use { offset_id } => {
                 self.reopen(&entry, offset_id, user_id, reason.as_str(), &mut changes)
                     .await?;
+                "title:read"
             }
             CreditMoveTarget::Return { transaction_id, .. } => {
                 let mut transaction = self
@@ -76,8 +77,9 @@ impl UndoCreditMoveUseCase {
                     .ok_or(UseCaseError::NotFound("transaction"))?;
                 transaction.remove();
                 changes.transactions.push(Stored::Changed(transaction));
+                "transaction:read"
             }
-        }
+        };
         let action = ActionPerformed::new(
             actor,
             "finance.partner_credit.undo",
@@ -98,7 +100,7 @@ impl UndoCreditMoveUseCase {
             "balance_after": line.balance() + entry.amount,
         }))
         .personal_fields(["/reversal_reason"])
-        .read_permission("title:read")
+        .read_permission(readers)
         .subject_ids([line.credit.partner_id]);
         changes.actions.push(action);
         changes

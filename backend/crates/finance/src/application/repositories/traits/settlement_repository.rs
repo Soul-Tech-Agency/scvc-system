@@ -286,6 +286,9 @@ pub trait SettlementRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<PartnerCreditLine>, RepositoryError>;
 
+    /// What is left of the company's customer credits together.
+    async fn open_partner_credits(&self, company_id: Uuid) -> Result<i64, RepositoryError>;
+
     /// The members who recorded an encontro or entered its payable.
     async fn encontro_authors(
         &self,

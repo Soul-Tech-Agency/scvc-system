@@ -15,9 +15,9 @@ pub mod give_back;
 pub mod undo;
 pub mod use_on_bill;
 
-/// On only in a release after the one that first reads the used and the returned credit: the version
-/// before that one can't read their rows, and there would be no way back.
-pub const CUSTOMER_CREDIT_ACTIVE: bool = false;
+/// Off, no credit is kept, used or returned, and what was done is still undone. A version that
+/// can't read the rows of a use or of a return never comes back over this one.
+pub const CUSTOMER_CREDIT_ACTIVE: bool = true;
 
 const ON_SCREEN: &str =
     "Só uma pessoa, na tela, pode deixar, usar ou devolver o crédito do cliente.";

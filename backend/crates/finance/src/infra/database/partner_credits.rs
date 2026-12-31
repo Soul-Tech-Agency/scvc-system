@@ -4,6 +4,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
+use super::figure_rules::open_credits;
 use crate::application::repositories::traits::settlement_repository::{
     CreditMoveLine, PartnerCreditLine,
 };
@@ -249,6 +250,16 @@ pub(super) async fn forget_reasons(
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// What is left of every credit of the company.
+pub(super) async fn open_total(pool: &PgPool, company_id: Uuid) -> Result<i64, RepositoryError> {
+    Ok(
+        sqlx::query_scalar(concat!("SELECT ", open_credits!(), "::bigint"))
+            .bind(company_id)
+            .fetch_one(pool)
+            .await?,
+    )
 }
 
 /// The credits of a partner, or the one asked, each with what was done with it.

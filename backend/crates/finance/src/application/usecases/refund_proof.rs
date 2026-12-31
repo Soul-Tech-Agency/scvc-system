@@ -380,7 +380,6 @@ mod tests {
         let (_, settlement) = paid(&kit, TitleOrigin::Sale(Uuid::now_v7())).await;
 
         let result = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .allowing_credit()
             .keeping_as_credit(true)
             .stating_no_money_moved(true)
             .handle(
