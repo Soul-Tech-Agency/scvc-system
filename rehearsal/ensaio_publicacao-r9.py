@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Ensaio 9: o 8 mais o que as chaves ligadas na versao grande gravam, a fixacao usada excluida, a pagina da
-fazenda e o que entrou na 46c, na 47k, na 47t, na 48d, na 51e e na 51i. A imagem que nao baixou tenta de novo.
+fazenda, o que entrou na 46c, na 47k, na 47t, na 48d, na 51e, na 51i, na 53e e na 55d, e o que a volta-r16 trouxe. A
+imagem que nao baixou tenta de novo.
 SO NA NUVEM.
 
   python3 ensaio_publicacao-r9.py --antiga A --nova N --volta V --pasta PASTA_NOVA
@@ -8,13 +9,18 @@ SO NA NUVEM.
 
 Cada grupo de chave so roda se ela estiver ligada na nova. Ver LEIA-r9.md.
 """
+import contextlib
 import datetime as dt
+import email
 import hashlib
 import hmac
 import importlib.util
+import io
+import json
 import re
 import sys
 import uuid
+import xml.etree.ElementTree as arvore
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -25,8 +31,8 @@ r7, r1 = r8.r7, r8.r7.r1
 Parada, T, MOTIVO = r8.Parada, r8.T, r8.MOTIVO
 APAGADO = "Removido a pedido do titular"
 
-r7.NOVA = "b371276192898dc9d34f6b87cf1168aa11626019"
-r7.VOLTA = "c41e37855bbc866ddc86a134a219d3b745275970"
+r7.NOVA = "b5e6f066647fee25b54628769b58675a34708733"
+r7.VOLTA = "bcc8882e8cf47c755d0a8ba33d8ee08965b6e873"
 
 FASES = ("nova", "volta", "ida")
 GRUPOS = {
@@ -44,7 +50,7 @@ GRUPOS = {
         "ida de novo: o contrato por valor traz a carga da volta e volta a ser alterado")),
     "QUANTITY_OR_VALUE_OPEN": ("formulario", (
         "nova: formulário com \"Quantidade ou valor\" imprime o contrato por valor",
-        "volta: o mesmo formulário imprime o contrato por valor")),
+        "volta: o contrato por valor é emitido no mesmo formulário e num feito lá, e os dois arquivos abrem")),
     "REVERSAL_REASON_REQUIRED": ("motivo", (
         "nova: lançamento do extrato só é desfeito com motivo",
         "volta: o extrato mostra só o que vale, e um lançamento é desfeito sem motivo, como hoje",
@@ -102,6 +108,32 @@ OUTRA_SAFRA = (
     "nova: saída relançada em outra safra só entra com o motivo, que fica no histórico",
     "volta: a troca de safra é feita sem motivo, como hoje, e o motivo dado na nova continua no histórico",
     "ida de novo: a saída trocada na volta está na outra safra, e só sai dela com o motivo")
+PEDIDO = (
+    "nova: pedido de compra aprovado, com quem aprovou, o valor e a observação",
+    "volta: lê o pedido aprovado igual, e aprova outro",
+    "ida de novo: os dois pedidos aprovados estão iguais")
+VIA = (
+    "nova: contrato com a via assinada enviada, e ela abre com os mesmos bytes",
+    "volta: o contrato é removido lá, sem motivo, e a via assinada continua no banco",
+    "ida de novo: ele está em \"Removidos\" sem motivo, volta para a lista, e a via abre com os mesmos bytes")
+LIMITES = (
+    "nova: o 4º pedido de excluir companhia em 24 horas é recusado, e a nota com 17 namespaces também",
+    "volta: as recusas são iguais às da nova, e os pedidos feitos nela contam")
+DIAS = (
+    "nova: rotina de todo dia, com a execução de hoje",
+    "volta: a rotina passa a ser de 9 dias atrás, mudada no banco, e lá nenhuma execução é criada",
+    "ida de novo: são criadas a de hoje e as dos 6 dias anteriores, e nenhuma mais antiga")
+ROTINA = (
+    "nova: rotina com dois itens, concluída hoje com um deles sem marcar",
+    "volta: as rotinas não existem, e as outras páginas da fazenda abrem iguais, com a observação da rotina",
+    "ida de novo: a mesma execução de hoje, com as mesmas marcas e a mesma observação, e nenhuma outra")
+DESCARTAVEL = (
+    "nova: companhia descartável com uma rotina, a execução de hoje e uma observação dela",
+    "volta: a companhia é excluída, e nada fica nas sete tabelas das rotinas")
+DA_NOTA = (
+    "nova: compra aberta de uma nota recebida fica ligada a ela, e a nota não abre uma segunda",
+    "volta: as duas compras abertas de nota e as notas delas são lidas iguais, e uma compra é desfeita lá",
+    "ida de novo: a nota da compra desfeita na volta abre outra, e a da que vale continua recusada")
 # (linha em que entrou, a migracao que diz se a nova a tem, os grupos dela)
 POR_LINHA = (
     ("46c", "inventory/migrations/20270310110000_add_products_package_grams",
@@ -110,24 +142,35 @@ POR_LINHA = (
      {"retiradas": RETIRADAS, "navegador": NAVEGADOR}),
     ("47t", "finance/migrations/20270309100000_add_withholding_guides", {"lista_guias": LISTA_GUIAS}),
     ("48d", "inventory/migrations/20270312100000_add_movements_input_receipt", {"recebimento": RECEBIMENTO}),
-    ("51e", "finance/migrations/20270310100000_add_contracts_removal_reason", {"removido": REMOVIDO}))
+    ("51e", "finance/migrations/20270310100000_add_contracts_removal_reason", {"removido": REMOVIDO}),
+    ("53e", "tasks/migrations/20270313100000_create_routines",
+     {"dias": DIAS, "rotina": ROTINA, "descartavel": DESCARTAVEL}),
+    ("55d", "finance/migrations/20270312100000_create_purchase_fiscal_notes", {"da_nota": DA_NOTA}))
 SAIDAS, CAPACIDADE = "/movements/at-grain-merchants", "/finance/reports/receiving-capacity"
 TROCA = "motivo da troca de safra"
-# o que entrou sem migracao: (grupo, itens, o texto que diz se a nova o tem, onde ele esta)
-POR_TEXTO = (("fazenda", FAZENDA, f'"{SAIDAS}"', "backend/openapi.json"),
-             ("outra_safra", OUTRA_SAFRA, TROCA, "backend/crates/weighing/src"))
+# o que entrou sem migracao: (grupo, itens, a versao que tem de ter o texto, o texto, onde ele esta)
+POR_TEXTO = (("fazenda", FAZENDA, "NOVA", f'"{SAIDAS}"', "backend/openapi.json"),
+             ("outra_safra", OUTRA_SAFRA, "NOVA", TROCA, "backend/crates/weighing/src"),
+             ("via", VIA, "VOLTA", "removing_the_contract_keeps_its_attachments", "backend/crates/finance/src"),
+             ("limites", LIMITES, "VOLTA", "company_purge_day_limit", "backend/crates/party/src"))
 A_ESPERA, SEM_SALARIO = "/purchase-withholdings/waiting-for-note", "title_without_salary:read"
 SEM_VENDA, GUIAS_DO_MES = "/company-withdrawals", "/purchase-withholdings/guides"
 PREMIO, RETIDO, EMBALAGEM = 50_000, 3_000, 20_000  # R$ 500,00; 1,5% de uma compra de R$ 2.000,00; 20 kg
 V_PAGINAS = "volta: as páginas e listas do que as chaves gravaram abrem"
 VALOR, SACA_FIXA = 5_000_000, 13_000  # centavos: contrato de R$ 50.000,00 a R$ 130,00 a saca
 A_FIXAR, SACAS = 18 * T, 300  # a carga do contrato a fixar; a comissao e de 1%
-FORMULARIO = {
-    "format": 1, "kind": "document", "data_source": "sale_contract", "partner_role": "buyer", "free_fields": [],
-    "body": [{"type": "paragraph", "align": "left", "content": [
-        {"type": "text", "text": "Combinado: "}, {"type": "variable", "key": "contract.quantity_or_value"}]}],
-    "signatures": None,
-}
+COM_ARQUIVOS = {"ENSAIO_AMBIENTE": "development", "S3_ENDPOINT": "http://rustfs:9000"}
+PDF = b"%PDF-1.4\n% via assinada inventada\n%%EOF\n"
+EMITENTE = "45723174000110"  # de todas as notas inventadas
+DOCUMENTOS = ("22.333.444/0001-81", "22.333.555/0001-98", "22.333.666/0001-02", "22.333.777/0001-00")
+PEDIDOS_DEMAIS = "Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo mais tarde."
+XML_RECUSADO = "Não foi possível ler o XML da nota. Envie o XML de uma NF-e ou de um CT-e."
+RECUSAS = [(429, "company_purge_day_limit", None, PEDIDOS_DEMAIS),
+           (422, "invalid", "number", "O número não confere com o XML da nota."), (422, "invalid", "xml", XML_RECUSADO)]
+# (tabela das rotinas, a coluna que a liga a rotina ou a execucao, as linhas de uma rotina do ensaio com uma observacao)
+LINHAS = (("routines", "id", 1), ("routine_responsibles", "routine_id", 1), ("routine_items", "routine_id", 2),
+          ("routine_runs", "routine_id", 1), ("routine_run_responsibles", "run_id", 1),
+          ("routine_run_items", "run_id", 2), ("routine_run_observations", "run_id", 1))
 
 TENTATIVAS, ESPERA = 3, 60  # segundos
 REDE = re.compile(r"unexpected status|(?<![\w.:])(?:429|50[234])(?![\w:]|\.\d)|TLS handshake timeout|i/o timeout|"
@@ -141,6 +184,44 @@ def ligadas(texto):
     """{chave: "ligado" | "desligado"}. A que saiu do codigo ficou ligada para sempre."""
     return {chave: "ligado" for chave in GRUPOS} | {
         chave: "ligado" if valor == "true" else "desligado" for chave, valor in DEFINICAO.findall(texto)}
+
+
+def formulario(campo):
+    """A definicao de um documento de contrato de venda que so tem esse campo."""
+    return {
+        "format": 1, "kind": "document", "data_source": "sale_contract", "partner_role": "buyer", "free_fields": [],
+        "body": [{"type": "paragraph", "align": "left", "content": [
+            {"type": "text", "text": "Combinado: "}, {"type": "variable", "key": campo}]}],
+        "signatures": None,
+    }
+
+
+def chave_da_nota(dia, numero):
+    """A chave de acesso de uma NF-e inventada, com o digito dela."""
+    chave = f"41{dia:%y%m}{EMITENTE}55001{numero:09d}1{numero:08d}"
+    resto = sum(int(d) * (2 + i % 8) for i, d in enumerate(reversed(chave))) % 11
+    return f"{chave}{0 if resto < 2 else 11 - resto}"
+
+
+def nota_xml(dia, namespaces):
+    """Uma NF-e inventada, de numero 1, com tantos namespaces declarados: a raiz ja declara o primeiro."""
+    mais = "".join(f'<obs xmlns:e="urn:ensaio:{n}"/>' for n in range(namespaces - 1))
+    return ('<?xml version="1.0" encoding="UTF-8"?><NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe '
+            f'versao="4.00" Id="NFe{chave_da_nota(dia, 1)}"><ide><cUF>41</cUF><mod>55</mod>'
+            f"<serie>1</serie><nNF>1</nNF><dhEmi>{dia}T08:00:00-03:00</dhEmi><tpNF>1</tpNF><tpAmb>1</tpAmb></ide>"
+            f"<emit><CNPJ>{EMITENTE}</CNPJ><xNome>Fornecedor Inventado</xNome></emit>"
+            f"<dest><CNPJ>11222333000181</CNPJ><xNome>Cerealista Ensaio Um</xNome></dest>"
+            f"<total><ICMSTot><vNF>1234.56</vNF></ICMSTot></total><infAdic>{mais}</infAdic></infNFe></NFe>").encode()
+
+
+def multiparte(campo, tipo, dados, **textos):
+    """(tipo, corpo) do envio de um arquivo, com os textos antes dele, como um navegador manda."""
+    limite = uuid.uuid4().hex
+    partes = [(f'name="{nome}"', texto.encode()) for nome, texto in textos.items()]
+    partes.append((f'name="{campo}"; filename="arquivo"\r\nContent-Type: {tipo}', dados))
+    corpo = b"".join(f"--{limite}\r\nContent-Disposition: form-data; {cabeca}\r\n\r\n".encode() + conteudo + b"\r\n"
+                     for cabeca, conteudo in partes)
+    return f"multipart/form-data; boundary={limite}", corpo + f"--{limite}--\r\n".encode()
 
 
 def baixa_imagem(comando):
@@ -172,12 +253,12 @@ def insiste(roda):
 class Estado(r8.Estado):
     def prepara(self):
         super().prepara()
-        self.grupos = [("fixacao", FIXACAO)]
-        for nome, itens, texto, onde in POR_TEXTO:
-            if r7.git("grep", "-qF", texto, r1.NOVA, "--", onde).returncode == 0:
+        self.grupos = [("fixacao", FIXACAO), ("pedido", PEDIDO)]
+        for nome, itens, versao, texto, onde in POR_TEXTO:
+            if r7.git("grep", "-qF", texto, getattr(r1, versao), "--", onde).returncode == 0:
                 self.grupos.append((nome, itens))
             else:
-                self.nota(f"{texto} não existe na nova: parte pulada: {nome}")
+                self.nota(f"{texto} não existe na {versao.lower()}: parte pulada: {nome}")
         for linha, marca, grupos in POR_LINHA:
             if r7.git("cat-file", "-e", f"{r1.NOVA}:backend/crates/{marca}.up.sql").returncode == 0:
                 self.grupos += grupos.items()
@@ -206,6 +287,48 @@ class Estado(r8.Estado):
             if n < len(itens) and itens[n] not in self.recusadas:
                 self.tenta(itens if n == 0 else itens[n:n + 1], getattr(self, f"{FASES[n]}_{nome}"))
 
+    # ---------- a api com arquivos ----------
+
+    def inventa_ambiente(self):
+        super().inventa_ambiente()
+        override, ajustes = self.pasta / "override.yml", self.pasta / "env"
+        override.write_text(override.read_text().replace(
+            "  api:\n", "  api:\n    environment:\n      APP_ENV: ${ENSAIO_AMBIENTE:?}\n", 1))
+        ajustes.write_text(ajustes.read_text() + "ENSAIO_AMBIENTE=production\n")
+
+    @contextlib.contextmanager
+    def com_arquivos(self, rotulo):
+        """So a api sobe de novo, com o armazenamento deste compose, e depois volta como estava: as trocas sao com os
+        ajustes de producao, que pedem um endereco https."""
+        ajustes = self.pasta / "env"
+        de_sempre = ajustes.read_text()
+        ficam = [linha for linha in de_sempre.splitlines() if linha.split("=", 1)[0] not in COM_ARQUIVOS]
+        ajustes.write_text("\n".join(ficam + [f"{nome}={valor}" for nome, valor in COM_ARQUIVOS.items()]) + "\n")
+        try:
+            self.recria_api(f"{rotulo}-com-arquivos")
+            yield
+        finally:
+            ajustes.write_text(de_sempre)
+            self.recria_api(f"{rotulo}-sem-arquivos")
+
+    def recria_api(self, rotulo):
+        self.compose(self.no_ar, "up", "-d", "--no-build", "--no-deps", "api", prazo=300, registro=f"{rotulo}-up.txt")
+        api = self.conteiner("api")
+        self.segue_log(rotulo, "api", api)
+        self.espera(180, "a api saudável", lambda: self.docker(
+            "inspect", "-f", "{{.State.Health.Status}}", api).strip() == "healthy")
+
+    def manda(self, empresa, metodo, caminho, tipo="application/json", corpo=None):
+        """(codigo, bytes), para o que nao e JSON na ida ou na volta."""
+        codigo, _, veio = self.http("api", metodo, caminho, corpo, {
+            "Origin": r1.base.SITE, "X-Forwarded-For": "203.0.113.7", "Cookie": self.sessao, "X-Company-Id": empresa,
+            "Content-Type": tipo})
+        return codigo, veio
+
+    def manda_arquivo(self, empresa, caminho, campo, tipo, dados, **textos):
+        codigo, veio = self.manda(empresa, "POST", caminho, *multiparte(campo, tipo, dados, **textos))
+        return codigo, json.loads(veio)
+
     # ---------- o que as chaves mudam nos ensaios de antes ----------
 
     def manual(self, placa, bruto, aprova=True, **mais):
@@ -230,8 +353,8 @@ class Estado(r8.Estado):
     def cria_dados(self):
         mes = super().cria_dados()
         for nomes, passo in ((("negativo",), self.prepara_cevada), (("fazenda",), self.prepara_vinculo),
-                             (("fixacao", "aprovacao", "valor", "formulario", "retiradas", "removido", "outra_safra"),
-                              self.prepara_sorgo)):
+                             (("fixacao", "aprovacao", "valor", "formulario", "retiradas", "removido", "outra_safra",
+                               "via"), self.prepara_sorgo)):
             itens = [item for nome, itens in self.grupos if nome in nomes for item in itens]
             if itens:
                 self.tenta(itens, passo)
@@ -487,17 +610,22 @@ class Estado(r8.Estado):
         finally:
             self.sessao = dono
 
-    def entra_de_novo(self, navegador=None):
-        """A pessoa do ensaio entra outra vez: a sessao, o cookie do navegador e o que ficou dele no banco."""
-        contato = {"contact": "pessoa@ensaio.invalid"}
-        self.com_cookie(None, lambda: self.api("POST", "/auth/codes", contato, aceita=(202,)))
-        guardado = self.espera(60, "o código de entrada no banco", lambda: self.sql(
-            f"SELECT code_hash FROM auth.login_codes WHERE user_id = '{self.pessoa}' AND used_at IS NULL "
+    def codigo_guardado(self, onde):
+        """O ultimo codigo de 6 digitos sem uso: o banco so tem o HMAC dele."""
+        guardado = self.espera(60, "o código no banco", lambda: self.sql(
+            f"SELECT code_hash FROM auth.login_codes WHERE {onde} AND used_at IS NULL "
             "ORDER BY created_at DESC LIMIT 1"))[0][0]
         codigo = next((c for c in (f"{n:06d}" for n in range(1_000_000)) if hmac.new(
             self.chave_dos_codigos, c.encode(), hashlib.sha256).hexdigest() == guardado), None)
         if codigo is None:
             raise Parada("nenhum código de 6 dígitos bate com o guardado")
+        return codigo
+
+    def entra_de_novo(self, navegador=None):
+        """A pessoa do ensaio entra outra vez: a sessao, o cookie do navegador e o que ficou dele no banco."""
+        contato = {"contact": "pessoa@ensaio.invalid"}
+        self.com_cookie(None, lambda: self.api("POST", "/auth/codes", contato, aceita=(202,)))
+        codigo = self.codigo_guardado(f"user_id = '{self.pessoa}'")
         _, cabeca, corpo = self.com_cookie(navegador and f"device={navegador}", lambda: self.api(
             "POST", "/auth/sessions", {**contato, "code": codigo}, inteiro=True))
         cookies = dict(c.split(";")[0].split("=", 1) for c in cabeca.get_all("Set-Cookie"))
@@ -603,16 +731,19 @@ class Estado(r8.Estado):
     def contratos(self, mais=""):
         return {c["id"]: c for c in self.api("GET", f"/contracts?per_page=100{mais}", empresa=self.f)}
 
+    def contrato_de_12_t(self):
+        return self.api("POST", "/contracts", self.venda_de_sorgo(
+            quantity=12 * T, pricing="fixed", price_per_sack=SACA_FIXA, payment_modality="on_delivery"),
+            empresa=self.f)["id"]
+
     def confere_removido(self):
         c = self.contratos("&status=removed").get(self.engano, {})
         veio = self.engano in self.contratos(), c.get("removal_reason"), bool(c.get("removed_by_name"))
         return [] if veio == (False, MOTIVO, True) else [f"(na lista, motivo em \"Removidos\", com o nome): {veio}"]
 
     def nova_removido(self):
-        """A via assinada entra no banco sem o arquivo: no ensaio nao ha onde guarda-lo."""
-        self.engano = self.api("POST", "/contracts", self.venda_de_sorgo(
-            quantity=12 * T, pricing="fixed", price_per_sack=SACA_FIXA, payment_modality="on_delivery"),
-            empresa=self.f)["id"]
+        """A via assinada entra so no banco: a que tem arquivo e a do contrato removido na volta."""
+        self.engano = self.contrato_de_12_t()
         self.sql("INSERT INTO finance.contract_attachments (id, company_id, contract_id, kind, content_type, "
                  f"size_bytes, sha256, uploaded_by, uploaded_at) VALUES ('{uuid.uuid4()}', '{self.f}', "
                  f"'{self.engano}', 'document', 'application/pdf', 1000, '{'a' * 64}', '{self.pessoa}', now())")
@@ -638,6 +769,311 @@ class Estado(r8.Estado):
         if veio != (True, None, False):
             erros.append(f"depois de voltar, (via assinada, motivo, em \"Removidos\"): {veio}")
         self.confere(REMOVIDO[2], erros, "de volta na lista, com a via assinada")
+
+    # ---------- contrato removido na volta, com a via assinada ----------
+
+    def abre_via(self):
+        codigo, veio = self.manda(self.f, "GET", f"/contracts/{self.com_via}/attachments/{self.via}")
+        return [] if (codigo, veio) == (200, PDF) else [f"a via respondeu {codigo}, com {len(veio)} bytes"]
+
+    def nova_via(self):
+        self.com_via = self.contrato_de_12_t()
+        with self.com_arquivos("via"):
+            codigo, veio = self.manda_arquivo(
+                self.f, f"/contracts/{self.com_via}/attachments", "file", "application/pdf", PDF)
+            if codigo != 201:
+                raise Parada(f"mandar a via respondeu {codigo}: {str(veio)[:300]}")
+            self.via = veio["data"]["id"]
+            erros = self.abre_via()
+        if self.contratos()[self.com_via]["signed"] is not True:
+            erros.append("na lista, o contrato está sem a via assinada")
+        self.confere(VIA[0], erros, f"201; na lista, com a via assinada; {len(PDF)} bytes iguais")
+
+    def volta_via(self):
+        caminho = f"/contracts/{self.com_via}"
+        self.pede_ok(self.f, "DELETE", caminho)
+        veio = self.pede(self.f, "GET", caminho)[0], self.conta_linhas(
+            f"finance.contract_attachments WHERE id = '{self.via}' AND removed_at IS NULL")
+        self.confere(VIA[1], [] if veio == (404, 1) else [f"(página, vias no banco): {veio}"],
+                     "200 sem motivo; depois, 404 na página e uma via no banco")
+
+    def ida_via(self):
+        c = self.contratos("&status=removed")[self.com_via]
+        erros = [f"motivo em \"Removidos\": {c['removal_reason']}"] if c.get("removal_reason") else []
+        self.pede_ok(self.f, "POST", f"/contracts/{self.com_via}/restore", {"version": c["version"]})
+        if self.contratos().get(self.com_via, {}).get("signed") is not True:
+            erros.append("não está na lista com a via assinada")
+        with self.com_arquivos("via-de-novo"):
+            erros += self.abre_via()
+        self.confere(VIA[2], erros, f"de volta na lista, com a via assinada; {len(PDF)} bytes iguais")
+
+    # ---------- compra aberta de uma nota recebida ----------
+
+    def recebe_nota(self, numero):
+        """So com o PDF, que fica no banco: a leitura dela nao pede o armazenamento de arquivos."""
+        codigo, veio = self.manda_arquivo(
+            self.f, "/invoices", "pdf", "application/pdf", PDF, kind="nfe", number=str(numero),
+            access_key=chave_da_nota(self.hoje, numero), issuer_name="Fornecedor Inventado", issuer_document=EMITENTE,
+            issued_on=self.hoje.isoformat(), total="200000")
+        if codigo != 201:
+            raise Parada(f"receber a nota respondeu {codigo}: {str(veio)[:300]}")
+        return veio["data"]["id"]
+
+    def na_compra(self, nota):
+        """O que a compra manda a mais. Sem o imposto que vem marcado: as contas da guia sao de outro grupo."""
+        return {"fiscal_invoice_id": nota, "withholding_tax_ids": [], "withholding_reason": MOTIVO}
+
+    def compra_da_nota(self, nota):
+        """(compra, movimento), quando a mensagem dela ja ligou a nota."""
+        compra, movimento = self.compra(self.vendedor, **self.na_compra(nota))
+        self.espera(120, "a nota ligada à compra", lambda: self.ligada_a(nota) == ("purchase", compra))
+        return compra, movimento
+
+    def ligada_a(self, nota):
+        n = self.api("GET", f"/invoices/{nota}", empresa=self.f)
+        return n["operation"], n["operation_id"]
+
+    def segunda_compra(self, nota):
+        return self.recusado("segunda compra da nota", "invoice_has_purchase", lambda: self.pede(
+            self.f, "POST", "/purchases", {
+                "producer_id": self.vendedor, "product_id": self.produto(), "quantity": T, "price_per_sack": 12_000,
+                "purchased_on": self.hoje.isoformat(), "spot_price": {}, **self.na_compra(nota)}))
+
+    def confere_nota_na_compra(self, compra, nota, numero):
+        veio = self.api("GET", f"/purchases/{compra}", empresa=self.f)["fiscal_note"]
+        return [] if veio == {"invoice_id": nota, "number": str(numero)} else [f"nota {numero} na compra: {veio}"]
+
+    def nova_da_nota(self):
+        self.vendedor = self.pessoa_nova("Produtor Exemplo da Nota", "producer", self.f)
+        self.movimento("entry", 4 * T, dono=self.vendedor)
+        self.nota_solta, self.nota_presa = self.recebe_nota(101), self.recebe_nota(102)
+        self.compra_desfeita, self.movimento_dela = self.compra_da_nota(self.nota_solta)
+        self.compra_firme = self.compra_da_nota(self.nota_presa)[0]
+        erros = self.confere_nota_na_compra(self.compra_desfeita, self.nota_solta, 101)
+        erros += self.confere_nota_na_compra(self.compra_firme, self.nota_presa, 102)
+        self.confere(DA_NOTA[0], erros + self.segunda_compra(self.nota_solta) + self.segunda_compra(self.nota_presa),
+                     "duas notas, cada uma com a compra dela; segunda compra, 422 invoice_has_purchase")
+
+    def volta_da_nota(self):
+        """As paginas sao as lidas ao chegar na volta, contra as guardadas na nova com o banco quieto."""
+        erros = []
+        for compra, nota in ((self.compra_desfeita, self.nota_solta), (self.compra_firme, self.nota_presa)):
+            aqui, na_nova = (veio[f"/purchases/{compra}"]["data"] for veio in (self.paginas_na_volta, self.paginas))
+            erros += self.diferencas(aqui, na_nova, "compra")
+            if self.ligada_a(nota) != ("purchase", compra):
+                erros.append("a nota não aparece ligada à compra dela")
+        self.pede_ok(self.f, "POST", f"/movements/{self.movimento_dela}/reverse", {})
+        self.espera(120, "a compra desfeita", lambda: self.api(
+            "GET", f"/purchases/{self.compra_desfeita}", empresa=self.f)["status"] == "canceled")
+        self.confere(DA_NOTA[1], erros, "páginas iguais, cada nota ligada; uma compra cancelada")
+
+    def ida_da_nota(self):
+        firme = f"/purchases/{self.compra_firme}"
+        erros = self.diferencas(self.paginas[firme]["data"], self.api("GET", firme, empresa=self.f), "compra")
+        erros += self.segunda_compra(self.nota_presa)
+        outra = self.compra_da_nota(self.nota_solta)[0]
+        erros += self.confere_nota_na_compra(outra, self.nota_solta, 101) + self.segunda_compra(self.nota_solta)
+        self.confere(DA_NOTA[2], erros, "a nota livre abre outra compra; a da que vale, 422 invoice_has_purchase")
+
+    # ---------- pedido de compra aprovado ----------
+
+    def aprova_pedido(self, item):
+        """Cadastra, escolhe a loja e aprova. Guarda a pagina dele, e devolve o que nao bate."""
+        caminho = "/purchase-requests/" + self.api("POST", "/purchase-requests", {
+            "item": item, "quantity": "2", "unit": "unit", "requested_by": "Pessoa do Ensaio"}, empresa=self.f)["id"]
+        self.pede_ok(self.f, "POST", caminho + "/choose", {"store_name": "Loja Exemplo", "amount": 45_000})
+        self.pede_ok(self.f, "POST", caminho + "/approve", {"note": "Pode comprar."})
+        self.aprovados[caminho] = pagina = self.api("GET", caminho, empresa=self.f)
+        decisao = pagina["approval"] or {}
+        veio = pagina["status"], *(decisao.get(c) for c in ("decision", "decided_by", "store_name", "amount", "note"))
+        certo = "approved", "approved", self.pessoa, "Loja Exemplo", 45_000, "Pode comprar."
+        return [] if veio == certo else [f"(situação, decisão, quem, loja, centavos, observação): {veio}"]
+
+    def confere_pedidos(self):
+        return [erro for caminho, antes in self.aprovados.items() for erro in self.diferencas(
+            antes, self.api("GET", caminho, empresa=self.f), "pedido")]
+
+    def nova_pedido(self):
+        self.aprovados = {}
+        self.pede_ok(self.f, "PATCH", "/procurement/settings", {"approval_required": True})
+        self.confere(PEDIDO[0], self.aprova_pedido("Pregos inventados"), "R$ 450,00 na Loja Exemplo, aprovado")
+
+    def volta_pedido(self):
+        erros = self.confere_pedidos()
+        self.confere(PEDIDO[1], erros + self.aprova_pedido("Parafusos inventados"), "página igual; outro aprovado")
+
+    def ida_pedido(self):
+        self.confere(PEDIDO[2], self.confere_pedidos(), "as duas páginas iguais")
+
+    # ---------- as recusas dos limites, e o que ja foi contado ----------
+
+    def pede_excluir(self, empresa):
+        return self.pede(empresa, "POST", "/company/purge", {"channel": "email"})
+
+    def alem_dos_limites(self):
+        """O 4o pedido de excluir, e a nota com 16 e com 17 namespaces: a primeira e lida, e o numero nao confere."""
+        respostas = [self.como_membro(lambda: self.pede_excluir(self.descartaveis[3]))] + [
+            self.manda_arquivo(self.f, "/invoices", "xml", "application/xml", nota_xml(self.hoje, n), number="999")
+            for n in (16, 17)]
+        return [(codigo, corpo.get("error") or {}) for codigo, corpo in respostas]
+
+    def nova_limites(self):
+        """A segunda pessoa cria e pede para excluir: os codigos e as companhias da primeira nao entram na conta."""
+        self.dona_delas = self.sql(f"SELECT user_id FROM party.members WHERE id = '{self.membro}'")[0][0]
+        self.descartaveis = self.como_membro(lambda: [self.api("POST", "/companies", {
+            "name": f"Fazenda Descartável {n}", "kind": "farm", "document": documento})["id"]
+            for n, documento in enumerate(DOCUMENTOS, 1)])
+        pedidos = self.como_membro(lambda: [self.pede_excluir(e)[0] for e in self.descartaveis[:3]])
+        erros = [] if pedidos == [202] * 3 else [f"os 3 primeiros pedidos responderam {pedidos}"]
+        self.recusas_na_nova = self.alem_dos_limites()
+        veio = [(codigo, *(e.get(c) for c in ("code", "field", "message"))) for codigo, e in self.recusas_na_nova]
+        self.confere(LIMITES[0], erros + ([] if veio == RECUSAS else [f"recusas: {veio}"]),
+                     "3 pedidos aceitos, o 4º com 429; nota com 16 lida, e com 17 recusada, 422")
+
+    def volta_limites(self):
+        antes, veio = self.conta_linhas("party.company_purge_requests"), self.alem_dos_limites()
+        depois = self.conta_linhas("party.company_purge_requests")
+        erros = [] if veio == self.recusas_na_nova else [f"recusas: {veio}, e não {self.recusas_na_nova}"]
+        if depois != antes:
+            erros.append(f"pedidos no banco: {antes} -> {depois}")
+        self.confere(LIMITES[1], erros, "as três respostas iguais; nenhum pedido a mais no banco")
+
+    # ---------- rotinas ----------
+
+    def execucoes(self, empresa, rotina):
+        return self.api("GET", f"/routine-runs?routine_id={rotina}&per_page=100", empresa=empresa)
+
+    def cria_rotina(self, empresa, titulo, quem):
+        """De todo dia, com dois itens, num setor so dela: (rotina, setor, a execucao de hoje)."""
+        def cria(caminho, corpo):
+            return self.api("POST", caminho, corpo, empresa=empresa)["id"]
+
+        area = cria("/areas", {"name": f"Área da {titulo}"})
+        setor = cria("/sectors", {"area_id": area, "name": f"Setor da {titulo}", "frequency_days": 7})
+        rotina = cria("/routines", {
+            "title": titulo, "area_id": area, "sector_id": setor, "recurrence": {"kind": "daily"},
+            "responsibles": [{"kind": "member", "id": quem}],
+            "items": [{"text": "Primeiro item"}, {"text": "Segundo item"}]})
+        feitas = self.execucoes(empresa, rotina)
+        if [e["day"] for e in feitas] != [self.hoje.isoformat()]:
+            raise Parada(f"a rotina nasceu com as execuções de {[e['day'] for e in feitas]}")
+        return rotina, setor, feitas[0]["id"]
+
+    def observa(self, empresa, setor, execucao):
+        """Enquanto a rota responde 404 para a execucao, a observacao e do setor, e a ligacao entra por SQL."""
+        corpo = {"situation": "ok", "text": "Tudo certo no setor inventado"}
+        codigo, veio = self.pede(empresa, "POST", "/observations", {**corpo, "routine_run_id": execucao})
+        if codigo == 201:
+            return veio["data"]["id"]
+        if codigo != 404:
+            raise Parada(f"observar a execução respondeu {codigo}: {str(veio)[:300]}")
+        observacao = self.api("POST", "/observations", {**corpo, "sector_id": setor}, empresa=empresa)["id"]
+        self.sql("INSERT INTO tasks.routine_run_observations (observation_id, run_id) "
+                 f"VALUES ('{observacao}', '{execucao}')")
+        return observacao
+
+    def confere_linhas(self, rotina, execucao, ficam=True):
+        """As linhas da rotina em cada uma das sete tabelas, ou nenhuma."""
+        ids = {"id": rotina, "routine_id": rotina, "run_id": execucao}
+        veio = [self.conta_linhas(f"tasks.{tabela} WHERE {coluna} = '{ids[coluna]}'") for tabela, coluna, _ in LINHAS]
+        certo = [quantas if ficam else 0 for *_, quantas in LINHAS]
+        return [] if veio == certo else [f"linhas nas sete tabelas: {veio}, e não {certo}"]
+
+    def nova_dias(self):
+        self.de_antes = self.cria_rotina(self.fazenda, "Rotina de antes", self.pessoa)[0]
+        self.confere(DIAS[0], [], "uma execução, a de hoje")
+
+    def volta_dias(self):
+        self.sql("BEGIN; UPDATE tasks.routines SET start_date = start_date - 9, applies_from = applies_from - 9, "
+                 f"created_at = created_at - interval '9 days' WHERE id = '{self.de_antes}'; "
+                 "UPDATE tasks.routine_runs SET day = day - 9, created_at = created_at - interval '9 days' "
+                 f"WHERE routine_id = '{self.de_antes}'; COMMIT;")
+        quantas = self.conta_linhas(f"tasks.routine_runs WHERE routine_id = '{self.de_antes}'")
+        self.confere(DIAS[1], [] if quantas == 1 else [f"{quantas} execuções no banco"], "só a de 9 dias atrás")
+
+    def ida_dias(self):
+        """O trabalho da nova faz todas as que faltam de uma vez, um minuto depois de ela subir."""
+        feitas = self.espera(180, "as execuções dos dias que faltavam", lambda: (
+            veio if len(veio := self.execucoes(self.fazenda, self.de_antes)) > 1 else None))
+        veio = sorted((self.hoje - dt.date.fromisoformat(e["day"])).days for e in feitas)
+        self.confere(DIAS[2], [] if veio == [*range(7), 9] else [f"há execuções de {veio} dias atrás"],
+                     "de hoje a 6 dias atrás, e a de 9; de 7 e de 8, nenhuma")
+
+    def paginas_da_fazenda(self):
+        """As linhas das tres listas, sem o que a observacao diz sobre a rotina: a volta a le como vistoria."""
+        listas = {c: self.api("GET", f"{c}?per_page=100", empresa=self.fazenda)
+                  for c in ("/areas", "/sectors", "/observations")}
+        for observacao in listas["/observations"]:
+            del observacao["record_of"]
+        return listas
+
+    def nova_rotina(self):
+        f = self.fazenda
+        self.rotina, setor, self.execucao = self.cria_rotina(f, "Rotina inventada", self.pessoa)
+        caminho = f"/routine-runs/{self.execucao}"
+        feito = self.api("GET", caminho, empresa=f)["items"][0]["item_id"]
+        self.pede_ok(f, "POST", caminho + "/conclude", {"checked_item_ids": [feito]})
+        caminhos = caminho, f"/observations/{self.observa(f, setor, self.execucao)}"
+        self.da_rotina = {c: self.api("GET", c, empresa=f) for c in caminhos}
+        pagina = self.da_rotina[caminho]
+        veio = pagina["status"], [i["checked"] for i in pagina["items"]], (pagina["concluded_by"] or {}).get("user_id")
+        erros = [] if veio == ("done", [True, False], self.pessoa) else [f"(situação, marcas, quem): {veio}"]
+        self.na_fazenda = self.paginas_da_fazenda()
+        self.confere(ROTINA[0], erros + self.confere_linhas(self.rotina, self.execucao),
+                     "concluída, com o primeiro item marcado e o segundo não")
+
+    def volta_rotina(self):
+        erros = self.diferencas(self.na_fazenda, self.paginas_da_fazenda(), "fazenda")
+        for caminho, certo in (("/routines", 404), ("/tasks", 200), (f"/tasks/summary?month={self.hoje:%Y-%m}", 200),
+                               (f"/daily-reports/{self.hoje}", 200)):
+            codigo = self.pede(self.fazenda, "GET", caminho)[0]
+            if codigo != certo:
+                erros.append(f"{caminho} respondeu {codigo}")
+        self.confere(ROTINA[1], erros, "404 nas rotinas; áreas, setores e observações iguais; tarefas e o dia abrem")
+
+    def ida_rotina(self):
+        erros = [erro for c, antes in self.da_rotina.items() for erro in self.diferencas(
+            antes, self.api("GET", c, empresa=self.fazenda), ID.sub("{id}", c))]
+        quantas = len(self.execucoes(self.fazenda, self.rotina))
+        if quantas != 1:
+            erros.append(f"{quantas} execuções")
+        self.confere(ROTINA[2], erros + self.confere_linhas(self.rotina, self.execucao),
+                     "execução e observação iguais; uma execução só, com as mesmas linhas no banco")
+
+    # ---------- companhia com rotina, excluida na volta ----------
+
+    def nova_descartavel(self):
+        e = self.descartaveis[0]
+
+        def monta():
+            rotina, setor, execucao = self.cria_rotina(e, "Rotina descartável", self.dona_delas)
+            self.observa(e, setor, execucao)
+            return rotina, execucao
+
+        self.some_com_ela = self.como_membro(monta)
+        self.confere(DESCARTAVEL[0], self.confere_linhas(*self.some_com_ela), "linhas nas sete tabelas")
+
+    def volta_descartavel(self):
+        """Pelo caminho de sempre, com o codigo e o arquivo que ela recebe antes. So a espera ate a data e pulada, e os
+        codigos da nova ficam para tras: sai um por minuto e cinco por hora para cada contato."""
+        e = self.descartaveis[0]
+        with self.com_arquivos("exclusao"):
+            self.sql("UPDATE auth.login_codes SET created_at = created_at - interval '2 hours' "
+                     f"WHERE user_id = '{self.dona_delas}'")
+            pedido = self.como_membro(lambda: self.api(
+                "POST", "/company/purge", {"channel": "email"}, empresa=e, aceita=(202,)))["id"]
+            codigo = self.codigo_guardado(f"purge_request_id = '{pedido}'")
+            self.como_membro(lambda: self.api("POST", "/auth/company-purge-confirmations", {
+                "purge_request_id": pedido, "code": codigo}))
+            self.espera(60, "a exclusão marcada", lambda: self.sql(
+                "UPDATE party.company_purge_requests SET purge_at = now() "
+                f"WHERE id = '{pedido}' AND status = 'scheduled' RETURNING 1"))
+            self.espera(300, "a companhia excluída", lambda: not self.conta_linhas(
+                f"party.companies WHERE id = '{e}'"), passo=5)
+            self.espera(120, "os outros módulos sem ela", lambda: not self.conta_linhas(
+                "outbox.events WHERE event_type = 'CompanyPurged'"))
+        self.confere(DESCARTAVEL[1], self.confere_linhas(*self.some_com_ela, ficam=False),
+                     "excluída com o código, como sempre; zero linhas nas sete")
 
     # ---------- saida relancada em outra safra ----------
 
@@ -936,21 +1372,39 @@ class Estado(r8.Estado):
         certo = veio["page_count"] == 1 and not (veio["missing"] or veio["invalid"] or veio["too_long"])
         return [] if certo else [f"páginas {veio['page_count']}, falta {veio['missing']}, inválido {veio['invalid']}"]
 
-    def nova_formulario(self):
+    def publica(self, nome, campo):
+        """O id do modelo feito e publicado com esse campo do contrato."""
         f, caminho = self.f, "/printable-forms/templates"
-        self.formulario = self.api("POST", caminho, {"kind": "document", "name": "Contrato por valor inventado"},
-                                   empresa=f)["id"]
-        caminho += f"/{self.formulario}"
+        modelo = self.api("POST", caminho, {"kind": "document", "name": nome}, empresa=f)["id"]
+        caminho += f"/{modelo}"
 
         def versao():
             return self.api("GET", caminho, empresa=f)["draft"]["row_version"]
 
-        self.pede_ok(f, "PUT", caminho + "/draft", {"definition": FORMULARIO, "row_version": versao()})
+        self.pede_ok(f, "PUT", caminho + "/draft", {"definition": formulario(campo), "row_version": versao()})
         self.pede_ok(f, "POST", caminho + "/publish", {"row_version": versao()})
+        return modelo
+
+    def emite(self, modelo):
+        """Emite o contrato por valor nesse modelo, e abre o arquivo que ficou guardado."""
+        feito = self.pede_ok(self.f, "POST", "/printable-forms/issued", {
+            "request_id": str(uuid.uuid4()), "template_id": modelo, "template_version": 1,
+            "record_id": self.contrato_valor, "free_values": {}}, aceita=(201,))["data"]
+        codigo, arquivo = self.manda(self.f, "GET", f"/printable-forms/issued/{feito['id']}/pdf")
+        certo = codigo == 200 and arquivo.startswith(b"%PDF-") and len(arquivo) == feito["file_size"]
+        return [] if certo else [f"o arquivo emitido respondeu {codigo}, com {len(arquivo)} bytes"]
+
+    def nova_formulario(self):
+        self.formulario = self.publica("Contrato por valor inventado", "contract.quantity_or_value")
         self.confere(GRUPOS["QUANTITY_OR_VALUE_OPEN"][1][0], self.imprime(), "uma página, sem nada faltando")
 
     def volta_formulario(self):
-        self.confere(GRUPOS["QUANTITY_OR_VALUE_OPEN"][1][1], self.imprime(), "uma página, sem nada faltando")
+        """"Quantidade ou valor" so se publica na nova: o modelo feito la leva o nome do comprador."""
+        erros, feito_la = self.imprime(), self.publica("Contrato feito na volta", "partner.name")
+        with self.com_arquivos("impressos"):
+            erros += self.emite(self.formulario) + self.emite(feito_la)
+        self.confere(GRUPOS["QUANTITY_OR_VALUE_OPEN"][1][1], erros,
+                     "uma página, sem nada faltando; dois documentos emitidos, e os dois arquivos abrem")
 
     # ---------- motivo ao desfazer um lancamento ----------
 
@@ -1114,7 +1568,7 @@ class Estado(r8.Estado):
         return caminhos + [f"/{rota}/{getattr(self, atributo)}" for rota, atributo in (
             ("contracts", "a_fixar"), ("sales", "carga_a_fixar"), ("tickets", "esperando"), ("tickets", "negado"),
             ("contracts", "contrato_valor"), ("printable-forms/templates", "formulario"), ("titles", "vendida"),
-            ("titles", "com_credito"))
+            ("titles", "com_credito"), ("purchases", "compra_desfeita"), ("purchases", "compra_firme"))
             if hasattr(self, atributo)]
 
     def guarda_paginas(self):
@@ -1146,16 +1600,22 @@ def mais_escritas():
               "/contracts", "/fixations", "/titles", "/settlements", "/transactions", "/partner-credits/{id}/use",
               "/partner-credits/{id}/return", modelo, modelo + "/{id}/publish", modelo + "/{id}/issue-preview",
               "/employee-payments", "/employee-payments/{id}/cancel", "/products", "/integration-keys",
-              "/sales/{id}/cancel", "/auth/codes", "/auth/sessions", "/input-purchases", "/partners")
-        + rotas("put", modelo + "/{id}/draft") + rotas("patch", "/contracts/{id}")
+              "/sales/{id}/cancel", "/auth/codes", "/auth/sessions", "/input-purchases", "/partners",
+              "/purchase-requests", "/purchase-requests/{id}/choose", "/purchase-requests/{id}/approve",
+              "/contracts/{id}/attachments", "/companies", "/company/purge", "/invoices", "/sectors", "/observations")
+        + rotas("put", modelo + "/{id}/draft") + rotas("patch", "/contracts/{id}", "/procurement/settings")
         + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}", "/contracts/{id}",
                 "/partner-credits/{id}/moves/{move_id}"))
     r7.ESCRITAS["volta"] += (
         rotas("post", "/tickets", "/tickets/{id}/repost", "/manual-tickets", "/movements", "/contracts", "/fixations",
               modelo + "/{id}/issue-preview", "/employee-payments", "/sales/{id}/cancel", "/partners/{id}/purge",
-              "/auth/codes", "/auth/sessions")
+              "/auth/codes", "/auth/sessions", "/purchase-requests", "/purchase-requests/{id}/choose",
+              "/purchase-requests/{id}/approve", "/company/purge", "/auth/company-purge-confirmations", "/invoices",
+              modelo, modelo + "/{id}/publish", "/printable-forms/issued")
+        + rotas("put", modelo + "/{id}/draft")
         + rotas("patch", "/contracts/{id}", "/sales/{id}", "/products/{id}", "/integration-keys/{id}")
-        + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}", "/partners/{id}"))
+        + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}", "/partners/{id}",
+                "/contracts/{id}"))
 
 
 def instala_chaves():
@@ -1205,13 +1665,26 @@ def autoteste_da_rede():
     r1.PARAR.clear()
 
 
+def autoteste_dos_arquivos():
+    dia = dt.date(2027, 1, 5)
+    assert chave_da_nota(dia, 1) == "41270145723174000110550010000000011000000018", chave_da_nota(dia, 1)
+    for n in (16, 17):
+        marcas = list(arvore.iterparse(io.BytesIO(nota_xml(dia, n)), events=("start-ns",)))
+        assert len(marcas) == n, len(marcas)
+    tipo, corpo = multiparte("xml", "application/xml", b"<a/>\r\n", number="999")
+    partes = email.message_from_bytes(f"Content-Type: {tipo}\r\n\r\n".encode() + corpo).get_payload()
+    assert [(p.get_param("name", header="Content-Disposition"), p.get_payload(decode=True)) for p in partes] == [
+        ("number", b"999"), ("xml", b"<a/>\r\n")]
+
+
 def autoteste():
     r8.autoteste()
     autoteste_da_rede()
+    autoteste_dos_arquivos()
     por_linha = [grupo for _, _, grupos in POR_LINHA for grupo in grupos.items()]
-    grupos = [("fixacao", FIXACAO), *(g[:2] for g in POR_TEXTO), *por_linha, *GRUPOS.values()]
+    grupos = [("fixacao", FIXACAO), ("pedido", PEDIDO), *(g[:2] for g in POR_TEXTO), *por_linha, *GRUPOS.values()]
     nomes = [item for _, itens in grupos for item in itens] + [V_PAGINAS]
-    assert len(set(nomes)) == len(nomes) == 54
+    assert len(set(nomes)) == len(nomes) == 73
     assert not set(nomes) & {*r7.ESPERAS, *r7.NOVOS, *r8.ITENS}
     for nome, itens in grupos:
         for fase, _ in zip(FASES, itens):
