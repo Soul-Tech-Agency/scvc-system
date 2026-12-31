@@ -624,11 +624,16 @@ async fn who_may_not_see_the_pay_finds_no_payroll_balance_and_no_payment_of_one(
     assert_eq!(api.rows().await, before);
 
     world.settle(api.grain, 30).await;
-    for (payroll, granted, listed) in [
-        (true, vec!["title:read", WITHOUT_PAY], 0),
-        (true, vec!["title:read"], 1),
-        (false, vec!["title:read", WITHOUT_PAY], 1),
+    for (payroll, granted, pay_there, listed) in [
+        (true, vec!["title:read", WITHOUT_PAY], false, 0),
+        (false, vec!["title:read", WITHOUT_PAY], false, 1),
+        (true, vec!["title:read"], false, 0),
+        (true, vec!["title:read"], true, 1),
+        (true, vec!["title:read", WITHOUT_PAY], true, 0),
     ] {
+        if pay_there {
+            api.owners.grant(api.grain, user_id, "salary:read");
+        }
         mark(payroll).await;
         let (status, body) = world.differing(holding(api.farm, &granted)).await;
         assert_eq!(status, StatusCode::OK, "{body}");

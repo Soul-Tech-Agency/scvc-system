@@ -348,6 +348,16 @@ async fn a_payroll_debt_between_companies_paid_by_card_is_a_payroll_entry(pool: 
             let line = &body["data"]["lines"][0];
             let text = if hidden { NEUTRAL } else { WRITTEN };
             assert_eq!(line["description"], text, "{mark:?} {category}");
+            assert!(line["title_id"].is_string() && line["settlement_id"].is_string());
+        }
+        let uri = format!("/card-bills/{bill}");
+        let (status, body) = api
+            .send(&api.finance, api.grain, PAYS_BILLS, Method::GET, &uri, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let line = &body["data"]["lines"][0];
+        for named in ["title_id", "settlement_id"] {
+            assert_eq!(line[named].is_null(), hidden, "{named} {mark:?} {category}");
         }
         for (read, hidden) in [("title:read", hidden), ("payroll:read", false)] {
             let uri = format!("/card-entries/{entry}/move");
