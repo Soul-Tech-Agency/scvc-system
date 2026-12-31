@@ -515,6 +515,38 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn a_refused_load_deleted_at_the_scale_is_not_offered_to_the_closing(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let soy = Uuid::now_v7();
+        let deleted = refused_own_stock_exit(&pool, company_id, soy).await;
+        sqlx::query(
+            "INSERT INTO weighing.ticket_scale_removals
+               (id, ticket_id, status, outcome, detected_at, created_at)
+             VALUES ($1, $2, 'in_review', 'pending', now(), now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(deleted)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let directory = WeighingTicketDirectory::new(pool);
+
+        let exits = finance::TicketDirectory::refused_own_stock_exits(
+            &directory,
+            company_id,
+            &[soy],
+            Uuid::now_v7(),
+            "2026-03-01T00:00:00-03:00".parse().unwrap(),
+            "2026-03-31T23:59:59-03:00".parse().unwrap(),
+        )
+        .await
+        .unwrap();
+
+        assert!(exits.is_empty());
+    }
+
+    #[sqlx::test]
     async fn finance_counts_the_manual_tickets_awaiting_approval_of_the_company_only(pool: PgPool) {
         weighing::migrate(&pool).await.unwrap();
         let company_id = Uuid::now_v7();

@@ -260,6 +260,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_load_deleted_at_the_scale_does_not_hold_back_the_others() {
+        let world = World::new().linked();
+        let deleted = ticket(&world, "1", StockStatus::Rejected).await;
+        let kept = ticket(&world, "2", StockStatus::Rejected).await;
+        world.detect_removal(deleted.id());
+        world.store.forget_writes();
+
+        let reposted = usecase(&world)
+            .handle(
+                &system(world.company_id),
+                request(
+                    &world,
+                    vec![deleted.id(), kept.id()],
+                    inbox("weighing.HarvestSurplusRecorded"),
+                ),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let ids: Vec<Uuid> = reposted.iter().map(Ticket::id).collect();
+        assert_eq!(ids, [kept.id()]);
+    }
+
+    #[tokio::test]
     async fn leaves_a_ticket_rejected_for_another_reason_as_it_is() {
         let world = World::new().linked();
         let other = ticket(&world, "1", StockStatus::Requested).await;
