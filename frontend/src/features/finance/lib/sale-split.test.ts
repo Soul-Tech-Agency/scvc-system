@@ -377,11 +377,19 @@ describe("a sale with settlements", () => {
 });
 
 describe("the price dialog's values of a split sale", () => {
-  const split = { buyer_id: "b", price_per_sack: 11_000, contract_id: null, allocations: [partA] };
+  const soldOn = "2026-03-05";
+  const split = { buyer_id: "b", price_per_sack: 11_000, contract_id: null, sold_on: soldOn, allocations: [partA] };
   const whole = { ...split, allocations: [] };
 
   it("keeps the split by default, and any price ends it, even the remainder's own", () => {
-    expect(salePriceDefaults(split)).toEqual({ buyer: "b", mode: "keep", price: null, contract: null });
+    expect(salePriceDefaults(split)).toEqual({
+      buyer: "b",
+      mode: "keep",
+      price: null,
+      contract: null,
+      due: null,
+      soldOn,
+    });
     expect(changedSaleBody({ buyer_id: "b" }, split)).toBeNull();
     expect(changedSaleBody({ buyer_id: "c" }, split)).toEqual({ buyer_id: "c" });
     expect(changedSaleBody({ buyer_id: "b", price_per_sack: 11_000 }, split)).toEqual({ price_per_sack: 11_000 });
@@ -390,11 +398,14 @@ describe("the price dialog's values of a split sale", () => {
 
   it("follows a sale that became split, or stopped being it, while the dialog was open", () => {
     expect(rereadSaleValues(salePriceDefaults(whole), whole, split).mode).toBe("keep");
-    expect(rereadSaleValues({ ...salePriceDefaults(split), buyer: "c" }, split, whole)).toEqual({
+    const typed = { ...salePriceDefaults(split), buyer: "c", due: "2026-03-20" };
+    expect(rereadSaleValues(typed, split, whole)).toEqual({
       buyer: "c",
       mode: "typed",
       price: 11_000,
       contract: null,
+      due: "2026-03-20",
+      soldOn,
     });
   });
 });

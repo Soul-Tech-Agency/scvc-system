@@ -31,7 +31,7 @@ const CHANGES = new RegExp(
   "u",
 );
 
-const OWN_ACCOUNT = ["/perfil", "/perfil/sessoes", "/companhias", "/companhias/nova", "/inicio", "/meu-ponto", "/painel/novo"];
+const OWN_ACCOUNT = ["/perfil", "/perfil/sessoes", "/companhias", "/companhias/nova", "/inicio", "/meu-ponto", "/", "/painel", "/painel/novo"];
 
 const NOT_THE_MEMBERS: Record<string, string> = {
   "/painel/[card_id]": "each person has their own dashboard",
