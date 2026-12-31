@@ -31,7 +31,7 @@ fn records(saved: &[Movement], _: &[NegativeBalance]) -> MovementRecords {
     }
 }
 
-async fn stored(pool: &PgPool, products: &[&Product]) {
+pub(super) async fn stored(pool: &PgPool, products: &[&Product]) {
     let repository = PgProductRepository::new(pool.clone());
     for product in products {
         repository
@@ -104,7 +104,7 @@ async fn register(repository: &PgMovementRepository, movement: &Movement) -> Reg
         .unwrap()
 }
 
-async fn settled(repository: &PgMovementRepository, movement: &Movement) -> Movement {
+pub(super) async fn settled(repository: &PgMovementRepository, movement: &Movement) -> Movement {
     match register(repository, movement).await {
         Registration::Registered(mut saved, _) => saved.remove(0),
         other => panic!("expected the movement, got {other:?}"),

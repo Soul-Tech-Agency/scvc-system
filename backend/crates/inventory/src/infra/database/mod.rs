@@ -41,6 +41,8 @@ mod company_negative_tests;
 #[cfg(test)]
 mod long_text_migration_tests;
 #[cfg(test)]
+mod residue_report_tests;
+#[cfg(test)]
 pub(crate) mod testing {
     use shared_kernel::Caller;
     use shared_kernel::events::ActionPerformed;

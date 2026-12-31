@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::{RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
@@ -8,9 +9,141 @@ use uuid::Uuid;
 
 use super::write_error;
 use crate::application::repositories::traits::residue_setting_repository::{
-    ResidueSettingChange, ResidueSettingRepository,
+    ResidueFigures, ResidueReport, ResidueSettingChange, ResidueSettingRepository,
 };
 use crate::enterprise::entities::residue_setting::ResidueSetting;
+
+/// The sum of the lines in one part, held within what a `bigint` takes.
+macro_rules! total {
+    ($sign:literal, $part:literal) => {
+        concat!(
+            "LEAST(GREATEST(COALESCE(",
+            $sign,
+            "sum(s.quantity) FILTER (WHERE s.part = '",
+            $part,
+            "'), 0), -9223372036854775808), 9223372036854775807)::bigint AS ",
+            $part
+        )
+    };
+}
+
+/// Each standing line of the company's own residue falls in exactly one part, so the parts always
+/// add up to the closing balance. A movement undone and its reversal are left out whatever their
+/// dates.
+const REPORT: &str = concat!(
+    "WITH receiving AS (
+       SELECT DISTINCT residue_product_id AS id FROM inventory.products
+       WHERE company_id = $1 AND residue_product_id IS NOT NULL
+     ), residues AS (
+       SELECT p.id, p.name, p.deleted_at IS NOT NULL AS removed,
+              p.id IN (SELECT id FROM receiving) AS receives
+       FROM inventory.products p
+       WHERE p.company_id = $1
+         AND (p.is_residue
+           OR p.id IN (SELECT id FROM receiving)
+           OR p.id IN (
+             SELECT l.product_id FROM inventory.movements m
+             JOIN inventory.movement_lines l ON l.movement_id = m.id
+             WHERE m.company_id = $1 AND m.origin = 'ticket_residue'))
+     ), standing AS (
+       SELECT l.product_id, l.quantity, m.origin = 'ticket_residue' AS produced,
+              CASE
+                WHEN m.occurred_at >= (($3::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+                  THEN 'later'
+                WHEN m.occurred_at < ($2::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+                  THEN 'opening'
+                WHEN m.origin = 'ticket_residue' THEN 'produced'
+                WHEN m.kind = 'entry' OR m.transfer_purpose = 'purchase' THEN 'bought'
+                WHEN m.transfer_purpose = 'sale'
+                  OR (m.kind = 'exit' AND m.counterparty_id IS NOT NULL) THEN 'sold'
+                WHEN m.transfer_purpose = 'debt_waived' THEN 'donated'
+                WHEN m.kind IN ('exit', 'loss') THEN 'used'
+                WHEN m.kind = 'adjustment' OR m.transfer_purpose = 'correction' THEN 'corrections'
+                ELSE 'other'
+              END AS part
+       FROM residues r
+       JOIN inventory.movement_lines l
+         ON l.company_id = $1 AND l.product_id = r.id AND l.owner_id IS NULL
+       JOIN inventory.movements m ON m.id = l.movement_id AND m.origin <> 'reversal'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM inventory.movements undo
+         WHERE undo.origin = 'reversal' AND undo.origin_id = m.id)
+     )
+     SELECT r.id, r.name, r.removed, r.receives,
+            COALESCE(bool_or(s.produced), false) AS ever_produced, ",
+    total!("", "opening"),
+    ", ",
+    total!("", "produced"),
+    ", ",
+    total!("", "bought"),
+    ", ",
+    total!("-", "sold"),
+    ", ",
+    total!("-", "donated"),
+    ", ",
+    total!("-", "used"),
+    ", ",
+    total!("", "corrections"),
+    ", ",
+    total!("", "other"),
+    "
+     FROM residues r
+     LEFT JOIN standing s ON s.product_id = r.id
+     GROUP BY r.id, r.name, r.removed, r.receives
+     ORDER BY r.name, r.id"
+);
+
+#[derive(sqlx::FromRow)]
+struct ReportRow {
+    id: Uuid,
+    name: String,
+    removed: bool,
+    receives: bool,
+    ever_produced: bool,
+    opening: i64,
+    produced: i64,
+    bought: i64,
+    sold: i64,
+    donated: i64,
+    used: i64,
+    corrections: i64,
+    other: i64,
+}
+
+impl ReportRow {
+    fn has_a_figure(&self) -> bool {
+        [
+            self.opening,
+            self.produced,
+            self.bought,
+            self.sold,
+            self.donated,
+            self.used,
+            self.corrections,
+            self.other,
+        ]
+        .iter()
+        .any(|figure| *figure != 0)
+    }
+}
+
+impl From<ReportRow> for ResidueFigures {
+    fn from(row: ReportRow) -> Self {
+        Self {
+            product_id: row.id,
+            product_name: row.name,
+            removed: row.removed,
+            opening: row.opening,
+            produced: row.produced,
+            bought: row.bought,
+            sold: row.sold,
+            donated: row.donated,
+            used: row.used,
+            corrections: row.corrections,
+            other: row.other,
+        }
+    }
+}
 
 pub struct PgResidueSettingRepository {
     pool: PgPool,
@@ -64,6 +197,28 @@ impl ResidueSettingRepository for PgResidueSettingRepository {
             .into_iter()
             .map(|(grain, residue)| ResidueSetting::restore(grain, residue))
             .collect())
+    }
+
+    async fn report(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<ResidueReport, RepositoryError> {
+        let rows: Vec<ReportRow> = sqlx::query_as(REPORT)
+            .bind(company_id)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(ResidueReport {
+            ever_produced: rows.iter().any(|row| row.ever_produced),
+            products: rows
+                .into_iter()
+                .filter(|row| row.receives || row.has_a_figure())
+                .map(ResidueFigures::from)
+                .collect(),
+        })
     }
 
     async fn save(

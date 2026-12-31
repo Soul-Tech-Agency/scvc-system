@@ -1,4 +1,5 @@
 pub mod get;
+pub mod report;
 pub mod update;
 
 use std::collections::HashMap;

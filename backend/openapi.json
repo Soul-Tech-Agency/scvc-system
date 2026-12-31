@@ -63603,6 +63603,122 @@
         ]
       }
     },
+    "/residue-report": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "inventory_residue_report_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-31"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The residue of the cleaning in the company's own stock, by Brasília's days, `from` and `to` included. One row per product that receives a grain's residue now, by name, and per other one that ever did, while it shows a figure. A movement undone and the one that undid it count in none. Partners' balances are in `GET /grain-debts`. Grain merchants only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResidueReportBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `movement:read` or `stock_balance:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The active company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The period ends before it starts, or is longer than 366 days (`invalid` on `to`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/residue-settings": {
       "get": {
         "tags": [
@@ -121054,6 +121170,122 @@
             "type": "integer",
             "format": "int32",
             "example": 200
+          }
+        }
+      },
+      "ResidueReportBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ResidueReportData"
+          }
+        }
+      },
+      "ResidueReportData": {
+        "type": "object",
+        "required": [
+          "ever_produced",
+          "products"
+        ],
+        "properties": {
+          "ever_produced": {
+            "type": "boolean",
+            "description": "Whether the cleaning of a load ever entered the stock, in any period"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResidueReportProductData"
+            }
+          }
+        }
+      },
+      "ResidueReportProductData": {
+        "type": "object",
+        "description": "In grams: `closing` is `opening + produced + bought - sold - donated - used + corrections + other`",
+        "required": [
+          "product_id",
+          "product_name",
+          "removed",
+          "opening",
+          "produced",
+          "bought",
+          "sold",
+          "donated",
+          "used",
+          "corrections",
+          "other",
+          "closing"
+        ],
+        "properties": {
+          "bought": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bought, or entered by hand",
+            "example": 0
+          },
+          "closing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The balance at the end of the last day",
+            "example": 4980000
+          },
+          "corrections": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Adjustments and corrections, with their sign",
+            "example": 0
+          },
+          "donated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A partner's debt let go (\"Doação\")",
+            "example": 0
+          },
+          "opening": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The balance before the first day; it may be below zero",
+            "example": 7200000
+          },
+          "other": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What fits in none of the others, with its sign",
+            "example": 0
+          },
+          "produced": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What came out of the cleaning of loads",
+            "example": 900000
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string",
+            "example": "Quirera"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "The product was removed"
+          },
+          "sold": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Left to a buyer, or charged from a partner who owed it",
+            "example": 3000000
+          },
+          "used": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Left without a buyer, or lost",
+            "example": 120000
           }
         }
       },
