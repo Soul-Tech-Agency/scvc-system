@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useForm } from "react-hook-form";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -45,6 +45,7 @@ import {
   NO_USES,
   PREVIEW_FAILED,
   UNDO_ENTRY_LEAD,
+  USES_HEADING,
   USES_HIDDEN,
   USE_KIND_LABELS,
   balanceLines,
@@ -54,7 +55,6 @@ import {
   entryAmount,
   entryIdentity,
   purchasedText,
-  usesHeading,
   usesHint,
   whoCanText,
 } from "../lib/entry-reversal";
@@ -66,6 +66,7 @@ import { UndoLinks } from "./undo-links";
 const TITLE = "Desfazer a entrada";
 const USES_ID = "onde-foi-usado";
 const BALANCE_CHANGED = "balance_changed";
+const BLOCKED = ["period_closed", "harvest_closing_in_force", "insufficient_stock", "movement_not_reversible"];
 const API_ERRORS: ApiErrorOptions<UndoReasonInput> = { codes: { [BALANCE_CHANGED]: "none" }, fallback: "alert" };
 
 type ReversalQuery = ReturnType<typeof useEntryReversal>;
@@ -141,7 +142,7 @@ function Exits({ preview, uses, query }: { preview: EntryReversal; uses: EntryRe
     <section aria-labelledby={USES_ID} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2 id={USES_ID} className="text-lg font-semibold tracking-tight">
-          {usesHeading(preview)}
+          {USES_HEADING}
         </h2>
         <p className="max-w-prose text-sm text-muted-foreground">{preview.uses === null ? USES_HIDDEN : usesHint(preview)}</p>
       </div>
@@ -180,11 +181,11 @@ function Exits({ preview, uses, query }: { preview: EntryReversal; uses: EntryRe
   );
 }
 
-function Blockers({ blockers }: { blockers: readonly EntryReversalBlocker[] }) {
+function Blockers({ blockers, ref }: { blockers: readonly EntryReversalBlocker[]; ref: Ref<HTMLDivElement> }) {
   const canReadHarvests = useCan("harvest:read");
   const canReadReports = useCan("finance_report:read");
   return (
-    <Alert variant="warning" role="status">
+    <Alert ref={ref} variant="warning" role="status" tabIndex={-1} className="scroll-mt-header">
       <TriangleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-2 [&_p:not(:last-child)]:mb-0">
         {blockers.map((blocker) => (
@@ -205,9 +206,17 @@ function Blockers({ blockers }: { blockers: readonly EntryReversalBlocker[] }) {
   );
 }
 
-function BackNotice({ ticketId, children }: { ticketId: string; children: ReactNode }) {
+function BackNotice({
+  ticketId,
+  ref,
+  children,
+}: {
+  ticketId: string;
+  ref?: Ref<HTMLDivElement>;
+  children: ReactNode;
+}) {
   return (
-    <Alert variant="info" role="status">
+    <Alert ref={ref} variant="info" role="status" tabIndex={-1} className="scroll-mt-header">
       <Info aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{children}</p>
@@ -245,12 +254,12 @@ function UndoEntry({ ticket, onReread }: { ticket: Ticket; onReread: () => void 
   });
   const { isDirty } = form.formState;
   const [discarding, setDiscarding] = useState(false);
-  const [changed, setChanged] = useState<{ before: number | null } | null>(null);
-  const changedAlert = useRef<HTMLDivElement>(null);
+  const [reread, setReread] = useState<{ balanceChanged: boolean; before: number | null } | null>(null);
+  const notice = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (changed) changedAlert.current?.focus();
-  }, [changed]);
+    if (reread) notice.current?.focus();
+  }, [reread]);
 
   const preview = query.data?.pages[0];
   const uses = query.data?.pages.flatMap((page) => page.uses ?? []) ?? [];
@@ -262,16 +271,16 @@ function UndoEntry({ ticket, onReread }: { ticket: Ticket; onReread: () => void 
 
   const undo = async ({ reason }: UndoReasonValues) => {
     if (!preview?.preview_token || movementId === null) return;
-    setChanged(null);
+    setReread(null);
     try {
       await accept.mutateAsync({ movementId, previewToken: preview.preview_token });
       await revert.mutateAsync({ id: ticket.id, reason });
     } catch (error) {
-      if (hasCode(error, BALANCE_CHANGED)) {
+      const balanceChanged = hasCode(error, BALANCE_CHANGED);
+      if (!balanceChanged) onReread();
+      if (balanceChanged || hasCode(error, ...BLOCKED)) {
         await query.refetch();
-        setChanged({ before: preview.balance_now });
-      } else {
-        onReread();
+        setReread({ balanceChanged, before: preview.balance_now });
       }
       throw error;
     }
@@ -281,7 +290,11 @@ function UndoEntry({ ticket, onReread }: { ticket: Ticket; onReread: () => void 
 
   let content: ReactNode;
   if (isGone) {
-    content = <BackNotice ticketId={ticket.id}>{ENTRY_GONE}</BackNotice>;
+    content = (
+      <BackNotice ref={notice} ticketId={ticket.id}>
+        {ENTRY_GONE}
+      </BackNotice>
+    );
   } else if (query.isPending) {
     content = <UndoEntrySkeleton />;
   } else if (!preview || (query.isError && !query.isFetchNextPageError)) {
@@ -291,11 +304,12 @@ function UndoEntry({ ticket, onReread }: { ticket: Ticket; onReread: () => void 
     const canGoNegative = preview.blockers.every(({ kind }) => kind !== "insufficient_stock");
     content = (
       <div className="flex flex-col gap-8">
-        {preview.blockers.length > 0 ? <Blockers blockers={preview.blockers} /> : null}
-        {changed ? (
-          <Alert ref={changedAlert} variant="warning" tabIndex={-1} className="scroll-mt-header">
+        {preview.blockers.length > 0 ? (
+          <Blockers ref={notice} blockers={preview.blockers} />
+        ) : reread?.balanceChanged ? (
+          <Alert ref={notice} variant="warning" tabIndex={-1} className="scroll-mt-header">
             <TriangleAlert aria-hidden="true" />
-            <AlertDescription>{changedText(preview, changed.before)}</AlertDescription>
+            <AlertDescription>{changedText(preview, reread.before)}</AlertDescription>
           </Alert>
         ) : null}
         <Alert variant="warning" role={undefined}>
@@ -408,6 +422,6 @@ function UndoEntryDetail({ id }: { id: string }) {
 }
 
 export function UndoEntryPage({ id }: { id: string }) {
-  const canRead = useCan("ticket:read");
-  return canRead ? <UndoEntryDetail id={id} /> : <ForbiddenState />;
+  const canUndo = useCan("ticket:update");
+  return canUndo ? <UndoEntryDetail id={id} /> : <ForbiddenState />;
 }

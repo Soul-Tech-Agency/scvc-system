@@ -15,7 +15,7 @@ import { useEntryReversal } from "../api/entry-reversal";
 import { isHeldAtScale } from "../api/scale-removals";
 import { useRemoveTicket, useRevertTicket, useTicketLinks, type Ticket } from "../api/tickets";
 import { EXIT_COVERS_TICKET, coveredTicketOf, type CoveredTicket } from "../lib/do-not-post";
-import { SEE_UNDO_LABEL, partUsedText, undoEntryHref } from "../lib/entry-reversal";
+import { CALCULATING_UNDO, SEE_UNDO_LABEL, partUsedText, undoEntryHref } from "../lib/entry-reversal";
 import { REFRESH_LABEL, ticketHref } from "../lib/labels";
 import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-view";
 import { UNDO_REASON_REQUIRED } from "../schemas/reason-schema";
@@ -110,13 +110,14 @@ export function RevertTicketDialog({
           </>
         }
         notice={
-          entry && used ? (
-            <p role="status" className="text-sm font-medium">
-              {partUsedText(entry)}
-            </p>
-          ) : (
-            <UndoLinks links={links} />
-          )
+          <>
+            {used ? null : <UndoLinks links={links} />}
+            {used || preview.isFetching ? (
+              <p role="status" className="text-sm font-medium">
+                {entry && used ? partUsedText(entry) : CALCULATING_UNDO}
+              </p>
+            ) : null}
+          </>
         }
         reason={used || preview.isFetching ? undefined : { label: "Motivo", required: UNDO_REASON_REQUIRED }}
         variant={used ? "default" : "destructive"}

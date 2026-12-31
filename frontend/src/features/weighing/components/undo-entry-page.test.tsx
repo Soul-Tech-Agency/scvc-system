@@ -28,7 +28,10 @@ const TICKET_HREF = `/balanca/tickets/${TICKET_ID}`;
 const UNDO_HREF = `${TICKET_HREF}/desfazer`;
 const SEE_UNDO = "Ver o que acontece se desfizer";
 const GONE = "Este lançamento já foi desfeito ou mudou.";
+const NO_STOCK =
+  "O estoque da companhia não tem mais esta quantidade e não pode ficar negativo. Registre o que falta no estoque e tente de novo.";
 const BLOCKED = { can_accept: false, preview_token: null };
+const NOTHING_CLOSED = { month: null, harvest_id: null, harvest_name: null };
 
 function servePreview(preview: Preview | ((page: number) => Preview)): number[] {
   const pages: number[] = [];
@@ -101,6 +104,12 @@ describe("UndoEntryPage", () => {
       "O saldo fica em −450,00 sc (negativo)",
       "450,00 sc deste saldo já foram comprados em 12/10/2026.",
     ]);
+    expect(
+      screen.getByRole("heading", {
+        level: 2,
+        name: "Saídas deste saldo depois da entrada (nada disto é desfeito)",
+      }),
+    ).toBeInTheDocument();
     const row = within(screen.getByRole("table", { name: "Saídas deste saldo" })).getAllByRole("row")[1];
     expect(row).toHaveTextContent("Compra12/10/2026450,00 scCompra de Milho, Ana");
     expect(within(row).getByRole("link", { name: "Compra de Milho, Ana" })).toHaveAttribute(
@@ -165,6 +174,43 @@ describe("UndoEntryPage", () => {
     await pressAccept();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(TICKET_HREF));
     expect(calls).toEqual([{ preview_token: "token-1" }, { preview_token: "token-2" }, { reason: "Peso errado" }]);
+  });
+
+  it.each([
+    [
+      "period_closed",
+      { kind: "closed_month", month: "2026-10", harvest_id: null, harvest_name: null },
+      "O mês 10/2026 está fechado no financeiro. Antes de desfazer, o dono precisa reabrir o mês.",
+    ],
+    [
+      "harvest_closing_in_force",
+      { kind: "closed_harvest", month: null, harvest_id: "h1", harvest_name: "Milho 2026" },
+      "A safra Milho 2026 está fechada. Antes de desfazer, o dono precisa reabrir a safra.",
+    ],
+    ["insufficient_stock", { ...NOTHING_CLOSED, kind: "insufficient_stock" }, NO_STOCK],
+    ["movement_not_reversible", { ...NOTHING_CLOSED, kind: "not_posted" }, GONE],
+    ["balance_changed", { ...NOTHING_CLOSED, kind: "insufficient_stock" }, NO_STOCK],
+  ] as const)("stops offering to accept and says why when the stock refuses: %s", async (code, blocker, why) => {
+    const calls = serveUndo();
+    let preview = anEntryReversal();
+    servePreview(() => preview);
+    server.use(
+      http.post("/movements/{id}/reversal-acceptance", ({ response }) => {
+        preview = anEntryReversal({ ...BLOCKED, blockers: [blocker] });
+        const refusal = errorBody(code, "O estoque recusou.");
+        return code === "balance_changed" ? response(409).json(refusal) : response(422).json(refusal);
+      }),
+    );
+    renderPage(<UndoEntryPage id={TICKET_ID} />);
+    await userEvent.type(await screen.findByRole("textbox", { name: "Motivo" }), "Peso errado");
+    await pressAccept();
+
+    const sentence = await screen.findByText(why);
+    await waitFor(() => expect(sentence.closest("[data-slot='alert']")).toHaveFocus());
+    expect(screen.queryByRole("button", { name: "Aceitar" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/O saldo mudou enquanto você lia/)).not.toBeInTheDocument();
+    expect(calls).toEqual([]);
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("shows why the undo was refused, keeps the reason, and repeats both calls", async () => {
@@ -248,7 +294,9 @@ describe("UndoEntryPage", () => {
     expect(screen.queryByText(/Só o dono, ou quem tem/)).not.toBeInTheDocument();
     page.unmount();
 
-    renderPage(<UndoEntryPage id={TICKET_ID} />, { membership: restrictedTo("ticket:read", "harvest:read") });
+    renderPage(<UndoEntryPage id={TICKET_ID} />, {
+      membership: restrictedTo("ticket:read", "ticket:update", "harvest:read"),
+    });
     expect(await screen.findByText(/A safra Milho 2026 está fechada\./)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver fechamento da safra" })).not.toBeInTheDocument();
   });
@@ -265,11 +313,7 @@ describe("UndoEntryPage", () => {
     );
     renderPage(<UndoEntryPage id={TICKET_ID} />);
 
-    expect(
-      await screen.findByText(
-        "O estoque da companhia não tem mais esta quantidade e não pode ficar negativo. Registre o que falta no estoque e tente de novo.",
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(NO_STOCK)).toBeInTheDocument();
     expect(summaryLines()).toContain("Saldo da companhia hoje: 50,00 sc");
     expect(screen.queryByText(/fica negativo em/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Aceitar" })).not.toBeInTheDocument();
@@ -421,13 +465,22 @@ describe("UndoEntryPage", () => {
     serveTicket(aTicket());
     servePreview(anEntryReversal(BLOCKED));
     renderPage(<UndoEntryPage id={TICKET_ID} />, {
-      membership: restrictedTo("ticket:read", "movement:read", "stock_balance:read"),
+      membership: restrictedTo("ticket:read", "ticket:update", "movement:read", "stock_balance:read"),
     });
 
     const card = within(await screen.findByRole("list", { name: "Saídas deste saldo" })).getByRole("listitem");
     expect(card).toHaveTextContent("Compra450,00 scCompra de Milho, Ana12/10/2026");
     expect(within(card).queryByRole("link")).not.toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("asks the stock for nothing on behalf of who may only read tickets", async () => {
+    serveTicket(aTicket());
+    const pages = servePreview(anEntryReversal());
+    renderPage(<UndoEntryPage id={TICKET_ID} />, { membership: restrictedTo("ticket:read") });
+
+    expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+    expect(pages).toEqual([]);
   });
 
   it("has no page for an exit nor for an entry that is no longer in the stock", async () => {
@@ -453,10 +506,19 @@ describe("how one gets to the undo of an entry already used", () => {
     ["outbound", "insufficient_stock", false],
   ] as const)("offers it on a refused undo: %s, %s", async (direction, stock_rejection, offered) => {
     serveTicket(aTicket({ direction, stock_rejection }));
-    renderPage(<TicketPage id={TICKET_ID} />, { membership: restrictedTo("ticket:read") });
+    renderPage(<TicketPage id={TICKET_ID} />, { membership: restrictedTo("ticket:read", "ticket:update") });
 
     await screen.findByText("Não foi possível desfazer o lançamento.");
     expect(screen.queryByRole("link", { name: SEE_UNDO })?.getAttribute("href")).toBe(offered ? UNDO_HREF : undefined);
+  });
+
+  it("offers neither the page nor the dialog to who may only read tickets", async () => {
+    serveTicket(aTicket({ stock_rejection: "insufficient_stock" }));
+    renderPage(<TicketPage id={TICKET_ID} />, { membership: restrictedTo("ticket:read") });
+
+    await screen.findByText("Não foi possível desfazer o lançamento.");
+    expect(screen.queryByRole("link", { name: SEE_UNDO })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Desfazer lançamento" })).not.toBeInTheDocument();
   });
 
   it("does not offer it while the ticket waits for a decision about the scale", async () => {
@@ -500,10 +562,12 @@ describe("how one gets to the undo of an entry already used", () => {
     const dialog = await openUndo(aTicket());
 
     expect(await within(dialog).findByText("Nada está ligado a este ticket.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Calculando o que vai acontecer…");
     expect(within(dialog).queryByRole("textbox", { name: "Motivo" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Desfazer lançamento" })).toBeDisabled();
     answer();
     expect(await within(dialog).findByRole("textbox", { name: "Motivo" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Parte deste grão já foi usada.")).not.toBeInTheDocument();
   });
 

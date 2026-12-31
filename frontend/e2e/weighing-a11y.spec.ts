@@ -297,7 +297,8 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await openAs(page, `/balanca/tickets/${posted.id}`);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
-    await expect(page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" })).toBeVisible();
+    const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
+    await expect(dialog.getByRole("textbox", { name: "Motivo" })).toBeVisible();
     await dialogOk(page);
   });
 
@@ -457,7 +458,8 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
     await openAs(page, `/balanca/tickets/${posted.id}/corrigir`);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
-    await expect(page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" })).toBeVisible();
+    const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
+    await expect(dialog.getByRole("textbox", { name: "Motivo" })).toBeVisible();
     await dialogOk(page);
   });
 

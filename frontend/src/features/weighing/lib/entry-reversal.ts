@@ -9,8 +9,10 @@ import { OWN_STOCK_LABEL, ticketHref } from "./labels";
 
 export const SEE_UNDO_LABEL = "Ver o que acontece se desfizer";
 export const UNDO_ENTRY_LEAD = "Você vai desfazer só a entrada. A compra e o pagamento não são desfeitos.";
+export const CALCULATING_UNDO = "Calculando o que vai acontecer…";
 export const PREVIEW_FAILED = "Não foi possível calcular o que vai acontecer.";
 export const ENTRY_GONE = "Este lançamento já foi desfeito ou mudou.";
+export const USES_HEADING = "Saídas deste saldo depois da entrada (nada disto é desfeito)";
 export const NO_USES = "Nenhuma saída deste saldo depois desta entrada.";
 export const USES_HIDDEN = `Só quem tem a permissão «${permissionLabel("movement:read")}» vê onde a entrada foi usada.`;
 
@@ -37,10 +39,6 @@ function goods({ category }: Pick<EntryReversal, "category">): string {
 
 export function partUsedText(preview: Pick<EntryReversal, "category">): string {
   return `Parte deste ${goods(preview)} já foi usada.`;
-}
-
-export function usesHeading(preview: Pick<EntryReversal, "category">): string {
-  return `Onde o ${goods(preview)} foi usado (nada disto é desfeito)`;
 }
 
 export function usesHint(preview: Pick<EntryReversal, "category">): string {
