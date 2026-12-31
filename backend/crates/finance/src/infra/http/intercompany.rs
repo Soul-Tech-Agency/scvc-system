@@ -109,7 +109,7 @@ pub struct IntercompanyPaymentData {
     /// The account's name as it was at the payment
     #[schema(example = "Cartão SCVC")]
     account_name: String,
-    /// The B title's description
+    /// The B title's description; "Pagamento de pessoal" to who can't see the payroll it pays
     #[schema(example = "Peças do secador")]
     description: String,
     /// Side `expense` only (from B's settlement); `null` on side `account`

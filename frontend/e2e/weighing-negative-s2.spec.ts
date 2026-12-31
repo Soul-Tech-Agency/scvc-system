@@ -1,12 +1,41 @@
 import { expect, test } from "@playwright/test";
 
 import { aTicket } from "@/features/weighing/test/factories";
+import { aStockBalance, pageOf } from "@/test/factories";
 
 import { skipToContent, tabTo } from "./support/keyboard";
 import { expectAccessible, isPhone, openAs, rejected, reverted, weighing } from "./weighing-mock";
 
 const STALE_START = "O estoque recusou este ticket pela regra antiga";
 const seedRefused = aTicket({ ...rejected, id: "t3" });
+const overdrawn = aTicket({
+  id: "t8",
+  direction: "outbound",
+  stock_negative_balance: { harvest_id: "h2", harvest_name: "Milho 2026", quantity_kg: "-2540.5" },
+});
+
+test.describe("Ticket that left a balance below zero", () => {
+  test("offers the transfer that covers it and the balance, accessible at every width", { tag: "@visual" }, async ({ page }) => {
+    await openAs(
+      page,
+      `/balanca/tickets/${overdrawn.id}`,
+      weighing({
+        "GET /tickets/*": () => ({ status: 200, body: { data: overdrawn } }),
+        "GET /stock-balances": () => ({
+          status: 200,
+          body: pageOf([aStockBalance({ quantity: -2_540_500, negative: true })], 1),
+        }),
+      }),
+    );
+
+    await expect(page.getByText("O saldo do produtor ficou negativo")).toBeVisible();
+    const cover = page.getByRole("link", { name: "Registrar transferência" });
+    await expect(cover).toHaveAttribute("href", /&quantidade=2540500$/);
+    await expect(page.getByRole("link", { name: "Ver saldo" })).toBeVisible();
+    if (isPhone(page)) expect((await cover.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43);
+    await expectAccessible(page);
+  });
+});
 
 test.describe("Ticket refused by the old balance rule (negative balance of any product)", () => {
   test("shows the old-rule text, Relançar as the primary action, no sale shortcut, and re-sends by keyboard", { tag: "@visual" }, async ({ page }) => {

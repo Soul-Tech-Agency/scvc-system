@@ -7,7 +7,6 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
-import { DateInput } from "@/components/shared/date-input";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -31,14 +30,13 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { partnerKeys } from "@/lib/records/partners";
 import { useReturnFocus } from "@/lib/use-return-focus";
-import { isCalendarDate } from "@/lib/validators";
 
 import { useBoardPrices, type BoardPrice } from "../api/board-prices";
 import { useContractCandidates, type Contract } from "../api/contracts";
 import { contractKeys, saleKeys } from "../api/keys";
 import { saleQueryOptions, useUpdateSale, type Sale, type UpdateSaleBody } from "../api/sales";
 import { useFinanceSettings } from "../api/settings";
-import { contractDueSentence, productAndHarvest, sacksText, spotDueSentence } from "../lib/commercial";
+import { contractDueSentence, productAndHarvest, sacksText } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
 import { loadPriceText } from "../lib/contracts-by-value";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
@@ -56,6 +54,7 @@ import {
 import { UNCONFIRMED_CODE, useConfirmInForm, type FormQuestion } from "./confirm-in-form";
 import { selectableContracts, ContractSelect } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
+import { DueDateField, useDueDate } from "./due-date-field";
 import { useChosenContract } from "./purchase-price-fields";
 import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
@@ -69,7 +68,6 @@ export const SALE_PRICE_TEXTS = {
   contract: "Contrato de venda",
   price: "Preço por saca",
   perSack: "por saca",
-  due: "Vencimento",
   contractField: "Contrato",
   toBeFixed: "O preço virá das fixações do contrato. A parte sem fixação continua pendente.",
   noHarvest: "Esta venda saiu sem safra, e contratos são de uma safra.",
@@ -212,9 +210,15 @@ function SalePriceForm({
     mode: "onTouched",
     defaultValues: salePriceDefaults(sale),
   });
-  const [buyer, mode, price, contract, due] = useWatch({
+  const [buyer, mode, price, contract, typedDue] = useWatch({
     control: form.control,
     name: ["buyer", "mode", "price", "contract", "due"],
+  });
+  const due = useDueDate({
+    word: "receber",
+    date: mode === "typed" ? sale.sold_on : null,
+    typed: typedDue,
+    pricedLater: true,
   });
   const seen = useRef(sale);
   const [reread, setReread] = useState<Sale | null>(null);
@@ -304,7 +308,7 @@ function SalePriceForm({
 
   let line: string | null = null;
   if (mode === "typed" && typeof price === "number" && price > 0) {
-    line = `Valor: ${formatMoney(valueOf(sale.quantity, price))}. ${spotDueSentence(due && isCalendarDate(due) ? due : sale.sold_on, "receber")}`;
+    line = `Valor: ${formatMoney(valueOf(sale.quantity, price))}.`;
   } else if (mode === "contract" && chosen) {
     const due = terms ? ` ${contractDueSentence(terms, sale.sold_on, "receber")}` : "";
     if (chosen.pricing === "to_be_fixed") line = SALE_PRICE_TEXTS.toBeFixed;
@@ -314,7 +318,9 @@ function SalePriceForm({
     }
   }
   const overContract = overContractText(sale, chosen);
-  const polite = usePoliteText([line, overContract, farFromBoard].filter(Boolean).join(" "));
+  const polite = usePoliteText(
+    [line, mode === "typed" ? due.spoken : null, overContract, farFromBoard].filter(Boolean).join(" "),
+  );
 
   const refresh = async () => {
     const shown = blocking;
@@ -342,6 +348,7 @@ function SalePriceForm({
       onDone();
       return;
     }
+    if (changed.price_per_sack !== undefined && due.standard) changed.due_on ??= due.standard;
     const sent = changed.price_per_sack ?? null;
     if (sent !== null && farText(sent) && sent !== confirmedPrice) {
       setConfirmedPrice(sent);
@@ -362,6 +369,7 @@ function SalePriceForm({
         buyer: buyerName,
         seesCommissions,
         price: changed.price_per_sack,
+        due: changed.due_on,
         contract: changed.contract_id,
       });
     };
@@ -510,24 +518,7 @@ function SalePriceForm({
           )}
         />
       ) : null}
-      {mode === "typed" ? (
-        <FormField
-          control={form.control}
-          name="due"
-          label={SALE_PRICE_TEXTS.due}
-          render={({ field, controlProps }) => (
-            <DateInput
-              {...controlProps}
-              ref={field.ref}
-              name={field.name}
-              value={field.value ?? ""}
-              onChange={field.onChange}
-              onBlur={field.onBlur}
-              className="sm:max-w-60"
-            />
-          )}
-        />
-      ) : null}
+      {mode === "typed" ? <DueDateField due={due} /> : null}
       {mode === "contract" && !withoutHarvest ? (
         <FormField
           control={form.control}

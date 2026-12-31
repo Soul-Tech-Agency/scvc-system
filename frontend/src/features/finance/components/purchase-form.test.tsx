@@ -174,6 +174,7 @@ describe("PurchaseFormPage", () => {
         producer_note: "with_note",
         spot_price: { board_price_id: BOARD_PRICE_ID },
         price_per_sack: 12_100,
+        due_on: todayInBrasilia(),
         withholding_tax_ids: [],
       },
     ]);

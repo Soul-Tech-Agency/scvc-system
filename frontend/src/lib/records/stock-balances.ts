@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components, operations } from "@/lib/api/schema";
+import { isGrain } from "@/lib/product-categories";
 
 import { companyHeader, scopeKey, type RecordScope, type RequestScope } from "./scope";
 
@@ -31,6 +32,21 @@ export async function dismissNegativeBalances(seen: readonly StockBalance[]): Pr
     quantity,
   }));
   dataOf(await api.POST("/stock-balances/dismiss-negative", { body: { balances } }));
+}
+
+export function coveringTransferHref({
+  product_id,
+  owner_id,
+  harvest_id,
+  category,
+  quantity,
+}: Pick<StockBalance, "product_id" | "owner_id" | "harvest_id" | "category"> & {
+  quantity: number | null;
+}): string {
+  const params = new URLSearchParams({ tipo: "transfer", produto: product_id, destino: owner_id ?? "companhia" });
+  if (isGrain(category)) params.set("safra", harvest_id ?? "sem-safra");
+  if (quantity !== null) params.set("quantidade", String(Math.abs(quantity)));
+  return `/estoque/movimentos/novo?${params}`;
 }
 
 export const stockBalanceKeys = {

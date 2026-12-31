@@ -352,6 +352,7 @@ async fn a_linked_ticket_goes_to_review_with_its_links_stored_and_one_message(po
                 contract_number: Some("CT-7".to_string()),
                 ..TicketLinkDetail::default()
             }),
+            allocated: false,
         },
     );
     bench.report("9001", false, 30).await;

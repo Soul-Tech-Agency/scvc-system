@@ -1,8 +1,10 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
+use super::repost_due::{GIVE_UP_AFTER, Run};
 use super::{AliasReaders, TicketAliasMap, stock_json, stock_requested};
 use crate::application::repositories::traits::ticket_repository::{TicketKey, TicketRepository};
 use crate::application::usecases::require_system_caller;
@@ -14,6 +16,8 @@ pub struct RequestTicketStockRequest;
 
 pub struct RequestTicketStockResponse {
     pub data: Vec<Ticket>,
+    /// The failures the run went on after.
+    pub failures: Vec<UseCaseError>,
 }
 
 pub struct RequestTicketStockUseCase {
@@ -36,7 +40,7 @@ impl RequestTicketStockUseCase {
     ) -> Result<RequestTicketStockResponse, UseCaseError> {
         require_system_caller(caller)?;
 
-        let mut requested = Vec::new();
+        let mut run = Run::new(GIVE_UP_AFTER);
         let mut after = None;
         loop {
             let keys = self
@@ -44,17 +48,21 @@ impl RequestTicketStockUseCase {
                 .awaiting_complete(after, BATCH)
                 .await?;
             for key in &keys {
-                if let Some(ticket) = self.request(caller, key).await? {
-                    requested.push(ticket);
+                if run.gave_up {
+                    break;
                 }
+                let started = Instant::now();
+                let result = self.request(caller, key).await;
+                run.record(key, started, result);
             }
-            if keys.len() < BATCH as usize {
+            if run.gave_up || keys.len() < BATCH as usize {
                 break;
             }
             after = keys.last().copied();
         }
 
-        Ok(RequestTicketStockResponse { data: requested })
+        let (data, failures) = run.finish("tickets could not be sent to the stock");
+        Ok(RequestTicketStockResponse { data, failures })
     }
 
     async fn request(
@@ -260,6 +268,42 @@ mod tests {
         assert_eq!(
             actions[0].after.as_ref().unwrap()["stock_rejection"],
             "awaiting_approval"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_ticket_that_fails_keeps_waiting_and_the_next_one_still_goes_to_the_stock() {
+        let world = World::new();
+        let failing = world.import(&owner(world.company_id)).await;
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.second_weighing_at += chrono::Duration::minutes(1);
+        let next = world.import_request(request).await;
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(Some(world.soybean)).unwrap()
+            });
+        world
+            .store
+            .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
+                alias.relink(ParticipantLink::OwnStock).unwrap()
+            });
+        world.store.fail_saves_of(failing.id());
+
+        let response = usecase(&world)
+            .handle(&system_caller(), RequestTicketStockRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(response.failures.len(), 1);
+        assert_eq!(
+            response.data.iter().map(Ticket::id).collect::<Vec<_>>(),
+            [next.id()]
+        );
+        assert_eq!(
+            world.store.ticket(failing.id()).unwrap().stock().status(),
+            StockStatus::AwaitingLinks
         );
     }
 

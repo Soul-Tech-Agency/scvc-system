@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
@@ -48,6 +48,7 @@ use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::infra::database::manual_exits::fakes::FakeManualExits;
 use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::testing::PgWorld;
+use crate::infra::jobs::ScaleChangesCursor;
 
 struct Bench {
     pg: PgWorld,
@@ -132,11 +133,16 @@ impl Bench {
     }
 
     async fn run_jobs(&self) {
+        self.run_jobs_from(Arc::default()).await;
+    }
+
+    async fn run_jobs_from(&self, cursor: Arc<ScaleChangesCursor>) {
         crate::infra::jobs::resolve_scale_removals(
             self.pg.pool.clone(),
             Arc::new(FakeTicketLinkDirectory::default()),
             crate::infra::database::testing::open_months(),
             None,
+            cursor,
         )
         .await
         .unwrap();
@@ -225,6 +231,22 @@ async fn a_weight_changed_at_the_scale_is_applied_only_by_a_person_through_the_d
         .await
         .unwrap();
     assert_eq!(retried.data.gross_weight_kg(), 33_100);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_job_starts_where_its_last_run_stopped_and_from_the_oldest_after_the_end(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+    let due = bench.pg.tickets().scale_changes_due(None, 1).await.unwrap();
+    let cursor = Arc::new(ScaleChangesCursor(Mutex::new(Some(due[0]))));
+
+    for status in [ScaleChangeStatus::Open, ScaleChangeStatus::InReview] {
+        bench.run_jobs_from(cursor.clone()).await;
+
+        let stored = bench.pg.stored(ticket.id()).await;
+        assert_eq!(stored.pending_scale_change().unwrap().status(), status);
+    }
 }
 
 #[sqlx::test(migrations = false)]

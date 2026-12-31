@@ -156,13 +156,9 @@ async fn serve() -> Result<(), BoxError> {
     let messages = message_gateway(&config.messaging)?;
     let router = router::build(pool.clone(), &config, &gateways, openapi::spec())?;
     let shutdown = CancellationToken::new();
-    let dispatcher = tokio::spawn(
-        Dispatcher::new(
-            pool.clone(),
-            subscribers(&pool, &config, messages, &gateways),
-        )
-        .run(shutdown.clone()),
-    );
+    let dispatchers =
+        Dispatcher::codes_and_others(&pool, subscribers(&pool, &config, messages, &gateways))
+            .map(|dispatcher| tokio::spawn(dispatcher.run(shutdown.clone())));
     let mut all_jobs = jobs::all(
         &gateways,
         config.awaiting_alert_mode,
@@ -219,9 +215,11 @@ async fn serve() -> Result<(), BoxError> {
     };
     tokio::join!(signal, public, internal);
 
-    tracing::info!("requests finished: stopping the dispatcher and the jobs");
+    tracing::info!("requests finished: stopping the dispatchers and the jobs");
     shutdown.cancel();
-    dispatcher.await?;
+    for dispatcher in dispatchers {
+        dispatcher.await?;
+    }
     for job in jobs {
         job.await?;
     }

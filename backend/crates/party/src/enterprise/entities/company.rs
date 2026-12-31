@@ -11,6 +11,11 @@ use super::required_name;
 use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
 use crate::enterprise::value_objects::member::role::Role;
 
+/// How many companies a person creates in 24 hours, the removed ones included.
+pub const COMPANIES_A_DAY: i64 = 5;
+/// How many companies a person has created in all, the removed ones left out.
+pub const COMPANIES_IN_ALL: i64 = 30;
+
 const PURGE_DELAY_HOURS: i64 = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

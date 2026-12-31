@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
 
-use super::label_ids;
+use super::{hide_payroll, label_ids};
 use crate::application::repositories::traits::transaction_repository::{
     PeriodBalance, TransactionEntry, TransactionFilter,
 };
@@ -69,11 +69,12 @@ impl ListTransactionsUseCase {
             reversed: self.reversed,
         };
 
-        let entries = self
+        let mut entries = self
             .repositories
             .transactions
             .list(actor.company_id(), &filter, &page)
             .await?;
+        hide_payroll(&self.repositories, actor, &mut entries.items).await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,

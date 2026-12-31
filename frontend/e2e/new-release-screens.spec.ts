@@ -128,15 +128,22 @@ const difference = {
   payroll_run_employee_id: "line-ana",
   purpose: "salary",
   adjustment_origin_id: "line-ana",
-  net: 270_000,
+  net: 300_000,
   origins: [],
-  payments: [{ id: "p1", amount: 300_000, paid: 0, due_on: "2026-11-07", reference_month: "2026-10-01" }],
-  difference: -30_000,
+  payments: [{ id: "p1", amount: 219_999, paid: 0, due_on: "2026-11-07", reference_month: "2026-10-01" }],
+  difference: 80_001,
   action: "replace",
   blocked_reason: null,
   payment_kind: "salary",
   deadline: "2026-11-07",
   unmatched_payroll_titles: [],
+};
+
+const withVale = {
+  ...salary,
+  amount: 219_999,
+  gross_amount: 300_000,
+  advances_from_other_months: [{ advance_id: "a1", month: "2026-09", amount: 80_001 }],
 };
 
 const allocation = {
@@ -290,8 +297,8 @@ const screens: Screen[] = [
   {
     path: "/folha/conciliacao",
     heading: "Conciliação",
-    data: { "GET /payroll/reconciliation": list([difference]) },
-    loaded: "Ana Souza",
+    data: { "GET /payroll/reconciliation": list([difference]), "GET /employee-payments": salaries([withVale]) },
+    loaded: "Já descontado: R$ 800,01 do vale de 09/2026",
     empty: { "GET /payroll/reconciliation": list([]) },
     emptyText: /^Nenhuma folha mensal em /,
     action: { role: "button", name: "Usar o líquido do contador para Ana Souza" },

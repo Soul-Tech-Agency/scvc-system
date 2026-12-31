@@ -2473,10 +2473,10 @@ pub async fn repost(
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
     responses(
-        (status = 200, description = "The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It also answers for a ticket still in the stock. The partner and the quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket", body = CoveringExitListBody),
+        (status = 200, description = "The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It also answers for a ticket still in the stock. The partner and the quantities of a manual `Exit` are `null` without `movement:read`", body = CoveringExitListBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update` or `ticket:read`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 422, description = "It isn't an own-stock exit of the scale with its product linked, or it is already marked (`ticket_not_markable`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),

@@ -116,12 +116,13 @@ export function SituationWithMarks({
       | "without_harvest"
       | "weight_check"
     > &
-    Partial<Pick<Ticket, "scale_removal">>;
+    Partial<Pick<Ticket, "scale_removal" | "stock_negative_balance">>;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <SituationBadge ticket={ticket} />
       <TicketMarks ticket={ticket} manual={manual} />
+      {ticket.stock_negative_balance ? <StatusBadge variant="warning" icon={TriangleAlert} label="Saldo negativo" /> : null}
       <ScaleRemovalMarks removal={ticket.scale_removal ?? null} short />
       <ScaleChangeBadge ticket={ticket} />
       <RedoMarks ticket={ticket} />

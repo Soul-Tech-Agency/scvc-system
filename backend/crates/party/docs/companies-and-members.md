@@ -46,7 +46,7 @@ The link between a user and a company. Exists only inside a `Company`. Every mem
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | any authenticated user | document unique in the system; the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction |
+| register | any authenticated user | document unique in the system; the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction. A person creates at most 5 companies in 24 hours, the removed ones included, and has created at most 30 in all, without the removed ones (`COMPANIES_A_DAY`, `COMPANIES_IN_ALL`): counted in that transaction, under an advisory lock of the person, by the memberships born with their company; companies where he only became a member don't count |
 | get | any member of the company | with its purge request `Scheduled`, if any (`purge_at`, `requested_by`, and `requested_by_name`, the name of that user, `null` if the user was removed), for the frontend's banner |
 | list | any authenticated user | lists only the companies the user is a member of; with `removed=true`, the removed companies the user is an owner of, newest removal first (`deleted_at DESC, id DESC`), so they can ask for their purge (see `docs/company-purge.md`) |
 | update | owner or `company:update` | only the name can change; the document and the kind are immutable |
@@ -90,6 +90,8 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 | Code | Status | Message | When |
 |---|---|---|---|
 | `company_document_in_use` | 409 | Já existe uma companhia com este CPF ou CNPJ. | company `register` with the document of a company not removed |
+| `company_day_limit` | 429 | Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo amanhã. | company `register` by who already created 5 in the last 24 hours |
+| `company_limit` | 422 | Cada pessoa cria no máximo 30 companhias, sem contar as removidas. Remova uma que não usa mais para criar outra. | company `register` by who already created 30 that aren't removed |
 | `member_already_exists` | 409 | Esta pessoa já é membro da companhia. | member `register` for a user who is already a member |
 | `user_not_found` | 422 | Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro. | member `register` with a contact of no confirmed user (see Member) |
 | `last_owner` | 422 | A companhia precisa ter pelo menos um dono. | a change that would leave a company without an owner: member `update`, `remove`, or `purge`, and user `remove` or `purge` |

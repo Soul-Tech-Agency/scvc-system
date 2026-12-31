@@ -1056,6 +1056,7 @@ mod tests {
             reference: Some("FR-12".to_string()),
             record_id: Some(Uuid::now_v7()),
             detail: None,
+            allocated: false,
         }
     }
 

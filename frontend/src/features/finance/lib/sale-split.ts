@@ -371,7 +371,13 @@ export function splitRedoQuestion(changes: readonly string[]): SplitQuestion {
   };
 }
 
-export type SplitEnding = { buyer: string | null; seesCommissions: boolean; price?: number | null; contract?: string | null };
+export type SplitEnding = {
+  buyer: string | null;
+  seesCommissions: boolean;
+  price?: number | null;
+  due?: string | null;
+  contract?: string | null;
+};
 
 function undoneText(part: SaleAllocation): string {
   const texts = [`${capitalized(contractNamed(partName(part)))}, ${kgAndSacks(part.quantity)}`];
@@ -410,9 +416,10 @@ export function splitEndingQuestion(sale: Sale, ending: SplitEnding): SplitQuest
       confirmLabel: "Trocar o comprador",
     };
   }
+  const due = ending.due ? `, vencendo em ${formatCalendarDate(ending.due)}` : "";
   const after =
     ending.price != null
-      ? `Depois: uma conta a receber de ${formatMoney(valueOf(sale.quantity, ending.price))} para ${who}, com o preço digitado para o ticket todo, em ${formatCalendarDate(sale.sold_on)}.`
+      ? `Depois: uma conta a receber de ${formatMoney(valueOf(sale.quantity, ending.price))} para ${who}, com o preço digitado para o ticket todo${due}.`
       : `Depois: o ticket todo, ${kgAndSacks(sale.quantity)}, vai para o contrato escolhido, com o preço e o vencimento dele.`;
   return {
     title: "Desfazer a divisão desta venda?",

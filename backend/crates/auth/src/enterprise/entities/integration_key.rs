@@ -7,6 +7,9 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::secret::{Secret, SecretHash};
 
+/// How many keys a company has at the same time, the revoked ones left out.
+pub const KEYS_OF_A_COMPANY: i64 = 50;
+
 const MAX_NAME_LENGTH: usize = 200;
 const KEY_PERMISSION_PREFIX: &str = "integration_key:";
 const PAYMENT_ACCOUNT_WRITES: [&str; 3] = [

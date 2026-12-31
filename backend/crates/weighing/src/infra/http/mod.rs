@@ -5077,6 +5077,7 @@ mod tests {
             Arc::new(FakeTicketLinkDirectory::default()),
             crate::infra::database::testing::open_months(),
             None,
+            Arc::default(),
         )
         .await
         .unwrap();
@@ -5106,6 +5107,7 @@ mod tests {
                     title_settled_cents: Some(50_000),
                     ..TicketLinkDetail::default()
                 }),
+                allocated: false,
             },
         );
         api.router = ticket_links_router(pool, LinkedUndo::switched_on(links));

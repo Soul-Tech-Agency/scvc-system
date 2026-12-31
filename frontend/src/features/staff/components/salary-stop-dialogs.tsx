@@ -61,7 +61,7 @@ function LeavingMonths({ months, hasOlder }: { months: SalaryLaunch[]; hasOlder:
             {months.map((launch) => (
               <li key={launch.id} className="tabular-nums">
                 {`${monthText(launch.reference_month)}: `}
-                <Money value={launch.amount} />
+                <Money value={launch.open_amount ?? launch.amount} />
               </li>
             ))}
           </ul>

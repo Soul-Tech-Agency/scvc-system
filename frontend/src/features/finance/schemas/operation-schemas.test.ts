@@ -290,6 +290,20 @@ describe("purchasePriceSchema", () => {
     });
   });
 
+  it("sends the due date only with the lousa's price, never before the purchase", () => {
+    const dated = purchasePriceSchema(sacks(400), () => null, undefined, "2026-03-10");
+    const spot = { ...EMPTY_PRICE, pricing: "spot", boardPrice: "bp1", boardPricePrice: 12_000 };
+    expect(dated.safeParse({ ...spot, due: "2026-03-10" }).data).toEqual({
+      spot_price: { board_price_id: "bp1", premium: 0 },
+      due_on: "2026-03-10",
+    });
+    expect(issues(dated.safeParse({ ...spot, due: "2026-03-09" }))).toEqual({
+      due: "O vencimento não pode ser antes da data da compra.",
+    });
+    const contract = { ...EMPTY_PRICE, pricing: "contract", contract: CONTRACT_ID, contractPricing: "fixed" };
+    expect(dated.safeParse({ ...contract, due: "2026-03-09" }).data).toEqual({ contract: { contract_id: CONTRACT_ID } });
+  });
+
   it("sends one of the two prices", () => {
     expect(
       schema.safeParse({ ...EMPTY_PRICE, pricing: "spot", boardPrice: "bp1", boardPricePrice: 12_000 }).data,
@@ -304,9 +318,10 @@ describe("purchasePriceSchema", () => {
 });
 
 describe("salePriceSchema", () => {
-  it("sends a typed due date only when it is not the sale's date, and never before it", () => {
+  it("sends a typed due date, also when it is the sale's own, and never before it", () => {
     const typed = { buyer: "b1", mode: "typed" as const, price: 5_800, contract: null, soldOn: "2026-03-11" };
-    expect(salePriceSchema.safeParse({ ...typed, due: "2026-03-11" }).data).toEqual({ buyer_id: "b1", price_per_sack: 5_800 });
+    expect(salePriceSchema.safeParse({ ...typed, due: null }).data).toEqual({ buyer_id: "b1", price_per_sack: 5_800 });
+    expect(salePriceSchema.safeParse({ ...typed, due: "2026-03-11" }).data?.due_on).toBe("2026-03-11");
     expect(salePriceSchema.safeParse({ ...typed, due: "2026-04-10" }).data?.due_on).toBe("2026-04-10");
     expect(issues(salePriceSchema.safeParse({ ...typed, due: "2026-03-10" }))).toEqual({
       due: "O vencimento não pode ser antes da data da venda.",

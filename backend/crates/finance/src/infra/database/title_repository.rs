@@ -7,10 +7,13 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::document_repository::is_payroll_payment;
 use super::figure_rules::{is_open, is_past_due, open_amount};
+use super::payroll_records::is_intercompany_payroll_title;
 use crate::application::repositories::traits::title_repository::{
     Presence, TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
+use crate::application::usecases::document::PAYROLL_LINE;
 use crate::enterprise::entities::title::{Installment, Reimbursement, Title, TitleRecord};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
@@ -298,7 +301,15 @@ pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
         );
     }
     if filter.q.is_some() {
-        clauses.push_str(&format!(" AND t.description ILIKE ${q_param} ESCAPE '\\'"));
+        let read = if filter.hide_payroll {
+            format!(
+                "CASE WHEN {} THEN '{PAYROLL_LINE}' ELSE t.description END",
+                is_intercompany_payroll_title!("t")
+            )
+        } else {
+            "t.description".to_string()
+        };
+        clauses.push_str(&format!(" AND {read} ILIKE ${q_param} ESCAPE '\\'"));
     }
     clauses
 }

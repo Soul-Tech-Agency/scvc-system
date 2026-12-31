@@ -22,6 +22,7 @@ struct OperationRow {
     harvest_id: Option<Uuid>,
     contract_id: Option<Uuid>,
     contract_number: Option<String>,
+    allocated: bool,
     fixations: Json<Vec<FixationRow>>,
     title_id: Option<Uuid>,
     title_amount: Option<i64>,
@@ -81,6 +82,7 @@ impl OperationRow {
             reference: self.contract_number.clone(),
             contract_id: self.contract_id,
             contract_number: self.contract_number,
+            allocated: self.allocated,
             fixations,
             title,
             ..TicketCommercialLink::new(kind, self.id)
@@ -110,6 +112,9 @@ async fn operations(
 ) -> Result<Vec<OperationRow>, RepositoryError> {
     let sql = format!(
         "SELECT o.id, o.status, o.harvest_id, o.contract_id, o.contract_number, o.fixations,
+                $3 = 'sale' AND EXISTS (SELECT 1 FROM finance.sale_allocations a
+                                        WHERE a.company_id = $1 AND a.sale_id = o.id
+                                          AND a.ended_at IS NULL) AS allocated,
                 t.id AS title_id, t.amount AS title_amount, t.settled AS title_settled
          FROM ({from}) o
          {TITLE_OF}
@@ -394,15 +399,28 @@ mod tests {
             id
         }
 
-        async fn allocation(&self, sale_id: Uuid, contract_id: Uuid) -> Uuid {
+        async fn allocation(
+            &self,
+            sale_id: Uuid,
+            contract_id: Uuid,
+            quantity: i64,
+            position: i16,
+        ) -> Uuid {
             let id = Uuid::now_v7();
-            self.run(
+            sqlx::query(
                 "INSERT INTO finance.sale_allocations
                    (id, company_id, sale_id, contract_id, quantity, position, created_at)
-                 VALUES ($2, $1, $3, $4, 60000, 1, now())",
-                &[id, sale_id, contract_id],
+                 VALUES ($1, $2, $3, $4, $5, $6, now())",
             )
-            .await;
+            .bind(id)
+            .bind(self.company_id)
+            .bind(sale_id)
+            .bind(contract_id)
+            .bind(quantity)
+            .bind(position)
+            .execute(self.pool)
+            .await
+            .unwrap();
             id
         }
 
@@ -695,7 +713,7 @@ mod tests {
         let sale_id = seed
             .sale(ticket_id, "priced", Some(contract_id), None)
             .await;
-        let allocation_id = seed.allocation(sale_id, contract_id).await;
+        let allocation_id = seed.allocation(sale_id, contract_id, 60000, 1).await;
         let title_id = seed
             .title("receivable", "sale_allocation", allocation_id, 0)
             .await;
@@ -708,6 +726,43 @@ mod tests {
             links[0].title.as_ref().map(|title| title.id),
             Some(title_id)
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_split_or_partly_in_a_contract_is_allocated_until_the_allocation_ends(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let first = seed.contract("sale", "CT-7").await;
+        let second = seed.contract("sale", "CT-8").await;
+        for shares in [&[(first, 40000), (second, 20000)][..], &[(first, 25000)]] {
+            let ticket_id = Uuid::now_v7();
+            let sale_id = seed.sale(ticket_id, "pending", None, None).await;
+            for (position, (contract_id, quantity)) in (1..).zip(shares) {
+                seed.allocation(sale_id, *contract_id, *quantity, position)
+                    .await;
+            }
+            let sale = TicketCommercialLink::new(TicketCommercialLinkKind::Sale, sale_id);
+
+            let allocated = seed.links(ticket_id).await;
+            seed.run(
+                "UPDATE finance.sale_allocations SET ended_at = now(), end_reason = 'replaced'
+                 WHERE company_id = $1 AND sale_id = $2",
+                &[sale_id],
+            )
+            .await;
+            let ended = seed.links(ticket_id).await;
+
+            assert_eq!(
+                allocated,
+                [TicketCommercialLink {
+                    allocated: true,
+                    ..sale.clone()
+                }]
+            );
+            assert_eq!(ended, [sale]);
+        }
     }
 
     #[sqlx::test(migrations = false)]

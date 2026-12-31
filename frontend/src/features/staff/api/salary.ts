@@ -3,6 +3,7 @@ import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanst
 import { ApiError, isApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components, operations } from "@/lib/api/schema";
+import { EMPLOYEE_PAYMENTS_PER_PAGE, fetchEmployeePayments } from "@/lib/records/employee-payments";
 
 import { PREVIEW_FAILED_CODE, PREVIEW_FAILED_TEXT, UNANSWERED_CODE, previousMonthQuestion } from "../lib/previous-month";
 import { salaryKeys } from "./keys";
@@ -30,10 +31,6 @@ export async function fetchSalaryLaunches(id: string, signal?: AbortSignal) {
       signal,
     }),
   );
-}
-
-export async function fetchLaunchPayment(id: string, signal?: AbortSignal) {
-  return dataOf(await api.GET("/employee-payments/{id}", { params: { path: { id } }, signal })).data;
 }
 
 function salaryPreviewOptions(params: SalaryPreviewParams | null, companyId?: string) {
@@ -86,11 +83,11 @@ export function useSalaryLaunches(id: string, { enabled }: { enabled: boolean })
   });
 }
 
-export function useLaunchPayment(id: string | null) {
+export function useEmployeePayments(partnerId: string, { enabled }: { enabled: boolean }) {
   return useQuery({
-    queryKey: salaryKeys.payment(id ?? ""),
-    queryFn: ({ signal }) => fetchLaunchPayment(id ?? "", signal),
-    enabled: id !== null,
+    queryKey: salaryKeys.payments(partnerId),
+    queryFn: ({ signal }) => fetchEmployeePayments({ employee_id: partnerId, per_page: EMPLOYEE_PAYMENTS_PER_PAGE }, signal),
+    enabled,
     staleTime: 0,
   });
 }

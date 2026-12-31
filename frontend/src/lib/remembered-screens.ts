@@ -52,6 +52,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
     papel: "option",
     avulsa: "option",
     corrigido: "option",
+    negativo: "option",
     balanca_status: "option",
   },
   "/comercial/compras": { ...TRADE, produtor: "id" },

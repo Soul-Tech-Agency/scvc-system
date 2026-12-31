@@ -538,6 +538,7 @@ mod tests {
                     reference: None,
                     record_id: None,
                     detail: None,
+                    allocated: false,
                 }],
                 Utc::now(),
             );

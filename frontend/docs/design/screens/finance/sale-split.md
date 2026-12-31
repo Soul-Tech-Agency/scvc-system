@@ -174,7 +174,7 @@ The comparison is on integer grams; the sacas are display only. 776-c: 33.600,5 
 | Preço por saca da parte sem contrato (opcional) | `MoneyInput`, addon "por saca" | no | the sale's current typed price, else empty | "Informe um valor maior que zero." | `remainder_price_per_sack` (cents) |
 
 - Empty: the line under it, `text-muted-foreground`, "Sem preço, esta parte não gera conta a receber." and an `Alert` `warning` "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado." (AC-8).
-- Filled: "Venda avulsa: {valor}. A conta a receber vence em {data da venda}." (D7.c).
+- Filled: "Venda avulsa: {valor}. A conta a receber vence em {data}." (D7.c): the due date of the conta this part already has, which the new one keeps; when it has none (a sale wholly inside one contract has only the contract's), the line of `default-term.md` (the company's term, counted from today). If it can't be read, "Não foi possível ver o vencimento: ele é calculado ao salvar.", and saving goes on. The date can't be chosen here.
 - Hidden and not sent when A = Q.
 
 ## O que muda ao salvar

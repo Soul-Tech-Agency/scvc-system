@@ -51,7 +51,7 @@ Phone (360 px): the filters in a "Filtros" sheet (six of them, the switch includ
 | Categoria | "Categoria: Todas" | the 14 categories (`product-form.md`), with the first option "Todas as categorias"; searchable ("Buscar categoria", texts in 6.12) | `categoria` | `category` |
 | Tipo | "Tipo: Todos" | the sub-items of the chosen category, with the first option "Todos os tipos"; searchable ("Buscar tipo"); disabled until a category is chosen, with the line "Escolha uma categoria." beside it | `tipo` | `subcategory` |
 
-**Negative balances (#72, any product of a partner since 2026-11-15; the company's own grain since 2026-12-30):** the list shows balances below zero with a "Saldo negativo" badge, a warning notice above the filters with the company-wide count and the button "Ver saldos negativos", and the switch "Só saldos negativos" (`negativo=sim`, API `negative=true`) in the main filter row; with it on, "Mostrar saldos zerados" is disabled. After "Ver saldos negativos" the focus goes to that switch (to the "Filtros" button on a phone). The row action "Registrar transferência" is designed and not built. A partner's balance in a closed harvest raises no warning (user, 2026-12-27), the company's own does (user, 2026-12-30): the notice and "Ver saldos negativos" both send `exclude_closed_harvests=true`, and the switch "Mostrar safras fechadas" includes the partners' ones. See `negative-balance.md`, section 2.
+**Negative balances (#72, any product of a partner since 2026-11-15; the company's own grain since 2026-12-30):** the list shows balances below zero with a "Saldo negativo" badge, a warning notice above the filters with the company-wide count and the button "Ver saldos negativos", and the switch "Só saldos negativos" (`negativo=sim`, API `negative=true`) in the main filter row; with it on, "Mostrar saldos zerados" is disabled. After "Ver saldos negativos" the focus goes to that switch (to the "Filtros" button on a phone). Such a row also offers "Registrar transferência". A partner's balance in a closed harvest raises no warning (user, 2026-12-27), the company's own does (user, 2026-12-30): the notice and "Ver saldos negativos" both send `exclude_closed_harvests=true`, and the switch "Mostrar safras fechadas" includes the partners' ones. See `negative-balance.md`, section 2.
 
 No default filter. Choosing a product clears nothing else. Changing the category clears "Tipo". Every change goes back to page 1. "Dono" and "Safra" each send one parameter or the other, never both (Q17): "Estoque da companhia" sends `company_stock=true` and no `owner_id`; "Sem safra" sends `without_harvest=true` and no `harvest_id`.
 
@@ -76,6 +76,7 @@ The order is the API's: by product name, then owner and harvest. The API hides t
 | Item | Visible when | Call |
 |---|---|---|
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?produto=…&dono=…&safra=…` |
+| Registrar transferência | owner or `movement:create`, only on a balance below zero | goes to `/estoque/movimentos/novo?tipo=transfer&produto=…&destino=…&safra=…&quantidade=…`, the transfer that covers it (`negative-balance.md`, section 6) |
 | Registrar movimento | owner or `stock_entry_exit:create` | goes to `/estoque/movimentos/novo?produto=…&dono=…&safra=…`, with the product, the owner, and the harvest already chosen |
 
 ## Actions

@@ -1,5 +1,5 @@
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::NaiveDate;
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ use crate::application::usecases::commercial::{
     describe, generated, sale_contract_fit, sale_title_origins,
 };
 use crate::application::usecases::not_charged::origin_guard::settled_refusal;
-use crate::application::usecases::period_lock::refuse_closed;
+use crate::application::usecases::period_lock::{due_months, refuse_closed};
 use crate::application::usecases::reversal::{asked_by, number_reissue, reverse_title};
 use crate::application::usecases::{Ports, Repositories, product_name, system_category};
 use crate::enterprise::entities::commission::Delivery;
@@ -27,6 +27,7 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::{RemainderPricing, Sale};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, title_has_settlements};
 use crate::enterprise::value_objects::allocation::{Allocation, AllocationChange, AllocationLine};
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -47,8 +48,8 @@ pub struct Target<'a> {
     pub lines: &'a [LineRequest],
     pub remainder: RemainderPricing,
     pub confirm_over_contract: bool,
-    /// The remainder receivable's typed due date; without it, the company's term for buyers when no
-    /// contract has a part of the sale, or the sale's date in a split.
+    /// The remainder receivable's typed due date; without it, the one of the receivable it replaces
+    /// or, with none, the company's term for buyers.
     pub due_on: Option<NaiveDate>,
     pub paths: bool,
     pub change: AllocationChange,
@@ -61,6 +62,8 @@ pub struct Reallocated {
     pub contracts: Vec<Contract>,
     pub created_title_ids: Vec<Uuid>,
     pub reversed_title_ids: Vec<Uuid>,
+    /// When the remainder's new receivable is due.
+    pub remainder_due_on: Option<NaiveDate>,
     /// The fixations' receivables the ended allocations' items were on.
     pub fixation_title_ids: Vec<Uuid>,
     /// One of them has a settlement or an offset other than a reversal.
@@ -406,6 +409,8 @@ pub async fn reallocate(
         .touched_contracts
         .extend(contracts.values().cloned());
     let mut reversed_title_ids = Vec::new();
+    let mut kept_due_on = None;
+    let mut due = Vec::new();
     if !dropped.is_empty() {
         let origins: Vec<TitleOrigin> = dropped.iter().map(|(origin, _)| *origin).collect();
         let mut titles = repositories.titles.by_origins(company_id, &origins).await?;
@@ -423,6 +428,8 @@ pub async fn reallocate(
             )
             .await);
         }
+        kept_due_on = replaced_due_on(&sale, &dropped, &titles);
+        due.extend(titles.iter().flat_map(due_months));
         for title in titles {
             reversed_title_ids.push(title.id());
             let reason = if title.origin() == TitleOrigin::Sale(stored.id())
@@ -540,6 +547,7 @@ pub async fn reallocate(
     changes.periods.extend(bill_months(&books));
 
     let mut created_title_ids = Vec::new();
+    let mut remainder_due_on = None;
     if let Some(buyer_id) = sale.buyer_id() {
         for allocation in &diff.created {
             let Some(contract) = contracts.get(&allocation.target_id()) else {
@@ -576,19 +584,19 @@ pub async fn reallocate(
             )
             .await?;
             created_title_ids.push(title.id());
+            due.extend(due_months(&title));
             changes.titles.push(Stored::New(title));
         }
         if (remainder_changed || buyer_changed)
             && let Some(value) = sale.remainder_value().filter(|value| *value > 0)
         {
-            let due_on = match target.due_on {
+            let due_on = match target.due_on.or(kept_due_on) {
                 Some(due_on) => due_on,
-                None if sale.allocations().active().is_empty() => repositories
+                None => repositories
                     .settings
                     .get(company_id)
                     .await?
-                    .sale_due(sale.sold_on()),
-                None => sale.sold_on(),
+                    .sale_due(sale.sold_on(), today()),
             };
             let mut title = generated(GeneratedTitle {
                 company_id,
@@ -604,9 +612,13 @@ pub async fn reallocate(
             })?;
             number_reissue(repositories, &mut title).await?;
             created_title_ids.push(title.id());
+            due.extend(due_months(&title));
+            remainder_due_on = Some(due_on);
             changes.titles.push(Stored::New(title));
         }
     }
+    refuse_closed(repositories, &due).await?;
+    changes.periods.extend(due);
     for pool in pools.into_values() {
         pool.write(&mut changes);
     }
@@ -618,10 +630,36 @@ pub async fn reallocate(
         contracts: contracts.into_values().collect(),
         created_title_ids,
         reversed_title_ids,
+        remainder_due_on,
         fixation_title_ids,
         fixation_received,
         over_contract,
     }))
+}
+
+/// The due date the remainder's new receivable keeps: the one of its own reversed receivable or,
+/// without it, the only one among the contracts that left the sale. A contract that still has a part
+/// of the sale keeps its date for itself.
+fn replaced_due_on(
+    sale: &Sale,
+    dropped: &[(TitleOrigin, Part)],
+    titles: &[Title],
+) -> Option<NaiveDate> {
+    let mut left = BTreeSet::new();
+    for title in titles {
+        let contract_id = dropped
+            .iter()
+            .find(|(origin, _)| *origin == title.origin())
+            .and_then(|(_, part)| part.contract_id);
+        match contract_id {
+            None => return title.next_due_on(),
+            Some(contract_id) if sale.allocation_of(contract_id).is_none() => {
+                left.extend(title.next_due_on());
+            }
+            Some(_) => {}
+        }
+    }
+    left.pop_first().filter(|_| left.is_empty())
 }
 
 /// The sale's allocations with a live receivable of their own: under a new buyer each ends and is

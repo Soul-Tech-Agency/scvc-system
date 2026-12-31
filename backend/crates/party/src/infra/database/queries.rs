@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
-use shared_kernel::RepositoryError;
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
+use shared_kernel::{RepositoryError, contention};
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
@@ -178,13 +178,17 @@ pub async fn find_employee_partners(
 }
 
 /// The names of the company's other live partners that hold, as whole words, the full name of one
-/// of `partner_ids`.
+/// of `partner_ids`. The search has 2 seconds; past them it gives none.
 pub async fn find_partner_namesakes(
     pool: &PgPool,
     company_id: Uuid,
     partner_ids: &[Uuid],
 ) -> Result<Vec<String>, RepositoryError> {
-    Ok(sqlx::query_scalar(
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL statement_timeout = '2s'")
+        .execute(&mut *tx)
+        .await?;
+    let found: Result<Vec<String>, sqlx::Error> = sqlx::query_scalar(
         "SELECT DISTINCT other.name
          FROM party.partners named
          JOIN party.partners other ON other.company_id = named.company_id
@@ -195,8 +199,15 @@ pub async fn find_partner_namesakes(
     )
     .bind(company_id)
     .bind(partner_ids)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *tx)
+    .await;
+    match found.map_err(|error| contention(error.into())) {
+        Err(RepositoryError::Conflict(_)) => {
+            tracing::warn!(%company_id, "the search for partners with the same name was cut");
+            Ok(Vec::new())
+        }
+        found => found,
+    }
 }
 
 pub async fn find_primary_payment_accounts(
@@ -1789,6 +1800,40 @@ mod tests {
         found.sort();
         assert_eq!(found, ["jose da silva", "jose da silva filho"]);
         assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partner_namesakes_gives_none_when_the_search_takes_too_long(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let employee = partner(f.company.id(), "José da Silva", "52998224725");
+        let homonym = partner(f.company.id(), "José da Silva", "11144477735");
+        for partner in [&employee, &homonym] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+        let ids = [employee.id()];
+        let mut busy = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE party.partners IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *busy)
+            .await
+            .unwrap();
+
+        let cut = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            find_partner_namesakes(&pool, f.company.id(), &ids),
+        )
+        .await;
+        busy.rollback().await.unwrap();
+        let found = find_partner_namesakes(&pool, f.company.id(), &ids)
+            .await
+            .unwrap();
+
+        assert!(cut.unwrap().unwrap().is_empty());
+        assert_eq!(found, ["José da Silva"]);
     }
 
     #[sqlx::test(migrations = false)]

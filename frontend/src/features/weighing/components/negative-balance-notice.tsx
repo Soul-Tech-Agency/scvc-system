@@ -9,9 +9,9 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
-import { REGISTER_MOVEMENT } from "@/lib/permissions";
+import { EVERY_MOVEMENT_CREATE, REGISTER_MOVEMENT } from "@/lib/permissions";
 import { isGrain } from "@/lib/product-categories";
-import { stockBalanceListQueryOptions } from "@/lib/records/stock-balances";
+import { coveringTransferHref, stockBalanceListQueryOptions } from "@/lib/records/stock-balances";
 import { STOCK_BALANCES_PATH } from "@/lib/routes";
 
 import type { Ticket } from "../api/tickets";
@@ -44,6 +44,7 @@ export function NegativeBalanceNotice({
 }) {
   const canSeeBalance = useCan("stock_balance:read");
   const canRegister = useCanAny(REGISTER_MOVEMENT);
+  const canTransfer = useCan(EVERY_MOVEMENT_CREATE);
   const buysGrain = useActiveCompany()?.company.kind === "grain_merchant";
   const producer = participantOf(ticket, "producer");
   const moved = negative.of ?? {
@@ -56,7 +57,9 @@ export function NegativeBalanceNotice({
   };
   const { own_stock: ownStock, partner_id: ownerId, product_id: productId } = moved;
   const grain = isGrain(moved.product_category);
-  const canOpen = canSeeBalance && productId !== null && (ownStock || ownerId !== null);
+  const known = productId !== null && (ownStock || ownerId !== null);
+  const canOpen = canSeeBalance && known;
+  const canCover = canTransfer && known;
   const today = useQuery({
     ...stockBalanceListQueryOptions({
       negative: true,
@@ -88,6 +91,13 @@ export function NegativeBalanceNotice({
     dono: ownStock ? "companhia" : (ownerId ?? ""),
     safra: negative.harvest_id ?? (grain ? "sem-safra" : ALL_HARVESTS_PARAM),
   })}`;
+  const transferHref = coveringTransferHref({
+    product_id: productId ?? "",
+    owner_id: ownStock ? null : ownerId,
+    harvest_id: negative.harvest_id,
+    category: moved.product_category,
+    quantity: today.data?.data[0]?.quantity ?? null,
+  });
   return (
     <Alert variant="warning" role={undefined} className="mt-2">
       <TriangleAlert aria-hidden="true" />
@@ -105,10 +115,19 @@ export function NegativeBalanceNotice({
         <p>
           {`${stillNegative ? "Para cobrir" : "Se ainda não foi coberto"}, ${canRegister ? "registre" : "peça a quem lança no estoque"} ${waysToCover(ownStock, buysGrain)}.`}
         </p>
-        {canOpen ? (
-          <Button asChild variant="outline" className="text-foreground max-sm:w-full">
-            <Link href={balanceHref}>Ver saldo</Link>
-          </Button>
+        {canCover || canOpen ? (
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            {canCover ? (
+              <Button asChild variant="outline" className="text-foreground max-sm:w-full">
+                <Link href={transferHref}>Registrar transferência</Link>
+              </Button>
+            ) : null}
+            {canOpen ? (
+              <Button asChild variant="outline" className="text-foreground max-sm:w-full">
+                <Link href={balanceHref}>Ver saldo</Link>
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </AlertDescription>
     </Alert>

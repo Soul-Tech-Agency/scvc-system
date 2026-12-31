@@ -230,7 +230,7 @@ Contando a partir de amanhã, de segunda a sexta, sem os feriados nacionais.
 - Three lines of `text-base`, the dates in `tabular-nums` (`buyer_pays_on`, `producer_paid_on` are calendar dates, parsed without a time zone shift, 7.4), the counts from `buyer_days` and `producer_days`.
 - **Folga** is `slack_days`: "Folga: 1 dia útil", "Folga: 0 dia útil" (no warning), "Folga: −1 dia útil". The singular is for 0 and 1 and the minus values by magnitude 1 (`Intl.PluralRules('pt-BR')` puts 0 and 1 in the same form: "0 dia útil", "1 dia útil", "2 dias úteis", "−1 dia útil"). With the folga below 0 the line is `text-destructive` with the sign, and the risk `Alert` shows at the top of the page.
 - **Not set** (`terms` is `null`, AC-12): the block shows "Informe os prazos de pagamento nas configurações do financeiro." and, for an owner, the `outline` button "Informar os prazos" (`/financeiro/configuracoes#prazos`); for a member who is not an owner the sentence alone. Nothing else in the page depends on it.
-- The terms only feed this block: the last line of the block, `text-sm text-muted-foreground`, says "Os prazos só servem para esta folga. Eles não mudam o vencimento das contas."
+- The terms also give the due date of the next purchases and sales without a contract (`default-term.md`, FIN-02), so the block doesn't say that they only serve the folga.
 
 ## 5. Quem é da casa
 

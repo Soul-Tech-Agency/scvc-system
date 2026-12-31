@@ -121,9 +121,15 @@ A new section **"Salário lançado"** on `/funcionarios/{id}`, after "Trabalho" 
 
 **Header lines.** "Salário mensal R$ 2.500,00" and the rule in words: Registrado "vence no 5º dia útil de cada mês", PJ "vence no dia 10 de cada mês". The summary line under the section title, when there is an overdue month: `Alert` (`destructive`, `role="status"` once, not repeated) "Salário 11/2026 vencido há 3 dias." (several: "2 meses de salário vencidos.", the oldest first in the table).
 
+**Vale (salary-advance-carry AC-15).** Read from `GET /employee-payments?employee_id={partner_id}`, the person's last 100 payments, only with `employee_payment:read`; nothing is shown while it loads or fails. The canceled ones come too: a vale canceled after the salary was paid still came off it.
+
+- Above the list, `Alert` (`info`, `role="status"`): "Falta descontar R$ 800,01 de vale" (`meta.totals.waiting_advances`). Not drawn at zero.
+- Under the amount of each month a vale came off: "A pagar: R$ 2.199,99, já sem o vale"; in a paid month, "Pago: R$ 2.199,99, já sem o vale"; with the month's lines, the words of "Paga parcialmente", below.
+- Only for a vale that goes on to other months: the salary has `advances_from_other_months`, or a vale's `advance_carry.deductions` names it. With any other vale, and until the server answers these fields, the section stays as it was (AC-14).
+
 **Stop and resume (user, 2026-12-29).** With `employee_payment:create`, on an employee with a salary and not terminated, next to "Ver pagamentos":
 
-- "Parar de lançar" (not shown while stopped with no end) opens the dialog "Parar de lançar o salário": "Mês do salário" (current month), "Até quando" (`RadioGroup`: "Deste mês em diante", the default, or "Só este mês"), "Motivo" (required, with "Não escreva sobre doença ou saúde."), and the list of the unpaid months that leave Contas a pagar, updated as the month changes, with "Mês com algum pagamento fica como está."
+- "Parar de lançar" (not shown while stopped with no end) opens the dialog "Parar de lançar o salário": "Mês do salário" (current month), "Até quando" (`RadioGroup`: "Deste mês em diante", the default, or "Só este mês"), "Motivo" (required, with "Não escreva sobre doença ou saúde."), and the list of the unpaid months that leave Contas a pagar, each with what is open in its bill (already without its vales), updated as the month changes, with "Mês com algum pagamento fica como está."
 - "Voltar a lançar" (shown while a month from the previous one on is stopped) opens the dialog with "Primeiro mês do salário" and says that the stopped months before it are not launched.
 - Each stop is a line under the header: "Salário parado a partir de 11/2026. Motivo: …", "Salário de 11/2026 parado. Motivo: …" or "Salário parado de 11/2026 a 12/2026. Motivo: …". A month canceled by it says "Cancelada: salário parado".
 
@@ -133,7 +139,7 @@ A new section **"Salário lançado"** on `/funcionarios/{id}`, after "Trabalho" 
 |---|---|---|
 | Em aberto | neutral `outline` | open, due today or later |
 | Vencida | `destructive` | open and due before today (AC-20: also a current month past at registration) |
-| Paga parcialmente | `warning` | partial settlement; under the amount, "Falta R$ 2.000,00", what is still open (salary-advance-carry AC-16). When a vale changed what is paid, above it, "A pagar: R$ 2.500,00, já sem o vale"; with the month's lines, "A pagar: R$ 2.350,00, já com acréscimos, descontos e vales" (`GET /employee-payments/{id}` of that month; nothing while it loads or fails) |
+| Paga parcialmente | `warning` | partial settlement; under the amount, "Falta R$ 2.000,00", what is still open (salary-advance-carry AC-16). When a vale changed what is paid, above it, "A pagar: R$ 2.500,00, já sem o vale"; with the month's lines, "A pagar: R$ 2.350,00, já com acréscimos, descontos e vales" (from the list of "Vale", above) |
 | Paga | `success` | settled |
 | Cancelada | `secondary` + line "Cancelada: funcionário desligado" | a future month canceled at termination **[Q-E2 default]** |
 

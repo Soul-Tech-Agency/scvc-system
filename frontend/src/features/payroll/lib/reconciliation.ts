@@ -1,4 +1,5 @@
 import type { components } from "@/lib/api/schema";
+import type { AdvancePart, EmployeePayment } from "@/lib/records/employee-payments";
 
 type Schemas = components["schemas"];
 export type ReconciliationRow = Schemas["ReconciliationRowData"];
@@ -23,6 +24,16 @@ export function launchedOf(row: ReconciliationRow): number {
 
 export function paidOf(row: ReconciliationRow): number {
   return row.payments.reduce((total, payment) => total + payment.paid, 0);
+}
+
+export function advancesTakenFrom(row: ReconciliationRow, salaries: readonly EmployeePayment[]): AdvancePart[] {
+  if (row.difference <= 0) return [];
+  const ids = new Set(row.payments.map((payment) => payment.id));
+  return salaries.filter((salary) => ids.has(salary.id)).flatMap((salary) => salary.advances_from_other_months ?? []);
+}
+
+export function sumOf(parts: readonly AdvancePart[]): number {
+  return parts.reduce((total, part) => total + part.amount, 0);
 }
 
 function signed(line: Pick<SalaryLine, "kind" | "amount">): number {

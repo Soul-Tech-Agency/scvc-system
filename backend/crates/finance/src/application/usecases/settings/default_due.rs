@@ -4,7 +4,7 @@ use shared_kernel::{Actor, UseCaseError};
 use crate::application::usecases::Repositories;
 
 pub struct DefaultDueRequest {
-    /// The day of the sale or of the purchase.
+    /// The day the term counts from: the operation's or, for a price agreed later, the price's.
     pub on: NaiveDate,
 }
 
@@ -53,11 +53,11 @@ impl DefaultDueUseCase {
             data: DefaultDue {
                 sale: term(
                     settings.buyer_payment_business_days(),
-                    settings.sale_due(request.on),
+                    settings.sale_due(request.on, request.on),
                 ),
                 purchase: term(
                     settings.producer_payment_business_days(),
-                    settings.purchase_due(request.on),
+                    settings.purchase_due(request.on, request.on),
                 ),
             },
         })

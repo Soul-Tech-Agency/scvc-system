@@ -1,6 +1,6 @@
 # "Não lançar": a scale ticket whose sale was already typed by hand (backlog #150, number proposed)
 
-**Status:** in code: slice 1 (R1), slices 2 and 3 (R2), slices 4 and 5 (R3, the third contracts release); slice 6 waits for #132 S4; decided by the user (2026-12-27) · **Track:** Full (stock, migration) · **Modules:** `weighing`, `inventory`, `app` (ports), `mcp`, frontend; `finance` doesn't change · **Company kinds:** as the tickets · **Rules:** [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#não-lançar) · Related: [manual-ticket](manual-ticket.md) (#132)
+**Status:** in code: slice 1 (R1), slices 2 and 3 (R2), slices 4 and 5 (R3, the third contracts release); slice 6 no longer needed; decided by the user (2026-12-27) · **Track:** Full (stock, migration) · **Modules:** `weighing`, `inventory`, `app` (ports), `mcp`, frontend; `finance` doesn't change · **Company kinds:** as the tickets · **Rules:** [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#não-lançar) · Related: [manual-ticket](manual-ticket.md) (#132)
 
 ## Problem
 
@@ -39,7 +39,7 @@ Example: ticket 1234, outbound, Soja, company's own stock, 30.000 kg; a "Saída"
 - **AC-10 The exit can't vanish under it.** Given the mark, when someone reverses that "Saída" or undoes, corrects or removes that manual ticket, then 422 "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes." At the same moment, only one of the two is saved. So the grain never comes back with the ticket still marked.
 - **AC-11 Undo.** "Desfazer o não lançar": same permission, with a reason. The ticket goes through the normal check at once (waiting, or to the stock). The screen warns first: "O ticket vai tirar o grão do estoque. Se a saída digitada continuar, o grão sai duas vezes.", with a link to it.
 - **AC-12 Deleted or removed.** Deleted **at the scale** (its deletion not returned): the mark stays and the exit stays covered by it, until AC-19 moves the exit or someone undoes the mark; undoing frees the exit and posts nothing, since a ticket deleted at the scale never goes to the stock. **Removed here**: the mark ends and the exit is free. In both, the hand-typed exit isn't touched.
-- **AC-13 Possible duplicate** (#132 S4). While the ticket is marked, neither it nor the manual ticket that covers it shows "Possível duplicado" for that pair, and the filter leaves the pair out; undoing brings the mark back.
+- **AC-13 Possible duplicate** (#132 S4). *(No longer needed: the user replaced that mark on 2026-12-29, and a marked ticket isn't compared with the manual ticket that covers it.)* While the ticket is marked, neither it nor the manual ticket that covers it shows "Possível duplicado" for that pair, and the filter leaves the pair out; undoing brings the mark back.
 - **AC-14 Audit.** Marking and undoing each record who, when, before and after (the ticket's situation, the exit, both quantities, the difference); the reason is a personal field. The ticket's history shows both.
 - **AC-15 Assistant.** Same permission, always through the preview, which names the ticket, the exit, both weights and the difference; it never chooses the exit by itself.
 - **AC-16 Existing tickets.** The release changes none.
@@ -78,7 +78,7 @@ In the order they can be released, in three releases.
 
 - **4. Assistant.** Backend (`mcp`): the preview (AC-15). Screen: nothing. Built after 3; released only together with 5, or the assistant would hold tickets nobody can release.
 - **5. The ticket's screen.** Backend: nothing. Screen: "Não lançar", choosing the exit, the difference to confirm, the mark, the filter, the link, and undoing; the waiting ticket's warning, "Não lançar" and "Lançar mesmo assim" (AC-17 to AC-20). Built after 3 and the designer.
-- **6. Possible duplicate.** Backend (`weighing`): the pair loses the mark while covered (AC-13). Screen: nothing new. Live before: #132 S4; if S4 comes later, this goes with it and stops nothing else.
+- **6. Possible duplicate.** No longer needed (AC-13).
 
 Until it exists: undo the ticket's posting ("Desfazer o lançamento") and leave it so, or reverse the hand-typed "Saída" and keep the ticket. The second keeps the scale's weight.
 

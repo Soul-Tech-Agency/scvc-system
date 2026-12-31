@@ -137,6 +137,18 @@ export function serveSettings(settings: SettingsData, pendingWithdrawals = 0): S
   return record;
 }
 
+export function serveDefaultDue(read: (on: string) => Partial<components["schemas"]["DefaultDueData"]>): Served {
+  const record = served();
+  server.use(
+    http.get("/finance/default-due", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      return response(200).json({ data: { sale: null, purchase: null, ...read(query.get("on") ?? "") } });
+    }),
+  );
+  return record;
+}
+
 export function servePartners(rows: PartnerData[]): Served {
   const record = served();
   server.use(

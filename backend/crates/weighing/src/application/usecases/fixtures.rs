@@ -124,6 +124,7 @@ pub fn nota(number: &str) -> TicketLink {
         reference: Some(number.to_string()),
         record_id: None,
         detail: None,
+        allocated: false,
     }
 }
 

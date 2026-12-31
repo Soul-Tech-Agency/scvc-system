@@ -47,7 +47,7 @@ import {
   type Sale,
   type SplitCandidate,
 } from "../api/sales";
-import { buyerName, operationTitle, sacksText, ticketText } from "../lib/commercial";
+import { buyerName, operationTitle, sacksText, spotDueSentence, ticketText } from "../lib/commercial";
 import { TO_BE_FIXED_LABEL, contractCountText, contractShortName, contractTitle } from "../lib/contracts";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractPath, newContractPath, salePath, titleHref } from "../lib/paths";
@@ -92,6 +92,7 @@ import {
 } from "../schemas/sale-split-schema";
 import { UNCONFIRMED_CODE, useConfirmInForm, type FormQuestion } from "./confirm-in-form";
 import { BlocksSkeleton, InfoNotice, RefreshAlert, TitleSkeleton } from "./detail-parts";
+import { useDueDate } from "./due-date-field";
 import { ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
 import { SalePriceDialog } from "./sale-price-dialog";
 
@@ -122,6 +123,7 @@ export const SALE_SPLIT_TEXTS = {
   remainderPrice: "Preço por saca da parte sem contrato",
   perSack: "por saca",
   noPrice: "Sem preço, esta parte não gera conta a receber.",
+  dueUnread: "Não foi possível ver o vencimento: ele é calculado ao salvar.",
   changes: "O que muda ao salvar",
   submit: "Salvar divisão",
   pending: "Salvando…",
@@ -405,6 +407,17 @@ function SplitEditor({
   const sum = splitSum(lines);
   const rest = sale.quantity - sum;
   const remainderPrice = remainderPriceOf({ lines, remainder }, sale);
+  const billDue = sale.contract_id === null ? sale.title_next_due_on : null;
+  const standardDue = useDueDate({
+    word: "receber",
+    date: rest > 0 && remainderPrice > 0 && billDue === null ? sale.sold_on : null,
+    pricedLater: true,
+  });
+  const remainderDue = billDue
+    ? spotDueSentence(billDue, "receber")
+    : standardDue.failed
+      ? SALE_SPLIT_TEXTS.dueUnread
+      : standardDue.sentence;
   const hasLocked = hasSettledPart(sale);
   const backToLine = useRef<number | null>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
@@ -878,7 +891,8 @@ function SplitEditor({
             ) : null}
             {remainderPrice > 0 ? (
               <p className="text-sm tabular-nums">
-                {`Venda avulsa: ${formatMoney(valueOf(rest, remainderPrice))}. A conta a receber vence em ${formatCalendarDate(sale.sold_on)}.`}
+                {`Venda avulsa: ${formatMoney(valueOf(rest, remainderPrice))}. `}
+                {remainderDue}
               </p>
             ) : (
               <>
