@@ -93,7 +93,7 @@ describe("BrokerDebitsPage", () => {
       "href",
       `/comercial/vendas/${SALE_ID}`,
     );
-    expect(row).toHaveTextContent("500 sc (30.000 kg)");
+    expect(row).toHaveTextContent("500,00 sc (30.000 kg)");
     expect(within(row).getByText("Desfeita em 20/03/2026: a venda foi cancelada.")).toBeInTheDocument();
     expect(plain(within(row).getAllByRole("cell")[2] as HTMLElement)).toBe(
       "R$ 40,00Comissão: R$ 50,00Já estava paga: R$ 40,00",
