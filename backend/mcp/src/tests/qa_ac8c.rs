@@ -73,6 +73,7 @@ async fn staff_payroll_and_employee_payment_reads_are_refused_in_every_scope() {
             "payroll_rubric_list",
             "finance_employee_payment_list",
             "finance_employee_payment_summary",
+            "finance_employee_payment_advance_split",
         ] {
             let (is_error, text) = server
                 .call_as(token, "read", json!({ "operation_id": operation_id }))

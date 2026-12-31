@@ -19,6 +19,9 @@ use crate::application::usecases::Labels;
 use crate::application::usecases::employee_payment::advance_carries::{
     AdvanceCarries, AdvanceCarry, AdvancePart, OtherMonthAdvance,
 };
+use crate::application::usecases::employee_payment::advance_split::{
+    AdvanceSplit, AdvanceSplitRequest, AdvanceSplitUseCase,
+};
 use crate::application::usecases::employee_payment::cancel::{
     CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase,
 };
@@ -648,6 +651,92 @@ pub async fn summary(
             .await?;
     Ok(Json(EmployeePaymentSummaryBody {
         data: response.data.into_iter().map(Into::into).collect(),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AdvanceSplitQuery {
+    employee_id: Uuid,
+    #[param(value_type = String, example = "2026-12")]
+    reference_month: Option<String>,
+    #[param(example = 380_000)]
+    amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceSplitPartData {
+    #[schema(example = "2026-12")]
+    month: String,
+    #[schema(example = 299_999)]
+    amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceSplitData {
+    /// What each automatic salary launched already would take, by month; one with a payment, or of
+    /// a closed month, takes nothing
+    deductions: Vec<AdvanceSplitPartData>,
+    /// What would wait for the next automatic salaries
+    #[schema(example = 80_001)]
+    waiting_amount: i64,
+}
+
+impl From<AdvanceSplit> for AdvanceSplitData {
+    fn from(split: AdvanceSplit) -> Self {
+        Self {
+            deductions: split
+                .deductions
+                .into_iter()
+                .map(|(month, amount)| AdvanceSplitPartData {
+                    month: month.format("%Y-%m").to_string(),
+                    amount,
+                })
+                .collect(),
+            waiting_amount: split.waiting_amount,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceSplitBody {
+    #[schema(required = true)]
+    data: Option<AdvanceSplitData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/employee-payments/advance-split",
+    operation_id = "finance_employee_payment_advance_split",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(AdvanceSplitQuery),
+    responses(
+        (status = 200, description = "What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month", body = AdvanceSplitBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "A missing or invalid month, or an invalid amount (`invalid`, with `field`); or the automatic salaries leave no room to count it (`salary_deductions_exceed`), as recording it would answer", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn advance_split(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<AdvanceSplitQuery>,
+) -> Result<Json<AdvanceSplitBody>, UseCaseError> {
+    let response = AdvanceSplitUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            AdvanceSplitRequest {
+                employee_id: query.employee_id,
+                reference_month: query.reference_month,
+                amount: query.amount,
+            },
+        )
+        .await?;
+    Ok(Json(AdvanceSplitBody {
+        data: response.data.map(Into::into),
     }))
 }
 
