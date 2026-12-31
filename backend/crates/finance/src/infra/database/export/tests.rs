@@ -2952,13 +2952,15 @@ async fn exports_every_file_in_order_with_only_the_company_data(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn counts_the_installments_and_the_tickets_of_the_closings_of_one_company(pool: PgPool) {
+async fn counts_the_installments_and_the_owners_and_tickets_of_the_closings_of_one_company(
+    pool: PgPool,
+) {
     let (company, _) = scenario(&pool).await;
 
     let own = count_export_rows(&pool, company.company).await.unwrap();
     let nobodys = count_export_rows(&pool, Uuid::now_v7()).await.unwrap();
 
-    assert_eq!((own, nobodys), (6, 0));
+    assert_eq!((own, nobodys), (10, 0));
 }
 
 #[sqlx::test(migrations = false)]

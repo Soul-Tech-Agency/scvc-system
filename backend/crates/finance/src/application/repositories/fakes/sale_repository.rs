@@ -250,8 +250,8 @@ impl SaleRepository for FakeFinance {
             let shares = sale.allocations().active();
             sale.company_id() == company_id
                 && sale.ticket_id() == Some(ticket_id)
-                && sale.buyer_id() == Some(buyer_id)
-                && (sale.price_per_sack().is_some()
+                && (sale.buyer_id().is_some_and(|earlier| earlier != buyer_id)
+                    || sale.price_per_sack().is_some()
                     || shares
                         .iter()
                         .any(|share| share.quantity() < sale.quantity())

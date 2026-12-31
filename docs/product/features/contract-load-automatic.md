@@ -39,7 +39,7 @@ Comprador Exemplo; 500 sc of Soja 2026/27 leave on 10/01/2027, unless the case s
 | A contract by value, alone or with others | waits: the split leaves it out, and it has no quantity to compare |
 | 901 is "a fixar" | goes: takes the free fixações, oldest first; the rest waits for its price, as by hand |
 | Ticket undone | the sale leaves the contract, as today |
-| Ticket corrected and posted again (a new sale) | the rule runs again, unless a person had divided the earlier sale to this buyer, taken it out of the contract, typed its price, or canceled it: then it waits |
+| Ticket corrected and posted again (a new sale) | the rule runs again, unless the earlier sale was to another buyer, or a person had divided it, taken it out of the contract, typed its price, or canceled it: then it waits |
 | Load taken from two harvests | two sales; each follows its own harvest |
 | Day of the load in a closed month | waits |
 | No buyer or no harvest, sale to a producer, or a buyer without an open contract | as today, no notice |

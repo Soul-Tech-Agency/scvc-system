@@ -5,6 +5,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, PurchaseRegistered};
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once};
+use shared_kernel::text::harvest_text;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, Detailed, DetailedStatus, RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -29,7 +30,8 @@ use crate::application::usecases::period_lock::{self, due_months};
 use crate::application::usecases::sale::reallocation::{grams_text, sacks_text};
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
-    added, choose_taxes, explain_left_out, month_changes, months_json, name_paths, named, payees,
+    added, choose_taxes, explain_left_out, left_out_path, month_changes, months_json, name_paths,
+    named, payees,
 };
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, find_product, invalid, load_labels, record_removed,
@@ -65,8 +67,8 @@ fn closed_harvest(harvest: &HarvestInfo) -> UseCaseError {
     UseCaseError::Refused {
         code: "harvest_closing_in_force",
         message: format!(
-            "A safra {} está fechada. Reabra o fechamento da safra antes de registrar esta compra.",
-            harvest.name
+            "A {} está fechada. Reabra o fechamento da safra antes de registrar esta compra.",
+            harvest_text(&harvest.name)
         ),
         reason: None,
         harvest_id: Some(harvest.id),
@@ -482,9 +484,14 @@ impl RegisterPurchaseUseCase {
             "due_on": title.as_ref().and_then(single_due_on),
             "over_contract_excess": excess,
             "withholding_months": months_json(&months),
+            "taxes_not_withheld": notice.as_ref().map(|notice| &notice.tax_name),
             "commissions": books_json(&books),
         }))
-        .personal_fields(name_paths(&purchase, "/purchase"))
+        .personal_fields(
+            name_paths(&purchase, "/purchase")
+                .into_iter()
+                .chain(left_out_path(&notice)),
+        )
         .subject_ids(
             std::iter::once(purchase.producer_id())
                 .chain(payees(&months))
@@ -2679,13 +2686,13 @@ mod tests {
         assert_eq!(notices[0].changed_by, actor.user_id());
         assert_eq!(notices[0].change.kind(), "tax_removed");
         let actions = kit.store.actions();
-        assert_typed_text_is_personal(
-            actions
-                .iter()
-                .find(|action| action.action == "finance.purchase.register")
-                .unwrap(),
-            &[senar.name(), "Produtor isento por liminar"],
-        );
+        let action = actions
+            .iter()
+            .find(|action| action.action == "finance.purchase.register")
+            .unwrap();
+        assert_typed_text_is_personal(action, &[senar.name(), "Produtor isento por liminar"]);
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["taxes_not_withheld"], funrural.name());
     }
 
     #[tokio::test]

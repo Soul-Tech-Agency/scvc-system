@@ -697,6 +697,14 @@ pub async fn notices(
     }))
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveWithholdingTaxBody {
+    /// Trimmed, 10 to 5,000 characters
+    #[schema(required = true, value_type = String, example = "Cadastrado em dobro")]
+    reason: Option<String>,
+}
+
 #[utoipa::path(
     delete,
     path = "/withholding-taxes/{id}",
@@ -704,14 +712,15 @@ pub async fn notices(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The tax's id")),
+    request_body(content = Option<RemoveWithholdingTaxBody>, description = "Why it is removed, kept in the history; without it, 422 on `reason`"),
     responses(
         (status = 200, description = "The tax, removed (with `payee_name` null), and the producers' settings for it", body = WithholdingTaxBody),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or body, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "A purchase withheld it at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`)", body = ErrorBody),
+        (status = 422, description = "Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`); or no reason, or one shorter than 10 characters (`invalid`, `reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -719,9 +728,11 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<RemoveWithholdingTaxBody>>,
 ) -> Result<Json<WithholdingTaxBody>, UseCaseError> {
+    let reason = body.and_then(|ApiJson(body)| body.reason);
     let response = RemoveWithholdingTaxUseCase::new(finance.repositories.clone())
-        .handle(&actor, RemoveWithholdingTaxRequest { id })
+        .handle(&actor, RemoveWithholdingTaxRequest { id, reason })
         .await?;
     Ok(Json(WithholdingTaxBody {
         data: WithholdingTaxData::new(&response.data, None),

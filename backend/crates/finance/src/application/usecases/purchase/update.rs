@@ -17,8 +17,8 @@ use crate::application::usecases::commercial::{
 use crate::application::usecases::period_lock::{self, due_months};
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
-    added, changed, choose_taxes, explain_left_out, month_changes, months_json, name_paths, named,
-    payees,
+    added, changed, choose_taxes, explain_left_out, left_out_path, month_changes, months_json,
+    name_paths, named, payees,
 };
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, product_name, system_category,
@@ -345,6 +345,7 @@ impl UpdatePurchaseUseCase {
             settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
             let mut personal = name_paths(&stored, "");
             personal.extend(name_paths(&purchase, "/purchase"));
+            personal.extend(left_out_path(&notice));
             let action =
                 ActionPerformed::new(actor, "finance.purchase.update", "purchase", purchase.id())
                     .before(purchase_json(&stored))
@@ -354,6 +355,7 @@ impl UpdatePurchaseUseCase {
                         "due_on": title.as_ref().and_then(|title| single_due_on(title.entity())),
                         "over_contract_excess": excess,
                         "withholding_months": months_json(&months),
+                        "taxes_not_withheld": notice.as_ref().map(|notice| &notice.tax_name),
                         "commissions": books_json(&books),
                     }))
                     .personal_fields(personal)

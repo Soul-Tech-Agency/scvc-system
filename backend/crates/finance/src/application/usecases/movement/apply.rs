@@ -5154,14 +5154,14 @@ mod tests {
             .unwrap();
         }
 
-        async fn type_price(kit: &Kit, sale: &Sale) {
+        async fn edit(kit: &Kit, sale: &Sale, buyer_id: Option<Uuid>, price: Option<i64>) {
             UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
                 .handle(
                     &kit.owner(),
                     UpdateSaleRequest {
                         id: sale.id(),
-                        buyer_id: None,
-                        price_per_sack: Some(11_000),
+                        buyer_id,
+                        price_per_sack: price,
                         contract_id: None,
                         due_on: None,
                         version: None,
@@ -5521,6 +5521,7 @@ mod tests {
             Divided,
             TakenOut,
             Priced,
+            SoldToAnother,
             Canceled,
         }
 
@@ -5532,6 +5533,7 @@ mod tests {
                 Earlier::Divided,
                 Earlier::TakenOut,
                 Earlier::Priced,
+                Earlier::SoldToAnother,
                 Earlier::Canceled,
             ] {
                 let kit = Kit::new();
@@ -5548,7 +5550,8 @@ mod tests {
                     Earlier::PlacedWhole => divide(&kit, &sale, &[(&contract, 500)]).await,
                     Earlier::Divided => divide(&kit, &sale, &[(&contract, 300)]).await,
                     Earlier::TakenOut => divide(&kit, &sale, &[]).await,
-                    Earlier::Priced => type_price(&kit, &sale).await,
+                    Earlier::Priced => edit(&kit, &sale, None, Some(11_000)).await,
+                    Earlier::SoldToAnother => edit(&kit, &sale, Some(kit.producer), None).await,
                     Earlier::Canceled => {
                         CancelSaleUseCase::new(kit.repositories.clone())
                             .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
@@ -5574,25 +5577,30 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn what_a_person_decided_for_another_buyer_holds_nobody_elses_load() {
-            let kit = Kit::new();
-            let contract = fixed(&kit, 2_000);
-            let mistaken = MovementRegistered {
-                counterparty_id: Some(kit.producer),
-                ..load(&kit, 500)
-            };
-            send(&kit, &mistaken).await.unwrap();
-            type_price(&kit, &stored(&kit, &mistaken)).await;
-            send(&kit, &reversal_of(&mistaken)).await.unwrap();
+        async fn a_ticket_corrected_to_another_buyer_waits_and_one_that_had_none_goes() {
+            for had_buyer in [true, false] {
+                let kit = Kit::new();
+                let contract = fixed(&kit, 2_000);
+                let mistaken = MovementRegistered {
+                    counterparty_id: had_buyer.then_some(kit.producer),
+                    ..load(&kit, 500)
+                };
+                send(&kit, &mistaken).await.unwrap();
+                send(&kit, &reversal_of(&mistaken)).await.unwrap();
 
-            let corrected = MovementRegistered {
-                movement_id: Uuid::now_v7(),
-                counterparty_id: Some(kit.buyer),
-                ..mistaken
-            };
+                let corrected = MovementRegistered {
+                    movement_id: Uuid::now_v7(),
+                    counterparty_id: Some(kit.buyer),
+                    ..mistaken
+                };
 
-            let sale = born(&kit, &corrected).await;
-            assert_eq!(sale.contract_id(), Some(contract.id()));
+                let sale = born(&kit, &corrected).await;
+                assert_eq!(
+                    sale.contract_id(),
+                    (!had_buyer).then_some(contract.id()),
+                    "{had_buyer}"
+                );
+            }
         }
     }
 

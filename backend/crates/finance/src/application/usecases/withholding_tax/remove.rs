@@ -4,11 +4,13 @@ use uuid::Uuid;
 
 use super::withholding_tax_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::withholding::required_reason;
 use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 
 pub struct RemoveWithholdingTaxRequest {
     pub id: Uuid,
+    pub reason: Option<String>,
 }
 
 pub struct RemoveWithholdingTaxResponse {
@@ -48,9 +50,16 @@ impl RemoveWithholdingTaxUseCase {
                 "Este imposto já foi retido em compras. Desative-o em vez de removê-lo.",
             ));
         }
+        let reason = required_reason(
+            "reason",
+            "Diga por que o imposto está sendo removido.",
+            request.reason.as_deref(),
+        )?;
         let mut tax = stored.clone();
         tax.remove();
 
+        let mut after = withholding_tax_json(&tax);
+        after["removal_reason"] = reason.as_str().into();
         let action = ActionPerformed::new(
             actor,
             "finance.withholding_tax.remove",
@@ -58,8 +67,8 @@ impl RemoveWithholdingTaxUseCase {
             tax.id(),
         )
         .before(withholding_tax_json(&stored))
-        .after(withholding_tax_json(&tax))
-        .personal_fields(["/name"])
+        .after(after)
+        .personal_fields(["/name", "/removal_reason"])
         .subject_ids([tax.payee_id()]);
         let mut changes = Changes::audited(action);
         changes.withholding_taxes.push(Stored::Changed(tax.clone()));
@@ -74,8 +83,15 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date, sacks};
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
+
+    fn removal(tax: &WithholdingTax, reason: Option<&str>) -> RemoveWithholdingTaxRequest {
+        RemoveWithholdingTaxRequest {
+            id: tax.id(),
+            reason: reason.map(str::to_string),
+        }
+    }
 
     #[tokio::test]
     async fn removes_a_tax_never_withheld_and_the_producer_settings_for_it() {
@@ -88,7 +104,7 @@ mod tests {
         let removed = RemoveWithholdingTaxUseCase::new(kit.repositories.clone())
             .handle(
                 &kit.member(&["withholding_tax:delete"]),
-                RemoveWithholdingTaxRequest { id: tax.id() },
+                removal(&tax, Some(" Cadastrado em dobro ")),
             )
             .await
             .unwrap()
@@ -104,6 +120,32 @@ mod tests {
         );
         assert_eq!(state.producer_withholdings.len(), 1);
         assert_eq!(state.producer_withholdings[0].tax_id(), kept.id());
+        drop(state);
+        let action = kit.store.actions().pop().unwrap();
+        assert_typed_text_is_personal(&action, &["Senar", "Cadastrado em dobro"]);
+        assert_eq!(
+            action.after.unwrap()["removal_reason"],
+            "Cadastrado em dobro"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tax_is_removed_only_with_a_reason() {
+        let kit = Kit::new();
+        let tax = kit.withholding_tax("Senar", 20, true);
+
+        for reason in [None, Some("  "), Some("em dobro")] {
+            assert!(matches!(
+                RemoveWithholdingTaxUseCase::new(kit.repositories.clone())
+                    .handle(&kit.owner(), removal(&tax, reason))
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "reason",
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(kit.store.commits(), 0);
     }
 
     #[tokio::test]
@@ -125,7 +167,7 @@ mod tests {
 
         assert!(matches!(
             RemoveWithholdingTaxUseCase::new(kit.repositories.clone())
-                .handle(&kit.owner(), RemoveWithholdingTaxRequest { id: tax.id() })
+                .handle(&kit.owner(), removal(&tax, None))
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "withholding_tax_in_use",
@@ -143,19 +185,14 @@ mod tests {
         let usecase = RemoveWithholdingTaxUseCase::new(kit.repositories.clone());
 
         assert!(matches!(
-            usecase
-                .handle(
-                    &kit.owner(),
-                    RemoveWithholdingTaxRequest { id: foreign.id() }
-                )
-                .await,
+            usecase.handle(&kit.owner(), removal(&foreign, None)).await,
             Err(UseCaseError::NotFound("withholding_tax"))
         ));
         assert!(matches!(
             usecase
                 .handle(
                     &kit.member(&["withholding_tax:update"]),
-                    RemoveWithholdingTaxRequest { id: foreign.id() }
+                    removal(&foreign, None)
                 )
                 .await,
             Err(UseCaseError::Forbidden("withholding_tax:delete"))

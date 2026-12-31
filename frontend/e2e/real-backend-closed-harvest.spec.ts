@@ -58,7 +58,7 @@ test("refuses a purchase of a closed harvest and marks the closing outdated afte
   await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
   await expect(
     page.getByRole("alert").filter({
-      hasText: "A safra Safra E2E está fechada. Reabra o fechamento da safra antes de registrar esta compra.",
+      hasText: "A Safra E2E está fechada. Reabra o fechamento da safra antes de registrar esta compra.",
     }).first(),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/comercial\/compras\/nova/);

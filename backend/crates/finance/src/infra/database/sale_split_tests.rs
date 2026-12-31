@@ -659,14 +659,10 @@ async fn on_a_ticket(pg: &Pg) -> Sale {
         .await
 }
 
-async fn decided(pg: &Pg, sale: &Sale) -> bool {
+async fn decided(pg: &Pg, sale: &Sale, next_buyer: Uuid) -> bool {
     pg.repositories
         .sales
-        .decided_on_ticket(
-            pg.kit.company_id,
-            sale.ticket_id().unwrap(),
-            sale.buyer_id().unwrap(),
-        )
+        .decided_on_ticket(pg.kit.company_id, sale.ticket_id().unwrap(), next_buyer)
         .await
         .unwrap()
 }
@@ -675,6 +671,7 @@ async fn decided(pg: &Pg, sale: &Sale) -> bool {
 #[sqlx::test(migrations = false)]
 async fn a_ticket_keeps_what_a_person_decided_on_its_load(pool: PgPool) {
     let pg = Pg::new(&pool).await;
+    let (company, buyer) = (pg.kit.company_id, pg.kit.buyer);
     let contract = pg.contract(Pricing::ToBeFixed).await;
     let whole = [(&contract, sacks(100))];
 
@@ -682,14 +679,22 @@ async fn a_ticket_keeps_what_a_person_decided_on_its_load(pool: PgPool) {
     let undone = pg.split(&on_a_ticket(&pg).await, &whole).await;
     let undone = reverse_ticket(&pg, undone).await;
     for sale in [&on_a_ticket(&pg).await, &placed, &undone] {
-        assert!(!decided(&pg, sale).await);
+        assert!(!decided(&pg, sale, buyer).await);
+        assert!(decided(&pg, sale, pg.kit.supplier).await);
     }
+    let without_buyer = pg
+        .sale_with(|_, draft| {
+            draft.ticket_id = Some(Uuid::now_v7());
+            draft.buyer_id = None;
+        })
+        .await;
+    assert!(!decided(&pg, &without_buyer, buyer).await);
 
     let taken_out = pg.split(&placed, &[]).await;
     let divided = pg
         .split(&on_a_ticket(&pg).await, &[(&contract, sacks(40))])
         .await;
-    assert!(decided(&pg, &divided).await);
+    assert!(decided(&pg, &divided, buyer).await);
     let divided = reverse_ticket(&pg, divided).await;
     let priced = pg
         .try_split(&on_a_ticket(&pg).await, &[], Some(12_000))
@@ -701,16 +706,11 @@ async fn a_ticket_keeps_what_a_person_decided_on_its_load(pool: PgPool) {
         .await
         .unwrap();
     for sale in [&taken_out, &divided, &priced, &canceled] {
-        assert!(decided(&pg, sale).await);
+        assert!(decided(&pg, sale, buyer).await);
     }
 
     let ticket = divided.ticket_id().unwrap();
-    let (company, buyer) = (pg.kit.company_id, pg.kit.buyer);
-    for (company, ticket, buyer) in [
-        (Uuid::now_v7(), ticket, buyer),
-        (company, Uuid::now_v7(), buyer),
-        (company, ticket, pg.kit.supplier),
-    ] {
+    for (company, ticket) in [(Uuid::now_v7(), ticket), (company, Uuid::now_v7())] {
         let sales = &pg.repositories.sales;
         assert!(
             !sales

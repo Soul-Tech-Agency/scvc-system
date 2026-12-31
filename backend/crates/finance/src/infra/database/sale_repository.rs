@@ -433,8 +433,8 @@ impl SaleRepository for PgSaleRepository {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (
                SELECT 1 FROM finance.sales s
-               WHERE s.company_id = $1 AND s.ticket_id = $2 AND s.buyer_id = $3
-                 AND (s.price_per_sack IS NOT NULL
+               WHERE s.company_id = $1 AND s.ticket_id = $2
+                 AND (s.buyer_id <> $3 OR s.price_per_sack IS NOT NULL
                    OR EXISTS (
                      SELECT 1 FROM finance.sale_allocations a
                      WHERE a.company_id = $1 AND a.sale_id = s.id

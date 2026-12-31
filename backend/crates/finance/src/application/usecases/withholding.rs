@@ -123,6 +123,11 @@ pub fn explain_left_out(
     )))
 }
 
+/// The purchase's record keeps the names of the taxes left out: the notice leaves the bell.
+pub fn left_out_path(notice: &Option<WithholdingNotice>) -> Option<String> {
+    notice.as_ref().map(|_| "/taxes_not_withheld".to_string())
+}
+
 pub fn named(taxes: &[WithholdingTax]) -> Vec<(Uuid, String)> {
     taxes
         .iter()
