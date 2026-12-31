@@ -1014,6 +1014,7 @@ function EditObservationForm({ observation }: { observation: Observation }) {
   const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdateObservation(observation.id);
+  const [round] = useQueryStates(roundParams);
   const [today] = useState(() => todayInBrasilia());
   const [top, setTop] = useState<string | null>(null);
   const sectors = useSectors();
@@ -1032,7 +1033,7 @@ function EditObservationForm({ observation }: { observation: Observation }) {
   const finding = useFindingBehavior(form, [], false);
   const sectorId = useWatch({ control: form.control, name: "sector_id" });
   const current = sectors.data?.data.find((sector) => sector.id === sectorId) ?? null;
-  const leave = () => router.push(observationHref(observation.id));
+  const leave = () => router.push(roundUrl(observationHref(observation.id), round));
 
   const onSubmit = async (values: ObservationFormInput) => {
     setTop(null);

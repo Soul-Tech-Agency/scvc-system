@@ -15,11 +15,17 @@ fn sale_of(note: &str) -> String {
     format!("/invoices/{note}/future-delivery")
 }
 
-/// Imports the supplier's note `number`, of an item with this code; only another note names N.
 async fn import(world: &World, number: u32, cfop: &str) -> String {
+    import_as(world, 1, number, cfop).await
+}
+
+/// Imports the supplier's note `number`, with this `finNFe` and an item with this code; only
+/// another note names N.
+async fn import_as(world: &World, purpose: u8, number: u32, cfop: &str) -> String {
     let key = access_key(number);
     let mut xml = String::from_utf8(note_xml_of(&key, "1500.00", DUPLICATA))
         .unwrap()
+        .replace("</ide>", &format!("<finNFe>{purpose}</finNFe></ide>"))
         .replace(
             "<total>",
             &format!("<det><prod><CFOP>{cfop}</CFOP></prod></det><total>"),
@@ -149,6 +155,35 @@ async fn a_note_with_another_code_makes_no_account_once_the_company_has_the_note
             answer["error"]["code"], "fiscal_note_future_delivery",
             "{method}"
         );
+    }
+}
+
+#[sqlx::test]
+async fn a_complementary_note_of_the_sale_makes_its_account(pool: PgPool) {
+    let world = World::start(pool).await;
+    world.supplier().await;
+    let category = qa_category(&world.api, &world.token, &world.company, "Energia").await;
+    import(&world, N, "6922").await;
+
+    for (number, cfop) in [(1302, "5949"), (1303, "6117")] {
+        let note = import_as(&world, 2, number, cfop).await;
+        let draft = format!("/fiscal-notes/{note}/title-draft");
+        let (opened, body) = world.call("GET", &draft, None).await;
+        assert_eq!(opened, StatusCode::OK, "{cfop} {body}");
+        let confirmation = json!({
+            "invoice_id": note,
+            "category_id": category,
+            "draft_sha256": body["data"]["draft_sha256"],
+            "confirm_duplicate": true
+        });
+
+        let (created, answer) = world
+            .call("POST", "/titles/from-fiscal-note", Some(confirmation))
+            .await;
+        let (_, sale) = world.call("GET", &sale_of(&note), None).await;
+
+        assert_eq!(created, StatusCode::CREATED, "{cfop} {answer}");
+        assert_eq!(sale["data"]["kind"], Value::Null, "{cfop} {sale}");
     }
 }
 

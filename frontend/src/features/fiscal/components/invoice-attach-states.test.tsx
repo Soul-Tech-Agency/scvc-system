@@ -604,6 +604,16 @@ describe("InvoiceEditPage states", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("doesn't send who edits a paper note to the import, which takes only NF-e", async () => {
+    serveNote({ ...withPdf, kind: "other", access_key: null });
+    renderPage(<InvoiceEditPage id="r1" />);
+
+    expect(await screen.findByText(/^Os arquivos não mudam\./)).toHaveTextContent(
+      "Os arquivos não mudam. Se é a nota errada, remova-a e anexe a certa.",
+    );
+    expect(screen.queryByRole("link", { name: "Importar notas" })).toBeNull();
+  });
+
   it("shows invoice_read_from_xml as an alert with the API's message", async () => {
     serveNote(withPdf, () =>
       Response.json(

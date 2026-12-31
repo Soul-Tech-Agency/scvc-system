@@ -1114,8 +1114,8 @@ async fn a_settlement_of_another_company_on_a_reversal_is_refused_at_commit(pool
 #[sqlx::test(migrations = false)]
 async fn a_reversal_of_an_undone_operation_is_stored_and_holds_the_down(pool: PgPool) {
     migrate(&pool).await;
-    revert_after(&pool, BEFORE_UNDONE).await;
     let title = title(&pool, &Kit::new()).await;
+    revert_after(&pool, BEFORE_UNDONE).await;
     let undone: Vec<&str> = ReversalReason::ALL
         .iter()
         .map(|reason| reason.as_str())
@@ -1168,11 +1168,11 @@ async fn a_reversal_of_an_undone_operation_is_stored_and_holds_the_down(pool: Pg
 #[sqlx::test(migrations = false)]
 async fn the_reversal_of_a_reopened_contracts_charge_is_stored_and_holds_the_down(pool: PgPool) {
     migrate(&pool).await;
+    let title = title(&pool, &Kit::new()).await;
     let latest = guard_md5(&mut pool.acquire().await.unwrap()).await;
     revert_after(&pool, BEFORE_REOPENED).await;
     let before = guard_md5(&mut pool.acquire().await.unwrap()).await;
     assert_ne!(before, latest);
-    let title = title(&pool, &Kit::new()).await;
     let reverse = format!(
         "INSERT INTO finance.offsets
            (id, company_id, amount, settled_on, created_at, purpose, reason, reason_code)
@@ -1201,9 +1201,9 @@ async fn the_reversal_of_a_withholding_that_left_its_month_is_read_and_holds_the
     pool: PgPool,
 ) {
     migrate(&pool).await;
-    revert_after(&pool, BEFORE_LEFT_MONTH).await;
     let kit = Kit::new();
     let title = title(&pool, &kit).await;
+    revert_after(&pool, BEFORE_LEFT_MONTH).await;
     let offset = Uuid::now_v7();
     let reverse = format!(
         "INSERT INTO finance.offsets

@@ -3038,6 +3038,52 @@ async fn write_brokerages(
     Ok(())
 }
 
+/// `former_partner_ids` keeps once each one who left, and nobody who is in the contract.
+async fn tidy_former_partners(
+    conn: &mut PgConnection,
+    changes: &Changes,
+) -> Result<(), RepositoryError> {
+    let ids: Vec<Uuid> = changes
+        .contracts
+        .iter()
+        .map(|change| change.entity().id())
+        .chain(
+            changes
+                .brokerages
+                .iter()
+                .map(|change| change.entity().contract_id()),
+        )
+        .chain(
+            changes
+                .deleted_brokerages
+                .iter()
+                .map(Brokerage::contract_id),
+        )
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE finance.contracts c SET former_partner_ids = g.partner_ids
+         FROM finance.contracts s
+         CROSS JOIN LATERAL (
+           SELECT array_agg(DISTINCT p.id) AS partner_ids
+           FROM unnest(s.former_partner_ids) AS p(id)
+           WHERE p.id <> s.partner_id
+             AND NOT EXISTS (SELECT 1 FROM finance.contract_buyers b
+                             WHERE b.contract_id = s.id AND b.partner_id = p.id)
+             AND NOT EXISTS (SELECT 1 FROM finance.brokerages k
+                             WHERE k.contract_id = s.id AND k.broker_id = p.id)
+         ) g
+         WHERE s.id = ANY($1) AND c.id = s.id
+           AND c.former_partner_ids IS DISTINCT FROM g.partner_ids",
+    )
+    .bind(&ids)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn enqueue(
     conn: &mut PgConnection,
     actions: &[ActionPerformed],
@@ -3386,6 +3432,7 @@ impl PgUnitOfWork {
             }
         }
         write_brokerages(&mut tx, &changes).await?;
+        tidy_former_partners(&mut tx, &changes).await?;
         for fixation in &changes.deleted_fixations {
             delete_fixation(&mut tx, fixation).await?;
         }

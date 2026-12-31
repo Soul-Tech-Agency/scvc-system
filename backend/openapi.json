@@ -87707,6 +87707,23 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "Why it is removed, kept in the history; without it, 422 on `reason`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RemoveWithholdingTaxBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The tax, removed (with `payee_name` null), and the producers' settings for it",
@@ -87719,7 +87736,7 @@
             }
           },
           "400": {
-            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed id or body, or an unknown field (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -87769,7 +87786,7 @@
             }
           },
           "422": {
-            "description": "Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`)",
+            "description": "Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`); or no reason, or one shorter than 10 characters (`invalid`, `reason`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -125590,6 +125607,20 @@
             "type": "string",
             "description": "Why, 10 characters or more. Kept with the transaction and in the history",
             "example": "Lançada em duplicidade."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RemoveWithholdingTaxBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Trimmed, 10 to 5,000 characters",
+            "example": "Cadastrado em dobro"
           }
         },
         "additionalProperties": false

@@ -395,7 +395,7 @@ mod tests {
             });
             String::from_utf8(received_xml(number).1)
                 .unwrap()
-                .replace("</ide>", &format!("{named}</ide>"))
+                .replace("</ide>", &format!("<finNFe>1</finNFe>{named}</ide>"))
                 .replace(
                     "<total>",
                     &format!("<det><prod><CFOP>{cfop}</CFOP></prod></det><total>"),

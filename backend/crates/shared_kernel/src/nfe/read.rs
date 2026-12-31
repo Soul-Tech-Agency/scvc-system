@@ -237,9 +237,18 @@ fn items(info: Node<'_, '_>) -> NoteItems {
         .map_or(NoteItems::Unreadable, NoteItems::Read)
 }
 
+/// `ide/finNFe`: 1 normal, 2 complementary, 3 adjustment, 4 return, 5 credit, 6 debit.
+fn purpose<'a>(info: Node<'a, '_>) -> Option<&'a str> {
+    text(child(info, "ide").ok()??, "finNFe").ok()?
+}
+
 /// One item is enough, because the duplicatas belong to the whole note. A code missing, repeated or
-/// odd says nothing and never refuses the note.
+/// odd says nothing and never refuses the note. A complementary note charges something more than
+/// the sale, so it is neither, whatever its codes.
 fn future_delivery(info: Node<'_, '_>) -> Option<FutureDelivery> {
+    if purpose(info) == Some("2") {
+        return None;
+    }
     let mut found = None;
     for item in children_named(info, "det") {
         let code = child(item, "prod")
@@ -256,7 +265,8 @@ fn future_delivery(info: Node<'_, '_>) -> Option<FutureDelivery> {
 }
 
 fn named(info: Node<'_, '_>) -> Vec<AccessKey> {
-    let Some(ide) = child(info, "ide").ok().flatten() else {
+    let ide = child(info, "ide").ok().flatten();
+    let Some(ide) = ide.filter(|_| purpose(info) == Some("1")) else {
         return Vec::new();
     };
     let mut keys = Vec::new();
@@ -434,9 +444,9 @@ pub fn read(bytes: &[u8]) -> Result<NfeData, DomainError> {
     with_located(bytes, |_, data| data)
 }
 
-/// The keys of the notes an NF-e names: `NFref`, then the payments made before the delivery
-/// (`gPagAntecipado`, NT 2025.002), in the file's order and each once. An odd key is left out, and a
-/// file that can't be read names none.
+/// The keys of the notes a normal NF-e (`finNFe` 1) names: `NFref`, then the payments made before
+/// the delivery (`gPagAntecipado`, NT 2025.002), in the file's order and each once. An odd key is
+/// left out. A note of another purpose, or a file that can't be read, names none.
 pub fn named_notes(bytes: &[u8]) -> Vec<AccessKey> {
     with_located(bytes, |located, _| named(located.info)).unwrap_or_default()
 }

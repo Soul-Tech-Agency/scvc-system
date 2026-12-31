@@ -998,4 +998,21 @@ describe("InvoicePage downloads", () => {
       "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa.",
     );
   });
+
+  it.each<[string, Partial<Invoice>]>([
+    ["a paper note without an access key", { kind: "other", access_key: null }],
+    ["a CT-e", { kind: "cte" }],
+  ])("doesn't send the owner to the import for %s, which it can't complete", async (_case, note) => {
+    serveInvoice(
+      anInvoice({ id: ID, direction: "received", number: "4821", issue: null, operation: null, operation_id: null, ...note }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(
+      await screen.findByText(
+        "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Se é a nota errada, remova-a e anexe a certa.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Importar notas" })).toBeNull();
+  });
 });

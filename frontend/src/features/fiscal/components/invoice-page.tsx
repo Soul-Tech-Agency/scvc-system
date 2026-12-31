@@ -861,7 +861,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
             {issued ? null : (
               <>
                 {" "}
-                <FilesDoNotChangeText />
+                <FilesDoNotChangeText invoice={invoice} />
               </>
             )}
           </p>

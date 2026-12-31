@@ -704,9 +704,10 @@ async fn a_removed_offset_of_another_purpose_says_who_and_why(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn an_offset_of_another_purpose_has_no_contract_sale_or_author_missing(pool: PgPool) {
-    migrate(&pool).await;
+    migrate_all(&pool).await;
     let kit = Kit::new();
     let contract_id = contract(&pool, &kit).await;
+    revert_after(&pool, BEFORE_REVERSAL).await;
     let rows = [
         format!(
             "(gen_random_uuid(), '{}', 500, '2026-12-14', now(), 'not_charged', 'Cliente quitou',

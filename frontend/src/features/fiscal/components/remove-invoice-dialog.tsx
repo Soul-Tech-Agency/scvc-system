@@ -19,6 +19,8 @@ export const REMOVE_INVOICE_TEXTS = {
   checkingFiles: "Conferindo os arquivos desta nota…",
   purchaseStays:
     "A compra desta nota continua valendo: o grão e a conta não mudam. Se ela não vale mais, estorne a compra.",
+  withoutKey:
+    "Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes.",
   confirm: "Remover",
   pending: "Removendo…",
   success: "Nota removida.",
@@ -29,14 +31,18 @@ function removalText(invoice: Invoice, hasPurchase: boolean, erasesFiles: boolea
   if (!invoice.retained_until) return leaves;
   const end = formatCalendarDate(invoice.retained_until);
   if (!invoice.retention_ended) {
+    const kept = `${leaves} Os arquivos ficam guardados até ${end}.`;
+    if (!invoice.access_key) return `${kept} ${REMOVE_INVOICE_TEXTS.withoutKey}`;
     const link = hasPurchase ? "ligada à compra, se a compra ainda valer" : "sem vínculo";
-    return `${leaves} Os arquivos ficam guardados até ${end}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, ${link}.`;
+    return `${kept} Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, ${link}.`;
   }
   const ended = `${leaves} O prazo de guarda desta nota terminou em ${end}`;
   if (erasesFiles === undefined) return `${ended}. Se ainda precisa dos arquivos, baixe-os antes.`;
-  return erasesFiles
-    ? `${ended}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita.`
-    : `${ended}; os arquivos continuam guardados.`;
+  if (erasesFiles) {
+    return `${ended}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita.`;
+  }
+  const kept = `${ended}; os arquivos continuam guardados.`;
+  return invoice.access_key ? kept : `${kept} ${REMOVE_INVOICE_TEXTS.withoutKey}`;
 }
 
 export function RemoveInvoiceDialog({

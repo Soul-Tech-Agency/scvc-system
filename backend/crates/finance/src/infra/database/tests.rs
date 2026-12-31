@@ -3654,7 +3654,13 @@ mod withholdings {
 
             let (registered, removed) = tokio::join!(
                 register.handle(&clerk, purchase_request(&pg, "2026-03-10", true)),
-                remove.handle(&owner, RemoveWithholdingTaxRequest { id: raced.id() }),
+                remove.handle(
+                    &owner,
+                    RemoveWithholdingTaxRequest {
+                        id: raced.id(),
+                        reason: Some("Cadastrado em dobro".to_string()),
+                    }
+                ),
             );
 
             let (withheld, gone): (bool, bool) = sqlx::query_as(
@@ -4107,8 +4113,9 @@ mod withholdings {
             let usecase = RemoveWithholdingTaxUseCase::new(pg.repositories.clone());
             let owner = pg.owner();
             async move {
+                let reason = Some("Cadastrado em dobro".to_string());
                 usecase
-                    .handle(&owner, RemoveWithholdingTaxRequest { id })
+                    .handle(&owner, RemoveWithholdingTaxRequest { id, reason })
                     .await
             }
         };

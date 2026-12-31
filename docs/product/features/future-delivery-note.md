@@ -37,6 +37,7 @@ In production nothing needs repair: there the button doesn't work yet, so no bil
 ### Defaults of this spec (not user decisions; a "no" changes the text here)
 
 - One item with these codes is enough: the duplicatas belong to the whole note. The codes of sales to another state (6.116 and 6.117) count too.
+- A complementary note (`finNFe` 2) is neither of the two, whatever its codes: it charges something more than the sale, so it makes its bill.
 - The bill typed by hand in "Contas a pagar" is untouched. It is the way for what isn't stock, such as a machine.
 - Nothing is linked by itself.
 - **What is left to deliver isn't counted from the notes.** It already has its place: "Falta receber" on a purchase of inputs ([farm-input-receipt](farm-input-receipt.md), #107, once its switch is on; until then the purchase enters the stock whole) and "Falta entregar" on a grain contract. A second count, from the notes, would disagree with the scale.
@@ -65,10 +66,11 @@ In production nothing needs repair: there the button doesn't work yet, so no bil
 ### The trip note shows its sale (slices 2 and 3)
 
 - **AC-9** Given T's file names N, then T's page says "Entrega da nota 1234", with the link to N; when N isn't in the system, "Entrega da nota 1234, que ainda não está no sistema.". When the file names no note, "Entrega de uma venda para entrega futura.". N's page says "Venda para entrega futura: a mercadoria vem em outras notas.".
-- **AC-10** Given a note of the same issuer that names N and has another code (6.107, a sale to who isn't a taxpayer in another state), then it is a trip note all the same, for AC-2 too. If N isn't in the system, nothing tells it apart, and it is an ordinary note.
+- **AC-10** Given a normal note (`finNFe` 1) of the same issuer that names N and has another code (6.107, a sale to who isn't a taxpayer in another state), then it is a trip note all the same, for AC-2 too. If N isn't in the system, or the note names more than 20 notes of that issuer, nothing tells it apart, and it is an ordinary note.
 - **AC-11** Given N is linked to a purchase and T to nothing, then T's page, for who may link it, has "Sugestão de vínculo": "A nota 1234, desta mesma venda, já está em uma compra. Vincule esta nota à mesma compra.", with "Vincular" and "Escolher outro", as today. That the purchase already has a note doesn't stop it, and it comes before a suggestion by equal value ([note-operation-suggestion](note-operation-suggestion.md), #182). Before "Vincular" nothing is saved; after it only the link changes, by today's rules.
 - **AC-12** Given N is on one purchase of inputs and T on another, then T's page warns "A nota 1234, desta mesma venda, está em outra compra de insumos. Confira se a compra não foi registrada duas vezes.". Grain isn't warned: each load has its own purchase.
 - **AC-13** Given N is of another company, removed or purged, then for T it isn't in the system. Given N was cancelled at the SEFAZ, then the link stays and N's page shows it cancelled, as today.
+- **AC-14** Given a complementary note (`finNFe` 2) of R$ 2.000,00 that names N, whatever its code, then its page shows no sale and it makes its bill, as an ordinary note. An adjustment (3) or a return (4) note that names N is no trip note by it either.
 
 ## Each case
 
@@ -107,7 +109,7 @@ No migration, and nothing is rewritten. An older screen shows the server's text,
 | # | What goes live | Module | Depends on |
 |---|---|---|---|
 | 1 | **Built.** Neither note makes a bill (AC-1 to AC-8) | `shared_kernel`, `fiscal`, `finance`, `app` | nothing; **for the big release**, which opens the hole |
-| 2 | **Built.** The trip note finds its sale, the suggestion and the warning, in the API (AC-10 to AC-13, and what AC-9 shows) | `shared_kernel`, `fiscal` | 1 |
+| 2 | **Built.** The trip note finds its sale, the suggestion and the warning, in the API (AC-10 to AC-14, and what AC-9 shows) | `shared_kernel`, `fiscal` | 1 |
 | 3 | The same on the note's page (AC-9, AC-11, AC-12) | frontend `fiscal` | 2 |
 
 **Out of scope:** the list of trip notes on the invoice note's page (it would need storing the key; the purchase's page already lists all its notes); quantities read from the notes; sales delivered to a third party ("venda à ordem"); returns; a warning, when a purchase is registered, that an equal bill exists.

@@ -110,7 +110,7 @@ Decided: the owner gives the people who do the round both `observation:create` a
 | State | What the user sees |
 |---|---|
 | Loading, first | the real title and date; 3 skeleton cards |
-| The day turns with the page open | the new date and the skeleton cards: yesterday's states never show under today's date |
+| The day turns with the page open | by itself, as on Hoje (`today.md`), with signal or without: the new date and the skeleton cards; yesterday's states never show under today's date |
 | Loading, again | cards at `opacity-60`, `aria-busy` |
 | No sector in the company | `Empty` with icon `Footprints`, title "Nenhum setor cadastrado", text "A vistoria passa por cada setor da companhia. Cadastre os setores para começar.", button "Cadastrar setor" (with `sector:create`); without it, "A vistoria passa por cada setor da companhia. Peça a um dono para cadastrar os setores." and no button |
 | Nothing missing | the `Alert` above and the tab "Todos" |

@@ -706,8 +706,10 @@ The sentence of the stock ("Se o item entra no estoque…") shows only on a cont
 |---|---|
 | Period still running | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo." |
 | Period still running, with a purchase that isn't canceled (AC-47) | "Ela sai da lista. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, ligada à compra, se a compra ainda valer." |
+| Period still running, `access_key` null (kind "Outra") | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes." |
 | Period already over, `purge_on_removal` true | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
 | Period already over, `purge_on_removal` false | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}; os arquivos continuam guardados." |
+| Period already over, `purge_on_removal` false, `access_key` null | the text above, followed by "Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes." |
 | Period already over, the note couldn't be read | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}. Se ainda precisa dos arquivos, baixe-os antes." |
 | `retained_until` null | "Ela sai da lista e fica sem vínculo." |
 
