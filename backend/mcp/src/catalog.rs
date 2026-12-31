@@ -873,6 +873,30 @@ mod tests {
     }
 
     #[test]
+    fn every_offered_read_that_names_two_permissions_says_which_it_needs() {
+        let catalog = catalog();
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+        let open_to_either = ["fiscal_invoice_import_get", "fiscal_invoice_import_list"];
+
+        for operation in catalog.operations().filter(|o| !o.is_write()) {
+            let refusal = &doc["paths"][&operation.path][&operation.method]["responses"]["403"];
+            let text = refusal["description"].as_str().unwrap_or_default();
+            let names_two = text
+                .strip_prefix("Missing `")
+                .and_then(|rest| rest.split_once('`'))
+                .is_some_and(|(_, rest)| rest.starts_with(" or `"));
+
+            assert!(
+                !names_two
+                    || operation.permissions.len() == 2
+                    || open_to_either.contains(&operation.id.as_str()),
+                "{}: {text}",
+                operation.id
+            );
+        }
+    }
+
+    #[test]
     fn an_operation_open_to_a_responsible_is_offered_without_a_permission() {
         let spec: Value = serde_json::from_str(OPENAPI).unwrap();
         let conditional: BTreeSet<&str> = spec["paths"]
