@@ -66,9 +66,9 @@ A quote can be marked "Escolhida" before the purchase, with an optional `reason`
 
 The approval's notices are only in the bell, with a toast and the sound; none goes by WhatsApp or e-mail (user, 2026-12-29, BAL-52). The screens make them from `GET /purchase-requests` (`frontend/docs/design/system/app-shell.md`, 3.3): this module publishes no event for them and keeps nothing about who was told.
 
-- **Waiting for approval:** a request in `AwaitingApproval`, to who has `purchase_approval:create`, except whoever chose.
+- **Waiting for approval:** a request in `AwaitingApproval`, to who has `purchase_approval:create`.
 - **Approved or not approved:** a request in `Approved` or `Rejected`, to who has `quote:update`, while it stays so.
-- Both only to who has `purchase_request:read`, and only while the company requires approval.
+- Both only to who has `purchase_request:read`, and only while the company requires approval. Whoever chose the store sees the first card, and whoever decided sees the second, with no toast and no sound.
 
 ## Buying
 
