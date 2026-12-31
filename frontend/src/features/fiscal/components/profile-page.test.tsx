@@ -110,6 +110,7 @@ describe("ProfilePage", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Bairro" }), "Centro");
     await userEvent.click(screen.getByRole("combobox", { name: "UF" }));
     await userEvent.click(await screen.findByRole("option", { name: /SP/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Digitar o município e o código" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Município" }), "Sorocaba");
     await userEvent.type(screen.getByRole("textbox", { name: "Código IBGE do município" }), "3552205");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
@@ -227,7 +228,7 @@ describe("ProfilePage", () => {
 
     expect(await screen.findByText("Código IBGE inválido. Use 7 números.")).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: "Código IBGE do município" })).toHaveFocus(),
+      expect(screen.getByRole("combobox", { name: "Município" })).toHaveFocus(),
     );
   });
 

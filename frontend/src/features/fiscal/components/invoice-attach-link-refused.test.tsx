@@ -1,12 +1,13 @@
-import { configure, screen, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
 import type { Invoice } from "@/lib/records/invoices";
 import { anInvoice, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation } from "@/test/navigation";
+import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import { ALREADY_IN_SYSTEM, ANY_OPERATION, ASK_WHO_EDITS, duplicateNote } from "../test/duplicate-note";
@@ -38,6 +39,72 @@ describe("attaching a note with only invoice_import:create (AC-41, AC-43)", () =
     expect(screen.queryByRole("button", { name: "Continuar" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Anexar nota" })).toBeInTheDocument();
     expect(screen.queryByText("A que a nota se refere")).not.toBeInTheDocument();
+  });
+
+  describe("after a note is attached, by who can't open it", () => {
+    const xmlField = () => screen.findByLabelText("XML da nota (opcional)");
+    const attachXml = async (name: string) => {
+      await userEvent.upload(await xmlField(), new File(["<nfe/>"], name));
+      await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
+    };
+    const serveAttached = (restored: boolean) => {
+      const sent = { count: 0 };
+      server.use(
+        http.post("/invoices", ({ response }) => {
+          sent.count += 1;
+          return response.untyped(Response.json({ data: { id: `n${sent.count}` }, ignored: [], restored }));
+        }),
+      );
+      return sent;
+    };
+
+    it("says so and stays on the empty form, ready for the next note", async () => {
+      const success = vi.spyOn(notify, "success");
+      const sent = serveAttached(false);
+      renderPage(<InvoiceAttachPage />, { membership: importOnly });
+
+      await attachXml("first.xml");
+      await waitFor(() => expect(success).toHaveBeenCalledWith("Nota anexada."));
+      await waitFor(() => expect(screen.queryByText("first.xml")).not.toBeInTheDocument());
+      expect(await screen.findByRole("button", { name: "Continuar" })).toBeInTheDocument();
+
+      await attachXml("second.xml");
+      await waitFor(() => expect(sent.count).toBe(2));
+      await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("closes the window of a restored note over the empty form", async () => {
+      serveAttached(true);
+      renderPage(<InvoiceAttachPage />, { membership: importOnly });
+      await attachXml("first.xml");
+
+      const dialog = await screen.findByRole("dialog", { name: "Nota restaurada" });
+      expect(dialog).toHaveTextContent("Esta nota estava removida e voltou para a lista.");
+      await userEvent.click(within(dialog).getAllByRole("button", { name: "Fechar" })[0]);
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.queryByText("first.xml")).not.toBeInTheDocument();
+      await waitFor(async () => expect(await xmlField()).toHaveFocus());
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("goes back to the operation it came from", async () => {
+      serveAttached(false);
+      renderPage(<InvoiceAttachPage returnPath="/comercial/compras/p1" />, { membership: importOnly });
+      await attachXml("first.xml");
+
+      await waitFor(() => expect(router.push.mock.calls).toEqual([["/comercial/compras/p1"]]));
+    });
+
+    it("leads nowhere it can't open: no link to the list, and Cancelar goes to the import", async () => {
+      renderPage(<InvoiceAttachPage />, { membership: importOnly });
+      await xmlField();
+
+      expect(screen.queryByRole("link", { name: "Notas" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(router.push.mock.calls).toEqual([["/fiscal/importar"]]);
+    });
   });
 
   it("sends the note without operation_id, even when the address presets one", async () => {

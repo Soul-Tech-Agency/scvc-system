@@ -1,15 +1,20 @@
 "use client";
 
-import type {
-  Control,
-  ControllerRenderProps,
-  FieldPath,
-  FieldPathByValue,
-  FieldValues,
+import { useState } from "react";
+import {
+  useFormContext,
+  useWatch,
+  type Control,
+  type ControllerRenderProps,
+  type FieldPath,
+  type FieldPathByValue,
+  type FieldValues,
 } from "react-hook-form";
 
 import { CepInput } from "@/components/shared/cep-input";
+import { CityField } from "@/components/shared/city-field";
 import { FormField, type FieldControlProps } from "@/components/shared/form-field";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -33,6 +38,9 @@ export const ADDRESS_LABELS = {
   cityCode: "Código IBGE do município",
 };
 
+export const TYPE_CITY_LABEL = "Digitar o município e o código";
+export const CHOOSE_CITY_LABEL = "Escolher o município na lista";
+
 const CITY_CODE_LENGTH = 7;
 
 export type AddressFieldsProps<TFieldValues extends FieldValues, TTransformed> = {
@@ -53,9 +61,20 @@ export function AddressFields<TFieldValues extends FieldValues, TTransformed = T
   disabled,
 }: AddressFieldsProps<TFieldValues, TTransformed>) {
   const path = (field: keyof AddressFormValues) => `${name}.${field}` as FieldPath<TFieldValues>;
+  const { setValue } = useFormContext();
+  const state: unknown = useWatch({ control, name: path("state") });
+  const [isTyped, setIsTyped] = useState(false);
+
+  const changeState = (field: ControllerRenderProps<TFieldValues, FieldPath<TFieldValues>>, value: string) => {
+    const previous = text(field);
+    field.onChange(value);
+    if (isTyped || previous === "" || previous === value) return;
+    setValue(`${name}.city`, "", { shouldDirty: true });
+    setValue(`${name}.city_code`, "", { shouldDirty: true });
+  };
 
   const textInput =
-    (autoComplete?: string) =>
+    (autoComplete?: string, autoFocus = false) =>
     ({
       field,
       controlProps,
@@ -63,12 +82,13 @@ export function AddressFields<TFieldValues extends FieldValues, TTransformed = T
       field: ControllerRenderProps<TFieldValues, FieldPath<TFieldValues>>;
       controlProps: FieldControlProps;
     }) =>
-      textControl(field, controlProps, autoComplete);
+      textControl(field, controlProps, autoComplete, autoFocus);
 
   const textControl = (
     field: ControllerRenderProps<TFieldValues, FieldPath<TFieldValues>>,
     controlProps: FieldControlProps,
     autoComplete: string | undefined,
+    autoFocus: boolean,
   ) => (
     <Input
       {...controlProps}
@@ -78,6 +98,7 @@ export function AddressFields<TFieldValues extends FieldValues, TTransformed = T
       onChange={(event) => field.onChange(event.target.value)}
       onBlur={field.onBlur}
       autoComplete={autoComplete}
+      autoFocus={autoFocus}
       disabled={disabled}
     />
   );
@@ -138,7 +159,7 @@ export function AddressFields<TFieldValues extends FieldValues, TTransformed = T
         render={({ field, controlProps }) => (
           <Select
             value={text(field)}
-            onValueChange={(value) => field.onChange(value)}
+            onValueChange={(value) => changeState(field, value)}
             disabled={disabled}
             onOpenChange={(open) => {
               if (!open) field.onBlur();
@@ -157,35 +178,58 @@ export function AddressFields<TFieldValues extends FieldValues, TTransformed = T
           </Select>
         )}
       />
-      <FormField
-        control={control}
-        name={path("city")}
-        label={ADDRESS_LABELS.city}
-        className="md:col-span-2"
-        render={textInput("address-level2")}
-      />
-      <FormField
-        control={control}
-        name={path("city_code")}
-        label={ADDRESS_LABELS.cityCode}
-        className="md:col-span-2"
-        render={({ field, controlProps }) => (
-          <Input
-            {...controlProps}
-            name={field.name}
-            ref={field.ref}
-            value={text(field)}
-            onChange={(event) =>
-              field.onChange(onlyDigits(event.target.value).slice(0, CITY_CODE_LENGTH))
-            }
-            onBlur={field.onBlur}
-            inputMode="numeric"
-            autoComplete="off"
-            disabled={disabled}
-            className="tabular-nums"
+      {isTyped ? (
+        <>
+          <FormField
+            control={control}
+            name={path("city")}
+            label={ADDRESS_LABELS.city}
+            className="md:col-span-2"
+            render={textInput("address-level2", true)}
           />
-        )}
-      />
+          <FormField
+            control={control}
+            name={path("city_code")}
+            label={ADDRESS_LABELS.cityCode}
+            className="md:col-span-2"
+            render={({ field, controlProps }) => (
+              <Input
+                {...controlProps}
+                name={field.name}
+                ref={field.ref}
+                value={text(field)}
+                onChange={(event) =>
+                  field.onChange(onlyDigits(event.target.value).slice(0, CITY_CODE_LENGTH))
+                }
+                onBlur={field.onBlur}
+                inputMode="numeric"
+                autoComplete="off"
+                disabled={disabled}
+                className="tabular-nums"
+              />
+            )}
+          />
+        </>
+      ) : (
+        <CityField
+          control={control}
+          cityName={path("city")}
+          codeName={path("city_code")}
+          state={typeof state === "string" ? state : ""}
+          label={ADDRESS_LABELS.city}
+          disabled={disabled}
+          className="md:col-span-4"
+        />
+      )}
+      <Button
+        type="button"
+        variant="link"
+        disabled={disabled}
+        onClick={() => setIsTyped(!isTyped)}
+        className="h-auto justify-self-start px-0 max-md:min-h-11 md:col-span-6"
+      >
+        {isTyped ? CHOOSE_CITY_LABEL : TYPE_CITY_LABEL}
+      </Button>
     </div>
   );
 }

@@ -132,7 +132,7 @@ describe("PartnerNewPage opened from a note", () => {
     expect(address).toHaveAccessibleDescription("Da nota.");
     expect(field("CEP")).toHaveValue("17500-000");
     expect(field("Rua")).toHaveValue("Rua das Flores");
-    expect(field("Município")).toHaveValue("Marília");
+    expect(screen.getByRole("combobox", { name: "Município" })).toHaveTextContent("Marília");
     expect(screen.queryByRole("button", { name: "Salvar e cadastrar outro" })).not.toBeInTheDocument();
     expect(bodies).toHaveLength(0);
   });

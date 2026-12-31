@@ -44,7 +44,7 @@ Texts the shared components carry that are not on any screen's layout: accessibl
 | The `nav` of a `Breadcrumb` (3.5) | "Trilha de navegação" | `aria-label` |
 | An empty `HarvestSelect` (6.12) | "Nenhuma safra encontrada." | with the link "Cadastrar safra" for a member with `harvest:create` |
 | A picker whose list the member may not read (6.12) | "Você não tem permissão para ver os produtos." · "…os parceiros." · "…as safras." | the finance and fiscal pickers name their own lists |
-| The address block without the municipality list (`AddressFields`, `screens/party/partner-form.md`) | "Informe o município." · "Informe o código IBGE do município." | the messages of the fallback fields "Município" and "Código IBGE do município", when empty and the address is in use |
+| The address block with the city typed by hand (`AddressFields`, `screens/party/partner-form.md`) | "Informe o município." · "Informe o código IBGE do município." | the messages of the typed fields "Município" and "Código IBGE do município", when empty and the address is in use |
 | Ending a session that was already over (`screens/auth/sessions.md`) | "Essa sessão já tinha terminado." | an info toast (6.8) |
 | A name the scale left blank (7.10) | "Código {código}" | in place of the name, in `text-muted-foreground` |
 | The comboboxes of the filters of the audit lists (`screens/audit/change-records.md`) | search "Buscar quem fez" · "Buscar registro" · "Buscar ação" · "Buscar resultado"; nothing found "Nada encontrado."; count "1 opção" · "{n} opções" | "Buscar" plus the filter's name in lowercase; the other local pickers use the table in 6.12 |
