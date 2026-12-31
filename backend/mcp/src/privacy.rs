@@ -1295,14 +1295,14 @@ mod tests {
                     "figures": { "open": open } })
         };
         let mut body = json!({ "data": { "responsibles": [
-            line("Ana", 1), hidden("Beto", 5), line("Carlos", 4), hidden("Alex", 2),
+            line("Ana", 1), hidden("Beto", 5), line("Cassio", 4), hidden("Alex", 2),
         ] } });
         apply("tasks_task_summary", &mut body, &with_the_employee()).unwrap();
         assert_eq!(
             body["data"]["responsibles"],
             json!([
                 { "kind": "member", "id": "Ana", "name": "Ana", "figures": { "open": 1 } },
-                { "kind": "member", "id": "Carlos", "name": "Carlos", "figures": { "open": 4 } },
+                { "kind": "member", "id": "Cassio", "name": "Cassio", "figures": { "open": 4 } },
                 { "kind": "employee", "hidden": true, "figures": { "open": 5 } },
                 { "kind": "employee", "hidden": true, "figures": { "open": 2 } },
             ])
@@ -1983,16 +1983,16 @@ mod tests {
     fn i1_a_member_who_was_once_an_employee_keeps_his_user_id_and_loses_his_name() {
         let former = "0192f0aa-0000-7000-8000-00000000cccc";
         let mut employees = Employees::default();
-        employees.add(&[json!({ "id": partner_id(), "name": "Carlos Antigo" })]);
+        employees.add(&[json!({ "id": partner_id(), "name": "Cassio Antigo" })]);
         let mut body = json!({ "data": { "responsibles": [
-            { "kind": "member", "id": former, "user_id": former, "name": "Carlos Antigo",
+            { "kind": "member", "id": former, "user_id": former, "name": "Cassio Antigo",
               "member": true, "access": true, "status": "active" },
         ] } });
         apply("tasks_task_get", &mut body, &employees).unwrap();
         let line = &body["data"]["responsibles"][0];
         assert_eq!(line["kind"], "member");
         assert_eq!(line["user_id"], former);
-        assert!(!body.to_string().contains("Carlos Antigo"), "{body}");
+        assert!(!body.to_string().contains("Cassio Antigo"), "{body}");
     }
 
     #[test]

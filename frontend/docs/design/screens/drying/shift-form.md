@@ -40,21 +40,21 @@ New shift, phone (360 px) and desktop alike (`max-w-2xl`):
 | começa.                        |
 |                                |
 | > Mais detalhes (opcional)     |
-|   Operador: Carlos (você)      |
+|   Operador: Cassio (você)      |
 |                                |
 |------------------------------- |
 | [ Cancelar ]   [ Abrir turno ] |
 +--------------------------------+
 ```
 
-The form has 4 questions (dryer, shift, date, and the closed details), so it is one page (6.20): the details are a `Collapsible` that counts as one. With a single dryer the select is already chosen, and "Abrir turno" is one tap. The line under the closed details names the operator so nothing is hidden: "Operador: Carlos (você)".
+The form has 4 questions (dryer, shift, date, and the closed details), so it is one page (6.20): the details are a `Collapsible` that counts as one. With a single dryer the select is already chosen, and "Abrir turno" is one tap. The line under the closed details names the operator so nothing is hidden: "Operador: Cassio (você)".
 
 "Mais detalhes (opcional)" open:
 
 ```
 | v Mais detalhes (opcional)                                       |
 |   Operador                                                       |
-|   [ Carlos                                                 v ]   |
+|   [ Cassio                                                 v ]   |
 |   Ajudante (opcional)                                            |
 |   [ José_______________________ ]                                |
 |   Grão (opcional)                                                |
@@ -131,7 +131,7 @@ The request carries `operator_user_id` only when the person changed it (the API 
 
 ## Acceptance criteria covered
 
-`docs/product/features/drying-cost.md`: **AC-12** (Secador 1, the day shift of 15/03/2026: 07:00 to 19:00, operator Carlos by default the member who opens it, the helper's name if typed), **AC-14** (the night shift of 15/03 runs from 19:00 of 15/03 to 07:00 of 16/03; the default date between 00:00 and 06:59 is the day before), **AC-15** (a second opening of the same dryer, date, and turno: "Este turno já foi aberto."), **AC-18** (an integration key cannot open a shift: the screen is for people), **AC-19** (360 px), **AC-20** (`drying_shift:create`).
+`docs/product/features/drying-cost.md`: **AC-12** (Secador 1, the day shift of 15/03/2026: 07:00 to 19:00, operator Cassio by default the member who opens it, the helper's name if typed), **AC-14** (the night shift of 15/03 runs from 19:00 of 15/03 to 07:00 of 16/03; the default date between 00:00 and 06:59 is the day before), **AC-15** (a second opening of the same dryer, date, and turno: "Este turno já foi aberto."), **AC-18** (an integration key cannot open a shift: the screen is for people), **AC-19** (360 px), **AC-20** (`drying_shift:create`).
 
 ## Open points
 

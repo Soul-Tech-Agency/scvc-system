@@ -891,14 +891,14 @@ mod tests {
         }
     }
 
-    const PROGRAM_BASE: &str = "https://github.com/LvDias/scvc-balanca-releases/releases";
+    const PROGRAM_BASE: &str = "https://github.com/Lv--Ex/scvc-balanca-releases/releases";
 
     fn program_manifest() -> Value {
         json!({
             "schema": 1,
             "version": "1.2.0",
             "file": "scvc-balanca_1.2.0_x64-setup.exe",
-            "url": "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "url": "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
             "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
         })
     }
@@ -1005,7 +1005,7 @@ mod tests {
     async fn a_failing_host_or_an_invalid_manifest_answers_502_without_the_reason() {
         let mut outside = program_manifest();
         outside["url"] = json!(
-            "https://evil.example.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+            "https://evil.example.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
         );
         let sources = [
             FakeScaleProgramSource::failing(),

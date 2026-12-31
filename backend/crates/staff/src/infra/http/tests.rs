@@ -381,7 +381,7 @@ async fn a_terminated_employee_with_another_record_of_the_account_is_told_as_reh
             Method::POST,
             "/employees",
             Some(json!({
-                "partner_id": api.world.carlos_partner,
+                "partner_id": api.world.cassio_partner,
                 "kind": "day_laborer",
                 "job_title": "Consultor",
                 "admitted_on": days_ago(0),
@@ -439,7 +439,7 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
             Method::POST,
             "/employees",
             Some(json!({
-                "partner_id": api.world.carlos_partner,
+                "partner_id": api.world.cassio_partner,
                 "kind": "day_laborer",
                 "job_title": " Colheita ",
                 "admitted_on": "2026-05-05",
@@ -449,7 +449,7 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
         .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let data = &created["data"];
-    assert_eq!(data["partner_name"], "Carlos Pereira");
+    assert_eq!(data["partner_name"], "Cassio Pereira");
     assert_eq!(data["partner_document"], "28625587887");
     assert_eq!(data["kind"], "day_laborer");
     assert_eq!(data["status"], "active");
@@ -518,7 +518,7 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
         .owner(
             Method::POST,
             "/employees",
-            Some(json!({ "partner_id": api.world.carlos_partner, "kind": "day_laborer" })),
+            Some(json!({ "partner_id": api.world.cassio_partner, "kind": "day_laborer" })),
         )
         .await;
 
@@ -1266,7 +1266,7 @@ async fn every_route_asks_for_its_own_permission(pool: PgPool) {
             Method::POST,
             "/employees".to_string(),
             Some(json!({
-                "partner_id": api.world.carlos_partner,
+                "partner_id": api.world.cassio_partner,
                 "kind": "day_laborer",
                 "job_title": "Operador",
                 "admitted_on": "2026-01-05"
@@ -1820,7 +1820,7 @@ async fn salary_api(pool: &PgPool) -> Api {
 
 fn salaried_body(api: &Api) -> Value {
     json!({
-        "partner_id": api.world.carlos_partner,
+        "partner_id": api.world.cassio_partner,
         "kind": "registered",
         "job_title": "Operador",
         "admitted_on": "2024-03-01",
@@ -1972,7 +1972,7 @@ async fn a_salaried_kind_or_field_needs_employee_payment_read_and_create(pool: P
             Method::POST,
             "/employees",
             Some(json!({
-                "partner_id": api.world.carlos_partner,
+                "partner_id": api.world.cassio_partner,
                 "kind": "contractor",
                 "job_title": "Manutenção",
                 "admitted_on": "2026-11-01",
@@ -1995,7 +1995,7 @@ async fn a_previous_month_past_its_due_date_is_refused_without_an_answer(pool: P
     let api = salary_api(&pool).await;
     let today = days_ago(0);
     let mut body = json!({
-        "partner_id": api.world.carlos_partner,
+        "partner_id": api.world.cassio_partner,
         "kind": "contractor",
         "job_title": "Manutenção",
         "admitted_on": "2024-03-01",
@@ -2361,7 +2361,7 @@ mod qa {
                 Method::POST,
                 "/employees",
                 Some(json!({
-                    "partner_id": api.world.carlos_partner,
+                    "partner_id": api.world.cassio_partner,
                     "kind": "contractor",
                     "job_title": "Manutenção",
                     "admitted_on": "2026-11-01"
@@ -2374,7 +2374,7 @@ mod qa {
                 Method::POST,
                 "/employees",
                 Some(json!({
-                    "partner_id": api.world.carlos_partner,
+                    "partner_id": api.world.cassio_partner,
                     "kind": "day_laborer",
                     "job_title": "Safrista",
                     "admitted_on": "2026-11-01"
@@ -2387,7 +2387,7 @@ mod qa {
                 Method::POST,
                 "/employees",
                 Some(json!({
-                    "partner_id": api.world.carlos_partner,
+                    "partner_id": api.world.cassio_partner,
                     "kind": "day_laborer",
                     "job_title": "Safrista",
                     "admitted_on": "2026-11-01",
@@ -2723,7 +2723,7 @@ async fn the_preview_with_a_partner_shows_the_salary_already_paid(pool: PgPool) 
         Arc::new(api.world.companies()),
         Arc::new(api.world.finance().salary_paid(
             api.world.company_id,
-            api.world.carlos_partner,
+            api.world.cassio_partner,
             reference.first_day(),
         )),
         Arc::new(FakeCostCenterDirectory::default()),
@@ -2735,7 +2735,7 @@ async fn the_preview_with_a_partner_shows_the_salary_already_paid(pool: PgPool) 
             Method::GET,
             &format!(
                 "/employees/salary-preview?kind=registered&admitted_on=2020-01-01&partner_id={}",
-                api.world.carlos_partner
+                api.world.cassio_partner
             ),
             None,
         )

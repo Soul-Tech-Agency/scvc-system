@@ -19,7 +19,7 @@
 
 On the farm, agrochemicals were taken out of stock with **manual exits** ("Uso na Soja 2026/27": kind `exit`, origin `manual`, `used_in_harvest_id` = the harvest). Their cost went to the whole harvest. Now each **field application** (`POST /field-applications`, #39) creates its own exit (origin `field_application`) and puts the cost on the talhão (planting). With both, every product is counted twice: the stock runs out and the harvest cost doubles.
 
-The fix is to undo those manual exits. Today that is not possible: `POST /movements/{id}/reverse` ("Estornar") accepts only `Purchase`/`Sale` transfers and input-purchase entries. The same need exists for a wrong manual adjustment (#82: the increase `0196000c-0000-7000-8000-0000000000c1` on a producer's balance).
+The fix is to undo those manual exits. Today that is not possible: `POST /movements/{id}/reverse` ("Estornar") accepts only `Purchase`/`Sale` transfers and input-purchase entries. The same need exists for a wrong manual adjustment (#82: an increase on a producer's balance).
 
 **Users:** the owner and members with `movement:create`; the assistant (MCP) acting for them; integration keys with today's access to the route.
 **Outcome:** a wrong or superseded manual exit, loss or adjustment is undone with one "Estornar", linked to the original. Stock, average cost and harvest cost come back as if it had not counted, and the history stays complete.
@@ -114,7 +114,7 @@ The codes, sub-codes and statuses are ADR 0032's (Prancheta). The wording and th
 - **AC-5 (Q-2, partner negative)** Given a manual **increase** adjustment on a partner's balance, and that balance no longer has the quantity:
   - sent **without** the confirmation → nothing is written; the refusal carries the partner, product, harvest (or "sem safra"), the current and the resulting balance (the numbers only for the owner or a member with `stock_balance:read`, as #82 AC-3/AC-11);
   - sent **with** the confirmation → the reversal is registered; the balance goes below zero (or further below); the answer lists that balance among those left below zero; the audit marks it confirmed, by whom and through which channel (#82 AC-13).
-- **AC-6 (the real case)** Given the increase adjustment `0196000c-0000-7000-8000-0000000000c1` of 71.226,04 kg on Magno Filho, whose balance in that product and harvest is 34.467,56 kg, when it is reversed with the confirmation, then the balance becomes **−36.758,48 kg**. Without the confirmation, the refusal shows hoje 34.467,56 kg and depois −36.758,48 kg. (The current balance is derived from the user's figure: −36.758,48 + 71.226,04; QA checks it on the data at the time.)
+- **AC-6 (a partner goes below zero; the numbers are an invented example)** Given an increase adjustment of 48.315,62 kg on Magno Filho, whose balance in that product and harvest is 21.902,96 kg, when it is reversed with the confirmation, then the balance becomes **−26.412,66 kg**. Without the confirmation, the refusal shows hoje 21.902,96 kg and depois −26.412,66 kg.
 - **AC-7 (company stock)** Given a manual increase adjustment on the company's own stock that the balance no longer has, when reversed, with or without the confirmation, then it is refused with "Saldo insuficiente no estoque da companhia." and nothing is written.
 - **AC-8** Given a reason in the request, then the reversal stores it trimmed; no body, an empty body, `{}`, an empty or blank reason → the reversal has no reason, and the request works as today. A reason over 200 characters is refused with "O motivo deve ter no máximo 200 caracteres." and nothing is written.
 - **AC-9 (the user's test 2)** Given a movement already reversed, when reversed again, then it is refused with "Este movimento já foi estornado." and nothing is written (no movement, no balance change, no audit write record, no event).
@@ -164,8 +164,8 @@ In a Farm, `agrochemical` and `fertilizer` products always leave by a field appl
 
 Applied only after the user's explicit **"pode aplicar"**, on a preview shown to them; the steps are the user's, not the team's. This supersedes step 1 of #82's operational follow-up (user, 2026-11-19 ~14:20).
 
-1. **Reverse the increase adjustment `0196000c-0000-7000-8000-0000000000c1`** (71.226,04 kg on Magno Filho) with this feature, with the negative confirmation: Magno Filho goes to −36.758,48 kg (AC-6).
-2. **Register the correction transfer** Magno Antônio → Magno Filho, 71.226,04 kg, dated 2026-09-29 (#82; Magno Antônio's balance may need #82's confirmation).
+1. **Reverse the wrong increase adjustment** on the receiving partner with this feature, with the negative confirmation: his balance goes below zero (AC-6).
+2. **Register the correction transfer** from the source partner to the receiving partner (#82; the source's balance may need #82's confirmation). The partners, the weight, the date and the movement's id are a decision kept by the owner.
 3. **The farm's manual "Uso na Soja 2026/27" exits:** reverse them first, then register the field applications of the same products. Field applications never take the stock below zero, so while those exits stand, the applications would be refused for lack of stock.
 
 Steps 1 and 2 are two separate operations; each is one movement, whole by itself.

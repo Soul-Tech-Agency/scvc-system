@@ -66,7 +66,7 @@ pub struct UpdateSaleBody {
 #[serde(deny_unknown_fields)]
 pub struct AllocationLineBody {
     contract_id: Uuid,
-    #[schema(example = 19_819_800)]
+    #[schema(example = 19_219_800)]
     quantity: i64,
 }
 

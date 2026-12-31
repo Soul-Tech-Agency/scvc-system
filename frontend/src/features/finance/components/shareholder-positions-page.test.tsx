@@ -45,8 +45,8 @@ describe("Posição dos sócios (list)", () => {
     expect(link).toHaveAttribute("href", `/parceiros/${PARTNER_ID}/posicao`);
     const first = link.closest("tr") as HTMLElement;
     expect(within(first).getByText("A favor da Cerealista")).toBeInTheDocument();
-    expect(within(first).getByText("R$ 60.779,80")).toBeInTheDocument();
-    expect(within(first).getByText("R$ 60.779,80")).not.toHaveClass("text-destructive");
+    expect(within(first).getByText("R$ 84.059,80")).toBeInTheDocument();
+    expect(within(first).getByText("R$ 84.059,80")).not.toHaveClass("text-destructive");
     expect(first.textContent).not.toContain("−");
     expect(screen.getByText("A favor de Magno Filho")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver a posição de Sem nome" })).toBeInTheDocument();

@@ -2657,10 +2657,10 @@ mod tests {
     ) {
         migrate(&pool).await;
         let f = fixture(&pool).await;
-        let carlos = partner(f.company.id(), "Silva Carlos", "52998224725");
+        let cassio = partner(f.company.id(), "Silva Cassio", "52998224725");
         let first_ana = partner(f.company.id(), "Silva Ana", "11144477735");
         let second_ana = partner(f.company.id(), "SILVA ANA", "12345678909");
-        register_partners(&pool, &[&carlos, &second_ana, &first_ana]).await;
+        register_partners(&pool, &[&cassio, &second_ana, &first_ana]).await;
         let (low, high) = if first_ana.id() < second_ana.id() {
             (first_ana.id(), second_ana.id())
         } else {

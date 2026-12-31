@@ -110,7 +110,7 @@ mod tests {
     async fn answers_one_row_per_current_shareholder_by_name_with_the_totals() {
         let kit = Shareholders::new();
         kit.open_payable(kit.magno, 15_000_000);
-        kit.grain_debt(kit.magno, -170_779_800);
+        kit.grain_debt(kit.magno, -194_059_800);
         kit.price(kit.magno, 6_000);
         kit.open_receivable(kit.clovis, 1_000);
 
@@ -133,8 +133,8 @@ mod tests {
                     partner_id: kit.magno,
                     partner_name: "Magno Antônio Moreira Lemos".to_string(),
                     company_owes_total: 15_000_000,
-                    shareholder_owes_total: 17_077_980,
-                    net: -2_077_980,
+                    shareholder_owes_total: 19_405_980,
+                    net: -4_405_980,
                     grain_value_missing: false,
                 },
             ]

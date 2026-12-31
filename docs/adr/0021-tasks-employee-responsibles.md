@@ -336,7 +336,7 @@ These are added to C4's write test:
 
 ### N-L1. Hidden summary lines go last
 
-- **Problem:** summary lines are ordered by name. A placeholder line between "Ana" and "Carlos" would reveal the range of the hidden employee's initial.
+- **Problem:** summary lines are ordered by name. A placeholder line between "Ana" and "Cassio" would reveal the range of the hidden employee's initial.
 - **E2 condition:** after the M1 transform, `privacy.rs` moves every `{kind:"employee", hidden:true}` summary line to the **end**. Their relative order is stable and is taken from the counts (open, then total, descending), never from the name.
 - **Test:** M1 test 3 also asserts that the hidden lines come after every visible line. Its fixture has the employee's name between two members' names, and the test checks that the order of the hidden lines does not follow their names.
 

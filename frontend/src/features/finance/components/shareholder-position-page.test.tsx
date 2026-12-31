@@ -119,7 +119,7 @@ describe("Posição do sócio (detail)", () => {
     expect(his).not.toHaveClass("print:hidden");
     for (const other of others) expect(other).toHaveClass("print:hidden");
     expect(plain(screen.getByRole("region", { name: "Saldo após o encontro" }))).toContain(
-      "A favor da Cerealista: R$ 60.779,80",
+      "A favor da Cerealista: R$ 84.059,80",
     );
   });
 
@@ -148,16 +148,16 @@ describe("Posição do sócio (detail)", () => {
     expect(screen.getByText("Posição em 11/12/2026")).toBeInTheDocument();
     expect(screen.getAllByText("Posição para conferência: nada foi lançado.").length).toBeGreaterThan(0);
     const net = screen.getByRole("region", { name: "Saldo após o encontro" });
-    expect(plain(within(net).getByText(/A favor da Cerealista/))).toBe("A favor da Cerealista: R$ 60.779,80");
-    expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 210.779,80");
+    expect(plain(within(net).getByText(/A favor da Cerealista/))).toBe("A favor da Cerealista: R$ 84.059,80");
+    expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 234.059,80");
     expect(net.querySelector(".text-destructive")).toBeNull();
 
     const payables = screen.getByRole("table", { name: "Contas a pagar em aberto ao sócio" });
-    expect(within(payables).getByRole("link", { name: "Compra de milho 23/09/2026" })).toHaveAttribute(
+    expect(within(payables).getByRole("link", { name: "Compra de milho 16/09/2026" })).toHaveAttribute(
       "href",
       "/financeiro/contas-a-pagar/0c000000-0000-4000-8000-000000000010",
     );
-    expect(plain(payables)).toContain("Compra de 23/09/2026");
+    expect(plain(payables)).toContain("Compra de 16/09/2026");
     expect(plain(payables)).toContain("BrutoR$ 152.485,50");
     expect(plain(payables)).toContain("RetidoR$ 2.485,50");
     expect(plain(payables)).toContain("LíquidoR$ 150.000,00");
@@ -169,7 +169,7 @@ describe("Posição do sócio (detail)", () => {
     expect(within(paid).queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
     expect(screen.getByText("Nenhuma conta a receber em aberto.")).toBeInTheDocument();
     expect(screen.getByText(/Grão devido: Milho safrinha 2026: 2\.846,33/)).toBeInTheDocument();
-    expect(screen.getByText("Valor de referência: R$ 170.779,80 (R$ 60,00/sc)")).toBeInTheDocument();
+    expect(screen.getByText("Valor de referência: R$ 194.059,80 (R$ 60,00/sc)")).toBeInTheDocument();
     expect(screen.getByText(`Preço definido por Magno Antônio Moreira Lemos em 11/12/2026`)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Alterar preço|Definir preço/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Lançar|Acertar|Cobrar/ })).not.toBeInTheDocument();
@@ -246,14 +246,14 @@ describe("Posição do sócio (detail)", () => {
     expect(sent).toBeNull();
 
     await userEvent.type(field, "6000");
-    expect(await within(dialog).findByText("Valor de referência: R$ 170.779,80")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Valor de referência: R$ 194.059,80")).toBeInTheDocument();
     expect(within(dialog).getByText(/Grão devido: 2\.846,33/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar preço" }));
 
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Preço de referência salvo."));
     expect(sent).toEqual({ partner_id: PARTNER_ID, product_id: MILHO_ID, price_per_sack: 6000 });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByText("Valor de referência: R$ 170.779,80 (R$ 60,00/sc)")).toBeInTheDocument();
+    expect(await screen.findByText("Valor de referência: R$ 194.059,80 (R$ 60,00/sc)")).toBeInTheDocument();
   });
 
   it("starts from the current price and shows the API's errors where they belong", async () => {

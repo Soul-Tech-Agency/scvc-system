@@ -1715,7 +1715,7 @@ async fn e2_another_companys_employee_is_refused_on_write_and_invisible_on_read(
     let area = api.area("Moega").await;
     let theirs = Uuid::now_v7();
     api.employees
-        .hire(Uuid::now_v7(), theirs, "Carlos de Fora", day(-30), None);
+        .hire(Uuid::now_v7(), theirs, "Cassio de Fora", day(-30), None);
     api.task_of(&area, json!([{ "kind": "member", "id": api.joao }]))
         .await;
 
@@ -2142,7 +2142,7 @@ async fn e4_another_companys_partner_is_refused_with_the_ac3_message_and_nothing
     let area = api.area("Barracão").await;
     let theirs = Uuid::now_v7();
     api.employees
-        .hire(Uuid::now_v7(), theirs, "Carlos de Fora", day(-30), None);
+        .hire(Uuid::now_v7(), theirs, "Cassio de Fora", day(-30), None);
     let (_, kept) = api
         .sector_with(
             &area,

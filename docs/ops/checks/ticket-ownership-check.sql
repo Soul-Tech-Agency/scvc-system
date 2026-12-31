@@ -1,7 +1,7 @@
 -- Ticket ownership check: for one weighing ticket, whose stock left (or entered) — the company's
 -- own stock, a partner's balance, or the balance of the linked company (the Fazenda stored at the
 -- Cerealista, through party.company_links) — and where the receivable for it sits. Written for
--- ticket 2096 (outbound seed to a customer, billed by a manual receivable), usable for any ticket.
+-- a seed ticket (outbound seed to a customer, billed by a manual receivable), usable for any ticket.
 -- Nothing is applied. No UPDATE is ever derived from this output; production data changes only
 -- through the application's use cases.
 --

@@ -206,7 +206,7 @@ async fn c4_a_partner_of_another_company_is_refused_and_nothing_is_stored() {
     world.employees.hire(
         Uuid::now_v7(),
         theirs,
-        "Carlos de Fora",
+        "Cassio de Fora",
         days_from_today(-30),
         None,
     );

@@ -508,7 +508,7 @@ async fn registering_that_meets_the_index_says_the_account_is_in_use(pool: PgPoo
     let s = setup(&pool).await;
     let account = s.api.world.manager_user;
     let body = json!({
-        "partner_id": s.api.world.carlos_partner,
+        "partner_id": s.api.world.cassio_partner,
         "kind": "day_laborer",
         "user_id": account,
         "job_title": "Operador",

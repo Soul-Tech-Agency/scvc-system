@@ -28,7 +28,7 @@ paths:
               receivable: { title_id: "0e000000-0000-4000-8000-000000000002", installment_number: 1, version: 5 }
               amount: 1250000
               settled_on: "2026-09-25"
-              reason: "Acordo de 25/09: milho de 23/09 abatido do adiantamento"
+              reason: "Acordo de 25/09: milho de 16/09 abatido do adiantamento"
       responses:
         '201':
           description: The encontro.

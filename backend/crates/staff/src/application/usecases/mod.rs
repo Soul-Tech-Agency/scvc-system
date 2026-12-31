@@ -200,7 +200,7 @@ mod tests {
         let boss = owner(world.company_id);
         let manager = world.manager(&["time_punch:update"]);
 
-        let carlos = RegisterEmployeeUseCase::new(
+        let cassio = RegisterEmployeeUseCase::new(
             store.clone(),
             partners(),
             memberships(),
@@ -209,7 +209,7 @@ mod tests {
         .handle(
             &boss,
             RegisterEmployeeRequest {
-                partner_id: world.carlos_partner,
+                partner_id: world.cassio_partner,
                 kind: Some("day_laborer".to_string()),
                 user_id: Some(world.manager_user),
                 job_title: Some("Colheita".to_string()),
@@ -237,7 +237,7 @@ mod tests {
             &boss,
             UpdateEmployeeRequest {
                 job_title: Some("Colheita de soja".to_string()),
-                ..UpdateEmployeeRequest::new(carlos.id())
+                ..UpdateEmployeeRequest::new(cassio.id())
             },
         )
         .await
@@ -252,7 +252,7 @@ mod tests {
         .handle(
             &boss,
             TerminateEmployeeRequest {
-                id: carlos.id(),
+                id: cassio.id(),
                 terminated_on: Some(date("2025-02-28")),
             },
         )
@@ -265,7 +265,7 @@ mod tests {
             memberships(),
             world.salary_ports_now(),
         )
-        .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
+        .handle(&boss, RemoveEmployeeRequest { id: cassio.id() })
         .await
         .unwrap();
         PurgeEmployeeUseCase::new(
@@ -275,7 +275,7 @@ mod tests {
             memberships(),
             store.clone(),
         )
-        .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+        .handle(&boss, PurgeEmployeeRequest { id: cassio.id() })
         .await
         .unwrap();
 
@@ -371,7 +371,7 @@ mod tests {
             "José da Silva",
             "Maria Souza",
             "Antônio Lima",
-            "Carlos Pereira",
+            "Cassio Pereira",
             "Ana Gestora",
             "Cerealista",
             "52998224725",

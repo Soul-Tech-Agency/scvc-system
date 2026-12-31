@@ -325,8 +325,8 @@ mod tests {
     #[test]
     fn the_github_rule_follows_only_https_on_the_default_port_of_the_listed_hosts() {
         let allowed = [
-            "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/download.json",
-            "https://github.com:443/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/download.json",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/download.json",
+            "https://github.com:443/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/download.json",
             "https://release-assets.githubusercontent.com/github-production-release-asset/1?sp=r&sig=x",
             "https://objects.githubusercontent.com/github-production-release-asset-2e65be/1?X-Amz-Signature=x",
         ];

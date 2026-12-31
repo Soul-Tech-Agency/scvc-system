@@ -40,7 +40,7 @@ paths:
               example:
                 data: { id: 0a000000-0000-4000-8000-000000000001, kind: adjustment, origin: manual, reversed_by_id: 0b000000-0000-4000-8000-000000000002 }
                 negative_balances:
-                  - { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: -36758480 }
+                  - { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: -26412660 }
         "400": { description: "bad_request (malformed id or body) or company_required" }
         "401": { description: unauthenticated }
         "403": { description: "forbidden (no movement:create)" }
@@ -68,8 +68,8 @@ paths:
                     error:
                       code: negative_balance_unconfirmed
                       field: lines.0.quantity
-                      message: "O saldo de Parceiro Exemplo em Soja, safra Soja 2025/26, fica negativo: -36.758,48 kg. Confirme para estornar assim."
-                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: 34467560, resulting: -36758480 }
+                      message: "O saldo de Parceiro Exemplo em Soja, safra Soja 2025/26, fica negativo: -26.412,66 kg. Confirme para estornar assim."
+                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: 21902960, resulting: -26412660 }
                 company_stock:
                   value:
                     error:

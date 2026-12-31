@@ -195,7 +195,7 @@ impl Actor {
     /// Who doesn't see each person's pay opens it to nobody, themself included (#158). Hiding it
     /// needs "Ver" of the bills, so taking that away opens it as much as giving Baixas does.
     /// `before` is what the member or the key had, `None` for a new one: who already saw the pay
-    /// keeps it, and who saw one record at a time gains no list of them.
+    /// keeps it, and who sees one record at a time neither gains nor opens a list of them.
     pub fn require_pay_to_open(
         &self,
         before: Option<&BTreeSet<Permission>>,
@@ -206,10 +206,15 @@ impl Actor {
             effective_codes(&codes, IMPLIED_PERMISSIONS)
         };
         let after = effective(after);
-        let already_shown = before
-            .map(effective)
-            .is_some_and(|before| shows_pay(&before) && (lists_pay(&before) || !lists_pay(&after)));
-        if self.owner || shows_pay(&self.permissions) || already_shown || !shows_pay(&after) {
+        let sees_as_much =
+            |codes: &BTreeSet<String>| shows_pay(codes) && (lists_pay(codes) || !lists_pay(&after));
+        if self.owner
+            || !shows_pay(&after)
+            || sees_as_much(&self.permissions)
+            || before
+                .map(effective)
+                .is_some_and(|before| sees_as_much(&before))
+        {
             return Ok(());
         }
         Err(UseCaseError::ForbiddenBecause {
@@ -752,6 +757,34 @@ mod tests {
             Some(&["settlement:delete"]),
             &["settlement:delete", "title:delete"]
         ));
+    }
+
+    #[test]
+    fn who_sees_one_record_at_a_time_opens_no_list_of_the_pay() {
+        for one in ["settlement:delete", "employee_payment:delete"] {
+            let actor = who_holds(&["member:update", one]);
+
+            for list in PAY_LISTS {
+                let hidden = ["title_without_salary:read", list];
+
+                assert!(!may_save(&actor, None, &[list]), "{one} {list}");
+                assert!(!may_save(&actor, Some(&hidden), &[list]), "{one} {list}");
+                assert!(may_save(&actor, Some(&[list]), &[list]), "{one} {list}");
+            }
+            assert!(!may_save(&actor, None, &["title:read"]), "{one}");
+            assert!(may_save(&actor, None, &["title:delete"]), "{one}");
+        }
+    }
+
+    #[test]
+    fn who_sees_a_list_of_the_pay_opens_the_others() {
+        for seen in PAY_LISTS {
+            let actor = who_holds(&["member:update", seen]);
+
+            for list in PAY_LISTS {
+                assert!(may_save(&actor, None, &[list]), "{seen} {list}");
+            }
+        }
     }
 
     #[test]

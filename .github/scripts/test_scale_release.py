@@ -6,7 +6,7 @@ from pathlib import Path
 
 import scale_release as release
 
-BASE = "https://github.com/LvDias/scvc-balanca-releases/releases"
+BASE = "https://github.com/Lv--Ex/scvc-balanca-releases/releases"
 VERSION = "1.2.0"
 TAG = "scale-app-v1.2.0"
 NAME = "scvc-balanca_1.2.0_x64-setup.exe"
@@ -93,8 +93,8 @@ class ScaleReleaseTest(unittest.TestCase):
 
     def test_the_check_refuses_a_url_outside_the_release(self):
         for url in (
-            f"https://evil.example.com/LvDias/scvc-balanca-releases/releases/download/{TAG}/{NAME}",
-            f"http://github.com/LvDias/scvc-balanca-releases/releases/download/{TAG}/{NAME}",
+            f"https://evil.example.com/Lv--Ex/scvc-balanca-releases/releases/download/{TAG}/{NAME}",
+            f"http://github.com/Lv--Ex/scvc-balanca-releases/releases/download/{TAG}/{NAME}",
             f"https://github.com/Other/repo/releases/download/{TAG}/{NAME}",
             f"{BASE}/latest/download/{NAME}",
             f"{BASE}/download/{TAG}/../scale-app-v1.1.0/{NAME}",
@@ -133,12 +133,12 @@ class ScaleReleaseTest(unittest.TestCase):
     def test_the_base_url_must_be_the_github_releases_url_without_a_slash(self):
         for base in (
             BASE + "/",
-            "http://github.com/LvDias/scvc-balanca-releases/releases",
+            "http://github.com/Lv--Ex/scvc-balanca-releases/releases",
             "https://downloads.example.com/scale-app",
-            "https://github.com/LvDias/scvc-balanca-releases",
-            "https://github.com/LvDias/scvc-balanca-releases/releases?x=1",
-            "https://github.com/LvDias/scvc-balanca-releases/releases/latest",
-            "https://github.com.evil.example/LvDias/scvc-balanca-releases/releases",
+            "https://github.com/Lv--Ex/scvc-balanca-releases",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases?x=1",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases/latest",
+            "https://github.com.evil.example/Lv--Ex/scvc-balanca-releases/releases",
             "",
         ):
             with self.subTest(base=base):
@@ -171,7 +171,7 @@ class ScaleReleaseTest(unittest.TestCase):
 
     def test_write_refuses_bad_inputs(self):
         with self.assertRaises(release.ReleaseError):
-            release.write(self.tmp / "x", VERSION, "http://github.com/LvDias/scvc-balanca-releases/releases", self.installer, "")
+            release.write(self.tmp / "x", VERSION, "http://github.com/Lv--Ex/scvc-balanca-releases/releases", self.installer, "")
         with self.assertRaises(release.ReleaseError):
             release.write(self.tmp / "x", "1.2", BASE, self.installer, "")
         (self.installer.with_name(NSIS_NAME + ".sig")).write_text("\n")

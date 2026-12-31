@@ -58,7 +58,7 @@ const CASES: &[(&str, &str)] = &[
         "DISTRIBUIDORA PRODUTOS FERTILIZANTES",
         "Distribuidora Produtos Fertilizantes",
     ),
-    ("LUIS CARLOS", "Luis Carlos"),
+    ("LUIS CASSIO", "Luis Cassio"),
     ("MARIA DA CONCEIÇÃO", "Maria da Conceição"),
     ("COMÉRCIO DE GRÃOS", "Comércio de Grãos"),
     // connectives
@@ -249,7 +249,7 @@ fn person_gets_no_legal_forms() {
     assert_eq!(person("ANA SS"), "Ana SS");
     assert_eq!(person("JOSE MEI"), "José Mei");
     assert_eq!(person("PEDRO LTDA"), "Pedro Ltda");
-    assert_eq!(person("CARLOS CIA"), "Carlos Cia");
+    assert_eq!(person("CASSIO CIA"), "Cassio Cia");
     // casing, connectives, accents and acronyms still apply
     assert_eq!(person("JOSE DA SILVA MT"), "José da Silva MT");
     assert_eq!(person("Joao Silva"), "Joao Silva");

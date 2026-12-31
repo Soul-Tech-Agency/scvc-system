@@ -10,7 +10,7 @@ Checked against: [finance](../../../backend/crates/finance/CLAUDE.md) and its to
 
 ## Problem
 
-A cerealista also cleans and dries grain it does not own. Real case now: Prado Cereais LTDA delivers soybean (inbound tickets on its own balance, not the company's), the grain is cleaned and shipped to Granolar and Indusfic, and the cerealista charges a cleaning fee. There is no purchase or sale, so a purchase or sale contract would distort coverage, margin, the contracts totals, the harvest position, and every trading figure. Today the only fee the system knows is the withdrawal's flat `drying_cleaning_fee_per_sack`, charged when grain leaves a partner's balance, the same for every partner.
+A cerealista also cleans and dries grain it does not own. Example: a client delivers soybean (inbound tickets on its own balance, not the company's), the grain is cleaned and shipped to the client's buyers, and the cerealista charges a cleaning fee. There is no purchase or sale, so a purchase or sale contract would distort coverage, margin, the contracts totals, the harvest position, and every trading figure. Today the only fee the system knows is the withdrawal's flat `drying_cleaning_fee_per_sack`, charged when grain leaves a partner's balance, the same for every partner.
 
 ## Who
 

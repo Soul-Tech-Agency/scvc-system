@@ -24,7 +24,7 @@ paths:
                   data: { type: array, items: { $ref: '#/components/schemas/ShareholderPositionSummary' } }
               example:
                 data:
-                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Magno Antônio Moreira Lemos", company_owes_total: 15000000, shareholder_owes_total: 21077980, net: -6077980, grain_value_missing: false }
+                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Magno Antônio Moreira Lemos", company_owes_total: 15000000, shareholder_owes_total: 23405980, net: -8405980, grain_value_missing: false }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
@@ -58,16 +58,16 @@ paths:
                     open_payables_truncated: false
                     open_payables:
                       - title_id: "0c000000-0000-4000-8000-000000000010"
-                        description: "Compra de milho 23/09/2026"
+                        description: "Compra de milho 16/09/2026"
                         origin: purchase
                         category_name: "Compra de grão"
                         next_due_on: "2026-09-30"
                         amount: 15000000
                         settled_amount: 0
                         open_amount: 15000000
-                        purchase: { purchase_id: "0c000000-0000-4000-8000-000000000011", occurred_on: "2026-09-23", gross_value: 15248550, withheld: 248550, net_value: 15000000 }
+                        purchase: { purchase_id: "0c000000-0000-4000-8000-000000000011", occurred_on: "2026-09-16", gross_value: 15248550, withheld: 248550, net_value: 15000000 }
                   shareholder_owes:
-                    total: 21077980
+                    total: 23405980
                     paid_bills:
                       total: 4000000
                       truncated: false
@@ -75,17 +75,17 @@ paths:
                         - { mark_id: "0c000000-0000-4000-8000-000000000020", title_id: "0c000000-0000-4000-8000-000000000021", payee_name: "Copel", description: "Energia fazenda", last_settled_on: "2026-08-10", paid_amount: 4000000, marked_by_name: "Lauro", marked_at: "2026-12-11T14:00:00Z" }
                     open_receivables: { total: 0, truncated: false, items: [] }
                     grain_debts:
-                      total_value: 17077980
+                      total_value: 19405980
                       truncated: false
                       items:
                         - product_id: "0c000000-0000-4000-8000-000000000030"
                           product_name: "Milho"
                           harvest_id: "0c000000-0000-4000-8000-000000000031"
                           harvest_name: "Milho safrinha 2026"
-                          quantity_grams: 170779800
+                          quantity_grams: 194059800
                           reference_price: { price_per_sack: 6000, set_by_name: "Magno Antônio Moreira Lemos", set_at: "2026-12-11T13:00:00Z" }
-                          reference_value: 17077980
-                  net: { amount: -6077980, grain_value_missing: false }
+                          reference_value: 19405980
+                  net: { amount: -8405980, grain_value_missing: false }
                   not_charged: []
                   not_charged_truncated: false
         '401': { $ref: '#/components/responses/Error' }

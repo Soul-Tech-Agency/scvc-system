@@ -154,7 +154,7 @@ mod tests {
         kit.open_payable(kit.magno, 15_000_000);
         let bill = kit.paid_bill(4_000_000);
         kit.mark(&bill, kit.magno);
-        kit.grain_debt(kit.magno, -170_779_800);
+        kit.grain_debt(kit.magno, -194_059_800);
         kit.price(kit.magno, 6_000);
 
         let position = position(&kit, kit.magno).await.unwrap();
@@ -163,12 +163,12 @@ mod tests {
         assert_eq!(position.partner_name, "Magno Antônio Moreira Lemos");
         assert_eq!(detail.open_payables.total, 15_000_000);
         assert_eq!(detail.paid_bills.total, 4_000_000);
-        assert_eq!(detail.grain_debts.total, 17_077_980);
+        assert_eq!(detail.grain_debts.total, 19_405_980);
         assert_eq!(
             detail.grain_debts.items[0].reference_value,
-            Some(17_077_980)
+            Some(19_405_980)
         );
-        assert_eq!(detail.grain_debts.items[0].quantity_grams, 170_779_800);
+        assert_eq!(detail.grain_debts.items[0].quantity_grams, 194_059_800);
         assert_eq!(
             detail.grain_debts.items[0].product_name.as_deref(),
             Some("Milho")
@@ -185,8 +185,8 @@ mod tests {
             Some("Lauro")
         );
         assert_eq!(detail.totals.company_owes, 15_000_000);
-        assert_eq!(detail.totals.shareholder_owes, 21_077_980);
-        assert_eq!(detail.totals.net, -6_077_980);
+        assert_eq!(detail.totals.shareholder_owes, 23_405_980);
+        assert_eq!(detail.totals.net, -8_405_980);
         assert!(!detail.totals.grain_value_missing);
     }
 
@@ -261,7 +261,7 @@ mod tests {
         let purchase =
             crate::application::repositories::traits::shareholder_repository::PurchaseBreakdown {
                 purchase_id: Uuid::now_v7(),
-                occurred_on: crate::application::usecases::fixtures::date("2026-09-23"),
+                occurred_on: crate::application::usecases::fixtures::date("2026-09-16"),
                 gross_value: 15_248_550,
                 withheld: 248_550,
             };

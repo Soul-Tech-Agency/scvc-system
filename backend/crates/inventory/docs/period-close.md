@@ -17,7 +17,7 @@ While month M of a company is closed, no movement whose `occurred_at` (in Brasí
 | The mandatory purges (company purge) | keep running, audited (Q-19) |
 
 - **Message:** "O mês {mm/aaaa} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês." (*proposed*).
-- **Before the first close** of a month, the stock corrections of `docs/product/features/manual-movement-reversal.md` are applied (the correction transfer dated 29/09/2026 would be refused once 09/2026 is closed), or later only through an authorized reopen.
+- **Before the first close** of a month, the stock corrections of `docs/product/features/manual-movement-reversal.md` are applied (a correction transfer dated in a month is refused once that month is closed), or later only through an authorized reopen.
 - **Months already closed:** the lock applies to every month already closed when it ships (Q-21, user 2026-12-15). A movement written in one before that stays as it is.
 - **A transfer refused because of the other company:** "O mês {mm/aaaa} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas.", the words of `finance`'s intercompany payment; both read the live month closes of each company. `{nome}` comes from `CompanyDirectory`.
 - **A sale or withdrawal born after its movement:** `finance` creates it from the movement's event, in another transaction. When the movement entered before the month closed and the event is handled after, the sale enters whole, dated in the closed month (accepted, 2026-12-26): the stock never moves without its sale. The month's screens don't show such a movement while its event waits.

@@ -1012,7 +1012,7 @@ async fn the_contract_print_source_adapter_resolves_names_inside_the_company_and
         .partner("João da Silva", "529.982.247-25", json!(["producer"]))
         .await;
     let broker = desk
-        .partner("Carlos Corretor", "390.533.447-05", json!(["broker"]))
+        .partner("Cassio Corretor", "390.533.447-05", json!(["broker"]))
         .await;
     let mine = desk
         .contract(
@@ -1055,7 +1055,7 @@ async fn the_contract_print_source_adapter_resolves_names_inside_the_company_and
     assert_eq!(own.harvest_name.as_deref(), Some("2026/27"));
     assert_eq!(
         own.brokerage.unwrap().broker_name.as_deref(),
-        Some("Carlos Corretor")
+        Some("Cassio Corretor")
     );
     assert_eq!(crossed, None);
     assert_eq!(crossed_back, None);

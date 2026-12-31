@@ -116,9 +116,9 @@ fn path_under<'a>(base_url: &str, url: &'a str) -> Option<Vec<&'a str>> {
 mod tests {
     use super::*;
 
-    const BASE: &str = "https://github.com/LvDias/scvc-balanca-releases/releases";
+    const BASE: &str = "https://github.com/Lv--Ex/scvc-balanca-releases/releases";
     const FILE: &str = "scvc-balanca_1.2.0_x64-setup.exe";
-    const URL: &str = "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe";
+    const URL: &str = "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe";
     const SHA256: &str = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
     const NOT_THE_ASSET: &str = "url is not the base URL + /download/scale-app-v<version>/<file>";
 
@@ -208,22 +208,22 @@ mod tests {
     #[test]
     fn the_url_is_on_the_base_urls_host_and_path() {
         let refused = [
-            "http://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://evil.example.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://github.com.evil.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://github.com@evil.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://github.com:8443/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://github.com/LvDias/scvc-balanca-releases/releases-evil/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "http://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://evil.example.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com.evil.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com@evil.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com:8443/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases-evil/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
             "https://github.com/Other/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/../scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://github.com/LvDias/scvc-balanca-releases/releases/download/./scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://github.com/LvDias/scvc-balanca-releases/releases//download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://github.com/LvDias/scvc-balanca-releases/releases/download/%2e%2e/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe?x=1",
-            "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe#x",
-            "https://github.com/LvDias/scvc-balanca-releases/releases\\download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/../scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/./scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases//download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/%2e%2e/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe?x=1",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe#x",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases\\download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
             "javascript:alert(1)//scvc-balanca_1.2.0_x64-setup.exe",
-            "/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
             "",
         ];
         for url in refused {
@@ -266,7 +266,7 @@ mod tests {
     fn an_empty_base_or_one_with_a_trailing_slash_accepts_nothing() {
         for base in [
             "",
-            "https://github.com/LvDias/scvc-balanca-releases/releases/",
+            "https://github.com/Lv--Ex/scvc-balanca-releases/releases/",
         ] {
             assert_eq!(
                 ScaleProgramRelease::new(base, "1.2.0", FILE, URL, SHA256),

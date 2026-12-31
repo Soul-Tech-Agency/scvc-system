@@ -71,7 +71,7 @@ Dates are Brasília dates (America/Sao_Paulo). Money in cents.
 
 - **"Sem extrato"** is a per-account setting set by the owner only. Without a setting: `Cash` and `Card` are "sem extrato", `Bank` is "com extrato". The owner marks virtual accounts (e.g. "Sicredi - Magno Filho"). A card bill is never a statement. A card with bills closes by its printed total (`compared_source: bill`, `docs/card-bills.md`).
 - **Closing one:** the owner types the counted balance for M's last day; it must equal the system balance ("O saldo contado ({valor}) difere do saldo do sistema ({valor}). Acerte os lançamentos antes de fechar.", *proposed*).
-- **First month to close:** chosen by the owner per account, in the account's settings, after the production corrections (ADR 0038, Dr. Magno, the inventory fixes). An account without one can't close (`first_close_month_missing`).
+- **First month to close:** chosen by the owner per account, in the account's settings, after the production corrections (ADR 0038, the sócio account history, the inventory fixes). An account without one can't close (`first_close_month_missing`).
 - **Changing them (Q-D2):** the "sem extrato" setting and the first month change only while the account has no closed month (`close_settings_locked`).
 
 ## Close per account (`AccountPeriodClose`, decision 1)
