@@ -156,10 +156,7 @@ async fn the_old_origin_key_is_gone_and_the_new_indexes_and_columns_exist(pool: 
     .await
     .unwrap();
 
-    assert_eq!(
-        indexes,
-        ["titles_origin_active_key", "titles_origin_seq_key"]
-    );
+    assert_eq!(indexes, ["titles_origin_live_key", "titles_origin_seq_key"]);
     assert_eq!(seq, ("smallint".into(), "NO".into(), Some("1".to_string())));
 }
 
@@ -188,7 +185,7 @@ async fn the_history_number_of_an_origin_is_unique_even_when_the_first_title_is_
 
     assert!(same_seq.contains("titles_origin_seq_key"), "{same_seq}");
     assert!(
-        second_active.contains("titles_origin_active_key"),
+        second_active.contains("titles_origin_live_key"),
         "{second_active}"
     );
 }
@@ -228,7 +225,24 @@ async fn a_removed_title_frees_its_origin_and_other_origins_never_collide(pool: 
         .await
         .unwrap_err();
 
-    assert!(error.contains("titles_origin_active_key"), "{error}");
+    assert!(
+        error.contains("titles_origin_live_key") || error.contains("titles_origin_seq_key"),
+        "{error}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_second_live_guide_of_a_month_with_the_same_number_is_refused(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    seeded(&pool, &kit).await;
+    let guide = raw_title(&kit, "monthly_withholding", Some(Uuid::now_v7()), 1);
+    let mut tx = pool.begin().await.unwrap();
+    run(&mut tx, &guide).await.unwrap();
+
+    let second = run(&mut tx, &guide).await.unwrap_err();
+
+    assert!(second.contains("titles_origin_seq_key"), "{second}");
 }
 
 #[sqlx::test(migrations = false)]
