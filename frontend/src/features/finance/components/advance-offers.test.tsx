@@ -146,6 +146,23 @@ describe("offering the advance after the load is saved", () => {
     noDialog();
   });
 
+  it("keeps the focus on the title when it opens by itself, so Enter deducts nothing", async () => {
+    const sent = serveBills();
+    offerOnArrival(billed);
+    showPurchase(() => billed);
+    await screen.findByRole("textbox", { name: "Valor a abater" });
+    const title = screen.getByRole("heading", { name: DEDUCT });
+    await waitFor(() => expect(title).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    expect(sent).toEqual([]);
+    expect(screen.getByRole("dialog", { name: DEDUCT })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Agora não" }));
+    await waitFor(noDialog);
+
+    await userEvent.click(screen.getByRole("button", { name: `${DEDUCT}: Compra de Soja em 12/03/2026` }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Valor a abater" })).toHaveFocus());
+  });
+
   it("waits for the bill of a purchase the stock hasn't answered yet", async () => {
     serveBills();
     let purchase = waiting;

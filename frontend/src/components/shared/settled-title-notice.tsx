@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 import { TextLink } from "@/components/shared/text-link";
@@ -99,6 +99,15 @@ export function SettledTitleNotice({
           </Link>
         ) : null}
       </AlertDescription>
+    </Alert>
+  );
+}
+
+export function AdvanceReturnsNotice({ amount, live = true }: { amount: number; live?: boolean }) {
+  return (
+    <Alert variant="info" role={live ? "status" : "note"}>
+      <Info aria-hidden="true" />
+      <AlertDescription>{`${formatMoney(amount)} voltam para o adiantamento do contrato.`}</AlertDescription>
     </Alert>
   );
 }

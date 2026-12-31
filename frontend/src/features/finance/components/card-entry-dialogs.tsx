@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -122,6 +122,7 @@ export function FormDialog({
   title,
   description,
   pending,
+  titleRef,
   open,
   onOpenChange,
   onCloseAutoFocus,
@@ -130,6 +131,7 @@ export function FormDialog({
   title: string;
   description: ReactNode;
   pending: boolean;
+  titleRef?: RefObject<HTMLHeadingElement | null>;
   children: ReactNode;
 } & Pick<DialogProps, "open" | "onOpenChange" | "onCloseAutoFocus">) {
   const returnFocus = useReturnFocus(onCloseAutoFocus);
@@ -142,11 +144,22 @@ export function FormDialog({
     >
       <DialogContent
         className="grid-cols-[minmax(0,1fr)] sm:max-w-lg"
-        onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+        onOpenAutoFocus={(event) => {
+          returnFocus.onOpenAutoFocus();
+          if (!titleRef) return;
+          event.preventDefault();
+          titleRef.current?.focus();
+        }}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
       >
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={titleRef ? -1 : undefined}
+            className="rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            {title}
+          </DialogTitle>
           <DialogDescription className="wrap-anywhere">{description}</DialogDescription>
         </DialogHeader>
         {children}

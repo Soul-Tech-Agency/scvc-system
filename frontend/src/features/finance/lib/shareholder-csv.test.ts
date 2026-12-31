@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { aGrainLine, aPaidBill, aPosition } from "../test/shareholder";
+import { aGrainLine, aPaidBill, aPosition, aPositionWithAdvances } from "../test/shareholder";
 import { csvMoney, csvSacks, csvText, positionCsv, positionCsvFileName } from "./shareholder-csv";
 
 describe("the position CSV (AC-29a)", () => {
@@ -85,6 +85,20 @@ describe("the position CSV (AC-29a)", () => {
     expect(text).toContain("Grão devido;Milho safrinha 2026;Sem preço de referência;;3234,33;");
     expect(text).toContain('A Cerealista deve ao sócio;"Lista cortada em 500 linhas; os totais contam todas."');
     expect(text).toContain("Saldo sem o valor do grão;A favor de Magno Antônio Moreira Lemos;;;;84059,80");
+  });
+
+  it("gives each contract's advance a row, so the rows add up to the total", () => {
+    const position = aPositionWithAdvances();
+    const advances = position.shareholder_owes.advances;
+    if (advances) advances.truncated = true;
+    const lines = positionCsv(position).split("\r\n");
+    const first = lines.indexOf("Adiantamentos a abater;Compra 012/2027 (aberto);;;;20000,00");
+    expect(lines[first - 1]).toMatch(/^Grão devido;/);
+    expect(lines.slice(first + 1, first + 3)).toEqual([
+      "Adiantamentos a abater;Compra 009/2027 (encerrado);;;;5000,00",
+      'Adiantamentos a abater;"Lista cortada em 500 linhas; os totais contam todas.";;;;',
+    ]);
+    expect(positionCsv(aPosition())).not.toContain("Adiantamentos a abater");
   });
 
   it("names the file after the sócio and the date", () => {

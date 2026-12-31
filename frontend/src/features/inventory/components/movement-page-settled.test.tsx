@@ -91,6 +91,30 @@ describe("MovementPage estorno, the warning about a baixa", () => {
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus();
   });
 
+  it("says what goes back to the contract when only an advance was deducted, and doesn't ask for more", async () => {
+    const finance = serve();
+    server.use(
+      http.get("/purchases/{id}", ({ response }) =>
+        response(200).json({
+          data: aPurchase(
+            aTitleSummary({
+              title_has_settlements: true,
+              title_settled_amount: 2_000_000,
+              title_advance_amount: 2_000_000,
+            }),
+          ),
+        }),
+      ),
+    );
+    renderPage(<MovementPage id="m1" />);
+    const dialog = await openDialog("Estornar a compra de Soja?");
+    expect(await within(dialog).findByRole("note")).toHaveTextContent(
+      "R$ 20.000,00 voltam para o adiantamento do contrato.",
+    );
+    expect(dialog).not.toHaveTextContent("Estorne a baixa antes, para");
+    expect(finance.calls).toEqual([]);
+  });
+
   it("opens with an empty polite live region and puts the warning into it when it arrives", async () => {
     serve();
     let release = () => {};

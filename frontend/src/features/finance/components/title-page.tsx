@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
 import { ADVANCE_USE, CREDIT_USE, CUSTOMER_CREDIT_TEXTS } from "../lib/customer-credit-texts";
-import { ADVANCE_TEXTS } from "../lib/contract-advances";
+import { ADVANCE_TEXTS, deductionOnBill, undoDeductionName } from "../lib/contract-advances";
 import { ENCONTRO_LABEL } from "../lib/encontro-texts";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
@@ -823,12 +823,15 @@ function SettlementsSection({
   const showsReceiptLine = (settlement: Settlement) =>
     !restrictedDocuments && settlement.offset === null && !movesNoMoney(settlement.offset_purpose) && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
   const undoDeductionButton = (settlement: Settlement, wide: boolean) =>
-    onUndoDeduction && settlement.offset_purpose === ADVANCE_USE ? (
+    onUndoDeduction && settlement.offset_purpose === ADVANCE_USE && settlement.offset_id !== null ? (
       <Button
         type="button"
         variant="outline"
         size={wide ? "default" : "sm"}
-        aria-label={settlementActionName(ADVANCE_TEXTS.undoDeduction, settlement, title.settlements)}
+        aria-label={undoDeductionName(
+          settlement.settled_on,
+          deductionOnBill(title.settlements, settlement.offset_id).amount,
+        )}
         onClick={() => onUndoDeduction(settlement)}
         className={cn(wide && "flex-1")}
       >

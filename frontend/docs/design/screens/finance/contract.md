@@ -164,7 +164,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 
 ### Adiantamentos
 
-`contract-advances.md`, sections 1 to 6. With any advance, live or reversed, it is the first section, right after the notices; with none, it comes after "Andamento".
+`contract-advances.md`, sections 1 to 8. With any advance, live or reversed, it is the first section, right after the notices; with none, it comes after "Andamento".
 
 ### O contrato
 

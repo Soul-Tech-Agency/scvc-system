@@ -24,11 +24,12 @@ export function useAdvanceOffers(load?: Purchase | Sale) {
   useEffect(forgetArrivalOffer, []);
   if (offer.waiting && load && load.title_id !== null) setOffer(offerOf(load));
   return {
-    onDeduct: canDeduct ? (titleId: string) => setOffer({ bills: [titleId], waiting: false }) : null,
+    onDeduct: canDeduct ? (titleId: string) => setOffer({ bills: [titleId], waiting: false, byButton: true }) : null,
     saved: (updated: Purchase | Sale) => setOffer(offerOf(updated)),
     dialog: canDeduct ? (
       <DeductAdvanceDialog
         titleId={offer.bills[0] ?? null}
+        byItself={!offer.byButton}
         onClose={() => setOffer({ bills: offer.bills.slice(1), waiting: false })}
       />
     ) : null,

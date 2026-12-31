@@ -32,6 +32,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 import { formatPercent } from "@/lib/percent";
+import { returnedAdvance } from "@/lib/records/returned-advance";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
@@ -148,6 +149,8 @@ export const PURCHASE_TEXTS = {
   answerNote: "Informar se há nota",
   changeNote: "Mudar a resposta",
   changeTaxesLocked: "A conta a pagar desta compra já tem baixa. Estorne as baixas para mudar os impostos.",
+  changeTaxesDeducted:
+    "A conta a pagar desta compra tem abatimento de adiantamento. Desfaça o abatimento para mudar os impostos.",
   monthTaxes: "Ver os impostos retidos do mês",
   taxesGoToMonth: "O imposto vai para a guia do mês. A companhia retém e paga.",
   noteOnBill: "A nota está na conta a pagar desta compra.",
@@ -460,7 +463,7 @@ function ChangeTaxesButton({ purchase }: { purchase: Purchase }) {
           {PURCHASE_TEXTS.changeTaxes}
         </Button>
         <p id={reasonId} className="max-w-xs text-sm text-muted-foreground md:text-right">
-          {advice(PURCHASE_TEXTS.changeTaxesLocked)}
+          {advice(returnedAdvance(purchase) > 0 ? PURCHASE_TEXTS.changeTaxesDeducted : PURCHASE_TEXTS.changeTaxesLocked)}
         </p>
       </div>
     );
@@ -641,7 +644,7 @@ function FixSection({
     body = (
       <>
         <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPriced(canRedo)}</p>
-        {purchase.title_has_settlements ? (
+        {purchase.title_has_settlements && returnedAdvance(purchase) === 0 ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription className="flex flex-col items-start gap-1">

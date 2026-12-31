@@ -226,6 +226,10 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 - **Empty** (`grain_debts.items` empty): "O sócio não deve grão." and the subtotal "R$ 0,00".
 - A negative balance in a **non-grain** product never appears (the API only returns grain).
 
+**d) "Adiantamentos a abater"** (`advances`, subtotal `advances.total`; `contract-advances.md`, section 11)
+
+Only when the total is above zero, with or without the switch of the advances: it is part of "O sócio deve" and of the net. One line per purchase contract, "Compra {número} (aberto)" or "(encerrado)" and its balance, a link to the contract; without `contract:read` the API sends no contract and the line reads "Contrato de compra (aberto)", as plain text. Footnote: "Pago antes do grão. Sai daqui quando é abatido em uma carga ou devolvido." It is printed, and in the CSV each contract has a row after "Grão devido".
+
 ### Section "Fazendas do sócio" (SOC-P7; user, 2026-12-30; only when `farm_debts` or `farms_not_linked` has items)
 
 `h2` "Fazendas do sócio (fora do total)", without an amount beside it, then a `ul`:

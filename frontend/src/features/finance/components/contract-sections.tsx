@@ -438,11 +438,11 @@ function billPairs(bill: LoadBill, paid: string): { label: string; value: ReactN
 
 function DeductFromLoadButton({
   bill,
-  loadOn,
+  name,
   onDeduct,
 }: {
   bill: LoadBill;
-  loadOn: string;
+  name: string;
   onDeduct: ((titleId: string) => void) | null;
 }) {
   const titleId = bill.title_id;
@@ -453,7 +453,7 @@ function DeductFromLoadButton({
       variant="outline"
       size="sm"
       className="self-start max-sm:h-11 max-sm:w-full"
-      aria-label={deductFromLoadName(loadOn)}
+      aria-label={name}
       onClick={() => onDeduct(titleId)}
     >
       {ADVANCE_TEXTS.deduct}
@@ -579,7 +579,16 @@ export function DeliveriesSection({
               ]}
             />
             <CommercialStatusBadge status={row.status} record="purchase" />
-            {showBills ? <DeductFromLoadButton bill={row} loadOn={row.purchased_on} onDeduct={onDeduct} /> : null}
+            {showBills ? (
+              <DeductFromLoadButton
+                bill={row}
+                name={deductFromLoadName(
+                  { id: row.id, on: row.purchased_on },
+                  rows.map((each) => ({ id: each.id, on: each.purchased_on })),
+                )}
+                onDeduct={onDeduct}
+              />
+            ) : null}
           </>
         )}
       />
@@ -607,7 +616,14 @@ export function DeliveriesSection({
             />
             <SaleSituation sale={row} delivery={deliveryOf(row, contract)} />
             {showBills ? (
-              <DeductFromLoadButton bill={billOfSale(row, contract)} loadOn={row.sold_on} onDeduct={onDeduct} />
+              <DeductFromLoadButton
+                bill={billOfSale(row, contract)}
+                name={deductFromLoadName(
+                  { id: row.id, on: row.sold_on },
+                  rows.map((each) => ({ id: each.id, on: each.sold_on })),
+                )}
+                onDeduct={onDeduct}
+              />
             ) : null}
           </>
         )}

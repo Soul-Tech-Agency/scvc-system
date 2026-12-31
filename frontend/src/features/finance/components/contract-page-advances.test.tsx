@@ -54,6 +54,7 @@ const NONE = "Nenhum adiantamento neste contrato.";
 const REGISTER = "Registrar adiantamento";
 const LINK = "Ligar lançamento que já existe";
 const UNLINK = /^Desligar do contrato o lançamento de 05\/03\/2026 de R\$\s20\.000,00$/;
+const RETURN = "Registrar devolução";
 const SHOW_REVERSED = "Mostrar estornados";
 const REVERSE = /^Estornar o adiantamento de 05\/03\/2026 de R\$\s20\.000,00$/;
 
@@ -146,7 +147,7 @@ describe("the block Adiantamentos", () => {
     const moves = within(second).getByRole("list", { name: "Movimentos do adiantamento de 10/03/2026" });
     expect(within(moves).getAllByRole("listitem").map(plain)).toEqual([
       "12/03/2026 · Abatido R$ 12.000,00Ver a conta",
-      "18/03/2026 · Devolvido R$ 3.000,00 · Caixa da balança",
+      "18/03/2026 · Devolvido R$ 3.000,00 · Caixa da balançaEstornar",
     ]);
     expect(within(moves).getByRole("link", { name: "Ver a conta" })).toHaveAttribute(
       "href",
@@ -355,8 +356,10 @@ describe("who sees the advances", () => {
     ["settlement:create", REGISTER, 1],
     ["settlement:create", LINK, 1],
     ["account:read", REGISTER, 2],
-    ["transaction:read", LINK, 2],
-    ["settlement:delete", REVERSE, 2],
+    ["settlement:create", RETURN, 1],
+    ["account:read", RETURN, 2],
+    ["transaction:read", LINK, 3],
+    ["settlement:delete", REVERSE, 3],
   ])("draws no button that needs %s", async (permission, name, left) => {
     show(aContract(withAdvances(anAdvance())), without(permission));
     const section = await block();
@@ -669,5 +672,101 @@ describe("a farm", () => {
   it("sees the advances of its sale contracts", async () => {
     show(aSaleContract(withAdvances(anAdvance())), { company: farmCompany });
     expect(plain((await block()).querySelector("dl"))).toContain("Recebido adiantadoR$ 20.000,00");
+  });
+});
+
+describe("giving back what is left", () => {
+  const back = anAdvanceMove({
+    id: "r1",
+    kind: "return",
+    moved_on: "2026-03-18",
+    amount: 300_000,
+    title_id: null,
+    account_name: "Sicredi Principal",
+  });
+  const closed = { status: "closed", closed_at: "2026-04-02T13:00:00Z" };
+  const REVERSE_RETURN = /^Estornar a devolução de 18\/03\/2026 de R\$\s3\.000,00$/;
+
+  it("is registered on a closed contract, and the focus goes to the block", async () => {
+    let contract = aContract({ ...closed, ...withAdvances(anAdvance({ amount: 300_000, balance: 300_000 })) });
+    serve(() => contract);
+    server.use(
+      http.post("/contracts/{id}/advance-returns", ({ response }) => {
+        contract = aContract({ ...closed, ...withAdvances(anAdvance({ amount: 300_000, balance: 0, moves: [back] })) });
+        return response(201).json({
+          data: { id: ADVANCE_ID, contract_id: CONTRACT_ID, amount: 300_000, paid_on: "2026-03-05", balance: 0 },
+        });
+      }),
+    );
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+    await userEvent.click(within(await block()).getByRole("button", { name: RETURN }));
+    const dialog = await screen.findByRole("dialog", { name: RETURN });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Recebido na conta" })).toHaveTextContent("Sicredi Principal"),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: RETURN }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: NAME })).toHaveFocus());
+    const section = await block();
+    expect(await within(section).findByRole("button", { name: REVERSE_RETURN })).toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: RETURN })).not.toBeInTheDocument();
+  });
+
+  it("isn't offered while switched off, and one that exists can still be undone", async () => {
+    offered.value = false;
+    const success = vi.spyOn(notify, "success");
+    show(aContract(withAdvances(anAdvance({ balance: 1_700_000, moves: [back] }))));
+    const sent: unknown[] = [];
+    server.use(
+      http.post("/contract-advance-returns/{id}/reverse", async ({ params, request, response }) => {
+        sent.push({ id: params.id, ...(await request.json()) });
+        return response(200).json({
+          data: { id: ADVANCE_ID, contract_id: CONTRACT_ID, amount: 2_000_000, paid_on: "2026-03-05", balance: 2_000_000 },
+        });
+      }),
+    );
+    const section = await block();
+    expect(within(section).queryByRole("button", { name: RETURN })).not.toBeInTheDocument();
+    await userEvent.click(within(section).getByRole("button", { name: REVERSE_RETURN }));
+    const dialog = await screen.findByRole("alertdialog", { name: /^Estornar a devolução de R\$\s3\.000,00\?$/ });
+    expect(dialog).toHaveTextContent(
+      "O lançamento de 18/03/2026 sai da conta Sicredi Principal e o saldo do adiantamento volta.",
+    );
+    await giveReason("Devolvido na conta errada.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar devolução" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: NAME })).toHaveFocus());
+    expect(sent).toEqual([{ id: "r1", reason: "Devolvido na conta errada." }]);
+    expect(success).toHaveBeenCalledWith("Devolução estornada.");
+  });
+
+  it.each([
+    ["contract_advance_return_reversed", null],
+    ["period_closed", "O mês de março de 2026 está fechado."],
+  ] as const)("answers %s", async (code, stays) => {
+    const info = vi.spyOn(notify, "info");
+    show(aContract(withAdvances(anAdvance({ balance: 1_700_000, moves: [back] }))));
+    server.use(
+      http.post("/contract-advance-returns/{id}/reverse", ({ response }) =>
+        response(422).json(errorBody(code, stays ?? "Já estornada.")),
+      ),
+    );
+    await userEvent.click(within(await block()).getByRole("button", { name: REVERSE_RETURN }));
+    const dialog = await screen.findByRole("alertdialog");
+    await giveReason("Devolvido na conta errada.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar devolução" }));
+    if (stays) {
+      expect(await within(dialog).findByText(stays)).toBeInTheDocument();
+    } else {
+      await waitFor(() => expect(info).toHaveBeenCalledWith("Essa devolução já foi estornada."));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    }
+  });
+
+  it("offers nothing to give back without a balance, nor to undo without the permission", async () => {
+    show(aContract(withAdvances(anAdvance({ amount: 300_000, balance: 0, moves: [back] }))), {
+      membership: restrictedTo("contract:read", "title:read", "account:read", "settlement:create"),
+    });
+    const section = await block();
+    expect(within(section).queryByRole("button", { name: RETURN })).not.toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: REVERSE_RETURN })).not.toBeInTheDocument();
   });
 });

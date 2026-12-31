@@ -5,7 +5,7 @@ type Load = Purchase | Sale;
 
 export type LoadBill = Pick<Load, "title_id" | "title_advance_available">;
 
-export type AdvanceOffer = { bills: readonly string[]; waiting: boolean };
+export type AdvanceOffer = { bills: readonly string[]; waiting: boolean; byButton?: boolean };
 
 export const NO_OFFER: AdvanceOffer = { bills: [], waiting: false };
 

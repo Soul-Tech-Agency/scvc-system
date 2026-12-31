@@ -21,10 +21,12 @@ export type LinkableTransaction = components["schemas"]["LinkableTransactionData
 export type AdvanceOpenTitle = components["schemas"]["AdvanceOpenTitleData"];
 export type BillAdvance = components["schemas"]["TitleContractAdvanceData"];
 export type DeductContractAdvanceBody = components["schemas"]["DeductContractAdvanceBody"];
+export type GiveBackContractAdvanceBody = components["schemas"]["GiveBackContractAdvanceBody"];
 
 export const REGISTER_ADVANCE_PATH = "/contracts/{id}/advances";
 export const LINK_ADVANCE_PATH = "/contracts/{id}/advances/link";
 export const DEDUCT_ADVANCE_PATH = "/titles/{id}/advance-deductions";
+export const RETURN_ADVANCE_PATH = "/contracts/{id}/advance-returns";
 
 export async function registerContractAdvance(
   contractId: string,
@@ -67,6 +69,26 @@ export async function deductContractAdvance(
   });
   dataOf(result);
   return { alreadySaved: result.response.status === 200 };
+}
+
+export async function giveBackContractAdvance(
+  contractId: string,
+  body: GiveBackContractAdvanceBody,
+  key: string,
+  companyId?: string,
+): Promise<{ alreadySaved: boolean }> {
+  const result = await api.POST(RETURN_ADVANCE_PATH, {
+    params: { path: { id: contractId }, header: { "Idempotency-Key": key } },
+    body,
+    headers: companyHeaders(companyId),
+  });
+  dataOf(result);
+  return { alreadySaved: result.response.status === 200 };
+}
+
+export async function reverseAdvanceReturn({ id, reason }: { id: string; reason: string }): Promise<void> {
+  const params = { path: { id } };
+  dataOf(await api.POST("/contract-advance-returns/{id}/reverse", { params, body: { reason } }));
 }
 
 export async function reverseContractAdvance({
@@ -175,6 +197,37 @@ export function useReverseContractAdvance() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: reverseContractAdvance,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => refreshAdvances(queryClient),
+  });
+}
+
+export function useGiveBackContractAdvance() {
+  const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(RETURN_ADVANCE_PATH);
+  return useMutation({
+    mutationFn: ({
+      contractId,
+      answerLost,
+      ...body
+    }: GiveBackContractAdvanceBody & { contractId: string; answerLost?: boolean }) => {
+      const { companyId, send } = keyOf(contractId);
+      return send(async (key) =>
+        refuseUnexpectedRepeat(await giveBackContractAdvance(contractId, body, key, companyId), answerLost),
+      );
+    },
+    onSuccess: () => refreshAdvances(queryClient),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAdvances(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
+  });
+}
+
+export function useReverseAdvanceReturn() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: reverseAdvanceReturn,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshAdvances(queryClient),
   });

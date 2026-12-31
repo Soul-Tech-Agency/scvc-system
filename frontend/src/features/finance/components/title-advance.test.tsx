@@ -30,7 +30,7 @@ configure({ asyncUtilTimeout: 8_000 });
 
 const NOTICE = "Este contrato tem R$ 20.000,00 de adiantamento para abater.";
 const DEDUCT = "Abater adiantamento";
-const UNDO = "Desfazer abatimento de 12/02/2027";
+const UNDO = /^Desfazer abatimento de 12\/02\/2027, R\$\s10\.000,00$/;
 
 const deduction = aSettlement({
   account_id: null,
@@ -99,6 +99,33 @@ describe("the advance on the bill's page", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Baixas" })).toHaveFocus());
   });
 
+  it("undoes a deduction over two installments whole, and says what another one keeps", async () => {
+    show(
+      aLoadBill({
+        ...partly,
+        advance_amount: 1_700_000,
+        settlements: [
+          { ...deduction, amount: 600_000, net: 600_000 },
+          { ...deduction, id: "s3", installment_number: 2, amount: 400_000, net: 400_000 },
+          { ...deduction, id: "s4", offset_id: "o2", installment_number: 2, amount: 700_000, net: 700_000 },
+        ],
+      }),
+    );
+    await heading();
+    expect(screen.getAllByRole("button", { name: UNDO })).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: /^Desfazer abatimento de 12\/02\/2027, R\$\s7\.000,00$/ }));
+    const other = await screen.findByRole("alertdialog", { name: /^Desfazer o abatimento de R\$\s7\.000,00\?$/ });
+    expect(other).not.toHaveTextContent("parcelas desta conta");
+    expect(other).toHaveTextContent("Esta conta tem mais R$ 10.000,00 abatidos de adiantamento, que continuam.");
+    await userEvent.click(within(other).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole("button", { name: UNDO })[1]);
+    const dialog = await screen.findByRole("alertdialog", { name: /^Desfazer o abatimento de R\$\s10\.000,00\?$/ });
+    expect(dialog).toHaveTextContent("Ele está em 2 parcelas desta conta e é desfeito inteiro.");
+    expect(dialog).toHaveTextContent("Esta conta tem mais R$ 7.000,00 abatidos de adiantamento, que continuam.");
+  });
+
   it("offers nothing without the permissions", async () => {
     show(partly, { membership: restrictedTo("title:read", "settlement:create", "settlement:delete") });
     await heading();
@@ -148,6 +175,26 @@ describe("the advance in Dar baixa", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: DEDUCT }));
     const deduct = await screen.findByRole("dialog", { name: DEDUCT });
     expect(screen.queryByRole("dialog", { name: /^Dar baixa em/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(within(deduct).getByRole("textbox", { name: "Valor a abater" })).toHaveFocus());
+  });
+
+  it("asks before leaving what was typed, and keeps it when the person goes on", async () => {
+    const { dialog } = await settle();
+    const paid = within(dialog).getByRole("textbox", { name: "Valor pago" });
+    await userEvent.clear(paid);
+    await userEvent.type(paid, "123456");
+    const button = await within(dialog).findByRole("button", { name: DEDUCT });
+    await userEvent.click(button);
+    const question = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    await userEvent.click(within(question).getByRole("button", { name: "Continuar editando" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.234,56");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: DEDUCT }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Descartar" }),
+    );
+    const deduct = await screen.findByRole("dialog", { name: DEDUCT });
     await waitFor(() => expect(within(deduct).getByRole("textbox", { name: "Valor a abater" })).toHaveFocus());
   });
 

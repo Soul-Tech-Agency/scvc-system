@@ -16,6 +16,7 @@ import {
   PARTNER_ID,
   aGrainLine,
   aPosition,
+  aPositionWithAdvances,
   aZeroPosition,
   failure,
   shareholderHttp,
@@ -121,6 +122,50 @@ describe("Posição do sócio (detail)", () => {
     expect(plain(screen.getByRole("region", { name: "Saldo após o encontro" }))).toContain(
       "A favor da Cerealista: R$ 84.059,80",
     );
+  });
+
+  it("shows what is left of his advances, with the contracts, inside the total and on the paper", async () => {
+    serve(() => aPositionWithAdvances());
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    const block = await screen.findByRole("region", { name: "Adiantamentos a abater" });
+    expect(plain(block)).toContain("Adiantamentos a abaterR$ 25.000,00");
+    expect(within(block).getAllByRole("listitem").map(plain)).toEqual([
+      "Compra 012/2027 (aberto)R$ 20.000,00",
+      "Compra 009/2027 (encerrado)R$ 5.000,00",
+    ]);
+    expect(within(block).getByRole("link", { name: "Compra 012/2027 (aberto)" })).toHaveAttribute(
+      "href",
+      "/comercial/contratos/0c000000-0000-4000-8000-000000000041",
+    );
+    expect(plain(block)).toContain("Pago antes do grão. Sai daqui quando é abatido em uma carga ou devolvido.");
+    expect(block.closest("[class*='print:hidden']")).toBeNull();
+    expect(plain(screen.getByRole("region", { name: "O sócio deve à Cerealista" }))).toContain("R$ 259.059,80");
+  });
+
+  it("keeps the values without the contracts for who can't see them", async () => {
+    serve(() => aPositionWithAdvances(false));
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    const block = await screen.findByRole("region", { name: "Adiantamentos a abater" });
+    expect(within(block).getAllByRole("listitem").map(plain)).toEqual([
+      "Contrato de compra (aberto)R$ 20.000,00",
+      "Contrato de compra (encerrado)R$ 5.000,00",
+    ]);
+    expect(within(block).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("draws nothing of the advances while there is none", async () => {
+    const base = aPosition();
+    serve(() =>
+      aPosition({
+        shareholder_owes: { ...base.shareholder_owes, advances: { total: 0, truncated: false, items: [] } },
+      }),
+    );
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    await screen.findByRole("region", { name: "Grão devido" });
+    expect(screen.queryByText("Adiantamentos a abater")).not.toBeInTheDocument();
   });
 
   it("prints no farms block when the only ones to name are not his", async () => {
