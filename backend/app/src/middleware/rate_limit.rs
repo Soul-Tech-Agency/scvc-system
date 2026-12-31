@@ -23,6 +23,7 @@ const PRUNE_BACKOFF: Duration = Duration::from_secs(1);
 const INTROSPECT_LIMIT: usize = 600;
 const INTROSPECT_GLOBAL_LIMIT: usize = 6000;
 const AUTHORIZE_LIMIT: usize = 30;
+const TOKEN_LIMIT: usize = 120;
 const ASSISTANT_TOKEN_PREFIX: &str = "sca_";
 const MCP_SECRET_HEADER: &str = "x-mcp-secret";
 
@@ -166,6 +167,7 @@ pub struct RateLimit {
     introspect: Arc<RateLimiter<IpAddr>>,
     introspect_global: Arc<RateLimiter<()>>,
     authorize: Arc<RateLimiter<IpAddr>>,
+    token: Arc<RateLimiter<IpAddr>>,
     introspection_secret_hash: Option<[u8; 32]>,
 }
 
@@ -178,6 +180,7 @@ impl RateLimit {
             introspect: RateLimiter::shared(INTROSPECT_LIMIT, WINDOW),
             introspect_global: RateLimiter::shared(INTROSPECT_GLOBAL_LIMIT, WINDOW),
             authorize: RateLimiter::shared(AUTHORIZE_LIMIT, WINDOW),
+            token: RateLimiter::shared(TOKEN_LIMIT, WINDOW),
         }
     }
 }
@@ -255,6 +258,8 @@ pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: 
     }
     let limiter = if method == Method::GET && path == "/oauth/authorize" {
         &rate_limit.authorize
+    } else if method == Method::POST && matches!(path, "/oauth/token" | "/oauth/revoke") {
+        &rate_limit.token
     } else if is_member_addition(method, path) && rate_limit.is_assistant(request.headers()) {
         return next.run(request).await;
     } else if is_limited(method, path) {
@@ -716,21 +721,22 @@ mod tests {
         assert!(limiter.allow(ip("198.51.100.7"), start + Duration::from_secs(71)));
     }
 
-    async fn statuses(method: Method, path: &str, times: usize) -> Vec<StatusCode> {
+    async fn statuses(method: Method, paths: &[&str], times: usize) -> Vec<StatusCode> {
         use tower::ServiceExt;
         let router = axum::Router::new()
             .route("/oauth/introspect", axum::routing::post(|| async { "ok" }))
             .route("/oauth/authorize", axum::routing::get(|| async { "ok" }))
             .route("/oauth/token", axum::routing::post(|| async { "ok" }))
+            .route("/oauth/revoke", axum::routing::post(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(
                 RateLimit::new(None),
                 limit,
             ));
         let mut statuses = Vec::new();
-        for _ in 0..times {
+        for path in paths.iter().cycle().take(times) {
             let request = Request::builder()
                 .method(method.clone())
-                .uri(path)
+                .uri(*path)
                 .body(axum::body::Body::empty())
                 .unwrap();
             statuses.push(router.clone().oneshot(request).await.unwrap().status());
@@ -740,7 +746,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_introspection_takes_six_hundred_a_minute_per_ip() {
-        let statuses = statuses(Method::POST, "/oauth/introspect", 601).await;
+        let statuses = statuses(Method::POST, &["/oauth/introspect"], 601).await;
 
         assert!(
             statuses[..600]
@@ -823,9 +829,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_authorization_takes_thirty_a_minute_per_ip_and_the_token_is_not_limited() {
-        let authorize = statuses(Method::GET, "/oauth/authorize", 31).await;
-        let token = statuses(Method::POST, "/oauth/token", 100).await;
+    async fn the_authorization_takes_thirty_a_minute_per_ip() {
+        let authorize = statuses(Method::GET, &["/oauth/authorize"], 31).await;
 
         assert!(
             authorize[..30]
@@ -833,6 +838,13 @@ mod tests {
                 .all(|status| *status == StatusCode::OK)
         );
         assert_eq!(authorize[30], StatusCode::TOO_MANY_REQUESTS);
-        assert!(token.iter().all(|status| *status == StatusCode::OK));
+    }
+
+    #[tokio::test]
+    async fn the_token_and_the_revocation_share_120_a_minute_per_ip() {
+        let calls = statuses(Method::POST, &["/oauth/token", "/oauth/revoke"], 122).await;
+
+        assert!(calls[..120].iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(calls[120..], [StatusCode::TOO_MANY_REQUESTS; 2]);
     }
 }

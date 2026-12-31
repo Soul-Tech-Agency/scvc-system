@@ -1237,7 +1237,12 @@ impl Assistant {
         } else {
             ""
         };
-        let mut body = self.state.api.get_json(identity, path).await?;
+        let mut body = self
+            .state
+            .api
+            .get_json(identity, path)
+            .await
+            .map_err(|failure| failure.masked(employees))?;
         if employees.referenced_in(&body["data"])
             || employees.names_payroll(&body["data"])
             || privacy::is_payroll_record(&body["data"])

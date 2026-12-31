@@ -15,6 +15,7 @@ use crate::privacy::MARKED;
 
 const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000270";
 const PLAIN_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000271";
+const REFUSED_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000273";
 const PRODUCER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000272";
 const NAME: &str = "José da Silva";
 const LONGER: &str = "José da Silva Filho";
@@ -29,17 +30,21 @@ async fn employees() -> Json<Value> {
     }))
 }
 
-async fn title(Path(id): Path<String>) -> Json<Value> {
+async fn title(Path(id): Path<String>) -> (StatusCode, Json<Value>) {
+    if id == REFUSED_TITLE {
+        return refused().await;
+    }
     let description = if id == TITLE {
         format!("Vale de {NAME}, CPF 111.444.777-35")
     } else {
         "Energia".to_owned()
     };
-    Json(json!({ "data": {
+    let title = json!({ "data": {
         "id": id, "origin": "manual", "version": 3, "description": description,
         "partner_id": PRODUCER, "partner_name": LONGER,
         "installments": [{ "number": 1, "due_on": "2026-11-10", "amount": 1000, "open": 1000 }],
-    } }))
+    } });
+    (StatusCode::OK, Json(title))
 }
 
 async fn refused() -> (StatusCode, Json<Value>) {
@@ -166,6 +171,31 @@ async fn a_refusal_of_the_api_hides_the_name_it_carries() {
     .await;
     assert!(is_error);
     assert_eq!(refusal, HIDDEN_REFUSAL);
+}
+
+#[tokio::test]
+async fn a_refused_read_hides_the_name_it_carries_in_every_scope() {
+    let (server, _) = server().await;
+    for token in [TOKEN, WRITER, FULL] {
+        let (is_error, refusal) = call(
+            &server,
+            token,
+            "read",
+            json!({
+                "company_id": COMPANY, "operation_id": "finance_title_get",
+                "path": { "id": REFUSED_TITLE },
+            }),
+        )
+        .await;
+        assert!(is_error);
+        assert_eq!(refusal, HIDDEN_REFUSAL);
+    }
+
+    for (token, tool, arguments) in edits(REFUSED_TITLE, json!({ "description": "Luz" })) {
+        let (is_error, refusal) = call(&server, token, tool, arguments).await;
+        assert!(is_error);
+        assert_eq!(refusal, format!("Item 0: {HIDDEN_REFUSAL}"), "{tool}");
+    }
 }
 
 #[tokio::test]

@@ -255,7 +255,8 @@ pub struct TokenBody {
     responses(
         (status = 200, description = "A new access token (1 hour) and refresh token (30 days); the refresh token is rotated on every use", body = TokenBody,
             headers(("Cache-Control" = String, description = "`no-store`"))),
-        (status = 400, description = "OAuth error: `invalid_request`, or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection)", body = OAuthError),
+        (status = 400, description = "OAuth error: `invalid_request` (a body over 16 KB included), or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection)", body = OAuthError),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "OAuth `server_error`", body = OAuthError),
         (status = 503, description = "OAuth `temporarily_unavailable`: the database aborted the transaction (deadlock or serialization failure); nothing was written and the same request may be retried", body = OAuthError),
     )
@@ -313,7 +314,8 @@ pub struct RevokeForm {
     request_body(content = RevokeForm, content_type = "application/x-www-form-urlencoded"),
     responses(
         (status = 200, description = "Revoked (RFC 7009): the token's whole connection ends; an unknown token also answers 200"),
-        (status = 400, description = "OAuth `invalid_request`: no token", body = OAuthError),
+        (status = 400, description = "OAuth `invalid_request`: no token, or a body over 16 KB", body = OAuthError),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "OAuth `server_error`", body = OAuthError),
     )
 )]
@@ -1765,6 +1767,41 @@ mod tests {
             .await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
             assert_eq!(body["error"], "invalid_grant");
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_token_and_a_revocation_take_a_body_of_at_most_16_kb(pool: PgPool) {
+            migrate(&pool).await;
+            let app = app(&pool, Uuid::now_v7(), Uuid::now_v7(), true);
+
+            let (status, body) = token(
+                &app,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", &"a".repeat(16 * 1024)),
+                    ("client_id", CLIENT_ID),
+                ],
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(body["error"], "invalid_request");
+
+            for (length, expected) in [
+                (16 * 1024 - "token=".len(), StatusCode::OK),
+                (16 * 1024, StatusCode::BAD_REQUEST),
+            ] {
+                let (status, _, _) = send(
+                    &app,
+                    CallerKind::Anonymous,
+                    Method::POST,
+                    "/oauth/revoke",
+                    "application/x-www-form-urlencoded",
+                    form(&[("token", &"a".repeat(length))]),
+                    None,
+                )
+                .await;
+                assert_eq!(status, expected, "{length}");
+            }
         }
 
         #[tokio::test]

@@ -4290,7 +4290,7 @@
         },
         "responses": {
           "202": {
-            "description": "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, held it back",
+            "description": "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, or, for an account not confirmed yet, of 100 codes per hour and 300 per day in the whole system, held it back",
             "content": {
               "application/json": {
                 "schema": {
@@ -41137,11 +41137,21 @@
             "description": "Revoked (RFC 7009): the token's whole connection ends; an unknown token also answers 200"
           },
           "400": {
-            "description": "OAuth `invalid_request`: no token",
+            "description": "OAuth `invalid_request`: no token, or a body over 16 KB",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this IP (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -41198,11 +41208,21 @@
             }
           },
           "400": {
-            "description": "OAuth error: `invalid_request`, or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection)",
+            "description": "OAuth error: `invalid_request` (a body over 16 KB included), or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this IP (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
