@@ -63,7 +63,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatMoney, formatTime } from "@/lib/formatters";
 import { todayInBrasilia } from "@/lib/period";
 import { EVERY_MOVEMENT_CREATE, REGISTER_APPLICATION, REGISTER_MOVEMENT } from "@/lib/permissions";
-import { fetchHarvest, harvestKeys } from "@/lib/records/harvests";
+import { fetchHarvest, harvestKeys, harvestText } from "@/lib/records/harvests";
 import { fetchPartner, partnerKeys, partnerQueryOptions } from "@/lib/records/partners";
 import { fetchProduct, productKeys } from "@/lib/records/products";
 import { stockBalanceKeys, type StockBalance } from "@/lib/records/stock-balances";
@@ -951,11 +951,11 @@ function MovementForm() {
       ? null
       : destinationHarvestId === null
         ? WITHOUT_HARVEST_LABEL.toLocaleLowerCase("pt-BR")
-        : `safra ${
+        : harvestText(
             stock.harvests?.find((each) => each.id === destinationHarvestId)?.name ??
-            balanceIn(destinationKnown, destinationHarvestId)?.harvest_name ??
-            "de destino"
-          }`;
+              balanceIn(destinationKnown, destinationHarvestId)?.harvest_name ??
+              "de destino",
+          );
     const destination = changesOwner
       ? {
           name:

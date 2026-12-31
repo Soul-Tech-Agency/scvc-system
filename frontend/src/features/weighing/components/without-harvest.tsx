@@ -17,7 +17,7 @@ import { MANUAL_APPROVAL_OFFERED, isManualTicket } from "../lib/manual-ticket";
 import { WITHOUT_HARVEST_ACTIVE } from "../lib/without-harvest";
 
 export const LEAVE_WITHOUT_HARVEST = "Deixar sem safra";
-export const UNDO_WITHOUT_HARVEST = "Desfazer «Sem safra»";
+export const UNDO_WITHOUT_HARVEST = "Desfazer “Sem safra”";
 export const SELECT_TICKETS_HELP = "Marque os tickets que ficam sem safra.";
 export const ASKS_APPROVAL_AGAIN = "Os tickets manuais voltam a esperar a aprovação de um responsável.";
 export const NOTHING_TO_CHANGE = "Nenhum dos tickets marcados pode mudar agora.";
@@ -160,7 +160,7 @@ export function WithoutHarvestBar({ selection }: { selection: TicketSelection })
         title={
           leaving
             ? `Deixar ${ticketCountText(changing.length)} sem safra?`
-            : `Desfazer «Sem safra» em ${ticketCountText(changing.length)}?`
+            : `Desfazer “Sem safra” em ${ticketCountText(changing.length)}?`
         }
         description={
           changing.length === 0

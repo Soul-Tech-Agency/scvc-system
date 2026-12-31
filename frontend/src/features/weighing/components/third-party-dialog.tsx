@@ -48,13 +48,13 @@ export function thirdPartyPreview(
   if (mark) {
     switch (ticket.stock_status) {
       case "awaiting_links":
-        return "Ao salvar, o ticket fica «Fora do estoque» e deixa de esperar vínculo. Não gera aviso para o responsável da balança.";
+        return "Ao salvar, o ticket fica “Fora do estoque” e deixa de esperar vínculo. Não gera aviso para o responsável da balança.";
       case "rejected":
-        return "Ao salvar, o ticket fica «Fora do estoque». O motivo da recusa do estoque deixa de aparecer.";
+        return "Ao salvar, o ticket fica “Fora do estoque”. O motivo da recusa do estoque deixa de aparecer.";
       case "reverted":
-        return "Ao salvar, o ticket fica «Fora do estoque» e não volta para o estoque.";
+        return "Ao salvar, o ticket fica “Fora do estoque” e não volta para o estoque.";
       default:
-        return "Ao salvar, o ticket continua «Fora do estoque», agora como pesagem avulsa.";
+        return "Ao salvar, o ticket continua “Fora do estoque”, agora como pesagem avulsa.";
     }
   }
   if (ticket.product === null) {

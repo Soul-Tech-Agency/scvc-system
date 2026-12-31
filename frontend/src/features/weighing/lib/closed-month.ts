@@ -25,7 +25,7 @@ export function waitingText(month: string): string {
 }
 
 export function heldByOldTicketText(oldCode: string, month: string | null): string {
-  const held = `Este ticket pode ser o refeito do ticket ${oldCode}, excluído na balança. Enquanto ninguém decidir o ${oldCode} em «Exclusões», este não entra no estoque.`;
+  const held = `Este ticket pode ser o refeito do ticket ${oldCode}, excluído na balança. Enquanto ninguém decidir o ${oldCode} em “Exclusões”, este não entra no estoque.`;
   return month ? `${held} O mês ${formatYearMonth(month)} também está fechado.` : held;
 }
 

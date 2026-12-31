@@ -5,32 +5,31 @@ import { useEffect, useRef, useState } from "react";
 
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { MediaViewer, type MediaViewerItem } from "@/components/shared/media-viewer";
+import { MediaViewer } from "@/components/shared/media-viewer";
 import { UploadQueueFooter } from "@/components/shared/upload-queue-parts";
-import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { isApiError } from "@/lib/api/api-error";
 import { formatFileSize } from "@/lib/files";
-import { formatCalendarDate, formatDate, formatDateTimeText, formatTime } from "@/lib/formatters";
+import { formatDate, formatTime } from "@/lib/formatters";
 import type { MediaKind } from "@/lib/media";
 import { notify } from "@/lib/notify";
 import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 import { useLeaveGuard } from "@/lib/use-leave-guard";
 
-import { fetchPhoto, fetchVideo, useRemoveAttachment, type Attachment } from "../api/attachments";
+import { useRemoveAttachment, type Attachment } from "../api/attachments";
 import type { Observation } from "../api/observations";
 import { useAttachmentQueue } from "../lib/attachment-queue";
+import { numberOf, viewerItems } from "../lib/attachment-viewer";
 import { mediaName, ofKind } from "../lib/chosen-media";
-import { RETRY_LABEL, personName } from "../lib/labels";
-import { PreviewSquare, useAttachmentPreview } from "./attachment-preview";
+import { personName } from "../lib/labels";
+import { PreviewButton } from "./attachment-preview";
 import { MediaChooser } from "./media-chooser";
 
 export const OBSERVATION_FILES_TEXTS = {
   title: "Fotos e vídeos",
   empty: "Nenhuma foto ou vídeo.",
   open: "Abrir",
-  failedPreview: "Não foi possível carregar",
   leaving: "As fotos e os vídeos que ainda não foram enviados serão perdidos. A observação continua registrada.",
   removing: "Removendo…",
   irreversible: "O arquivo é apagado de vez e não há como recuperá-lo. A observação continua.",
@@ -38,7 +37,6 @@ export const OBSERVATION_FILES_TEXTS = {
 
 const KIND_TEXTS = {
   photo: {
-    name: "foto",
     actions: "Ações da foto",
     remove: "Remover foto",
     question: "Remover esta foto?",
@@ -46,7 +44,6 @@ const KIND_TEXTS = {
     removedBy: "Foto removida por",
   },
   video: {
-    name: "vídeo",
     actions: "Ações do vídeo",
     remove: "Remover vídeo",
     question: "Remover este vídeo?",
@@ -70,7 +67,7 @@ function Tile({
   onOpen: () => void;
   onRemove: (() => void) | null;
 }) {
-  const { holder, kind, url, isFailed, retry } = useAttachmentPreview(observationId, attachment);
+  const { kind } = attachment;
   const texts = KIND_TEXTS[kind];
   const entries: MenuEntry[] = [
     { kind: "action", label: OBSERVATION_FILES_TEXTS.open, onSelect: onOpen },
@@ -78,28 +75,14 @@ function Tile({
   ];
   return (
     <li className="flex min-w-0 flex-col gap-1 md:w-24">
-      <button
-        type="button"
-        aria-label={`${OBSERVATION_FILES_TEXTS.open} ${texts.name} ${number} de ${total}`}
-        onClick={onOpen}
-        className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      >
-        <PreviewSquare holder={holder} kind={kind} url={url} isFailed={isFailed} className="aspect-square w-full" />
-      </button>
-      {isFailed ? (
-        <div className="text-xs text-muted-foreground">
-          <p>{OBSERVATION_FILES_TEXTS.failedPreview}</p>
-          <Button
-            type="button"
-            variant="link"
-            aria-label={`${RETRY_LABEL}: ${texts.name} ${number}`}
-            className="h-auto p-0 text-xs max-md:min-h-11"
-            onClick={retry}
-          >
-            {RETRY_LABEL}
-          </Button>
-        </div>
-      ) : null}
+      <PreviewButton
+        observationId={observationId}
+        attachment={attachment}
+        number={number}
+        total={total}
+        onOpen={onOpen}
+        className="aspect-square w-full"
+      />
       <p className="text-xs text-muted-foreground tabular-nums wrap-anywhere">
         {[personName(attachment.uploaded_by), ...(kind === "video" ? [formatFileSize(attachment.size_bytes)] : [])].join(
           " · ",
@@ -150,29 +133,6 @@ export function ObservationFiles({ observation }: { observation: Observation }) 
     return () => window.clearTimeout(timer);
   }, [cameWithFiles]);
 
-  const place = [formatCalendarDate(observation.date), observation.sector?.name, observation.point].filter(Boolean).join(", ");
-  const numberOf = (attachment: Attachment) => ofKind(saved, attachment.kind).indexOf(attachment) + 1;
-  const viewerItems = saved.map((attachment): MediaViewerItem => {
-    const item = {
-      id: attachment.id,
-      caption: `${personName(attachment.uploaded_by)} · ${formatDateTimeText(attachment.uploaded_at)}`,
-    };
-    if (attachment.kind === "video") {
-      return {
-        ...item,
-        kind: "video",
-        sizeBytes: attachment.size_bytes,
-        load: (signal, onProgress) => fetchVideo(observation.id, attachment, signal, onProgress),
-      };
-    }
-    return {
-      ...item,
-      alt: `Foto ${numberOf(attachment)} de ${ofKind(saved, "photo").length} da observação de ${place}`,
-      load: (signal) => fetchPhoto(observation.id, attachment.id, { signal }),
-      loadPreview: (signal) => fetchPhoto(observation.id, attachment.id, { preview: true, signal }),
-    };
-  });
-
   return (
     <section aria-labelledby="fotos-e-videos" className="flex flex-col gap-3">
       <h2 id="fotos-e-videos" ref={heading} tabIndex={-1} className="scroll-mt-20 text-lg font-semibold outline-none">
@@ -185,7 +145,7 @@ export function ObservationFiles({ observation }: { observation: Observation }) 
               key={attachment.id}
               observationId={observation.id}
               attachment={attachment}
-              number={numberOf(attachment)}
+              number={numberOf(attachment, saved)}
               total={ofKind(saved, attachment.kind).length}
               onOpen={() => setViewing(index)}
               onRemove={
@@ -224,7 +184,12 @@ export function ObservationFiles({ observation }: { observation: Observation }) 
           uploads={queue.items.map((item) => ({ key: item.key, name: mediaName(item), view: item.view }))}
         />
       ) : null}
-      <MediaViewer items={viewerItems} index={viewing} onIndexChange={setViewing} onClose={() => setViewing(null)} />
+      <MediaViewer
+        items={viewerItems({ ...observation, sector: observation.sector?.name }, saved)}
+        index={viewing}
+        onIndexChange={setViewing}
+        onClose={() => setViewing(null)}
+      />
       <ConfirmDialog
         open={guard.asking}
         onOpenChange={(open) => (open ? undefined : guard.stay())}

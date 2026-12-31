@@ -199,7 +199,7 @@ Rules: [Titles from a note](../../../backend/crates/finance/docs/titles-from-fis
 | generated an account | 422 `invoice_has_title`: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação." |
 | is linked to an account | 422 `invoice_linked_to_title`: "Esta nota já está ligada a uma conta." |
 | is linked to a sale, a freight, or a supplies' purchase | 422 `invoice_operation_has_title`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
-| was removed, or doesn't exist in the company | 404 `not_found` |
+| was removed, doesn't exist in the company, or is linked to a payroll account the person can't see | 404 `not_found` |
 
   The account from a note has these refusals already, except the first: for a note with a purchase it keeps answering `invoice_operation_has_title`, now also in the moment before the link arrives.
 - **AC-42** Given N with such a purchase, then its page shows "Ver a compra" and offers neither action, and, when the purchase was started from it, N can't be linked to anything else nor unlinked by hand (`invoice_has_purchase`). A purchase N was linked to by hand is still changed or undone in "Editar", because it may be the wrong one (*proposed*).

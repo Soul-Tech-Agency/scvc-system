@@ -200,7 +200,7 @@ describe("ScaleReviewPage", () => {
 
     await userEvent.click(within(item).getByRole("button", { name: "Manter como está: ticket 48213" }));
     const dialog = await screen.findByRole("dialog", { name: "Manter o ticket 48213 no sistema?" });
-    expect(within(dialog).getByText(/O lançamento no estoque já foi desfeito: o ticket fica como «Lançamento desfeito»/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/O lançamento no estoque já foi desfeito: o ticket fica como “Lançamento desfeito”/)).toBeInTheDocument();
     expect(within(dialog).getByText("Motivo da exclusão: Pesagem duplicada")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Manter como está" }));
 

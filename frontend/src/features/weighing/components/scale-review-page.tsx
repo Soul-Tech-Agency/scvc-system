@@ -33,6 +33,7 @@ import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, usePaginationParams } from "@/lib/list-params";
 import { usePageError } from "@/lib/page-hold";
+import { harvestText } from "@/lib/records/harvests";
 import { cn } from "@/lib/utils";
 
 import { scaleReviewKeys } from "../api/keys";
@@ -108,7 +109,7 @@ function ContextLine({ ticket }: { ticket: Ticket }) {
     );
   }
   if (customer) parts.push(`Cliente: ${customer.name ?? `código ${customer.external_id ?? ""}`}`);
-  if (ticket.harvest_name) parts.push(`Safra ${ticket.harvest_name}`);
+  if (ticket.harvest_name) parts.push(harvestText(ticket.harvest_name, "Safra"));
   return (
     <p className="text-sm break-words">
       {parts.map((part, index) => (

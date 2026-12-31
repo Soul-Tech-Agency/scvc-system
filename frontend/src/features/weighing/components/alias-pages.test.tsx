@@ -116,7 +116,7 @@ describe("ParticipantAliasesPage", () => {
     renderPage(<ParticipantAliasesPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 41, Pedro" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Pedro»" });
+    const dialog = await screen.findByRole("dialog", { name: "Vincular “Pedro”" });
     expect(dialog).toHaveTextContent("O vínculo vale para todos os tickets deste código, os de agora e os próximos.");
     expect(dialog).not.toHaveTextContent("Os que esperavam este vínculo");
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
@@ -144,7 +144,7 @@ describe("ParticipantAliasesPage", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Ações de João da Silva (código 8)" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Desfazer vínculo" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de «João da Silva»?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de “João da Silva”?" });
     expect(dialog).toHaveTextContent("Os próximos tickets com este código esperam um novo vínculo");
     await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer vínculo" }));
 
@@ -205,7 +205,7 @@ describe("ProductAliasesPage", () => {
     expect(await screen.findByText("2 códigos sem vínculo")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /Balança/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Vincular o código 3, MILHO EM GRAO" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular o produto «MILHO EM GRAO»" });
+    const dialog = await screen.findByRole("dialog", { name: "Vincular o produto “MILHO EM GRAO”" });
     expect(dialog).toHaveTextContent("A balança pesa em quilos: só dá para escolher produtos medidos em quilos.");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Produto" }));
     const diesel = await screen.findByRole("option", { name: /Diesel S10/ });
@@ -238,7 +238,7 @@ describe("ProductAliasesPage", () => {
     renderPage(<ProductAliasesPage />, { searchParams: "?vinculado=true" });
 
     await userEvent.click(await screen.findByRole("button", { name: "Trocar vínculo do código 3, MILHO EM GRAO" }));
-    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de «MILHO EM GRAO»" });
+    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de “MILHO EM GRAO”" });
     expect(dialog).toHaveTextContent("Este código está vinculado a Soja. Os tickets que já estão no estoque continuam com o produto Soja.");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Novo produto" }));
     await userEvent.click(await screen.findByRole("option", { name: /Milho/ }));

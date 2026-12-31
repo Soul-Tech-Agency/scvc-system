@@ -281,7 +281,7 @@ test("works at the scale: corrects a discount, links a name, relaunches a load a
 
   await open(member, "/balanca/codigos/participantes");
   await member.getByRole("button", { name: "Vincular o código 77, JOSE BALANCA" }).locator("visible=true").click();
-  const link = member.getByRole("dialog", { name: "Vincular «JOSE BALANCA»" });
+  const link = member.getByRole("dialog", { name: "Vincular “JOSE BALANCA”" });
   await link.getByRole("combobox", { name: "Parceiro" }).click();
   await member.getByRole("option", { name: /^Produtor E2E/ }).click();
   await checkAccessible(member);

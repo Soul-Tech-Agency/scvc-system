@@ -107,7 +107,7 @@ The same table as `ticket.md`, with these changes:
 | `application_required` | "Defensivo e fertilizante da companhia só saem por aplicação no talhão. Se for venda ou devolução ao fornecedor, corrija o ticket e informe o comprador; se foi usado na lavoura, registre a aplicação." "Corrigir ticket" |
 | `owner_not_found` | "O produtor do ticket não existe mais no sistema. Corrija o ticket, escolha outro produtor e relance." "Corrigir ticket" |
 | the others (`insufficient_stock`, `harvest_not_found`, `invalid`, any other) | as today; where today's text says "Vincule o código…", the manual wording is the one above |
-| Esperando aprovação | "Este ticket foi digitado à mão. Ele só entra no estoque depois que um responsável aprovar." Buttons "Aprovar" (`default`) and "Recusar ticket" (`outline`) for the owner and `manual_ticket:manage`; for the others, "Peça ao dono ou a quem tem a permissão «Aprovar ticket manual»." No "Relançar no estoque" |
+| Esperando aprovação | "Este ticket foi digitado à mão. Ele só entra no estoque depois que um responsável aprovar." Buttons "Aprovar" (`default`) and "Recusar ticket" (`outline`) for the owner and `manual_ticket:manage`; for the others, "Peça ao dono ou a quem tem a permissão “Aprovar ticket manual”." No "Relançar no estoque" |
 | Recusado na aprovação | "Um responsável recusou este ticket. Ele não entra no estoque.", "Recusado por" (name and time), "Motivo", "Quando alguém corrigir o ticket, ele volta a esperar aprovação."; "Aprovar" for who may |
 | Lançamento desfeito | as today. When it changed after the approval, one more line: "O ticket mudou e precisa de aprovação. Falta relançar: só depois disso um responsável pode aprovar." |
 | No estoque, Aguardando o estoque, Desfazendo | as today |

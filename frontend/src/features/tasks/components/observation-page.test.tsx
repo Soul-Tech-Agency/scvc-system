@@ -59,13 +59,18 @@ describe("ObservationPage", () => {
     expect(screen.queryByText("Esta observação é grave e ainda não abriu uma tarefa.")).not.toBeInTheDocument();
   });
 
-  it("does not offer the daily report until it exists", async () => {
-    const user = userEvent.setup();
-    serveObservation(severe);
-    renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
-    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+  it.each([
+    ["offers the day's report to who can read it", ["observation:read"], severe, true],
+    ["keeps the day's report from who can't read it", [], severe, false],
+    ["leaves the day's report out when the observation has no sector", ["observation:read"], { ...severe, sector: null }, false],
+  ])("%s", async (_, permissions, observation, offered) => {
+    serveObservation(observation);
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo("change_record:read", ...permissions) });
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
     expect(await screen.findByRole("menuitem", { name: "Ver histórico" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Ver no relatório do dia" })).not.toBeInTheDocument();
+    const report = screen.queryByRole("menuitem", { name: "Ver no relatório do dia" });
+    if (offered) expect(report).toHaveAttribute("href", "/tarefas/relatorio?dia=2026-10-17");
+    else expect(report).not.toBeInTheDocument();
   });
 
   it("opens the task for a responsible without task:read, and only for him (ADR 0021 Erratum 1)", async () => {

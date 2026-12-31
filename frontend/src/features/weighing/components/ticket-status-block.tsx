@@ -186,7 +186,7 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
       <li key="product">
         {product.name === null
           ? `Vincular o produto do código ${product.external_id ?? ""}`
-          : `Vincular o produto «${product.name}» (código ${product.external_id ?? ""})`}
+          : `Vincular o produto “${product.name}” (código ${product.external_id ?? ""})`}
       </li>,
     );
     const code = productCode(ticket);
@@ -214,7 +214,7 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
       <li key="producer">
         {producer.name === null
           ? `Vincular o produtor do código ${producer.external_id ?? ""}`
-          : `Vincular o produtor «${producer.name}» (código ${producer.external_id ?? ""})`}
+          : `Vincular o produtor “${producer.name}” (código ${producer.external_id ?? ""})`}
       </li>,
     );
     if (canLinkParticipant) {
@@ -418,7 +418,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
   );
 }
 
-const RESIDUE_SETTINGS = "na página «Resíduo da limpeza», em Estoque.";
+const RESIDUE_SETTINGS = "na página “Resíduo da limpeza”, em Estoque.";
 
 function ResidueText({ ticket, productText }: { ticket: Ticket; productText: string }) {
   const canOpenSettings = useCan("product:read");

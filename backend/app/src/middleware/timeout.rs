@@ -881,6 +881,7 @@ mod tests {
             media_upload: Duration::from_secs(5),
             sefaz: Duration::from_secs(5),
             part: Duration::from_secs(5),
+            code_confirmation: Duration::from_secs(5),
         });
 
         for path in ["/invoices", "/fiscal-profile/certificate"] {
@@ -902,6 +903,7 @@ mod tests {
             media_upload: Duration::from_secs(5),
             sefaz: Duration::from_millis(200),
             part: Duration::from_secs(5),
+            code_confirmation: Duration::from_secs(5),
         });
         let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
 
@@ -930,6 +932,7 @@ mod tests {
                     media_upload: Duration::from_secs(5),
                     sefaz: Duration::from_secs(5),
                     part: Duration::from_secs(5),
+                    code_confirmation: Duration::from_secs(5),
                 },
                 limit,
             ));

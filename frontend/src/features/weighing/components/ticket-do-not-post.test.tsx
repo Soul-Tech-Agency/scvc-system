@@ -566,9 +566,9 @@ describe("«Conferir duplicado» (AC-17, AC-18, AC-20, AC-21)", () => {
     renderPage(<TicketPage id={TICKET_ID} />);
 
     const block = await findStatus("Conferir duplicado");
-    expect(block).toHaveTextContent("Possível duplicado do ticket 1234, marcado «Não lançar». Confira antes de lançar.");
+    expect(block).toHaveTextContent("Possível duplicado do ticket 1234, marcado “Não lançar”. Confira antes de lançar.");
     expect(block).toHaveTextContent(
-      "Possível duplicado do ticket 1235, marcado «Não lançar» e excluído na balança. Confira antes de lançar.",
+      "Possível duplicado do ticket 1235, marcado “Não lançar” e excluído na balança. Confira antes de lançar.",
     );
     expect(within(block).getByRole("link", { name: "Ver ticket 1234" })).toHaveAttribute(
       "href",
@@ -644,6 +644,7 @@ describe("«Conferir duplicado» (AC-17, AC-18, AC-20, AC-21)", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(dialog).toHaveTextContent("O grão desta carga já saiu pela venda digitada.");
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
     await userEvent.click(within(dialog).getByRole("button", { name: "Lançar mesmo assim" }));
     await waitFor(() => expect(bodies).toEqual([{}, { post_anyway: true }]));
@@ -653,7 +654,7 @@ describe("«Conferir duplicado» (AC-17, AC-18, AC-20, AC-21)", () => {
     serveTicket({ ...waiting(), stock_status: "posted", stock_rejection: null });
     const first = renderPage(<TicketPage id={TICKET_ID} />);
     expect(await findStatus("No estoque")).toHaveTextContent(
-      "Possível duplicado do ticket 1234, marcado «Não lançar». Se for a mesma carga, desfaça o lançamento.",
+      "Possível duplicado do ticket 1234, marcado “Não lançar”. Se for a mesma carga, desfaça o lançamento.",
     );
     first.unmount();
 

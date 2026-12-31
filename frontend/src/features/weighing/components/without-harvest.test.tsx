@@ -179,7 +179,7 @@ describe("tickets left without a harvest", () => {
     expect(screen.queryByRole("button", { name: UNDO_WITHOUT_HARVEST })).not.toBeInTheDocument();
     await mark("48214");
     await userEvent.click(screen.getByRole("button", { name: UNDO_WITHOUT_HARVEST }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer «Sem safra» em 1 ticket?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer “Sem safra” em 1 ticket?" });
     await userEvent.click(within(dialog).getByRole("button", { name: UNDO_WITHOUT_HARVEST }));
 
     await waitFor(() => expect(bodies).toEqual([{ ticket_ids: ["t4"], without_harvest: false }]));

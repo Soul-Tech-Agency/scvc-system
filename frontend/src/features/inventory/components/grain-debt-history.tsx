@@ -243,7 +243,7 @@ function UndoCharge({ entry }: { entry: GrainDebtHistoryEntry }) {
         open={open}
         onOpenChange={setOpen}
         title={CHARGE_UNDO_TEXTS.title}
-        description={`${quantity} voltam ao estoque da companhia e saem do saldo de ${partnerName(entry.owner_name)} em ${harvestName(entry)}. Se faltar saldo, a dívida reabre. A conta a receber fica como «Estornada» e nada é apagado.`}
+        description={`${quantity} voltam ao estoque da companhia e saem do saldo de ${partnerName(entry.owner_name)} em ${harvestName(entry)}. Se faltar saldo, a dívida reabre. A conta a receber fica como “Estornada” e nada é apagado.`}
         confirmLabel={CHARGE_UNDO_TEXTS.undo}
         reason={{ label: CHARGE_UNDO_TEXTS.reason, required: CHARGE_UNDO_TEXTS.reasonRequired }}
         codes={[

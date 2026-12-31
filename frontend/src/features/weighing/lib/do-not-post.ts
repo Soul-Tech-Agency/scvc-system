@@ -100,7 +100,7 @@ export function duplicateLines(
     .map((other) => {
       const code = other.scale_code;
       const deleted = other.removed_at_scale ? " e excluído na balança" : "";
-      const why = other.do_not_post ? "marcado «Não lançar»" : "do mesmo caminhão e dia, já no estoque";
+      const why = other.do_not_post ? "marcado “Não lançar”" : "do mesmo caminhão e dia, já no estoque";
       const text = marked
         ? `O ticket ${code}, da mesma carga, está indo ou já foi ao estoque. Se for a mesma carga, desfaça o lançamento dele.`
         : `Possível duplicado do ticket ${code}, ${why}${deleted}. ${

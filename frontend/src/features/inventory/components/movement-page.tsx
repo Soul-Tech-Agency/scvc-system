@@ -27,6 +27,7 @@ import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { usePageError } from "@/lib/page-hold";
 import { isGrain } from "@/lib/product-categories";
+import { harvestText as harvestInSentence } from "@/lib/records/harvests";
 import {
   manualReversal,
   movementKeys,
@@ -256,7 +257,7 @@ function HowToFix({ movement }: { movement: Movement }) {
   } else if (reversibleRecord(movement) || manual) {
     const harvest = manual && manual !== "adjustment" ? movement.used_in_harvest_name : null;
     const restored = harvest
-      ? `O estoque volta ao que era, o custo sai da safra ${harvest} e o movimento original continua no histórico.`
+      ? `O estoque volta ao que era, o custo sai da ${harvestInSentence(harvest)} e o movimento original continua no histórico.`
       : "O estoque volta ao que era e o movimento original continua no histórico.";
     text = canRegister
       ? `Se este movimento foi registrado por engano, você pode estornar. ${restored}`
@@ -265,7 +266,7 @@ function HowToFix({ movement }: { movement: Movement }) {
     movement.origin === "grain_debt" &&
     (movement.transfer_purpose === "correction" || movement.transfer_purpose === "debt_waived")
   ) {
-    const what = movement.transfer_purpose === "correction" ? "este abatimento" : "este «Não cobrado»";
+    const what = movement.transfer_purpose === "correction" ? "este abatimento" : "este “Não cobrado”";
     text = `Só o dono estorna ${what}, em Dívidas de grão, na aba Histórico.`;
     actions = [{ label: "Ver o histórico das dívidas", href: "/estoque/dividas-de-grao?aba=historico" }];
   } else if (movement.kind === "transfer" && movement.transfer_purpose === "correction") {

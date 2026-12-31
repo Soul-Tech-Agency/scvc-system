@@ -27,6 +27,7 @@ import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarPeriod } from "@/lib/formatters";
 import { REGISTER_APPLICATION, REGISTER_MOVEMENT } from "@/lib/permissions";
 import { productCategoryText } from "@/lib/product-categories";
+import { harvestText } from "@/lib/records/harvests";
 import { productUnitSymbol } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -106,7 +107,7 @@ function CostsTable({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   if (!isDesktop) {
     return (
-      <ul aria-label={`Insumos usados na safra ${harvestName}`} className="divide-y surface">
+      <ul aria-label={`Insumos usados na ${harvestText(harvestName)}`} className="divide-y surface">
         {items.map((item) => (
           <li key={item.product_id} className="flex min-h-14 flex-col gap-1 p-3">
             <ProductCell item={item} harvestId={harvestId} />
@@ -126,7 +127,7 @@ function CostsTable({
   return (
     <div className="surface">
       <Table>
-        <caption className="sr-only">{`Insumos usados na safra ${harvestName}`}</caption>
+        <caption className="sr-only">{`Insumos usados na ${harvestText(harvestName)}`}</caption>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col" className="bg-muted px-3 first:rounded-tl-lg">
@@ -183,7 +184,7 @@ function HarvestCosts({ id }: { id: string }) {
   }
 
   const name = harvest.data?.name ?? null;
-  const title = name ? `Custos da safra ${name}` : "Custos da safra";
+  const title = name ? `Custos da ${harvestText(name)}` : "Custos da safra";
   const trail = name
     ? ([
         { label: "Safras", href: LIST_PATH },

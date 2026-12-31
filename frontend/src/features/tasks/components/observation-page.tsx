@@ -26,6 +26,7 @@ import {
   MY_TASKS_PATH,
   OBSERVATIONS_PATH,
   auditHref,
+  dailyReportHref,
   editObservationHref,
   personName,
   routineRunHref,
@@ -114,6 +115,9 @@ function ObservationView({ observation }: { observation: Observation }) {
   const place = placeText(observation);
   const entries: MenuEntry[] = [
     ...(canUpdate ? [{ kind: "link" as const, label: "Editar", href: editObservationHref(observation.id) }] : []),
+    ...(canRead && observation.sector
+      ? [{ kind: "link" as const, label: "Ver no relatório do dia", href: dailyReportHref(observation.date) }]
+      : []),
     ...(canSeeHistory ? [{ kind: "link" as const, label: "Ver histórico", href: auditHref("observation", observation.id) }] : []),
   ];
   return (

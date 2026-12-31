@@ -73,7 +73,7 @@ describe("undoing the charge of a grain debt", () => {
     await userEvent.click(within(table).getByRole("button", { name: UNDO }));
     const dialog = await screen.findByRole("alertdialog", { name: TITLE });
     expect(dialog).toHaveTextContent(
-      "100,00 sc voltam ao estoque da companhia e saem do saldo de P1 em Milho 2025/26. Se faltar saldo, a dívida reabre. A conta a receber fica como «Estornada» e nada é apagado.",
+      "100,00 sc voltam ao estoque da companhia e saem do saldo de P1 em Milho 2025/26. Se faltar saldo, a dívida reabre. A conta a receber fica como “Estornada” e nada é apagado.",
     );
     expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
 

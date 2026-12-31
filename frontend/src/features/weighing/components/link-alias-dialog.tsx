@@ -81,7 +81,7 @@ export type LinkCode = ParticipantCode | ProductCode;
 
 export const LINK_DESCRIPTION = "Escolha quem, no cadastro do sistema, corresponde a este código da balança.";
 export const OWN_STOCK_HELP =
-  "Escolha «Estoque da companhia» se este produtor é a própria companhia, como nas vendas de grão da casa.";
+  "Escolha “Estoque da companhia” se este produtor é a própria companhia, como nas vendas de grão da casa.";
 export const PRODUCT_HELP = "A balança pesa em quilos: só dá para escolher produtos medidos em quilos.";
 export const LINK_INFO_FULL =
   "O vínculo vale para todos os tickets deste código, os de agora e os próximos. Os que esperavam este vínculo entram no estoque em cerca de 1 minuto. Os que já estão no estoque não mudam: para corrigir um, desfaça o lançamento dele e relance.";
@@ -116,13 +116,13 @@ function movesStock(code: LinkCode): boolean {
 }
 
 function quoted(code: LinkCode): string {
-  return code.name === null ? `do código ${code.external_id ?? ""}`.trim() : `de «${code.name}»`;
+  return code.name === null ? `do código ${code.external_id ?? ""}`.trim() : `de “${code.name}”`;
 }
 
 export function linkTitle(code: LinkCode): string {
   if (isLinked(code)) return `Trocar o vínculo ${quoted(code)}`;
   if (code.name === null) return `Vincular o código ${code.external_id ?? ""}`.trim();
-  return code.kind === "product" ? `Vincular o produto «${code.name}»` : `Vincular «${code.name}»`;
+  return code.kind === "product" ? `Vincular o produto “${code.name}”` : `Vincular “${code.name}”`;
 }
 
 export function changeWarning(code: LinkCode): string {
@@ -438,7 +438,7 @@ export function unlinkText(code: LinkCode): string {
 export function unlinkTitle(code: LinkCode): string {
   return code.name === null
     ? `Desfazer o vínculo do código ${code.external_id ?? ""}?`
-    : `Desfazer o vínculo de «${code.name}»?`;
+    : `Desfazer o vínculo de “${code.name}”?`;
 }
 
 export function UnlinkAliasDialog({
@@ -476,14 +476,14 @@ export function UnlinkAliasDialog({
 
 export const NO_STOCK_LABEL = "Não vai ao estoque";
 export const NO_STOCK_MARK_TEXT =
-  "Os tickets deste código que esperam vínculo passam a «Fora do estoque», sem alerta, e ficam de fora do total de sacas; o peso líquido deles é mantido. Os próximos tickets chegam assim também. Os que já foram lançados no estoque não mudam.";
+  "Os tickets deste código que esperam vínculo passam a “Fora do estoque”, sem alerta, e ficam de fora do total de sacas; o peso líquido deles é mantido. Os próximos tickets chegam assim também. Os que já foram lançados no estoque não mudam.";
 export const NO_STOCK_UNMARK_TEXT =
-  "Os próximos tickets deste código voltam a esperar um vínculo. Os que já ficaram «Fora do estoque» continuam como estão.";
+  "Os próximos tickets deste código voltam a esperar um vínculo. Os que já ficaram “Fora do estoque” continuam como estão.";
 
 function noStockTitle(code: LinkCode, verb: string): string {
   return code.name === null
-    ? `${verb} o código ${code.external_id ?? ""} como «não vai ao estoque»?`.replace("  ", " ")
-    : `${verb} «${code.name}» como «não vai ao estoque»?`;
+    ? `${verb} o código ${code.external_id ?? ""} como “não vai ao estoque”?`.replace("  ", " ")
+    : `${verb} “${code.name}” como “não vai ao estoque”?`;
 }
 
 export function markNoStockTitle(code: LinkCode): string {
@@ -492,8 +492,8 @@ export function markNoStockTitle(code: LinkCode): string {
 
 export function unmarkNoStockTitle(code: LinkCode): string {
   return code.name === null
-    ? `Desmarcar o código ${code.external_id ?? ""} de «não vai ao estoque»?`
-    : `Desmarcar «${code.name}» de «não vai ao estoque»?`;
+    ? `Desmarcar o código ${code.external_id ?? ""} de “não vai ao estoque”?`
+    : `Desmarcar “${code.name}” de “não vai ao estoque”?`;
 }
 
 export function NoStockDialog({
@@ -530,7 +530,7 @@ export function NoStockDialog({
       }}
       onConfirm={async () => {
         await update.mutateAsync({ id: code.id, body: { no_stock: mark } });
-        notify.success(mark ? "Código marcado como não vai ao estoque." : "Marca «não vai ao estoque» removida.");
+        notify.success(mark ? "Código marcado como não vai ao estoque." : "Marca “não vai ao estoque” removida.");
         onDone?.();
       }}
       onCloseAutoFocus={onCloseAutoFocus}

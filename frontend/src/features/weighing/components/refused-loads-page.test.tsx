@@ -147,7 +147,7 @@ describe("RefusedLoadsPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: TITLE })).toBeInTheDocument();
     expect(screen.getByText("1 carga que ainda não entrou no estoque")).toBeInTheDocument();
     expect(
-      screen.getByText("«Depois, só esta» não soma as outras cargas. Relance da mais antiga à mais nova."),
+      screen.getByText("“Depois, só esta” não soma as outras cargas. Relance da mais antiga à mais nova."),
     ).toBeInTheDocument();
     expect(within(row).getByRole("checkbox", { name: "Marcar o ticket 48213" })).not.toBeChecked();
     expect(screen.queryByRole("heading", { name: "De mês fechado" })).not.toBeInTheDocument();
@@ -335,7 +335,7 @@ describe("loads that can't be posted now", () => {
 
     expect(
       await screen.findByText(
-        "Este ticket pode ser o refeito do ticket 48100, excluído na balança. Enquanto ninguém decidir o 48100 em «Exclusões», este não entra no estoque.",
+        "Este ticket pode ser o refeito do ticket 48100, excluído na balança. Enquanto ninguém decidir o 48100 em “Exclusões”, este não entra no estoque.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Abrir Exclusões" })).toHaveAttribute(
@@ -420,7 +420,7 @@ describe("posting one load again", () => {
     expect(dialog).toHaveTextContent("Saldo hoje: 9.000 kg. Depois, só com esta: −8.460 kg.");
     expect(dialog).toHaveTextContent("O estoque da companhia pode ficar negativo, e a carga vira venda.");
     expect(dialog).toHaveTextContent(
-      "Já lançou esta carga à mão como saída no Estoque? Se sim, não relance: use «Não lançar» no ticket, senão ela conta duas vezes.",
+      "Já lançou esta carga à mão como saída no Estoque? Se sim, não relance: use “Não lançar” no ticket, senão ela conta duas vezes.",
     );
     expect(within(dialog).getByRole("link", { name: "Abrir ticket 48213" })).toBeInTheDocument();
     expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);

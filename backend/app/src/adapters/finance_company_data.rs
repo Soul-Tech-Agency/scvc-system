@@ -22,6 +22,10 @@ impl CompanyDataSource for FinanceCompanyData {
         "financeiro"
     }
 
+    async fn count_rows(&self, company_id: Uuid) -> Result<i64, UseCaseError> {
+        Ok(finance::count_export_rows(&self.pool, company_id).await?)
+    }
+
     async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
         let companies = PartyCompanyDirectory::new(self.pool.clone());
         let kind = payroll::CompanyDirectory::kind(&companies, company_id).await?;
@@ -208,6 +212,33 @@ mod tests {
             let withdrawals = text_of(&batch, "financeiro/retiradas.csv");
             assert!(withdrawals.contains(status), "{withdrawals}");
         }
+    }
+
+    #[sqlx::test]
+    async fn the_two_finance_sources_together_count_each_row_of_the_company_once(pool: PgPool) {
+        finance::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let keep = chrono::NaiveDate::from_ymd_opt(2031, 1, 1).unwrap();
+        for company in [company_id, Uuid::now_v7()] {
+            let statement_id = statement_of(&pool, company, month(6), keep).await;
+            sqlx::query(
+                "INSERT INTO finance.bank_statement_lines
+                   (id, company_id, statement_id, position, posted_on, amount, fitid, memo)
+                 SELECT gen_random_uuid(), $1, $2, n, DATE '2026-06-05', -100, 'FIT-' || n,
+                        'Tarifa'
+                 FROM generate_series(1, 3) AS n",
+            )
+            .bind(company)
+            .bind(statement_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let finance = FinanceCompanyData::new(pool.clone());
+        let statements = FinanceStatementsData::new(pool);
+
+        assert_eq!(finance.count_rows(company_id).await.unwrap(), 3);
+        assert_eq!(statements.count_rows(company_id).await.unwrap(), 0);
     }
 
     #[sqlx::test]

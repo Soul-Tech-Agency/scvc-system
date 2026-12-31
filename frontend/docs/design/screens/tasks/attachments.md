@@ -1,6 +1,6 @@
 # Fotos e vídeos de uma observação
 
-**Not a route.** The components that choose, send, show, play, and remove the photos and videos of an observation. Used by `observation-form.md` (the last step), `observation.md` (the section "Fotos e vídeos"), and, as small previews, `task.md` and `routine-run.md`; `observations.md` shows only the count. · **Phone-first** (6.22) · **Users:** the employee on the phone who takes the photo; the manager who looks at it · **Permission:** sending needs to be the observation's author, an owner, or `observation:update`; viewing follows who can read the observation
+**Not a route.** The components that choose, send, show, play, and remove the photos and videos of an observation. Used by `observation-form.md` (the last step), `observation.md` (the section "Fotos e vídeos"), `daily-report.md` (previews that open the viewer), and, as small previews, `task.md` and `routine-run.md`; `observations.md` shows only the count. · **Phone-first** (6.22) · **Users:** the employee on the phone who takes the photo; the manager who looks at it · **Permission:** sending needs to be the observation's author, an owner, or `observation:update`; viewing follows who can read the observation
 
 Rules: `docs/product/features/file-storage.md` and `tasks-and-routines.md` (AC-20 to AC-24), `backend/crates/shared_kernel/docs/file-storage.md` (Types and limits, On the device, Sending, Viewing, Removal), `backend/crates/tasks/docs/attachments.md`. Patterns: `design-system.md` 6.17 (the multiple variant of `FileInput`) and 6.18 (viewing the photo or video of a record), 6.4, 6.5, 6.8, 7.11 (`FileSize`), 9; `screens/upload/upload-file-row.md` (the row of a file).
 
@@ -148,6 +148,8 @@ The files of the observation in the order they were sent, the lines of the remov
 - **Empty:** "Nenhuma foto ou vídeo." (muted), and the chooser for who may send.
 
 **Small previews** (an observation in the history of a task and in the list of a routine's run): under "Fotos e vídeos (n)", up to 4 squares of 56 px that lead to the observation. They are out of the tab order and hidden from the screen reader, because "Ver", right below, goes to the same place.
+
+**In the day's report** (`daily-report.md`): a list "Fotos e vídeos" under each observation with every file not removed, as squares of 72 px. They are the same buttons of the section above (`PreviewButton`: the name "Abrir foto 2 de 3", the failed preview with "Tentar de novo") and open the same viewer, without the lines under them and without the menu.
 
 ## `MediaViewer` (opening a photo or a video)
 

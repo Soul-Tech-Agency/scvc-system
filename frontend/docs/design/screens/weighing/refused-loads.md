@@ -24,7 +24,7 @@ From 1280 px (narrower, the date goes under the code and the weight under the ow
 | Tickets > Cargas recusadas                                                                   |
 | Cargas recusadas pelo estoque                                                                |
 | 3 cargas que ainda não entraram no estoque                                                   |
-| «Depois, só esta» não soma as outras cargas. Relance da mais antiga à mais nova.             |
+| “Depois, só esta” não soma as outras cargas. Relance da mais antiga à mais nova.             |
 | Ticket  Quando       Produto e dono    Peso       Motivo                Saldo                |
 | 48213   14/10 09:12  Milho             17.460 kg  Quando foi recusada:  Saldo hoje: 9.000 kg |
 | [Saída]              Estoque da comp.             o estoque da ...      Depois, só esta:     |
@@ -69,7 +69,7 @@ The first line that applies shows under the reason. With one, there is no button
 
 | Case | Text | Link |
 |---|---|---|
-| `ticket.old_ticket_in_review` | "Este ticket pode ser o refeito do ticket {código}, excluído na balança. Enquanto ninguém decidir o {código} em «Exclusões», este não entra no estoque." (+ "O mês {mm/aaaa} também está fechado.") | "Abrir Exclusões" |
+| `ticket.old_ticket_in_review` | "Este ticket pode ser o refeito do ticket {código}, excluído na balança. Enquanto ninguém decidir o {código} em “Exclusões”, este não entra no estoque." (+ "O mês {mm/aaaa} também está fechado.") | "Abrir Exclusões" |
 | `insufficient_stock` | "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance." Without `stock_entry_exit:create` (which `movement:create` includes): "… Peça a quem lança no estoque a entrada que faltou; depois relance." It is a product of the company that isn't grain, so no harvest is named | "Abrir ticket {código}" |
 | `awaiting_links` | "Confira o produto e o produtor, vincule ou corrija, e relance." | the same |
 | `ticket_not_for_stock` | "Este ticket não vai ao estoque como está: confira o produto e o peso." | the same |
@@ -99,7 +99,7 @@ The first line that applies shows under the reason. With one, there is no button
 - an exit of the company's own grain (EST-10): "O estoque da companhia pode ficar negativo, e a carga vira venda.";
 - an older load of the same owner and product that can be sent is on the page: "Há uma carga mais antiga deste dono e produto. Relance a mais antiga primeiro.";
 - closed month: "O mês {mm/aaaa} está fechado. Se você relançar agora, o ticket espera e entra sozinho quando o mês for reaberto." and, when the balance is short, "Se ainda faltar saldo nesse dia, o estoque recusa de novo.";
-- always: "Já lançou esta carga à mão como {entrada|saída} no Estoque? Se sim, não relance, senão ela conta duas vezes." with the link "Abrir ticket {código}"; on an exit that can be marked "Não lançar", "…não relance: use «Não lançar» no ticket, senão…".
+- always: "Já lançou esta carga à mão como {entrada|saída} no Estoque? Se sim, não relance, senão ela conta duas vezes." with the link "Abrir ticket {código}"; on an exit that can be marked "Não lançar", "…não relance: use “Não lançar” no ticket, senão…".
 
 Buttons "Cancelar" / "Relançar". The ticket's harvest is kept (to change it, open the ticket). A refusal of the API shows its sentence in the dialog, with "Fechar", and the list is read again. So does a lost answer (no connection, 408 or 5xx), which says "Não recebemos a resposta. O ticket pode ter sido enviado: confira na lista antes de relançar.": the ticket is not followed, and the server refuses a second sending.
 

@@ -48213,7 +48213,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such note in the company, or removed (`not_found`) */
+            /** @description No such note in the company, removed, or hidden by the payroll rule (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -75800,7 +75800,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The producer, the product, the harvest, the contract, the lousa entry, a withholding tax, or the received note doesn't exist in the company (`not_found`) */
+            /** @description The producer, the product, the harvest, the contract, the lousa entry, a withholding tax, or the received note doesn't exist in the company, or the note is hidden by the payroll rule (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -89365,7 +89365,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such note in the company or removed, or the category or the partner doesn't exist in the company (`not_found`) */
+            /** @description No such note in the company, removed, or hidden by the payroll rule, or the category or the partner doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;

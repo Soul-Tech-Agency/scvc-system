@@ -59,6 +59,15 @@ describe("HarvestComparisonPage", () => {
     expect(screen.getByText(/O custo é o que o talhão gastou na safra/)).toBeInTheDocument();
   });
 
+  it("says the word safra once when the harvest's name already has it", async () => {
+    serveComparison(() => aComparison({ harvest_name: "Safra 2025/26" }));
+    renderPage(<HarvestComparisonPage />);
+    expect(
+      await screen.findByRole("table", { name: "Talhões da Safra 2025/26: custo e produtividade" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Comparação atualizada para a Safra 2025\/26, em /)).toBeInTheDocument();
+  });
+
   it("shows what is of no talhão apart from the costs, and says when payroll is hidden", async () => {
     let payrollHidden = false;
     serveComparison(() => aComparison({ payroll_hidden: payrollHidden }));

@@ -24,7 +24,7 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { todayInBrasilia } from "@/lib/period";
 import { useDefaultHarvest } from "@/lib/harvest-filter";
 import { REGISTER_APPLICATION } from "@/lib/permissions";
-import { harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
+import { harvestListQueryOptions, harvestText, type Harvest } from "@/lib/records/harvests";
 import { plantingQueryOptions } from "@/lib/records/plantings";
 import { formatHundredths, type AreaUnit } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -505,7 +505,7 @@ function ComparisonList() {
             rows={data.rows}
             totals={data.totals}
             unit={unit}
-            caption={`Talhões da safra ${data.harvest_name}: custo e produtividade`}
+            caption={`Talhões da ${harvestText(data.harvest_name)}: custo e produtividade`}
             actionsFor={actionsFor}
           />
         ) : (
@@ -537,7 +537,7 @@ function ComparisonList() {
       />
       <div className="mb-4">{filterArea}</div>
       <p role="status" className="sr-only">
-        {data ? `Comparação atualizada para a safra ${data.harvest_name}, em ${unit.announce}` : ""}
+        {data ? `Comparação atualizada para a ${harvestText(data.harvest_name)}, em ${unit.announce}` : ""}
       </p>
       {body}
       <PlantingDialog

@@ -57,9 +57,9 @@ describe("ProductAliasesPage: não vai ao estoque (firewood AC-5, AC-6)", () => 
     renderPage(<ProductAliasesPage />);
 
     const menu = await openMenu("Ações de LENHA (código 7)");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar «não vai ao estoque»" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Marcar «LENHA» como «não vai ao estoque»?" });
-    expect(dialog).toHaveTextContent("passam a «Fora do estoque», sem alerta");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar “não vai ao estoque”" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Marcar “LENHA” como “não vai ao estoque”?" });
+    expect(dialog).toHaveTextContent("passam a “Fora do estoque”, sem alerta");
     expect(dialog).toHaveTextContent("ficam de fora do total de sacas");
     expect(dialog).toHaveTextContent("Os que já foram lançados no estoque não mudam.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
@@ -73,7 +73,7 @@ describe("ProductAliasesPage: não vai ao estoque (firewood AC-5, AC-6)", () => 
     renderPage(<ProductAliasesPage />, { searchParams: "?vinculado=todos" });
 
     const menu = await openMenu("Ações de SOJA (código 1)");
-    const item = within(menu).getByRole("menuitem", { name: /Marcar «não vai ao estoque»/ });
+    const item = within(menu).getByRole("menuitem", { name: /Marcar “não vai ao estoque”/ });
     expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveTextContent("Desfaça o vínculo antes.");
   });
@@ -92,17 +92,17 @@ describe("ProductAliasesPage: não vai ao estoque (firewood AC-5, AC-6)", () => 
 
     const menu = await openMenu("Ações de LENHA EUCALIPTO (código 8)");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Desmarcar «não vai ao estoque»",
+      "Desmarcar “não vai ao estoque”",
       "Ver tickets",
       "Ver histórico",
     ]);
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Desmarcar «não vai ao estoque»" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Desmarcar “não vai ao estoque”" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Os que já ficaram «Fora do estoque» continuam como estão.");
+    expect(dialog).toHaveTextContent("Os que já ficaram “Fora do estoque” continuam como estão.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Desmarcar" }));
 
     await waitFor(() => expect(bodies).toEqual([{ no_stock: false }]));
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Marca «não vai ao estoque» removida."));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Marca “não vai ao estoque” removida."));
   });
 
   it("shows the API's message when the mark is refused with no_stock_with_product", async () => {
@@ -117,7 +117,7 @@ describe("ProductAliasesPage: não vai ao estoque (firewood AC-5, AC-6)", () => 
     renderPage(<ProductAliasesPage />);
 
     const menu = await openMenu("Ações de LENHA (código 7)");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar «não vai ao estoque»" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar “não vai ao estoque”" }));
     const dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
 
@@ -165,7 +165,7 @@ describe("ProductAliasesPage: não vai ao estoque (firewood AC-5, AC-6)", () => 
     renderPage(<ProductAliasesPage />);
 
     const menu = await openMenu("Ações de LENHA (código 7)");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar «não vai ao estoque»" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar “não vai ao estoque”" }));
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Marcar" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Produtos da balança" })).toHaveFocus());
@@ -179,7 +179,7 @@ describe("ProductAliasesPage: não vai ao estoque (firewood AC-5, AC-6)", () => 
     renderPage(<ProductAliasesPage />, { searchParams: "?vinculado=sem-estoque" });
 
     const menu = await openMenu("Ações de LENHA EUCALIPTO (código 8)");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Desmarcar «não vai ao estoque»" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Desmarcar “não vai ao estoque”" }));
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desmarcar" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Produtos da balança" })).toHaveFocus());
@@ -195,7 +195,7 @@ describe("ProductAliasesPage: não vai ao estoque (firewood AC-5, AC-6)", () => 
     renderPage(<ProductAliasesPage />);
 
     const menu = await openMenu("Ações de LENHA (código 7)");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar «não vai ao estoque»" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar “não vai ao estoque”" }));
     const before = served.queries.length;
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Marcar" }));
 

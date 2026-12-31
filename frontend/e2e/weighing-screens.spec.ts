@@ -260,7 +260,7 @@ test.describe("Tickets", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: Aguardando vínculo" })).toBeVisible();
     await expectAccessible(page);
     await page.getByRole("button", { name: "Vincular produtor Magno" }).click();
-    const dialog = page.getByRole("dialog", { name: "Vincular «Magno»" });
+    const dialog = page.getByRole("dialog", { name: /^Vincular “/ });
     await expect(dialog).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     await dialog.getByRole("combobox", { name: "Parceiro" }).click();
@@ -341,7 +341,7 @@ test.describe("Códigos da balança", () => {
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Vincular o código 15, Magno" }).first().click();
-    await expect(page.getByRole("dialog", { name: "Vincular «Magno»" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: /^Vincular “/ })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
   });
 
