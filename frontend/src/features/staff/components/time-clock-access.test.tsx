@@ -167,8 +167,13 @@ describe("the time clock invitation on the employee's page", () => {
 
     await waitFor(() => expect(field).toHaveValue("(14) 99999-9999"));
     expect(field).toHaveAccessibleDescription(
-      /^O último convite foi para o celular \(14\)\s98888-7777, diferente do que está no cadastro\.$/,
+      /^O campo mostra o celular do cadastro\. O último convite foi para o celular \(14\)\s98888-7777\.$/,
     );
+    await user.clear(field);
+    await user.type(field, "14977776666");
+    expect(field).toHaveAccessibleDescription(/^O último convite foi para o celular \(14\)\s98888-7777\.$/);
+    await user.clear(field);
+    await user.type(field, "14999999999");
     await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
     await waitFor(() => expect(phones).toEqual([PHONE]));
   });
@@ -375,6 +380,24 @@ describe("the time clock invitation on the employee's page", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Acesso ao sistema" })).toHaveFocus());
     await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
     expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+  });
+
+  it.each([
+    [true, "Este celular é diferente do que está no cadastro de José da Silva. Confira com a pessoa antes de liberar."],
+    [null, "O cadastro de José da Silva não tem celular para comparar."],
+    [false, null],
+  ])("says before releasing how the phone compares with the register, without partner:read too: %s", async (differs, text) => {
+    serveEmployee(anEmployee());
+    serveAccess({ ...REGISTERED, differs_from_register: differs });
+    serveName();
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo(...INVITER) });
+    await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Liberar o ponto para José da Silva?" });
+
+    const notices = within(dialog).queryAllByText(/cadastro de José da Silva/);
+    expect(notices.map((notice) => notice.textContent)).toEqual(text ? [text] : []);
+    expect(within(dialog).getByRole("button", { name: "É esta pessoa, liberar" })).toBeEnabled();
   });
 
   it("asks for a new look when something changed before the confirmation", async () => {
