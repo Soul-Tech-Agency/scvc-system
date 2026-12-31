@@ -154,6 +154,7 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 |---|---|
 | `inventory.movement.register` | Registro de movimento |
 | `inventory.movement.reverse` | Estorno de movimento |
+| `inventory.residue_setting.update` | Alteração do produto do resíduo (the entity is the grain product) |
 | `party.company_purge_request.register` | Pedido para apagar a companhia |
 | `party.company_purge_request.confirm` | Confirmação do pedido para apagar a companhia |
 | `party.company_purge_request.cancel` | Cancelamento do pedido para apagar a companhia |

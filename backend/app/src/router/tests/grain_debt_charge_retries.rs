@@ -175,6 +175,8 @@ async fn the_undo_of_a_charge_knows_whether_its_bill_can_still_be_born(pool: PgP
 
     assert_eq!(ask(company).await.unwrap(), Some(UnappliedCharge::Waiting));
     assert_eq!(ask(Uuid::now_v7()).await.unwrap(), None);
+    let of_another = guard.unapplied_charge(company, Uuid::now_v7()).await;
+    assert_eq!(of_another.unwrap(), None);
 
     run("UPDATE outbox.events SET attempts = 10, failed_at = now()
          WHERE event_type = 'MovementRegistered'")
@@ -204,4 +206,7 @@ async fn the_undo_of_a_charge_knows_whether_its_bill_can_still_be_born(pool: PgP
         .await
         .unwrap();
     assert_eq!(ask(company).await.unwrap(), None);
+
+    api.pool.close().await;
+    assert!(ask(company).await.is_err());
 }

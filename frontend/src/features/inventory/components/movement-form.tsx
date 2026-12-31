@@ -82,7 +82,7 @@ import { useWithdrawalMarkup } from "../api/finance";
 import { useBoardPriceAt } from "../api/grain-debts";
 import { REGISTER_MOVEMENT_PATH, useRegisterMovement } from "../api/movements";
 import { balanceIn, useOwnerBalances } from "../api/stock-balances";
-import { leavesByApplication } from "../lib/application-only";
+import { usedByApplication } from "../lib/application-only";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { errorBalanceOf } from "../lib/error-balance";
 import { isNotFound } from "../lib/page-errors";
@@ -1087,8 +1087,8 @@ function MovementForm() {
     />
   );
 
-  const byApplication = leavesByApplication(companyKind, kind, product?.category, ownerIdOf(owner) === null);
-  const applicationNotice = byApplication && !values.counterparty ? (
+  const byApplication = usedByApplication(companyKind, kind, product?.category, ownerIdOf(owner) === null);
+  const applicationNotice = byApplication && kind === "exit" && !values.counterparty ? (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />
       <AlertDescription>

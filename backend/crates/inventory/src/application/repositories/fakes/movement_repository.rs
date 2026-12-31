@@ -44,6 +44,7 @@ pub struct FakeMovementRepository {
     events: Mutex<Vec<EventEnvelope>>,
     attempts: Mutex<Vec<(Attempt, Uuid)>>,
     covering: Mutex<HashMap<(Uuid, Uuid), (Uuid, String)>>,
+    moves: Mutex<HashMap<Uuid, Uuid>>,
     held: Mutex<Vec<UndoAccounts>>,
 }
 
@@ -100,6 +101,12 @@ impl FakeMovementRepository {
     pub fn with_movement(self, movement: Movement) -> Self {
         self.movements.lock().unwrap().push(movement);
         self
+    }
+
+    /// A correction that moved the grain of this ticket's entry.
+    pub fn with_move_of(self, entry_id: Uuid, correction: Movement) -> Self {
+        self.moves.lock().unwrap().insert(correction.id(), entry_id);
+        self.with_movement(correction)
     }
 
     pub fn balance(&self, key: BalanceKey) -> (i64, i64) {
@@ -382,6 +389,26 @@ impl MovementRepository for FakeMovementRepository {
             .collect();
         movements.sort_by_key(|movement| (movement.created_at(), movement.id()));
         Ok(movements)
+    }
+
+    async fn find_moves_of(
+        &self,
+        company_id: Uuid,
+        entry_id: Uuid,
+    ) -> Result<Vec<Movement>, RepositoryError> {
+        let moves = self.moves.lock().unwrap().clone();
+        let mut corrections: Vec<Movement> = self
+            .stored()
+            .into_iter()
+            .filter(|movement| {
+                movement.company_id() == company_id
+                    && movement.reversed_by_id().is_none()
+                    && moves.get(&movement.id()) == Some(&entry_id)
+            })
+            .collect();
+        corrections
+            .sort_by_key(|movement| std::cmp::Reverse((movement.created_at(), movement.id())));
+        Ok(corrections)
     }
 
     async fn list(

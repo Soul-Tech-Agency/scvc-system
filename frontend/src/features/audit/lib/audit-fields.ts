@@ -44,6 +44,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   purchased_at: "Hora da compra",
   reversal_reason: "Motivo do estorno",
   no_money_moved: "Digitado por engano, nenhum dinheiro saiu nem entrou",
+  residue_product_id: "Produto do resíduo",
 };
 
 export const NESTED_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {

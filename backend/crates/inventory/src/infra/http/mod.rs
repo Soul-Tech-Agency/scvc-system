@@ -2292,7 +2292,7 @@ mod tests {
         assert_eq!(remove_status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             removed["error"],
-            json!({ "code": "product_is_residue_product", "message": "Este produto é o resíduo da limpeza de Milho. Tire-o da configuração antes de remover." })
+            json!({ "code": "product_is_residue_product", "message": "Este produto é o resíduo da limpeza de Milho. Tire-o da página Resíduo da limpeza antes de remover." })
         );
         let products: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.products")
             .fetch_one(&pool)

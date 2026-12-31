@@ -241,21 +241,30 @@ mod tests {
             TicketStockRequested, TicketStockReversalRejected, TicketStockReversalRequested,
             TicketStockReversed,
         };
-        use shared_kernel::value_objects::TicketStockKind;
+        use shared_kernel::value_objects::{MovementKind, TicketStockKind, TransferPurpose};
         use shared_kernel::{Caller, Page, PageRequest};
         use uuid::Uuid;
 
         use super::*;
         use crate::application::repositories::traits::harvest_repository::HarvestRepository;
         use crate::application::repositories::traits::movement_repository::{
-            MovementFilter, MovementRepository,
+            MovementFilter, MovementRecords, MovementRepository, NegativeBalance, Registration,
         };
         use crate::application::repositories::traits::product_repository::ProductRepository;
         use crate::application::usecases::fixtures::{diesel, harvest, soybean};
-        use crate::enterprise::entities::movement::Movement;
+        use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
         use crate::enterprise::entities::product::Product;
         use crate::enterprise::value_objects::crop::Crop;
+        use crate::enterprise::value_objects::movement::line_cost::LineCost;
+        use crate::enterprise::value_objects::movement::origin::MovementOrigin;
         use crate::infra::database::testing::{action, migrate};
+
+        fn unrecorded(_: &[Movement], _: &[NegativeBalance]) -> MovementRecords {
+            MovementRecords {
+                actions: Vec::new(),
+                events: Vec::new(),
+            }
+        }
 
         pub(super) struct World {
             pub(super) pool: PgPool,
@@ -347,6 +356,50 @@ mod tests {
                     occurred_at: "2026-01-10T12:00:00Z".parse().unwrap(),
                     ..self.ticket(kind, grams)
                 }
+            }
+
+            /// João's grain of this ticket's entry, moved by a correction that names the entry.
+            async fn move_entry(
+                &self,
+                entry_id: Uuid,
+                grams: i64,
+                from: Option<Uuid>,
+                to: Option<Uuid>,
+            ) -> Movement {
+                let line = |harvest_id, quantity| {
+                    MovementLine::new(
+                        self.company_id,
+                        self.soybean.id(),
+                        Some(self.joao),
+                        harvest_id,
+                        quantity,
+                        LineCost::Known(0),
+                    )
+                };
+                let correction = Movement::new(MovementDraft {
+                    company_id: self.company_id,
+                    kind: MovementKind::Transfer,
+                    origin: MovementOrigin::Manual,
+                    transfer_purpose: Some(TransferPurpose::Correction),
+                    reason: None,
+                    counterparty_id: None,
+                    used_in_harvest_id: None,
+                    occurred_at: Utc::now(),
+                    lines: vec![line(from, -grams), line(to, grams)],
+                })
+                .unwrap();
+                let registration = PgMovementRepository::with_open_months(self.pool.clone())
+                    .register(std::slice::from_ref(&correction), None, &unrecorded)
+                    .await
+                    .unwrap();
+                assert!(matches!(registration, Registration::Registered(..)));
+                sqlx::query("UPDATE inventory.movements SET moved_entry_id = $1 WHERE id = $2")
+                    .bind(entry_id)
+                    .bind(correction.id())
+                    .execute(&self.pool)
+                    .await
+                    .unwrap();
+                correction
             }
 
             pub(super) async fn published<E: shared_kernel::events::Event>(&self) -> Vec<E> {
@@ -648,6 +701,91 @@ mod tests {
             assert_eq!(registered[1].reverses_id, Some(posted.movement_id));
             assert_eq!(registered[1].source_ticket_id, Some(entry.ticket_id));
             assert_eq!(registered[1].changes[0].delta, -5_000);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_moved_entry_is_undone_where_its_grain_is_and_no_other_balance_changes(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let harvest = world.with_harvest().await;
+            let entry = world.in_the_harvest(TicketStockKind::Entry, 500);
+            world.deliver(&entry).await;
+            world
+                .deliver(&world.in_the_harvest(TicketStockKind::Entry, 300))
+                .await;
+            let posted = world.published::<TicketStockPosted>().await.remove(0);
+            for (from, to) in [
+                (Some(harvest), None),
+                (None, Some(harvest)),
+                (Some(harvest), None),
+            ] {
+                world.move_entry(posted.movement_id, 500, from, to).await;
+            }
+            assert_eq!(world.held().await, [(Some(harvest), 300), (None, 500)]);
+
+            world
+                .deliver(&TicketStockReversalRequested {
+                    residue_movement_id: None,
+                    ticket_id: entry.ticket_id,
+                    company_id: world.company_id,
+                    movement_id: posted.movement_id,
+                })
+                .await;
+
+            assert_eq!(world.held().await, [(Some(harvest), 300)]);
+            assert!(
+                world
+                    .published::<TicketStockReversalRejected>()
+                    .await
+                    .is_empty()
+            );
+            let movements = world.movements().await;
+            assert_eq!(movements.total, 9);
+            let reversal = movements
+                .items
+                .iter()
+                .find(|movement| movement.origin() == MovementOrigin::Reversal(posted.movement_id))
+                .unwrap();
+            let reversed = world.published::<TicketStockReversed>().await.remove(0);
+            assert_eq!(reversed.movement_id, reversal.id());
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn the_moves_of_an_entry_are_only_its_own_in_force_and_of_its_company(pool: PgPool) {
+            let world = world(pool).await;
+            let harvest = world.with_harvest().await;
+            for _ in 0..2 {
+                world
+                    .deliver(&world.in_the_harvest(TicketStockKind::Entry, 500))
+                    .await;
+            }
+            let posted = world.published::<TicketStockPosted>().await;
+            let [entry, other] = [posted[0].movement_id, posted[1].movement_id];
+            let first = world.move_entry(entry, 500, Some(harvest), None).await;
+            world.move_entry(other, 500, Some(harvest), None).await;
+            let last = world.move_entry(entry, 500, None, Some(harvest)).await;
+            let undone = world.move_entry(entry, 500, Some(harvest), None).await;
+            let repository = PgMovementRepository::with_open_months(world.pool.clone());
+            repository
+                .register(
+                    &[Movement::reversal(&undone, undone.occurred_at()).unwrap()],
+                    None,
+                    &unrecorded,
+                )
+                .await
+                .unwrap();
+            let moves = |company_id, entry_id| repository.find_moves_of(company_id, entry_id);
+
+            let found: Vec<Uuid> = moves(world.company_id, entry)
+                .await
+                .unwrap()
+                .iter()
+                .map(Movement::id)
+                .collect();
+
+            assert_eq!(found, [last.id(), first.id()]);
+            assert!(moves(Uuid::now_v7(), entry).await.unwrap().is_empty());
         }
 
         #[sqlx::test(migrations = false)]

@@ -126,7 +126,13 @@ impl ReverseTicketStockUseCase {
                     .collect::<Vec<_>>(),
             )
             .await?;
-        let posting: Vec<Movement> = std::iter::once(movement.clone())
+        let moves = self
+            .movement_repository
+            .find_moves_of(company_id, movement.id())
+            .await?;
+        let posting: Vec<Movement> = moves
+            .into_iter()
+            .chain(std::iter::once(movement.clone()))
             .chain(siblings)
             .chain(residues)
             .collect();
@@ -156,16 +162,23 @@ impl ReverseTicketStockUseCase {
                 .map(|(reversal, posted)| {
                     movement_registered(actor, reversal, category(posted), Some(posted))
                 })
-                .chain(saved.first().map(|reversal| {
-                    let residue_reversal_id = saved
+                .chain(
+                    saved
                         .iter()
-                        .zip(&posting)
-                        .rfind(|(_, posted)| {
-                            matches!(posted.origin(), MovementOrigin::TicketResidue(_))
+                        .find(|reversal| {
+                            reversal.origin() == MovementOrigin::Reversal(movement.id())
                         })
-                        .map(|(reversal, _)| reversal.id());
-                    self.reversed(actor, &request, reversal.id(), residue_reversal_id)
-                }))
+                        .map(|reversal| {
+                            let residue_reversal_id = saved
+                                .iter()
+                                .zip(&posting)
+                                .rfind(|(_, posted)| {
+                                    matches!(posted.origin(), MovementOrigin::TicketResidue(_))
+                                })
+                                .map(|(reversal, _)| reversal.id());
+                            self.reversed(actor, &request, reversal.id(), residue_reversal_id)
+                        }),
+                )
                 .collect(),
         };
         let accounts = match self
@@ -263,6 +276,7 @@ impl ReverseTicketStockUseCase {
 mod tests {
     use chrono::Utc;
     use shared_kernel::events::MovementRegistered;
+    use shared_kernel::value_objects::TransferPurpose;
 
     use super::*;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
@@ -314,6 +328,186 @@ mod tests {
             residue_movement_id: None,
             inbox: inbox("inventory.TicketStockReversalRequested"),
         }
+    }
+
+    fn entry_in(product: &Product, ticket_id: Uuid, harvest_id: Uuid, quantity: i64) -> Movement {
+        Movement::new(MovementDraft {
+            lines: entry(product, None, Some(harvest_id), quantity, 0)
+                .lines()
+                .to_vec(),
+            ..draft_of_ticket(product, ticket_id)
+        })
+        .unwrap()
+    }
+
+    fn moved(product: &Product, quantity: i64, from: Option<Uuid>, to: Option<Uuid>) -> Movement {
+        let company_id = product.company_id();
+        let line = |harvest_id, quantity| {
+            MovementLine::new(
+                company_id,
+                product.id(),
+                None,
+                harvest_id,
+                quantity,
+                LineCost::Known(0),
+            )
+        };
+        Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Manual,
+            transfer_purpose: Some(TransferPurpose::Correction),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![line(from, -quantity), line(to, quantity)],
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_entry_moved_to_no_harvest_leaves_from_there_and_its_harvest_keeps_the_rest() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let (ticket_id, harvest) = (Uuid::now_v7(), Uuid::now_v7());
+        let posted = entry_in(&product, ticket_id, harvest, 500);
+        let correction = moved(&product, 500, Some(harvest), None);
+        let key = |harvest_id| (company_id, product.id(), None, harvest_id);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_move_of(posted.id(), correction.clone())
+                .with_balance(key(Some(harvest)), 300, 0)
+                .with_balance(key(None), 500, 0),
+        );
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
+        )
+        .handle(&system(company_id), request(ticket_id, posted.id()))
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(movements.balance(key(Some(harvest))).0, 300);
+        assert_eq!(movements.balance(key(None)).0, 0);
+        let Outcome::Registered(reversals) = outcome else {
+            panic!("expected the reversals")
+        };
+        assert_eq!(
+            reversals.iter().map(Movement::origin).collect::<Vec<_>>(),
+            [
+                MovementOrigin::Reversal(correction.id()),
+                MovementOrigin::Reversal(posted.id()),
+            ]
+        );
+        let events = movements.events();
+        assert_eq!(events.len(), 3);
+        let of_the_correction: MovementRegistered = decode(&events[0]);
+        assert_eq!(
+            of_the_correction.reverses_transfer_purpose,
+            Some(TransferPurpose::Correction)
+        );
+        assert_eq!(of_the_correction.source_ticket_id, None);
+        let reversed: TicketStockReversed = decode(&events[2]);
+        assert_eq!(reversed.movement_id, reversals[1].id());
+    }
+
+    #[tokio::test]
+    async fn an_entry_moved_twice_leaves_from_the_last_place() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let ticket_id = Uuid::now_v7();
+        let [harvest, other] = [Uuid::now_v7(), Uuid::now_v7()];
+        let posted = entry_in(&product, ticket_id, harvest, 500);
+        let key = |harvest_id| (company_id, product.id(), None, harvest_id);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_move_of(posted.id(), moved(&product, 500, Some(harvest), None))
+                .with_move_of(posted.id(), moved(&product, 500, None, Some(other)))
+                .with_balance(key(Some(other)), 800, 0),
+        );
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
+        )
+        .handle(&system(company_id), request(ticket_id, posted.id()))
+        .await
+        .unwrap()
+        .data;
+
+        assert!(matches!(outcome, Outcome::Registered(reversals) if reversals.len() == 3));
+        for (harvest_id, left) in [(Some(harvest), 0), (None, 0), (Some(other), 300)] {
+            assert_eq!(movements.balance(key(harvest_id)).0, left);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_moved_entry_whose_grain_left_its_new_place_is_refused_and_nothing_changes() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let (ticket_id, harvest) = (Uuid::now_v7(), Uuid::now_v7());
+        let posted = entry_in(&product, ticket_id, harvest, 500);
+        let key = |harvest_id| (company_id, product.id(), None, harvest_id);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_move_of(posted.id(), moved(&product, 500, Some(harvest), None))
+                .with_balance(key(Some(harvest)), 900, 0)
+                .with_balance(key(None), 499, 0),
+        );
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
+        )
+        .handle(&system(company_id), request(ticket_id, posted.id()))
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(movements.balance(key(Some(harvest))).0, 900);
+        assert_eq!(movements.balance(key(None)).0, 499);
+        assert_eq!(movements.stored().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_entry_whose_move_was_undone_leaves_from_its_own_harvest() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let (ticket_id, harvest) = (Uuid::now_v7(), Uuid::now_v7());
+        let posted = entry_in(&product, ticket_id, harvest, 500);
+        let correction = moved(&product, 500, Some(harvest), None);
+        let back = Movement::reversal(&correction, Utc::now()).unwrap();
+        let key = (company_id, product.id(), None, Some(harvest));
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_move_of(posted.id(), correction)
+                .with_movement(back)
+                .with_balance(key, 500, 0),
+        );
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
+        )
+        .handle(&system(company_id), request(ticket_id, posted.id()))
+        .await
+        .unwrap()
+        .data;
+
+        assert!(matches!(outcome, Outcome::Registered(reversals) if reversals.len() == 1));
+        assert_eq!(movements.balance(key).0, 0);
     }
 
     #[tokio::test]

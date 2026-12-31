@@ -38,12 +38,10 @@ pub trait UndoCheck: Send + Sync {
 
     /// The message that can still open the bill of the charge of this movement: undone before it is
     /// applied, the charge would get a bill with the grain already back. `None` once finance has
-    /// the sale, with no such message left, and while finance doesn't say.
+    /// the sale, or with no such message left.
     async fn unapplied_charge(
         &self,
-        _company_id: Uuid,
-        _movement_id: Uuid,
-    ) -> Result<Option<UnappliedCharge>, UseCaseError> {
-        Ok(None)
-    }
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<Option<UnappliedCharge>, UseCaseError>;
 }

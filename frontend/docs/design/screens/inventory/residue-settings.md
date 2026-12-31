@@ -26,6 +26,11 @@ For each grain product (Milho, Soja), say which existing product receives the re
 | safra. Trocar o produto não move estoque: o saldo antigo         |
 | continua no produto anterior.                                    |
 |                                                                  |
+| (i) O resíduo ainda não entra no estoque. A escolha fica         |
+|     guardada para quando começar.                                |
+|                                                                  |
+| Na lista só aparecem produtos medidos em quilos que não são grão.|
+|                                                                  |
 | Produto do resíduo de Milho                                      |
 | [ Resíduo de Milho                              v ] (x)          |
 |                                                                  |
@@ -39,7 +44,9 @@ For each grain product (Milho, Soja), say which existing product receives the re
 
 One column, form width, one field per grain in the API's order (by name). Phone (360 px): fields full width, pickers `h-11` opening as a bottom `Sheet`; `FormActions` sticky at the bottom once something changed (`stickyWhenDirty`, `system/bottom-bar.md`).
 
-The description names what the residue is and where it goes, not that it is being recorded, so it stays true before and after recording is switched on. No text changes on that day.
+The description names what the residue is and where it goes, not that it is being recorded, so it stays true before and after recording is switched on. While it is off, everyone who opens the page also sees, under the header, an `Alert` (info, `role="status"`): "O resíduo ainda não entra no estoque. A escolha fica guardada para quando começar." It is behind `RESIDUE_POSTING_ACTIVE` (`src/features/inventory/lib/residue-posting.ts`), `false` until the release that turns on `RESIDUE_ACTIVE` in `weighing`: both change together.
+
+Above the owner's fields, one line in `muted-foreground` says what the pickers offer: "Na lista só aparecem produtos medidos em quilos que não são grão."
 
 ## Components
 
@@ -53,9 +60,9 @@ One per row of `GET /residue-settings` → `data[]`: `{ grain_product_id, grain_
 |---|---|---|---|---|---|
 | Produto do resíduo de {grain_product_name} | `ProductCombobox` with `excludeCategories={['grain']}` and `unit="kilogram"`; clear button "Limpar produto do resíduo de {grão}" | no (empty = no residue for this grain), so the label ends with "(opcional)" (6.3) | the saved product, shown by `residue_product_name` | while empty: "Sem produto, o resíduo deste grão não é lançado." | `residue_product_id` (`null` when empty) |
 
-**Options:** the company's products that are not removed, are measured in kg, and are not of the category Grãos (any other category). The same product may serve two grains. Picker states and texts are those of 6.12, including "Cadastrar produto" with `product:create`.
+**Options:** the company's products that are not removed, are measured in kg, and are not of the category Grãos (any other category). The same product may serve two grains. Picker states and texts are those of 6.12, including "Cadastrar produto" with `product:create`, which opens in another tab so the choices not saved yet stay.
 
-**A chosen product removed or not in kg:** this does not happen to a saved choice. The API refuses to remove or purge a product while it is a residue product, and a product's unit never changes. It can only happen between choosing and saving (see the errors below). Removing a grain product clears its choice and drops its field.
+**A chosen product removed or not in kg:** this does not happen to a saved choice. The API refuses to remove or purge a product while it is a residue product (the products list links here from that refusal, `products.md`), and a product's unit never changes. It can only happen between choosing and saving (see the errors below). Removing a grain product clears its choice and drops its field.
 
 ## Actions
 

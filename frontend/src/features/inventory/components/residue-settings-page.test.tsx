@@ -20,10 +20,17 @@ import { renderPage, serveProducts } from "../test/helpers";
 import { ResidueSettingsPage } from "./residue-settings-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+const flag = vi.hoisted(() => ({ active: false }));
+vi.mock("../lib/residue-posting", () => ({
+  get RESIDUE_POSTING_ACTIVE() {
+    return flag.active;
+  },
+}));
 
 vi.setConfig({ testTimeout: 30_000 });
 
 const NO_PRODUCT = "Sem produto, o resíduo deste grão não é lançado.";
+const NOT_POSTED = "O resíduo ainda não entra no estoque. A escolha fica guardada para quando começar.";
 const CONFLICT = "Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.";
 const NOT_AVAILABLE = "Esta área não existe para a sua companhia";
 const FORBIDDEN = "Sem permissão para ver esta página";
@@ -101,7 +108,10 @@ async function choose(grain: string, product: string) {
 }
 
 describe("ResidueSettingsPage", () => {
-  beforeEach(() => resetNavigation());
+  beforeEach(() => {
+    resetNavigation();
+    flag.active = false;
+  });
 
   it("tells a farm the area does not exist, without asking the API", () => {
     const served = serve();
@@ -149,9 +159,38 @@ describe("ResidueSettingsPage", () => {
     expect(router.push).toHaveBeenCalledWith("/estoque/produtos");
   });
 
+  it("says to who chooses and to who reads that the residue isn't posted yet, only while it isn't", async () => {
+    serve();
+    const { unmount } = await open();
+    expect(screen.getByText(NOT_POSTED)).toBeInTheDocument();
+    unmount();
+
+    const reader = renderPage(<ResidueSettingsPage />, { membership: restrictedTo("product:read") });
+    expect(await screen.findByText("Resíduo de Milho")).toBeInTheDocument();
+    expect(screen.getByText(NOT_POSTED)).toBeInTheDocument();
+    reader.unmount();
+
+    flag.active = true;
+    await open();
+    expect(screen.queryByText(NOT_POSTED)).toBeNull();
+  });
+
+  it("registers a missing product in another tab, so the choices not saved stay", async () => {
+    serve();
+    await open();
+    await userEvent.click(picker("Soja"));
+    await screen.findByRole("option", { name: /Farelo/ });
+    await userEvent.keyboard("quirera");
+
+    const link = await screen.findByRole("link", { name: "Cadastrar produto (abre em outra aba)" });
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
   it("offers the owner one field per grain, with no grain and nothing outside kg to choose", async () => {
     serve();
     await open();
+
+    expect(screen.getByText("Na lista só aparecem produtos medidos em quilos que não são grão.")).toBeInTheDocument();
 
     expect(
       screen.getByText(/^Escolha o produto que recebe o resíduo da limpeza \(quirera\) de cada grão\./),

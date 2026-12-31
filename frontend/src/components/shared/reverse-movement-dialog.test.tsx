@@ -175,6 +175,28 @@ describe("ReverseMovementDialog", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
+  it("keeps a closed harvest inside the dialog, with what to do first", async () => {
+    server.use(
+      http.post("/movements/{id}/reverse", ({ response }) =>
+        response(422).json(
+          errorBody(
+            "harvest_closing_in_force",
+            "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de estornar esta compra.",
+          ),
+        ),
+      ),
+    );
+    renderInCompany(<Harness />);
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Reabra o fechamento da safra antes de estornar esta compra.",
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
   it.each([
     ["sale", "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido."],
     [

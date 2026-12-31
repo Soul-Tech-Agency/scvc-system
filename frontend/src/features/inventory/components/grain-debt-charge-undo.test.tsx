@@ -103,7 +103,7 @@ describe("undoing the charge of a grain debt", () => {
   });
 
   it("keeps the window open with the reason while finance has not opened the bill, and sends it again", async () => {
-    const waiting = "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em instantes.";
+    const waiting = "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em alguns minutos.";
     serveUndo(apiError(409, "grain_debt_charge_pending", waiting));
     const table = await openHistory();
     await userEvent.click(within(table).getByRole("button", { name: UNDO }));

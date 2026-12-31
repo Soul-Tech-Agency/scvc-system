@@ -90,6 +90,17 @@ describe("audit labels", () => {
     ]);
   });
 
+  it("names the choice of a grain's residue product, offered with the product's own actions", () => {
+    expect(actionLabel("inventory.residue_setting.update")).toBe("Alteração do produto do resíduo");
+    expect(actionOptions("product").map((option) => option.value)).toEqual([
+      "inventory.product.register",
+      "inventory.product.update",
+      "inventory.product.remove",
+      "inventory.product.purge",
+      "inventory.residue_setting.update",
+    ]);
+  });
+
   it("names a task marked as seen", () => {
     expect(actionLabel("tasks.task.seen")).toBe("Tarefa marcada como vista");
   });
