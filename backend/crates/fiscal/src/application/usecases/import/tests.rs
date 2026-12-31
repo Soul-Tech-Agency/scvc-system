@@ -1916,10 +1916,7 @@ async fn a_members_hand_attach_restores_a_removed_note_and_says_what_it_ignored(
     );
 }
 
-/// Imports the note of the XML, links it to `operation`, and removes it.
-async fn removed_with(world: &World, bytes: Vec<u8>, operation: InvoiceOperation) -> Uuid {
-    let note = imported(world, bytes).await;
-    link(world, note, operation).await;
+async fn remove(world: &World, note: Uuid) {
     RemoveInvoiceUseCase::new(world.deps.invoices.clone(), world.deps.finance.clone())
         .handle(
             &member(world.company_id, &["invoice:delete"]),
@@ -1927,6 +1924,13 @@ async fn removed_with(world: &World, bytes: Vec<u8>, operation: InvoiceOperation
         )
         .await
         .unwrap();
+}
+
+/// Imports the note of the XML, links it to `operation`, and removes it.
+async fn removed_with(world: &World, bytes: Vec<u8>, operation: InvoiceOperation) -> Uuid {
+    let note = imported(world, bytes).await;
+    link(world, note, operation).await;
+    remove(world, note).await;
     note
 }
 
@@ -2116,6 +2120,133 @@ async fn a_hand_attach_restore_with_a_conflicting_xml_restores_nothing(pool: PgP
         AttachOutcome::Refused(AttachRefusal::ConflictingContent)
     ));
     assert!(!live(&world, invoice_id).await);
+}
+
+fn with_xml(bytes: &[u8]) -> AttachInvoiceRequest {
+    AttachInvoiceRequest {
+        xml: Some(bytes.to_vec()),
+        ..AttachInvoiceRequest::default()
+    }
+}
+
+/// The XML of a CT-e, which names only the carrier.
+fn cte_xml(key: &AccessKey, total: &str) -> Vec<u8> {
+    format!(
+        r#"<cteProc xmlns="http://www.portalfiscal.inf.br/cte"><CTe><infCte Id="CTe{}">
+<ide><mod>57</mod><serie>1</serie><nCT>77</nCT><dhEmi>2026-10-01T08:00:00-03:00</dhEmi><tpAmb>1</tpAmb></ide>
+<emit><CNPJ>{SUPPLIER_CNPJ}</CNPJ><xNome>Transportes Exemplo</xNome></emit>
+<vPrest><vTPrest>{total}</vTPrest></vPrest></infCte></CTe></cteProc>"#,
+        key.as_str()
+    )
+    .into_bytes()
+}
+
+async fn attached_and_removed(world: &World, request: AttachInvoiceRequest) -> Uuid {
+    let answer = attach_usecase(world).attach(&world.actor, request).await;
+    let note = saved(answer.unwrap()).data.id();
+    remove(world, note).await;
+    note
+}
+
+async fn comes_back_with_its_xml(world: &World, bytes: Vec<u8>) {
+    let note = attached_and_removed(world, with_xml(&bytes)).await;
+
+    let answer = attach_usecase(world)
+        .attach(&world.actor, with_xml(&bytes))
+        .await;
+
+    let back = saved(answer.unwrap());
+    assert!(back.restored);
+    assert_eq!(back.data.id(), note);
+    assert_eq!(back.ignored, ["xml"]);
+    assert!(live(world, note).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_cte_comes_back_with_its_xml(pool: PgPool) {
+    let bytes = cte_xml(&nfe_key(SUPPLIER_CNPJ, 131), "1500.00");
+
+    comes_back_with_its_xml(&world(&pool).await, bytes).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_note_that_names_no_document_of_the_company_comes_back_with_its_xml(
+    pool: PgPool,
+) {
+    let key = nfe_key(SUPPLIER_CNPJ, 132);
+    let bytes = xml(&key, SUPPLIER_CNPJ, OTHER_CNPJ, "1500.00", 1, "");
+
+    comes_back_with_its_xml(&world(&pool).await, bytes).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_note_of_the_test_environment_comes_back_with_its_xml(pool: PgPool) {
+    let key = nfe_key(SUPPLIER_CNPJ, 133);
+    let bytes = xml(&key, SUPPLIER_CNPJ, COMPANY_CNPJ, "1500.00", 2, "");
+
+    comes_back_with_its_xml(&world(&pool).await, bytes).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_cte_does_not_come_back_with_another_content(pool: PgPool) {
+    let world = world(&pool).await;
+    let key = nfe_key(SUPPLIER_CNPJ, 134);
+    let note = attached_and_removed(&world, with_xml(&cte_xml(&key, "1500.00"))).await;
+
+    let answer = attach_usecase(&world)
+        .attach(&world.actor, with_xml(&cte_xml(&key, "1500.01")))
+        .await;
+
+    assert!(matches!(
+        answer,
+        Ok(AttachOutcome::Refused(AttachRefusal::ConflictingContent))
+    ));
+    assert!(!live(&world, note).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_note_without_an_xml_takes_only_an_nfe_of_the_company(pool: PgPool) {
+    let world = world(&pool).await;
+    let [cte, other] = [135, 136].map(|number| nfe_key(SUPPLIER_CNPJ, number));
+    for (key, bytes) in [
+        (&cte, cte_xml(&cte, "1500.00")),
+        (
+            &other,
+            xml(&other, SUPPLIER_CNPJ, OTHER_CNPJ, "1500.00", 1, ""),
+        ),
+    ] {
+        let note = attached_and_removed(&world, pdf_with_key(key)).await;
+
+        let answer = attach_usecase(&world)
+            .attach(&world.actor, with_xml(&bytes))
+            .await;
+
+        assert!(matches!(
+            answer,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "xml",
+                ..
+            }))
+        ));
+        assert!(!live(&world, note).await);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_note_comes_back_only_to_its_company(pool: PgPool) {
+    let world = world(&pool).await;
+    let bytes = cte_xml(&nfe_key(SUPPLIER_CNPJ, 137), "1500.00");
+    let note = attached_and_removed(&world, with_xml(&bytes)).await;
+    let elsewhere = member(Uuid::now_v7(), &["invoice:create"]);
+
+    let answer = attach_usecase(&world)
+        .attach(&elsewhere, with_xml(&bytes))
+        .await;
+
+    let attached = saved(answer.unwrap());
+    assert!(!attached.restored);
+    assert_ne!(attached.data.id(), note);
+    assert!(!live(&world, note).await);
 }
 
 #[sqlx::test(migrations = false)]

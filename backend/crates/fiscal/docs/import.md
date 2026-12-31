@@ -51,9 +51,9 @@ The answer shows the restored note to a caller with `invoice:read`, or when its 
 
 | Sent | Restored note has | Result |
 |---|---|---|
-| XML | an XML with the same signed digest | not stored again, `ignored: ["xml"]` |
-| XML | an XML with another signed digest | 409 `conflicting_content` on `xml`; nothing restored |
-| XML | no XML | added with its details; unverified needs `keep_unverified_signature=true`, else 422 `signature_not_verified` on `xml` with `reason` |
+| XML | an XML with the same content: the same signed digest, or the same bytes when one of them has none | not stored again, `ignored: ["xml"]`. The note comes back whatever its XML is: a CT-e, a note of the test environment, or one that names no document of the company, as at the first attach |
+| XML | an XML with another content | 409 `conflicting_content` on `xml`; nothing restored |
+| XML | no XML | an NF-e the import would take (model 55, production, naming the company): added with its details; unverified needs `keep_unverified_signature=true`, else 422 `signature_not_verified` on `xml` with `reason`. Any other: 422 `invalid` on `xml`, nothing restored; the note comes back with its PDF and its key |
 | PDF | a PDF / none | `ignored: ["pdf"]` / added |
 | typed fields | any | `ignored: ["fields"]` |
 | `operation` + `operation_id` | no purchase | applied, or refused with `invoice_has_title`; a refusal restores nothing |

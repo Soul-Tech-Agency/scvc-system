@@ -44,7 +44,7 @@ pub async fn or_nothing<T: Default>(
         Ok(Err(error)) => error.to_string(),
         Err(late) => late.to_string(),
     };
-    tracing::warn!(%company_id, error = %reason, "an optional read failed and was left out");
+    tracing::warn!(%company_id, read = std::any::type_name::<T>(), error = %reason, "an optional read failed and was left out");
     T::default()
 }
 
