@@ -737,9 +737,11 @@ async fn a_driver_sent_with_another_weight_enters_at_once_and_the_weight_waits()
     );
 }
 
+type DriverChange = (fn(&mut RegisterTicketRequest), Option<&'static str>);
+
 #[tokio::test]
 async fn a_driver_renamed_replaced_or_emptied_at_the_scale_leaves_what_a_person_corrected() {
-    let changes: [(fn(&mut RegisterTicketRequest), Option<&str>); 3] = [
+    let changes: [DriverChange; 3] = [
         (
             |request| request.participants[1].name = "JOSÉ".to_string(),
             Some("JOSÉ"),

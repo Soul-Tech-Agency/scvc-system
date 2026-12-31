@@ -202,7 +202,7 @@ describe("WorkScheduleDialog", () => {
   });
 
   it("says that a schedule with every day at zero ends the expected hours", async () => {
-    serveSchedules([{ starts_on: "2026-03-01", minutes: [480, 0, 0, 0, 0, 0, 0] }]);
+    serveSchedules([{ starts_on: "2026-03-01", minutes: [480, 0, 0, 0, 0, 0, 0], updated_at: UPDATED_AT }]);
     const { user, dialog } = await open("Horário previsto");
     const ends = "Com tudo em 0h00, o previsto deixa de aparecer a partir dessa data.";
     const monday = await dialog.findByLabelText("Segunda");
@@ -262,7 +262,9 @@ describe("WorkScheduleDialog", () => {
     const state = serveSchedules([SINCE_OCTOBER]);
     server.use(
       http.put("/employees/{id}/work-schedules/{starts_on}", ({ response }) => {
-        state.schedules = [{ starts_on: "2026-10-01", minutes: [360, 360, 360, 360, 360, 0, 0] }];
+        state.schedules = [
+          { starts_on: "2026-10-01", minutes: [360, 360, 360, 360, 360, 0, 0], updated_at: UPDATED_AT },
+        ];
         return response(409).json(errorBody("conflict", CONFLICT));
       }),
     );

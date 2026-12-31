@@ -215,7 +215,7 @@ test("puts the ticket in the harvest chosen on it, not in the newest one", async
   await newPartner(world, "Produtor E2E", "producer");
 
   await fillShortTicket(page, /^Soja E2E/);
-  await page.getByRole("button", { name: /^Mais dados/ }).click();
+  await expect(page.getByRole("button", { name: /^Mais dados/ })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("combobox", { name: /^Safra/ }).click();
   await page.getByRole("option", { name: /^Safra Anterior/ }).click();
   await checkAccessible(page);

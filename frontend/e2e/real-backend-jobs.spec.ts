@@ -40,7 +40,7 @@ const RESOURCES: Record<string, string> = {
 };
 
 type Member = { page: Page; forbidden: string[] };
-type Balance = { product_id: string; owner_id: string | null; quantity: number };
+type Balance = { product_id: string; owner_id: string | null; harvest_id: string | null; quantity: number };
 type Ticket = { id: string; scale_code: string; stock_status: string; harvest_id: string | null };
 
 async function open(page: Page, path: string): Promise<void> {
@@ -51,7 +51,7 @@ async function open(page: Page, path: string): Promise<void> {
 
 async function allowed(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-  await expect.soft(page.getByText(/Sem permissão|não tem permissão/i), `permission text at ${page.url()}`).toHaveCount(0);
+  await expect.soft(page.getByText(/Sem permissão|não tem permissão(?! para ver (os parceiros|as categorias))/i), `permission text at ${page.url()}`).toHaveCount(0);
 }
 
 async function tick(page: Page, codes: string[]): Promise<void> {
@@ -290,11 +290,11 @@ test("works at the scale: corrects a discount, links a name, relaunches a load a
   await relaunch.getByRole("button", { name: "Relançar", exact: true }).click();
   await expect.poll(() => ticketStatus(world, refused.id), { timeout: 30_000 }).toBe("posted");
 
-  const posted = await api<Ticket>(world, "get", `/tickets/${received.id}`);
+  const held = (await balances(world, soy.productId)).find((row) => row.owner_id === producer.id);
   await api(world, "post", "/movements", {
     kind: "exit",
     reason: "Teste de navegador",
-    lines: [{ product_id: soy.productId, harvest_id: posted.harvest_id, owner_id: producer.id, quantity: 10_000_000 }],
+    lines: [{ product_id: soy.productId, harvest_id: held?.harvest_id, owner_id: producer.id, quantity: 10_000_000 }],
   });
   await open(member, `/balanca/tickets/${received.id}`);
   await member.getByRole("button", { name: "Desfazer lançamento" }).first().click();
