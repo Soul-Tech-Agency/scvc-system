@@ -35,7 +35,7 @@ fn titles() -> Vec<Value> {
     .collect()
 }
 
-fn page_of(data: Vec<Value>, query: &HashMap<String, String>) -> Json<Value> {
+pub(super) fn page_of(data: Vec<Value>, query: &HashMap<String, String>) -> Json<Value> {
     let number = |key: &str, default: usize| query.get(key).map_or(default, |n| n.parse().unwrap());
     let (page, per_page) = (number("page", 1), number("per_page", 20));
     let total = data.len();
@@ -311,6 +311,25 @@ async fn a_search_reads_the_list_at_most_five_times() {
     assert_eq!(body["data"].as_array().unwrap().len(), 20);
     assert_eq!(body["meta"]["has_more"], true);
     assert_eq!(reads.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_page_the_last_read_fills_comes_and_says_there_is_more() {
+    let server = server_of(many("Frete Silva", 501), Reads::default()).await;
+    let page = |page: usize| json!({ "q": "silva", "per_page": 100, "page": page });
+
+    let (is_error, text) = search(&server, page(5)).await;
+
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["data"].as_array().unwrap().len(), 100);
+    assert_eq!(
+        body["meta"],
+        json!({ "page": 5, "per_page": 100, "has_more": true })
+    );
+    let (is_error, text) = search(&server, page(6)).await;
+    assert!(is_error);
+    assert!(text.contains("Refine a busca."), "{text}");
 }
 
 #[tokio::test]

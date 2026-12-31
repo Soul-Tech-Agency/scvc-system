@@ -29,7 +29,7 @@ use crate::writes::{self, WRITE_TOOLS};
 const ME_TRIES: usize = 3;
 /// The API's page size when none is asked, and its largest.
 const DEFAULT_PAGE: usize = 20;
-const SEARCH_PAGE: usize = 100;
+pub(crate) const SEARCH_PAGE: usize = 100;
 /// The most reads of a list that one text search makes.
 const SEARCH_READS: usize = 5;
 const REFINE: &str = "Refine a busca.";
@@ -588,10 +588,10 @@ impl Assistant {
                 break;
             }
         }
-        if !ended && visible.len() <= wanted {
+        if !ended && visible.len() < wanted {
             return Err(ToolFailure::new(REFINE));
         }
-        let has_more = visible.len() > wanted;
+        let has_more = !ended || visible.len() > wanted;
         let data: Vec<Value> = visible.into_iter().skip(start).take(per_page).collect();
         Ok(json!({
             "data": data,
