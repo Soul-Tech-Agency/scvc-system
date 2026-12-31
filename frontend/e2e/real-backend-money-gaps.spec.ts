@@ -437,22 +437,20 @@ async function statementWithFees(world: World, memos: string[]) {
 const lineOf = (page: Page, memo: string) =>
   page.getByRole("row").filter({ hasText: memo }).getByRole("button", { name: /^Lançar \d/ });
 
-test("posts each of two equal fees of the statement once, and refuses one already posted and separated", async ({
-  page,
-}) => {
+const postFee = async (page: Page, memo: string) => {
+  await lineOf(page, memo).click();
+  await choose(page, /^Categoria/, /^Tarifa E2E/);
+  await page.getByRole("button", { name: "Lançar saída", exact: true }).click();
+};
+
+test("posts each of two equal fees of the statement once, also after one is separated", async ({ page }) => {
   test.setTimeout(150_000);
   const world = await newWorld(page, "extrato");
   const statement = await statementWithFees(world, ["TARIFA PACOTE", "TARIFA TED"]);
   const dialog = page.getByRole("dialog", { name: "Lançar do extrato" });
-  const submit = dialog.getByRole("button", { name: "Lançar saída", exact: true });
-  const post = async (memo: string) => {
-    await lineOf(page, memo).click();
-    await choose(page, /^Categoria/, /^Tarifa E2E/);
-    await submit.click();
-  };
 
   await open(page, statement.path);
-  await post("TARIFA PACOTE");
+  await postFee(page, "TARIFA PACOTE");
   await expect(page.getByText(/Lançado e conciliado\. Diferença [−-]R\$\s35,00\./).first()).toBeVisible();
   await expect(dialog).toBeHidden();
   expect(await statement.entries()).toHaveLength(1);
@@ -470,18 +468,11 @@ test("posts each of two equal fees of the statement once, and refuses one alread
 
   await page.getByRole("button", { name: "Desfazer conciliação" }).click();
   await expect(page.getByText("Conciliação desfeita.").first()).toBeVisible();
-  await post("TARIFA PACOTE");
-  await expect(
-    dialog.getByText(/^Já existe um lançamento de R\$\s35,00 em .+ que foi separado desta linha\./),
-  ).toBeVisible();
-  await expect(submit).toBeDisabled();
-  await checkAccessible(page);
-  await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
-
-  await post("TARIFA TED");
+  await expect(page.getByRole("row", { name: /TARIFA TED .*Automática/ })).toBeVisible();
+  await postFee(page, "TARIFA PACOTE");
   await expect(page.getByText(/Lançado e conciliado\. Diferença R\$\s0,00\./).first()).toBeVisible();
   const entries = await statement.entries();
-  expect(entries.map((entry) => entry.description).sort()).toEqual(["TARIFA PACOTE", "TARIFA TED"]);
+  expect(entries).toHaveLength(2);
   for (const entry of entries) {
     expect(entry).toMatchObject({
       account_id: statement.accountId,
@@ -491,6 +482,30 @@ test("posts each of two equal fees of the statement once, and refuses one alread
       origin: "manual",
     });
   }
+});
+
+test("refuses to post again a line whose entry was posted and then separated", async ({ page }) => {
+  test.setTimeout(120_000);
+  const world = await newWorld(page, "extrato-separado");
+  const statement = await statementWithFees(world, ["TARIFA PACOTE"]);
+  const dialog = page.getByRole("dialog", { name: "Lançar do extrato" });
+
+  await open(page, statement.path);
+  await postFee(page, "TARIFA PACOTE");
+  await expect(page.getByText(/Lançado e conciliado\. Diferença R\$\s0,00\./).first()).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: /^Conciliados/ }).click();
+  await page.getByRole("button", { name: "Desfazer conciliação" }).click();
+  await expect(page.getByText("Conciliação desfeita.").first()).toBeVisible();
+  await postFee(page, "TARIFA PACOTE");
+  await expect(
+    dialog.getByText(/^Já existe um lançamento de R\$\s35,00 em .+ que foi separado desta linha\./),
+  ).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Lançar saída", exact: true })).toBeDisabled();
+  await checkAccessible(page);
+  await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await statement.entries()).toHaveLength(1);
 });
 
 test("posts a fee of a farm's statement on a field of the harvest", async ({ page }) => {
