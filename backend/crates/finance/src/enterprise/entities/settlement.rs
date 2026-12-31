@@ -397,7 +397,6 @@ impl Settlement {
         self.no_money_moved = true;
     }
 
-    #[cfg(test)]
     pub fn is_removed(&self) -> bool {
         self.deleted_at.is_some()
     }
