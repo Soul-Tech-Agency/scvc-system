@@ -739,7 +739,9 @@ describe("leaving a new observation", () => {
     expect(await screen.findByRole("alertdialog", { name: "Sair antes de terminar de salvar?" })).toBeInTheDocument();
     held.open();
 
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}`));
+    await waitFor(() =>
+      expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}?setor=${SECTOR_ID}`),
+    );
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(leave).not.toHaveBeenCalled();
     act(() => leavePage(leave));
@@ -765,6 +767,23 @@ describe("EditObservationPage", () => {
     await user.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}`));
     expect(bodies).toEqual([{ text: "Goteira consertada" }]);
+  });
+
+  it.each<[string, string, string]>([
+    ["saving", " grande", "Salvar"],
+    ["canceling", "", "Cancelar"],
+  ])("goes back with the round's sector and tab when %s", async (_, typed, button) => {
+    server.use(
+      http.get("/observations/{id}", ({ response }) => response(200).json({ data: anObservation() })),
+      http.patch("/observations/{id}", ({ response }) => response(200).json({ data: anObservation() })),
+    );
+    renderPage(<EditObservationPage id={OBSERVATION_ID} />, { searchParams: "?setor=shop&ver=todos" });
+    const text = await screen.findByLabelText("O que você viu ou fez");
+    if (typed) await userEvent.type(text, typed);
+    await userEvent.click(screen.getByRole("button", { name: button }));
+    await waitFor(() =>
+      expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}?setor=shop&ver=todos`),
+    );
   });
 
   it("asks for the sector of an observation made on a routine", async () => {

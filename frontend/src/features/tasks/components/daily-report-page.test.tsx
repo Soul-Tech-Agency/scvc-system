@@ -1,4 +1,4 @@
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
@@ -42,6 +42,7 @@ type RunData = components["schemas"]["ReportRoutineData"];
 const TODAY = "2026-10-17";
 const FUTURE = "A data não pode ser no futuro.";
 const NOBODY = "Ninguém registrou vistoria neste dia.";
+const NO_CONNECTION = "Sem conexão com o servidor. Confira a internet e tente de novo.";
 
 function reported(overrides: Partial<ReportedData> = {}): ReportedData {
   return {
@@ -116,6 +117,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  onlineManager.setOnline(true);
   focusManager.setFocused(undefined);
   vi.useRealTimers();
 });
@@ -424,6 +426,28 @@ describe("DailyReportPage", () => {
     held.open();
     expect(await screen.findByText("Relatório de 18/10/2026")).toBeInTheDocument();
     expect(screen.getByText(NOBODY)).toBeInTheDocument();
+  });
+
+  it("says that there is no connection instead of loading for ever, and reads today once it is back", async () => {
+    const asked = serve();
+    onlineManager.setOnline(false);
+    renderPage();
+    expect(await screen.findByText(NO_CONNECTION)).toBeInTheDocument();
+    expect(screen.queryByText("Carregando…")).not.toBeInTheDocument();
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText(NOBODY)).toBeInTheDocument();
+    expect(screen.queryByText(NO_CONNECTION)).not.toBeInTheDocument();
+    expect(asked).toEqual([TODAY]);
+  });
+
+  it("says it over the day that was open when another one is asked without connection", async () => {
+    serve();
+    const { container } = renderPage();
+    await screen.findByText(NOBODY);
+    act(() => onlineManager.setOnline(false));
+    await userEvent.click(screen.getByRole("button", { name: "Dia anterior" }));
+    expect(await screen.findByText(NO_CONNECTION)).toBeInTheDocument();
+    expect(container.querySelector('[aria-busy="true"]')).toHaveTextContent(NOBODY);
   });
 
   it("shows the API's message with Tentar de novo, and keeps what it has when reading again fails", async () => {

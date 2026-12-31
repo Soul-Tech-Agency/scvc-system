@@ -1,4 +1,7 @@
+import { focusManager } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
+
+import { todayInBrasilia } from "@/lib/period";
 
 const TICK_MS = 60_000;
 
@@ -33,4 +36,17 @@ function snapshot(): number {
 
 export function useNow(): number {
   return useSyncExternalStore(subscribe, snapshot, () => 0);
+}
+
+function subscribeToDay(listener: () => void): () => void {
+  const stopClock = subscribe(listener);
+  const stopFocus = focusManager.subscribe(listener);
+  return () => {
+    stopClock();
+    stopFocus();
+  };
+}
+
+export function useToday(): string {
+  return useSyncExternalStore(subscribeToDay, todayInBrasilia, todayInBrasilia);
 }

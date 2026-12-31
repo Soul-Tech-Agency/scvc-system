@@ -195,6 +195,17 @@ describe("ObservationPage", () => {
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
+  it("takes the round's sector and tab along to the edit page, so that the way back is still there after it", async () => {
+    setLocation(`/tarefas/observacoes/${OBSERVATION_ID}`, "setor=shop&ver=todos");
+    serveObservation(anObservation({ situation: "severe", opened_task: null }));
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    const edit = `/tarefas/observacoes/${OBSERVATION_ID}/editar?setor=shop&ver=todos`;
+    expect(await screen.findByRole("link", { name: "Editar" })).toHaveAttribute("href", edit);
+    expect(screen.getByRole("link", { name: "Abrir tarefa" })).toHaveAttribute("href", `${edit}#tarefa`);
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    expect(await screen.findByRole("menuitem", { name: "Editar" })).toHaveAttribute("href", edit);
+  });
+
   it.each<[string, string, string[]]>([
     ["on an ordinary opening", "", ["observation:create", "observation:read"]],
     ["to who can't open it", "setor=shop", ["observation:read"]],
