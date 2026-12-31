@@ -205,6 +205,22 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
             .transpose()
     }
 
+    async fn purchase_of_note(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        linked: Option<Uuid>,
+    ) -> Result<Option<fiscal::PurchaseRef>, UseCaseError> {
+        let found =
+            finance::find_purchase_of_note(&self.pool, company_id, invoice_id, linked).await?;
+        Ok(found.map(|purchase| fiscal::PurchaseRef {
+            id: purchase.id,
+            purchased_on: purchase.purchased_on,
+            status: purchase.status,
+            opened_from_note: purchase.opened_from_note,
+        }))
+    }
+
     async fn payroll_titles(
         &self,
         company_id: Uuid,
@@ -590,6 +606,53 @@ mod tests {
         assert!(other_company.is_empty());
     }
 
+    async fn purchase_row(pool: &PgPool, company_id: Uuid) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.purchases
+               (id, company_id, producer_id, product_id, quantity, purchased_on, status, created_at)
+             VALUES ($1, $2, $3, $4, 1000, DATE '2026-10-13', 'pending', now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test]
+    async fn the_purchase_a_note_is_linked_to_is_told_by_company(pool: PgPool) {
+        finance::migrate(&pool).await.unwrap();
+        let (company_id, note) = (Uuid::now_v7(), Uuid::now_v7());
+        let purchase = purchase_row(&pool, company_id).await;
+        let directory = FinanceOperationDirectory::new(pool);
+
+        let mut found = Vec::new();
+        for (company, linked) in [
+            (company_id, Some(purchase)),
+            (company_id, None),
+            (Uuid::now_v7(), Some(purchase)),
+        ] {
+            found.push(
+                directory
+                    .purchase_of_note(company, note, linked)
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        let told = fiscal::PurchaseRef {
+            id: purchase,
+            purchased_on: NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
+            status: "pending".to_string(),
+            opened_from_note: false,
+        };
+        assert_eq!(found, [Some(told), None, None]);
+    }
+
     struct Seeded {
         company_id: Uuid,
         category_id: Uuid,
@@ -895,19 +958,7 @@ mod tests {
         let other_company = Uuid::now_v7();
         let sale = sale_row(&pool, company_id, "pending", None, None).await;
         let other_sale = sale_row(&pool, other_company, "pending", None, None).await;
-        let purchase = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO finance.purchases
-               (id, company_id, producer_id, product_id, quantity, purchased_on, status, created_at)
-             VALUES ($1, $2, $3, $4, 1000, DATE '2026-10-13', 'pending', now())",
-        )
-        .bind(purchase)
-        .bind(company_id)
-        .bind(Uuid::now_v7())
-        .bind(Uuid::now_v7())
-        .execute(&pool)
-        .await
-        .unwrap();
+        let purchase = purchase_row(&pool, company_id).await;
         let input_purchase = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO finance.input_purchases

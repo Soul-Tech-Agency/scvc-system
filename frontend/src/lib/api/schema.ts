@@ -16223,6 +16223,7 @@ export interface components {
             duplicatas: components["schemas"]["InvoiceDuplicatasData"] | null;
             link_suggestion: components["schemas"]["LinkSuggestionData"] | null;
             protocol: components["schemas"]["InvoiceProtocolData"] | null;
+            purchase?: components["schemas"]["InvoicePurchaseData"] | null;
             purge_on_removal: boolean;
             /** Format: date-time */
             signature_kept_at: string | null;
@@ -16318,6 +16319,18 @@ export interface components {
              * @example 100
              */
             status: number;
+        };
+        InvoicePurchaseData: {
+            /** Format: uuid */
+            id: string;
+            /** @description Registered from this note, which links to nothing else until the purchase is canceled. */
+            opened_from_note: boolean;
+            /** Format: date */
+            purchased_on: string;
+            /** @example priced */
+            status: string;
+        } | {
+            hidden: boolean;
         };
         InvoiceTicketBody: {
             data: components["schemas"]["InvoiceTicketData"];
@@ -54478,7 +54491,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`); the `Idempotency-Key` already saved another note, or one changed since for a caller without `invoice:read` (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`) */
+            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`); the `Idempotency-Key` already saved another note, or one changed since for a caller without `invoice:read` (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54717,7 +54730,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, link suggestion and scale ticket (null without `ticket:read`) */
+            /** @description The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, purchase, link suggestion and scale ticket (null without `ticket:read`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54947,7 +54960,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), or invalid data (`invalid`, with `field`) */
+            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55593,7 +55606,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The note has a purchase (`invoice_has_purchase`, with `purchase_id`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
+            /** @description The note has a purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;

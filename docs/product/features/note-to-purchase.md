@@ -202,7 +202,7 @@ Rules: [Titles from a note](../../../backend/crates/finance/docs/titles-from-fis
 | was removed, or doesn't exist in the company | 404 `not_found` |
 
   The account from a note has these refusals already, except the first: for a note with a purchase it keeps answering `invoice_operation_has_title`, now also in the moment before the link arrives.
-- **AC-42** Given N with such a purchase, then its page shows "Ver a compra" and offers neither action, and N can't be linked to anything else nor unlinked by hand (`invoice_has_purchase`).
+- **AC-42** Given N with such a purchase, then its page shows "Ver a compra" and offers neither action, and, when the purchase was started from it, N can't be linked to anything else nor unlinked by hand (`invoice_has_purchase`). A purchase N was linked to by hand is still changed or undone in "Editar", because it may be the wrong one (*proposed*).
 - **AC-43** Given that purchase reversed ("Estornar compra", after any payment on its account is reversed, as today), then N offers both actions again, and what is started takes the old link's place; today a link to a reversed purchase still refuses the account. A purchase left `Reverted` (undone with a payment still on its account) keeps its note.
 - **AC-44** Given two people registering a purchase from N at once, then one is saved, and the other gets `invoice_has_purchase`, "Ver a compra" (`purchase:read`), and keeps what was typed. The same when one registers the purchase while another creates the account from N or links N by hand: the first to save wins, and there are never two.
 

@@ -38,7 +38,7 @@ pub use application::queries::contract_print::{
     ContractPrintModality, ContractPrintPick, ContractPrintPricing,
 };
 pub use application::queries::fiscal_note::{
-    FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
+    FiscalNotePurchase, FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
 };
 pub use application::queries::operation::OperationKind;
 pub use application::queries::partner_open_items::PartnerOpenItems;
@@ -61,7 +61,7 @@ pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::contract_print::{find_contract_for_print, search_contracts_for_print};
 pub use infra::database::export::{export_company_page, export_sharing, export_statements_page};
 pub use infra::database::fiscal_note_titles::{
-    find_matching_operations, find_title_by_fiscal_invoice,
+    find_matching_operations, find_purchase_of_note, find_title_by_fiscal_invoice,
 };
 pub use infra::database::installment_backfill::{
     InstallmentBackfill, backfill_installment_companies, installments_without_company,

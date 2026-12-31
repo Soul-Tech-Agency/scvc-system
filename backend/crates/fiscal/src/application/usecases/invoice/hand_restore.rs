@@ -8,7 +8,7 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::file_content::file_bytes;
-use super::update::{FinanceTitleGuard, HAS_TITLE};
+use super::update::FinanceTitleGuard;
 use crate::application::gateways::note_reader::NoteReader;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::import_repository::{
@@ -225,7 +225,7 @@ pub async fn restore_removed(
     }
     let guard = FinanceTitleGuard {
         finance: sources.finance.clone(),
-        company_id,
+        actor,
     };
     match sources
         .invoices
@@ -239,12 +239,6 @@ pub async fn restore_removed(
         .await?
     {
         NoteOutcome::Written { .. } => {}
-        NoteOutcome::TitleHeld => {
-            return Err(UseCaseError::Domain(DomainError::Rule {
-                code: "invoice_has_title",
-                message: HAS_TITLE.to_string(),
-            }));
-        }
         NoteOutcome::KeyTaken
         | NoteOutcome::Gone
         | NoteOutcome::Stale

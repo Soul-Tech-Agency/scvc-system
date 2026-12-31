@@ -6,7 +6,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `FinanceDirectory` | `claim_sale(company_id, sale_id, version)`: takes the sale as it was read, just before its note is sent (false when it changed); `sales(company_id, ids)`: the sale's `version`, buyer, product, quantity, items, value, date, ticket, freight, receivable installments, `status` (as `finance` stores it: `pending`, `priced`, `canceled`, or `reverted`), and `fully_priced`; a note is issued only for a sale `priced` and fully priced (`sale_not_priced`); `operation_ids(company_id, kind, ids)`: which purchases, sales, input purchases, or freights exist; `matching_operations(company_id, queries, visibility)`: for each note's partner, total and date, the operations that match (see Link suggestion in `docs/import.md`) | `finance::claim_sale_version`, `finance::find_sales`, `finance::find_operation_ids` and `finance::find_matching_operations` |
+| `FinanceDirectory` | `claim_sale(company_id, sale_id, version)`: takes the sale as it was read, just before its note is sent (false when it changed); `sales(company_id, ids)`: the sale's `version`, buyer, product, quantity, items, value, date, ticket, freight, receivable installments, `status` (as `finance` stores it: `pending`, `priced`, `canceled`, or `reverted`), and `fully_priced`; a note is issued only for a sale `priced` and fully priced (`sale_not_priced`); `operation_ids(company_id, kind, ids)`: which purchases, sales, input purchases, or freights exist; `matching_operations(company_id, queries, visibility)`: for each note's partner, total and date, the operations that match (see Link suggestion in `docs/import.md`); `purchase_of_note(company_id, invoice_id, linked)`: the purchase registered from the note that still holds it, else the one it is linked to (`linked`) | `finance::claim_sale_version`, `finance::find_sales`, `finance::find_operation_ids`, `finance::find_matching_operations` and `finance::find_purchase_of_note` |
 | `PartnerDirectory` | `details(company_id, ids)`: name, document (`None` when the partner has no CPF/CNPJ, ADR 0026), state registration, and address | `party::find_partner_details` |
 | `CompanyDirectory` | `documents(ids)`: the companies' documents | `party::find_companies` |
 | `ProductCatalog` | `find(company_id, ids)`: name, unit, and category | `inventory::find_products` |
@@ -45,6 +45,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Event | Source module | What it does |
 |---|---|---|
 | `CompanyPurged` | `party` | deletes the company's bucket folder `fiscal/<company_id>/` (`delete_prefix`), then purges all of the company's fiscal data, notes included: they went to the owner in the company's data export first (see `crates/data_export/CLAUDE.md`); a bucket failure stops before any row and the event is tried again |
+| `PurchaseRegistered` | `finance` | links the note it names, if any, to that purchase (see The purchase registered from a note in `docs/invoices.md`) |
 
 ## Tables
 

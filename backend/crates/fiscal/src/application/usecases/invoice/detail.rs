@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::ticket::{TicketView, ticket_of};
 use super::today_brasilia;
 use crate::application::ports::finance_directory::{
-    FinanceDirectory, MatchQuery, OperationRef, TitleRef,
+    FinanceDirectory, MatchQuery, OperationRef, PurchaseRef, TitleRef,
 };
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -21,6 +21,7 @@ use crate::application::usecases::link_suggestion::{link_suggestions, or_nothing
 use crate::application::usecases::unique;
 use crate::enterprise::entities::correction::{InvoiceCorrection, in_force};
 use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::value_objects::invoice::InvoiceOperation;
 
 pub const DUPLICATAS_READ: &str = "read";
 pub const NOT_CHECKED: &str = "not_checked";
@@ -28,6 +29,12 @@ pub const NOT_CHECKED: &str = "not_checked";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TitleView {
     Visible(TitleRef),
+    Hidden,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PurchaseView {
+    Visible(PurchaseRef),
     Hidden,
 }
 
@@ -61,6 +68,7 @@ pub struct InvoiceDetail {
     pub protocol: Option<Protocol>,
     pub duplicatas: Option<Duplicatas>,
     pub title: Option<TitleView>,
+    pub purchase: Option<PurchaseView>,
     pub link_suggestion: Option<OperationRef>,
     pub ticket: Option<TicketView>,
     pub purge_on_removal: bool,
@@ -101,6 +109,29 @@ fn title_view(actor: &Actor, title: TitleRef) -> TitleView {
         TitleView::Visible(title)
     } else {
         TitleView::Hidden
+    }
+}
+
+/// The purchase opened from the note, or the one the note is linked to.
+pub async fn purchase_of(
+    finance: &dyn FinanceDirectory,
+    invoice: &Invoice,
+) -> Result<Option<PurchaseRef>, UseCaseError> {
+    let linked = match invoice.operation() {
+        Some(InvoiceOperation::Purchase(id)) => Some(id),
+        _ => None,
+    };
+    finance
+        .purchase_of_note(invoice.company_id(), invoice.id(), linked)
+        .await
+}
+
+/// Who doesn't read purchases only learns that the note has one, while it holds the note.
+fn purchase_view(actor: &Actor, purchase: PurchaseRef) -> Option<PurchaseView> {
+    if actor.has("purchase:read") {
+        Some(PurchaseView::Visible(purchase))
+    } else {
+        purchase.holds_its_note().then_some(PurchaseView::Hidden)
     }
 }
 
@@ -199,7 +230,9 @@ pub async fn load_detail(
         .title_by_fiscal_invoice(company_id, invoice.id())
         .await?
         .map(|title| title_view(actor, title));
-    let suggestion = if title.is_none() {
+    let purchase = purchase_of(sources.finance, invoice).await?;
+    let held = purchase.as_ref().is_some_and(PurchaseRef::holds_its_note);
+    let suggestion = if title.is_none() && !held {
         or_nothing(
             company_id,
             link_suggestion(sources, actor, invoice, details),
@@ -229,6 +262,7 @@ pub async fn load_detail(
         }),
         duplicatas: Some(duplicatas),
         title,
+        purchase: purchase.and_then(|purchase| purchase_view(actor, purchase)),
         link_suggestion: suggestion,
         ticket,
         purge_on_removal: retention_ended && sources.retention_purge,

@@ -57,9 +57,15 @@ What only an issued note has. Exists only inside an `Invoice`.
 
 ## Linking a note
 
-- `PATCH /invoices/{id}` links, changes, or undoes the link in one transaction, with or without typed fields: the note's month, the lock that a bill made from the note also takes (`crates/finance/docs/titles-from-fiscal-notes.md`), the question to `finance` (422 `invoice_has_title` while that bill lives), and then the note's row. Attaching, importing, and restoring a note with a link take them in this order too: in another one, two writes of the same note would wait for each other. An edit of typed fields alone never writes the link, so it can't undo one made meanwhile.
+- `PATCH /invoices/{id}` links, changes, or undoes the link in one transaction, with or without typed fields: the note's month, the lock that a bill or a purchase made from the note also takes (`crates/finance/docs/titles-from-fiscal-notes.md`), the questions to `finance` (422 `invoice_has_purchase` while the purchase registered from the note holds it, and 422 `invoice_has_title` while that bill lives), and then the note's row. Attaching, importing, and restoring a note with a link take them in this order too: in another one, two writes of the same note would wait for each other. An edit of typed fields alone never writes the link, so it can't undo one made meanwhile.
 - `expected_operation_id` is the operation the person saw, `null` for none. When the note has another one by then, nothing is saved (409 `conflict`). Without it, the last one to save wins. Sending the link the note already has changes nothing and answers 200.
 - An operation may have several notes: a purchase delivered in loads has one for each, and a note that replaces another is linked to the same purchase. So a second note is never refused, only warned about: the suggestion leaves out an operation that has a note (`docs/import.md`), and `GET /invoices` with `operation` and `operation_id` tells the screen which notes it has. A wrong link is corrected in "Editar".
+
+## The purchase registered from a note
+
+- `PurchaseRegistered` names the note a purchase was registered from (`fiscal_invoice_id`), and the note is then linked to it, in the place of a link to another purchase (#154, AC-17 and AC-43). A link to a bill, a sale, a freight, or an input purchase stays: the log says so, and the note's page still shows the purchase. The link moves no stock, and no month is asked: the purchase was accepted before (AC-35). Nothing changes when the note was removed, already has this link, or the purchase was canceled before its message arrived, so a late message never takes the place of the next purchase.
+- Until it is `canceled`, that purchase holds the note, also while its link is on the way: the note can only be linked to it, and not unlinked (422 `invoice_has_purchase`). One left `reverted`, with a payment still on its bill, keeps its note. A purchase linked by hand holds the note only against opening another one: its link is still changed or undone in "Editar" (*proposed*). Removing the note is never refused.
+- The get shows `purchase { id, purchased_on, status, opened_from_note }`: the purchase registered from the note, or the one it is linked to, also a canceled one; `null` without one. Who has no `purchase:read` gets `{ hidden: true }`, and `null` once it is canceled.
 
 ## The note's scale ticket
 
@@ -76,7 +82,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 - The producer is the partner, not removed, with the issuer's document. The hour, the natureza da operação, and the items come from the stored XML, read again: `items_state` is `none` without an XML, and `unreadable` when the file is gone or altered or an item is odd. None of these refuses the note; an outage of the storage is 502.
 - With only one item: the product is the only one of category `grain` with its NCM; the quantity (grams) and the price of a sack of 60 kg (cents, rounded half up) come from an item in KG, in TON, or in SC when the note's own kilograms say 60 to a sack, within a hundredth of a sack (a note gives its sacks with two decimals). Any other unit leaves both empty.
 - `ticket_id` is the note's ticket, for who has `ticket:read`; one removed at the scale is left out. `late` marks a note recorded after its month was closed: the purchase opens with today.
-- Refused, in this order: a CT-e, a note issued here, or one whose issuer is the company (422 `invalid`, field `fiscal_invoice_id`); a note already used: linked to a purchase (`invoice_has_purchase`, with `purchase_id`), with a bill made from it (`invoice_has_title`), linked to a bill (`invoice_linked_to_title`) or to a sale, a freight, or an input purchase (`invoice_operation_has_title`); a closed month (`period_closed`: the one a late note was recorded in, or the note's own); and an entry note of another company (`fiscal_note_is_entry`).
+- Refused, in this order: a CT-e, a note issued here, or one whose issuer is the company (422 `invalid`, field `fiscal_invoice_id`); a note already used: with a purchase not canceled, registered from it or linked by hand (`invoice_has_purchase`), with a bill made from it (`invoice_has_title`), linked to a bill (`invoice_linked_to_title`) or to a sale, a freight, or an input purchase (`invoice_operation_has_title`); a closed month (`period_closed`: the one a late note was recorded in, or the note's own); and an entry note of another company (`fiscal_note_is_entry`).
 
 ## Usecases
 
@@ -88,6 +94,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 | invoice update | owner or `invoice:update` | only a `Received` one: the linked operation (see Linking a note), and the typed fields when there is no XML |
 | invoice tie ticket / untie ticket | owner, or `invoice:update` with `ticket:read` | only a `Received` one: see The note's scale ticket |
 | invoice purchase draft | owner, or `purchase:create` with `invoice:read` | only a `Received` one of another issuer: see The purchase a note fills |
+| invoice link purchase | the system, on `PurchaseRegistered` | see The purchase registered from a note |
 | invoice remove | owner or `invoice:delete` | only a `Received` one |
 | invoice purge | owner only | only a `Received` one; issued notes are never deleted while the company exists |
 
@@ -103,7 +110,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 | `invoice_read_from_xml` | 422 | Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa. | update of the typed fields of a note with an XML |
 | `conflict` | 409 | Esta nota já foi ligada. Atualize para ver. / A ligação desta nota foi desfeita. Atualize para ver. | update whose `expected_operation_id` is no longer the note's operation |
 | `ticket_has_invoice` | 422 | Este ticket já está ligado à nota 4820. | tying a ticket that another note has |
-| `invoice_has_purchase` | 422 | Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra. | opening a purchase from a note linked to one; `purchase_id` is that purchase |
+| `invoice_has_purchase` | 422 | Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra. | opening a purchase from a note that has one not canceled; linking a note elsewhere, or unlinking it, while the purchase registered from it holds it; `purchase_id` is that purchase, only for who has `purchase:read` |
 | `fiscal_note_is_entry` | 422 | Esta é uma nota de entrada de outra empresa e não abre uma compra. Se ela comprou de você, registre a venda. | opening a purchase from an entry note of another company |
 
 ## Tables

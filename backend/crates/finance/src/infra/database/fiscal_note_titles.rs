@@ -15,7 +15,7 @@ use super::competence::closed_among;
 use super::title_repository::PgTitleRepository;
 use super::unit_of_work::write_title;
 use crate::application::queries::fiscal_note::{
-    FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
+    FiscalNotePurchase, FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
 };
 use crate::application::queries::operation::OperationKind;
 use crate::application::repositories::traits::fiscal_note_title_repository::{
@@ -329,5 +329,28 @@ pub async fn find_title_by_fiscal_invoice(
         kind,
         description,
         payroll,
+    }))
+}
+
+/// `FinanceDirectory::purchase_of_note`: the purchase of a received note, `linked` being the one it
+/// is linked to. No purchase names its note yet, so none answers as opened from it.
+pub async fn find_purchase_of_note(
+    pool: &PgPool,
+    company_id: Uuid,
+    _invoice_id: Uuid,
+    linked: Option<Uuid>,
+) -> Result<Option<FiscalNotePurchase>, RepositoryError> {
+    let row: Option<(Uuid, NaiveDate, String)> = sqlx::query_as(
+        "SELECT id, purchased_on, status FROM finance.purchases WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company_id)
+    .bind(linked)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|(id, purchased_on, status)| FiscalNotePurchase {
+        id,
+        purchased_on,
+        status,
+        opened_from_note: false,
     }))
 }

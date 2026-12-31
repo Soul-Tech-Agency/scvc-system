@@ -346,8 +346,8 @@ pub async fn link(
     Ok(())
 }
 
-/// Taken after the month and before the note's row, everywhere: whoever makes a bill from the note
-/// holds it too, and two orders would leave two writes waiting for each other.
+/// Taken after the month and before the note's row, everywhere: whoever makes a bill or a purchase
+/// from the note holds it too, and two orders would leave two writes waiting for each other.
 pub async fn lock_title_link(
     conn: &mut PgConnection,
     invoice_id: Uuid,
@@ -588,16 +588,10 @@ async fn apply_write(
                 });
             }
             if let Some(operation) = operation {
-                let held = match guard {
-                    Some(guard) => guard.holds_title(*invoice_id).await?,
-                    None => true,
+                let Some(guard) = guard else {
+                    return Err(RepositoryError::Unexpected("a link needs its guard".into()).into());
                 };
-                if held {
-                    return Ok(Applied {
-                        outcome: NoteOutcome::TitleHeld,
-                        event: None,
-                    });
-                }
+                guard.check_link(*invoice_id, Some(*operation)).await?;
                 link(conn, *invoice_id, Some(*operation)).await?;
             }
             if let Some(xml) = xml

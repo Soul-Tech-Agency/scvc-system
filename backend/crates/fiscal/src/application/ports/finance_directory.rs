@@ -119,6 +119,22 @@ pub struct TitleRef {
     pub payroll: bool,
 }
 
+/// The purchase a received note has: the one opened from it, or the one it was linked to by hand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurchaseRef {
+    pub id: Uuid,
+    pub purchased_on: NaiveDate,
+    pub status: String,
+    pub opened_from_note: bool,
+}
+
+impl PurchaseRef {
+    /// A canceled purchase lets its note go; one undone with a payment still on its bill doesn't.
+    pub fn holds_its_note(&self) -> bool {
+        self.status != "canceled"
+    }
+}
+
 #[async_trait]
 pub trait FinanceDirectory: Send + Sync {
     async fn sales(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<SaleInfo>, UseCaseError>;
@@ -151,6 +167,15 @@ pub trait FinanceDirectory: Send + Sync {
         company_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<Option<TitleRef>, UseCaseError>;
+
+    /// The purchase opened from the note, while it holds it, before `linked`, the one the note is
+    /// linked to.
+    async fn purchase_of_note(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        linked: Option<Uuid>,
+    ) -> Result<Option<PurchaseRef>, UseCaseError>;
 
     async fn payroll_titles(
         &self,

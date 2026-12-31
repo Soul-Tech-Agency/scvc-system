@@ -19,7 +19,7 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 | `POST /invoice-imports/{id}/files` | upload one file (multipart `file`); same bytes in the batch answer 200 with the existing row; a zip answers 202 |
 | `PATCH` / `DELETE /invoice-imports/{id}/files/{file_id}` | PDF fields or key (A5); discard a row |
 | `POST /invoice-imports/{id}/confirm`, `GET …/summary.csv` | confirm with `analysis_sha256` and one item per row; the per-file summary |
-| `GET /invoices/{id}` | adds the A7 detail: `signature_problem`, `signature_kept_by(_name|_at)`, `protocol`, `duplicatas`, `title` (`{hidden: true}` without `title:read`, or a payroll title without `payroll:read`), `link_suggestion` (owner or `invoice:update`; see Link suggestion), `purge_on_removal` |
+| `GET /invoices/{id}` | adds the A7 detail: `signature_problem`, `signature_kept_by(_name|_at)`, `protocol`, `duplicatas`, `title` (`{hidden: true}` without `title:read`, or a payroll title without `payroll:read`), `purchase` (see The purchase registered from a note in `docs/invoices.md`), `link_suggestion` (owner or `invoice:update`; see Link suggestion), `purge_on_removal` |
 | `GET /invoices/{id}/partner-draft` | the counterpart: the registered partner, or a draft from the stored XML (read again) or from the typed name and document; 422 on an issued note |
 | `POST /invoices` (hand attach) | 201 `{restored: false}`; on a removed key, a member's attach restores it: 200 `{restored: true, ignored}` (A10); a retry with the same `Idempotency-Key`: 200, see Hand attach retries |
 
@@ -55,7 +55,7 @@ The answer shows the restored note to a caller with `invoice:read`, or when its 
 | XML | no XML | added with its details; unverified needs `keep_unverified_signature=true`, else 422 `signature_not_verified` on `xml` with `reason` |
 | PDF | a PDF / none | `ignored: ["pdf"]` / added |
 | typed fields | any | `ignored: ["fields"]` |
-| `operation` + `operation_id` | no link | applied with `invoice_has_title`; a refusal restores nothing |
+| `operation` + `operation_id` | no link | applied, or refused with `invoice_has_title` or `invoice_has_purchase`; a refusal restores nothing |
 
 ## Link suggestion
 
@@ -63,7 +63,7 @@ The answer shows the restored note to a caller with `invoice:read`, or when its 
 
 - **Which:** of the note's partner (registered, not removed), for exactly its total, up to 30 days before or after its date, not canceled or undone, and with no live note. Exactly one, or none. An account is neither suggested nor counted: a note can't be linked to one.
 - **To whom:** whoever may read that kind (`purchase:read`, `input_purchase:read`, `freight:read`, `sale:read`), a member or an integration key. It is asked after counting: two that match are two, also when he may read only one of them.
-- **None** when the note is linked, removed, or already made an account from its duplicatas; on a row that was not imported; on every row of a batch that would get the same operation (two equal notes, one purchase: the person chooses which one is its); and when 20 operations are that near, the most `finance` answers, because there may be others. The answer to one upload or to one `PATCH` of a file doesn't look at the other rows; the batch does.
+- **None** when the note is linked, removed, already made an account from its duplicatas, or is held by the purchase registered from it (the same for who doesn't see purchases); on a row that was not imported; on every row of a batch that would get the same operation (two equal notes, one purchase: the person chooses which one is its); and when 20 operations are that near, the most `finance` answers, because there may be others. The answer to one upload or to one `PATCH` of a file doesn't look at the other rows; the batch does.
 - **Never in the way:** when the search fails, or takes more than 3 seconds, the reason goes to the log and nothing is suggested. The note's page, the batch and the confirm answer as usual.
 
 ## The account from the duplicatas

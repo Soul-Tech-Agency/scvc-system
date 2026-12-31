@@ -12,6 +12,7 @@ pub mod get;
 pub mod hand_restore;
 pub mod issue;
 pub mod issuing;
+pub mod link_purchase;
 pub mod list;
 pub mod maintenance;
 pub mod partner_draft;

@@ -32,7 +32,7 @@ use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::finance_directory::{OperationRef, TitleKind, TitleRef};
 use crate::application::ports::partner_directory::PartnerRef;
 use crate::application::repositories::traits::import_repository::ClaimOutcome;
-use crate::application::usecases::fixtures::{COMPANY_CNPJ, member};
+use crate::application::usecases::fixtures::{self, COMPANY_CNPJ, member};
 use crate::application::usecases::invoice::attach::{
     AttachInvoiceRequest, AttachInvoiceResponse, AttachInvoiceUseCase, AttachOutcome, TypedFields,
 };
@@ -1676,6 +1676,16 @@ async fn an_imported_row_suggests_nothing_while_its_note_can_not_be_linked(pool:
 
     let world = matched_by(world, &purchase, Some(note));
     let with_a_bill = suggestion_in(&world, id).await;
+    let (company_id, supplier) = (world.company_id, supplier());
+    let finance = FakeFinanceDirectory::default()
+        .with_candidate(company_id, supplier.id, 150_000, purchase.clone(), false)
+        .with_purchase(
+            company_id,
+            Some(note),
+            fixtures::purchase(Uuid::now_v7(), "pending", true),
+        );
+    let world = with_finance(world, supplier, finance);
+    let with_a_purchase = suggestion_in(&world, id).await;
     let world = matched_by(world, &purchase, None);
     let free = suggestion_in(&world, id).await;
     link_elsewhere(&world, note).await;
@@ -1692,6 +1702,7 @@ async fn an_imported_row_suggests_nothing_while_its_note_can_not_be_linked(pool:
     let removed = suggestion_in(&world, id).await;
 
     assert_eq!(with_a_bill, Value::Null);
+    assert_eq!(with_a_purchase, Value::Null);
     assert_eq!(free["id"], purchase.id.to_string());
     assert_eq!(linked, Value::Null);
     assert_eq!(removed, Value::Null);

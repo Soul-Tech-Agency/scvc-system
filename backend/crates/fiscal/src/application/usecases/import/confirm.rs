@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use chrono::Utc;
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
@@ -17,7 +16,7 @@ use super::{
 };
 use crate::application::repositories::traits::import_repository::{
     ClaimOutcome, FilePlace, ItemCommit, ItemOutcome, KeyedNote, NoteDetails, NoteFile,
-    NoteOutcome, NoteWrite, TitleGuard, XmlChange,
+    NoteOutcome, NoteWrite, XmlChange,
 };
 use crate::application::usecases::invalid;
 use crate::application::usecases::invoice::attach::{TypedFields, typed_data};
@@ -51,15 +50,6 @@ pub struct ConfirmResponse {
 
 pub struct ConfirmImportUseCase {
     deps: Arc<ImportDeps>,
-}
-
-struct NoGuard;
-
-#[async_trait]
-impl TitleGuard for NoGuard {
-    async fn holds_title(&self, _invoice_id: Uuid) -> Result<bool, UseCaseError> {
-        Ok(true)
-    }
 }
 
 pub fn received_from(data: &NfeData) -> ReceivedData {
@@ -382,7 +372,7 @@ async fn commit(
         let outcome = deps
             .imports
             .commit_item(ItemCommit {
-                guard: Some(&NoGuard),
+                guard: None,
                 company_id: batch.company_id,
                 import_id: batch.id,
                 row: row.clone(),
@@ -400,9 +390,7 @@ async fn commit(
                 write = None;
                 action = None;
             }
-            ItemOutcome::Committed(
-                NoteOutcome::Gone | NoteOutcome::Stale | NoteOutcome::TitleHeld,
-            ) => {
+            ItemOutcome::Committed(NoteOutcome::Gone | NoteOutcome::Stale) => {
                 if write.is_none() {
                     return Ok(row);
                 }

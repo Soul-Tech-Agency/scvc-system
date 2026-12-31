@@ -24,7 +24,7 @@ use crate::application::usecases::invoice::cancel::{
 use crate::application::usecases::invoice::correct::CorrectInvoiceRequest;
 use crate::application::usecases::invoice::correction_file::DownloadCorrectionRequest;
 use crate::application::usecases::invoice::correction_preview::PreviewCorrectionRequest;
-use crate::application::usecases::invoice::detail::{InvoiceDetail, TitleView};
+use crate::application::usecases::invoice::detail::{InvoiceDetail, PurchaseView, TitleView};
 use crate::application::usecases::invoice::download::{DownloadFormat, DownloadInvoiceRequest};
 use crate::application::usecases::invoice::get::GetInvoiceRequest;
 use crate::application::usecases::invoice::hand_restore::{
@@ -467,6 +467,22 @@ pub enum InvoiceTitleData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum InvoicePurchaseData {
+    Visible {
+        id: Uuid,
+        purchased_on: NaiveDate,
+        #[schema(example = "priced")]
+        status: String,
+        /// Registered from this note, which links to nothing else until the purchase is canceled.
+        opened_from_note: bool,
+    },
+    Hidden {
+        hidden: bool,
+    },
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct LinkSuggestionData {
     #[schema(example = "purchase")]
     kind: String,
@@ -604,6 +620,8 @@ pub struct InvoiceDetailData {
     duplicatas: Option<InvoiceDuplicatasData>,
     #[schema(required = true)]
     title: Option<InvoiceTitleData>,
+    /// The one registered from the note, even before its link arrives, or the one linked to it.
+    purchase: Option<InvoicePurchaseData>,
     #[schema(required = true)]
     link_suggestion: Option<LinkSuggestionData>,
     #[schema(required = true)]
@@ -645,6 +663,15 @@ impl InvoiceDetailData {
                     description: title.description,
                 },
                 TitleView::Hidden => InvoiceTitleData::Hidden { hidden: true },
+            }),
+            purchase: detail.purchase.map(|purchase| match purchase {
+                PurchaseView::Visible(purchase) => InvoicePurchaseData::Visible {
+                    id: purchase.id,
+                    purchased_on: purchase.purchased_on,
+                    status: purchase.status,
+                    opened_from_note: purchase.opened_from_note,
+                },
+                PurchaseView::Hidden => InvoicePurchaseData::Hidden { hidden: true },
             }),
             link_suggestion: detail.link_suggestion.map(|operation| LinkSuggestionData {
                 kind: operation.kind.as_str().to_string(),
@@ -807,7 +834,7 @@ fn refused(refusal: AttachRefusal) -> Response {
         (status = 403, description = "Missing `invoice:create` or `invoice_import:create` (`forbidden`), or `operation_id` sent by a caller who may only import (`invoice_link_not_allowed` on `operation_id`; nothing is stored)", body = ErrorBody),
         (status = 404, description = "The linked operation does not exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A note with this access key is already kept (`conflict`), the XML differs from the removed note's (`conflicting_content` on `xml`; nothing is restored), or an integration key sent the key of a removed note (`removed_note_needs_member`)", body = ErrorBody),
-        (status = 422, description = "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`); the `Idempotency-Key` already saved another note, or one changed since for a caller without `invoice:read` (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`); the `Idempotency-Key` already saved another note, or one changed since for a caller without `invoice:read` (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1054,7 +1081,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The note's id")),
     responses(
-        (status = 200, description = "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, link suggestion and scale ticket (null without `ticket:read`)", body = InvoiceDetailBody),
+        (status = 200, description = "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, purchase, link suggestion and scale ticket (null without `ticket:read`)", body = InvoiceDetailBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
@@ -1095,7 +1122,7 @@ pub async fn get(
         (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company, or the linked operation does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another kept note has this access key, or the note or its link was changed by somebody else (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

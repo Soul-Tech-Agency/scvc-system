@@ -892,6 +892,7 @@ mod tests {
     mod linked_ticket_permission;
     mod login_device;
     mod note_purchase_draft;
+    mod note_purchase_link;
     mod note_tickets;
     mod old_exits;
     mod partner_incomplete;

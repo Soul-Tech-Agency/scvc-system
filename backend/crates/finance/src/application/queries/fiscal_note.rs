@@ -47,3 +47,13 @@ pub struct FiscalNoteTitle {
     /// A payroll title (`finance.payroll_titles`).
     pub payroll: bool,
 }
+
+/// The purchase a received note has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FiscalNotePurchase {
+    pub id: Uuid,
+    pub purchased_on: NaiveDate,
+    /// `pending`, `priced`, `canceled` or `reverted`.
+    pub status: String,
+    pub opened_from_note: bool,
+}

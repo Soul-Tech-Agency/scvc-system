@@ -5,7 +5,8 @@ use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::finance_directory::{
-    FinanceDirectory, MatchQuery, OperationMatch, OperationRef, SaleInfo, TitleRef, Visibility,
+    FinanceDirectory, MatchQuery, OperationMatch, OperationRef, PurchaseRef, SaleInfo, TitleRef,
+    Visibility,
 };
 use crate::enterprise::value_objects::invoice::OperationKind;
 
@@ -16,6 +17,7 @@ pub struct FakeFinanceDirectory {
     operations: Vec<(Uuid, OperationKind, Uuid)>,
     candidates: Vec<(Uuid, Uuid, i64, OperationRef, bool)>,
     titles: Vec<(Uuid, Uuid, TitleRef)>,
+    purchases: Vec<(Uuid, Option<Uuid>, PurchaseRef)>,
     failing_to_match: bool,
 }
 
@@ -65,6 +67,17 @@ impl FakeFinanceDirectory {
         title: TitleRef,
     ) -> Self {
         self.titles.push((company_id, invoice_id, title));
+        self
+    }
+
+    /// `opened_from` is the note that `purchase` was opened from.
+    pub fn with_purchase(
+        mut self,
+        company_id: Uuid,
+        opened_from: Option<Uuid>,
+        purchase: PurchaseRef,
+    ) -> Self {
+        self.purchases.push((company_id, opened_from, purchase));
         self
     }
 
@@ -175,6 +188,23 @@ impl FinanceDirectory for FakeFinanceDirectory {
             .iter()
             .find(|(company, invoice, _)| *company == company_id && *invoice == invoice_id)
             .map(|(_, _, title)| title.clone()))
+    }
+
+    async fn purchase_of_note(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        linked: Option<Uuid>,
+    ) -> Result<Option<PurchaseRef>, UseCaseError> {
+        let mut own = self
+            .purchases
+            .iter()
+            .filter(|(company, _, _)| *company == company_id);
+        let opened = own
+            .clone()
+            .find(|(_, note, purchase)| *note == Some(invoice_id) && purchase.holds_its_note());
+        let found = opened.or_else(|| own.find(|(_, _, purchase)| Some(purchase.id) == linked));
+        Ok(found.map(|(_, _, purchase)| purchase.clone()))
     }
 
     async fn payroll_titles(

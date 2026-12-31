@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 
@@ -351,8 +351,8 @@ pub trait InvoiceRepository: Send + Sync {
     ) -> Result<(), RepositoryError>;
 
     /// Saves what a person changed in a received note: its data when `typed`, and its link when it
-    /// comes with the `guard`, asked under the lock that a bill made from the note also takes.
-    /// `expected` is the operation the person saw (`check_expected_link`).
+    /// comes with the `guard`, asked under the note's lock. `expected` is the operation the person
+    /// saw (`check_expected_link`).
     async fn save_received(
         &self,
         invoice: &Invoice,
@@ -361,6 +361,17 @@ pub trait InvoiceRepository: Send + Sync {
         expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), UseCaseError>;
+
+    /// Saves the link of a received note to the purchase opened from it, whatever its month; false
+    /// when `entry` was already handled. A conflict when the note is gone or its operation is no
+    /// longer `previous`.
+    async fn link_purchase(
+        &self,
+        invoice: &Invoice,
+        previous: Option<Uuid>,
+        entry: &InboxEntry,
+        action: &ActionPerformed,
+    ) -> Result<bool, UseCaseError>;
 
     async fn ticket(
         &self,
