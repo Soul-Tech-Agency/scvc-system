@@ -36544,7 +36544,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The sale for future delivery a received note belongs to, read from its XML; all empty for any other note, or without a readable XML",
+            "description": "The sale for future delivery a received note belongs to, and the company's side, read from its XML; any other note has only the side, and one without a readable XML has nothing",
             "content": {
               "application/json": {
                 "schema": {
@@ -104939,6 +104939,7 @@
         "type": "object",
         "required": [
           "kind",
+          "company_role",
           "invoice_note",
           "link_suggestion",
           "another_input_purchase"
@@ -104947,6 +104948,14 @@
           "another_input_purchase": {
             "type": "boolean",
             "description": "The two notes are in different purchases of inputs"
+          },
+          "company_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "By the XML: `recipient`, `issuer`, or `null` when neither is this company",
+            "example": "recipient"
           },
           "invoice_note": {
             "oneOf": [

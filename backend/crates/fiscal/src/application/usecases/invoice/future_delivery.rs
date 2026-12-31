@@ -1,14 +1,16 @@
 use std::slice;
 use std::sync::Arc;
 
-use shared_kernel::nfe::{self, FutureDelivery, NfeData, NoteDirection};
+use shared_kernel::nfe::{self, CompanyRole, FutureDelivery, NfeData, NoteDirection};
 use shared_kernel::storage::FileStorage;
+use shared_kernel::value_objects::Document;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::detail::purchase_of;
 use super::file_content::file_bytes;
 use super::payroll::{ensure_visible, hidden_by_payroll};
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::{FinanceDirectory, PurchaseRef};
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::link_suggestion::read_permission;
@@ -146,6 +148,8 @@ pub struct FutureDeliveryRequest {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FutureDeliveryView {
     pub notes: SaleNotes,
+    /// The company's side, by the documents in the XML of any note.
+    pub company_role: Option<CompanyRole>,
     /// The purchase that the invoice note is in, for a trip note that is in none.
     pub link_suggestion: Option<InvoiceOperation>,
     /// The two notes are in different purchases of inputs.
@@ -160,6 +164,7 @@ pub struct FutureDeliveryResponse {
 pub struct FutureDeliveryUseCase {
     invoices: Arc<dyn InvoiceRepository>,
     finance: Arc<dyn FinanceDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
     storage: Arc<dyn FileStorage>,
 }
 
@@ -167,11 +172,13 @@ impl FutureDeliveryUseCase {
     pub fn new(
         invoices: Arc<dyn InvoiceRepository>,
         finance: Arc<dyn FinanceDirectory>,
+        companies: Arc<dyn CompanyDirectory>,
         storage: Arc<dyn FileStorage>,
     ) -> Self {
         Self {
             invoices,
             finance,
+            companies,
             storage,
         }
     }
@@ -193,6 +200,9 @@ impl FutureDeliveryUseCase {
         ensure_visible(finance, actor, &note).await?;
         let mut data = FutureDeliveryView::default();
         if let Some((read, xml)) = kept_note(invoices, storage, company_id, note.id()).await? {
+            let documents = self.companies.documents(&[company_id]).await?;
+            let documents: Vec<Document> = documents.into_values().collect();
+            data.company_role = nfe::company_role(&read, &documents);
             data.notes = sale_notes(invoices, storage, company_id, &read, xml).await?;
         }
         let named = match data.notes.invoice_note.as_ref().and_then(|found| found.id) {
@@ -268,6 +278,7 @@ mod tests {
     use shared_kernel::value_objects::PAYROLL_READ;
 
     use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::ports::finance_directory::{OperationRef, TitleKind, TitleRef};
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
@@ -366,6 +377,9 @@ mod tests {
             FutureDeliveryUseCase::new(
                 Arc::new(self.invoices),
                 Arc::new(self.finance),
+                Arc::new(
+                    FakeCompanyDirectory::default().with(self.trip.company_id(), COMPANY_CNPJ),
+                ),
                 Arc::new(InMemoryFileStorage::default()),
             )
             .handle(actor, FutureDeliveryRequest { id: self.trip.id() })
@@ -699,6 +713,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_side_of_the_company_comes_from_the_xml_of_any_note() {
+        let company_id = Uuid::now_v7();
+        for (issuer, recipient, role) in [
+            (SUPPLIER_CNPJ, COMPANY_CNPJ, Some(CompanyRole::Recipient)),
+            (COMPANY_CNPJ, SUPPLIER_CNPJ, Some(CompanyRole::Issuer)),
+            (SUPPLIER_CNPJ, OTHER_CNPJ, None),
+        ] {
+            let bytes = xml(&nfe_key(issuer, T), issuer, recipient, "10000.00", 1, "");
+
+            let seen = World::new(note(company_id, T, None), &bytes, &[])
+                .seen()
+                .await;
+
+            assert_eq!(seen.company_role, role, "{issuer} {recipient}");
+            assert_eq!(seen.notes, SaleNotes::default());
+        }
+    }
+
+    #[tokio::test]
     async fn a_note_of_a_salary_is_only_shown_to_who_sees_salaries() {
         let salary = Uuid::now_v7();
         let bill = Some(InvoiceOperation::Title(salary));
@@ -764,6 +797,7 @@ mod tests {
             let usecase = FutureDeliveryUseCase::new(
                 Arc::new(invoices),
                 Arc::new(FakeFinanceDirectory::default()),
+                Arc::new(FakeCompanyDirectory::default()),
                 storage.clone(),
             );
             let id = trip.id();

@@ -38,6 +38,7 @@ const byValue = {
 
 const ordinary: FutureDelivery = {
   kind: null,
+  company_role: "recipient",
   invoice_note: null,
   link_suggestion: null,
   another_input_purchase: false,
