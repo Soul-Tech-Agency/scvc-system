@@ -18,6 +18,7 @@ const MAX_PARTS: usize = 10_000;
 const SIGNED_FOR: Duration = Duration::from_secs(60 * 60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const PART_TIMEOUT: Duration = Duration::from_secs(300);
 const ENCRYPTION_HEADER: &str = "x-amz-server-side-encryption";
@@ -420,7 +421,19 @@ impl FileStorage for S3FileStorage {
             .bucket
             .get_object(Some(&self.credentials), key)
             .sign(SIGNED_FOR);
-        let response = send("GetObject", self.client.get(url)).await?;
+        let answer = send("GetObject", self.client.get(url));
+        let response = tokio::time::timeout(ANSWER_TIMEOUT, answer)
+            .await
+            .map_err(|elapsed| {
+                tracing::warn!(
+                    service = SERVICE,
+                    operation = "GetObject",
+                    timeout = true,
+                    connect = false,
+                    "file storage request failed"
+                );
+                gateway(elapsed)
+            })??;
         if response.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -989,6 +1002,18 @@ mod tests {
             storage(address, 10).get(KEY).await,
             Err(UseCaseError::Gateway { .. })
         ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_get_that_gets_no_answer_in_five_seconds_is_a_gateway_error() {
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let storage = storage(silent.local_addr().unwrap(), 10);
+        let started = tokio::time::Instant::now();
+
+        let error = storage.get(KEY).await.unwrap_err();
+
+        assert!(matches!(error, UseCaseError::Gateway { .. }));
+        assert_eq!(started.elapsed().as_secs(), 5);
     }
 
     #[tokio::test]
