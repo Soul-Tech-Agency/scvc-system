@@ -30,7 +30,12 @@ export const MESSAGES = {
   amount: "Informe o valor da compra.",
   reason: "Informe por que não escolheu o menor preço.",
   cancelReason: "Informe o motivo do cancelamento.",
+  bill: "Preencha, ou deixe os três em branco.",
 };
+
+export const BILL_FIELDS = ["partner_id", "category_id", "due_on"] as const;
+
+export type BillValues = Record<(typeof BILL_FIELDS)[number], string>;
 
 const length = (text: string) => [...text.trim()].length;
 

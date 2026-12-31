@@ -2,7 +2,7 @@
 
 **Route:** none (a dialog opened from the quotes table of the request's page, `purchase-request.md`, from its status block, and, for the purchase without a quote, from the list's row menu, `purchase-requests.md`) · **Layout:** App · **Users:** the buyer (office clerk), the owner · **Permission to open:** owner or `quote:update` (choosing, buying, and undoing all follow it) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/procurement/docs/choosing-and-buying.md` (Settings, Choosing the store, Buying, Errors), `backend/crates/procurement/docs/requests-and-quotes.md` (Value objects). Feature: `docs/product/features/purchase-requests-and-quotes.md`. Contract: `procurement_purchase_request_choose`, `procurement_purchase_request_buy`. Patterns: `design-system.md` 6.4, 7.1, 7.5, 8, 9.
+Rules: `backend/crates/procurement/docs/choosing-and-buying.md` (Settings, Choosing the store, Buying, Errors), `backend/crates/procurement/docs/requests-and-quotes.md` (Value objects), `backend/crates/finance/docs/purchase-request-expenses.md` (the bill). Features: `docs/product/features/purchase-requests-and-quotes.md`; `docs/product/features/bought-order-bill.md` (#181, the bill in the same window). Contract: `procurement_purchase_request_choose`, `procurement_purchase_request_buy`, `finance_title_register`. Patterns: `design-system.md` 6.4, 7.1, 7.5, 8, 9.
 
 ## Purpose
 
@@ -17,6 +17,35 @@ Say which store the purchase went to, and why when it was not the cheapest. One 
 | **Escolher loja sem cotação** | the company requires approval; the request has no quote; it is Aguardando or Não aprovado | the store, the value of the purchase | the request is Aguardando aprovação (AC-8c) |
 
 The page decides the face from the request's status, whether it has quotes, and the company's rule (`GET /procurement/settings`); the dialog never offers a choice between "buy now" and "send for approval", nor between "with" and "without a quote". Where the faces start: the two "sem cotação" faces from the status block of Aguardando and of Não aprovado without quotes (`purchase-request.md`) and from the list's row menu; the others from the row buttons of the quotes table.
+
+## The bill in the same window (#181, slice 1)
+
+- **Where:** the three buying faces ("Marcar compra", "loja aprovada", "sem cotação"), from the list, the request's page and a task alike. Not in the two "Escolher loja" faces, and not for a request of a stock product (slice 2).
+- **Who:** `title:create`, with `purchase_request:read`, `partner:read` and `category:read` (the fields and the reread need them). Without one of them the window is the one above, without the block.
+- **What:** the group "Conta a pagar (opcional)", after the other fields, with "Fornecedor", "Categoria" and "Vencimento" empty. The three are optional together: all or none. Nothing is guessed from the store, which is a name typed by hand; "Fornecedor" only opens searching it. The block is the one exception to the four fields of a dialog (6.4).
+- **It creates** one conta a pagar of one installment, of the value bought, with the description of "Lançar despesa" (`expense-from-request.md`). Several installments, card, or already paid: "Lançar despesa".
+- **The purchase never waits for the bill.** They are two calls, `buy` and then `POST /titles`; a refused bill leaves the request Comprado, in "Falta lançar".
+- **A connection that falls is never read as a refusal.** In `buy`, with the three filled, the window reads the request again and goes on to the bill when it is bought exactly as sent (store, value, date and who bought). In the bill, it reads the request until the expense is there (12 times, half a second apart) before saying that the bill is missing. The same reading follows a bill that was saved, so the page already shows the expense.
+- The lists are read again only after the bill, so the bell doesn't announce "Falta lançar" for a bill that is being created.
+
+```
+| Data da compra                 Quem comprou                  |
+| [ 14/10/2026 ] [cal]           [ Ana                    ]    |
+|                                                              |
+| Conta a pagar (opcional)                                     |
+| Com os três preenchidos, a conta é criada junto. Sem eles, o |
+| financeiro é avisado para lançar.                            |
+| Fornecedor                                                   |
+| [ Loja Exemplo Ltda                                     v ]  |
+| Categoria                      Vencimento                    |
+| [ Material de uso         v ]  [ 10/11/2026 ] [cal]          |
+| Deixar os três em branco                                     |
+|                                                              |
+| Ao marcar, o pedido passa para Comprado e a conta a pagar de |
+| R$ 410,00 é criada junto.                                    |
+```
+
+The last sentence is the one of today until the three are filled with a valid date and the value is known. "Deixar os três em branco" is there while one of them is filled: a chosen category can't be emptied in its own field.
 
 ## The contract (`choosing-and-buying.md`, Choosing the store and Buying)
 
@@ -107,11 +136,11 @@ There is no summary of prices, no `Alert` about the cheapest store, and no reaso
 
 "Marcar compra, loja aprovada": the title is "Marcar compra (Loja C)?", the summary line adds "Aprovada por {nome} em {data}.", there is no alert and no reason, and the fields are the date and who bought. For an approved store that came without a quote the summary shows the store and the value only.
 
-Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Data da compra" and "Quem comprou" stacked, the footer stacked with the confirm on top.
+Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Data da compra" and "Quem comprou" stacked, "Categoria" and "Vencimento" too, the footer stacked with the confirm on top.
 
 ## Components
 
-`Dialog` (`sm:max-w-lg`), `Alert`, `Field`, `Textarea`, `NameInput`, `MoneyInput`, `DateInput`, `Money`, `Button`, `Spinner`.
+`Dialog` (`sm:max-w-lg`), `Alert`, `Field`, `FieldSet`, `Textarea`, `NameInput`, `MoneyInput`, `DateInput`, `PartnerCombobox`, `Money`, `Button`, `Spinner`. The `CategorySelect` belongs to `finance`: the three routes hand it over (`renderCategory`).
 
 ## Fields
 
@@ -122,6 +151,9 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 | Valor da compra | `MoneyInput` (7.1), above zero; helper "O valor de toda a compra, não o preço de uma unidade." | the two "sem cotação" faces | empty | "Informe o valor da compra." (empty or R$ 0,00) | `amount` (cents, above zero) |
 | Data da compra | `DateInput` (7.5) | "Marcar compra" in its three forms and "loja aprovada" | today in Brasília time | "Informe a data da compra." · "Data inválida. Use dd/mm/aaaa." · "A data da compra não pode ser futura." | `bought_on` |
 | Quem comprou | `NameInput` (suggestions from `GET /purchase-requests/person-names?search=`); the same person is typed the same way | the same | the logged member's name (`GET /me`); editable | "Informe quem comprou." | `bought_by` |
+| Fornecedor | `PartnerCombobox`, suppliers first, opening with the store's name in the search; "Cadastrar parceiro" opens in another tab, with nothing of the request in the address | the group "Conta a pagar (opcional)" | empty | "Preencha, ou deixe os três em branco." | `partner_id` of the bill |
+| Categoria | `CategorySelect`, expense categories | the same | empty | the same | `category_id` of the bill |
+| Vencimento | `DateInput`; a past date is accepted | the same | empty | the same · "Data inválida. Use dd/mm/aaaa." | the installment's `due_on` |
 
 - **The reason is asked when the store's total is above `lowest_total`** (`quotes[].lowest` is false) among two quotes or more, and only then: the cheapest store needs no explanation, so the dialog has no field for it. A tie marks each cheapest store, and each of them is a "menor preço". With a single quote, or without a quote, there is nothing to compare and the dialog never asks for a reason.
 - **Focus** goes to the reason when it is there, to "Loja" in the "sem cotação" faces, otherwise to "Data da compra" (for "Escolher loja" with the cheapest store there is no field, and focus goes to the confirm button).
@@ -133,6 +165,8 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 | Action | What it does | Call |
 |---|---|---|
 | Marcar compra (submit; Enter, not inside the reason) | closes; toast "Compra marcada."; the page shows the request answered by the API (Comprado) and moves focus to the status block | `POST /purchase-requests/{id}/buy` with `quote_id` (or, without a quote, `store_name` and `amount`), `reason` (when asked), `bought_on`, `bought_by`, and `version` (`procurement_purchase_request_buy`) |
+| Marcar compra, with the three filled | the same, and the bill; toast "Compra marcada e conta criada."; the page shows "Despesa lançada" with "Ver a conta a pagar" | the same, then `POST /titles` with `purchase_request_id`, `purchase_request_version` (the one `buy` answered) and an `Idempotency-Key` (`finance_title_register`) |
+| Deixar os três em branco | empties the supplier, the category and the due date, and moves focus to "Fornecedor" | none |
 | Escolher loja | closes; toast "Loja escolhida." with the notice sentence above; the page shows Aguardando aprovação | `POST /purchase-requests/{id}/choose` with `quote_id` (or `store_name` and `amount`), `reason` (when asked), and `version` (`procurement_purchase_request_choose`) |
 | Voltar / Esc | closes; what was typed is lost without asking | none |
 
@@ -149,7 +183,10 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 | 404 `not_found` (the quote was removed meanwhile) | `Alert` destructive with the API's message and "Atualizar" |
 | 409 `conflict` | the same `Alert` with "Atualizar" |
 | 403 `forbidden` | toast with the API's message; the permissions are refreshed (section 8) |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays with what was typed |
+| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays with what was typed. With the bill filled, only after the reread says that the request wasn't bought |
+| One or two of the bill's fields filled | "Preencha, ou deixe os três em branco." under each empty one; nothing is saved, the purchase included |
+| The bill refused (closed month, a payroll category, an equal bill, another person's expense saved meanwhile, no permission) or not saved because the connection fell | the dialog closes and the request is Comprado, in "Falta lançar"; error toast "A compra foi marcada, mas a conta não foi criada: {API's message}" with the button "Lançar despesa" (`/financeiro/contas-a-pagar/nova?pedido={id}`), where an equal bill is confirmed |
+| The connection fell and the request can't be read again either | the same, with "A compra foi marcada, mas não foi possível saber se a conta foi criada: {message}" |
 | Success | the toasts above |
 
 ## Responsive
@@ -163,6 +200,7 @@ As under Layout. The footer stacks below 640 px (6.4). The date field opens the 
 - The reason's required state is in its label ("Por que não escolheu o menor preço?") and its error; nothing depends on color.
 - "Valor da compra" has its helper tied by `aria-describedby`, so a screen reader hears that it is the whole purchase and not a unit price.
 - With an amount in the settings, the last sentence of "Compra sem cotação" is `role="status"`, so the change to the approval is heard while the value is typed.
+- "Conta a pagar (opcional)" is a `fieldset` whose legend says that it is optional and whose text is tied to it; its three fields are not marked as required. With the block on the screen, the last sentence is `role="status"`, so the change to "a conta a pagar de R$ 410,00 é criada junto" is heard.
 - Focus returns to the button that opened the dialog, unless it is gone (it then goes to the status block's heading).
 
 ## Acceptance criteria covered
@@ -177,6 +215,10 @@ As under Layout. The footer stacks below 640 px (6.4). The date field opens the 
 | AC-8b (with quotes, a store that wasn't quoted: "Escolha uma das cotações do pedido.") | the face is not offered over existing quotes; the 422 `quote_id` state |
 | AC-8c (approval on, no quotes: Aguardando aprovação; approved; another store or value: `choice_not_approved`; "Desfazer escolha" back to Aguardando) | "Escolher loja sem cotação"; "loja aprovada" |
 | AC-11a (the notice to the approvers, except whoever chose) | the notice sentence |
+| #181 AC-1 to AC-5 (the three fields, empty; all or none; not for who can't create bills) | "The bill in the same window"; Fields |
+| #181 AC-6, AC-7 (a refused bill leaves the purchase; the connection falls; pressed twice) | the bill's states; the rereads |
+| #181 AC-8 (undoing a purchase with a bill) | as today: `cancel-and-undo-dialogs.md` |
+| #181 AC-9 (the list, the request's page and a task; never when only choosing) | "Where" |
 
 ## Open points
 

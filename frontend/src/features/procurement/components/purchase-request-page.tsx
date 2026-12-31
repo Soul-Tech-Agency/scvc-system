@@ -46,6 +46,7 @@ import { REQUESTS_PATH, editRequestHref, historyHref, productHref, taskHref, tas
 import { lockedLine, statusBlock, type BlockVariant } from "../lib/status-block";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ApprovalDialog } from "./approval-dialog";
+import type { RenderCategory } from "./bill-fields";
 import { CancelRequestDialog, UndoDialog } from "./cancel-and-undo-dialogs";
 import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
@@ -512,12 +513,14 @@ function RequestView({
   request,
   launched,
   timedOut,
+  renderCategory,
   onArrived,
   onRefresh,
 }: {
   request: PurchaseRequest;
   launched: boolean;
   timedOut: boolean;
+  renderCategory: RenderCategory | undefined;
   onArrived: () => void;
   onRefresh: () => void;
 }) {
@@ -683,6 +686,7 @@ function RequestView({
         face={opened?.kind === "buy" ? opened.face : "buy"}
         approvalFrom={opened?.kind === "buy" ? opened.approvalFrom : null}
         open={dialogOpen && opened?.kind === "buy"}
+        renderCategory={renderCategory}
         onOpenChange={changeOpen}
         onDone={() => afterAction()}
         onRefresh={refreshAll}
@@ -731,7 +735,7 @@ function RequestSkeleton() {
   );
 }
 
-export function PurchaseRequestPage({ id }: { id: string }) {
+export function PurchaseRequestPage({ id, renderCategory }: { id: string; renderCategory?: RenderCategory }) {
   const canRead = useCan("purchase_request:read");
   const queryClient = useQueryClient();
   const [expense, setExpense] = useQueryState("despesa", parseAsString);
@@ -766,6 +770,7 @@ export function PurchaseRequestPage({ id }: { id: string }) {
       request={request.data}
       launched={launched}
       timedOut={timedOut}
+      renderCategory={renderCategory}
       onArrived={onArrived}
       onRefresh={() => {
         restart();

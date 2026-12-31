@@ -5,6 +5,7 @@ import { useState } from "react";
 import { usePurchaseRequest } from "../api/purchase-requests";
 import type { FreePurchase } from "../lib/approval";
 import { ApprovalDialog } from "./approval-dialog";
+import type { RenderCategory } from "./bill-fields";
 import { CancelRequestDialog } from "./cancel-and-undo-dialogs";
 import { ChooseBuyDialog } from "./choose-buy-dialog";
 import { QuoteDialog } from "./quote-dialog";
@@ -15,7 +16,15 @@ export type RowAction =
 
 export type OpenedRowAction = RowAction & { seq: number };
 
-function LoadedDialogs({ action, onClose }: { action: RowAction; onClose: () => void }) {
+function LoadedDialogs({
+  action,
+  renderCategory,
+  onClose,
+}: {
+  action: RowAction;
+  renderCategory: RenderCategory | undefined;
+  onClose: () => void;
+}) {
   const request = usePurchaseRequest(action.id);
   const [open, setOpen] = useState(true);
   const data = request.data ?? null;
@@ -34,6 +43,7 @@ function LoadedDialogs({ action, onClose }: { action: RowAction; onClose: () => 
           face={action.purchase.face}
           approvalFrom={action.purchase.approvalFrom}
           open={shown}
+          renderCategory={renderCategory}
           onOpenChange={changeOpen}
           onRefresh={refresh}
           onCloseAutoFocus={closed}
@@ -49,7 +59,15 @@ function LoadedDialogs({ action, onClose }: { action: RowAction; onClose: () => 
   }
 }
 
-export function RowDialogs({ action, onClose }: { action: OpenedRowAction | null; onClose: () => void }) {
+export function RowDialogs({
+  action,
+  renderCategory,
+  onClose,
+}: {
+  action: OpenedRowAction | null;
+  renderCategory: RenderCategory | undefined;
+  onClose: () => void;
+}) {
   if (!action) return null;
-  return <LoadedDialogs key={action.seq} action={action} onClose={onClose} />;
+  return <LoadedDialogs key={action.seq} action={action} renderCategory={renderCategory} onClose={onClose} />;
 }

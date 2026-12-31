@@ -12,6 +12,8 @@ A request that was bought has to become an expense in the finance module. The cl
 
 **There are two kinds of expense and either is valid for any request** (the user's decision; `finance` checks nothing against the item): an **input purchase** puts the items into the stock, a **plain payable** does not. Gasoline poured into the farm's tank is an input purchase, because it enters the stock; gasoline put straight into a car is a plain payable, because it does not. The screen **suggests the input purchase when the request names a stock product and the payable when it does not**, says in its own words when each fits, and lets the clerk switch.
 
+**A bill may be born with the purchase** (#181, `choose-buy-dialog.md`): who buys gives the supplier, the category and the due date there. This hand-off is for what is still missing, for several installments, card or already paid, and for the inputs.
+
 Why the finance forms and not a new one: the expense follows `finance`'s rules and permissions exactly as today (AC-26). Nothing in the finance forms changes except what a request fills and shows.
 
 ## The flow
@@ -41,6 +43,7 @@ flowchart TD
 |---|---|
 | The request's page, block "A despesa" | the button "Lançar despesa" (the suggested kind) and, beside it, the `link` button of the other kind: "Lançar como conta a pagar" or "Lançar como compra de insumos" (`purchase-request.md`) |
 | The list's row menu | the item "Lançar despesa" (the suggested kind; `purchase-requests.md`) |
+| The notice of a purchase whose bill was not created | "Lançar despesa" opens the payable's form (`choose-buy-dialog.md`) |
 | The list, filtered by "Falta lançar" | the clerk's queue: each row opens the request or launches directly |
 | The bell | the card "Falta lançar a despesa" leads to that list, with every period (`design-system.md`, app shell, Avisos) |
 

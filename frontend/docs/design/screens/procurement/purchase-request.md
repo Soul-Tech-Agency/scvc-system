@@ -255,6 +255,8 @@ Drawn for a request that is Comprado, or that has an expense (the expense is kep
 
 **Which kind is suggested, and who sees what.** The finance module accepts either kind for any request: the input purchase enters the stock, the payable does not. The page **suggests the input purchase when the request names a stock product** (`product_id`) and the payable otherwise (`finance`, "Either kind, for any request"); the person may switch with the `link` button, and the text above says when each fits. "Lançar despesa" is the suggested kind when the member may register it, otherwise the other kind when he may; the `link` button shows only the other kind and only when he may register it too. With neither permission (`input_purchase:create`, `title:create`) nothing is drawn (AC-26). All of it also needs the request in Comprado with `pending_expense` true and `purchase_request:read` (he is on the page). The routes are `/financeiro/compras-de-insumos/nova?pedido={id}` and `/financeiro/contas-a-pagar/nova?pedido={id}` (`expense-from-request.md`).
 
+**Created with the purchase (#181).** Who buys may give the supplier, the category and the due date in the window of the purchase (`choose-buy-dialog.md`): the request then arrives here Comprado and with "Despesa lançada", without passing through "Falta lançar".
+
 **Undoing.** The expense is undone in the finance module: the payable is removed (`title.md`), or the purchase of supplies is canceled (`input-purchase.md`). The request then shows "Despesa desfeita" (AC-24). An input purchase reverted because its payable was already settled stays the request's expense, as its payable does. The value shown follows a payable's new total, and the state follows its payments.
 
 ### O pedido
@@ -309,7 +311,7 @@ A link, for an owner or `change_record:read`, to `/auditoria/alteracoes?entidade
 |---|---|---|
 | Open the page | loads the request with its quotes; the rule of approval | `GET /purchase-requests/{id}` (`procurement_purchase_request_get`), `GET /procurement/settings` (`procurement_settings_get`) |
 | Adicionar cotação; Corrigir cotação; Remover cotação | the dialog / the confirmation | `POST /purchase-requests/{id}/quotes`, `PATCH` and `DELETE …/quotes/{quote_id}` (`procurement_quote_register`, `_update`, `_remove`); see `quote-dialog.md` |
-| Escolher loja; Marcar compra (with or without a quote) | the dialog | `POST /purchase-requests/{id}/choose`, `POST …/buy`; see `choose-buy-dialog.md` |
+| Escolher loja; Marcar compra (with or without a quote) | the dialog | `POST /purchase-requests/{id}/choose`, `POST …/buy` (and `POST /titles`, with the bill); see `choose-buy-dialog.md` |
 | Aprovar; Não aprovar | the dialog | `POST …/approve`, `POST …/reject`; see `approval-dialog.md` |
 | Desfazer escolha; Desfazer compra; Cancelar pedido | the confirmations | `POST …/undo-choice`, `POST …/undo-buy`, `POST …/cancel`; see `cancel-and-undo-dialogs.md` |
 | Lançar despesa; Lançar como conta a pagar; Lançar como compra de insumos | goes to the finance form with the request | none; see `expense-from-request.md` |
