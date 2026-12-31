@@ -6,7 +6,8 @@ import { RECONCILIATION_TEXTS } from "./texts";
 export const MAX_SUGGESTIONS = 10;
 export const MAX_MATCH_ITEMS = 50;
 export const ENTRY_DESCRIPTION_MAX = 200;
-const CPF_OR_CNPJ = /(^|\D)(\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?!\d)/g;
+const CPF_OR_CNPJ =
+  /(^|\D)(\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}\/[0-9A-Z]{4}-\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?!\d)/gi;
 
 export type Selection = { lines: ReadonlySet<string>; transactions: ReadonlySet<string> };
 

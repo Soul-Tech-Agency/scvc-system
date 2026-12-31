@@ -389,7 +389,7 @@ export const RECONCILIATION_TEXTS = {
 
 export const POST_TEXTS = {
   open: "Lançar",
-  openLine: (date: string, cents: number) => `Lançar ${date}, ${formatMoney(cents)}`,
+  openLine: (date: string, cents: number, memo: string) => `Lançar ${date}, ${formatMoney(cents)}, ${memo}`,
   title: "Lançar do extrato",
   line: (account: string, date: string, cents: number) =>
     `${account} · ${date} · ${cents < 0 ? "Saída" : "Entrada"} de ${formatMoney(Math.abs(cents))}`,
