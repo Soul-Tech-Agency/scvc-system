@@ -29,10 +29,10 @@ import {
 } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
-import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/formatters";
 import { productUnitSymbol } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { movementKeys } from "@/lib/records/movements";
+import { INPUT_PURCHASE_UNDO_ASKS_REASON, movementKeys } from "@/lib/records/movements";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
 import {
@@ -82,6 +82,8 @@ export const INPUT_PURCHASE_TEXTS = {
   entriesDone: "O estoque registrou as entradas.",
   awaiting: "Aguardando o estoque: as entradas ainda não foram registradas. Costuma levar poucos segundos.",
   canceledText: "Esta compra foi cancelada e não gera conta a pagar. As entradas dela foram estornadas no estoque.",
+  canceledUnreceivedText:
+    "Esta compra foi cancelada e não gera conta a pagar. Nada dela tinha entrado no estoque.",
   revertedText:
     "O estoque estornou as entradas desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la.",
   seeTitle: "Ver a conta a pagar",
@@ -98,6 +100,12 @@ export const INPUT_PURCHASE_TEXTS = {
     `Se digitou errado, ${
       canRedo ? "estorne a compra" : "peça a quem pode estornar a compra e registrar de novo"
     }: as entradas dela saem do estoque juntas, o financeiro cancela a compra e a conta a pagar fica como Estornada. O estoque só estorna se ainda tiver tudo o que entrou. Para mudar as parcelas ou a categoria da conta, edite a conta.`,
+  fixRegisteredWithReason: (canRedo: boolean) =>
+    `Se digitou errado, ${
+      canRedo ? "estorne a compra" : "peça a quem pode estornar a compra e registrar de novo"
+    }: tudo o que ela trouxe sai do estoque, a compra fica cancelada e a conta a pagar fica “Estornada”.${
+      canRedo ? " Depois registre de novo." : ""
+    } Para mudar as parcelas ou a categoria da conta, edite a conta.`,
   fixSettled:
     "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
   fixCanceled: "Nada a corrigir: esta compra não vale.",
@@ -113,6 +121,10 @@ export function registeredSentence(purchase: Pick<InputPurchase, "total" | "supp
   return `A compra está registrada: ${formatMoney(purchase.total)} a pagar a ${purchase.supplier_name ?? REMOVED_SUPPLIER_LABEL}.`;
 }
 
+export function undoneText({ at, by_name: name, reason }: NonNullable<InputPurchase["undone"]>): string {
+  return `Estornada${name ? ` por ${name}` : ""} em ${formatDate(at)}${reason ? `: ${reason}` : "."}`;
+}
+
 function hasEntries(page: MovementPage | undefined): boolean {
   return (page?.data ?? []).some((movement) => movement.kind === "entry" && movement.origin === "input_purchase");
 }
@@ -122,7 +134,15 @@ function awaitsGoods(purchase: InputPurchase): boolean {
 }
 
 function expectsEntries(purchase: InputPurchase | undefined): boolean {
-  return purchase?.status === "registered" && !awaitsGoods(purchase);
+  return purchase?.status === "registered" && !purchase.undone && !awaitsGoods(purchase);
+}
+
+function nothingEntered(purchase: InputPurchase): boolean {
+  return purchase.awaits_delivery === true && !purchase.receipts?.length;
+}
+
+function UndoneLine({ purchase }: { purchase: InputPurchase }) {
+  return purchase.undone ? <p className="whitespace-pre-line">{undoneText(purchase.undone)}</p> : null;
 }
 
 function ItemQuantity({ item }: { item: InputPurchaseItem }) {
@@ -327,7 +347,18 @@ function PurchaseStatus({
   if (purchase.status === "canceled") {
     return (
       <StatusBlock variant="default" icon={Ban} title={INPUT_PURCHASE_TEXTS.canceled} headingRef={headingRef}>
-        <p>{INPUT_PURCHASE_TEXTS.canceledText}</p>
+        <p>
+          {nothingEntered(purchase) ? INPUT_PURCHASE_TEXTS.canceledUnreceivedText : INPUT_PURCHASE_TEXTS.canceledText}
+        </p>
+        <UndoneLine purchase={purchase} />
+      </StatusBlock>
+    );
+  }
+  if (purchase.status === "registered" && purchase.undone) {
+    return (
+      <StatusBlock variant="default" icon={Undo2} title={INPUT_PURCHASE_TEXTS.registered} headingRef={headingRef}>
+        <UndoneLine purchase={purchase} />
+        {timedOut ? <StillWaitingNotice who="O financeiro" onRefresh={onRefresh} /> : null}
       </StatusBlock>
     );
   }
@@ -420,7 +451,8 @@ function InputPurchaseView({
   const reversed = useRef(false);
   const [reversing, setReversing] = useState(false);
   const entries = canSeeMovements && !awaitsGoods(purchase) ? hasEntries(movements) : null;
-  const reversible = purchase.status === "registered" && reversibleEntry(movements?.data) !== null;
+  const standing = purchase.status === "registered" && !purchase.undone;
+  const reversible = standing && reversibleEntry(movements?.data) !== null;
   const supplier = purchase.supplier_name ?? REMOVED_SUPPLIER_LABEL;
   const description = [
     supplier,
@@ -508,9 +540,13 @@ function InputPurchaseView({
         <h2 id="como-corrigir" className="text-lg font-semibold">
           {INPUT_PURCHASE_TEXTS.fix}
         </h2>
-        {purchase.status === "registered" ? (
+        {standing ? (
           <>
-            <p className="max-w-prose text-sm">{INPUT_PURCHASE_TEXTS.fixRegistered(canRedo)}</p>
+            <p className="max-w-prose text-sm">
+              {INPUT_PURCHASE_UNDO_ASKS_REASON
+                ? INPUT_PURCHASE_TEXTS.fixRegisteredWithReason(canRedo)
+                : INPUT_PURCHASE_TEXTS.fixRegistered(canRedo)}
+            </p>
             {purchase.title_has_settlements ? (
               <Alert variant="warning" role="status">
                 <TriangleAlert aria-hidden="true" />
@@ -590,6 +626,7 @@ function InputPurchaseLoader({ id }: { id: string }) {
       (data: InputPurchase) =>
         data.status === "registered" &&
         (reversalAsked ||
+          Boolean(data.undone) ||
           (expectsEntries(data) &&
             canSeeMovements &&
             cachedMovements() !== undefined &&
