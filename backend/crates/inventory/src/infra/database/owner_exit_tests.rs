@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::company_negative_tests::{settled, stored};
 use super::harvest_repository::PgHarvestRepository;
 use super::movement_repository::PgMovementRepository;
-use super::owner_exit_repository::PgOwnerExitRepository;
+use super::owner_exit_repository::{COUNT, PgOwnerExitRepository};
 use super::testing::{action, migrate};
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::owner_exit_repository::{
@@ -438,4 +438,61 @@ async fn only_grain_is_read(pool: PgPool) {
 
     assert!(world.exits().await.is_empty());
     assert_eq!(world.count_since(moment(DAY)).await, 0);
+}
+
+/// Half of 80.000 loads are the farm's, one in a hundred undone. To read the plan:
+/// `cargo test -p inventory the_count_of_a_farm_with -- --ignored --nocapture`.
+#[sqlx::test(migrations = false)]
+#[ignore = "a measurement, not a check"]
+async fn the_count_of_a_farm_with_40_000_lines(pool: PgPool) {
+    let world = World::new(&pool).await;
+    sqlx::query(
+        "WITH loads AS (
+           INSERT INTO inventory.movements
+             (id, company_id, kind, origin, origin_id, occurred_at, created_at)
+           SELECT gen_random_uuid(), $1, 'exit', 'ticket', gen_random_uuid(), moment, moment
+           FROM generate_series(now() - interval '500 days', now(), interval '9 minutes') AS moment
+           RETURNING id
+         )
+         INSERT INTO inventory.movement_lines
+           (movement_id, line, company_id, product_id, owner_id, quantity, cost)
+         SELECT id, 1, $1, $2, CASE WHEN row_number() OVER () % 2 = 0 THEN $3::uuid END,
+                -30000000, 0
+         FROM loads",
+    )
+    .bind(world.soybean.company_id())
+    .bind(world.soybean.id())
+    .bind(world.farm)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for statement in [
+        "WITH undone AS (
+           INSERT INTO inventory.movements
+             (id, company_id, kind, origin, origin_id, occurred_at, created_at)
+           SELECT gen_random_uuid(), company_id, 'reversal', 'reversal', id, occurred_at, now()
+           FROM inventory.movements WHERE origin = 'ticket' LIMIT 800
+           RETURNING id, origin_id
+         )
+         INSERT INTO inventory.movement_lines
+           (movement_id, line, company_id, product_id, owner_id, quantity, cost)
+         SELECT undone.id, l.line, l.company_id, l.product_id, l.owner_id, -l.quantity, 0
+         FROM undone JOIN inventory.movement_lines l ON l.movement_id = undone.origin_id",
+        "ANALYZE inventory.movements",
+        "ANALYZE inventory.movement_lines",
+    ] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
+
+    let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN (ANALYZE, BUFFERS) {COUNT}"
+    )))
+    .bind(world.soybean.company_id())
+    .bind(world.farm)
+    .bind(shared_kernel::now() - chrono::TimeDelta::days(7))
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    println!("{}", plan.join("\n"));
 }

@@ -11,6 +11,8 @@ pub struct LinkedMerchant {
     pub name: String,
     pub partner_id: Uuid,
     pub partner_removed: bool,
+    /// That record no longer has the farm's document: its tickets are no longer the farm's.
+    pub document_mismatch: bool,
 }
 
 /// An inbound ticket of the farm's own grain that is in the grain merchant's stock.

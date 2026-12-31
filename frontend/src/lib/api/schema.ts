@@ -14720,7 +14720,7 @@ export interface components {
             truncated: boolean;
         };
         /** @enum {string} */
-        GrainMerchantAccessData: "ok" | "forbidden" | "partner_removed";
+        GrainMerchantAccessData: "ok" | "forbidden" | "partner_removed" | "document_mismatch";
         GrainMerchantBalanceData: {
             grain_merchant: components["schemas"]["GrainMerchantSideData"];
             harvests: components["schemas"]["GrainMerchantHarvestData"][];
@@ -49359,7 +49359,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Per grain merchant linked to the farm, the farm's own inbound tickets in its stock weighed in the period, newest first, at most 100; none for who has no `ticket:read` there (`access` `forbidden`) */
+            /** @description Per grain merchant linked to the farm, the farm's own inbound tickets in its stock weighed in the period, newest first, at most 100. `access` is the first that applies: `partner_removed`, `forbidden` (no `ticket:read` there), `document_mismatch` (the farm's record there no longer has its document), or `ok`, the only one with tickets */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49591,7 +49591,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change (`null` clears the destination, the ticket code, the linked ticket, and the notes); the plantio cannot change, and any other field answers 400 */
+        /** @description Only the fields that change (`null` clears the destination, the ticket code, the linked ticket, and the notes); the plantio cannot change, and any other field answers 400. An integration key always reads `ticket` `null`, so its `null` changes nothing: only a person unlinks the ticket */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateHarvestRecordBody"];

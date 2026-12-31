@@ -101,6 +101,7 @@ The weights filled are what the other colheitas left of the ticket (the colheita
 | No linked cerealista | "Nenhuma cerealista está vinculada a esta fazenda." |
 | No `ticket:read` in the cerealista | "Você não tem permissão para ver os tickets desta cerealista. Peça ao dono da cerealista, ou preencha a colheita à mão." |
 | The farm's partner removed there | "O cadastro da fazenda nesta cerealista foi removido." |
+| The farm's partner has another document there (`document_mismatch`) | "O cadastro da fazenda nesta cerealista está com outro documento." |
 | No ticket in the period | "Nenhum ticket neste período." |
 | More than 100 | "Mostramos só os 100 mais novos. Diminua o período para ver os outros." |
 | The end before the start | "A data final não pode ser antes da inicial." |
@@ -115,7 +116,7 @@ In the saved colheita (edit and read-only), an `Alert` warning when the ticket i
 | Continuar | checks step 1 and goes to step 2 | none |
 | Registrar colheita (submit; Enter, not in the notes) | on 201: toast "Colheita registrada.", back to `/lavoura/colheitas` (or to the plantio's page when the form came from `?plantio=`) | `POST /harvest-records` `{ planting_id, harvested_on, net_grams, final_grams, destination_id?, ticket_code?, notes? }` (`farming_harvest_record_register`) → 201 with the record |
 | Registrar e adicionar outra carga | registers, shows the toast, keeps step 1, clears step 2, and reopens on step 2 | `POST /harvest-records` |
-| Salvar (edit) | sends only the fields that changed; toast "Alterações salvas."; back to the list | `PATCH /harvest-records/{id}` (`farming_harvest_record_update`); `planting_id` cannot change (400 `bad_request`) |
+| Salvar (edit) | sends only what the person changed since the page opened, so a change someone else saved meanwhile stays; a ticket chosen now always goes, even with the same data as the linked one; toast "Alterações salvas."; back to the list | `PATCH /harvest-records/{id}` (`farming_harvest_record_update`); `planting_id` cannot change (400 `bad_request`) |
 | Remover colheita (edit, `field_harvest:delete`) | the confirmation of `harvest-records.md`; toast "Colheita removida." and back to the list | `DELETE /harvest-records/{id}` (`farming_harvest_record_remove`) |
 | Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20 / 6.3); a new one without `field_harvest:read` who didn't come from a plantio goes to `/`, and the list in the breadcrumb is not a link | none |
 

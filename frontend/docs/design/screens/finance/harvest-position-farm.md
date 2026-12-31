@@ -100,16 +100,16 @@ The cerealista's name (`grain_merchant.name`) in `font-medium`, the line's `quan
 | `no_matching_harvest` | "0,00 sc" | "Sem safra correspondente em {cerealista}." (AC-13) |
 | `forbidden` | none (no "—", no zero) | "Para ver o saldo em {cerealista}, peça acesso ao dono." (AC-10) |
 | `partner_removed` | none | "O cadastro da fazenda na cerealista foi removido." (AC-7) |
-| `document_mismatch` (proposal P-3) | the line is not drawn | none |
+| `document_mismatch` (P-3) | none | "O cadastro da fazenda nesta cerealista está com outro documento." |
 
 A linked cerealista whose balance is zero in a matching harvest is an `ok` line: "0,00 sc".
 
 ### Total
 
-Drawn only when two or more lines are drawn and at least one has a number (`ok` or `no_matching_harvest`). Value: the response's top `quantity` (AC-12).
+Drawn only when there are two or more lines and at least one has a number (`ok` or `no_matching_harvest`). Value: the response's top `quantity` (AC-12).
 
-- All drawn lines have a number: "Total".
-- Some drawn line has none (`forbidden`, `partner_removed`): "Total parcial", with the note "Não inclui as cerealistas sem saldo à mostra."
+- All lines have a number: "Total".
+- Some line has none (`forbidden`, `partner_removed`, `document_mismatch`): "Total parcial", with the note "Não inclui as cerealistas sem saldo à mostra."
 
 ### Proposals awaiting the user
 
@@ -119,7 +119,7 @@ These are the safe default the screen is designed with. None is a decided rule, 
 |---|---|---|---|
 | P-1 | A balance below zero is shown as negative and summed as negative | The number with the minus sign (U+2212), `text-destructive`, the hidden word "negativo:" before it (as `inventory/negative-balance.md`); on the line also `Badge` `warning` with `TriangleAlert` "Saldo abaixo de zero" and the sentence "A cerealista registra mais saída do que entrada de grão desta fazenda. Confira com ela." The total keeps its own sign. A balance that reads 0,00 (less than 300 g below zero) isn't marked | nothing |
 | P-2 | A cerealista harvest that overlaps two safras of the farm counts whole in both | Every cerealista harvest is named with its own dates, always (the screen does not detect the overlap), so the member sees that the same grain belongs to a period that goes beyond one safra | `starts_on` and `ends_on` on each item of `harvests` (each has `name`, `starts_on`, `ends_on`, and `quantity`, with no harvest id) |
-| P-3 | Nothing is shown when the partner's document no longer matches the farm's | No line, no name, no number, not in the total, no "Total parcial" for it. If no line is left to draw, the whole block is absent, for the owner too | a line status `document_mismatch` with `quantity: null` and empty `harvests`, checked before any balance is read. The line must not just be left out: an empty `lines` would tell the owner to link a farm that is already linked |
+| P-3 | When the partner's document no longer matches the farm's, the line says so, with no number (default, told to the user on 2026-12-31) | The cerealista's name and "O cadastro da fazenda nesta cerealista está com outro documento.", the same sentence of "Saídas na cerealista" and of the choice of a ticket | a line status `document_mismatch` with `quantity: null` and empty `harvests`, checked before any balance is read. The line must not just be left out: an empty `lines` would tell the owner to link a farm that is already linked |
 
 ## The table
 
@@ -166,7 +166,7 @@ The three blocks load, fail, and are unavailable **on their own** (below). The p
 | No access to the cerealista | `forbidden` | the line's text; the other lines and blocks show |
 | No permission in the farm | no `stock_balance:read` and not owner; or the call answers 403 | heading and "Você não tem permissão para ver o saldo na cerealista." Without the permission the call is not made; on a 403 any number already on screen is removed |
 | Error | the call failed | heading and `Alert` `destructive` "Não foi possível carregar o saldo na cerealista." with "Tentar de novo"; the cards and the contracts stay |
-| All lines hidden | every line is `document_mismatch` (P-3) | the block is not drawn |
+| Farm's record with another document in the cerealista | `document_mismatch` (P-3) | the line's text (above) |
 
 ## Responsive and accessibility
 

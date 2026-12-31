@@ -43,7 +43,7 @@ A farm stores its grain at a cerealista, where the farm is a partner (a producer
 - **AC-4** Given F is not a `Farm` or C is not a `GrainMerchant`, then 422 `invalid_company_kind` ("O vínculo liga uma fazenda a uma cerealista.").
 - **AC-5** Given F already linked to C, then a second link between them answers 409 `company_link_exists` ("Esta fazenda já está vinculada a esta cerealista."); F linked to cerealista D too is allowed.
 - **AC-6** Given a link, when the owner of F or of C removes it, then reads through it stop at once, audited in both companies.
-- **AC-7** Given P removed in C, then the link stays but reads show "O cadastro da fazenda na cerealista foi removido."; given P purged, or F or C purged, then the link is deleted.
+- **AC-7** Given P removed in C, then the link stays but reads show "O cadastro da fazenda na cerealista foi removido."; given P's document is no longer F's, then they show "O cadastro da fazenda nesta cerealista está com outro documento." (default, told to the user on 2026-12-31); given P purged, or F or C purged, then the link is deleted.
 - **AC-8** Given a member of F only, then they see that F is linked to C by C's name, and nothing of C's data.
 
 ### Slice 2: the balance in the farm's harvest position

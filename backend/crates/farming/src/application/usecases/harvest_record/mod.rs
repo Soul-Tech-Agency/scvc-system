@@ -68,7 +68,7 @@ pub struct HarvestRecordDetails {
     pub harvest_id: Option<Uuid>,
     pub harvest_name: Option<String>,
     pub destination_name: Option<String>,
-    /// `None` for an integration key too: it gets nothing of another company.
+    /// `None` for an integration key too.
     pub ticket: Option<TicketDetails>,
 }
 
@@ -163,7 +163,10 @@ impl HarvestRecordDeps {
                 .collect();
             ids.sort();
             ids.dedup();
-            if ids.is_empty() || !self.reads_tickets(actor, merchant).await? {
+            if ids.is_empty()
+                || merchant.document_mismatch
+                || !self.reads_tickets(actor, merchant).await?
+            {
                 continue;
             }
             read.insert(merchant.company_id);
@@ -216,7 +219,9 @@ impl HarvestRecordDeps {
             .linked_to(actor.company_id())
             .await?
             .into_iter()
-            .find(|merchant| merchant.company_id == choice.grain_merchant_id)
+            .find(|merchant| {
+                merchant.company_id == choice.grain_merchant_id && !merchant.document_mismatch
+            })
             .ok_or(UseCaseError::NotFound("ticket"))?;
         if !self.reads_tickets(actor, &merchant).await? {
             return Err(UseCaseError::Forbidden(TICKET_READ));

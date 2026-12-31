@@ -39,6 +39,14 @@ macro_rules! exits_in_period {
     };
 }
 
+pub(super) const COUNT: &str = concat!(
+    "SELECT count(DISTINCT (coalesce(m.origin_id, m.id), m.created_at))
+              FILTER (WHERE m.created_at >= $3),
+            count(DISTINCT (coalesce(m.origin_id, m.id), m.created_at))",
+    exits_of_owner!(),
+    " AND r.id IS NULL"
+);
+
 #[derive(sqlx::FromRow)]
 struct OwnerExitRow {
     occurred_at: DateTime<Utc>,
@@ -123,18 +131,12 @@ impl OwnerExitRepository for PgOwnerExitRepository {
         owner_id: Uuid,
         since: DateTime<Utc>,
     ) -> Result<OwnerExitCount, RepositoryError> {
-        let (recent, standing): (i64, i64) = sqlx::query_as(concat!(
-            "SELECT count(DISTINCT (coalesce(m.origin_id, m.id), m.created_at))
-                      FILTER (WHERE m.created_at >= $3),
-                    count(DISTINCT (coalesce(m.origin_id, m.id), m.created_at))",
-            exits_of_owner!(),
-            " AND r.id IS NULL"
-        ))
-        .bind(company_id)
-        .bind(owner_id)
-        .bind(since)
-        .fetch_one(&self.pool)
-        .await?;
+        let (recent, standing): (i64, i64) = sqlx::query_as(COUNT)
+            .bind(company_id)
+            .bind(owner_id)
+            .bind(since)
+            .fetch_one(&self.pool)
+            .await?;
         Ok(OwnerExitCount { recent, standing })
     }
 }

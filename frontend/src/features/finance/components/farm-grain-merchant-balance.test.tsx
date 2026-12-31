@@ -228,14 +228,15 @@ describe("FarmGrainMerchantBalance lines", () => {
     expect(region.textContent?.includes("Saldo abaixo de zero")).toBe(negative);
   });
 
-  it("never shows a cerealista whose record has another document, nor counts it (P-3)", async () => {
+  it("says that the farm's record there has another document, and calls the total partial (P-3)", async () => {
     serveBalances([central, mismatch], sacks(50_000));
     renderBlock(member);
 
     const region = await block();
-    expect(region).toHaveTextContent("Cerealista Central");
-    expect(region).not.toHaveTextContent("Armazém Cinco");
-    expect(region).not.toHaveTextContent("Total");
+    expect(lineOf("Armazém Cinco")).toHaveTextContent(
+      /^Armazém CincoO cadastro da fazenda nesta cerealista está com outro documento\.$/,
+    );
+    expect(within(region).getByText("Total parcial").closest("p")).toHaveTextContent(/50\.000,00\s*sc/);
   });
 });
 
@@ -284,13 +285,9 @@ describe("FarmGrainMerchantBalance states", () => {
     expect(within(region).queryByRole("link")).toBeNull();
   });
 
-  it.each([
-    { who: "a member without a link (AC-11)", membership: member, lines: [] },
-    { who: "a member when every line is hidden (P-3)", membership: member, lines: [mismatch] },
-    { who: "the owner when every line is hidden (P-3)", membership: undefined, lines: [mismatch] },
-  ])("draws no block for $who", async ({ membership, lines }) => {
-    serveBalances(lines);
-    const { queryClient } = renderBlock(membership);
+  it("draws no block for a member without a link (AC-11)", async () => {
+    serveBalances([]);
+    const { queryClient } = renderBlock(member);
 
     await waitFor(() => expect(queryClient.getQueryCache().getAll()[0]?.state.status).toBe("success"));
     await waitFor(() => expect(queryBlock()).toBeNull());
