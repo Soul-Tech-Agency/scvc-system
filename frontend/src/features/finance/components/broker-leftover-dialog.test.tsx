@@ -131,6 +131,21 @@ it("shows what is left now when a load enters while the window is open, and pass
   await waitFor(() => expect(answer).toHaveBeenCalledWith({ keeps: 4_000, reason: "Saiu", passes: 11_000 }));
 });
 
+it("sends nothing when the bill can't be read again", async () => {
+  serveTitle(() => aBill(10_000, 6_000));
+  const answer = ask(perSack);
+
+  await userEvent.click(await screen.findByRole("radio", { name: "Não pagar" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Saiu");
+  server.use(
+    http.get("/titles/{id}", ({ response }) => response(500).json(errorBody("internal", "Erro inesperado."))),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+  expect(await screen.findByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  expect(answer).not.toHaveBeenCalled();
+});
+
 it.each([
   ["per saca", perSack],
   ["a percentage", percentage],
