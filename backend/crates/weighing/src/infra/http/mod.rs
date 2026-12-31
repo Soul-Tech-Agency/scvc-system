@@ -1639,7 +1639,8 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED, "{manual}");
         let manual_id: Uuid = manual["data"]["id"].as_str().unwrap().parse().unwrap();
         sqlx::query(
-            "UPDATE weighing.ticket_stock SET stock_status = 'posted', stock_movement_id = $2
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'posted', stock_movement_id = $2, stock_rejection = NULL
              WHERE ticket_id = $1",
         )
         .bind(manual_id)
@@ -5031,9 +5032,18 @@ mod tests {
                 "created_by_user_id": api.user_id,
                 "created_by_name": null,
                 "via_assistant": false,
+                "approval": {
+                    "status": "waiting",
+                    "version": 0,
+                    "decided_at": null,
+                    "decided_by_user_id": null,
+                    "decided_by_name": null,
+                    "reason": null,
+                },
             })
         );
-        assert_eq!(data["stock_status"], "requested");
+        assert_eq!(data["stock_status"], "rejected");
+        assert_eq!(data["stock_rejection"], "awaiting_approval");
 
         let id = data["id"].as_str().unwrap();
         let (_, shown) = api
@@ -5111,7 +5121,7 @@ mod tests {
             let (_, shown) = api.owner(Method::GET, &uri, None).await;
             assert_eq!(shown["data"]["manual"]["reason"], "other");
             assert_eq!(shown["data"]["manual"]["reason_text"], "Não informado");
-            assert_eq!(shown["data"]["stock_status"], "requested");
+            assert_eq!(shown["data"]["stock_rejection"], "awaiting_approval");
         }
         let (_, list) = api.owner(Method::GET, "/tickets", None).await;
         assert_eq!(list["meta"]["total"], 2);
@@ -5309,15 +5319,6 @@ mod tests {
         let api = api(&pool).await;
         let id = manual_ticket_id(&api).await;
         let uri = format!("/tickets/{id}");
-        let (_, before) = api.owner(Method::GET, &uri, None).await;
-        assert!(before["data"]["manual"].get("approval").is_none());
-        for change in [
-            "UPDATE weighing.manual_tickets SET approval_required = true",
-            "UPDATE weighing.ticket_stock
-             SET stock_status = 'rejected', stock_rejection = 'awaiting_approval'",
-        ] {
-            sqlx::query(change).execute(&pool).await.unwrap();
-        }
 
         let (_, waiting) = api.owner(Method::GET, &uri, None).await;
         let approval = &waiting["data"]["manual"]["approval"];

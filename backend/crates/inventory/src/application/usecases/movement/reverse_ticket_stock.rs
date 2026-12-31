@@ -349,7 +349,6 @@ mod tests {
     };
     use crate::enterprise::entities::movement::{BalanceKey, MovementDraft, MovementLine};
     use crate::enterprise::entities::product::Product;
-    use crate::enterprise::stock_policy::company_negative;
     use crate::enterprise::value_objects::movement::entry_reversal_acceptance::EntryReversalAcceptance;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
 
@@ -790,7 +789,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accepting_never_takes_the_company_stock_below_zero() {
+    async fn accepting_takes_the_companys_own_grain_below_zero() {
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);
         let (ticket_id, person) = (Uuid::now_v7(), Uuid::now_v7());
@@ -816,17 +815,12 @@ mod tests {
             Arc::new(FakeUndoCheck::default()),
             Arc::new(FakeHarvestClosingDirectory::default()),
         );
-        let undo = || ReverseTicketStockRequest {
+        let undo = ReverseTicketStockRequest {
             asked: Some((person, Utc::now())),
             ..request(ticket_id, posted.id())
         };
 
-        let outcome = usecase.handle(&system(company_id), undo()).await.unwrap();
-        assert_eq!(outcome.data, Outcome::Rejected("insufficient_stock"));
-        assert_eq!(movements.balance(own).0, 50);
-
-        let _next_release = company_negative::switch_on();
-        let outcome = usecase.handle(&system(company_id), undo()).await.unwrap();
+        let outcome = usecase.handle(&system(company_id), undo).await.unwrap();
         assert!(matches!(outcome.data, Outcome::Registered(_)));
         assert_eq!(movements.balance(own).0, -450);
     }

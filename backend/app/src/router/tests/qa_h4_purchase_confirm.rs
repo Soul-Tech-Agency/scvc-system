@@ -245,21 +245,18 @@ async fn qa_h4_the_purchase_flag_does_not_widen_company_stock_or_other_flows(poo
     let company = world.balance_of(None).await;
     assert!(company >= 10_000_000, "company stock {company}");
 
-    // The company's own stock still refuses going below zero, confirmed or not.
-    for confirm in [None, Some(true)] {
+    // The company's own grain still asks for the movement's own confirmation.
+    for confirm in [None, Some(false)] {
         refused_movement(
             &world,
             company_exit(&world, company + 1_000_000, confirm),
-            "insufficient_stock",
+            "negative_balance_unconfirmed",
         )
         .await;
     }
-    refused_movement(
-        &world,
-        world.transfer("sale", None, Some(&joao), company + 1_000_000),
-        "insufficient_stock",
-    )
-    .await;
+    let mut sale = world.transfer("sale", None, Some(&joao), company + 1_000_000);
+    sale["confirm_negative_balance"] = json!(false);
+    refused_movement(&world, sale, "negative_balance_unconfirmed").await;
     // A purchase body never reaches /movements: the flag there is the
     // movement's own, whose partner exit rule is unchanged (ADR 0013).
     assert_eq!(world.balance_of(None).await, company);

@@ -6,7 +6,7 @@ import { api, checkAccessible, grain, newPartner, newWorld, picture } from "./su
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
-test("registers a manual ticket with discounts and asks for no approval", async ({ page }) => {
+test("registers a manual ticket with discounts, which waits for approval and then enters the stock", async ({ page }) => {
   test.setTimeout(150_000);
   const world = await newWorld(page, "manual");
   await grain(world);
@@ -43,11 +43,20 @@ test("registers a manual ticket with discounts and asks for no approval", async 
   await expect(discounts.getByRole("row", { name: /Impureza/ })).toContainText("200");
   const weights = page.getByRole("table", { name: "Pesos do ticket" });
   await expect(weights.getByRole("row", { name: /Peso final/ })).toContainText("19.400");
-  await expect(page.getByRole("button", { name: "Aprovar", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Recusar ticket" })).toHaveCount(0);
-  await expect(page.getByText(/espera(ndo)? (a )?aprovação/i)).toHaveCount(0);
+  await expect(page.getByText(/só entra no estoque depois que um responsável aprovar/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Recusar ticket" })).toBeVisible();
+  const inStock = async () =>
+    (await api<{ quantity: number }[]>(world, "get", "/stock-balances?per_page=100"))
+      .filter((row) => row.quantity !== 0)
+      .map((row) => row.quantity);
+  expect(await inStock()).toEqual([]);
   await checkAccessible(page);
-  await picture(page, "14-ticket-manual-sem-aprovacao");
+  await picture(page, "14-ticket-manual-esperando-aprovacao");
+
+  await page.getByRole("button", { name: "Aprovar", exact: true }).click();
+  const approval = page.getByRole("alertdialog", { name: /^Aprovar o ticket manual / });
+  await approval.getByRole("button", { name: "Aprovar", exact: true }).click();
+  await expect.poll(inStock, { timeout: 30_000 }).toEqual([19_400_000]);
 });
 
 test("lists the tickets in progress at the scale", async ({ page }) => {

@@ -135,6 +135,7 @@ async fn a_correction_changes_a_marked_ticket_but_does_not_post_it() {
 
 async fn posted_manual_exit(world: &World) -> Ticket {
     let ticket = RegisterManualTicketUseCase::new(world.store.clone(), world.sources())
+        .before_the_approval()
         .handle(
             &owner(world.company_id),
             RegisterManualTicketRequest {

@@ -1912,7 +1912,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_own_withdrawal_past_the_stock_is_refused_until_the_next_release_asks_a_person() {
+    async fn an_own_withdrawal_past_the_stock_asks_a_person_and_refuses_everyone_else() {
         let world = world();
         let own_exit = |confirm| RegisterMovementRequest {
             confirm_negative_balance: confirm,
@@ -1922,9 +1922,6 @@ mod tests {
             "insufficient_stock",
             "Saldo insuficiente no estoque da companhia.".to_string(),
         );
-        assert_eq!(rule_of(register(&world, own_exit(true)).await), refused);
-
-        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
         assert_eq!(
             rule_of(register(&world, own_exit(false)).await),
             (
@@ -1972,7 +1969,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_own_loss_or_sale_past_the_stock_is_refused_until_the_next_release_asks_a_person() {
+    async fn an_own_loss_or_sale_past_the_stock_asks_a_person_and_refuses_everyone_else() {
         let world = world();
         let requests = |confirm| {
             [
@@ -1993,12 +1990,6 @@ mod tests {
                 },
             ]
         };
-        for request in requests(true) {
-            let (code, _) = rule_of(register(&world, request).await);
-            assert_eq!(code, "insufficient_stock");
-        }
-
-        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
         for request in requests(false) {
             let (code, _) = rule_of(register(&world, request).await);
             assert_eq!(code, "negative_balance_unconfirmed");
@@ -2070,28 +2061,6 @@ mod tests {
 
         let movement = register(&world, diesel_exit(true)).await.unwrap();
         assert_eq!(movement.lines()[0].quantity(), -10);
-    }
-
-    #[tokio::test]
-    async fn a_sale_that_covers_a_producer_still_needs_the_company_grain() {
-        let world = world();
-
-        let (code, message) = rule_of(
-            register(
-                &world,
-                transfer(
-                    &world,
-                    Some(TransferPurpose::Sale),
-                    (None, None),
-                    (Some(world.joao), None),
-                    600,
-                ),
-            )
-            .await,
-        );
-
-        assert_eq!(code, "insufficient_stock");
-        assert_eq!(message, "Saldo insuficiente no estoque da companhia.");
     }
 
     #[tokio::test]
@@ -3222,39 +3191,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac4_company_stock_refuses_a_correction_or_decrease_beyond_its_balance_even_confirmed()
-    {
+    async fn ac4_the_company_grain_is_corrected_or_decreased_below_zero_only_once_confirmed() {
         let mut world = world();
         world.actor = owner(world.company_id);
-        for confirm in [false, true] {
-            let correction = RegisterMovementRequest {
-                confirm_negative_balance: confirm,
-                ..transfer(
-                    &world,
-                    Some(TransferPurpose::Correction),
-                    (None, None),
-                    (Some(world.joao), None),
-                    600,
-                )
-            };
-            let decrease = RegisterMovementRequest {
-                direction: Some(AdjustmentDirection::Decrease),
-                reason: Some("Inventário".to_string()),
-                confirm_negative_balance: confirm,
-                ..request(MovementKind::Adjustment, vec![line(&world.soybean, 600)])
-            };
-            for refused in [correction, decrease] {
-                assert_eq!(
-                    rule_of(register(&world, refused).await),
-                    (
-                        "insufficient_stock",
-                        "Saldo insuficiente no estoque da companhia.".to_string()
+        let decrease = |product, confirm| RegisterMovementRequest {
+            direction: Some(AdjustmentDirection::Decrease),
+            reason: Some("Inventário".to_string()),
+            confirm_negative_balance: confirm,
+            ..request(MovementKind::Adjustment, vec![line(product, 600)])
+        };
+        let requests = |confirm| {
+            [
+                RegisterMovementRequest {
+                    confirm_negative_balance: confirm,
+                    ..transfer(
+                        &world,
+                        Some(TransferPurpose::Correction),
+                        (None, None),
+                        (Some(world.joao), None),
+                        600,
                     )
-                );
-            }
+                },
+                decrease(&world.soybean, confirm),
+            ]
+        };
+        for unconfirmed in requests(false) {
+            let (code, _) = rule_of(register(&world, unconfirmed).await);
+            assert_eq!(code, "negative_balance_unconfirmed");
         }
+        let (code, _) = rule_of(register(&world, decrease(&world.diesel, true)).await);
+        assert_eq!(code, "insufficient_stock");
         assert!(world.movements.actions().is_empty());
-        assert_eq!(world.movements.balance(own(&world, &world.soybean)), (0, 0));
+
+        for (confirmed, left) in requests(true).into_iter().zip([-600, -1_200]) {
+            register(&world, confirmed).await.unwrap();
+            assert_eq!(
+                world.movements.balance(own(&world, &world.soybean)),
+                (left, 0)
+            );
+        }
     }
 
     #[tokio::test]

@@ -1642,6 +1642,39 @@ async fn the_preview_counts_the_harvests_tickets_awaiting_approval_and_the_closi
         .unwrap();
 }
 
+/// The harvest goes from 01/09/2025 to 30/04/2026, in Brasília: a ticket weighed after it is of
+/// another harvest, however late the closing is.
+#[tokio::test]
+async fn the_preview_counts_a_waiting_ticket_without_a_harvest_only_from_its_first_to_its_last_day()
+{
+    let example = example();
+    let kit = &example.kit;
+    for weighed_at in [
+        "2025-09-01T02:59:00Z",
+        "2025-09-01T03:00:00Z",
+        "2026-05-01T02:30:00Z",
+        "2026-05-01T03:00:00Z",
+    ] {
+        kit.tickets.await_approval_without_harvest(
+            kit.company_id,
+            kit.soybean.id,
+            moment(weighed_at),
+        );
+    }
+
+    let preview = PreviewHarvestClosingUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &example.owner,
+            PreviewHarvestClosingRequest {
+                harvest_id: Some(kit.harvest.id),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(preview.tickets_awaiting_approval, 2);
+}
+
 fn soybean_stock(kit: &Kit, grams: i64) {
     kit.stock.set(
         kit.company_id,

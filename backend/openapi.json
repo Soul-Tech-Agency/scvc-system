@@ -27674,7 +27674,7 @@
             }
           },
           "422": {
-            "description": "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written",
+            "description": "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `grain_debt_exceeded` (field `quantity`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written",
             "content": {
               "application/json": {
                 "schema": {
@@ -28133,7 +28133,7 @@
             }
           },
           "422": {
-            "description": "`invalid` (with `field`); `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro. Nothing is written",
+            "description": "`invalid` (with `field`); `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock is short of a product that isn't grain, or of a residue (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro. Nothing is written",
             "content": {
               "application/json": {
                 "schema": {
@@ -38779,7 +38779,7 @@
           }
         ],
         "requestBody": {
-          "description": "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `stock_entry_exit:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction or a decrease (the assistant confirms those through its stock batch). `price_per_sack` is only for a `sale` of grain, needs `sale:update`, and prices the sale in place of the lousa plus the markup. `stock_entry_exit:create` allows entries, exits, sales and transfers between companies; an `adjustment`, a `loss` and a `correction` need `movement:create`, which includes it, and a `correction` between a partner and the company's own stock is only for the owner, with a `reason`",
+          "description": "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `stock_entry_exit:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction or a decrease (the assistant confirms those through its stock batch). The company's own grain needs it too, and on a `loss` or a `sale` as well; only a person confirms that. `price_per_sack` is only for a `sale` of grain, needs `sale:update`, and prices the sale in place of the lousa plus the markup. `stock_entry_exit:create` allows entries, exits, sales and transfers between companies; an `adjustment`, a `loss` and a `correction` need `movement:create`, which includes it, and a `correction` between a partner and the company's own stock is only for the owner, with a `reason`",
           "content": {
             "application/json": {
               "schema": {
@@ -38801,7 +38801,7 @@
             }
           },
           "201": {
-            "description": "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's balance), empty when none; each `quantity` is the balance after the movement, in the product's smallest unit (grams, milliliters, or units), for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)",
+            "description": "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's, or the company's own grain), empty when none; each `quantity` is the balance after the movement, in the product's smallest unit (grams, milliliters, or units), for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)",
             "content": {
               "application/json": {
                 "schema": {
@@ -38861,7 +38861,7 @@
             }
           },
           "422": {
-            "description": "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), a partner's grain withdrawn from a harvest with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`; reopen it first), `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or an exit or loss with `used_in_harvest_id`: record the field application instead), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`)",
+            "description": "A balance would go negative where that is not allowed (`insufficient_stock`: the company's products other than grain, its grain in a transfer between companies or for an integration key or an assistant connection, or a partner's loss), an exit, a correction, or a decrease beyond the balance of a partner or of the company's own grain, or a loss or a `sale` beyond the company's own grain, without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), a partner's grain withdrawn from a harvest with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`; reopen it first), `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or an exit or loss with `used_in_harvest_id`: record the field application instead), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -39092,7 +39092,7 @@
             }
           },
           "422": {
-            "description": "What the write would answer, with `index`: `insufficient_stock` with `balance` (the company's stock and the other flows that never go below zero), `harvest_closing_in_force`, `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or an exit or loss with `used_in_harvest_id`: record the field application instead), `invalid` (for example a `reason` over 200 characters), or 0 or more than 50 movements",
+            "description": "What the write would answer, with `index`: `insufficient_stock` with `balance` (what never goes below zero, such as the company's products other than grain, and its grain for an assistant connection), `harvest_closing_in_force`, `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or an exit or loss with `used_in_harvest_id`: record the field application instead), `invalid` (for example a `reason` over 200 characters), or 0 or more than 50 movements",
             "content": {
               "application/json": {
                 "schema": {
@@ -39387,7 +39387,7 @@
             }
           },
           "422": {
-            "description": "What the preview's `blockers` say, in the same order: `movement_not_reversible` (already undone), `period_closed` with `month`, `harvest_closing_in_force` with `harvest_id`, or `insufficient_stock` (the company's own stock)",
+            "description": "What the preview's `blockers` say, in the same order: `movement_not_reversible` (already undone), `period_closed` with `month`, `harvest_closing_in_force` with `harvest_id`, or `insufficient_stock` (the company's own stock of a product other than grain)",
             "content": {
               "application/json": {
                 "schema": {
@@ -39586,7 +39586,7 @@
         },
         "responses": {
           "200": {
-            "description": "The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity, line cost and `occurred_at`, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every partner balance the reversal left below zero, which only a confirmed manual reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements`",
+            "description": "The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity, line cost and `occurred_at`, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every balance the reversal left below zero (a partner's, or the company's own grain), which only a confirmed reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements`",
             "content": {
               "application/json": {
                 "schema": {
@@ -39646,7 +39646,7 @@
             }
           },
           "422": {
-            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
+            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
             "content": {
               "application/json": {
                 "schema": {
@@ -71542,7 +71542,7 @@
           {
             "name": "exclude_closed_harvests",
             "in": "query",
-            "description": "`true` leaves out the balances of the harvests with a closing in force (\"Fechar safra\", partial included). With `negative=true`, the balances the notice counts.",
+            "description": "`true` leaves out the balances of the harvests with a closing in force (\"Fechar safra\", partial included), except the company's own below zero. With `negative=true`, the balances the notice counts.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -71749,7 +71749,7 @@
         },
         "responses": {
           "200": {
-            "description": "\"Estou ciente\": hides from the notice, for this person only, the balances sent that are still below zero, and answers how many; one covered meanwhile, of a closed harvest, or already hidden is skipped, and with none left nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance is counted again once it is at least twice as negative as when it was hidden, or covered (0 or more) and negative again",
+            "description": "\"Estou ciente\": hides from the notice, for this person only, the balances sent that are still below zero, and answers how many; one covered meanwhile, a partner's in a closed harvest, or already hidden is skipped, and with none left nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance is counted again once it is at least twice as negative as when it was hidden, or covered (0 or more) and negative again",
             "content": {
               "application/json": {
                 "schema": {
@@ -99335,7 +99335,7 @@
       },
       "EntryReversalBlockerKindData": {
         "type": "string",
-        "description": "`insufficient_stock` is the company's own stock, which can't go below zero",
+        "description": "`insufficient_stock` is the company's own stock of a product other than grain, which can't go below zero",
         "enum": [
           "not_posted",
           "closed_month",
@@ -121419,7 +121419,7 @@
         "properties": {
           "confirm_negative_balance": {
             "type": "boolean",
-            "description": "Only meaningful on a manual reversal: lets its partner lines leave a balance below zero.\nIgnored for the company's own stock (never below zero) and\nfor the other reversals. Not honoured for an integration key or an assistant."
+            "description": "Only meaningful on a manual reversal, or on a purchase's: lets its partner lines and the\ncompany's own grain leave a balance below zero. Ignored for the company's other products\n(never below zero) and for the other reversals. Not honoured for an integration key or an\nassistant."
           },
           "reason": {
             "type": [

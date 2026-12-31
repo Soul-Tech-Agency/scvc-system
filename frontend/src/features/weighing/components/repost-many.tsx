@@ -33,6 +33,7 @@ export function RepostManyBar({
   if (!selection.active) return null;
 
   const { chosen, selectable, select } = selection;
+  if (selectable.length === 0 && results.length === 0 && !open) return null;
   const all = selectable.length > 0 && chosen.length === selectable.length;
   const marked = chosen.length === 1 ? "marcada" : "marcadas";
   const progress = `Enviando ${step} de ${asked.length}…`;

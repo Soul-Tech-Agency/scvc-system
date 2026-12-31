@@ -465,7 +465,7 @@ pub struct GrainDebtActionBody {
         (status = 403, description = "Only the company's owner charges a grain debt, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
         (status = 404, description = "The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`)", body = ErrorBody),
         (status = 409, description = "The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`)", body = ErrorBody),
-        (status = 422, description = "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written", body = ErrorBody),
+        (status = 422, description = "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `grain_debt_exceeded` (field `quantity`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -779,7 +779,7 @@ pub struct WaiveGrainDebtBody {
         (status = 403, description = "Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
         (status = 404, description = "The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`)", body = ErrorBody),
         (status = 409, description = "The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`)", body = ErrorBody),
-        (status = 422, description = "`invalid` (with `field`); `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro. Nothing is written", body = ErrorBody),
+        (status = 422, description = "`invalid` (with `field`); `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock is short of a product that isn't grain, or of a residue (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro. Nothing is written", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

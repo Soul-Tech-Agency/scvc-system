@@ -47,7 +47,8 @@ impl StockBalanceRepository for FakeMovementRepository {
                         })
                         && (filter.include_zero || *quantity != 0)
                         && (!filter.negative || *quantity < 0)
-                        && harvest_id.is_none_or(|id| !filter.without_harvests.contains(&id))
+                        && (owner_id.is_none() && *quantity < 0
+                            || harvest_id.is_none_or(|id| !filter.without_harvests.contains(&id)))
                         && filter.not_dismissed_by.is_none_or(|user_id| {
                             !dismissed
                                 .get(&(user_id, (*company, *product_id, *owner_id, *harvest_id)))
@@ -110,8 +111,10 @@ impl StockBalanceRepository for FakeMovementRepository {
         let hidden: Vec<((Uuid, BalanceKey), i64)> = seen
             .iter()
             .filter(|seen| {
-                seen.harvest_id
-                    .is_none_or(|id| !without_harvests.contains(&id))
+                seen.owner_id.is_none()
+                    || seen
+                        .harvest_id
+                        .is_none_or(|id| !without_harvests.contains(&id))
             })
             .filter_map(|seen| {
                 let key = (company_id, seen.product_id, seen.owner_id, seen.harvest_id);

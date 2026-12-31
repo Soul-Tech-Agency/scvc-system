@@ -30,12 +30,18 @@ async function open(page: Page, path: string): Promise<void> {
   await waitForHydration(page);
 }
 
+async function approve(world: World, ticketId: string): Promise<void> {
+  const { manual } = await api<{ manual: { approval: { version: number } } }>(world, "get", `/tickets/${ticketId}`);
+  await api(world, "post", `/manual-tickets/${ticketId}/approve`, { version: manual.approval.version }, 200);
+}
+
 async function postedTicket(world: World, data: Record<string, unknown>): Promise<Ticket> {
   const sent = await api<Ticket>(world, "post", "/manual-tickets", {
     second_weighing_at: new Date(Date.now() - 60_000).toISOString(),
     tractor_plate: "ABC1D23",
     ...data,
   });
+  await approve(world, sent.id);
   const read = () => api<Ticket>(world, "get", `/tickets/${sent.id}`);
   await expect.poll(async () => (await read()).stock_status, { timeout: 30_000 }).toBe("posted");
   return read();

@@ -895,30 +895,45 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn an_exit_above_the_balance_answers_insufficient_stock(pool: PgPool) {
+    async fn an_exit_above_the_companys_balance_asks_about_its_grain_and_refuses_the_rest(
+        pool: PgPool,
+    ) {
         let api = api(&pool).await;
         let soybean = api
             .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
             .await;
-
-        let (status, body) = api
-            .owner(
-                Method::POST,
-                "/movements",
-                Some(json!({ "kind": "exit", "lines": [{ "product_id": soybean["id"], "quantity": 1 }] })),
-            )
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
             .await;
 
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body["error"]["code"], "insufficient_stock");
-        assert_eq!(
-            body["error"]["message"],
-            "Saldo insuficiente no estoque da companhia."
-        );
+        for (product, code, message) in [
+            (
+                &soybean,
+                "negative_balance_unconfirmed",
+                "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo.",
+            ),
+            (
+                &diesel,
+                "insufficient_stock",
+                "Saldo insuficiente no estoque da companhia.",
+            ),
+        ] {
+            let (status, body) = api
+                .owner(
+                    Method::POST,
+                    "/movements",
+                    Some(json!({ "kind": "exit", "lines": [{ "product_id": product["id"], "quantity": 1 }] })),
+                )
+                .await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(body["error"]["code"], code);
+            assert_eq!(body["error"]["message"], message);
+        }
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_companys_stock_below_zero_is_listed_only_to_the_company_and_takes_no_exit(
+    async fn the_companys_stock_below_zero_is_listed_only_to_the_company_and_takes_a_confirmed_exit(
         pool: PgPool,
     ) {
         let other = api(&pool).await;
@@ -941,13 +956,14 @@ mod tests {
         let path = "/stock-balances?negative=true&company_stock=true";
         let (status, own) = api.owner(Method::GET, path, None).await;
         let (_, elsewhere) = other.owner(Method::GET, path, None).await;
-        let (refused, body) = api
+        let (confirmed, body) = api
             .owner(
                 Method::POST,
                 "/movements",
                 Some(json!({ "kind": "exit", "confirm_negative_balance": true, "lines": [{ "product_id": corn_id, "quantity": 1 }] })),
             )
             .await;
+        let (_, after) = api.owner(Method::GET, path, None).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(own["meta"]["total"], 1);
@@ -957,8 +973,8 @@ mod tests {
         assert_eq!(own["data"][0]["value"], 0);
         assert_eq!(own["data"][0]["average_cost"], json!(null));
         assert_eq!(elsewhere["meta"]["total"], 0);
-        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body["error"]["code"], "insufficient_stock");
+        assert_eq!(confirmed, StatusCode::CREATED, "{body}");
+        assert_eq!(after["data"][0]["quantity"], -701);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1108,6 +1124,41 @@ mod tests {
         assert_eq!(mine["meta"]["total"], 0);
         assert_eq!(theirs["meta"]["total"], 1);
         assert_eq!(listed["data"][0]["quantity"], -700);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closed_harvest_still_warns_of_the_companys_negative_and_not_of_a_partners(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, -300, 700).await;
+        let api = api.closing(&pool, harvest_id);
+        let counted =
+            "/stock-balances?negative=true&exclude_closed_harvests=true&exclude_dismissed=true";
+        let seen = |owner_id: Option<Uuid>, quantity: i64| {
+            json!({
+                "product_id": product_id,
+                "owner_id": owner_id,
+                "harvest_id": harvest_id,
+                "quantity": quantity,
+            })
+        };
+
+        let (_, before) = api.owner(Method::GET, counted, None).await;
+        let (_, dismissed) = api
+            .owner(
+                Method::POST,
+                "/stock-balances/dismiss-negative",
+                Some(json!({ "balances": [seen(None, -300), seen(Some(api.joao), -700)] })),
+            )
+            .await;
+        let (_, after) = api.owner(Method::GET, counted, None).await;
+
+        assert_eq!(before["meta"]["total"], 1);
+        assert_eq!(before["data"][0]["owner_id"], json!(null));
+        assert_eq!(before["data"][0]["quantity"], -300);
+        assert_eq!(dismissed, json!({ "data": { "dismissed": 1 } }));
+        assert_eq!(after["meta"]["total"], 0);
     }
 
     #[sqlx::test(migrations = false)]
@@ -2732,7 +2783,6 @@ mod tests {
             (json!({ "reason": "Acordo" }), 422, "invalid"),
             (json!({ "quantity": 0 }), 422, "invalid"),
             (json!({ "quantity": 300_001 }), 422, "grain_debt_exceeded"),
-            (json!({}), 422, "insufficient_stock"),
             (
                 json!({ "expected_open_quantity": 299_999 }),
                 409,
@@ -2759,8 +2809,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn switched_on_grain_is_let_go_without_own_stock_but_residue_is_not(pool: PgPool) {
-        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+    async fn grain_is_let_go_without_own_stock_but_residue_is_not(pool: PgPool) {
         let api = api(&pool).await;
         let (product_id, harvest_id) = api.seeded_debt(&pool, 60_000, 300_000).await;
         let residue = |is_residue: bool| {
@@ -2955,7 +3004,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_charge_of_a_residue_product_or_with_a_short_own_stock_writes_nothing(pool: PgPool) {
+    async fn a_charge_of_a_residue_product_writes_nothing(pool: PgPool) {
         let api = api(&pool).await;
         let (product_id, harvest_id) = api.seeded_debt(&pool, 60_000, 6_000_000).await;
         let body = json!({
@@ -2965,9 +3014,6 @@ mod tests {
         });
         let before = counts(&pool).await;
 
-        let (short_status, short) = api
-            .owner(Method::POST, "/grain-debts/charge", Some(body.clone()))
-            .await;
         sqlx::query("UPDATE inventory.products SET is_residue = true WHERE id = $1")
             .bind(product_id)
             .execute(&pool)
@@ -2977,12 +3023,6 @@ mod tests {
             .owner(Method::POST, "/grain-debts/charge", Some(body))
             .await;
 
-        assert_eq!(short_status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(short["error"]["code"], "insufficient_stock");
-        assert_eq!(
-            short["error"]["message"],
-            "O estoque da companhia não tem 10,00 sc de Soja em Soja 2025/26 para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar."
-        );
         assert_eq!(residue_status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             residue["error"],

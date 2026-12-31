@@ -462,7 +462,7 @@ async fn what_the_stock_answered_since_is_shown_only_to_who_reads(pool: PgPool) 
     let shown = http.repeated(&case, &reader(&clerk, READER), key).await;
 
     assert_eq!(saved["data"]["scale_code"], "M-1");
-    assert_eq!(saved["data"]["stock_status"], "requested");
+    assert_eq!(saved["data"]["stock_rejection"], "awaiting_approval");
     assert_eq!(record(&hidden), record(&saved));
     assert_eq!(shown["data"]["stock_status"], "posted");
     assert!(shown["data"]["stock_movement_id"].is_string());

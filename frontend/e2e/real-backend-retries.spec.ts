@@ -783,6 +783,17 @@ test("a confirmed movement whose answer was lost leaves the partner's balance on
   }
 });
 
+async function approveWaiting(page: Page, world: World): Promise<void> {
+  type Waiting = { id: string; manual: { approval: { version: number } } };
+  for (const { id, manual } of await world.read<Waiting[]>("/tickets?manual_approval=waiting&per_page=100")) {
+    const approved = await page.context().request.post(`${API_URL}/manual-tickets/${id}/approve`, {
+      headers: { Origin: ORIGIN, "X-Company-Id": world.companyId },
+      data: { version: manual.approval.version },
+    });
+    expect(approved.status(), await approved.text()).toBe(200);
+  }
+}
+
 test("a manual ticket whose answer was lost enters the stock once, also after a reload", async ({ page }) => {
   test.setTimeout(150_000);
   const world = await setup(page);
@@ -817,11 +828,13 @@ test("a manual ticket whose answer was lost enters the stock once, also after a 
       },
     });
     expect(await tickets()).toBe(saved);
+    await approveWaiting(page, world);
     await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([18_000_000 * saved]);
   }
   await registerAsNew(page);
   await expect(page.getByText(/^Ticket manual .+ registrado\.$/).first()).toBeVisible();
   expect(await tickets()).toBe(3);
+  await approveWaiting(page, world);
   await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([54_000_000]);
 });
 

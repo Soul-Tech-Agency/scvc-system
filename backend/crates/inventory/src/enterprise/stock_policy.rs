@@ -12,22 +12,13 @@ pub enum NegativePolicy {
     Accepted(i64),
 }
 
-/// EST-10 (user, 2026-12-30): the company's own stock may go below zero. This release only reads
-/// such a balance; the next one turns this on, so going back one release always finds a version
-/// that reads what was written.
-pub const COMPANY_NEGATIVE_ACTIVE: bool = false;
-
-fn company_negative_active() -> bool {
-    #[cfg(test)]
-    if company_negative::switched_on() {
-        return true;
-    }
-    COMPANY_NEGATIVE_ACTIVE
-}
+/// EST-10 (user, 2026-12-30): the company's own `grain` may go below zero. Going back is only to a
+/// version that reads such a balance.
+pub const COMPANY_NEGATIVE_ACTIVE: bool = true;
 
 /// Whether a ticket may take this owner's grain below zero.
 pub fn grain_ticket_may_go_negative(owner_id: Option<uuid::Uuid>) -> bool {
-    owner_id.is_some() || company_negative_active()
+    owner_id.is_some() || COMPANY_NEGATIVE_ACTIVE
 }
 
 /// The kind of company that refuses this load of a ticket with `application_required`: a farm's own
@@ -71,7 +62,7 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
         return NegativePolicy::Always;
     }
     let own = line.owner_id().is_none();
-    if own && !(grain && company_negative_active()) {
+    if own && !(grain && COMPANY_NEGATIVE_ACTIVE) {
         return NegativePolicy::Never;
     }
     // EST-12: undoing a ticket's entry takes the grain out of `place`. The balances a harvest
@@ -123,34 +114,6 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
         | MovementKind::Entry
         | MovementKind::Loss
         | MovementKind::Reversal => NegativePolicy::Never,
-    }
-}
-
-#[cfg(test)]
-pub mod company_negative {
-    use std::cell::Cell;
-
-    thread_local! {
-        static ON: Cell<bool> = const { Cell::new(false) };
-    }
-
-    pub fn switched_on() -> bool {
-        ON.get()
-    }
-
-    /// The next release's rule, on this test's thread, until it is dropped.
-    #[must_use]
-    pub struct SwitchedOn;
-
-    pub fn switch_on() -> SwitchedOn {
-        ON.set(true);
-        SwitchedOn
-    }
-
-    impl Drop for SwitchedOn {
-        fn drop(&mut self) {
-            ON.set(false);
-        }
     }
 }
 
@@ -267,31 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn the_company_stock_never_goes_negative() {
-        for (kind, origin, purpose) in [
-            (
-                MovementKind::Exit,
-                MovementOrigin::Ticket(Uuid::now_v7()),
-                None,
-            ),
-            (MovementKind::Exit, MovementOrigin::Manual, None),
-            (
-                MovementKind::Transfer,
-                MovementOrigin::Manual,
-                Some(TransferPurpose::Correction),
-            ),
-            (MovementKind::Adjustment, MovementOrigin::Manual, None),
-        ] {
-            assert_eq!(
-                first(&movement(kind, origin, purpose, None)),
-                NegativePolicy::Never
-            );
-        }
-    }
-
-    #[test]
-    fn switched_on_the_company_grain_goes_below_zero_and_its_other_products_never_do() {
-        let _next_release = company_negative::switch_on();
+    fn the_company_grain_goes_below_zero_and_its_other_products_never_do() {
         let correction = Some(TransferPurpose::Correction);
 
         for (kind, origin, purpose, expected) in [
@@ -346,21 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn switched_on_a_partners_loss_still_never_goes_negative() {
-        let _next_release = company_negative::switch_on();
-        let loss = movement(
-            MovementKind::Loss,
-            MovementOrigin::Manual,
-            None,
-            Some(Uuid::now_v7()),
-        );
-
-        assert_eq!(first(&loss), NegativePolicy::Never);
-    }
-
-    #[test]
     fn the_part_of_a_split_that_fits_never_takes_the_company_below_zero() {
-        let _next_release = company_negative::switch_on();
         let own = movement(
             MovementKind::Exit,
             MovementOrigin::Ticket(Uuid::now_v7()),
@@ -373,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn a_loss_a_sale_a_destination_line_an_increase_or_a_reversal_never_go_negative() {
+    fn a_partners_loss_an_entry_a_destination_line_or_a_field_application_never_go_negative() {
         let joao = Some(Uuid::now_v7());
 
         assert_eq!(
@@ -382,15 +307,6 @@ mod tests {
                 MovementOrigin::Manual,
                 None,
                 joao
-            )),
-            NegativePolicy::Never
-        );
-        assert_eq!(
-            first(&movement(
-                MovementKind::Transfer,
-                MovementOrigin::Manual,
-                Some(TransferPurpose::Sale),
-                None
             )),
             NegativePolicy::Never
         );
@@ -467,15 +383,7 @@ mod reversal_tests {
     }
 
     #[test]
-    fn the_reversal_of_a_manual_increase_of_the_company_stock_never_goes_negative() {
-        let reversal = Movement::reversal(&increase(None), Utc::now()).unwrap();
-
-        assert_eq!(negative_policy(&reversal, 0, true), NegativePolicy::Never);
-    }
-
-    #[test]
-    fn switched_on_the_reversal_of_a_manual_increase_of_the_company_grain_needs_the_confirmation() {
-        let _next_release = company_negative::switch_on();
+    fn the_reversal_of_a_manual_increase_of_the_company_grain_needs_the_confirmation() {
         let reversal = Movement::reversal(&increase(None), Utc::now()).unwrap();
 
         assert_eq!(
@@ -486,7 +394,7 @@ mod reversal_tests {
     }
 
     #[test]
-    fn the_reversal_of_a_purchase_takes_only_the_company_grain_below_zero_once_switched_on() {
+    fn the_reversal_of_a_purchase_takes_only_the_company_grain_below_zero() {
         let company_id = Uuid::now_v7();
         let product_id = Uuid::now_v7();
         let line = |owner_id, quantity| {
@@ -513,8 +421,6 @@ mod reversal_tests {
         .unwrap();
         let reversal = Movement::reversal(&purchase, Utc::now()).unwrap();
 
-        assert_eq!(negative_policy(&reversal, 1, true), NegativePolicy::Never);
-        let _next_release = company_negative::switch_on();
         assert_eq!(
             negative_policy(&reversal, 1, true),
             NegativePolicy::OnConfirmation
@@ -594,28 +500,18 @@ mod reversal_tests {
     }
 
     #[test]
-    fn the_origin_line_of_a_grain_debt_action_never_goes_negative() {
-        for movement in [
-            grain_debt_transfer(TransferPurpose::Sale, None),
-            grain_debt_transfer(TransferPurpose::DebtWaived, None),
-            grain_debt_transfer(TransferPurpose::Correction, Some(Uuid::now_v7())),
-        ] {
-            assert_eq!(negative_policy(&movement, 0, true), NegativePolicy::Never);
-            assert_eq!(negative_policy(&movement, 1, true), NegativePolicy::Never);
-        }
-    }
-
-    #[test]
-    fn switched_on_a_charge_or_a_waiver_takes_the_company_grain_below_zero() {
-        let _next_release = company_negative::switch_on();
+    fn a_charge_or_a_waiver_takes_the_company_grain_below_zero_and_an_offset_never_does() {
         let charge = grain_debt_transfer(TransferPurpose::Sale, None);
+        let waiver = grain_debt_transfer(TransferPurpose::DebtWaived, None);
         let offset = grain_debt_transfer(TransferPurpose::Correction, Some(Uuid::now_v7()));
 
-        let waiver = grain_debt_transfer(TransferPurpose::DebtWaived, None);
         assert_eq!(negative_policy(&charge, 0, true), NegativePolicy::Always);
         assert_eq!(negative_policy(&waiver, 0, true), NegativePolicy::Always);
         assert_eq!(negative_policy(&charge, 0, false), NegativePolicy::Never);
         assert_eq!(negative_policy(&offset, 0, true), NegativePolicy::Never);
+        for movement in [charge, waiver, offset] {
+            assert_eq!(negative_policy(&movement, 1, true), NegativePolicy::Never);
+        }
     }
 
     #[test]
@@ -660,8 +556,6 @@ mod reversal_tests {
         let residue = entry(MovementOrigin::TicketResidue(Uuid::now_v7()));
         let reversal = Movement::reversal(&residue, Utc::now()).unwrap();
 
-        assert_eq!(negative_policy(&reversal, 0, false), NegativePolicy::Always);
-        let _next_release = company_negative::switch_on();
         assert_eq!(negative_policy(&reversal, 0, false), NegativePolicy::Always);
     }
 
@@ -714,11 +608,9 @@ mod reversal_tests {
     }
 
     #[test]
-    fn accepting_takes_the_company_grain_below_zero_only_once_switched_on() {
+    fn accepting_takes_the_companys_own_grain_below_zero_and_no_other_product() {
         let own = undone_ticket(None, Some(-450));
 
-        assert_eq!(negative_policy(&own, 0, true), NegativePolicy::Never);
-        let _next_release = company_negative::switch_on();
         assert_eq!(
             negative_policy(&own, 0, true),
             NegativePolicy::Accepted(-450)

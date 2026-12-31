@@ -24,7 +24,7 @@ A ticket **No estoque** whose API answer has `stock_negative_balance` (not `null
 
 ## 2. The stock screen (`stock-balances.md`)
 
-Any balance of a **partner** (producer or sócio) can be below zero, whatever the product; the company's own stock never is. Built in S3 (`build/fe-negative-any-product-s3`), except the row action.
+Any balance of a **partner** (producer or sócio) can be below zero, whatever the product, and so can the company's own grain (EST-10; user, 2026-12-30); its other products never are. Built in S3 (`build/fe-negative-any-product-s3`), except the row action.
 
 - **The list shows negatives** by default (the API hides only zero; "Mostrar saldos zerados" never hides a negative).
 - **The row** (AC-18):
@@ -33,8 +33,8 @@ Any balance of a **partner** (producer or sócio) can be below zero, whatever th
   - "Custo médio" is "—". "Valor" is **"R$ 0,00"** for a product that is not grain (the value is really zero, AC-4c) and "—" for grain, which has no cost here (PO, 2026-11-15).
 - **The notice** (AC-19), between the page header and the filter bar, only while the company has at least one negative balance:
   - `Alert variant="warning"`, icon `TriangleAlert`, `role="status"`.
-  - Title: "{n} saldos negativos." ("1 saldo negativo."). The count is company-wide, whatever filter is on, and leaves out the harvests that are closed (user, 2026-12-27): `GET /stock-balances?negative=true&exclude_closed_harvests=true&per_page=1`, `meta.total`. A reopened harvest counts again; "Sem safra" always counts.
-  - Text: "Saiu mais do que havia no estoque. Para cobrir o saldo de um parceiro, registre a entrada, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o da companhia, registre uma transferência de outro saldo."
+  - Title: "{n} saldos negativos." ("1 saldo negativo."). The count is company-wide, whatever filter is on, and leaves out the partners' balances of closed harvests (user, 2026-12-27); the company's own always count (user, 2026-12-30): `GET /stock-balances?negative=true&exclude_closed_harvests=true&per_page=1`, `meta.total`. A reopened harvest counts again; "Sem safra" always counts.
+  - Text: "Saiu mais do que havia no estoque. Para cobrir o saldo de um parceiro, registre a entrada, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o da companhia, registre a entrada que faltou ou uma transferência de outro saldo."
   - Button **"Ver saldos negativos"** (`outline`, `sm`, `text-foreground`) under the text; it turns the filter on and clears every other one, the remembered ones and "Mostrar safras fechadas" included, so the list has exactly the balances the notice counted. Full width and 44 px high on a phone. Hidden while the filter is already on; the notice stays.
   - **Focus after the button:** the button leaves the page when the filter turns on, so the focus goes to the control that now holds the same state: the switch "Só saldos negativos" (now on). On a phone, where the switch is inside the sheet, it goes to the "Filtros" button, whose text now carries the count ("Filtros (1)"). The sheet does not open by itself. The focus never falls to the page body.
   - The bell shows this count on every page, less what the person hid with "Estou ciente", which hides nothing on this screen, as "Saldos negativos" in the category Estoque (`app-shell.md` 3.3; 2026-12-29). Each new one sounds and shows a toast, and the company's own stock says so in both, also when a partner is already below zero. It opens this list with `negativo=sim&safra=todas`.
@@ -45,7 +45,7 @@ Any balance of a **partner** (producer or sócio) can be below zero, whatever th
     - both fail: only the list's error.
 - **Closed harvests (user, 2026-12-27).** "Ver saldos negativos" opens the same balances the notice counted, so it sends `exclude_closed_harvests=true` with `negative=true`. It isn't sent when a harvest is chosen in the filters, or a closed one would look empty.
   - A `Switch` **"Mostrar safras fechadas"**, off, comes right after "Só saldos negativos" and shows only while that filter is on and no harvest is chosen, when it has an effect. URL `fechadas=true`; on, `exclude_closed_harvests` isn't sent, and the chip reads "Safras fechadas: mostrar". "Ver saldos negativos" and turning "Só saldos negativos" off turn it off.
-  - While the closed harvests are left out, both empty states end with "Saldos de safras fechadas não aparecem; ligue "Mostrar safras fechadas" para vê-los."
+  - While the closed harvests are left out, both empty states end with "Saldos de parceiros em safras fechadas não aparecem; ligue "Mostrar safras fechadas" para vê-los."
   - Closing or reopening a harvest reads the balances, the notice's count and the dashboard again.
 - **The filter** (AC-20): a `Switch` **"Só saldos negativos"**, off, in the main filter row after "Categoria" (inside the "Filtros" sheet on a phone), so the filter the notice applies is in sight. URL `negativo=sim`, API `negative=true`.
   - On, it applies at once and goes back to page 1. The chip reads "Saldo negativo: só negativos". The helper under the title reads "Mostrando só os saldos abaixo de zero."

@@ -17,7 +17,7 @@ import { TicketPage } from "./ticket-page";
 import { STATUS_HEADING_ID } from "./ticket-status-block";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
-const flag = vi.hoisted(() => ({ approval: false }));
+const flag = vi.hoisted(() => ({ approval: true }));
 vi.mock("../lib/manual-ticket", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/manual-ticket")>()),
   get MANUAL_APPROVAL_OFFERED() {
@@ -55,7 +55,7 @@ const refused = ticketWith(
 describe("a manual ticket that waits for approval", () => {
   beforeEach(() => {
     resetNavigation();
-    flag.approval = false;
+    flag.approval = true;
   });
 
   it("goes to the stock only after the person confirms what they read", async () => {

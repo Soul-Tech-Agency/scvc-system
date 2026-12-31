@@ -119,6 +119,53 @@ impl<'a> NegativeStockWorld<'a> {
         ticket
     }
 
+    /// A load of the company's own grain to a buyer, weighed at the scale.
+    async fn own_load(&self, external_id: &str, gross: i64, buyer: &str) -> String {
+        let (status, _, ticket) = self
+            .api
+            .call(
+                "POST",
+                "/tickets",
+                Some(&self.bearer),
+                None,
+                Some(scale_ticket(
+                    &self.scale,
+                    external_id,
+                    "outbound",
+                    gross,
+                    ("0", "Próprio"),
+                    Some(("20", "Comprador")),
+                )),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{ticket}");
+        let ticket = &ticket["data"];
+        if ticket["stock_status"] == "awaiting_links" {
+            for (path, alias, link) in [
+                (
+                    "product-aliases",
+                    &ticket["product"]["alias_id"],
+                    json!({ "product_id": self.soy }),
+                ),
+                (
+                    "participant-aliases",
+                    &ticket["participants"][0]["alias_id"],
+                    json!({ "own_stock": true }),
+                ),
+                (
+                    "participant-aliases",
+                    &ticket["participants"][1]["alias_id"],
+                    json!({ "partner_id": buyer }),
+                ),
+            ] {
+                let path = format!("/{path}/{}", alias.as_str().unwrap());
+                let (status, answer) = self.call("PATCH", &path, Some(link)).await;
+                assert_eq!(status, StatusCode::OK, "{answer}");
+            }
+        }
+        ticket["id"].as_str().unwrap().to_string()
+    }
+
     async fn refuse(&self, ticket: &str) {
         sqlx::query(
             "UPDATE weighing.ticket_stock SET stock_status = 'rejected',
@@ -155,7 +202,7 @@ fn kg(value: &Value) -> f64 {
 }
 
 #[sqlx::test]
-async fn qa_only_partner_exits_go_negative_everything_else_keeps_refusing(pool: PgPool) {
+async fn qa_partner_exits_and_the_company_grain_go_negative_only_confirmed(pool: PgPool) {
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;
     let joao = world
@@ -170,23 +217,21 @@ async fn qa_only_partner_exits_go_negative_everything_else_keeps_refusing(pool: 
     world.to_stock().await;
     assert_eq!(world.balance_of(Some(&joao)).await, 40_000_000);
 
-    // The company's own stock never goes negative, even confirmed.
+    // The company's own grain asks for the confirmation as a partner's does (EST-10).
     let own = world
         .refused(
-            world.exit(None, 1_000_000, Some(true)),
-            "insufficient_stock",
+            world.exit(None, 1_000_000, None),
+            "negative_balance_unconfirmed",
         )
         .await;
     assert_eq!(
-        own["error"]["message"], "Saldo insuficiente no estoque da companhia.",
+        own["error"]["message"],
+        "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo.",
         "{own}"
     );
-    world
-        .refused(
-            world.transfer("sale", None, Some(&joao), 1_000_000),
-            "insufficient_stock",
-        )
-        .await;
+    let mut sale = world.transfer("sale", None, Some(&joao), 1_000_000);
+    sale["confirm_negative_balance"] = json!(false);
+    world.refused(sale, "negative_balance_unconfirmed").await;
     // Non-grain from the company's own stock still refuses, even confirmed
     // (ADR 0013 Amendment 1, AC-4b); a partner's non-grain product goes
     // negative: `qa_a_partners_non_grain_product_goes_negative_*`.
@@ -333,6 +378,19 @@ async fn qa_only_partner_exits_go_negative_everything_else_keeps_refusing(pool: 
     assert_eq!(status, StatusCode::CREATED, "{up}");
     assert_eq!(world.balance_of(Some(&joao)).await, 0);
     assert_eq!(world.total("/stock-balances?negative=true").await, 0);
+
+    // Confirmed, the company's grain goes below zero and shows in the list.
+    let (status, own) = world
+        .call(
+            "POST",
+            "/movements",
+            Some(world.exit(None, 1_000_000, Some(true))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{own}");
+    assert_eq!(own["negative_balances"][0]["owner_id"], Value::Null);
+    assert_eq!(world.balance_of(None).await, -1_000_000);
+    assert_eq!(world.total("/stock-balances?negative=true").await, 1);
 }
 
 #[sqlx::test]
@@ -714,6 +772,86 @@ async fn qa_harvest_closing_with_a_negative_owner_keeps_it_as_history(pool: PgPo
     assert_eq!(world.position().await["owing_total"], 0);
 }
 
+/// "Cobrir com entrada" leaves the load refused and no job posts it: a person does, and it enters
+/// below zero, as the ones weighed after the closing.
+#[sqlx::test]
+async fn qa_the_companys_loads_enter_a_closed_harvest_below_zero_and_the_notice_shows_it(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let buyer = world
+        .created(
+            "/partners",
+            json!({ "name": "Maria", "phone": "(14) 98888-7778", "document": "111.444.777-35", "types": ["customer"] }),
+        )
+        .await;
+    let left = world.own_load("9351", 25_000, &buyer).await;
+    api.dispatcher.deliver_pending().await;
+    sqlx::query(
+        "UPDATE weighing.ticket_stock
+         SET stock_status = 'rejected', stock_rejection = 'insufficient_stock'",
+    )
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    let (status, closing) = world
+        .call(
+            "POST",
+            "/harvest-closings",
+            Some(json!({
+                "harvest_id": world.harvest,
+                "products": [{
+                    "product_id": world.soy,
+                    "beyond_stock": "missing_entry",
+                    "beyond_stock_quantity": 10_000_000
+                }]
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{closing}");
+    let run_jobs = async || {
+        weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+            .await
+            .unwrap();
+        world.to_stock().await;
+    };
+
+    run_jobs().await;
+    let waiting = world.get(&format!("/tickets/{left}")).await;
+    let before = world.balance_of(None).await;
+    let (status, reposted) = world
+        .call("POST", &format!("/tickets/{left}/repost"), Some(json!({})))
+        .await;
+    run_jobs().await;
+    let entered = world.balance_of(None).await;
+    let after = world.own_load("9352", 20_000, &buyer).await;
+    run_jobs().await;
+
+    assert_eq!(
+        waiting["data"]["stock_rejection"], "insufficient_stock",
+        "{waiting}"
+    );
+    assert_eq!(before, 0);
+    assert_eq!(status, StatusCode::OK, "{reposted}");
+    assert_eq!(entered, -10_000_000);
+    for ticket in [&left, &after] {
+        let answer = world.get(&format!("/tickets/{ticket}")).await;
+        assert_eq!(answer["data"]["stock_status"], "posted", "{answer}");
+        assert!(
+            answer["data"]["stock_negative_balance"].is_object(),
+            "{answer}"
+        );
+    }
+    let notice = world
+        .get("/stock-balances?negative=true&exclude_closed_harvests=true&exclude_dismissed=true")
+        .await;
+    assert_eq!(notice["meta"]["total"], 1, "{notice}");
+    assert_eq!(notice["data"][0]["owner_id"], Value::Null, "{notice}");
+    assert_eq!(notice["data"][0]["harvest_id"], world.harvest.as_str());
+    assert_eq!(notice["data"][0]["quantity"], -15_000_000, "{notice}");
+}
+
 /// Which grains, days and company the closing asks the scale about.
 #[sqlx::test]
 async fn qa_the_closing_counts_only_its_harvests_manual_tickets_waiting_for_approval(pool: PgPool) {
@@ -787,13 +925,6 @@ async fn qa_the_closing_counts_only_its_harvests_manual_tickets_waiting_for_appr
     .execute(&api.pool)
     .await
     .unwrap();
-    for change in [
-        "UPDATE weighing.manual_tickets SET approval_required = true",
-        "UPDATE weighing.ticket_stock
-         SET stock_status = 'rejected', stock_rejection = 'awaiting_approval'",
-    ] {
-        sqlx::query(change).execute(&api.pool).await.unwrap();
-    }
 
     let preview = world
         .get(&format!(

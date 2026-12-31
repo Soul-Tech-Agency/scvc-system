@@ -565,9 +565,7 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
-        async fn an_own_load_past_the_stock_is_refused_until_the_next_release_posts_it_whole(
-            pool: PgPool,
-        ) {
+        async fn an_own_load_past_the_stock_is_posted_whole_below_zero(pool: PgPool) {
             let world = world(pool).await;
             let current = world.with_harvest().await;
             let own = |kind, grams| TicketStockRequested {
@@ -579,15 +577,7 @@ mod tests {
 
             world.deliver(&own(TicketStockKind::Exit, 1_500)).await;
 
-            let rejected = world.published::<TicketStockRejected>().await;
-            assert_eq!(rejected.len(), 1);
-            assert_eq!(rejected[0].code, "insufficient_stock");
-            assert_eq!(world.held().await, [(Some(current), 1_000)]);
-
-            let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
-            world.deliver(&own(TicketStockKind::Exit, 1_500)).await;
-
-            assert_eq!(world.published::<TicketStockRejected>().await.len(), 1);
+            assert!(world.published::<TicketStockRejected>().await.is_empty());
             assert_eq!(world.held().await, [(Some(current), -500)]);
         }
 
@@ -643,8 +633,14 @@ mod tests {
             world
                 .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
                 .await;
+            let urea = crate::application::usecases::fixtures::urea(world.company_id);
+            PgProductRepository::new(world.pool.clone())
+                .register(&urea, &action(urea.id()))
+                .await
+                .unwrap();
             let too_much = TicketStockRequested {
                 owner_id: None,
+                product_id: urea.id(),
                 ..world.ticket(TicketStockKind::Exit, 1_001)
             };
             let unknown = TicketStockRequested {
@@ -1006,10 +1002,8 @@ mod tests {
 
             tokio::join!(world.deliver_envelope(&one), world.deliver_envelope(&other),);
 
-            let rejected = world.published::<TicketStockRejected>().await;
-            assert_eq!(rejected.len(), 1);
-            assert_eq!(rejected[0].code, "insufficient_stock");
-            assert_eq!(world.held().await, [(None, 200), (Some(current), 5_000)]);
+            assert!(world.published::<TicketStockRejected>().await.is_empty());
+            assert_eq!(world.held().await, [(None, -600), (Some(current), 5_000)]);
         }
 
         #[sqlx::test(migrations = false)]

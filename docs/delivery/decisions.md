@@ -1649,7 +1649,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 ## 2026-12-27: a closed harvest raises no more warnings (user)
 
-- **Rule.** Once a harvest is closed ("Fechar safra"), the system shows no more warnings about it, except "Desatualizado", asked for later (2026-12-29, below). Reopened, they come back; closed again, they stop. Example: with 3 negative balances in a closed harvest and 2 in an open one, the notice says 2.
+- **Rule.** Once a harvest is closed ("Fechar safra"), the system shows no more warnings about it, except "Desatualizado", asked for later (2026-12-29, below), and the company's own balance below zero (2026-12-30, below). Reopened, they come back; closed again, they stop. Example: with 3 negative balances in a closed harvest and 2 in an open one, the notice says 2.
 - **What stops:** the notice "N saldos negativos" and the list it opens, and the dashboard's "Saldos negativos".
 - **What stays:** the balances, grain debts, accounts and contracts, and the lists and filters that find them; the errors and confirmations of someone registering in a closed harvest; the warnings of balances "sem safra".
 - **Also stays (user, 2026-12-27), because each one is about money, a document or a load still pending:** open grain debts; purchases and a partner's grain without a price; contracts without the signed copy; contracts sold or delivered above the agreed; tickets more than 24 hours out of the stock; the "Saldo negativo" badge on a balance's row. "Faltam X para cobrir as vendas" keeps the number without the warning colour.
@@ -1806,7 +1806,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 - Allowed for any grain, soybean included, only when the closing's own maths shows that more went out than there was, and only with the owner's confirmation. Otherwise "Cobrir com entrada". Nothing is preselected.
 - Replaces "Soja não tem sobra técnica" (2026-12-29) and the setting per product, which is not built.
-- Departs from Q-13 (a) of 2026-12-19 ("refused loads keep becoming a sale at the closing, and the stock keeps the same negative"): with "Cobrir com entrada" the loads stay refused and without a sale. The company's own stock can't be taken below zero yet, so that answer can't be followed today. Open with the user: once it can, does "Cobrir com entrada" post the loads as sales and leave the negative balance, or do they wait for the entry?
+- Departs from Q-13 (a) of 2026-12-19 ("refused loads keep becoming a sale at the closing, and the stock keeps the same negative"): with "Cobrir com entrada" the loads stay refused and without a sale. The company's own stock may go below zero since the same day (below), and those loads still wait until a person posts them again. Open with the user: should "Cobrir com entrada" post them itself, as sales, and leave the negative balance?
 - The closing only takes the quantity beyond the stock that whoever closes saw; another one is shown first (AC-35).
 - Canonical doc: `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).
 
@@ -1824,6 +1824,15 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - A fixação of a purchase contract is a purchase, so it is refused too.
 - "Desatualizado" is read from the stock at each request; nothing is stored.
 - Canonical docs: `backend/crates/finance/docs/harvest-position.md` (The closing), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase).
+
+## 2026-12-30: the company's stock below zero and the approval of manual tickets go out switched on (coordinator)
+
+- **On, in the same release that reads them:** the company's own grain below zero (EST-10), with "Relançar várias", and the approval of a ticket typed by hand (AC-28). The version to go back to reads both; an older one doesn't.
+- **Off:** "Sem safra" (BAL-24), the residue of a cleaning, and the reversal of a grain debt's charge.
+- **A scale load in a closed harvest** enters below zero with a warning, as the user answered in question 16: the company's own balance below zero of a closed harvest stays in the negative balances' notice, in its list and in the dashboard's count. A partner's is still left out.
+- **A load left by "Cobrir com entrada"** stays refused until a person posts it again.
+- **The closing counts** the manual tickets without a harvest that wait for approval only from the harvest's first to its last day.
+- Canonical docs: `backend/crates/inventory/docs/stock-balances.md` (Negative balances), `backend/crates/weighing/docs/manual-tickets.md` (Approval), `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).
 
 ## 2026-12-30: the scale program finds unlogged corrections sooner and keeps a ticket for 30 days (BAL-03, BAL-04)
 

@@ -88,7 +88,7 @@ Any other blocker: the "Não dá para relançar agora" line. `can_repost=false` 
 
 Buttons "Cancelar" / "Relançar". The ticket's harvest is kept (to change it, open the ticket).
 
-**Relançar várias.** "Relançar {n} marcadas" (disabled at 0: "Marque as cargas que quer relançar."). Dialog "Relançar {n} cargas?": "Vão uma de cada vez, da mais antiga à mais nova. Uma recusa não impede as outras." and, with any exit, "Alguma já foi lançada à mão como saída no Estoque? Desmarque, senão o grão conta duas vezes." Ships with the delivery that lets the company's stock go negative (EST-10).
+**Relançar várias.** "Relançar {n} marcadas" (disabled at 0: "Marque as cargas que quer relançar."). Dialog "Relançar {n} cargas?": "Vão uma de cada vez, da mais antiga à mais nova. Uma recusa não impede as outras." and, with any exit, "Alguma já foi lançada à mão como saída no Estoque? Desmarque, senão o grão conta duas vezes." On since 2026-12-30, together with the company's stock below zero (EST-10).
 
 One request per ticket, **oldest weighing first**, each only after the previous ticket left `requested` (or 90 s). A refusal does not stop the next.
 

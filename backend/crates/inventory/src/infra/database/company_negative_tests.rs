@@ -1,5 +1,4 @@
-//! EST-10: the company's own stock below zero, in the database, in this release (which only reads
-//! it) and with the next one's rule switched on.
+//! EST-10: the company's own stock below zero, in the database.
 use std::sync::Arc;
 
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
@@ -18,7 +17,6 @@ use crate::application::repositories::traits::product_repository::ProductReposit
 use crate::application::usecases::fixtures::{diesel, entry, soybean, soybean_harvest};
 use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
 use crate::enterprise::entities::product::Product;
-use crate::enterprise::stock_policy::company_negative;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
@@ -245,12 +243,8 @@ async fn the_migration_changes_no_row_and_goes_back_only_without_a_negative_of_t
     put(&pool, grain, None, -1, 0).await.unwrap();
 }
 
-/// The way back from the next release: a negative it wrote is still there and this one refuses to
-/// make another, but a transfer covers it.
 #[sqlx::test(migrations = false)]
-async fn while_it_is_off_nothing_goes_below_zero_and_a_transfer_covers_a_stored_negative(
-    pool: PgPool,
-) {
+async fn a_transfer_from_a_harvest_or_from_a_partner_covers_the_companys_negative(pool: PgPool) {
     migrate(&pool).await;
     let soybean = soybean(Uuid::now_v7());
     stored(&pool, &[&soybean]).await;
@@ -261,16 +255,7 @@ async fn while_it_is_off_nothing_goes_below_zero_and_a_transfer_covers_a_stored_
         .unwrap();
     let repository = PgMovementRepository::with_open_months(pool.clone());
     let joao = Some(Uuid::now_v7());
-    for refused in [
-        load(&soybean, 1),
-        manual_exit(&soybean, 1).confirming_negative_balance(true),
-    ] {
-        assert!(matches!(
-            register(&repository, &refused).await,
-            Registration::InsufficientStock(_)
-        ));
-    }
-    put(&pool, key(&soybean), None, -900, 0).await.unwrap();
+    settled(&repository, &load(&soybean, 900)).await;
     settled(
         &repository,
         &entry(&soybean, None, Some(harvest.id()), 600, 0),
@@ -278,8 +263,6 @@ async fn while_it_is_off_nothing_goes_below_zero_and_a_transfer_covers_a_stored_
     .await;
     settled(&repository, &entry(&soybean, joao, None, 300, 0)).await;
 
-    let refused = register(&repository, &load(&soybean, 1)).await;
-    assert!(matches!(refused, Registration::InsufficientStock(_)));
     assert_eq!(own(&pool, &soybean).await, (-900, 0));
 
     for (from, quantity, left) in [
@@ -298,10 +281,7 @@ async fn while_it_is_off_nothing_goes_below_zero_and_a_transfer_covers_a_stored_
 }
 
 #[sqlx::test(migrations = false)]
-async fn switched_on_loads_at_the_same_moment_add_up_and_undoing_them_brings_the_grain_back(
-    pool: PgPool,
-) {
-    let _next_release = company_negative::switch_on();
+async fn loads_at_the_same_moment_add_up_and_undoing_them_brings_the_grain_back(pool: PgPool) {
     migrate(&pool).await;
     let company_id = Uuid::now_v7();
     let (soybean, elsewhere) = (soybean(company_id), soybean(Uuid::now_v7()));
@@ -331,10 +311,7 @@ async fn switched_on_loads_at_the_same_moment_add_up_and_undoing_them_brings_the
 }
 
 #[sqlx::test(migrations = false)]
-async fn switched_on_a_manual_exit_asks_first_and_a_closed_month_and_an_input_still_refuse(
-    pool: PgPool,
-) {
-    let _next_release = company_negative::switch_on();
+async fn a_manual_exit_asks_first_and_a_closed_month_and_an_input_still_refuse(pool: PgPool) {
     migrate(&pool).await;
     let company_id = Uuid::now_v7();
     let (soybean, diesel) = (soybean(company_id), diesel(company_id));
@@ -477,9 +454,7 @@ fn undo(movement: &Movement) -> Movement {
 
 /// EST-10 (user, 2026-12-30): "Não é pra recusar".
 #[sqlx::test(migrations = false)]
-async fn a_sale_a_loss_and_an_undone_purchase_are_refused_until_switched_on_and_then_ask_first(
-    pool: PgPool,
-) {
+async fn a_sale_a_loss_and_an_undone_purchase_ask_first_and_an_input_still_refuses(pool: PgPool) {
     migrate(&pool).await;
     let company_id = Uuid::now_v7();
     let (soybean, diesel) = (soybean(company_id), diesel(company_id));
@@ -496,13 +471,6 @@ async fn a_sale_a_loss_and_an_undone_purchase_are_refused_until_switched_on_and_
         ]
     };
 
-    for refused in takes() {
-        assert!(matches!(
-            register(&repository, &refused.confirming_negative_balance(true)).await,
-            Registration::InsufficientStock(_)
-        ));
-    }
-    let _next_release = company_negative::switch_on();
     for unconfirmed in takes() {
         assert!(matches!(
             register(&repository, &unconfirmed).await,
@@ -533,10 +501,7 @@ async fn a_sale_a_loss_and_an_undone_purchase_are_refused_until_switched_on_and_
 }
 
 #[sqlx::test(migrations = false)]
-async fn switched_on_two_people_selling_or_undoing_the_same_purchase_at_once_never_lose_a_kilo(
-    pool: PgPool,
-) {
-    let _next_release = company_negative::switch_on();
+async fn two_people_selling_or_undoing_the_same_purchase_at_once_never_lose_a_kilo(pool: PgPool) {
     migrate(&pool).await;
     let (soybean, elsewhere) = (soybean(Uuid::now_v7()), soybean(Uuid::now_v7()));
     stored(&pool, &[&soybean, &elsewhere]).await;
@@ -574,8 +539,7 @@ async fn switched_on_two_people_selling_or_undoing_the_same_purchase_at_once_nev
 }
 
 #[sqlx::test(migrations = false)]
-async fn switched_on_a_closed_month_still_refuses_the_three_even_confirmed(pool: PgPool) {
-    let _next_release = company_negative::switch_on();
+async fn a_closed_month_still_refuses_the_three_even_confirmed(pool: PgPool) {
     migrate(&pool).await;
     let soybean = soybean(Uuid::now_v7());
     stored(&pool, &[&soybean]).await;

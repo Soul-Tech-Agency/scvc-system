@@ -309,7 +309,7 @@ pub async fn find_company_products(
 }
 
 /// The balances below zero that warn: the partners' and the company's own, as the list the notice
-/// opens, without those of `closed_harvest_ids`.
+/// opens, without the partners' of `closed_harvest_ids`.
 pub async fn count_negative_partner_balances(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -320,7 +320,7 @@ pub async fn count_negative_partner_balances(
          FROM inventory.stock_balances b
          JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
          WHERE b.company_id = $1 AND b.quantity < 0
-           AND (b.harvest_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))",
+           AND (b.harvest_id IS NULL OR b.owner_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))",
     )
     .bind(company_id)
     .bind(closed_harvest_ids)
@@ -957,17 +957,18 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_closed_harvest_leaves_the_count_and_the_list_alike_but_not_the_one_without_harvest(
+    async fn a_closed_harvest_takes_only_the_partners_out_of_the_count_and_of_the_list(
         pool: PgPool,
     ) {
         let seed = seed(&pool).await;
         let mut conn = pool.acquire().await.unwrap();
         let (current, previous) = (seed.current.id(), seed.previous.id());
+        insert_balance(&pool, &seed.removed, None, Some(previous), -8_000).await;
 
         for (closed, expected) in [
-            (vec![], 5),
-            (vec![current], 4),
-            (vec![current, previous], 3),
+            (vec![], 6),
+            (vec![current], 5),
+            (vec![current, previous], 4),
         ] {
             let count = count_negative_partner_balances(&mut conn, seed.company_id, &closed)
                 .await
@@ -999,11 +1000,10 @@ mod tests {
 
             assert_eq!(count, expected);
             assert_eq!(i64::try_from(listed.len()).unwrap(), expected);
-            assert!(
-                listed
-                    .iter()
-                    .all(|balance| { balance.harvest_id().is_none_or(|id| !closed.contains(&id)) })
-            );
+            assert!(listed.iter().all(|balance| {
+                balance.owner_id().is_none()
+                    || balance.harvest_id().is_none_or(|id| !closed.contains(&id))
+            }));
         }
     }
 

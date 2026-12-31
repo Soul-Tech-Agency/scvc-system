@@ -4646,11 +4646,12 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_company_stock_and_a_partners_loss_still_refuse(pool: PgPool) {
+    async fn the_companys_other_products_and_a_partners_loss_still_refuse(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
         let soybean = soybean(company_id);
-        stored(&pool, &[&soybean]).await;
+        let urea = crate::application::usecases::fixtures::urea(company_id);
+        stored(&pool, &[&soybean, &urea]).await;
         let repository = PgMovementRepository::with_open_months(pool.clone());
         let joao = Some(Uuid::now_v7());
         let joao_loss = movement(
@@ -4659,7 +4660,7 @@ mod tests {
             vec![line(&soybean, joao, -1, LineCost::Known(0))],
         );
 
-        for refused in [partner_exit(&soybean, None, 1), joao_loss] {
+        for refused in [partner_exit(&urea, None, 1), joao_loss] {
             assert!(matches!(
                 register(&repository, &refused).await,
                 Registration::InsufficientStock(_)
