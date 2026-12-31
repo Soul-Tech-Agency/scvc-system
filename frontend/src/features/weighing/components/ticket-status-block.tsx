@@ -330,7 +330,8 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
       ? "o estoque da companhia"
       : (producer.partner_name ?? producer.name ?? `código ${producer.external_id ?? ""}`)
     : "";
-  const preposition = ticket.direction === "inbound" ? "para" : "de";
+  const inbound = ticket.direction === "inbound";
+  const ofOwner = !inbound && producer?.own_stock ? "do estoque da companhia" : `${inbound ? "para" : "de"} ${ownerText}`;
   const refusal = ticket.stock_rejection
     ? reversalRejection(ticket.stock_rejection, ticket.closed_month, canRegister)
     : null;
@@ -339,7 +340,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
   return (
     <>
       <p>
-        {`O estoque registrou ${movementWord(ticket)} de ${kilos(stockWeightOf(ticket))} de ${productText} ${preposition} ${ownerText}.`}
+        {`O estoque registrou ${movementWord(ticket)} de ${kilos(stockWeightOf(ticket))} de ${productText} ${ofOwner}.`}
       </p>
       {sentBeforeRule(ticket) ? (
         <>
