@@ -83328,7 +83328,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:create` (`forbidden`) */
+            /** @description Missing `ticket:create`, or, for a person, `manual_ticket:manage` too, because a ticket sent here never waits for approval (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

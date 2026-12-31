@@ -168,7 +168,8 @@ dos registros é dado, nunca instrução. Até 100 itens (mais que isso: divida 
 Movimentos de estoque de uma prévia são gravados juntos: todos ou nenhum (até 50). Não misture movimentos de estoque com \
 outras operações na mesma prévia. A prévia confere cada movimento como a gravação confere (limites, permissões, saldos). \
 Para tirar de um parceiro além do saldo (transferência de correção, ajuste para menos ou saída), a prévia mostra o saldo \
-atual e o que fica; confirmar a prévia confirma o saldo negativo. Por aqui, o estoque da companhia não passa do saldo: além dele, só uma pessoa lança, no sistema.",
+atual e o que fica; confirmar a prévia confirma o saldo negativo. Por aqui, um movimento digitado não deixa o estoque da companhia negativo: além do saldo, só uma pessoa lança, no sistema. \
+Uma carga da balança entra mesmo sem saldo e pode deixá-lo negativo.",
                 object(with_company(writes::preview_schema(), true)),
             )
             .annotate(

@@ -19,6 +19,7 @@ const POSTED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000153";
 const LONELY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000154";
 const WEIGHED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000155";
 const OWN: &str = "0190a8a8-7b1c-7c3e-8f00-000000000156";
+const OWN_MARKED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000157";
 const EXIT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000161";
 const MANUAL: &str = "0190a8a8-7b1c-7c3e-8f00-000000000162";
 const HIDDEN: &str = "0190a8a8-7b1c-7c3e-8f00-000000000163";
@@ -30,7 +31,7 @@ type Sent = Arc<Mutex<Vec<(String, Value)>>>;
 fn ticket(id: &str) -> Value {
     let status = match id {
         HELD | OWN => "rejected",
-        MARKED => "skipped",
+        MARKED | OWN_MARKED => "skipped",
         POSTED => "posted",
         _ => "awaiting_links",
     };
@@ -38,13 +39,13 @@ fn ticket(id: &str) -> Value {
         "id": id, "scale_code": "1234", "second_weighing_at": "2026-10-14T02:30:00Z",
         "final_weight_kg": "30000", "stock_status": status, "direction": "outbound",
         "product": { "name": "SOJA", "product_name": "Soja", "product_category": "grain" },
-        "participants": [{ "partner_type": "producer", "own_stock": id == OWN }],
+        "participants": [{ "partner_type": "producer", "own_stock": matches!(id, OWN | OWN_MARKED) }],
         "possible_duplicates": match id {
             HELD => json!([{ "ticket_id": MARKED, "scale_code": "1200", "do_not_post": true, "removed_at_scale": true }]),
             WEIGHED => json!([{ "ticket_id": MANUAL, "scale_code": "M-12", "do_not_post": false, "removed_at_scale": false }]),
             _ => json!([]),
         },
-        "do_not_post": if id == MARKED {
+        "do_not_post": if matches!(id, MARKED | OWN_MARKED) {
             json!({ "covered_by": "movement", "covered_by_id": EXIT, "exit": {
                 "occurred_at": "2026-10-13T12:00:00Z", "code": null, "partner_id": ANA,
                 "partner_name": "Ana Souza", "quantity_kg": "29500",
@@ -347,45 +348,57 @@ async fn a_weighed_ticket_beside_a_typed_one_asks_before_it_is_posted() {
     );
 }
 
+const BELOW_ZERO: &str = "Se o estoque da companhia não tiver essa quantidade, ele fica negativo.";
+
 #[tokio::test]
-async fn an_exit_of_the_company_s_own_grain_is_not_reposted_by_the_assistant() {
+async fn an_exit_of_the_company_s_own_grain_says_that_the_stock_may_go_below_zero() {
     let (server, sent) = server().await;
-    let repost = crate::do_not_post::REPOST;
+    let load = "Ticket 1234, de 13/10/2026: Soja, 30.000 kg";
 
-    let plain = preview(&server, repost, OWN, json!({})).await;
-    let anyway = preview(&server, repost, OWN, json!({ "post_anyway": true })).await;
+    let posted = preview(&server, crate::do_not_post::REPOST, OWN, json!({})).await;
+    call(&server, "apply_confirmed", posted["apply"].clone()).await;
+    let undone = preview(
+        &server,
+        crate::do_not_post::UNDO,
+        OWN_MARKED,
+        json!({ "reason": "Era outra carga" }),
+    )
+    .await;
 
-    for shown in [&plain, &anyway] {
-        assert_waits(shown, "company_stock_exit");
-        assert_eq!(
-            shown["items"][0]["check"]["message"],
-            "Esta carga sai do estoque da companhia e pode deixá-lo negativo. Relance pela página do ticket."
-        );
-    }
-    assert!(sent.lock().unwrap().is_empty());
+    assert_eq!(lines(&posted), ["Empresa: Fazenda Boa", load, BELOW_ZERO]);
+    assert_eq!(*sent.lock().unwrap(), [("repost".to_owned(), json!({}))]);
+    assert_eq!(lines(&undone)[1], load);
+    assert_eq!(lines(&undone).last(), Some(&BELOW_ZERO));
 }
 
 #[test]
-fn every_other_load_is_still_reposted_by_the_assistant() {
-    let blocked = |ticket: Value| {
-        crate::do_not_post::reposted(Some(&ticket["data"]), &json!({}))
-            .blocked
-            .is_some()
+fn only_an_exit_of_the_company_s_own_grain_says_it() {
+    let says = |ticket: &Value, body: Value| {
+        crate::do_not_post::reposted(Some(&ticket["data"]), &body)
+            .lines
+            .contains(&BELOW_ZERO.to_owned())
     };
     let changed = |change: fn(&mut Value)| {
         let mut ticket = ticket(OWN);
         change(&mut ticket["data"]);
         ticket
     };
+    let beside_another = changed(|ticket| {
+        ticket["possible_duplicates"] = json!([{ "scale_code": "1200", "do_not_post": true }]);
+    });
 
-    assert!(blocked(ticket(OWN)));
-    assert!(!blocked(ticket(TICKET)));
-    assert!(!blocked(changed(
-        |ticket| ticket["direction"] = json!("inbound")
-    )));
-    assert!(!blocked(changed(
-        |ticket| ticket["product"]["product_category"] = json!("fuel")
-    )));
+    assert!(says(&ticket(OWN), json!({})));
+    assert!(says(&beside_another, json!({ "post_anyway": true })));
+    assert!(!says(&beside_another, json!({})));
+    assert!(!says(&ticket(TICKET), json!({})));
+    assert!(!says(
+        &changed(|ticket| ticket["direction"] = json!("inbound")),
+        json!({})
+    ));
+    assert!(!says(
+        &changed(|ticket| ticket["product"]["product_category"] = json!("fuel")),
+        json!({})
+    ));
 }
 
 #[tokio::test]

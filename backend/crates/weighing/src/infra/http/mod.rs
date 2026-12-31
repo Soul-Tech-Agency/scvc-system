@@ -2793,17 +2793,6 @@ mod tests {
                 format!("/scales/{scale}"),
                 Some(json!({ "name": "Renomeada" })),
             ),
-            (
-                "ticket:create",
-                Method::POST,
-                "/tickets".to_string(),
-                Some({
-                    let mut body = api.ticket();
-                    body["scale_id"] = json!(scale);
-                    body["external_id"] = json!("7777");
-                    body
-                }),
-            ),
             ("ticket:read", Method::GET, "/tickets".to_string(), None),
             (
                 "ticket:read",
@@ -3214,6 +3203,44 @@ mod tests {
         assert_eq!(shown["data"][0]["removal"]["reason"], "Pesagem repetida");
         assert!(shown["data"][0]["removal"]["user_id"].is_string());
         assert_eq!(elsewhere["meta"]["total"], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_person_sends_a_ticket_as_the_scale_only_with_the_approver_s_permission(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let seed = seeded(&api).await;
+        let sent = |external_id: &str| {
+            let mut ticket = api.ticket();
+            ticket["scale_id"] = json!(seed.scale);
+            ticket["external_id"] = json!(external_id);
+            Some(ticket)
+        };
+
+        for who in [
+            As::Member(&["ticket:create", "ticket:read", "ticket:update"]),
+            As::Member(&["manual_ticket:manage"]),
+        ] {
+            let (status, refused) = api.call(who, Method::POST, "/tickets", sent("7777")).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        }
+        let (_, list) = api.owner(Method::GET, "/tickets", None).await;
+        assert_eq!(list["meta"]["total"], 1);
+
+        for (who, external_id) in [
+            (
+                As::Member(&["ticket:create", "manual_ticket:manage"]),
+                "7777",
+            ),
+            (As::Owner, "7778"),
+            (As::Key(&["ticket:create"]), "7779"),
+        ] {
+            let (status, created) = api
+                .call(who, Method::POST, "/tickets", sent(external_id))
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+        }
     }
 
     #[sqlx::test(migrations = false)]

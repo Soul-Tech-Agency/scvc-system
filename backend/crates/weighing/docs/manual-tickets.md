@@ -109,7 +109,7 @@ User, 2026-12-30: a ticket typed by hand enters the stock only after someone res
 - **Not grain yet:** a ticket waiting, refused, or changed and not approved again counts in neither `find_inbound_totals` nor `find_weighed_by_month`. `count_manual_tickets_awaiting_approval` tells `finance` how many of a harvest wait.
 - **A repost** never replaces an approval: 422 `manual_ticket_awaiting_approval` or `manual_ticket_refused`.
 - **Two people at once:** `version` is the ticket's, from `manual.approval.version`. The second gets 409 `conflict` and nothing is written.
-- **Who can't:** the decider also needs `ticket:read`. An integration key gets 403. The assistant gets 403 and the two operations are closed to it.
+- **Who can't:** the decider also needs `ticket:read`. An integration key gets 403. The assistant gets 403 and the two operations are closed to it. Nobody goes around the approval by sending the ticket as the scale: `POST /tickets` asks a person for `manual_ticket:manage` too, and is closed to the assistant.
 - **Reading:** `manual.approval` (`status`, `version`, who, when, the reason) is present only on a ticket that needs approval; `GET /tickets?manual_approval=waiting|refused|none`; `awaiting_approval` in `GET /scale-reviews/summary`, whose `rejected` leaves both codes out.
 - **Audit:** `weighing.ticket.manual_approved` and `weighing.ticket.manual_refused`; the reason is a personal field.
 

@@ -8,6 +8,7 @@ use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, alert_request, system_clock};
+use super::decide_manual::APPROVE_MANUAL_PERMISSION;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, personal_fields, review_notice,
     scale_change_action, scale_change_json, stock_requested, ticket_json,
@@ -651,12 +652,17 @@ impl RegisterTicketUseCase {
         self
     }
 
+    /// A ticket sent as the scale's enters the stock with no approval, so a person who sends one
+    /// must be able to approve.
     pub async fn handle(
         &self,
         actor: &Actor,
         request: RegisterTicketRequest,
     ) -> Result<RegisterTicketResponse, UseCaseError> {
         actor.require("ticket:create")?;
+        if actor.user_id().is_some() {
+            actor.require(APPROVE_MANUAL_PERMISSION)?;
+        }
 
         let catch_up_id = request.catch_up_id.clone();
         let now = (self.clock)();
@@ -2130,6 +2136,66 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("ticket:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_person_sends_a_ticket_as_the_scale_only_with_the_approver_s_permission() {
+        let world = World::new().linked();
+        let clerk = member(world.company_id, &["ticket:create", "manual_ticket:create"]);
+
+        let refused = usecase(&world).handle(&clerk, world.request()).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Forbidden(APPROVE_MANUAL_PERMISSION))
+        ));
+        assert!(world.store.tickets().is_empty());
+        assert!(world.store.actions().is_empty());
+        for (sent, who) in [
+            scale_key(&world),
+            owner(world.company_id),
+            member(
+                world.company_id,
+                &["ticket:create", APPROVE_MANUAL_PERMISSION],
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut request = world.request();
+            request.external_id = format!("77{sent}");
+            let response = usecase(&world).handle(who, request).await.unwrap();
+            assert_eq!(response.data.stock().status(), StockStatus::Requested);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_person_does_not_change_a_ticket_of_the_scale_by_sending_it_again() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        let heavier = || {
+            let mut request = world.request();
+            request.gross_weight_kg = 33_100;
+            request
+        };
+
+        let refused = usecase(&world)
+            .handle(&member(world.company_id, &["ticket:create"]), heavier())
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Forbidden(APPROVE_MANUAL_PERMISSION))
+        ));
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.actions().is_empty());
+
+        let resent = usecase(&world)
+            .handle(&scale_key(&world), heavier())
+            .await
+            .unwrap();
+        assert!(!resent.created);
+        assert_eq!(resent.data.gross_weight_kg(), 33_100);
     }
 
     #[tokio::test]
