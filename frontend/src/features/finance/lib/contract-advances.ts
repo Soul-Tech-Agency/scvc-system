@@ -11,8 +11,10 @@ import type {
   LinkableTransaction,
 } from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
+import type { Settlement } from "../api/settlements";
 import type { Transaction } from "../api/transactions";
 import { kindOfContract, type ContractKind } from "./contracts";
+import { ADVANCE_USE } from "./customer-credit-texts";
 import type { TitleKind } from "./labels";
 import { memberName } from "./not-charged-texts";
 
@@ -262,17 +264,49 @@ export function openBillText({ load_on, due_on, open_amount }: AdvanceOpenTitle)
   return `${loadOfText(load_on)} · vence ${formatDate(due_on)} · falta ${formatMoney(open_amount)}`;
 }
 
-export function deductFromLoadName(loadOn: string): string {
-  return `Abater adiantamento da carga de ${formatDate(loadOn)}`;
+export function deductFromLoadName(load: { id: string; on: string }, loads: readonly { id: string; on: string }[]): string {
+  const name = `Abater adiantamento da carga de ${formatDate(load.on)}`;
+  const sameDay = loads.filter((other) => other.on === load.on);
+  if (sameDay.length < 2) return name;
+  return `${name}, ${sameDay.findIndex((other) => other.id === load.id) + 1} de ${sameDay.length}`;
 }
 
 export function undoMoveName({ moved_on, amount }: Pick<ContractAdvanceMove, "moved_on" | "amount">): string {
   return `Desfazer o abatimento de ${formatDate(moved_on)} de ${formatMoney(amount)}`;
 }
 
-export function offsetAmount({ items }: Pick<ContractAdvances, "items">, offsetId: string): number {
+export function undoDeductionName(settledOn: string, amount: number): string {
+  return `${ADVANCE_TEXTS.undoDeduction} de ${formatDate(settledOn)}, ${formatMoney(amount)}`;
+}
+
+export function undoneInstallmentsText(installments: number): string {
+  return `Ele está em ${installments} parcelas desta conta e é desfeito inteiro.`;
+}
+
+export function otherDeductionsText(amount: number): string {
+  return `Só este abatimento é desfeito. Esta conta tem mais ${formatMoney(amount)} abatidos de adiantamento, que continuam. Para desfazer tudo, desfaça cada um.`;
+}
+
+export function deductionOnBill(
+  settlements: readonly Pick<Settlement, "offset_id" | "offset_purpose" | "amount">[],
+  offsetId: string,
+): { amount: number; installments: number; others: number } {
+  const deductions = settlements.filter((each) => each.offset_purpose === ADVANCE_USE);
+  const own = deductions.filter((each) => each.offset_id === offsetId);
+  const amount = own.reduce((total, each) => total + each.amount, 0);
+  return {
+    amount,
+    installments: own.length,
+    others: deductions.reduce((total, each) => total + each.amount, 0) - amount,
+  };
+}
+
+export function otherDeductions(
+  { items }: Pick<ContractAdvances, "items">,
+  { id, title_id }: Pick<ContractAdvanceMove, "id" | "title_id">,
+): number {
   return items
     .flatMap((advance) => advance.moves)
-    .filter((move) => move.offset_id === offsetId && !move.reversal)
+    .filter((move) => move.kind === "deduction" && !move.reversal && move.title_id === title_id && move.id !== id)
     .reduce((total, move) => total + move.amount, 0);
 }

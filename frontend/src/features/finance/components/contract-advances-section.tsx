@@ -26,7 +26,7 @@ import {
   advanceMovesLabel,
   advanceReversalText,
   loadOfText,
-  offsetAmount,
+  otherDeductions,
   registeredByText,
   reverseAdvanceName,
   undoMoveName,
@@ -78,7 +78,7 @@ function Reversal({ reversal }: { reversal: AdvanceReversal }) {
   );
 }
 
-type UndoMove = (offsetId: string, titleId: string) => void;
+type UndoMove = (move: ContractAdvanceMove, offsetId: string, titleId: string) => void;
 
 function MoveLine({
   move,
@@ -115,7 +115,7 @@ function MoveLine({
           size="sm"
           className="max-sm:h-11 max-sm:w-full"
           aria-label={undoMoveName(move)}
-          onClick={() => onUndo(offsetId, titleId)}
+          onClick={() => onUndo(move, offsetId, titleId)}
         >
           {ADVANCE_TEXTS.undo}
         </Button>
@@ -309,8 +309,14 @@ export function ContractAdvancesSection({
             onReverse={onReverse}
             onUndo={
               onUndoDeduction
-                ? (offsetId, titleId) =>
-                    onUndoDeduction({ offsetId, titleId, amount: offsetAmount(advances, offsetId) })
+                ? (move, offsetId, titleId) =>
+                    onUndoDeduction({
+                      offsetId,
+                      titleId,
+                      amount: move.amount,
+                      installments: 1,
+                      others: otherDeductions(advances, move),
+                    })
                 : null
             }
           />
