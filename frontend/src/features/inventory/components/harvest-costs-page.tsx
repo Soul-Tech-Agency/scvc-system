@@ -38,6 +38,7 @@ import { withQuery } from "../lib/stock-params";
 import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/estoque/safras";
+const COMPARISON_PATH = "/lavoura/comparacao";
 const REMOVED_PRODUCT = "Produto removido";
 const COSTS_NOTE =
   "Saídas e perdas marcadas como usadas nesta safra, menos os estornos. O custo de cada uma é o custo médio do produto na hora em que saiu do estoque.";
@@ -176,6 +177,7 @@ function HarvestCosts({ id }: { id: string }) {
   const costs = useHarvestCosts(id);
   const canRegister = useCanAny(REGISTER_MOVEMENT);
   const canApply = useCanAll(REGISTER_APPLICATION);
+  const canCompareFields = useCan("field_cost:read");
   const isFarm = useActiveCompany()?.company.kind === "farm";
 
   if (isForbidden(harvest.error) || isForbidden(costs.error)) return <ForbiddenState />;
@@ -241,6 +243,11 @@ function HarvestCosts({ id }: { id: string }) {
           <p className="max-w-prose text-sm text-muted-foreground">
             {isFarm ? `${COSTS_NOTE} ${FARM_COSTS_NOTE}` : COSTS_NOTE}
           </p>
+          {isFarm && canCompareFields ? (
+            <Button asChild variant="link" className="self-start px-0 max-md:h-11 max-md:w-full">
+              <Link href={withQuery(COMPARISON_PATH, { safra: id })}>Ver o custo por talhão</Link>
+            </Button>
+          ) : null}
         </div>
       </div>
     );

@@ -41,7 +41,7 @@ test.describe("H4: movement form dialog unchanged after the move", () => {
         if (body.confirm_negative_balance !== true) {
           return { status: 422, body: errorBody("negative_balance_unconfirmed", MESSAGE) };
         }
-        return { status: 201, body: { data: aMovement() } };
+        return { status: 201, body: { negative_balances: [], data: aMovement() } };
       },
     });
     await page.goto("/estoque/movimentos/novo?tipo=exit");

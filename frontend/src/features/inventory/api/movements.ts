@@ -18,6 +18,7 @@ import {
   type ManualReverseInput,
   type Movement,
   type MovementListParams,
+  type NegativeBalance,
 } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 import { refreshWaitingLoads } from "@/lib/records/waiting-loads";
@@ -45,13 +46,14 @@ export async function registerMovement(
   body: RegisterMovementBody,
   key: string,
   companyId?: string,
-): Promise<{ movement: Movement; alreadySaved: boolean }> {
+): Promise<{ movement: Movement; negativeBalances: NegativeBalance[]; alreadySaved: boolean }> {
   const result = await api.POST(REGISTER_MOVEMENT_PATH, {
     body,
     params: { header: { "Idempotency-Key": key } },
     headers: companyHeaders(companyId),
   });
-  return { movement: dataOf(result).data, alreadySaved: result.response.status === 200 };
+  const { data, negative_balances } = dataOf(result);
+  return { movement: data, negativeBalances: negative_balances, alreadySaved: result.response.status === 200 };
 }
 
 export function movementListQueryOptions(params: MovementListParams) {

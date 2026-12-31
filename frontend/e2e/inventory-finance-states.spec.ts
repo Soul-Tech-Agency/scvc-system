@@ -466,7 +466,7 @@ test.describe("Venda no registro de movimento, estados", () => {
       "GET /movements": () => reply(pageOf([])),
       "POST /movements": (request) => {
         body = request.postDataJSON();
-        return reply({ data: aMovement() }, 201);
+        return reply({ negative_balances: [], data: aMovement() }, 201);
       },
     });
 

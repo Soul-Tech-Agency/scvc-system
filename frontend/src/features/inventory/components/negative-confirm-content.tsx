@@ -36,6 +36,27 @@ function balanceWhere({ productName, grain, balance, harvestName }: NegativeConf
   return harvestName ? `${product}, ${harvestText(harvestName)}` : `${product}, nesta safra`;
 }
 
+export function exitBalanceText({
+  balance,
+  partnerName,
+  productName,
+  grain,
+  harvestName,
+  unit,
+}: Omit<NegativeConfirmInput, "quantity" | "destination">): string | null {
+  const resulting = balance.resulting ?? null;
+  if (resulting === null) return null;
+  const product = productName ? `em ${productName}` : "neste produto";
+  const harvest =
+    (balance.harvest_id ?? null) === null
+      ? "sem safra"
+      : harvestName
+        ? `na ${harvestText(harvestName)}`
+        : "nesta safra";
+  const where = grain ? `${product} ${harvest}` : product;
+  return `O saldo ${partnerSubject(partnerName)} ${where} vai ficar em ${formatQuantity(resulting, grain ? "sc" : unit)}.`;
+}
+
 export function negativeConfirmContent(input: NegativeConfirmInput): NegativeBalanceContent | null {
   const { balance, partnerName, quantity, unit, destination } = input;
   const current = balance.current ?? null;

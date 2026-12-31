@@ -173,14 +173,17 @@ export function companyStockNumbers(balance: ErrorBalance | null, line: Movement
   return `Hoje: ${quantityText(current, line, unit)}. Depois do estorno ficaria em ${quantityText(resulting, line, unit)}.`;
 }
 
+export function balanceLeftText(done: string, negative: NegativeBalance, line: MovementLine | null): string {
+  if (negative.quantity === null) return `${done} ${balanceName(line)} ficou negativo.`;
+  const unit = grainUnit(line) ? "sc" : unitOf(line, "un");
+  return `${done} ${balanceName(line)} ficou em ${formatQuantity(negative.quantity, unit)}.`;
+}
+
 export function manualReverseSuccess(
   kind: ManualReversal,
   negatives: readonly NegativeBalance[],
   line: MovementLine | null,
 ): string {
   const negative = negatives[0];
-  if (!negative) return SUCCESS[kind];
-  if (negative.quantity === null) return `${SUCCESS[kind]} ${balanceName(line)} ficou negativo.`;
-  const unit = grainUnit(line) ? "sc" : unitOf(line, "un");
-  return `${SUCCESS[kind]} ${balanceName(line)} ficou em ${formatQuantity(negative.quantity, unit)}.`;
+  return negative ? balanceLeftText(SUCCESS[kind], negative, line) : SUCCESS[kind];
 }
