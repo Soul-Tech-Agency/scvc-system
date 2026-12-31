@@ -403,6 +403,23 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
     expect(bodies[1]).toEqual({ name: "Automação da balança", permissions: ["ticket:read"] });
   });
 
+  it("says that the company has its 50 keys at the top, with the focus on it, and keeps what was filled", async () => {
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    const message = "Esta companhia já tem 50 chaves de integração, o máximo. Revogue uma que não usa mais para criar outra.";
+    serveCreate([{ status: 422, code: "integration_key_limit", message }]);
+    renderCreate();
+
+    await fillValidKey();
+    await userEvent.click(submit());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(nameField()).toHaveValue("Automação da balança");
+    expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).toBeChecked();
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("puts a 422 invalid under its field", async () => {
     serveCreate([
       { status: 422, code: "invalid", message: "O nome tem caracteres inválidos.", field: "name" },

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ALREADY_SAVED_MESSAGE, LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
+import { setViewportWidth } from "@/test/match-media";
 import { failTheReread } from "@/test/reread";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 
@@ -286,6 +287,32 @@ describe("DocumentIssuePage", () => {
   it("is forbidden without printable_form:issue", () => {
     renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: member(["printable_form:read"]) });
     expect(screen.queryByRole("button", { name: "Emitir" })).not.toBeInTheDocument();
+  });
+});
+
+describe("DocumentIssuePage, when the server asks to wait", () => {
+  it.each([
+    [429, "too_many_requests", "Cada pessoa emite no máximo 60 documentos em 10 minutos. Espere alguns minutos e tente de novo."],
+    [503, "render_busy", "O sistema está ocupado. Tente de novo em instantes."],
+  ])("says so with the focus on it, also from the phone's Prévia, and keeps what was typed (%i %s)", async (status, code, message) => {
+    setViewportWidth(360);
+    setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
+    serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: TWO_FIELDS } }));
+    servePreview();
+    server.use(http.post(url("/printable-forms/issued"), () => HttpResponse.json(errorJson(code, message), { status })));
+    renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
+    await userEvent.type(await screen.findByRole("textbox", { name: /Local de entrega/ }), "Armazém 3");
+    await userEvent.click(screen.getByRole("tab", { name: "Prévia" }));
+    await userEvent.click(screen.getByRole("button", { name: "Emitir" }));
+
+    const alert = (await screen.findByText(message)).closest('[role="alert"]');
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(alert?.closest('[role="tabpanel"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Emitir" })).toBeEnabled();
+    expect(router.push).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Dados" }));
+    expect(screen.getByRole("textbox", { name: /Local de entrega/ })).toHaveValue("Armazém 3");
   });
 });
 

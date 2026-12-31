@@ -146,7 +146,7 @@ flowchart TD
 - **422 `document_too_long`:** `Alert` `destructive` "O documento passa de 10 páginas. Encurte os campos livres ou o texto do modelo.".
 - **409 `template_version_changed`:** reload the template, keep the record and the free fields that still fit by id and type, `Alert` `warning` "O modelo foi atualizado. Confira a prévia e emita de novo." and, when a field was dropped, "Mudaram no modelo e não foram mantidos: {campos}.". The preview is requested at once.
 - **403 `forbidden`** (the permission was taken away meanwhile): the no-permission state below.
-- **503 `render_busy`, 429:** `Alert` `warning` with the API's text ("O sistema está ocupado. Tente de novo em instantes." and the texts of `index.md`, rule 3); values stay; "Emitir" enabled again; nothing stored, no number taken. A double click issues one document (AC-26).
+- **503 `render_busy`, 429 `too_many_requests`** (each person issues at most 60 documents in 10 minutes; the previews have a count of their own): `Alert` `destructive` at the top, above the phone's tabs, focused, with the API's text ("O sistema está ocupado. Tente de novo em instantes." or "Cada pessoa emite no máximo 60 documentos em 10 minutos. Espere alguns minutos e tente de novo."); values stay; "Emitir" enabled again; nothing stored, no number taken. A double click issues one document (AC-26).
 - **The number is never typed and never shown before the issue** ("Nº ____").
 
 ## States and texts

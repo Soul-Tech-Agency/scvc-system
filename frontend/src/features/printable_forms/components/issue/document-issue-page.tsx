@@ -101,7 +101,9 @@ const ROLE_LABELS: Record<PartnerRole, string> = { seller: "Vendedor", buyer: "C
 
 const NOT_SENT = new Error("not sent");
 
-const ISSUE_FORM_ERRORS = { codes: { invalid: "none" as const, ...REGISTER_KEY_ERRORS }, fallback: "none" as const };
+const SHOWN_AT_THE_TOP = { ...REGISTER_KEY_ERRORS, render_busy: "alert", too_many_requests: "alert" } as const;
+
+const ISSUE_FORM_ERRORS = { codes: { invalid: "none" as const, ...SHOWN_AT_THE_TOP }, fallback: "none" as const };
 
 function isDocument(value: unknown): value is DocumentDefinition {
   return typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "document";
@@ -273,7 +275,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (outcome.refusedAfterLeaving(error)) throw NOT_SENT;
-      if (isApiError(error) && error.code in REGISTER_KEY_ERRORS) throw error;
+      if (isApiError(error) && error.code in SHOWN_AT_THE_TOP) throw error;
       if (!isApiError(error)) {
         setBanner({ variant: "warning", title: errorMessage(error) });
         throw NOT_SENT;
