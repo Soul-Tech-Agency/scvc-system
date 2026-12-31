@@ -58,6 +58,7 @@ const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido d
 const NOTE_UNANSWERED: &str = "Nota do produtor não informada: se a empresa retém imposto, a compra só é lançada com a resposta. O produtor tem nota, emitida ou a emitir?";
 const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
 const NOTE_MISSING: &str = "Nota do produtor não informada.";
+const PURCHASE_NOTE_UNREAD: &str = "Não consegui ler a nota desta compra.";
 const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele voltam a valer; se houver imposto retido, o valor a pagar diminui.";
 /// Above this a reversal reason would not fit whole in the summary the member confirms.
 const MAX_REASON_BYTES: usize = 6 * 1024;
@@ -1388,6 +1389,11 @@ impl Assistant {
                 enriched
                     .lines
                     .extend(register_note_line(body).map(str::to_string));
+                if !body["fiscal_invoice_id"].is_null() {
+                    enriched
+                        .lines
+                        .push(self.purchase_note_line(identity, employees, body).await?);
+                }
                 if let Some(sent) = enriched.body.as_mut() {
                     let over = self
                         .purchase_over_contract(identity, employees, sent, &body["quantity"], batch)
@@ -1905,6 +1911,29 @@ impl Assistant {
             }
         }
         Some("Sem hora: vale a última lousa lançada.".to_owned())
+    }
+
+    /// The note a purchase is opened from, which stays tied to it. Unread, there is no preview.
+    async fn purchase_note_line(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        body: &Value,
+    ) -> Result<String, ToolFailure> {
+        let path = record_path("invoices", &body["fiscal_invoice_id"])?;
+        let note = self
+            .record(identity, employees, &path)
+            .await
+            .map_err(|failure| ToolFailure {
+                message: format!("{PURCHASE_NOTE_UNREAD} {}", failure.message),
+                ..failure
+            })?;
+        Ok(format!(
+            "Compra aberta a partir da nota {}, de {}, {}: a nota fica ligada a ela.",
+            clean(&note["number"]),
+            clean(&note["issuer_name"]),
+            brl(cents(&note["total"]))
+        ))
     }
 
     /// The unread balance's line, naming the producer when the partner's name
