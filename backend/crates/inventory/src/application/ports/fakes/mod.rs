@@ -8,5 +8,6 @@ pub mod partner_directory;
 pub mod sale_directory;
 pub mod shareholder_directory;
 pub mod stock_change_directory;
+pub mod ticket_codes;
 pub mod undo_check;
 pub mod user_directory;

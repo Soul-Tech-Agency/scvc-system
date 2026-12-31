@@ -68,6 +68,7 @@ The lines of each kind:
 |---|---|---|
 | register | by kind, see Who registers what | origin `Manual`; see Movement, Stock and owners in `CLAUDE.md`, and Transfer between companies in `docs/transfers-and-reversals.md`; a `Reversal` never comes in its request (see `docs/tickets-and-purchases.md` and `docs/transfers-and-reversals.md`), nor a `Purchase` transfer, which comes only from `finance` (see Purchases in `docs/tickets-and-purchases.md`); for a product outside `Grain`, a manual `Entry` and an `Adjustment` increase carry the `cost` the user types (see Average cost in `docs/stock-balances.md`); updates the balances in the same transaction (see Concurrency in `docs/integration.md`); with an `Idempotency-Key`, the same request again answers the movement it saved (see Retries of a register) |
 | changes (`GET /movements/changes`) | owner, signed in (no assistant) | `ListStockChangesUseCase`: what the bell tells the owner, see Who registers what |
+| at_grain_merchants (`GET /movements/at-grain-merchants`) | owner or `movement:read` in the farm, signed in (no key, no assistant), and `movement:read` in the cerealista | `ExitsAtGrainMerchantsUseCase`; see Exits at a linked cerealista |
 | get / list | owner or `movement:read` | with its lines; see Transfer between companies in `docs/transfers-and-reversals.md` for what each company sees; `list` filters: `product_id`, `owner_id`, and `harvest_id` (in any line of the active company), `kind`, `used_in_harvest_id`, `origin` with `origin_id` (e.g., the movements of a ticket or of an input purchase), and a period by `occurred_at` |
 | post_ticket_stock | `System` only | `PostTicketStockUseCase`; see Tickets in `docs/tickets-and-purchases.md` |
 | reverse_ticket_stock | `System` only | `ReverseTicketStockUseCase`; see Tickets in `docs/tickets-and-purchases.md` |
@@ -107,6 +108,16 @@ A harvest with a closing in force ("Fechar safra", partial included) refuses one
 - The closing is read through `HarvestClosingDirectory` just before the write, with no lock, as in ADR 0032 D8: a closing saved in the same instant is not seen.
 - A purchase typed by hand is refused too, by `finance` (`crates/finance/docs/stock-and-pricing.md`, Registering a purchase), and every movement accepted after the closing marks it as outdated (`crates/finance/docs/harvest-position.md`).
 
+## Exits at a linked cerealista
+
+Backlog #161, slices 1 and 2 (`docs/product/features/farm-grain-notice.md`, at the repository root): a farm reads its own grain leaving each cerealista linked to it (`crates/party/docs/company-links.md`), so that it records the delivery on its side. It only reads: nothing is stored, posted, audited or sent, in either company.
+
+- `GET /movements/at-grain-merchants?from=&to=`, with the farm as the active company; `from` and `to` as in `GET /movements`. The links come from `CompanyLinkDirectory`, never from the request, and each check comes before the reads it protects, as in Balance at a linked cerealista (`docs/stock-balances.md`): `forbidden` (no `movement:read` there), `partner_removed`, then a link whose partner no longer has the farm's document is left out, then `ok`.
+- **An exit** is an `Exit` of a `Grain` product out of the balance of the link's partner, by a ticket or typed by hand. Grain the cerealista bought from the farm, a correction, a loss, an adjustment and what comes in are not exits, so the lines don't explain the farm's balance there.
+- **One line per posting:** the exits of one posting of a ticket share `created_at` (ADR 0055 D2) and are one line, even out of several harvests. A ticket undone and posted again is two lines, the first `undone`.
+- **What crosses:** the cerealista's name, the day in Brasília, the product's name, the grams, `by_ticket`, `undone`, and the ticket's code (`TicketCodes`) only for who also has `ticket:read` there. Never the buyer, plate, driver, reason, harvest, who registered it, any id, or another owner's grain.
+- `lines` are the 100 newest of the period and `more` says there are others. `recent_count` is how many exits registered there in the last 7 days still stand, whatever their day and the period asked: what the farm's bell counts. It is `null` unless `ok`.
+
 ## Retries of a register
 
 `POST /movements` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `inventory.write_idempotency` for 7 days. The same key and body again answers 200 with the movement it saved, and saves nothing: no other movement, balance change, action or event. `negative_balances` comes empty. The permission is checked first, and for a transfer between companies also in the destination company. A movement reversed since answers `idempotency_record_removed`. `POST /movements/batch` doesn't take the header.
@@ -115,7 +126,7 @@ A harvest with a closing in force ("Fechar safra", partial included) refuses one
 
 ## Routes
 
-The standard routes (`/products`, `/harvests`, `/movements`, `/stock-balances`), plus `GET /harvests/{id}/costs`, `POST /movements/{id}/reverse`, and, for a ticket's entry already used, `GET /movements/{id}/reversal-preview` and `POST /movements/{id}/reversal-acceptance`. Movements have no update, remove, or purge route, and balances only `GET /stock-balances`.
+The standard routes (`/products`, `/harvests`, `/movements`, `/stock-balances`), plus `GET /harvests/{id}/costs`, `GET /movements/at-grain-merchants` (see Exits at a linked cerealista), `POST /movements/{id}/reverse`, and, for a ticket's entry already used, `GET /movements/{id}/reversal-preview` and `POST /movements/{id}/reversal-acceptance`. Movements have no update, remove, or purge route, and balances only `GET /stock-balances`.
 
 - `GET /stock-balances` and `GET /movements` take `company_stock=true` (only the company's own stock) and `without_harvest=true` (only stock without harvest) besides `owner_id` and `harvest_id`; an `owner_id` with `company_stock`, or a `harvest_id` with `without_harvest`, is `invalid`. In movements, `product_id`, the owner, and the harvest match one same line of the active company; `from` and `to` are ISO 8601 times with an offset on `occurred_at`, both included; `origin_id` needs `origin`.
 - Movements are ordered by `created_at DESC, id DESC`. A movement carries `reversed_by_id`, the reversal that undid it; a reversal's `origin_id` is the movement it undid.

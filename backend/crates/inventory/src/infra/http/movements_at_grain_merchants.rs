@@ -1,0 +1,148 @@
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::State;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiQuery, ErrorBody};
+use shared_kernel::{Actor, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+
+use crate::application::usecases::movement::at_grain_merchants::{
+    ExitsAtGrainMerchantsRequest, ExitsAtGrainMerchantsUseCase, FarmExit, GrainMerchantExits,
+    GrainMerchantLine,
+};
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GrainMerchantExitsStatusData {
+    Ok,
+    Forbidden,
+    PartnerRemoved,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GrainMerchantExitData {
+    day: NaiveDate,
+    #[schema(example = "Soja")]
+    product_name: String,
+    #[schema(example = 30_000_000)]
+    quantity: i64,
+    by_ticket: bool,
+    #[schema(required = true, example = "4521")]
+    ticket_code: Option<String>,
+    undone: bool,
+}
+
+impl From<FarmExit> for GrainMerchantExitData {
+    fn from(exit: FarmExit) -> Self {
+        Self {
+            day: exit.day,
+            product_name: exit.product_name,
+            quantity: exit.quantity,
+            by_ticket: exit.by_ticket,
+            ticket_code: exit.ticket_code,
+            undone: exit.undone,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GrainMerchantExitsData {
+    #[schema(example = "Cerealista Central")]
+    name: String,
+    status: GrainMerchantExitsStatusData,
+    #[schema(required = true, example = 1)]
+    recent_count: Option<i64>,
+    lines: Vec<GrainMerchantExitData>,
+    more: bool,
+}
+
+impl From<GrainMerchantLine> for GrainMerchantExitsData {
+    fn from(line: GrainMerchantLine) -> Self {
+        let (status, recent_count, lines, more) = match line.exits {
+            GrainMerchantExits::Forbidden => (
+                GrainMerchantExitsStatusData::Forbidden,
+                None,
+                Vec::new(),
+                false,
+            ),
+            GrainMerchantExits::PartnerRemoved => (
+                GrainMerchantExitsStatusData::PartnerRemoved,
+                None,
+                Vec::new(),
+                false,
+            ),
+            GrainMerchantExits::Found {
+                recent_count,
+                lines,
+                more,
+            } => (
+                GrainMerchantExitsStatusData::Ok,
+                Some(recent_count),
+                lines,
+                more,
+            ),
+        };
+        Self {
+            name: line.grain_merchant_name,
+            status,
+            recent_count,
+            lines: lines.into_iter().map(GrainMerchantExitData::from).collect(),
+            more,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GrainMerchantExitsBody {
+    data: Vec<GrainMerchantExitsData>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct GrainMerchantExitsQuery {
+    #[param(example = "2026-10-01T00:00:00-03:00")]
+    from: Option<DateTime<Utc>>,
+    #[param(example = "2026-10-31T23:59:59-03:00")]
+    to: Option<DateTime<Utc>>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/movements/at-grain-merchants",
+    operation_id = "inventory_movement_at_grain_merchants",
+    tag = "inventory",
+    security(("session" = [])),
+    params(GrainMerchantExitsQuery),
+    responses(
+        (status = 200, description = "The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period; `null` unless `ok`", body = GrainMerchantExitsBody),
+        (status = 400, description = "Malformed query, such as a time without its offset (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `movement:read`, or not a user, such as an integration key (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid period (`to` before `from`; `invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecase): State<Arc<ExitsAtGrainMerchantsUseCase>>,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<GrainMerchantExitsQuery>,
+) -> Result<Json<GrainMerchantExitsBody>, UseCaseError> {
+    let response = usecase
+        .handle(
+            &actor,
+            ExitsAtGrainMerchantsRequest {
+                from: query.from,
+                to: query.to,
+            },
+        )
+        .await?;
+    Ok(Json(GrainMerchantExitsBody {
+        data: response
+            .data
+            .into_iter()
+            .map(GrainMerchantExitsData::from)
+            .collect(),
+    }))
+}

@@ -3956,6 +3956,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/movements/at-grain-merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_movement_at_grain_merchants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/movements/batch": {
         parameters: {
             query?: never;
@@ -14527,6 +14543,38 @@ export interface components {
              */
             quantity: number;
         };
+        GrainMerchantExitData: {
+            by_ticket: boolean;
+            /** Format: date */
+            day: string;
+            /** @example Soja */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            quantity: number;
+            /** @example 4521 */
+            ticket_code: string | null;
+            undone: boolean;
+        };
+        GrainMerchantExitsBody: {
+            data: components["schemas"]["GrainMerchantExitsData"][];
+        };
+        GrainMerchantExitsData: {
+            lines: components["schemas"]["GrainMerchantExitData"][];
+            more: boolean;
+            /** @example Cerealista Central */
+            name: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            recent_count: number | null;
+            status: components["schemas"]["GrainMerchantExitsStatusData"];
+        };
+        /** @enum {string} */
+        GrainMerchantExitsStatusData: "ok" | "forbidden" | "partner_removed";
         GrainMerchantHarvestData: {
             /** Format: date */
             ends_on: string;
@@ -55865,6 +55913,80 @@ export interface operations {
                 };
             };
             /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's products other than grain, its grain in a transfer between companies or for an integration key or an assistant connection, or a partner's loss), an exit, a correction, or a decrease beyond the balance of a partner or of the company's own grain, or a loss or a `sale` beyond the company's own grain, without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), a partner's grain withdrawn from a harvest with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`; reopen it first), `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or an exit or loss with `used_in_harvest_id`: record the field application instead), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_movement_at_grain_merchants: {
+        parameters: {
+            query?: {
+                /** @example 2026-10-01T00:00:00-03:00 */
+                from?: string;
+                /** @example 2026-10-31T23:59:59-03:00 */
+                to?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period; `null` unless `ok` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainMerchantExitsBody"];
+                };
+            };
+            /** @description Malformed query, such as a time without its offset (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `movement:read`, or not a user, such as an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid period (`to` before `from`; `invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -8,7 +8,7 @@ A link joins a farm (`Farm`) to its own partner record in a cerealista (`GrainMe
 - **One link per farm and cerealista** (code `company_link_exists`, 409, "Esta fazenda já está vinculada a esta cerealista."); a farm may link to several cerealistas.
 - The partner removed keeps the link, but reads show "O cadastro da fazenda na cerealista foi removido."; the partner purged, or either company purged, deletes the link. A member of the farm only sees the cerealista's name, nothing of its data.
 - **Read by a member of both companies**, with the transfer's membership check (see Transfer between companies in `crates/inventory/docs/transfers-and-reversals.md`): the active company through `actor.require`, the other through `MembershipDirectory`. A member of only one of them reads nothing of the other.
-- **What it serves:** the farm's balance at the cerealista in its harvest position (`crates/finance/docs/harvest-position.md`, backlog #61) and, later, the harvest per field read from the cerealista's tickets (backlog #50).
+- **What it serves:** the farm's balance at the cerealista in its harvest position (`crates/finance/docs/harvest-position.md`, backlog #61), its grain that left there (`crates/inventory/docs/movements.md`, Exits at a linked cerealista, backlog #161), and its inbound tickets there, picked in a colheita (`crates/farming/docs/harvest-records.md`).
 - Same document root is not required: that rule stays the transfer's own.
 
 What the farm reads through it, and the permission in the cerealista: The balance at the cerealista in `crates/finance/docs/harvest-position.md`.

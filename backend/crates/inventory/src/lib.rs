@@ -17,6 +17,7 @@ pub use application::ports::shareholder_directory::ShareholderDirectory;
 pub use application::ports::stock_change_directory::{
     STOCK_CHANGE_ACTIONS, StockChange, StockChangeDirectory,
 };
+pub use application::ports::ticket_codes::TicketCodes;
 pub use application::ports::undo_check::{
     UnappliedCharge, UndoAccounts, UndoCheck, UndoneOperations,
 };

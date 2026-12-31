@@ -38894,6 +38894,109 @@
         ]
       }
     },
+    "/movements/at-grain-merchants": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "inventory_movement_at_grain_merchants",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-10-01T00:00:00-03:00"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-10-31T23:59:59-03:00"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period; `null` unless `ok`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrainMerchantExitsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query, such as a time without its offset (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `movement:read`, or not a user, such as an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid period (`to` before `from`; `invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/movements/batch": {
       "post": {
         "tags": [
@@ -101930,6 +102033,103 @@
             "example": 900000000
           }
         }
+      },
+      "GrainMerchantExitData": {
+        "type": "object",
+        "required": [
+          "day",
+          "product_name",
+          "quantity",
+          "by_ticket",
+          "ticket_code",
+          "undone"
+        ],
+        "properties": {
+          "by_ticket": {
+            "type": "boolean"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "product_name": {
+            "type": "string",
+            "example": "Soja"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          },
+          "ticket_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "4521"
+          },
+          "undone": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GrainMerchantExitsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrainMerchantExitsData"
+            }
+          }
+        }
+      },
+      "GrainMerchantExitsData": {
+        "type": "object",
+        "required": [
+          "name",
+          "status",
+          "recent_count",
+          "lines",
+          "more"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrainMerchantExitData"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string",
+            "example": "Cerealista Central"
+          },
+          "recent_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 1
+          },
+          "status": {
+            "$ref": "#/components/schemas/GrainMerchantExitsStatusData"
+          }
+        }
+      },
+      "GrainMerchantExitsStatusData": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "forbidden",
+          "partner_removed"
+        ]
       },
       "GrainMerchantHarvestData": {
         "type": "object",

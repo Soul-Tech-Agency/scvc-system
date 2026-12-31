@@ -400,6 +400,7 @@ fn api_routes(
                 pool.clone(),
                 memberships.clone(),
                 Arc::new(PartyCompanyLinkDirectory::new(pool.clone())),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
             ),
             inventory::COMPANY_KINDS,
         ))
@@ -816,6 +817,7 @@ mod tests {
     mod documents_in_parts;
     mod e2e_nfe_approval;
     mod farm_balance_at_grain_merchant;
+    mod farm_exits_at_grain_merchant;
     mod fix_invoice_detail_matching;
     mod int84_flags;
     mod linked_ticket_permission;

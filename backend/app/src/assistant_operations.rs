@@ -546,13 +546,15 @@ mod tests {
 
     /// A connection may cover the farm and not the cerealista.
     #[test]
-    fn the_balance_at_a_linked_cerealista_stays_closed_to_the_assistant() {
+    fn what_the_farm_reads_at_a_linked_cerealista_stays_closed_to_the_assistant() {
         let lines = lines();
 
-        assert_eq!(
-            lines["inventory_stock_balance_at_grain_merchants"].class,
-            Class::Closed
-        );
+        for id in [
+            "inventory_movement_at_grain_merchants",
+            "inventory_stock_balance_at_grain_merchants",
+        ] {
+            assert_eq!(lines[id].class, Class::Closed, "{id}");
+        }
     }
 
     #[test]
