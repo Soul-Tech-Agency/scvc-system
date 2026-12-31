@@ -32,6 +32,8 @@ T = r5.T
 SACA = 60_000  # gramas
 GERENCIA = "manual_ticket:manage"
 VINCULADO = "linked_ticket:manage"
+# So a nova oferece estas na API. A volta nao as conhece: la ninguem as recebe, e quem ja tem continua com elas.
+SO_DA_NOVA = (GERENCIA, VINCULADO, "salary:read", "title_without_salary:read")
 
 ANTIGA = "53e2467f23ed5d46010dc91ffa304d75de8517a4"
 NOVA = "1e14851d70dd630845986b50dc2b52d2920182d3"
@@ -229,7 +231,7 @@ class Estado(r5.R5):
         if not isinstance(corpo, dict) or "data" not in corpo:
             return corpo
         if rota == "/permissions":
-            return {**corpo, "data": [p for p in corpo["data"] if p not in (GERENCIA, VINCULADO)]}
+            return {**corpo, "data": [p for p in corpo["data"] if p not in SO_DA_NOVA]}
         if rota == "/tickets/{id}" and isinstance(corpo["data"], dict):
             return {**corpo, "data": {"scale_redo_candidates": [], **corpo["data"]}}
         return corpo

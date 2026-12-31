@@ -141,7 +141,8 @@ class Estado(r7.Estado):
         parceiro = self.pessoa_nova(nome, "employee", self.fazenda)
         quem = self.api("POST", "/employees", {
             "partner_id": parceiro, "kind": "registered", "job_title": "Auxiliar", "salary": 200_000,
-            "salary_category_id": despesa, "admitted_on": self.primeiro.isoformat()}, empresa=self.fazenda)["id"]
+            "salary_category_id": despesa, "previous_month_paid": False,
+            "admitted_on": self.primeiro.isoformat()}, empresa=self.fazenda)["id"]
         self.espera_salarios(quem, "launched")
         return quem
 
@@ -216,7 +217,7 @@ class Estado(r7.Estado):
     def volta_horario(self):
         antes = self.folha(self.fica)["days_with_punches"]
         self.pede_ok(self.fazenda, "POST", f"/employees/{self.fica}/time-punches", {
-            "punched_at": f"{self.primeiro}T00:01:00-03:00", "reason": "Batida inventada na volta"})
+            "punched_at": f"{self.hoje:%Y-%m}-01T00:01:00-03:00", "reason": "Batida inventada na volta"})
         depois = self.folha(self.fica)["days_with_punches"]
         codigo = self.pede(self.fazenda, "DELETE", f"/employees/{self.sai}")[0]
         erros = [] if depois == antes + 1 else [f"dias com batida {antes} -> {depois}"]
