@@ -342,6 +342,24 @@ describe("ImportBatchPage", () => {
       ).toBeInTheDocument();
     });
 
+    it("says nothing when it only looks for the key of a PDF that was already read", async () => {
+      const search = gate();
+      const pdf = aRow({ id: "pdf-1", media: "pdf", original_name: "danfe.pdf", result_code: "pdf_pending", note: null, signature: null });
+      server.use(
+        http.get(`${base}/${BATCH_ID}`, () => page(aBatch({ files: [pdf] }))),
+        http.get(`${base}/${BATCH_ID}/files/pdf-1/content`, async () => {
+          await search.wait;
+          return new HttpResponse(null, { status: 404 });
+        }),
+      );
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />);
+      expect(await screen.findByText("Procurando a chave…")).toBeInTheDocument();
+      search.open();
+      expect(await screen.findByText("PDF: confira os dados.")).toBeInTheDocument();
+      await act(async () => undefined);
+      expect(screen.queryByText(/Análise concluída/)).not.toBeInTheDocument();
+    });
+
     it("says that the notes are being imported", async () => {
       server.use(
         http.get(`${base}/${BATCH_ID}`, () => page(aBatch())),

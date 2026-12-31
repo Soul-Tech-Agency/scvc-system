@@ -55,6 +55,35 @@ describe("MediaViewer", () => {
     expect(await screen.findByRole("dialog", { name: "Foto 1 de 2" })).toBeInTheDocument();
   });
 
+  it("keeps the arrow keys working at both ends, where the button that had the focus is disabled", async () => {
+    renderWithProviders(<Viewer items={[aPhoto("a"), aPhoto("b"), aPhoto("c")]} />);
+    const dialog = await viewer("Foto 1 de 3");
+    const goesTo = async (key: string, name: string) => {
+      await userEvent.keyboard(key);
+      expect(await screen.findByRole("dialog", { name })).toBeInTheDocument();
+    };
+    act(() => dialog.getByRole("button", { name: "Próxima foto" }).focus());
+    await goesTo("{ArrowRight}", "Foto 2 de 3");
+    expect(dialog.getByRole("button", { name: "Próxima foto" })).toHaveFocus();
+    await goesTo("{ArrowRight}", "Foto 3 de 3");
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await goesTo("{ArrowLeft}", "Foto 2 de 3");
+
+    act(() => dialog.getByRole("button", { name: "Foto anterior" }).focus());
+    await goesTo("{ArrowLeft}", "Foto 1 de 3");
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await goesTo("{ArrowRight}", "Foto 2 de 3");
+  });
+
+  it("leaves the focus on Fechar when the photo changes", async () => {
+    renderWithProviders(<Viewer items={[aPhoto("a"), aPhoto("b")]} />);
+    const close = (await viewer("Foto 1 de 2")).getByRole("button", { name: "Fechar" });
+    act(() => close.focus());
+    await userEvent.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("dialog", { name: "Foto 2 de 2" })).toBeInTheDocument();
+    expect(close).toHaveFocus();
+  });
+
   it("downloads a video only when asked, says how much, plays it and saves it under its name", async () => {
     const held = gate();
     const load = vi.fn<VideoLoad>(async (_, onProgress) => {

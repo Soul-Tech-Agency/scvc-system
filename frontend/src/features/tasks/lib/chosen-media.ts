@@ -10,6 +10,7 @@ import {
   type MediaKind,
 } from "@/lib/media";
 import { failedView, plainView, type UploadView } from "@/lib/upload-view";
+import { withoutPlace } from "@/lib/video-place";
 
 export type ChosenMedia = {
   key: number;
@@ -42,15 +43,14 @@ export function chosenMedia(
   for (const file of files) {
     const kind = mediaKind(file);
     const problem = mediaProblem(file);
-    const status = problem ? "refused" : kind === "photo" ? "preparing" : "waiting";
     const taken = ofKind([...listed, ...added], kind).map(({ number }) => number);
     added.push({
       key: (lastKey += 1),
       kind,
       number: 1 + Math.max(ofKind(saved, kind).length, ...taken),
       file,
-      reduced: kind !== "photo",
-      view: plainView(status, file.size, problem),
+      reduced: false,
+      view: plainView(problem ? "refused" : "preparing", file.size, problem),
     });
   }
   return added;
@@ -58,16 +58,17 @@ export function chosenMedia(
 
 export async function reducedMedia(media: ChosenMedia, signal: AbortSignal): Promise<ChosenMedia> {
   const { size } = media.file;
+  const isVideo = media.kind === "video";
   try {
-    const file = await reducePhoto(media.file, signal);
-    const problem = reducedPhotoProblem(file);
+    const file = isVideo ? await withoutPlace(media.file) : await reducePhoto(media.file, signal);
+    const problem = isVideo ? null : reducedPhotoProblem(file);
     if (problem) return { ...media, view: plainView("refused", size, problem) };
     return { ...media, file, reduced: true, view: plainView("waiting", file.size) };
   } catch (error) {
     const view =
       error instanceof HeicLoadError
         ? failedView(size, error.message, true)
-        : plainView("refused", size, MEDIA_MESSAGES.unreadablePhoto);
+        : plainView("refused", size, isVideo ? MEDIA_MESSAGES.unreadableVideo : MEDIA_MESSAGES.unreadablePhoto);
     return { ...media, view };
   }
 }

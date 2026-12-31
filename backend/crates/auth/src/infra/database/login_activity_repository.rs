@@ -4,7 +4,10 @@ use shared_kernel::RepositoryError;
 use sqlx::{PgConnection, PgPool};
 
 use crate::application::repositories::traits::login_activity_repository::LoginActivityRepository;
-use crate::enterprise::entities::login_activity::{LoginActivity, TRY_WINDOW, Tried, is_locked};
+use crate::enterprise::entities::login_activity::{
+    CODE_REQUEST_WINDOW, CodeRequest, LoginActivity, SOURCE_CODE_REQUESTS, TRY_WINDOW, Tried,
+    is_locked,
+};
 
 /// Runs in the transaction that uses the right code.
 pub(super) async fn forget_try(
@@ -28,6 +31,17 @@ impl PgLoginActivityRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    async fn code_requests(&self, request: &CodeRequest) -> Result<i64, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM auth.login_activity
+             WHERE source_key = $1 AND kind = 'code_request' AND occurred_at > $2",
+        )
+        .bind(request.source_key())
+        .bind(request.occurred_at() - CODE_REQUEST_WINDOW)
+        .fetch_one(&self.pool)
+        .await?)
+    }
 }
 
 #[async_trait]
@@ -36,16 +50,7 @@ impl LoginActivityRepository for PgLoginActivityRepository {
     /// every row committed before its own, or tries sent together would pass the limit.
     async fn record_try(&self, activity: &LoginActivity) -> Result<Tried, RepositoryError> {
         let now = activity.occurred_at();
-        let tries: Vec<DateTime<Utc>> = sqlx::query_scalar(
-            "SELECT occurred_at FROM auth.login_activity
-             WHERE source_key = $1 AND kind <> 'code_request' AND occurred_at > $2
-             ORDER BY occurred_at",
-        )
-        .bind(activity.source_key())
-        .bind(now - TRY_WINDOW * 2)
-        .fetch_all(&self.pool)
-        .await?;
-        if is_locked(&tries, now) {
+        if self.is_source_locked(activity).await? {
             return Ok(Tried::Locked);
         }
 
@@ -76,6 +81,37 @@ impl LoginActivityRepository for PgLoginActivityRepository {
         .fetch_one(&self.pool)
         .await?;
         Ok(Tried::of(account, source))
+    }
+
+    async fn is_source_locked(&self, activity: &LoginActivity) -> Result<bool, RepositoryError> {
+        let now = activity.occurred_at();
+        let tries: Vec<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT occurred_at FROM auth.login_activity
+             WHERE source_key = $1 AND kind <> 'code_request' AND occurred_at > $2
+             ORDER BY occurred_at",
+        )
+        .bind(activity.source_key())
+        .bind(now - TRY_WINDOW * 2)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(is_locked(&tries, now))
+    }
+
+    /// Committed before it is counted, as in `record_try`.
+    async fn record_code_request(&self, request: &CodeRequest) -> Result<bool, RepositoryError> {
+        if self.code_requests(request).await? >= SOURCE_CODE_REQUESTS {
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO auth.login_activity (id, kind, source_key, occurred_at)
+             VALUES ($1, 'code_request', $2, $3)",
+        )
+        .bind(request.id())
+        .bind(request.source_key())
+        .bind(request.occurred_at())
+        .execute(&self.pool)
+        .await?;
+        Ok(self.code_requests(request).await? <= SOURCE_CODE_REQUESTS)
     }
 }
 
@@ -177,6 +213,120 @@ mod tests {
 
         assert_eq!(last, waits(30));
         assert_eq!(another_contact, waits(0));
+    }
+
+    async fn a_locked_source_is_known_without_a_try(repository: &dyn LoginActivityRepository) {
+        let now = shared_kernel::now();
+        let elsewhere = Source::address("198.51.100.4".parse().unwrap()).unwrap();
+        for number in 0..30 {
+            let from_the_office = login("ana@example.com", Some(&office()), now);
+            assert!(
+                !repository.is_source_locked(&from_the_office).await.unwrap(),
+                "try {number}"
+            );
+            repository.record_try(&from_the_office).await.unwrap();
+        }
+
+        for (source, minutes, locked) in [
+            (Some(&office()), 0, true),
+            (Some(&office()), 59, true),
+            (Some(&office()), 61, false),
+            (Some(&elsewhere), 0, false),
+            (None, 0, false),
+        ] {
+            let asked = login("ana@example.com", source, now + TimeDelta::minutes(minutes));
+            assert_eq!(
+                repository.is_source_locked(&asked).await.unwrap(),
+                locked,
+                "{source:?} {minutes}"
+            );
+        }
+    }
+
+    async fn twenty_requests_for_a_code_per_source_in_24_hours(
+        repository: &dyn LoginActivityRepository,
+    ) {
+        let start = shared_kernel::now();
+        let elsewhere = Source::address("198.51.100.4".parse().unwrap()).unwrap();
+        let asked = |source: &Source, hours: i64| {
+            CodeRequest::new(&secret(), source, start + TimeDelta::hours(hours))
+        };
+        for number in 0..20 {
+            assert!(
+                repository
+                    .record_code_request(&asked(&office(), 0))
+                    .await
+                    .unwrap(),
+                "request {number}"
+            );
+        }
+
+        for (source, hours, allowed) in [
+            (&office(), 1, false),
+            (&office(), 23, false),
+            (&elsewhere, 1, true),
+            (&office(), 25, true),
+        ] {
+            assert_eq!(
+                repository
+                    .record_code_request(&asked(source, hours))
+                    .await
+                    .unwrap(),
+                allowed,
+                "{source:?} {hours}"
+            );
+        }
+        let tried = login("ana@example.com", Some(&office()), start);
+        assert_eq!(repository.record_try(&tried).await.unwrap(), waits(0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_locked_source_is_known_before_any_try_is_recorded(pool: PgPool) {
+        migrate(&pool).await;
+
+        a_locked_source_is_known_without_a_try(&PgLoginActivityRepository::new(pool)).await;
+        a_locked_source_is_known_without_a_try(&FakeLoginActivityRepository::default()).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_21st_request_for_a_code_of_a_source_is_refused_and_leaves_no_row(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginActivityRepository::new(pool.clone());
+        let fake = FakeLoginActivityRepository::default();
+
+        twenty_requests_for_a_code_per_source_in_24_hours(&repository).await;
+        twenty_requests_for_a_code_per_source_in_24_hours(&fake).await;
+
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.login_activity
+             WHERE kind = 'code_request' AND account_key IS NULL AND user_id IS NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((kept, fake.code_requests().len()), (22, 22));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn of_thirty_requests_for_a_code_at_once_at_most_twenty_are_allowed(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = Arc::new(PgLoginActivityRepository::new(pool));
+        let requests: Vec<_> = (0..30)
+            .map(|_| {
+                let repository = repository.clone();
+                let request = CodeRequest::new(&secret(), &office(), shared_kernel::now());
+                tokio::spawn(async move { repository.record_code_request(&request).await.unwrap() })
+            })
+            .collect();
+
+        let mut allowed = 0;
+        for request in requests {
+            allowed += i32::from(request.await.unwrap());
+        }
+        let next = CodeRequest::new(&secret(), &office(), shared_kernel::now());
+
+        assert!(allowed <= 20, "{allowed} requests were allowed");
+        assert!(!repository.record_code_request(&next).await.unwrap());
     }
 
     #[sqlx::test(migrations = false)]

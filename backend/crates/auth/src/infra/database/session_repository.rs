@@ -304,12 +304,16 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
+    use crate::application::repositories::traits::login_activity_repository::LoginActivityRepository;
     use crate::application::repositories::traits::login_code_repository::{
         Attempt, LoginCodeRepository,
     };
+    use crate::enterprise::entities::login_activity::{LoginActivity, Source};
     use crate::enterprise::entities::login_code::SEND_LIMITS;
+    use crate::enterprise::value_objects::contact::Contact;
     use crate::enterprise::value_objects::login_code::code::Code;
     use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
+    use crate::infra::database::login_activity_repository::PgLoginActivityRepository;
     use crate::infra::database::login_code_repository::PgLoginCodeRepository;
     use crate::infra::database::testing::{migrate, outbox_types};
 
@@ -408,6 +412,74 @@ mod tests {
             outbox_types(&pool).await,
             ["ActionPerformed", "ActionPerformed", "UserConfirmed"]
         );
+    }
+
+    async fn tries_left(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM auth.login_activity")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_login_forgets_its_counted_try_and_the_earlier_ones_of_a_known_browser(pool: PgPool) {
+        migrate(&pool).await;
+        let activity = PgLoginActivityRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let contact = Contact::parse("ana@example.com").unwrap();
+        let known = Source::Browser(SecretHash::of("known"));
+
+        for (source, left) in [(None, 2), (Some(known), 2)] {
+            let mut last = None;
+            for _ in 0..3 {
+                let now = shared_kernel::now();
+                let tried = LoginActivity::login_try(
+                    &secret(),
+                    &contact,
+                    Some(user_id),
+                    source.as_ref(),
+                    now,
+                );
+                activity.record_try(&tried).await.unwrap();
+                last = Some(tried);
+            }
+            let mut code = issued_code(&pool, user_id).await.tried_by(last);
+            accept(&mut code);
+            let session = session_of(user_id);
+
+            assert!(
+                PgSessionRepository::new(pool.clone())
+                    .open(&session, &code, &action(session.id()), &[])
+                    .await
+                    .unwrap()
+            );
+            assert_eq!(tries_left(&pool).await, left, "{source:?}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_contact_change_forgets_only_the_try_counted_for_it(pool: PgPool) {
+        migrate(&pool).await;
+        let activity = PgLoginActivityRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let kept = opened(&pool, user_id).await;
+        let now = shared_kernel::now();
+        let tried = || LoginActivity::confirmation_try(&secret(), user_id, None, now);
+        let (wrong, counted) = (tried(), tried());
+        for tried in [&wrong, &counted] {
+            activity.record_try(tried).await.unwrap();
+        }
+        let mut code = issued_code(&pool, user_id).await.tried_by(Some(counted));
+        accept(&mut code);
+
+        assert!(
+            PgSessionRepository::new(pool.clone())
+                .confirm_contact_change(&code, kept.id(), Utc::now(), &action(code.id()), &[])
+                .await
+                .unwrap()
+        );
+
+        assert_eq!(tries_left(&pool).await, 1);
     }
 
     #[sqlx::test(migrations = false)]

@@ -47,6 +47,9 @@ use crate::application::usecases::integration_key::list::ListIntegrationKeysUseC
 use crate::application::usecases::integration_key::register::RegisterIntegrationKeyUseCase;
 use crate::application::usecases::integration_key::remove::RemoveIntegrationKeyUseCase;
 use crate::application::usecases::integration_key::update::UpdateIntegrationKeyUseCase;
+use crate::application::usecases::lockout_protection::{
+    LOCKOUT_PROTECTION_ACTIVE, LockoutProtection,
+};
 use crate::application::usecases::login_code::confirm_company_purge::ConfirmCompanyPurgeUseCase;
 use crate::application::usecases::login_code::confirm_contact_change::ConfirmContactChangeUseCase;
 use crate::application::usecases::login_code::register::RegisterLoginCodeUseCase;
@@ -59,6 +62,7 @@ use crate::enterprise::value_objects::secret::SecretHash;
 use crate::infra::database::assistant_confirmation_repository::PgAssistantConfirmationRepository;
 use crate::infra::database::assistant_repository::PgAssistantRepository;
 use crate::infra::database::integration_key_repository::PgIntegrationKeyRepository;
+use crate::infra::database::login_activity_repository::PgLoginActivityRepository;
 use crate::infra::database::login_code_repository::PgLoginCodeRepository;
 use crate::infra::database::session_repository::PgSessionRepository;
 
@@ -105,9 +109,28 @@ pub fn router(
     settings: Settings,
     user_directory: Arc<dyn UserDirectory>,
 ) -> Router {
-    let login_codes: Arc<dyn LoginCodeRepository> =
-        Arc::new(PgLoginCodeRepository::new(pool.clone()));
+    let active = LOCKOUT_PROTECTION_ACTIVE;
+    router_with(pool, permission_catalog, settings, user_directory, active)
+}
+
+fn router_with(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+    settings: Settings,
+    user_directory: Arc<dyn UserDirectory>,
+    lockout_protection: bool,
+) -> Router {
+    let login_codes: Arc<dyn LoginCodeRepository> = Arc::new(
+        PgLoginCodeRepository::new(pool.clone()).with_lockout_protection(lockout_protection),
+    );
     let sessions: Arc<dyn SessionRepository> = Arc::new(PgSessionRepository::new(pool.clone()));
+    let lockout_protection = lockout_protection.then(|| {
+        Arc::new(LockoutProtection::new(
+            Arc::new(PgLoginActivityRepository::new(pool.clone())),
+            sessions.clone(),
+            settings.code_secret.clone(),
+        ))
+    });
     let keys: Arc<dyn IntegrationKeyRepository> = Arc::new(PgIntegrationKeyRepository::new(pool));
 
     let usecases = UseCases {
@@ -115,22 +138,26 @@ pub fn router(
             login_codes.clone(),
             user_directory.clone(),
             settings.code_secret.clone(),
-        ),
+        )
+        .protected_by(lockout_protection.clone()),
         confirm_contact_change: ConfirmContactChangeUseCase::new(
             login_codes.clone(),
             sessions.clone(),
             settings.code_secret.clone(),
-        ),
+        )
+        .protected_by(lockout_protection.clone()),
         confirm_company_purge: ConfirmCompanyPurgeUseCase::new(
             login_codes.clone(),
             settings.code_secret.clone(),
-        ),
+        )
+        .protected_by(lockout_protection.clone()),
         register_session: RegisterSessionUseCase::new(
             login_codes,
             sessions.clone(),
             user_directory,
             settings.code_secret.clone(),
-        ),
+        )
+        .protected_by(lockout_protection),
         list_sessions: ListSessionsUseCase::new(sessions.clone()),
         remove_session: RemoveSessionUseCase::new(sessions.clone()),
         remove_all_sessions: RemoveAllSessionsUseCase::new(sessions),
@@ -425,18 +452,24 @@ impl Modify for ActiveCompanyHeader {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::time::Duration;
 
     use axum::body::{Body, to_bytes};
     use axum::http::header::{COOKIE, SET_COOKIE};
     use axum::http::{HeaderMap, Method, Request, StatusCode};
     use serde_json::{Value, json};
     use shared_kernel::{Actor, Caller, CallerKind};
+    use sqlx::postgres::PgPoolOptions;
     use tower::ServiceExt;
 
     use super::*;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::application::ports::user_directory::DirectoryUser;
-    use crate::application::usecases::fixtures::{CATALOG, directory_user};
+    use crate::application::repositories::traits::login_activity_repository::LoginActivityRepository;
+    use crate::application::usecases::fixtures::{
+        CATALOG, OFFICE, directory_user, tries_from, tries_on,
+    };
+    use crate::enterprise::entities::login_activity::LoginActivity;
     use crate::enterprise::value_objects::contact::Contact;
     use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
     use crate::infra::database::queries::{authenticate_key, authenticate_session};
@@ -466,6 +499,19 @@ mod tests {
                 log_codes: false,
             },
             Arc::new(FakeUserDirectory::with(users)),
+        )
+    }
+
+    fn protected_app(pool: &PgPool, users: Vec<DirectoryUser>) -> Router {
+        router_with(
+            pool.clone(),
+            CATALOG.into(),
+            Settings {
+                code_secret: CodeSecret::new(&[7; 32]).unwrap(),
+                log_codes: false,
+            },
+            Arc::new(FakeUserDirectory::with(users)),
+            true,
         )
     }
 
@@ -3385,6 +3431,145 @@ mod tests {
         assert_eq!(not_sent.status, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(not_sent.body, too_many_attempts_body());
         assert_eq!(sent_before.status, StatusCode::OK, "{}", sent_before.body);
+    }
+
+    async fn plant_tries(pool: &PgPool, tries: Vec<LoginActivity>) {
+        let activity = PgLoginActivityRepository::new(pool.clone());
+        for tried in tries {
+            activity.record_try(&tried).await.unwrap();
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn with_the_protection_on_every_route_counts_by_the_browser_or_by_the_address(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let ana = directory_user("ana@example.com", "+5514999999999", true);
+        let app = protected_app(&pool, vec![ana.clone()]);
+        let known = device_of(&login_from(&pool, &app, &ana, "theme=dark").await);
+        let change_code = contact_change_code_sent(&pool, ana.id, "nova@example.com").await;
+        let (purge_request_id, purge_code) =
+            company_purge_code_sent(&pool, ana.id, "dona@example.com").await;
+
+        for cookies in ["theme=dark".to_string(), format!("device={known}")] {
+            for (uri, body, status) in [
+                (
+                    "/auth/codes",
+                    json!({ "contact": "ana@example.com" }),
+                    StatusCode::ACCEPTED,
+                ),
+                (
+                    "/auth/sessions",
+                    json!({ "contact": "ana@example.com", "code": "000000" }),
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                ),
+                (
+                    "/auth/contact-changes",
+                    json!({ "email": "nova@example.com", "code": other_than(&change_code) }),
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                ),
+                (
+                    "/auth/company-purge-confirmations",
+                    json!({
+                        "purge_request_id": purge_request_id,
+                        "code": other_than(&purge_code)
+                    }),
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                ),
+            ] {
+                let who = As::User(ana.id, Some(Uuid::now_v7()));
+                let reply =
+                    send_with_cookies(&app, &cookies, who, Method::POST, uri, Some(body)).await;
+                assert_eq!(reply.status, status, "{uri}: {}", reply.body);
+            }
+        }
+
+        let counted: Vec<(String, i64, i64)> = sqlx::query_as(
+            "SELECT kind, count(*), count(DISTINCT source_key) FROM auth.login_activity
+             GROUP BY kind ORDER BY kind",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            counted,
+            [
+                ("code_request".to_string(), 2, 2),
+                ("confirmation_try".to_string(), 4, 2),
+                ("login_try".to_string(), 2, 2),
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn with_the_protection_on_twenty_wrong_tries_and_twenty_codes_stop_no_login(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let ana = directory_user("ana@example.com", "+5514999999999", true);
+        let app = protected_app(&pool, vec![ana.clone()]);
+        plant_failed_tries(&pool, ana.id, 20, 5).await;
+        plant_sent_codes(&pool, ana.id, 20).await;
+
+        logged_in(&pool, &app, "ana@example.com").await;
+
+        assert_eq!(sessions_of(&pool, ana.id).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_confirmation_from_a_locked_address_answers_429(pool: PgPool) {
+        migrate(&pool).await;
+        let ana = directory_user("ana@example.com", "+5514999999999", true);
+        let app = protected_app(&pool, vec![ana.clone()]);
+        let code = contact_change_code_sent(&pool, ana.id, "nova@example.com").await;
+        let (purge_request_id, purge_code) =
+            company_purge_code_sent(&pool, ana.id, "ana@example.com").await;
+        plant_tries(&pool, tries_from(OFFICE, 30)).await;
+
+        let change = confirm_contact(&app, ana.id, "nova@example.com", &code).await;
+        let purge = confirm_purge(&app, ana.id, purge_request_id, &purge_code).await;
+
+        for reply in [change, purge] {
+            assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(reply.body, too_many_attempts_body());
+        }
+        assert_eq!(failed_tries_of(&pool, ana.id).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn while_a_refusal_waits_the_only_connection_opens_the_session_of_someone_else(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let ana = directory_user("ana@example.com", "+5514999999999", true);
+        let bia = directory_user("bia@example.com", "+5514988888888", true);
+        plant_login_code(&pool, ana.id, "ana@example.com", "123456").await;
+        plant_login_code(&pool, bia.id, "bia@example.com", "123456").await;
+        plant_tries(&pool, tries_on("ana@example.com", 9)).await;
+        let one = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect_with((*pool.connect_options()).clone())
+            .await
+            .unwrap();
+        let app = protected_app(&one, vec![ana.clone(), bia]);
+        let waiting = app.clone();
+        let refusal =
+            tokio::spawn(async move { login(&waiting, "ana@example.com", "000000").await });
+        let limit = Duration::from_secs(5);
+        let counted = async {
+            while failed_tries_of(&pool, ana.id).await == 0 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(limit, counted).await.unwrap();
+
+        let opened = tokio::time::timeout(limit, login(&app, "bia@example.com", "123456")).await;
+
+        assert_eq!(opened.unwrap().status, StatusCode::CREATED);
+        assert!(!refusal.is_finished());
+        refusal.abort();
     }
 
     #[test]

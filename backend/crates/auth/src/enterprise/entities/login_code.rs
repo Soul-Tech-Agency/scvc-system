@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
 use uuid::Uuid;
 
+use super::login_activity::LoginActivity;
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 
 pub const LIFETIME: TimeDelta = TimeDelta::minutes(10);
@@ -11,6 +12,7 @@ pub const MAX_ATTEMPTS: i16 = 5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LimitScope {
     Destination,
+    /// The codes of one user, of the purposes that `capped_per_user` gives.
     User,
     /// Every `SignUp` code by the same channel, whoever it goes to; it neither counts nor holds
     /// back any other code.
@@ -60,6 +62,19 @@ pub const SEND_LIMITS: [SendLimit; 6] = [
     },
 ];
 
+/// The purposes whose codes count in the cap per user and are held back by it: all of them, or,
+/// with the lock-out protection on, the ones that only a signed-in person can ask for.
+pub fn capped_per_user(lockout_protection: bool) -> &'static [LoginCodePurpose] {
+    if lockout_protection {
+        &[
+            LoginCodePurpose::ContactChange,
+            LoginCodePurpose::CompanyPurge,
+        ]
+    } else {
+        LoginCodePurpose::ALL
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TryLimit {
     pub window: TimeDelta,
@@ -92,6 +107,7 @@ pub struct LoginCode {
     expires_at: DateTime<Utc>,
     used_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
+    counted_try: Option<LoginActivity>,
 }
 
 pub struct LoginCodeRecord {
@@ -133,6 +149,7 @@ impl LoginCode {
             expires_at: created_at + LIFETIME,
             used_at: None,
             created_at,
+            counted_try: None,
         })
     }
 
@@ -158,6 +175,7 @@ impl LoginCode {
             expires_at: record.expires_at,
             used_at: record.used_at,
             created_at: record.created_at,
+            counted_try: None,
         })
     }
 
@@ -203,6 +221,17 @@ impl LoginCode {
 
     pub fn created_at(&self) -> DateTime<Utc> {
         self.created_at
+    }
+
+    /// The try that the lock-out protection counted for the request confirming this code. It isn't
+    /// stored with the code: whoever marks the code as used forgets it.
+    pub fn counted_try(&self) -> Option<&LoginActivity> {
+        self.counted_try.as_ref()
+    }
+
+    pub fn tried_by(mut self, counted_try: Option<LoginActivity>) -> Self {
+        self.counted_try = counted_try;
+        self
     }
 
     pub fn requested_at(mut self, at: DateTime<Utc>) -> Self {
@@ -545,6 +574,18 @@ mod tests {
                 window: TimeDelta::hours(24),
                 max: 100
             }]
+        );
+    }
+
+    #[test]
+    fn with_the_protection_on_only_what_a_signed_in_person_asks_for_is_capped_per_user() {
+        assert_eq!(capped_per_user(false), LoginCodePurpose::ALL);
+        assert_eq!(
+            capped_per_user(true),
+            [
+                LoginCodePurpose::ContactChange,
+                LoginCodePurpose::CompanyPurge
+            ]
         );
     }
 

@@ -8,7 +8,7 @@ Rules: `docs/product/features/file-storage.md` and `tasks-and-routines.md` (AC-2
 
 An observation is evidence: what was seen, with the photo. The employee takes the photo with the phone's camera, sees it queued, and sends it over the signal he has, without ever typing the observation twice. The manager sees small previews and opens one to see it whole or to play the video.
 
-The decisions behind the screen: the observation is saved first and each file goes in its own request, so a failed file is sent again alone (file-storage AC-4); a photo is reduced on the device before it goes (AC-1); a video goes as recorded and is refused above 60 MB before it goes (AC-3); a file that is not sent yet lives only in the open tab (the draft of 6.20 never holds files).
+The decisions behind the screen: the observation is saved first and each file goes in its own request, so a failed file is sent again alone (file-storage AC-4); a photo is reduced on the device before it goes (AC-1); a video goes without the place where it was filmed and is refused above 60 MB before it goes (AC-3); a file that is not sent yet lives only in the open tab (the draft of 6.20 never holds files).
 
 ## The multiple variant of `FileInput` (6.17)
 
@@ -63,7 +63,7 @@ The row is the app's `UploadFileRow`. Every state has an icon and words; color i
 
 | State | Row shows | Controls |
 |---|---|---|
-| Preparing (a photo being reduced) | `Spinner`, "Preparando…" | none |
+| Preparing (a photo being reduced, a video being read) | `Spinner`, "Preparando…" | none |
 | Ready (only in the form) | `Clock`, "Pronta" / "Pronto" | "Remover da lista" |
 | Waiting its turn (on the observation's page) | `Clock`, "Aguardando" | "Remover da lista" |
 | Checking | `Spinner`, "Conferindo o arquivo…" | "Cancelar envio" |
@@ -81,6 +81,7 @@ The row is the app's `UploadFileRow`. Every state has an icon and words; color i
 | Not a photo (JPG, PNG, WEBP; a HEIC becomes JPEG) or a video (MP4, MOV, WEBM) | "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
 | Empty file | "O arquivo está vazio." |
 | A photo that cannot be decoded (a damaged file, HEIC included) | "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP." |
+| An MP4 or MOV that cannot be read | "Não foi possível ler este vídeo. Escolha de novo ou grave outro." |
 | The HEIC converter could not be downloaded (60 s): "Não enviado.", with "Tentar de novo" | "A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página." |
 | A photo still above 10 MB after the reduction | "A foto passa de 10 MB." |
 | A video above 60 MB | "O vídeo passa de 60 MB. Grave um vídeo mais curto." |
@@ -91,7 +92,7 @@ The type is decided by the file's real type (`File.type`, then its extension whe
 
 Before a photo is ready: decode it respecting the camera's orientation, scale it so the long side is at most 2,048 px (a smaller photo is kept at its size), and encode it as JPEG. Re-encoding drops the GPS position and the phone's model (decision 7). A PNG with transparency gets a white background. A HEIC the browser cannot decode goes through the HEIC converter, downloaded only then (#119). One photo at a time, so a phone with a modest memory does not decode ten 12 MP photos at once. The reduced file is what is shown, sized, and sent.
 
-A video is not touched. Its size is read and the 60 MB limit is checked at once.
+A video goes without the place where it was filmed (`withoutPlace`, `lib/video-place.ts`). Its size is read and the 60 MB limit is checked at once.
 
 ## Sending
 
@@ -165,7 +166,7 @@ The app's shared viewer (`components/shared/media-viewer.tsx`; an item with no `
 - **A video** is not downloaded on opening: it shows the `Play` icon, "O vídeo é baixado inteiro antes de tocar. Se puder, use o Wi-Fi." and the button "Tocar vídeo (12,4 MB)". The route cannot be played straight by `<video src>` (the session), so the video is **downloaded whole as a blob**, up to 60 MB: the button gives place to a `Progress` with "Baixando o vídeo… 40%" and then to a native `<video controls playsInline>`, which starts because the person asked for it; nothing else in these screens plays by itself. The video takes the focus the button left, unless the person moved it meanwhile, and is named like the viewer's title ("Vídeo 1 de 1"). If the download fails: "Não foi possível baixar o vídeo.", the message and "Tentar de novo".
 - **A video the browser cannot play** (an iPhone's HEVC on a computer, a `.mov` that Chrome refuses): "Este navegador não consegue tocar este vídeo." and the button **"Baixar vídeo (12,4 MB)"**, which saves the blob with the name from `Content-Disposition` (`2026-10-17-1.mov`). (file-storage AC-10, tasks AC-22)
 - **"Baixar vídeo" is also offered under a video that plays** (`outline`), so a manager can keep it.
-- **Previous and next:** `ghost` icon buttons "Foto anterior" / "Próxima foto" ("Vídeo anterior" / "Próximo vídeo" when the neighbor is a video), `ArrowLeft` and `ArrowRight` keys (inside the video's own controls they are the video's), disabled at the ends. A video that is playing stops when the person moves.
+- **Previous and next:** `ghost` icon buttons "Foto anterior" / "Próxima foto" ("Vídeo anterior" / "Próximo vídeo" when the neighbor is a video), `ArrowLeft` and `ArrowRight` keys (inside the video's own controls they are the video's), disabled at the ends: the button that had the focus gives it to the dialog, and the keys go on working. A video that is playing stops when the person moves.
 - **Close:** the `X` ("Fechar"), `Esc`; focus returns to the thumbnail that opened it. The `blob:` URLs are revoked on close.
 - **Removal is not here.** The viewer is a dialog and a dialog never opens another (6.4); "Remover" is in the thumbnail's menu.
 - **Text alternative:** a photo's `alt` is "Foto {n} de {total} da observação de {data}, {setor}{, ponto}". The observation's own text, on the same page, is the description of what the photo shows, and the alternative of a video, which has no captions (noted for the accessibility review).
