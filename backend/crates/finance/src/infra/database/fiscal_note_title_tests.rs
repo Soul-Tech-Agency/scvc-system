@@ -68,6 +68,7 @@ impl Case {
             recorded_month: None,
             total: 200_000,
             company_role: CompanyRole::Recipient,
+            cte: false,
             partner_id: Some(self.docs.kit.supplier),
             duplicatas: vec![
                 Duplicata {
@@ -324,7 +325,10 @@ async fn the_unique_index_answers_the_existing_title_and_a_removal_frees_the_not
     // Past the live check (a race): the index catches it, nothing is written.
     let mut second = manual_payable(&case);
     second.name_fiscal_invoice(invoice_id).unwrap();
-    let lock = titles.lock(case.company_id(), invoice_id).await.unwrap();
+    let lock = titles
+        .lock(case.company_id(), invoice_id, &[])
+        .await
+        .unwrap();
     assert_eq!(
         lock.create(&second, &[], &action).await.unwrap(),
         TitleFromNote::Existing(first.id())
@@ -342,7 +346,10 @@ async fn the_unique_index_answers_the_existing_title_and_a_removal_frees_the_not
             .unwrap(),
         None
     );
-    let lock = titles.lock(case.company_id(), invoice_id).await.unwrap();
+    let lock = titles
+        .lock(case.company_id(), invoice_id, &[])
+        .await
+        .unwrap();
     assert_eq!(
         lock.create(&second, &[], &action).await.unwrap(),
         TitleFromNote::Created

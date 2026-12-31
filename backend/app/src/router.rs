@@ -346,6 +346,7 @@ fn api_routes(
     let closed_months = Arc::new(FinanceClosedMonths::new(pool.clone()));
     let closed_months_of_writes = Arc::new(FinanceClosedMonths::apart(&pool));
     let apart = connections_apart(&pool);
+    let note_reader = Arc::new(FiscalNoteReader::new(&pool, gateways.file_storage.clone()));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
     let linked_undo =
@@ -508,6 +509,7 @@ fn api_routes(
                             gateways.file_storage.clone(),
                         ),
                         Arc::new(FiscalNoteDirectory::new(pool.clone())),
+                        note_reader.clone(),
                     ),
                     Arc::new(PartyOwnerDirectory::new(pool.clone())),
                 ),
@@ -562,7 +564,7 @@ fn api_routes(
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(FarmingPlantingDirectory::new(pool.clone())),
                 Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
-                Arc::new(FiscalNoteReader::new(&pool, gateways.file_storage.clone())),
+                note_reader,
             ),
             finance::COMPANY_KINDS,
         ))
@@ -899,6 +901,7 @@ mod tests {
     mod partner_purge_blocks;
     mod printable_forms_qa;
     mod printable_forms_wiring;
+    mod purchase_from_note;
     mod qa_74_s1_salary_guard;
     mod qa_74_s2_staff;
     mod qa_74_s3_join;

@@ -12,14 +12,15 @@ use uuid::Uuid;
 use super::closed_months::connections_apart;
 
 /// `finance::FiscalNoteReader` over fiscal's public query and party's partners (ADR 0018
-/// Decision 9): the note "Criar conta a partir das duplicatas" reads.
+/// Decision 9): the note "Criar conta a partir das duplicatas" and the purchase opened from a note
+/// read.
 pub struct FiscalNoteReader {
     pool: PgPool,
     file_storage: Arc<dyn FileStorage>,
 }
 
 impl FiscalNoteReader {
-    /// Over connections of its own: the create reads the note while it holds the note's lock.
+    /// Over connections of its own: both read the note while they hold its lock.
     pub fn new(pool: &PgPool, file_storage: Arc<dyn FileStorage>) -> Self {
         Self {
             pool: connections_apart(pool),
@@ -95,6 +96,7 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
                 Some("issuer") => CompanyRole::Issuer,
                 _ => CompanyRole::Recipient,
             },
+            cte: note.cte,
             partner_id,
             duplicatas: note
                 .duplicatas
@@ -230,6 +232,7 @@ mod tests {
                 recorded_month: None,
                 total: 1_000_000,
                 company_role: CompanyRole::Recipient,
+                cte: false,
                 partner_id: Some(joao),
                 duplicatas: vec![
                     Duplicata {

@@ -4,7 +4,7 @@ use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, PurchaseReque
 use shared_kernel::period_lock::share_periods;
 use shared_kernel::{CallerKind, RepositoryError, idempotency, inbox, outbox};
 use sqlx::postgres::PgDatabaseError;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
 use super::allocations::{self, SALE_ALLOCATIONS, WITHDRAWAL_WAIVER_ALLOCATIONS};
@@ -63,7 +63,7 @@ use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, adjusted_due_date};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
-use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::service_contract::WAIVER_WINDOW_DAYS;
 use crate::enterprise::entities::settlement::Settlement;
@@ -71,6 +71,7 @@ use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodCheck, PeriodTouch};
 use crate::enterprise::value_objects::producer_grain::ProducerGrain;
@@ -2163,6 +2164,37 @@ async fn write_month_due_dates(
     Ok(())
 }
 
+/// The note a new purchase was opened from. First releases the note from the purchases an older
+/// server canceled, which leaves their rows holding it.
+async fn insert_purchase_note(
+    conn: &mut PgConnection,
+    purchase: &Purchase,
+    note: &PurchaseNote,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "UPDATE finance.purchase_fiscal_notes n SET released_at = now()
+         FROM finance.purchases p
+         WHERE p.id = n.purchase_id AND n.company_id = $1 AND n.invoice_id = $2
+           AND n.released_at IS NULL AND p.status = 'canceled'",
+    )
+    .bind(purchase.company_id())
+    .bind(note.invoice_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO finance.purchase_fiscal_notes (purchase_id, company_id, invoice_id, number)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(purchase.id())
+    .bind(purchase.company_id())
+    .bind(note.invoice_id)
+    .bind(&note.number)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
 async fn write_purchase(
     conn: &mut PgConnection,
     change: &Stored<Purchase>,
@@ -2204,6 +2236,9 @@ async fn write_purchase(
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
+            if let Some(note) = purchase.fiscal_note() {
+                insert_purchase_note(conn, purchase, note).await?;
+            }
             write_purchase_parts(conn, purchase).await
         }
         Stored::Changed(purchase) => {
@@ -2234,6 +2269,15 @@ async fn write_purchase(
             .await
             .map_err(write_error)?;
             expect_one(updated.rows_affected(), "purchases")?;
+            if purchase.status() == CommercialStatus::Canceled {
+                sqlx::query(
+                    "UPDATE finance.purchase_fiscal_notes SET released_at = now()
+                     WHERE purchase_id = $1 AND released_at IS NULL",
+                )
+                .bind(purchase.id())
+                .execute(&mut *conn)
+                .await?;
+            }
             write_purchase_parts(conn, purchase).await
         }
     }
@@ -2979,11 +3023,8 @@ pub(super) async fn enqueue(
 #[async_trait]
 impl UnitOfWork for PgUnitOfWork {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
-        let companies = changes.companies();
-        match self.apply(changes).await {
-            Ok(written) => Ok(written),
-            Err(error) => Err(answered(&self.pool, &companies, error).await),
-        }
+        let tx = self.pool.begin().await?;
+        self.commit_in(tx, changes).await
     }
 }
 
@@ -3040,9 +3081,25 @@ fn touched_in_order(contracts: &[Contract]) -> Result<Vec<&Contract>, Repository
 }
 
 impl PgUnitOfWork {
-    async fn apply(&self, mut changes: Changes) -> Result<bool, RepositoryError> {
+    /// `commit` in a transaction already open, which ends here either way.
+    pub(super) async fn commit_in(
+        &self,
+        tx: sqlx::Transaction<'static, Postgres>,
+        changes: Changes,
+    ) -> Result<bool, RepositoryError> {
+        let companies = changes.companies();
+        match self.apply(tx, changes).await {
+            Ok(written) => Ok(written),
+            Err(error) => Err(answered(&self.pool, &companies, error).await),
+        }
+    }
+
+    async fn apply(
+        &self,
+        mut tx: sqlx::Transaction<'static, Postgres>,
+        mut changes: Changes,
+    ) -> Result<bool, RepositoryError> {
         changes.check_salary_month_disjoint()?;
-        let mut tx = self.pool.begin().await?;
         if let Some((attempt, record_id)) = &changes.idempotency {
             idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, *record_id).await?;
         }

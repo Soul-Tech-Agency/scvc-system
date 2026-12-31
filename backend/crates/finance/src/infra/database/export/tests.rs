@@ -918,6 +918,17 @@ async fn purchases(pool: &PgPool, s: &Ids) {
     exec(
         pool,
         sqlx::query(
+            "INSERT INTO finance.purchase_fiscal_notes (purchase_id, company_id, invoice_id, number)
+             VALUES ($1, $2, $3, '4821')",
+        )
+        .bind(s.spot_purchase)
+        .bind(s.company)
+        .bind(Uuid::now_v7()),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
             "INSERT INTO finance.purchase_spot_prices (purchase_id, board_price_id, board_price, premium)
              VALUES ($1, $2, 13000, 150)",
         )
@@ -1860,7 +1871,8 @@ const PURCHASES_HEADER: &str = "Id;Id do produtor;Id do produto;Quantidade (kg);
                                 Adicional por saca;Id do contrato;Situação;\
                                 Id do movimento do estoque;Motivo da recusa;Criada em;\
                                 Competência;Origem da competência;Competência pendente;\
-                                Hora da compra;Nota do produtor;Motivo do imposto tirado";
+                                Hora da compra;Nota do produtor;Motivo do imposto tirado;\
+                                Número da nota de origem";
 const PURCHASE_ITEMS_HEADER: &str =
     "Id da compra;Linha;Quantidade (kg);Preço por saca;Id da lousa;Valor";
 const SALES_HEADER: &str = "Id;Id do movimento;Tipo do movimento;Id do ticket;Id do comprador;\
@@ -2357,16 +2369,16 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         )],
         vec![
             format!(
-                "{};{};{};30000;05/03/2026;{};{};130,00;1,50;;Precificada;{};;05/03/2026 09:00;03/2026;Data da compra;;23:30;Com nota;",
+                "{};{};{};30000;05/03/2026;{};{};130,00;1,50;;Precificada;{};;05/03/2026 09:00;03/2026;Data da compra;;23:30;Com nota;;4821",
                 s.spot_purchase, s.producer, s.soy, s.harvest, s.lousa, s.purchase_movement
             ),
             format!(
                 "{};{};{};6000;07/03/2026;{};;;;{};Cancelada;;\
-                 O produtor não tinha mais essa quantidade no estoque.;07/03/2026 09:00;03/2026;Data da compra;;;;",
+                 O produtor não tinha mais essa quantidade no estoque.;07/03/2026 09:00;03/2026;Data da compra;;;;;",
                 s.canceled_purchase, s.producer, s.soy, s.harvest, s.purchase_contract
             ),
             format!(
-                "{};{};{};1;08/03/2026;;;;;;Sem preço;;;08/03/2026 09:00;03/2026;Data da compra;;;;",
+                "{};{};{};1;08/03/2026;;;;;;Sem preço;;;08/03/2026 09:00;03/2026;Data da compra;;;;;",
                 s.pending_purchase, s.producer, s.soy
             ),
         ],

@@ -563,6 +563,15 @@ async fn a_purchases_preview_says_when_funrural_is_not_withheld_or_the_note_is_u
                 sc(10),
                 Some(HARVEST),
                 PRODUCT,
+                json!({ "fiscal_invoice_id": STORED }),
+            ),
+            vec![],
+        ),
+        (
+            register_with(
+                sc(10),
+                Some(HARVEST),
+                PRODUCT,
                 json!({ "withholding_tax_ids": [] }),
             ),
             vec![NOTE_UNANSWERED],

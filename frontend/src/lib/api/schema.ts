@@ -19500,6 +19500,7 @@ export interface components {
             competence_warnings: components["schemas"]["CompetenceWarningData"][];
             /** Format: date-time */
             created_at: string;
+            fiscal_note?: components["schemas"]["PurchaseFiscalNoteData"] | null;
             /**
              * Format: int64
              * @example 3000000
@@ -19647,6 +19648,12 @@ export interface components {
              * @example 3000000
              */
             total: number;
+        };
+        PurchaseFiscalNoteData: {
+            /** Format: uuid */
+            invoice_id: string;
+            /** @example 4821 */
+            number: string;
         };
         PurchaseItemData: {
             /** Format: int64 */
@@ -21350,6 +21357,11 @@ export interface components {
              * @description Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)
              */
             due_on?: string | null;
+            /**
+             * Format: uuid
+             * @description The received note it is opened from; needs `invoice:read`
+             */
+            fiscal_invoice_id?: string | null;
             /** Format: uuid */
             harvest_id?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
@@ -75713,7 +75725,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `purchase:create` (`forbidden`) */
+            /** @description Missing `purchase:create`, or `invoice:read` with `fiscal_invoice_id` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -75722,7 +75734,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`) */
+            /** @description The producer, the product, the harvest, the contract, the lousa entry, a withholding tax, or the received note doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -75740,7 +75752,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A quantity above what the producer has of that product and harvest, less the purchases saved whose grain has not left his balance yet (`purchase_above_balance`, on `quantity`; its message has the figure only for a caller with `stock_balance:read`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a quantity above what the contract still has without `confirm_over_contract: true` (`allocation_over_contract`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: another price in a purchase the fixed-price contract still holds, on `price_per_sack`; another price for the sacks above it without `over_contract_quantity`, on that field; a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`); a closed month, the purchase's or the one its payable is due in (`period_closed`) */
+            /** @description A quantity above what the producer has of that product and harvest, less the purchases saved whose grain has not left his balance yet (`purchase_above_balance`, on `quantity`; its message has the figure only for a caller with `stock_balance:read`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a quantity above what the contract still has without `confirm_over_contract: true` (`allocation_over_contract`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: another price in a purchase the fixed-price contract still holds, on `price_per_sack`; another price for the sacks above it without `over_contract_quantity`, on that field; a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`, as any but `with_note` with `fiscal_invoice_id`; a CT-e, a note the company issued or any note in a farm, on `fiscal_invoice_id`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); a note with a purchase (`invoice_has_purchase`, with `error.purchase_id` for a caller with `purchase:read`), with a bill (`invoice_has_title`, `invoice_linked_to_title`), linked to another operation (`invoice_operation_has_title`), or of an entry (`fiscal_note_is_entry`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`); a closed month, the purchase's, its note's or the one its payable is due in (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

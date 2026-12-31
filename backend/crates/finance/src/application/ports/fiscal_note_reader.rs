@@ -49,6 +49,8 @@ pub struct NoteForTitle {
     pub total: i64,
     /// `Recipient` makes a payable, `Issuer` a receivable.
     pub company_role: CompanyRole,
+    /// A CT-e, a transport note.
+    pub cte: bool,
     /// The company's partner, not removed, whose document is the note's counterpart (the issuer
     /// when the company is the recipient, the recipient otherwise). `app` resolves it from the
     /// counterpart document through `party` (ADR 0018 S4); `None` answers `partner_missing`.
@@ -64,8 +66,31 @@ pub struct NoteForTitle {
     pub active: bool,
 }
 
-/// The read port finance calls for "Criar conta a pagar/receber a partir das duplicatas";
-/// `app` implements it over a fiscal public query plus `party` (ADR 0018 slice S5).
+impl NoteForTitle {
+    pub fn month(&self) -> NaiveDate {
+        self.recorded_month.unwrap_or(self.issued_on)
+    }
+
+    /// The purchase the note is linked to, whatever its status.
+    pub fn linked_purchase(&self) -> Option<Uuid> {
+        self.operation
+            .filter(|(kind, _)| *kind == NoteOperationKind::Purchase)
+            .map(|(_, id)| id)
+    }
+
+    /// With `purchase`, the one that uses the note, in place of the link: the link may be to a
+    /// canceled purchase, or not have arrived yet.
+    pub fn used_by(mut self, purchase: Option<Uuid>) -> Self {
+        if self.operation.is_none() || self.linked_purchase().is_some() {
+            self.operation = purchase.map(|id| (NoteOperationKind::Purchase, id));
+        }
+        self
+    }
+}
+
+/// The read port finance calls for "Criar conta a pagar/receber a partir das duplicatas" and for
+/// the purchase opened from a note; `app` implements it over a fiscal public query plus `party`
+/// (ADR 0018 slice S5).
 #[async_trait]
 pub trait FiscalNoteReader: Send + Sync {
     /// The note of `invoice_id` in `company_id`, or `None` (unknown, or of another company).

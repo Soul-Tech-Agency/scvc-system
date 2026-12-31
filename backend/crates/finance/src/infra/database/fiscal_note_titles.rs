@@ -1,5 +1,5 @@
 //! Titles made from a fiscal note's duplicatas, and what fiscal reads of finance for received
-//! notes (ADR 0018 Decisions 7 and 9, Amendment 1 M3, Amendment 2 L5/L6).
+//! notes (ADR 0018 Decisions 7 and 9, Amendment 1 M3, Amendment 2 L5/L6; ADR 0060).
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::competence::closed_among;
 use super::title_repository::PgTitleRepository;
-use super::unit_of_work::write_title;
+use super::unit_of_work::{PgUnitOfWork, write_title};
 use crate::application::queries::fiscal_note::{
     FiscalNotePurchase, FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
 };
@@ -22,9 +22,10 @@ use crate::application::repositories::traits::fiscal_note_title_repository::{
     FiscalNoteTitleLock, FiscalNoteTitleRepository, TitleFromNote,
 };
 use crate::application::repositories::traits::title_repository::TitleRepository;
-use crate::application::repositories::traits::unit_of_work::Stored;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 
 /// The unique index that keeps one live title per note (M2).
@@ -43,6 +44,55 @@ async fn live_title_id(
     .bind(invoice_id)
     .fetch_optional(&mut *conn)
     .await?)
+}
+
+async fn purchase_of_note(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    linked: Option<Uuid>,
+) -> Result<Option<FiscalNotePurchase>, RepositoryError> {
+    let row: Option<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(
+        "WITH holding AS (
+           SELECT n.purchase_id FROM finance.purchase_fiscal_notes n
+           JOIN finance.purchases p ON p.id = n.purchase_id
+           WHERE n.company_id = $1 AND n.invoice_id = $2 AND n.released_at IS NULL
+             AND p.status <> 'canceled'
+         )
+         SELECT p.id, p.purchased_on, p.status,
+                EXISTS (SELECT 1 FROM finance.purchase_fiscal_notes n
+                        WHERE n.purchase_id = p.id AND n.invoice_id = $2)
+         FROM finance.purchases p
+         WHERE p.company_id = $1 AND p.id = COALESCE((SELECT purchase_id FROM holding), $3)",
+    )
+    .bind(company_id)
+    .bind(invoice_id)
+    .bind(linked)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(row.map(
+        |(id, purchased_on, status, opened_from_note)| FiscalNotePurchase {
+            id,
+            purchased_on,
+            status,
+            opened_from_note,
+        },
+    ))
+}
+
+async fn purchase_using(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    linked: Option<Uuid>,
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(
+        match purchase_of_note(conn, company_id, invoice_id, linked).await? {
+            Some(purchase) if purchase.status == CommercialStatus::Canceled.as_str() => None,
+            Some(purchase) => Some(purchase.id),
+            None => linked,
+        },
+    )
 }
 
 pub struct PgFiscalNoteTitles {
@@ -84,12 +134,29 @@ impl FiscalNoteTitleRepository for PgFiscalNoteTitles {
         find_matching_operations(&self.pool, company_id, queries, visibility).await
     }
 
+    async fn purchase_using(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        linked: Option<Uuid>,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        purchase_using(&mut conn, company_id, invoice_id, linked).await
+    }
+
     async fn lock(
         &self,
         company_id: Uuid,
         invoice_id: Uuid,
+        periods: &[PeriodTouch],
     ) -> Result<Box<dyn FiscalNoteTitleLock>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let keys: Vec<(Uuid, NaiveDate)> = periods
+            .iter()
+            .filter(|touch| touch.is_month_key())
+            .map(PeriodTouch::key)
+            .collect();
+        share_periods(&mut tx, &keys).await?;
         // The key fiscal's PATCH /invoices/{id} takes too (Amendment 2 L6).
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('nfe-title:' || $1::text, 0))")
             .bind(invoice_id)
@@ -115,6 +182,13 @@ struct PgFiscalNoteTitleLock {
 impl FiscalNoteTitleLock for PgFiscalNoteTitleLock {
     async fn live_title(&mut self) -> Result<Option<Uuid>, RepositoryError> {
         live_title_id(&mut self.tx, self.company_id, self.invoice_id).await
+    }
+
+    async fn purchase_using(
+        &mut self,
+        linked: Option<Uuid>,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        purchase_using(&mut self.tx, self.company_id, self.invoice_id, linked).await
     }
 
     async fn create(
@@ -158,6 +232,11 @@ impl FiscalNoteTitleLock for PgFiscalNoteTitleLock {
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(TitleFromNote::Created)
+    }
+
+    async fn commit(self: Box<Self>, changes: Changes) -> Result<bool, RepositoryError> {
+        let Self { pool, tx, .. } = *self;
+        PgUnitOfWork::new(pool).commit_in(tx, changes).await
     }
 }
 
@@ -333,24 +412,14 @@ pub async fn find_title_by_fiscal_invoice(
 }
 
 /// `FinanceDirectory::purchase_of_note`: the purchase of a received note, `linked` being the one it
-/// is linked to. No purchase names its note yet, so none answers as opened from it.
+/// is linked to. First the one that holds the note (opened from it and not canceled), then
+/// `linked` in any status, `opened_from_note` when it was opened from this note.
 pub async fn find_purchase_of_note(
     pool: &PgPool,
     company_id: Uuid,
-    _invoice_id: Uuid,
+    invoice_id: Uuid,
     linked: Option<Uuid>,
 ) -> Result<Option<FiscalNotePurchase>, RepositoryError> {
-    let row: Option<(Uuid, NaiveDate, String)> = sqlx::query_as(
-        "SELECT id, purchased_on, status FROM finance.purchases WHERE company_id = $1 AND id = $2",
-    )
-    .bind(company_id)
-    .bind(linked)
-    .fetch_optional(pool)
-    .await?;
-    Ok(row.map(|(id, purchased_on, status)| FiscalNotePurchase {
-        id,
-        purchased_on,
-        status,
-        opened_from_note: false,
-    }))
+    let mut conn = pool.acquire().await?;
+    purchase_of_note(&mut conn, company_id, invoice_id, linked).await
 }

@@ -21,6 +21,7 @@ use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::ports::product_catalog::ProductInfo;
 use crate::application::ports::ticket_directory::TicketInfo;
 use crate::application::repositories::fakes::FakeFinance;
+use crate::application::repositories::fakes::fiscal_note_title_repository::FakeFiscalNoteTitles;
 use crate::enterprise::entities::account::{Account, BankDetails};
 use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
 use crate::enterprise::entities::category::Category;
@@ -251,6 +252,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         fixations: store.clone(),
         links: store.clone(),
         purchases: store.clone(),
+        fiscal_note_titles: Arc::new(FakeFiscalNoteTitles::new(store.clone())),
         sales: store.clone(),
         company_withdrawals: store.clone(),
         withdrawals: store.clone(),

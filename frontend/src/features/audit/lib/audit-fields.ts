@@ -405,6 +405,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   first_close_month: "Primeiro mês do fechamento",
   first_number: "Primeiro número",
   fiscal_invoice_id: "Nota fiscal",
+  fiscal_note: "Nota de origem",
   fixation: "Fixação",
   fixation_id: "Fixação",
   fixed_on: "Data da fixação",

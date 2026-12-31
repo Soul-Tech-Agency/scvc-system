@@ -561,7 +561,7 @@ TOAST space is given back to Postgres by autovacuum. No `VACUUM FULL` is needed 
 | Note items (`det/prod`, quantities, NCM) | **not read** for anything in phase 1 | | no |
 | Remove, purge, retention purge | fiscal rows, objects | `ActionPerformed`, `FiscalNoteChanged` | no |
 
-**Rule for later work.** Any future "create a purchase / input purchase from a note" is out of scope (spec, Out of scope). It would need its own ADR, and the imported note's link must then never re-publish an operation's stock event.
+**Rule for later work.** Any future "create a purchase / input purchase from a note" is out of scope (spec, Out of scope). It would need its own ADR, and the imported note's link must then never re-publish an operation's stock event. For a grain purchase, that is [ADR 0060](0060-grain-purchase-from-a-note.md) (#154).
 
 **Tests that pin it:**
 

@@ -1,10 +1,14 @@
+use std::sync::Arc;
+
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::from_note::note_of;
 use super::label_ids;
 use super::late_note::{LateNote, late_note};
+use crate::application::ports::fiscal_note_reader::FiscalNoteReader;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
-use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
 
 pub struct GetPurchaseRequest {
     pub id: Uuid,
@@ -15,12 +19,14 @@ pub struct GetPurchaseRequest {
 pub struct GetPurchaseResponse {
     pub data: Purchase,
     pub labels: Labels,
+    pub fiscal_note: Option<PurchaseNote>,
     pub late_note: Option<LateNote>,
 }
 
 pub struct GetPurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
+    notes: Option<Arc<dyn FiscalNoteReader>>,
 }
 
 impl GetPurchaseUseCase {
@@ -28,7 +34,14 @@ impl GetPurchaseUseCase {
         Self {
             repositories,
             ports,
+            notes: None,
         }
+    }
+
+    /// Tells the note the purchase was opened from.
+    pub fn reading_notes(mut self, notes: Arc<dyn FiscalNoteReader>) -> Self {
+        self.notes = Some(notes);
+        self
     }
 
     pub async fn handle(
@@ -62,9 +75,15 @@ impl GetPurchaseUseCase {
             .await?
         };
 
+        let fiscal_note = match &self.notes {
+            Some(notes) => note_of(notes.as_ref(), actor, &purchase).await?,
+            None => None,
+        };
+
         Ok(GetPurchaseResponse {
             data: purchase,
             labels,
+            fiscal_note,
             late_note,
         })
     }
