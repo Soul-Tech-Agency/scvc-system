@@ -2138,6 +2138,18 @@ impl UnitOfWork for FakeFinance {
                     }
                 }
             }
+            let mut bought: Vec<Uuid> = Vec::new();
+            for purchase in &mut state.input_purchases {
+                if purchase.company_id() == company_id && purchase.supplier_id() == partner_id {
+                    purchase.forget_undo_reason();
+                    bought.push(purchase.id());
+                }
+            }
+            for id in bought {
+                if let Some(deliveries) = state.input_deliveries.get_mut(&id) {
+                    deliveries.forget_reasons();
+                }
+            }
             state
                 .former_partners
                 .retain(|(id, former)| *former != partner_id || !contracts.contains(id));

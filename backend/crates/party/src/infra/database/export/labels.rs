@@ -49,6 +49,7 @@ const RESOURCES: [(&str, &str); 42] = [
     ("freight", "Fretes"),
     ("withdrawal", "Retiradas"),
     ("input_purchase", "Compras de insumos"),
+    ("input_receipt", "Receber insumos"),
     ("category", "Categorias"),
     ("finance_report", "Relatórios financeiros"),
     ("invoice", "Notas fiscais"),

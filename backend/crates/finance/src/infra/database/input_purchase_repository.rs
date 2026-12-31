@@ -16,6 +16,7 @@ use crate::enterprise::entities::input_delivery::{
 use crate::enterprise::entities::input_purchase::{
     InputPurchase, InputPurchaseItem, InputPurchaseRecord,
 };
+use crate::enterprise::entities::offset::FORGOTTEN_REASON;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 
 macro_rules! select_input_purchases {
@@ -167,6 +168,39 @@ async fn assemble(
             .map_err(corrupt)
         })
         .collect()
+}
+
+/// The supplier was forgotten: every reason typed in his purchases goes with him, and nothing else.
+pub(super) async fn forget_reasons(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    supplier_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "WITH theirs AS (
+           SELECT id FROM finance.input_purchases WHERE company_id = $1 AND supplier_id = $2
+         ), undone AS (
+           UPDATE finance.input_purchases p SET undo_reason = $3
+           FROM theirs WHERE p.id = theirs.id AND p.undo_reason IS NOT NULL
+         ), received AS (
+           UPDATE finance.input_receipts r
+           SET excess_reason = CASE WHEN r.excess_reason IS NOT NULL THEN $3 END,
+               undo_reason = CASE WHEN r.undo_reason IS NOT NULL THEN $3 END
+           FROM theirs
+           WHERE r.input_purchase_id = theirs.id AND r.company_id = $1
+             AND num_nonnulls(r.excess_reason, r.undo_reason) > 0
+         )
+         UPDATE finance.input_purchase_closings c
+         SET reason = $3, reopen_reason = CASE WHEN c.reopen_reason IS NOT NULL THEN $3 END
+         FROM theirs
+         WHERE c.input_purchase_id = theirs.id AND c.company_id = $1",
+    )
+    .bind(company_id)
+    .bind(supplier_id)
+    .bind(FORGOTTEN_REASON)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 pub struct PgInputPurchaseRepository {
