@@ -36,8 +36,9 @@ async function loadedDay(page: Page, day: string): Promise<void> {
 
 async function photosLoaded(page: Page): Promise<void> {
   for (const number of [1, 2]) {
-    const image = page.getByRole("button", { name: `Abrir foto ${number} de 2` }).locator("img");
-    await image.scrollIntoViewIfNeeded();
+    const photo = page.getByRole("button", { name: `Abrir foto ${number} de 2` });
+    await photo.scrollIntoViewIfNeeded();
+    const image = photo.locator("img");
     await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   }
 }
