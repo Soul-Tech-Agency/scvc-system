@@ -29,7 +29,8 @@ use crate::application::usecases::withholding_competence::{
     CompetenceAudit, CompetenceTrigger, competence_action, plan_digest,
 };
 use crate::enterprise::entities::monthly_withholding::{
-    MonthlyWithholding, MonthlyWithholdingRecord, adjusted_due_date, describe, receiving_guide,
+    MonthGuide, MonthlyWithholding, MonthlyWithholdingRecord, adjusted_due_date, describe,
+    receiving_guide,
 };
 use crate::enterprise::entities::offset::{GuideLeft, Offset};
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
@@ -39,7 +40,7 @@ use crate::enterprise::value_objects::competence::{
     PendingCompetence, PendingReason, Resolved, WarningCode, key_month, keys_in_name, resolve,
 };
 use crate::enterprise::value_objects::competence_plan::{
-    Plan, PlanItem, PlanMode, PlanMonth, PlanPurchase, plan,
+    ApartAmount, Plan, PlanItem, PlanMode, PlanMonth, PlanPurchase, plan,
 };
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
@@ -354,6 +355,7 @@ struct WithholdingRow {
     tax_id: Uuid,
     amount: Option<i64>,
     status: String,
+    guide_title_id: Option<Uuid>,
 }
 
 struct LockedPurchase {
@@ -365,6 +367,8 @@ struct LockedPurchase {
     version: i64,
     competence: Competence,
     counted: Vec<(Uuid, i64)>,
+    /// What each tax with parts has on each guide; `None` is the month's first.
+    split: Vec<(Uuid, Option<Uuid>, i64)>,
     taxes: Vec<Uuid>,
 }
 
@@ -418,7 +422,8 @@ async fn load_purchases(
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
         let mut withholdings: HashMap<Uuid, Vec<WithholdingRow>> = HashMap::new();
         for row in sqlx::query_as::<_, WithholdingRow>(
-            "SELECT purchase_id, tax_id, amount, status FROM finance.purchase_withholdings
+            "SELECT purchase_id, tax_id, amount, status, guide_title_id
+             FROM finance.purchase_withholdings
              WHERE purchase_id = ANY($1) ORDER BY purchase_id, tax_id",
         )
         .bind(&ids)
@@ -427,8 +432,41 @@ async fn load_purchases(
         {
             withholdings.entry(row.purchase_id).or_default().push(row);
         }
+        let mut parts: HashMap<(Uuid, Uuid), Vec<(Uuid, i64)>> = HashMap::new();
+        for (purchase_id, tax_id, guide_id, amount) in sqlx::query_as::<_, (Uuid, Uuid, Uuid, i64)>(
+            "SELECT purchase_id, tax_id, guide_title_id, amount
+                 FROM finance.purchase_withholding_parts
+                 WHERE purchase_id = ANY($1) ORDER BY purchase_id, tax_id, guide_title_id",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            parts
+                .entry((purchase_id, tax_id))
+                .or_default()
+                .push((guide_id, amount));
+        }
         for row in rows {
             let own = withholdings.remove(&row.id).unwrap_or_default();
+            let mut split = Vec::new();
+            for withholding in own.iter().filter(|own| own.status == "withheld") {
+                let (Some(amount), Some(parts)) = (
+                    withholding.amount,
+                    parts.remove(&(row.id, withholding.tax_id)),
+                ) else {
+                    continue;
+                };
+                let on_own = amount - parts.iter().map(|(_, amount)| amount).sum::<i64>();
+                if on_own > 0 {
+                    split.push((withholding.tax_id, withholding.guide_title_id, on_own));
+                }
+                split.extend(
+                    parts
+                        .into_iter()
+                        .map(|(guide_id, amount)| (withholding.tax_id, Some(guide_id), amount)),
+                );
+            }
             found.push(LockedPurchase {
                 id: row.id,
                 producer_id: row.producer_id,
@@ -451,6 +489,7 @@ async fn load_purchases(
                     .filter_map(|withholding| Some((withholding.tax_id, withholding.amount?)))
                     .filter(|(_, amount)| *amount > 0)
                     .collect(),
+                split,
                 taxes: own.iter().map(|withholding| withholding.tax_id).collect(),
             });
         }
@@ -586,10 +625,42 @@ pub(super) struct LockedPlan {
     pub stale: Vec<Uuid>,
     producers: HashMap<Uuid, Uuid>,
     versions: HashMap<Uuid, i64>,
-    /// The guide of each tax and month that loses by reversal.
-    by_reversal: HashMap<(Uuid, NaiveDate), Uuid>,
+    /// The guides that lose by reversal.
+    by_reversal: BTreeSet<Uuid>,
     second_guide: bool,
     today: NaiveDate,
+}
+
+/// What these purchases' split amounts of the tax have on a guide of the month other than the one
+/// that receives. One with a value on no live guide is left out, and waits.
+fn apart_amounts(
+    purchases: &[LockedPurchase],
+    (tax_id, month): (Uuid, NaiveDate),
+    guides: &[MonthGuide],
+    receiving: Option<Uuid>,
+) -> Vec<ApartAmount> {
+    let first = guides.first().map(|guide| guide.title.id());
+    purchases
+        .iter()
+        .filter(|purchase| purchase.competence.month() == month)
+        .filter_map(|purchase| {
+            let mut apart = Vec::new();
+            for (_, on, amount) in purchase.split.iter().filter(|(id, ..)| *id == tax_id) {
+                let guide = guides
+                    .iter()
+                    .find(|guide| Some(guide.title.id()) == on.or(first))?;
+                if Some(guide.title.id()) != receiving {
+                    apart.push(ApartAmount {
+                        purchase_id: purchase.id,
+                        guide: guide.clone(),
+                        amount: *amount,
+                    });
+                }
+            }
+            Some(apart)
+        })
+        .flatten()
+        .collect()
 }
 
 async fn month_inputs(
@@ -621,6 +692,7 @@ async fn month_inputs(
             payable,
             referenced,
             elsewhere,
+            apart: apart_amounts(&locked.purchases, (*tax_id, *month), &guides, payable_id),
             guide_reversal: locked.guide_reversal,
             second_guide: locked.second_guide,
         });
@@ -678,12 +750,14 @@ async fn plan_locked(
     let months = month_inputs(conn, locked, &keys).await?;
     let by_reversal = months
         .iter()
-        .filter_map(|month| {
-            let guide = month.payable.as_ref()?;
-            guide
-                .loses_by_reversal(month.guide_reversal)
-                .then(|| ((month.tax_id, month.month), guide.title.id()))
+        .flat_map(|month| {
+            month
+                .payable
+                .iter()
+                .chain(month.apart.iter().map(|apart| &apart.guide))
+                .filter(move |guide| guide.loses_by_reversal(month.guide_reversal))
         })
+        .map(|guide| guide.title.id())
         .collect();
     Ok(LockedPlan {
         by_reversal,
@@ -783,6 +857,54 @@ fn move_notices(
         .collect()
 }
 
+/// Leaves on the `Reverted` amounts of undone purchases only what stays on a paid guide.
+async fn take_out_of_reverted(
+    conn: &mut PgConnection,
+    moving: &[&PlanItem],
+) -> Result<(), RepositoryError> {
+    let mut purchase_ids = Vec::new();
+    let mut tax_ids = Vec::new();
+    let mut guide_ids = Vec::new();
+    let mut amounts = Vec::new();
+    for item in moving {
+        for left in &item.leaves {
+            if item.reverted.contains(&left.tax_id) {
+                purchase_ids.push(item.purchase_id);
+                tax_ids.push(left.tax_id);
+                guide_ids.push(left.guide_id);
+                amounts.push(left.amount);
+            }
+        }
+    }
+    if purchase_ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE finance.purchase_withholdings w SET amount = w.amount - k.amount
+         FROM (SELECT purchase_id, tax_id, SUM(amount)::bigint AS amount
+               FROM unnest($1::uuid[], $2::uuid[], $3::bigint[]) AS u (purchase_id, tax_id, amount)
+               GROUP BY purchase_id, tax_id) k
+         WHERE w.purchase_id = k.purchase_id AND w.tax_id = k.tax_id",
+    )
+    .bind(&purchase_ids)
+    .bind(&tax_ids)
+    .bind(&amounts)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "DELETE FROM finance.purchase_withholding_parts h
+         USING unnest($1::uuid[], $2::uuid[], $3::uuid[]) AS k (purchase_id, tax_id, guide_id)
+         WHERE h.purchase_id = k.purchase_id AND h.tax_id = k.tax_id
+           AND h.guide_title_id = k.guide_id",
+    )
+    .bind(&purchase_ids)
+    .bind(&tax_ids)
+    .bind(&guide_ids)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Writes the plan: the purchases (each with its version bump), the month rows and payables,
 /// and one audit record per purchase changed. Returns false, writing nothing, when a new month
 /// payable is needed and the company has no `Impostos retidos` category yet.
@@ -869,14 +991,16 @@ async fn write(
             offset_id: None,
         };
         for (tax_id, amount) in &item.amounts {
-            if item.reverted.contains(tax_id) {
-                continue;
-            }
             let tax = taxes
                 .get(tax_id)
                 .ok_or_else(|| conflict("withholding_taxes"))?;
-            let entering = item.resolved.map(|month| (month, *amount));
-            for (month, delta) in std::iter::once((item.competence, -amount)).chain(entering) {
+            let leaving = item
+                .leaves
+                .iter()
+                .filter(|left| left.tax_id == *tax_id)
+                .map(|left| (item.competence, -left.amount, left.guide_id));
+            let entering = item.resolved.map(|month| (month, *amount, None));
+            for (month, delta, guide_id) in leaving.chain(entering) {
                 let row = match created.get(&(*tax_id, month)) {
                     Some(row) => *row,
                     None => {
@@ -898,12 +1022,10 @@ async fn write(
                                 category_id,
                             }
                         }),
-                        exit: planned
-                            .by_reversal
-                            .get(&(*tax_id, month))
-                            .filter(|_| delta < 0)
+                        exit: guide_id
+                            .filter(|guide_id| planned.by_reversal.contains(guide_id))
                             .map(|guide_id| GuideExit {
-                                guide_id: *guide_id,
+                                guide_id,
                                 offset: Offset::off_guide(
                                     company_id,
                                     item.purchase_id,
@@ -973,6 +1095,7 @@ async fn write(
         .bind(&reverted_taxes)
         .execute(&mut *conn)
         .await?;
+        take_out_of_reverted(conn, &moving).await?;
         sqlx::query(
             "DELETE FROM finance.purchase_withholding_parts h
              USING finance.purchase_withholdings w

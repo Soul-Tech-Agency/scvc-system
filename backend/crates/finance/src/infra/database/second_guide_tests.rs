@@ -31,6 +31,13 @@ impl Case {
             .unwrap()
     }
 
+    /// As while what leaves a guide shrinks it: one left with nothing is removed.
+    async fn take_taxes_off(&self, purchase: &Purchase) {
+        let update =
+            UpdatePurchaseUseCase::new(self.docs.repositories.clone(), self.docs.kit.ports.clone());
+        self.set_taxes_by(update, purchase, vec![]).await.unwrap();
+    }
+
     /// The purchase's tax goes from R$ 163,00 to R$ 195,60. No route does it yet.
     async fn raise(
         &self,
@@ -447,6 +454,47 @@ async fn a_tax_that_grows_puts_only_the_difference_on_another_guide(pool: PgPool
         assert_eq!(second.amount(), entered + RAISED - E);
         assert_eq!(second.origin(), first.origin());
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_put_back_is_billed_when_its_own_guide_was_removed(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    case.purchase("2026-09-05").await;
+    case.settle_month("2026-09-01", FUNRURAL).await;
+    let raised = case.purchase_withholding("2026-09-06", E).await;
+    let second = case.guide_kept(&raised).await.unwrap();
+    let payment = case.docs.settle(&case.title(second).await, E, 0, 0).await;
+    let entered = case.purchase_withholding("2026-09-07", C).await;
+    let third = case.guide_kept(&entered).await.unwrap();
+    assert!(case.raise(&raised, "2026-09-01").await.unwrap());
+    case.docs.reverse(&payment).await;
+    case.docs.settle(&case.title(third).await, 1, 0, 0).await;
+    case.take_taxes_off(&raised).await;
+    assert!(
+        case.all_guides()
+            .await
+            .iter()
+            .all(|guide| guide.title_id != second)
+    );
+
+    case.set_taxes(&raised, vec![case.funrural.id()])
+        .await
+        .unwrap();
+
+    let pieces = case.stored(&raised).await.withholdings()[0].by_guide();
+    let fourth = pieces[1].0.unwrap();
+    assert_eq!(
+        pieces,
+        [(Some(third), RAISED - E), (Some(fourth), 2 * E - RAISED)]
+    );
+    assert_eq!(case.title(fourth).await.amount(), 2 * E - RAISED);
+    let billed: i64 = case
+        .all_guides()
+        .await
+        .iter()
+        .map(|guide| guide.amount)
+        .sum();
+    assert_eq!(billed, FUNRURAL + E + C);
 }
 
 #[sqlx::test(migrations = false)]

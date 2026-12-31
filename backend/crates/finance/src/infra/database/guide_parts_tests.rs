@@ -48,15 +48,19 @@ impl Case {
     }
 
     async fn recompute_forced(&self) {
+        self.recompute(true).await;
+    }
+
+    async fn recompute(&self, force: bool) {
         let Recomputed::Planned(planned) = self
             .mover()
-            .dry_run(&self.plan_request(true))
+            .dry_run(&self.plan_request(force))
             .await
             .unwrap()
         else {
             panic!("expected a plan");
         };
-        self.apply(true, &planned.digest).await;
+        self.apply(force, &planned.digest).await;
     }
 
     async fn mark(&self, purchase: &Purchase, status: &str, amount: i64) {
@@ -334,6 +338,113 @@ async fn a_split_purchase_undone_in_a_closed_month_waits_on_both_guides(pool: Pg
         case.tax_status(&split.raised).await,
         WithholdingStatus::Withheld
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_put_back_on_the_guide_that_became_the_first_is_one_line(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    let split = case.split().await;
+    let [_, second] = split.guides;
+    case.docs.reverse(&split.payment).await;
+    let payment = case.docs.settle(&case.title(second).await, 1, 0, 0).await;
+    case.take_taxes_off(&split.raised).await;
+    case.docs.reverse(&payment).await;
+
+    case.set_taxes(&split.raised, vec![case.funrural.id()])
+        .await
+        .unwrap();
+
+    assert_eq!(case.on_each_guide(&split.raised).await, [(second, E)]);
+    assert_eq!(case.title(second).await.amount(), C + E);
+    assert_eq!(parts_kept(&pool).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_split_purchase_changes_month_whole_when_no_guide_of_it_is_paid(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    let split = case.split().await;
+    let [first, second] = split.guides;
+    case.docs.reverse(&split.payment).await;
+
+    case.move_by_note(&split.raised, "2026-10-02").await;
+
+    let figures = case.figures().await;
+    let october = figures[2].0;
+    assert_eq!(
+        figures,
+        [
+            (first, 1, [E, E, E, 0], "reversed"),
+            (second, 2, [C + PART, PART, PART, 0], "open"),
+            (october, 1, [RAISED, 0, 0, 0], "open")
+        ]
+    );
+    let moved = case.stored(&split.raised).await;
+    assert_eq!(moved.competence().month(), month("2026-10-01"));
+    assert_eq!(moved.withholdings()[0].by_guide(), [(None, RAISED)]);
+    assert_eq!(parts_kept(&pool).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_recompute_releases_a_split_purchase_undone_while_its_month_was_closed(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    let split = case.split().await;
+    let [first, second] = split.guides;
+    case.close("2026-09-01").await;
+    case.leave(&split.raised).await.unwrap();
+    reopen_october(&case).await;
+    let before = case.figures().await;
+    let paid = case.title(first).await;
+
+    case.recompute(false).await;
+    assert_eq!(case.figures().await, before);
+    assert_eq!(
+        case.pending_reason(&split.raised).await,
+        "held_leaving_settled"
+    );
+
+    case.recompute(true).await;
+    assert_eq!(
+        case.figures().await,
+        [
+            (first, 1, [E, E, 0, E], "settled"),
+            (second, 2, [C, 0, 0, 0], "open")
+        ]
+    );
+    assert_eq!(case.title(first).await, paid);
+    assert_eq!(case.on_each_guide(&split.raised).await, [(first, E)]);
+    assert_eq!(
+        case.tax_status(&split.raised).await,
+        WithholdingStatus::Reverted
+    );
+    assert_eq!(
+        case.stored(&split.raised).await.competence().pending(),
+        None
+    );
+    assert_eq!(parts_kept(&pool).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_recompute_takes_a_split_purchase_undone_off_every_unpaid_guide(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    let split = case.split().await;
+    case.docs.reverse(&split.payment).await;
+    case.close("2026-09-01").await;
+    case.leave(&split.raised).await.unwrap();
+    reopen_october(&case).await;
+
+    case.recompute(false).await;
+
+    assert_eq!(
+        case.figures().await,
+        [(split.guides[1], 2, [C, 0, 0, 0], "open")]
+    );
+    let undone = case.stored(&split.raised).await;
+    assert_eq!(
+        undone.withholdings()[0].status(),
+        WithholdingStatus::Canceled
+    );
+    assert_eq!(undone.withholdings()[0].amount(), Some(RAISED));
+    assert_eq!(parts_kept(&pool).await, 0);
 }
 
 async fn parts_kept(pool: &PgPool) -> i64 {
