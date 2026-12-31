@@ -2422,18 +2422,13 @@ async fn a_restored_note_is_answered_again_to_who_cannot_read_the_notes_only_as_
     let first = saved(usecase.attach(&blind, again(&from_xml)).await.unwrap());
     let replayed = saved(usecase.attach(&blind, from_xml).await.unwrap());
     let restored = saved(usecase.attach(&blind, again(&typed)).await.unwrap());
-    let refused = usecase.attach(&blind, typed).await;
+    let repeated = saved(usecase.attach(&blind, typed).await.unwrap());
 
-    assert!(first.restored && replayed.replayed && restored.restored);
+    assert!(first.restored && replayed.replayed && restored.restored && repeated.replayed);
     assert_eq!((first.data.id(), replayed.data.id()), (same, same));
-    assert_eq!(restored.data.id(), other);
-    assert!(matches!(
-        refused,
-        Err(UseCaseError::Domain(DomainError::Rule {
-            code: "idempotency_key_reused",
-            ..
-        }))
-    ));
+    assert_eq!((restored.data.id(), repeated.data.id()), (other, other));
+    assert!(!first.hidden && !replayed.hidden);
+    assert!(restored.hidden && repeated.hidden);
 }
 
 #[sqlx::test(migrations = false)]

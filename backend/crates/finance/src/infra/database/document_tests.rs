@@ -401,6 +401,7 @@ impl Docs {
 
     pub async fn reverse(&self, settlement: &Settlement) {
         RemoveSettlementUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .stating_correction(Some(false))
             .handle(
                 &self.owner(),
                 RemoveSettlementRequest {
