@@ -391,6 +391,42 @@ describe("TicketPage", () => {
     await waitFor(() => expect(bodies).toEqual([{ reason: "Peso errado" }]));
   });
 
+  it.each([
+    ["only deducted", 150_000, null, /^Venda com contrato · R\$\s1\.500,00, abatido R\$\s1\.500,00$/, true],
+    ["deducted and paid", 100_000, null, /, abatido R\$\s1\.000,00, baixado R\$\s500,00$/, false],
+    ["paid, without the field", undefined, null, /1\.500,00, baixado R\$\s1\.500,00$/, false],
+    ["only deducted, for who can't undo it", 150_000, "Só o dono pode desfazer.", /, abatido R\$\s1\.500,00$/, false],
+  ])("says what goes back to the contract's advance: %s", async (_, deducted, refused, chip, returns) => {
+    serveTicket(aTicket({ direction: "outbound" }));
+    const bill = {
+      contract_id: "c1",
+      contract_number: "CT-7",
+      fixation_ids: [],
+      number: null,
+      series: null,
+      status: null,
+      title_amount_cents: 150_000,
+      title_id: "t1",
+      title_role: null,
+      title_settled_cents: 150_000,
+      ...(deducted === undefined ? {} : { title_advance_cents: deducted }),
+    };
+    serveLinks(
+      [
+        { kind: "sale", reference: null, record_id: "s1", detail: bill },
+        { kind: "title", reference: "77", record_id: "t1", detail: bill },
+      ],
+      refused,
+    );
+    renderPage(<TicketPage id={TICKET_ID} />);
+
+    await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect((await within(dialog).findAllByText(chip)).length).toBeGreaterThan(0);
+    const notice = within(dialog).queryByText(/^R\$\s1\.500,00 voltam para o adiantamento do contrato\.$/);
+    expect(notice !== null).toBe(returns);
+  });
+
   it("does not undo while it can't show what is linked", async () => {
     serveTicket(aTicket());
     server.use(

@@ -2,12 +2,13 @@
 
 import { TriangleAlert } from "lucide-react";
 
+import { AdvanceReturnsNotice } from "@/components/shared/settled-title-notice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import type { useTicketLinks } from "../api/tickets";
-import { KEEP_LABEL } from "../lib/scale-removal";
+import { KEEP_LABEL, advanceReturned } from "../lib/scale-removal";
 import { LinkedRecords } from "./scale-removal-parts";
 
 export const UNDO_LABEL = "Desfazer lançamento";
@@ -56,10 +57,12 @@ export function UndoLinks({ links }: { links: LinksQuery }) {
     );
   }
   const { data, undo_refused: refused } = links.data;
+  const returned = advanceReturned(data);
   return (
     <div className="flex flex-col gap-2">
       {data.length === 0 ? <p className="text-sm">{NOTHING_LINKED}</p> : <LinkedRecords links={data} />}
       {receivedNoteOf(links) && !refused ? <p className="text-sm">{NOTE_STAYS}</p> : null}
+      {returned > 0 && !refused ? <AdvanceReturnsNotice amount={returned} live={false} /> : null}
       {refused ? (
         <Alert variant="warning">
           <TriangleAlert aria-hidden="true" />

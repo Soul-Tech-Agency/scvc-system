@@ -41,6 +41,7 @@ export type TicketLinkDetail = {
   title_id?: string | null;
   title_amount_cents?: number | null;
   title_settled_cents?: number | null;
+  title_advance_cents?: number | null;
   number?: string | null;
   series?: string | null;
   status?: string | null;
