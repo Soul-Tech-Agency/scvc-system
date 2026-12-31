@@ -210,7 +210,7 @@ describe("TransactionsPage", () => {
       membership: restrictedTo("transaction:read", "category:read"),
     });
     await screen.findByRole("table");
-    expect(screen.getByText("Você não tem permissão para ver as contas.")).toBeInTheDocument();
+    expect(screen.getByText("Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver».")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Categoria: Todas" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Novo lançamento" })).not.toBeInTheDocument();
   });
@@ -283,11 +283,12 @@ describe("TransactionsPage", () => {
     expect(link?.parentElement).toHaveTextContent("Baixa de conta a receber · ficou como crédito do cliente");
   });
 
-  it("offers Corrigir a baixa only to who reverses and pays", async () => {
+  it.each([
+    ["pays", restrictedTo("transaction:read", "title:read", "account:read", "settlement:update", "settlement:delete")],
+    ["sees the accounts", restrictedTo("transaction:read", "title:read", "settlement:create", "settlement:delete")],
+  ])("offers Corrigir a baixa only to who also %s", async (_, membership) => {
     setup([settlement]);
-    renderPage(<TransactionsPage />, {
-      membership: restrictedTo("transaction:read", "title:read", "account:read", "settlement:update", "settlement:delete"),
-    });
+    renderPage(<TransactionsPage />, { membership });
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Ver a conta"]);
   });

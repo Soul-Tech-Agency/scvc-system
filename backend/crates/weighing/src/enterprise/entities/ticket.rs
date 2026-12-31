@@ -73,6 +73,13 @@ pub const SCALE_RESEND_REASON: &str = "Corrigido pela balança";
 pub const MAX_REMOVALS_PER_DAY: usize = 5;
 pub const MAX_CHANGES_PER_DAY: usize = 5;
 const CHANGE_WINDOW: Duration = Duration::hours(24);
+const CHECKED_TOGETHER: [&str; 5] = [
+    "tare_weight_kg",
+    "gross_weight_kg",
+    "first_weighing_at",
+    "second_weighing_at",
+    "discounts",
+];
 const REMOVAL_WINDOW: Duration = Duration::hours(24);
 const REMOVED_AT_SCALE: &str =
     "Este ticket foi excluído na balança. Decida a exclusão antes de alterá-lo.";
@@ -649,12 +656,13 @@ pub struct TicketRecord {
     pub version: i32,
 }
 
+#[derive(Clone)]
 pub struct ParticipantChange {
     pub partner_type: PartnerType,
     pub participant: Option<Participant>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct TicketChanges {
     pub scale_code: Option<String>,
     pub direction: Option<Direction>,
@@ -668,6 +676,41 @@ pub struct TicketChanges {
     pub participants: Vec<ParticipantChange>,
     pub discounts: Option<Vec<Discount>>,
     pub third_party: Option<bool>,
+}
+
+impl TicketChanges {
+    fn without(mut self, fields: &[&str]) -> Self {
+        for field in fields {
+            match *field {
+                "scale_code" => self.scale_code = None,
+                "direction" => self.direction = None,
+                "tare_weight_kg" => self.tare_weight_kg = None,
+                "gross_weight_kg" => self.gross_weight_kg = None,
+                "first_weighing_at" => self.first_weighing_at = None,
+                "second_weighing_at" => self.second_weighing_at = None,
+                "tractor_plate" => self.tractor_plate = None,
+                "trailer_plates" => self.trailer_plates = None,
+                "product" => self.product = None,
+                "discounts" => self.discounts = None,
+                "third_party" => self.third_party = None,
+                participant => self
+                    .participants
+                    .retain(|change| participant_field(change.partner_type) != participant),
+            }
+        }
+        self
+    }
+}
+
+/// The scale's last version, its driver and its carrier aside, as far as its fingerprint tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LastVersion {
+    /// The one it sends now.
+    AsSent,
+    /// The ticket as it is: the scale had agreed with what a person corrected.
+    AsTheTicket,
+    /// Another one: only the history tells what a person corrected.
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -772,6 +815,10 @@ fn split_changes(ticket: &Ticket, changes: TicketChanges) -> (TicketChanges, Tic
         }
     }
     (now, stock)
+}
+
+fn participant_field(partner_type: PartnerType) -> String {
+    format!("participants.{}", partner_type.as_str())
 }
 
 fn discount_weights(discounts: &[Discount]) -> Vec<(Uuid, i64)> {
@@ -1200,9 +1247,99 @@ impl Ticket {
         !self.was_ever_posted() && self.field_corrected_by_hand(field)
     }
 
-    /// A person chose it, or took it off.
-    pub fn participant_set_by_hand(&self, partner_type: PartnerType) -> bool {
-        self.field_corrected_by_hand(&format!("participants.{}", partner_type.as_str()))
+    /// The driver or the carrier a person chose, or took off.
+    pub fn transport_set_by_hand(&self, partner_type: PartnerType) -> bool {
+        matches!(partner_type, PartnerType::Driver | PartnerType::Carrier)
+            && self.field_corrected_by_hand(&participant_field(partner_type))
+    }
+
+    /// What the scale really changed. A field a person corrected, sent again as the scale had it,
+    /// stays as the person left it, and so does a whole change a person refused. Weights, times and
+    /// discounts that don't hold together without theirs come whole. When the scale goes back on a
+    /// change still waiting, what that version had filled in goes back too.
+    pub fn news_of(
+        &self,
+        sent: TicketChanges,
+        last_version: LastVersion,
+    ) -> Result<TicketChanges, DomainError> {
+        let changes = self.edit(sent.clone())?.changes;
+        let only_transport =
+            last_version == LastVersion::AsSent && self.pending_scale_change().is_none();
+        let mut repeated: Vec<&str> = changes
+            .iter()
+            .filter(|change| {
+                (only_transport && !change.is_driver_or_carrier())
+                    || self.repeats_what_was_corrected(change, last_version)
+                    || self.repeats_what_was_refused(change, &changes)
+            })
+            .map(|change| change.field.as_str())
+            .collect();
+        let news = sent.clone().without(&repeated);
+        let next = self.edit(news.clone())?.next;
+        let holds_together = check_body(
+            next.tare_weight_kg,
+            next.gross_weight_kg,
+            next.first_weighing_at,
+            next.second_weighing_at,
+            &next.participants,
+            &next.discounts,
+        )
+        .is_ok();
+        if holds_together {
+            return Ok(news);
+        }
+        repeated.retain(|field| !CHECKED_TOGETHER.contains(field));
+        Ok(sent.without(&repeated))
+    }
+
+    fn repeats_what_was_corrected(&self, sent: &FieldChange, last_version: LastVersion) -> bool {
+        let first_since_the_scale = self
+            .corrections
+            .iter()
+            .rev()
+            .filter(|correction| correction.fields.contains(&sent.field))
+            .take_while(|correction| correction.source == CorrectionSource::User)
+            .last();
+        first_since_the_scale.is_some_and(|correction| match last_version {
+            LastVersion::AsSent => true,
+            LastVersion::AsTheTicket => false,
+            LastVersion::Unknown => {
+                !self.already_waits(sent)
+                    && correction.changes.iter().flatten().any(|corrected| {
+                        corrected.field == sent.field && corrected.before.repeats(&sent.after)
+                    })
+            }
+        })
+    }
+
+    fn already_waits(&self, sent: &FieldChange) -> bool {
+        self.pending_scale_change().is_some_and(|change| {
+            change
+                .changes()
+                .iter()
+                .any(|waiting| waiting.field == sent.field && waiting.after.repeats(&sent.after))
+        })
+    }
+
+    /// The last decision on the field was "Manter como está", and the same change comes whole.
+    fn repeats_what_was_refused(&self, sent: &FieldChange, all: &[FieldChange]) -> bool {
+        self.scale_changes
+            .iter()
+            .rev()
+            .filter(|change| change.status() != ScaleChangeStatus::Superseded)
+            .find(|change| {
+                change
+                    .changes()
+                    .iter()
+                    .any(|decided| decided.field == sent.field)
+            })
+            .is_some_and(|change| {
+                change.status() == ScaleChangeStatus::Declined
+                    && change
+                        .changes()
+                        .iter()
+                        .all(|refused| all.iter().any(|change| change.same_as(refused)))
+            })
     }
 
     pub fn scale_changes(&self) -> &[ScaleChange] {
@@ -1281,10 +1418,6 @@ impl Ticket {
         if edited.changes.is_empty() {
             return Ok(wrote);
         }
-        if self.kept_the_system_version_of(&edited.changes) {
-            self.last_sent_fingerprint = Some(fingerprint.to_string());
-            return Ok(true);
-        }
         let second_weighing_at = self.second_weighing_at;
         let detected = DetectedChange {
             fingerprint,
@@ -1325,13 +1458,6 @@ impl Ticket {
             }
         }
         Ok(wrote)
-    }
-
-    /// The last decision on the ticket kept the system's version of these same differences.
-    fn kept_the_system_version_of(&self, changes: &[FieldChange]) -> bool {
-        self.latest_scale_change().is_some_and(|change| {
-            change.status() == ScaleChangeStatus::Declined && change.same_changes(changes)
-        })
     }
 
     fn close_scale_change_by_import(&mut self, fingerprint: &str, at: DateTime<Utc>) {
@@ -2612,7 +2738,7 @@ impl Ticket {
                 .retain(|participant| participant.partner_type != change.partner_type);
             next.participants.extend(change.participant.clone());
             changed(
-                &format!("participants.{}", change.partner_type.as_str()),
+                &participant_field(change.partner_type),
                 FieldValue::Participant(current),
                 FieldValue::Participant(change.participant),
                 stock,

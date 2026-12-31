@@ -113,7 +113,7 @@ Texts the shared components carry that are not on any screen's layout: accessibl
 | The attention strip of the list of requests | `role="status"`, title "Pedidos que precisam de você" | as 6.16 |
 | **Harvest** (`screens/finance/`): the time of a live figure | "Atualizado às 14:32" in plain text | not a live region |
 | The button of a live read | visible "Atualizar"; pending "Atualizando…" | |
-| A loads checkbox (closing form) | "Incluir o ticket 1201"; header "Incluir todas as cargas de Soja" (state `mixed`) | polite "Sobra de Soja: 250,00 sc." at most once per second |
+| A loads checkbox (closing form) | "Incluir o ticket 1201"; header, or above the loads on a phone, "Incluir todas as cargas de Soja" (state `mixed`) | polite "Sobra de Soja: 250,00 sc." at most once per second |
 | A link that opens another tab | hidden words "abre em outra aba" | |
 | The sócios list (settings) | each remove button "Remover o sócio {nome}"; polite "{nome} saiu da lista. Falta salvar." · "{nome} entrou na lista. Falta salvar." | focus goes to the next row's button, else to the combobox |
 | The three save buttons of the settings | visible "Salvar", names "Salvar retirada", "Salvar sócios", "Salvar prazos" | the visible word starts the name |

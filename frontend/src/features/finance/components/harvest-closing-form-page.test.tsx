@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { aCompany } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
@@ -587,6 +588,34 @@ describe("HarvestClosingFormPage", () => {
       `/comercial/fechamentos-de-safra/${CLOSING_ID}`,
     );
     expect(screen.getByText("Sobra já lançada: 346,65 sc (20.799 kg) · R$ 41.598,00")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /inclui as cargas recusadas depois do anterior e as que ficaram sem entrada ou de fora\. Confira a lista\.$/,
+      ),
+    ).toBeInTheDocument();
+
+    await chooseBeyondStock();
+    await userEvent.click(screen.getByRole("button", { name: "Fechar safra" }));
+    expect(
+      within(await screen.findByRole("alertdialog")).getByText(
+        /^Este fechamento inclui as cargas recusadas depois do fechamento .+ e as que ficaram sem entrada ou de fora\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("takes every load, on a phone, from a box outside the hidden header", async () => {
+    setViewportWidth(360);
+    servePreview(() => aPreview());
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    const all = await screen.findByRole("checkbox", { name: "Incluir todas as cargas de Soja" });
+    expect(screen.getByRole("table", { name: /^Cargas recusadas/ })).not.toContainElement(all);
+    expect(screen.getByText("Incluir todas as cargas")).toHaveAttribute("for", all.id);
+    await userEvent.click(all);
+    expect(all).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Incluir o ticket 1201" })).not.toBeChecked();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
   it("hides the choice on a farm with nothing beyond the stock", async () => {

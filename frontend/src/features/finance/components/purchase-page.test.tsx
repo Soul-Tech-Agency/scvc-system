@@ -400,6 +400,17 @@ describe("PurchasePage", () => {
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
+  it("sends who can't register the purchase again to who can", async () => {
+    serveNoInvoices();
+    servePurchase(() => fixation);
+    renderPage(<PurchasePage id={PURCHASE_ID} />, { membership: restrictedTo("purchase:read", "movement:create") });
+    expect(
+      await screen.findByText(
+        /Para mudar o preço ou a quantidade, peça a quem pode estornar e registrar a compra de novo\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows names as text to a member who may not open them", async () => {
     servePurchase(() => fixation);
     renderPage(<PurchasePage id={PURCHASE_ID} />, { membership: restrictedTo("purchase:read") });

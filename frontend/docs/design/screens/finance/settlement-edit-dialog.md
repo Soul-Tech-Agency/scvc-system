@@ -1,6 +1,6 @@
 # Estornar e lançar de novo
 
-**Route:** none of its own: two dialogs opened from the Baixas of the conta's page (`title.md`), and from the extrato through the conta's page (below) · **Layout:** App · **Users:** the financial clerk, the owner · **Permission:** owner, or `settlement:delete` and `settlement:create` together · **Company kinds:** farm and grain merchant
+**Route:** none of its own: two dialogs opened from the Baixas of the conta's page (`title.md`), and from the extrato through the conta's page (below) · **Layout:** App · **Users:** the financial clerk, the owner · **Permission:** owner, or `settlement:delete`, `settlement:create` and `account:read` together (without one of them the new baixa could not be registered after the reversal) · **Company kinds:** farm and grain merchant
 
 Rules: `backend/crates/finance/docs/titles-and-settlements.md` (Settlement `update`, FIN-S7). A baixa is never corrected in place: it is reversed with a reason and another is registered. This replaced "Editar a baixa" on 2026-12-29.
 

@@ -224,7 +224,7 @@ describe("SettlementDialog", () => {
       await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
       return screen.findByRole("dialog");
     })();
-    expect(within(dialog).getAllByText("Você não tem permissão para ver as contas.").length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText("Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver».").length).toBeGreaterThan(0);
     expect(within(dialog).getByRole("button", { name: "Dar baixa" })).toBeDisabled();
   });
 });

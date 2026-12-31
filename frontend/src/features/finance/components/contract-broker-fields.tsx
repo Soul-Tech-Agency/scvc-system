@@ -21,8 +21,15 @@ import { partnerQueryOptions } from "@/lib/records/partners";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
-import type { Contract } from "../api/contracts";
-import { RATE_KINDS, RATE_KIND_TEXTS, commissionSentence, isRateKind } from "../lib/brokerage";
+import type { Contract, ContractBrokerage } from "../api/contracts";
+import {
+  FIXED_PAID,
+  FIXED_PAID_UNKNOWN,
+  RATE_KINDS,
+  RATE_KIND_TEXTS,
+  commissionSentence,
+  isRateKind,
+} from "../lib/brokerage";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { usePoliteText } from "../lib/use-polite-text";
 import { rateTermsOfForm, type ContractFormInput, type ContractFormValues } from "../schemas/contract-schema";
@@ -53,6 +60,7 @@ export const BROKER_TEXTS = {
     "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
   afterPaymentChoice:
     "A comissão deste corretor já tem pagamento. Mudar o valor ou a data vale para as cargas com data a partir de hoje. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta pagar a ele.",
+  fixedChoice: "Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta.",
   unknownPayment:
     "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
   dateLocked: "Não muda depois do pagamento.",
@@ -80,6 +88,12 @@ export function fixedDateLocked(current: Contract | null, values: { broker: stri
 export function removesPaidBroker(current: Contract | null, broker: string | null): boolean {
   const brokerage = current?.brokerage;
   return brokerage?.title_has_settlements === true && broker !== brokerage.broker_id;
+}
+
+function paidNotice(brokerage: ContractBrokerage, canReadTitles: boolean): string {
+  const chooses = canReadTitles && choosesLeftover(brokerage);
+  if (brokerage.rate.kind === "fixed") return chooses ? `${FIXED_PAID} ${BROKER_TEXTS.fixedChoice}` : FIXED_PAID;
+  return chooses ? BROKER_TEXTS.afterPaymentChoice : BROKER_TEXTS.afterPayment;
 }
 
 export function ContractBrokerFields({
@@ -152,7 +166,9 @@ export function ContractBrokerFields({
       return (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{BROKER_TEXTS.unknownPayment}</AlertDescription>
+          <AlertDescription>
+            {brokerage.rate.kind === "fixed" ? FIXED_PAID_UNKNOWN : BROKER_TEXTS.unknownPayment}
+          </AlertDescription>
         </Alert>
       );
     }
@@ -160,7 +176,7 @@ export function ContractBrokerFields({
       return (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{canReadTitles && choosesLeftover(brokerage) ? BROKER_TEXTS.afterPaymentChoice : BROKER_TEXTS.afterPayment}</AlertDescription>
+          <AlertDescription>{paidNotice(brokerage, canReadTitles)}</AlertDescription>
         </Alert>
       );
     }

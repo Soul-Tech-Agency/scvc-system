@@ -21,6 +21,7 @@ export const LEFTOVER_TEXTS = {
   pay: "Pagar ao corretor atual",
   drop: "Não pagar",
   pass: "Passar para o novo corretor",
+  staysHis: "Ele continua com esse valor.",
   earned: "Vale só para o que já foi ganho.",
   nextLoads: "O corretor novo recebe a comissão dele nas cargas com data a partir de hoje.",
   reason: "Motivo",
@@ -77,7 +78,11 @@ export function BrokerLeftoverDialog({
   const asks = Boolean(open) && choosesLeftover(brokerage);
   const reduces = asks && choice !== "pay";
   const text = (value: number) =>
-    waiting.data?.meta.total ? `${leftoverText(name, value)} ${waitingText(name, asks)}` : leftoverText(name, value);
+    [
+      leftoverText(name, value),
+      ...(value > 0 && !asks ? [LEFTOVER_TEXTS.staysHis] : []),
+      ...(waiting.data?.meta.total ? [waitingText(name, asks)] : []),
+    ].join(" ");
 
   return (
     <ConfirmDialog

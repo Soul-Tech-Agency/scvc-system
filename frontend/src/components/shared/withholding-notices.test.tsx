@@ -149,6 +149,27 @@ describe("withholding changes in the bell", () => {
     );
   });
 
+  it.each([
+    ["the taxes", restrictedTo("title:read"), "/financeiro/contas-a-pagar"],
+    ["the partners", restrictedTo("title:read", "withholding_tax:read"), "/financeiro/impostos-retidos/impostos"],
+  ])("leads who cannot see %s to a page that opens", async (_, membership, taxes) => {
+    serveNotices([
+      aNotice({ id: "n1", kind: "rate_changed", purchase_id: null, previous_rate: "1.50", rate: "1.63", reason: "Lei nova" }),
+      aNotice({ id: "n2", kind: "tax_stopped", purchase_id: null, reason: "Lei nova" }),
+      aNotice({ id: "n3", kind: "producer_stopped", purchase_id: null, producer_id: "p1", producer_name: "Pedro", reason: "Folha" }),
+    ]);
+    renderBell(membership);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 3" }));
+
+    expect(screen.getByRole("link", { name: /Percentual de imposto mudou/ })).toHaveAttribute("href", taxes);
+    expect(screen.getByRole("link", { name: /Imposto deixou de ser retido/ })).toHaveAttribute("href", taxes);
+    expect(screen.getByRole("link", { name: /Produtor ficou sem o imposto/ })).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-pagar",
+    );
+  });
+
   it.each<[string, Membership, CompanyKind]>([
     ["who does not read the payables", restrictedTo("purchase:read"), "grain_merchant"],
     ["a farm, which withholds nothing", restrictedTo("title:read"), "farm"],

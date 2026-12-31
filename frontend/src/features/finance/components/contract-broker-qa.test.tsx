@@ -453,7 +453,7 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     await screen.findByRole("textbox", { name: /Valor da comissão/ });
     expect(
       screen.getByText(
-        "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
+        "Você não vê os pagamentos do corretor. Se a comissão dele já tem pagamento, mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago, e a data não muda.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Data de pagamento ao corretor/ })).toBeInTheDocument();
@@ -558,7 +558,7 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
       serveTitle(() => aBill(9_575, 4_575));
       renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
       await replaceWithMarcos();
-      await screen.findByText("Valdemar ainda tem R$ 45,75 a receber neste contrato.");
+      await screen.findByText("Valdemar ainda tem R$ 45,75 a receber neste contrato. Ele continua com esse valor.");
       await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
       await waitFor(() =>
@@ -585,7 +585,7 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
       await passToMarcos();
 
       expect(
-        await screen.findByText(`${message} Salve de novo para escolher com o que falta agora.`),
+        await screen.findByText(`${message} Salve de novo para escolher sobre o que falta agora.`),
       ).toBeInTheDocument();
       expect(screen.getByRole("combobox", { name: /^Corretor/ })).toHaveAttribute("aria-invalid", "true");
       await userEvent.click(screen.getByRole("button", { name: "Salvar" }));

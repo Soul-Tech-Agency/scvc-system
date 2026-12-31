@@ -11,7 +11,14 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate } from "@/lib/formatters";
 
 import type { Contract, ContractBrokerage } from "../api/contracts";
-import { COMMISSIONS_NO_PERMISSION, NO_DATE_BADGE, deliveryCommissionText, rateText } from "../lib/brokerage";
+import {
+  COMMISSIONS_NO_PERMISSION,
+  FIXED_PAID,
+  FIXED_PAID_UNKNOWN,
+  NO_DATE_BADGE,
+  deliveryCommissionText,
+  rateText,
+} from "../lib/brokerage";
 import { NOT_BY_VALUE_TEXT } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { contractCommissionsPath, partnerPath, titleHref } from "../lib/paths";
@@ -114,12 +121,17 @@ export function BrokerageSection({
     </span>
   );
 
+  const fixed = brokerage.rate.kind === "fixed";
   const paidLine = canReadCommissions
     ? brokerage.title_has_settlements
-      ? BROKERAGE_SECTION_TEXTS.paid
+      ? fixed
+        ? FIXED_PAID
+        : BROKERAGE_SECTION_TEXTS.paid
       : null
     : canUpdate
-      ? BROKERAGE_SECTION_TEXTS.unknownPaid
+      ? fixed
+        ? FIXED_PAID_UNKNOWN
+        : BROKERAGE_SECTION_TEXTS.unknownPaid
       : null;
 
   return (

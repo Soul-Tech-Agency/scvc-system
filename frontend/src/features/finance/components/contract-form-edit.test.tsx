@@ -249,12 +249,28 @@ describe("ContractEditPage, the broker", () => {
     renderPage(<ContractEditPage id="c" />);
     expect(
       await screen.findByText(
-        "A comissão deste corretor já tem pagamento. Mudar o valor ou a data vale para as cargas com data a partir de hoje. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta pagar a ele.",
+        "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Não muda depois do pagamento.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: /Data de pagamento ao corretor/ })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Valor da comissão/ })).toHaveValue("500,00");
+  });
+
+  it("promises no choice about what is left of a fixed commission to who can't see the bill", async () => {
+    editSetup(
+      aSaleContract({
+        brokerage: aBrokerage({ rate: { kind: "fixed", value: 50_000 }, title_has_settlements: true }),
+      }),
+    );
+    renderPage(<ContractEditPage id="c" />, {
+      membership: restrictedTo("contract:read", "contract:update", "commission:read", "partner:read", "product:read", "harvest:read"),
+    });
+    expect(
+      await screen.findByText(
+        "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("tells a member without commission:read that he does not see the payments, and always asks before removing", async () => {

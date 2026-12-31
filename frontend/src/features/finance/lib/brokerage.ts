@@ -8,6 +8,11 @@ export type RateKind = (typeof RATE_KINDS)[number];
 
 export const LEFTOVER_BY_RATE_OFFERED: boolean = false;
 
+export const FIXED_PAID =
+  "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda.";
+export const FIXED_PAID_UNKNOWN =
+  "Você não vê os pagamentos do corretor. Se a comissão dele já tem pagamento, mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago, e a data não muda.";
+
 export function isRateKind(value: unknown): value is RateKind {
   return RATE_KINDS.some((kind) => kind === value);
 }

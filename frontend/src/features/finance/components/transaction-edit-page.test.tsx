@@ -435,9 +435,14 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     setup();
     const served = serveTransactionUpdate(() => tx());
     renderPage(<TransactionEditPage id={TX_ID} />, {
-      membership: restrictedTo("transaction:update", "category:read"),
+      membership: restrictedTo("transaction:update", "transaction:delete", "transaction:create", "category:read"),
     });
     await ready();
+    expect(
+      screen.getByText(
+        "Conta, valor, data e tipo não mudam. Para corrigir, peça a quem pode estornar e lançar de novo.",
+      ),
+    ).toBeInTheDocument();
     await retype("Descrição", "Energia de outubro");
     await save();
     await waitFor(() => expect(served.bodies).toEqual([{ version: 0, description: "Energia de outubro" }]));

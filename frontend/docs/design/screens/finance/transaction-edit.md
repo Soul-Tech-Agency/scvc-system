@@ -48,7 +48,7 @@ A transfer shows "Sai da conta" and "Entra na conta" in place of "Conta", and ha
 
 | Label | Kinds | Behavior | API field |
 |---|---|---|---|
-| Tipo de lançamento, Conta (a transfer: Sai da conta, Entra na conta), Valor, Data | all | **Shown, never edited.** Under the kind: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo." (a transfer: "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados."). An account without a name shows "Conta removida" | not sent |
+| Tipo de lançamento, Conta (a transfer: Sai da conta, Entra na conta), Valor, Data | all | **Shown, never edited.** Under the kind: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo." (a transfer: "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados."). Without `transaction:delete`, `transaction:create` or `account:read` (and `category:read`, except in a transfer): "Para corrigir, peça a quem pode estornar e lançar de novo." An account without a name shows "Conta removida" | not sent |
 | Descrição | all | required, max 200 characters | `description` |
 | Categoria | entrada, saída | only categories of the lançamento's kind; of a contract's advance, only text (`contract-advances.md`, section 10) | `category_id` |
 | Safra, Talhão (opcional) | saída, inside "Mais detalhes (opcional)" | set, change, or clear with "Limpar talhão" (sends `null`). The `Collapsible` opens by itself when a plantio is set | `planting_id` |

@@ -51,6 +51,7 @@ import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, cardBillsPath, contractPath, historyPath, titlePath, transactionEditPath } from "../lib/paths";
 import { reversedOnText } from "../lib/reversal-reason";
 import { REDO_TEXTS } from "../lib/settlement-redo";
+import { useCanAll } from "../lib/use-can-all";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
@@ -268,9 +269,7 @@ function useTransactionActions(selectAccount: (id: string) => void) {
   const canSeeContracts = useCan("contract:read");
   const canSeeHistory = useCan("change_record:read");
   const canDelete = useCan("transaction:delete");
-  const canReverse = useCan("settlement:delete");
-  const canSettle = useCan("settlement:create");
-  const canRedo = canReverse && canSettle;
+  const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
   const canEditTransactions = useCan("transaction:update");
   const isOwner = useIsOwner();
   const pathname = usePathname();

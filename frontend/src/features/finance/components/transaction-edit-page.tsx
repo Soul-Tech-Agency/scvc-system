@@ -41,6 +41,7 @@ import { ADVANCE_TEXTS, advanceOfEntry, entryAdvanceHint, type EntryAdvance } fr
 import { CATEGORIES_NO_PERMISSION, REMOVED_ACCOUNT_LABEL, REMOVED_CATEGORY_LABEL } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS, contractPath, historyPath, titlePath } from "../lib/paths";
+import { useCanAll } from "../lib/use-can-all";
 import { monthPeriodQuery } from "../lib/period";
 import {
   transactionFormSchema,
@@ -67,6 +68,11 @@ export const TRANSACTION_EDIT_TEXTS = {
     entrada: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.",
     saida: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.",
     transferencia: "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados.",
+  } as Record<EditKind, string>,
+  kindAsk: {
+    entrada: "Conta, valor, data e tipo não mudam. Para corrigir, peça a quem pode estornar e lançar de novo.",
+    saida: "Conta, valor, data e tipo não mudam. Para corrigir, peça a quem pode estornar e lançar de novo.",
+    transferencia: "Contas, valor e data não mudam. Para corrigir, peça a quem pode estornar e lançar de novo. A descrição muda nos dois lados.",
   } as Record<EditKind, string>,
   submit: "Salvar",
   pending: "Salvando…",
@@ -192,6 +198,12 @@ function MoreDetails({
 
 function KindValue({ kind }: { kind: EditKind }) {
   const helpId = useId();
+  const canRedo = useCanAll(
+    "transaction:delete",
+    "transaction:create",
+    "account:read",
+    ...(kind === "transferencia" ? [] : ["category:read"]),
+  );
   return (
     <div className="flex flex-col gap-1">
       <LabeledValueList>
@@ -201,7 +213,7 @@ function KindValue({ kind }: { kind: EditKind }) {
         />
       </LabeledValueList>
       <p id={helpId} className="text-sm text-muted-foreground">
-        {TRANSACTION_EDIT_TEXTS.kindHelp[kind]}
+        {(canRedo ? TRANSACTION_EDIT_TEXTS.kindHelp : TRANSACTION_EDIT_TEXTS.kindAsk)[kind]}
       </p>
     </div>
   );

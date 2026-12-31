@@ -98,6 +98,7 @@ import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
 import { reversedOnText } from "../lib/reversal-reason";
 import { TITLE_REVERSAL, movesNoMoney, reversalLabel, reversalText } from "../lib/settlement-lines";
 import { REDO_TEXTS, canRedoSettlement, closesWhenReversed, settlementActionName } from "../lib/settlement-redo";
+import { useCanAll } from "../lib/use-can-all";
 import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
 import { ReverseBothSidesDialog, SettleBothSidesDialog } from "../shared-accounts/components/both-sides-dialogs";
@@ -1033,6 +1034,7 @@ function TitleView({
   const router = useRouter();
   const canSettle = useCan("settlement:create");
   const canReverse = useCan("settlement:delete");
+  const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
   const canUpdate = useCan("title:update");
   const canDelete = useCan("title:delete");
   const canSeeHistory = useCan("change_record:read");
@@ -1050,7 +1052,7 @@ function TitleView({
     setRedoing(true);
     setReversing(settlement);
   };
-  useBaixaParam(title, canReverse && canSettle, askRedo);
+  useBaixaParam(title, canRedo, askRedo);
   const [settlingBoth, setSettlingBoth] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [refunding, setRefunding] = useState<IntercompanyPayment | null>(null);
@@ -1230,7 +1232,7 @@ function TitleView({
         title={{ ...title, settlements: listedSettlements }}
         kind={kind}
         canReverse={canReverse}
-        canRedo={canReverse && canSettle && !closesWhenReversed(title)}
+        canRedo={canRedo && !closesWhenReversed(title)}
         headingRef={settlementsHeading}
         onReverse={(settlement) => {
           if (settlement.card_label) {

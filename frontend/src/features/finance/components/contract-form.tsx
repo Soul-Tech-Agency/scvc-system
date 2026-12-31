@@ -183,7 +183,7 @@ export const CONTRACT_FORM_TEXTS = {
   harvestLocked: "Já há entregas, fixações ou ligações neste contrato.",
   termHelp: "Vale para as compras e vendas daqui em diante. As que já existem mantêm o vencimento.",
   lostOnRefresh: "Ao atualizar, o que você digitou se perde.",
-  leftoverChanged: "Salve de novo para escolher com o que falta agora.",
+  leftoverChanged: "Salve de novo para escolher sobre o que falta agora.",
   removeBrokerConfirm: "Tirar o corretor",
   removeBrokerStarted:
     "Depois não dá para incluir outro neste contrato; para trocar, escolha o novo em vez de tirar.",
