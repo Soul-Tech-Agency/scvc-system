@@ -4,15 +4,13 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
-import { aTicket } from "@/features/weighing/test/factories";
 import type { CompanyKind } from "@/lib/navigation";
 import { GATHER_MS, forgetNoticeSounds } from "@/lib/notice-sound";
 import { forgetNoticeTones } from "@/lib/notice-tones";
-import { SUMMARY_REFRESH_MS } from "@/lib/records/scale-review-summary";
-import { SINGLE_DISCOUNTS_KEY } from "@/lib/records/single-discount-tickets";
+import { SCALE_REVIEW_SUMMARY_KEY, SUMMARY_REFRESH_MS } from "@/lib/records/scale-review-summary";
 import { NEGATIVE_NOTICE_PARAMS, stockBalanceKeys, type StockBalance } from "@/lib/records/stock-balances";
 import { installAudio } from "@/test/audio";
-import { aCompany, aStockBalance } from "@/test/factories";
+import { aCompany, aScaleReviewSummary, aStockBalance } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -25,11 +23,6 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 
 const CLERK = restrictedTo("ticket:read", "stock_balance:read");
 
-const FIRST_WEIGHED_AT = "2026-12-29T09:00:00-03:00";
-const waiting = (total: number) => ({
-  data: total > 0 ? [aTicket({ second_weighing_at: FIRST_WEIGHED_AT })] : [],
-  meta: { page: 1, per_page: 1, total },
-});
 const seen = (index: number) => ({
   product_id: "01960000-0000-7000-8000-0000000000d1",
   owner_id: `01960000-0000-7000-8000-0000000000a${index}`,
@@ -42,11 +35,16 @@ const balancesOf = (data: StockBalance[], total = data.length) => ({ data, meta:
 const owing = (total: number) => balancesOf(Array.from({ length: total }, (_, index) => producer(index)));
 
 function serveCounts(singleDiscounts: number, negatives: number) {
-  const asked = { tickets: [] as string[], balances: [] as string[] };
+  const asked = { summaries: 0, tickets: 0, balances: [] as string[] };
+  const discounts = Array.from({ length: singleDiscounts }, (_, index) => `ticket-${index}`);
   server.use(
-    http.get("/tickets", ({ request, response }) => {
-      asked.tickets.push(new URL(request.url).search);
-      return response(200).json(waiting(singleDiscounts));
+    http.get("/scale-reviews/summary", ({ response }) => {
+      asked.summaries += 1;
+      return response(200).json({ data: aScaleReviewSummary({ single_discounts: discounts }) });
+    }),
+    http.get("/tickets", ({ response }) => {
+      asked.tickets += 1;
+      return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } });
     }),
     http.get("/stock-balances", ({ request, response }) => {
       asked.balances.push(new URL(request.url).search);
@@ -87,7 +85,7 @@ async function openWith(balances: StockBalance[], total = balances.length) {
   const balancesKey = stockBalanceKeys.list(NEGATIVE_NOTICE_PARAMS);
   await waitFor(() => {
     expect(queryClient.getQueryData(balancesKey)).toBeDefined();
-    expect(queryClient.getQueryData(SINGLE_DISCOUNTS_KEY)).toBeDefined();
+    expect(queryClient.getQueryData(SCALE_REVIEW_SUMMARY_KEY)).toBeDefined();
   });
   const read = (key: readonly unknown[], data: unknown) => {
     vi.setSystemTime(Date.now() + 60_000);
@@ -95,8 +93,7 @@ async function openWith(balances: StockBalance[], total = balances.length) {
   };
   return {
     balances: (next: StockBalance[], nextTotal?: number) => read(balancesKey, balancesOf(next, nextTotal)),
-    tickets: (next: number, newest: string) =>
-      read(SINGLE_DISCOUNTS_KEY, { total: next, newestAt: Date.parse(newest) }),
+    tickets: (next: string[]) => read(SCALE_REVIEW_SUMMARY_KEY, aScaleReviewSummary({ single_discounts: next })),
   };
 }
 
@@ -124,9 +121,7 @@ describe("the notices that count a list", () => {
       screen.getByRole("link", { name: /^Estoque: ?Saldos negativos, 2\. ?Há saldo abaixo de zero$/ }),
     ).toHaveAttribute("href", "/estoque/saldos?negativo=sim&safra=todas");
     expect(screen.getByRole("button", { name: "Estoque 1" })).toBeInTheDocument();
-    expect(asked.tickets.map((search) => Object.fromEntries(new URLSearchParams(search)))).toEqual([
-      { single_discount_waiting: "true", per_page: "1" },
-    ]);
+    expect(asked).toMatchObject({ summaries: 1, tickets: 0 });
     expect(Object.fromEntries(new URLSearchParams(asked.balances[0]))).toEqual({
       negative: "true",
       exclude_closed_harvests: "true",
@@ -159,7 +154,7 @@ describe("the notices that count a list", () => {
 
     await openBell("Avisos: 1");
     expect(screen.getByText("Saldos negativos")).toBeInTheDocument();
-    expect(asked.tickets).toEqual([]);
+    expect(asked.summaries).toBe(0);
   });
 
   it("tell of the company's own stock when a producer is already below zero, and say so in the card", async () => {
@@ -224,17 +219,17 @@ describe("the notices that count a list", () => {
     const read = await openWith([]);
     fireEvent.click(document.body);
 
-    read.tickets(2, "2026-12-29T09:20:00-03:00");
+    read.tickets(["ticket-1", "ticket-2"]);
     expect(await screen.findByText("Tickets com desconto para conferir.")).toBeInTheDocument();
     await waitFor(() => expect(tones).toEqual(["notice"]));
     await closeToasts();
 
-    read.tickets(1, FIRST_WEIGHED_AT);
+    read.tickets(["ticket-2"]);
     await settle();
     expect(screen.queryByRole("button", { name: "Ver avisos" })).not.toBeInTheDocument();
     expect(tones).toEqual(["notice"]);
 
-    read.tickets(2, FIRST_WEIGHED_AT);
+    read.tickets(["ticket-2", "ticket-3"]);
     expect(await screen.findByText("Tickets com desconto para conferir.")).toBeInTheDocument();
     await waitFor(() => expect(tones).toEqual(["notice", "notice"]));
   });
@@ -299,7 +294,7 @@ describe("the notices that count a list", () => {
     expect(await screen.findByText("Saldos negativos")).toBeInTheDocument();
   });
 
-  it("read the tickets every 30 seconds, like the other lists of the scale, and the balances every 5 minutes", async () => {
+  it("read the discounts every 30 seconds, with the other lists of the scale, and the balances every 5 minutes", async () => {
     expect(COUNT_REFRESH_MS).toBe(300_000);
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const asked = serveCounts(1, 1);
@@ -307,7 +302,8 @@ describe("the notices that count a list", () => {
     await screen.findByRole("button", { name: "Avisos: 2" });
 
     await act(async () => void vi.advanceTimersByTime(SUMMARY_REFRESH_MS + 100));
-    await vi.waitFor(() => expect(asked.tickets).toHaveLength(2));
+    await vi.waitFor(() => expect(asked.summaries).toBe(2));
+    expect(asked.tickets).toBe(0);
     expect(asked.balances).toHaveLength(1);
 
     await act(async () => void vi.advanceTimersByTime(COUNT_REFRESH_MS));

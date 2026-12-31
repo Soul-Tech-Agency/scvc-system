@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hideTab, showTab } from "@/features/data_export/test/tab-visibility";
-import type { Rise } from "@/lib/notice-sound";
+import { HEARD_LIMIT, keepHeard, type Heard, type Rise } from "@/lib/notice-sound";
 import { NOTICE_SOUND_KEY } from "@/lib/notice-sound-setting";
 import { TONE_MS } from "@/lib/notice-tones";
 import { installAudio } from "@/test/audio";
@@ -55,6 +55,21 @@ async function openTab() {
   leaving.push(sound.joinNoticeSounds());
   return { soundFor: sound.soundFor };
 }
+
+describe("what a tab keeps of what already sounded", () => {
+  it("is only the latest, so a tab open for weeks stays light with every ticket that came", () => {
+    const kept = new Map<string, Heard>();
+    const ticket = (index: number): Heard => ({ key: `c1:tickets-rejected:ticket-${index}`, count: 1, at: index });
+    keepHeard(kept, Array.from({ length: HEARD_LIMIT }, (_, index) => ticket(index)));
+
+    keepHeard(kept, [ticket(0)]);
+    keepHeard(kept, [ticket(HEARD_LIMIT)]);
+
+    expect(kept.size).toBe(HEARD_LIMIT);
+    expect(kept.has(ticket(1).key)).toBe(false);
+    expect([...kept.keys()].slice(-2)).toEqual([ticket(0).key, ticket(HEARD_LIMIT).key]);
+  });
+});
 
 describe("the sound among hidden tabs", () => {
   beforeEach(() => hideTab());

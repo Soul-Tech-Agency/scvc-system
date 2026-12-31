@@ -18,6 +18,9 @@ const REJECTED_NOTICE = "tickets-rejected";
 const MONTH_NOTICE = "tickets-awaiting-month";
 const DUPLICATES_NOTICE = "tickets-possible-duplicates";
 const APPROVAL_NOTICE = "tickets-awaiting-approval";
+const DISCOUNT_NOTICE = "tickets-single-discount";
+
+type TicketList = keyof NonNullable<ScaleReviewSummary["ticket_ids"]>;
 
 function approvalsToDecide(summary: ScaleReviewSummary, membership: Membership): number {
   return hasPermission(membership, MANUAL_TICKET_APPROVE) ? (summary.awaiting_approval ?? 0) : 0;
@@ -72,7 +75,13 @@ function codesPath(membership: Membership): string | null {
 }
 
 function ticketNotices(summary: ScaleReviewSummary, membership: Membership): AppNotice[] {
-  const { awaiting_links: awaiting, rejected, months_closed: waitingMonth, possible_duplicates: duplicates } = summary;
+  const {
+    awaiting_links: awaiting,
+    rejected,
+    months_closed: waitingMonth,
+    possible_duplicates: duplicates,
+    single_discounts: discounts = 0,
+  } = summary;
   const codes = codesPath(membership);
   const notices: AppNotice[] = [];
   if (awaiting > 0) {
@@ -130,30 +139,40 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
       href: `${TICKETS_PATH}?situacao=esperando_aprovacao&periodo=todos`,
     });
   }
+  if (discounts > 0) {
+    notices.push({
+      id: DISCOUNT_NOTICE,
+      category: "tickets",
+      title: discounts === 1 ? "Ticket com desconto para conferir" : "Tickets com desconto para conferir",
+      detail: "Confira se não faltou algum",
+      count: discounts,
+      href: `${TICKETS_PATH}?desconto=conferir&periodo=todos`,
+    });
+  }
   return notices;
 }
 
 function weighingSignals(summary: ScaleReviewSummary, readAt: number, membership: Membership): NoticeSignal[] {
-  const reviews: NoticeSignal[] = summary.can_decide
-    ? [
-        { id: "scale-removals", count: summary.removals, tone: "notice", readAt, toastFor: REVIEW_NOTICE },
-        { id: "scale-changes", count: summary.changes, tone: "notice", readAt, toastFor: REVIEW_NOTICE },
-        { id: "scale-reasons", count: summary.reasons_pending, tone: "notice", readAt },
-      ]
-    : [];
+  const signal = (id: string, list: TicketList, toastFor?: string): NoticeSignal => {
+    const count = summary[list] ?? 0;
+    const items = summary.ticket_ids?.[list];
+    return { id, count, items: items?.length === count ? items : undefined, tone: "notice", readAt, toastFor };
+  };
+  const reviews = [
+    signal("scale-removals", "removals", REVIEW_NOTICE),
+    signal("scale-changes", "changes", REVIEW_NOTICE),
+    signal("scale-reasons", "reasons_pending"),
+  ];
+  const approvals = signal(APPROVAL_NOTICE, "awaiting_approval", APPROVAL_NOTICE);
+  const discounts = signal(DISCOUNT_NOTICE, "single_discounts", DISCOUNT_NOTICE);
   return [
-    ...reviews,
-    { id: LINKS_NOTICE, count: summary.awaiting_links, tone: "notice", readAt, toastFor: LINKS_NOTICE },
-    { id: REJECTED_NOTICE, count: summary.rejected, tone: "notice", readAt, toastFor: REJECTED_NOTICE },
-    { id: MONTH_NOTICE, count: summary.months_closed, tone: "notice", readAt, toastFor: MONTH_NOTICE },
-    { id: DUPLICATES_NOTICE, count: summary.possible_duplicates, tone: "notice", readAt, toastFor: DUPLICATES_NOTICE },
-    {
-      id: APPROVAL_NOTICE,
-      count: approvalsToDecide(summary, membership),
-      tone: "notice",
-      readAt,
-      toastFor: APPROVAL_NOTICE,
-    },
+    ...(summary.can_decide ? reviews : []),
+    signal(LINKS_NOTICE, "awaiting_links", LINKS_NOTICE),
+    signal(REJECTED_NOTICE, "rejected", REJECTED_NOTICE),
+    signal(MONTH_NOTICE, "months_closed", MONTH_NOTICE),
+    signal(DUPLICATES_NOTICE, "possible_duplicates", DUPLICATES_NOTICE),
+    ...(hasPermission(membership, MANUAL_TICKET_APPROVE) ? [approvals] : []),
+    ...(summary.single_discounts === undefined ? [] : [discounts]),
   ];
 }
 

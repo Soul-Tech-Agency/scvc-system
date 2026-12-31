@@ -2,19 +2,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import {
-  newestAndTotal,
   noticeSource,
   type AppNotice,
   type NoticeSignal,
   type NoticeSource,
 } from "@/components/shared/notice-source";
 import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
-import type { CompanyKind } from "@/lib/navigation";
 import { useNoticeSoundOn } from "@/lib/notice-sound-setting";
 import { hasPermission, type Membership } from "@/lib/permissions";
 import { isUnauthenticated } from "@/lib/query-client";
-import { canSeeScaleReviewCounter } from "@/lib/records/scale-review-summary";
-import { useSingleDiscountTicketsQuery } from "@/lib/records/single-discount-tickets";
 import {
   NEGATIVE_NOTICE_PARAMS,
   dismissNegativeBalances,
@@ -22,14 +18,13 @@ import {
   type StockBalance,
   type StockBalancePage,
 } from "@/lib/records/stock-balances";
-import { STOCK_BALANCES_PATH, TICKETS_PATH } from "@/lib/routes";
+import { STOCK_BALANCES_PATH } from "@/lib/routes";
 
 export const COUNT_REFRESH_MS = 300_000;
 export const DISMISS_TEXTS = {
   done: "Aviso escondido para você.",
   failed: "Não foi possível esconder o aviso. Tente de novo.",
 } as const;
-const SINGLE_DISCOUNT = "tickets-single-discount";
 const NEGATIVE = "stock-negative";
 const OWN_NEGATIVE_TITLE = "Estoque da companhia abaixo de zero";
 
@@ -42,20 +37,6 @@ function refreshing(enabled: boolean, inHiddenTab: boolean) {
     retry: false,
     enabled,
   };
-}
-
-function singleDiscountNotices(count: number): AppNotice[] {
-  if (count === 0) return [];
-  return [
-    {
-      id: SINGLE_DISCOUNT,
-      category: "tickets",
-      title: count === 1 ? "Ticket com desconto para conferir" : "Tickets com desconto para conferir",
-      detail: "Confira se não faltou algum",
-      count,
-      href: `${TICKETS_PATH}?desconto=conferir&periodo=todos`,
-    },
-  ];
 }
 
 function isOwn({ owner_id }: StockBalance): boolean {
@@ -96,26 +77,6 @@ function negativeSignals({ data, meta: { total } }: StockBalancePage, readAt: nu
       toastTitle: OWN_NEGATIVE_TITLE,
     },
   ];
-}
-
-export function useSingleDiscountNotices(kind: CompanyKind, membership: Membership): NoticeSource {
-  const allowed = canSeeScaleReviewCounter(kind, membership);
-  const isSoundOn = useNoticeSoundOn();
-  const waiting = useSingleDiscountTicketsQuery(allowed, isSoundOn);
-  return noticeSource(
-    waiting,
-    allowed,
-    ({ total }) => singleDiscountNotices(total),
-    ({ total, newestAt }, readAt) => [
-      {
-        id: SINGLE_DISCOUNT,
-        count: newestAndTotal(newestAt, total),
-        tone: "notice",
-        readAt,
-        toastFor: SINGLE_DISCOUNT,
-      },
-    ],
-  );
 }
 
 export function useNegativeStockNotices(membership: Membership): NoticeSource {

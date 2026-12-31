@@ -31,7 +31,7 @@ export function scaleReviewSummaryQueryOptions() {
   });
 }
 
-export function scaleRefreshing(enabled: boolean, inHiddenTab: boolean) {
+function scaleRefreshing(enabled: boolean, inHiddenTab: boolean) {
   return {
     refetchInterval: (query: { state: { error: Error | null } }) => {
       if (isUnauthenticated(query.state.error)) return false as const;

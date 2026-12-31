@@ -12,6 +12,8 @@ type HarvestData = components["schemas"]["HarvestData"];
 type MovementData = components["schemas"]["MovementData"];
 type MovementLineData = components["schemas"]["MovementLineData"];
 type StockBalanceData = components["schemas"]["StockBalanceData"];
+type ScaleReviewSummaryData = components["schemas"]["ScaleReviewSummaryData"];
+type ScaleReviewTicketIdsData = components["schemas"]["ScaleReviewTicketIdsData"];
 type MemberDetailsData = components["schemas"]["MemberDetailsData"];
 type IntegrationKeyData = components["schemas"]["IntegrationKeyData"];
 type InvoiceDetailData = components["schemas"]["InvoiceDetailData"];
@@ -234,6 +236,34 @@ export function aStockBalance(overrides: Partial<StockBalanceData> = {}): StockB
     value: 0,
     average_cost: null,
     ...overrides,
+  };
+}
+
+export function aScaleReviewSummary(tickets: Partial<ScaleReviewTicketIdsData> = {}): ScaleReviewSummaryData {
+  const ids: ScaleReviewTicketIdsData = {
+    removals: [],
+    changes: [],
+    reasons_pending: [],
+    months_closed: [],
+    awaiting_links: [],
+    rejected: [],
+    possible_duplicates: [],
+    awaiting_approval: [],
+    single_discounts: [],
+    ...tickets,
+  };
+  return {
+    can_decide: true,
+    removals: ids.removals.length,
+    changes: ids.changes.length,
+    reasons_pending: ids.reasons_pending.length,
+    months_closed: ids.months_closed.length,
+    awaiting_links: ids.awaiting_links.length,
+    rejected: ids.rejected.length,
+    possible_duplicates: ids.possible_duplicates.length,
+    awaiting_approval: ids.awaiting_approval.length,
+    single_discounts: ids.single_discounts.length,
+    ticket_ids: ids,
   };
 }
 

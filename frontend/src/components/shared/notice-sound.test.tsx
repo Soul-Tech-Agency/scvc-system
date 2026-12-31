@@ -12,11 +12,11 @@ import type { Membership } from "@/lib/permissions";
 import { fiscalProfileKeys } from "@/lib/records/fiscal-profile";
 import { SCALE_REVIEW_SUMMARY_KEY } from "@/lib/records/scale-review-summary";
 import { installAudio } from "@/test/audio";
-import { aCompany } from "@/test/factories";
+import { aCompany, aScaleReviewSummary } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
-import { renderInCompany } from "@/test/render";
+import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { NoticeBell, type PurgeReading } from "./notice-bell";
 
@@ -26,6 +26,18 @@ const OWNER: Membership = { role: "owner", permissions: [] };
 const FAR = "2099-01-10T12:00:00Z";
 const EXPIRED = "2020-01-10T12:00:00Z";
 const SOUND_SWITCH = "Som dos avisos";
+
+const LISTS = [
+  "removals",
+  "changes",
+  "reasons_pending",
+  "months_closed",
+  "awaiting_links",
+  "rejected",
+  "possible_duplicates",
+  "awaiting_approval",
+  "single_discounts",
+] as const;
 
 type Counts = {
   removals?: number;
@@ -68,15 +80,22 @@ function goOnline(): void {
   });
 }
 
-async function openBellWith(counts: Counts, { expiresAt = FAR, purge }: { expiresAt?: string; purge?: PurgeReading } = {}) {
+async function openBellWith(
+  counts: Counts,
+  {
+    expiresAt = FAR,
+    purge,
+    membership = OWNER,
+  }: { expiresAt?: string; purge?: PurgeReading; membership?: Membership } = {},
+) {
   server.use(
     http.get("/fiscal-profile", ({ response }) => response(200).json({ data: profile(expiresAt) })),
     http.get("/scale-reviews/summary", ({ response }) => response(200).json({ data: summary(counts) })),
   );
-  const view = renderInCompany(<NoticeBell kind="grain_merchant" membership={OWNER} purge={purge} />);
+  const view = renderInCompany(<NoticeBell kind="grain_merchant" membership={membership} purge={purge} />);
   await waitFor(() => {
     expect(view.queryClient.getQueryData(SCALE_REVIEW_SUMMARY_KEY)).toBeDefined();
-    expect(view.queryClient.getQueryData(fiscalProfileKeys.detail())).toBeDefined();
+    if (membership === OWNER) expect(view.queryClient.getQueryData(fiscalProfileKeys.detail())).toBeDefined();
   });
   pass(10_000);
   return {
@@ -185,6 +204,75 @@ describe("the sound of the notices", () => {
     bell.scale({ ...waiting, awaiting_links: 1 });
     await settle();
     expect(tones).toHaveLength(lists.length);
+  });
+
+  it("sounds for the ticket that takes the place of another in each list of the scale, once", async () => {
+    const { tones } = installAudio();
+    const waiting: Partial<Record<(typeof LISTS)[number], string[]>> = {};
+    for (const list of LISTS) waiting[list] = ["stays", "leaves"];
+    const bell = await openBellWith(aScaleReviewSummary(waiting));
+    fireEvent.click(document.body);
+
+    for (const [index, list] of LISTS.entries()) {
+      waiting[list] = ["enters", "stays"];
+      pass(60_000);
+      bell.scale(aScaleReviewSummary(waiting));
+      await settle();
+      expect(tones).toHaveLength(index + 1);
+    }
+
+    pass(60_000);
+    bell.scale(aScaleReviewSummary(waiting));
+    await settle();
+    expect(tones).toHaveLength(LISTS.length);
+  });
+
+  it("goes by the number when a list comes cut, so an older ticket that shows up in it is silent", async () => {
+    const { tones } = installAudio();
+    const tickets = Array.from({ length: 202 }, (_, index) => `ticket-${index}`);
+    const cut = (first: number, total: number) => ({
+      ...aScaleReviewSummary({ awaiting_links: tickets.slice(first, first + 200) }),
+      awaiting_links: total,
+    });
+    const bell = await openBellWith(cut(1, 201));
+    fireEvent.click(document.body);
+
+    pass(60_000);
+    bell.scale(cut(2, 201));
+    await settle();
+    expect(tones).toEqual([]);
+
+    pass(60_000);
+    bell.scale(cut(0, 202));
+    await settle();
+    expect(tones).toEqual(["notice"]);
+  });
+
+  it("is silent for the discounts already there when the API starts to count them, then sounds for the next", async () => {
+    const { tones } = installAudio();
+    const bell = await openBellWith({});
+    fireEvent.click(document.body);
+
+    pass(60_000);
+    bell.scale(aScaleReviewSummary({ single_discounts: ["first", "second"] }));
+    await settle();
+    expect(tones).toEqual([]);
+
+    pass(60_000);
+    bell.scale(aScaleReviewSummary({ single_discounts: ["third", "first", "second"] }));
+    await settle();
+    expect(tones).toEqual(["notice"]);
+  });
+
+  it("is silent for a manual ticket whose approval is not for the person to give", async () => {
+    const { tones } = installAudio();
+    const bell = await openBellWith({}, { membership: restrictedTo("ticket:read") });
+    fireEvent.click(document.body);
+
+    bell.scale(aScaleReviewSummary({ awaiting_approval: ["waits"] }));
+    await settle();
+
+    expect(tones).toEqual([]);
   });
 
   it("sounds once for a certificate that comes near its expiry, not again each day, and seriously when it expires", async () => {
