@@ -81,12 +81,12 @@ pub fn sent_hours_ago(user_id: Uuid, hours: i64) -> LoginCode {
     .unwrap()
 }
 
-pub fn sign_up_codes_sent(count: usize) -> Vec<LoginCode> {
+pub fn codes_sent_by_email(purpose: LoginCodePurpose, count: usize) -> Vec<LoginCode> {
     (0..count)
         .map(|number| {
             LoginCode::new(
                 Uuid::now_v7(),
-                LoginCodePurpose::SignUp,
+                purpose,
                 None,
                 Channel::Email,
                 &format!("p{number}@example.com"),
