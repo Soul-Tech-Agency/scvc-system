@@ -92,7 +92,7 @@ import { VOIDINGS_PATH } from "./fiscal-section-nav";
 import { InvoiceCorrections } from "./invoice-corrections";
 import { InvoiceFacts, InvoiceFiles, LINK_VALUE_ID, SefazAnswers } from "./invoice-details";
 import { useOperationTarget } from "./operation-link";
-import { AlertButton, ErrorNotice, REFRESH_LABEL, SectionHeading } from "./page-parts";
+import { AlertButton, ErrorNotice, FilesDoNotChangeText, REFRESH_LABEL, SectionHeading } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
 import { StatusBlock } from "./status-block";
 import { TIE_TICKET_TEXTS, TieTicketDialog, UntieTicketDialog } from "./tie-ticket-dialog";
@@ -155,8 +155,7 @@ const HOW_TO_FIX: Readonly<Record<InvoiceIssueStatus | "received", string>> = {
   denied: "Uma nota denegada não pode ser corrigida nem reenviada. Fale com o seu contador antes de emitir outra.",
   canceled: "Nada a corrigir. A venda pode receber uma nova nota.",
   voided: "Nada a corrigir. O número não pode mais ser usado, e a venda pode receber uma nova nota.",
-  received:
-    "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam: para trocar um arquivo, remova a nota e anexe de novo.",
+  received: "Para mudar o vínculo ou os dados digitados, use Editar.",
 };
 
 type Refusal = { message: string; code: string };
@@ -857,7 +856,15 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       {howToFixKey ? (
         <section aria-labelledby="como-corrigir" className="flex flex-col gap-3">
           <SectionHeading id="como-corrigir">{INVOICE_TEXTS.howToFix}</SectionHeading>
-          <p className="max-w-prose">{unsent ? HOW_TO_FIX_UNSENT : HOW_TO_FIX[howToFixKey]}</p>
+          <p className="max-w-prose">
+            {unsent ? HOW_TO_FIX_UNSENT : HOW_TO_FIX[howToFixKey]}
+            {issued ? null : (
+              <>
+                {" "}
+                <FilesDoNotChangeText />
+              </>
+            )}
+          </p>
           {canCancel ? <p className="max-w-prose">{INVOICE_TEXTS.correctable}</p> : null}
           {canVoid ? <p className="max-w-prose">{hasCpf ? VOID_TEXTS.needsCnpj : INVOICE_TEXTS.voidable}</p> : null}
           {howToFixActions.length > 0 ? (

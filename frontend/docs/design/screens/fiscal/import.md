@@ -700,14 +700,18 @@ The sentence of the stock ("Se o item entra no estoque…") shows only on a cont
 
 ### 11.5 Remove: retention (AC-22, user decision 1a)
 
-`simple` confirmation (AC-36), title "Remover a nota {número}?", buttons "Cancelar" and "Remover". {data} is `retained_until` and the row is chosen by `retention_ended`, both from the API, in the list and on the note (A7); the screen never computes the period.
+`simple` confirmation (AC-36), title "Remover a nota {número}?", buttons "Cancelar" and "Remover". {data} is `retained_until` and the row is chosen by `retention_ended`, both from the API, in the list and on the note (A7); the screen never computes the period. `purge_on_removal` says whether the files are erased and comes only on the note, so the list reads it first (`invoices.md`). It is false while the automatic deletion is off (ADR 0018), as it is today.
 
 | The note | Text |
 |---|---|
 | Period still running | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo." |
-| Period already over (an old note) | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
+| Period still running, with a purchase that isn't canceled (AC-47) | "Ela sai da lista. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, ligada à compra, se a compra ainda valer." |
+| Period already over, `purge_on_removal` true | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
+| Period already over, `purge_on_removal` false | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}; os arquivos continuam guardados." |
+| Period already over, the note couldn't be read | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}. Se ainda precisa dos arquivos, baixe-os antes." |
+| `retained_until` null | "Ela sai da lista e fica sem vínculo." |
 
-A restored note comes back with no link, except the one to a purchase not canceled. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
+With a purchase that isn't canceled, every text starts with only "Ela sai da lista.", since the link stays. A restored note comes back with no link, except the one to a purchase not canceled. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
 
 ## 12. Part B states
 

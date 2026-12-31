@@ -249,6 +249,7 @@ describe("PurchaseRequestPage", () => {
       choice: aChoice(),
       approval: anApproval(),
       bought: { bought_on: "2026-10-14", bought_by: "Marcelino" },
+      pending_expense: true,
     });
     serveRequest(bought);
     const recorded = servePost("undo-buy", quoting({ status: "approved", choice: aChoice(), approval: anApproval(), version: 4 }));
@@ -264,7 +265,7 @@ describe("PurchaseRequestPage", () => {
     await user.click(screen.getByRole("menuitem", { name: "Desfazer compra" }));
     const confirm = await screen.findByRole("alertdialog", { name: "Desfazer a compra na Loja C?" });
     expect(
-      within(confirm).getByText("A compra de R$ 445,00 em 14/10/2026 sai do pedido, que volta para Aprovado. Você pode marcar a compra de novo."),
+      within(confirm).getByText("A compra de R$ 445,00 em 14/10/2026 sai do pedido, que volta para Aprovado. Você pode marcar a compra de novo. O pedido sai de “Falta lançar”."),
     ).toBeInTheDocument();
     await user.click(within(confirm).getByRole("button", { name: "Desfazer compra" }));
     expect(await heading("Situação: Aprovado: Loja C, R$ 445,00")).toBeInTheDocument();

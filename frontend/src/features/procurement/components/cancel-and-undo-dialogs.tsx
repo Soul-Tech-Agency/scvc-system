@@ -155,7 +155,7 @@ export function undoBuyText(request: PurchaseRequest): string {
   const back = request.approval ? "Aprovado" : backToText(request);
   const amount = request.choice ? `de ${formatMoney(request.choice.amount)} ` : "";
   const date = request.bought ? `em ${formatCalendarDate(request.bought.bought_on)} ` : "";
-  return `A compra ${amount}${date}sai do pedido, que volta para ${back}. Você pode marcar a compra de novo.`;
+  return `A compra ${amount}${date}sai do pedido, que volta para ${back}. Você pode marcar a compra de novo. O pedido sai de “Falta lançar”.`;
 }
 
 export function UndoDialog({

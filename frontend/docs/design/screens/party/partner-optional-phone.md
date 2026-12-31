@@ -1,6 +1,6 @@
 # Parceiro sem telefone obrigatório
 
-**Routes:** `/parceiros/novo`, `/parceiros/{id}/editar`, `/parceiros`, `/parceiros/{id}`, `/funcionarios/novo`, `/funcionarios/{id}`, and the places that need a number to send a message · **Layout:** App · **Users:** as the existing screens · **Company kinds:** farm and grain merchant
+**Routes:** `/parceiros/novo`, `/parceiros`, `/parceiros/{id}` (the partner's page is also where it is edited), `/funcionarios/novo`, `/funcionarios/{id}`, and the places that need a number to send a message · **Layout:** App · **Users:** as the existing screens · **Company kinds:** farm and grain merchant
 
 Feature: `docs/product/features/contract-and-partner-improvements.md`, "Phone no longer required" (AC-24 to AC-27; the old AC-17 to AC-20a still hold when the list is not empty). This spec **extends** `partner-form.md` ("Several phones"), `partners.md`, `employee-form.md`, `employee.md`, `employee-access-dialog.md`. Only the document stays required. Default assumed: **Q-PH1** (the partner of type `Funcionário` has an optional phone too).
 

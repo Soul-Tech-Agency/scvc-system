@@ -6,9 +6,11 @@ import type { ReactNode } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { CLEAR_FILTERS_LABEL } from "@/components/shared/filter-bar";
+import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCanAny } from "@/lib/account/active-company-context";
 import { cn } from "@/lib/utils";
 
 export const READ_ONLY_TEXT = "Você pode ver estes dados, mas não pode alterá-los.";
@@ -64,6 +66,21 @@ export function InfoNotice({ children, className }: { children: ReactNode; class
 
 export function ReadOnlyNotice() {
   return <InfoNotice>{READ_ONLY_TEXT}</InfoNotice>;
+}
+
+export function FilesDoNotChangeText() {
+  const canImport = useCanAny(["invoice:create", "invoice_import:create"]);
+  return (
+    <>
+      Os arquivos não mudam.{" "}
+      {canImport ? (
+        <>
+          Para incluir ou confirmar o XML, use <TextLink href="/fiscal/importar">Importar notas</TextLink>.{" "}
+        </>
+      ) : null}
+      Se é a nota errada, remova-a e anexe a certa.
+    </>
+  );
 }
 
 export function ErrorNotice({

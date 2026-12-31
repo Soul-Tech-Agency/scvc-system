@@ -25,6 +25,8 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
@@ -45,6 +47,7 @@ import {
   invoiceQueryOptions,
   useAttachInvoice,
   useUpdateInvoice,
+  type AttachedInvoice,
   type UpdateInvoiceBody,
 } from "../api/invoices";
 import { operationKeys, useOperation } from "../api/operations";
@@ -72,12 +75,14 @@ import {
   AlertButton,
   BlocksSkeleton,
   ErrorNotice,
+  FilesDoNotChangeText,
   InfoNotice,
   REFRESH_LABEL,
   ReadOnlyNotice,
   TitleSkeleton,
 } from "./page-parts";
 import { OperationPicker } from "./operation-picker";
+import { RestoredNoteDialog, restoredNoteLines } from "./restored-note-dialog";
 import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -113,7 +118,8 @@ export const ATTACH_TEXTS = {
   saved: "Alterações salvas.",
   searchList: "Procurar na lista de notas",
   seeList: "Ver notas",
-  filesFixed: "Os arquivos não mudam. Para trocar um arquivo, remova a nota e anexe de novo.",
+  keepUnverified: "Manter esta nota marcada como “Assinatura não verificada”",
+  keepUnverifiedHelp: "Só anexe se você conhece quem enviou o arquivo.",
   receivedXml: "XML recebido",
   receivedPdf: "PDF recebido",
   downloadXml: "Baixar XML",
@@ -182,6 +188,9 @@ function attachApiErrors(withXml: boolean): ApiErrorOptions<InvoiceNoteInput> {
     codes: {
       ...REGISTER_KEY_ERRORS,
       conflict: withXml ? "none" : "access_key",
+      conflicting_content: "xml",
+      signature_not_verified: "xml",
+      invoice_has_purchase: "alert",
       not_found: "alert",
       invoice_read_from_xml: "alert",
       invoice_issued: "alert",
@@ -398,6 +407,26 @@ function TopAlertView({ alert, onRefresh }: { alert: TopAlert; onRefresh: () => 
   );
 }
 
+function KeepUnverifiedField({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  const id = useId();
+  return (
+    <Field orientation="horizontal" className="min-h-11">
+      <Checkbox
+        id={id}
+        checked={checked}
+        aria-describedby={`${id}-help`}
+        onCheckedChange={(next) => onChange(next === true)}
+      />
+      <FieldContent>
+        <FieldLabel htmlFor={id} className="wrap-anywhere">
+          {ATTACH_TEXTS.keepUnverified}
+        </FieldLabel>
+        <FieldDescription id={`${id}-help`}>{ATTACH_TEXTS.keepUnverifiedHelp}</FieldDescription>
+      </FieldContent>
+    </Field>
+  );
+}
+
 function AttachForm({ operation, operationId, returnPath }: { operation: string | null; operationId: string | null; returnPath: string | null }) {
   const router = useFormRouter();
   const queryClient = useQueryClient();
@@ -425,6 +454,9 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
   const [xml, linkedTo] = useWatch({ control: form.control, name: ["xml", "operation_id"] });
   const [refused, setRefused] = useState<(ReturnType<typeof duplicateOf> & { sent: InvoiceNoteValues }) | null>(null);
   const duplicate = refused && refused.sent.xml === xml && refused.sent.operation_id === linkedTo ? refused : null;
+  const [doubt, setDoubt] = useState<{ xml: File; reason: string; keep: boolean } | null>(null);
+  const unverified = doubt?.xml === xml ? doubt : null;
+  const [restoredNote, setRestoredNote] = useState<{ invoice: AttachedInvoice; lines: string[] } | null>(null);
 
   const leave = () => router.push(returnPath ?? LIST_PATH);
 
@@ -435,19 +467,34 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
       ...(canLink && values.operation && values.operation_id
         ? { operation: values.operation, operation_id: values.operation_id }
         : {}),
+      ...(unverified?.keep ? { keep_unverified_signature: "true" } : {}),
     };
     try {
-      const { invoice, alreadySaved } = await attach.mutateAsync({
+      const { invoice, alreadySaved, restored, ignored } = await attach.mutateAsync({
         xml: values.xml,
         pdf: values.pdf,
         fields,
         answerLost: answerLost.current,
       });
       answerLost.current = false;
-      if (!outcome.hasLeft() || getActiveCompanyId() === companyId) outcome.saved(alreadySaved, ATTACH_TEXTS.attached);
+      const noteHasXml =
+        ignored.includes("fields") && canReadNotes
+          ? await queryClient.fetchQuery(invoiceQueryOptions(invoice.id)).then(hasReceivedXml, () => null)
+          : null;
+      const lines = restored ? restoredNoteLines(invoice, ignored, values, noteHasXml) : null;
+      if (lines && !outcome.hasLeft()) {
+        setRestoredNote({ invoice, lines });
+        return;
+      }
+      if (!outcome.hasLeft() || getActiveCompanyId() === companyId) {
+        outcome.saved(alreadySaved, lines?.[0] ?? ATTACH_TEXTS.attached);
+      }
       router.push(returnPath ?? invoiceHref(invoice));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (isApiError(error) && error.code === "signature_not_verified" && values.xml) {
+        setDoubt({ xml: values.xml, reason: error.message, keep: false });
+      }
       if (isApiError(error) && error.code === "not_found") {
         void queryClient.invalidateQueries({ queryKey: operationKeys.all });
       }
@@ -486,6 +533,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
             name="xml"
             label={ATTACH_TEXTS.xml}
             optional
+            description={unverified?.reason}
             render={({ field, controlProps }) => (
               <FileInput
                 {...controlProps}
@@ -502,6 +550,12 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
               />
             )}
           />
+          {unverified ? (
+            <KeepUnverifiedField
+              checked={unverified.keep}
+              onChange={(keep) => setDoubt({ ...unverified, keep })}
+            />
+          ) : null}
           <FormField
             control={form.control}
             name="pdf"
@@ -584,6 +638,14 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
         apiErrors={attachApiErrors(chosenXml(xml))}
         hasPreset={hasPreset}
       />
+      {restoredNote ? (
+        <RestoredNoteDialog
+          lines={restoredNote.lines}
+          goesBack={returnPath !== null}
+          onSeeNote={canReadNotes ? () => router.push(invoiceHref(restoredNote.invoice)) : null}
+          onLeave={() => router.push(returnPath ?? invoiceHref(restoredNote.invoice))}
+        />
+      ) : null}
     </div>
   );
 }
@@ -661,7 +723,9 @@ function FilesList({ invoice }: { invoice: Invoice }) {
           </li>
         ) : null}
       </ul>
-      <p className="text-sm text-muted-foreground">{ATTACH_TEXTS.filesFixed}</p>
+      <p className="text-sm text-muted-foreground">
+        <FilesDoNotChangeText />
+      </p>
     </>
   );
 }

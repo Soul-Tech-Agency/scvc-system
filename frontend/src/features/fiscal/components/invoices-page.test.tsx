@@ -260,7 +260,7 @@ describe("InvoicesPage", () => {
 
   it("removes a received note after the confirmation", async () => {
     const success = vi.spyOn(notify, "success");
-    let rows = [issued, receivedNote];
+    let rows = [issued, { ...receivedNote, retained_until: "2031-12-31", retention_ended: false }];
     serveInvoices(() => rows);
     server.use(
       http.delete("/invoices/{id}", ({ response }) => {
@@ -274,7 +274,7 @@ describe("InvoicesPage", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover a nota 4821?" });
     expect(dialog).toHaveTextContent(
-      "Ela sai da lista de notas. Se ainda precisa guardar o XML, baixe-o antes. Esta ação não pode ser desfeita.",
+      "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até 31/12/2031. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo.",
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 

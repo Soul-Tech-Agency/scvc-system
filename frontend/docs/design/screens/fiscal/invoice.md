@@ -193,7 +193,7 @@ Before authorization, an issued note has no files to download: the section says 
 | Denegada | "Uma nota denegada não pode ser corrigida nem reenviada. Fale com o seu contador antes de emitir outra." | none |
 | Cancelada | "Nada a corrigir. A venda pode receber uma nova nota." | the link "Ver a venda" |
 | Inutilizada | "Nada a corrigir. O número não pode mais ser usado, e a venda pode receber uma nova nota." | the link "Ver a venda" |
-| Received | "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa." (AC-38; "Importar notas" is a link to `/fiscal/importar`, and its sentence shows only to the owner or `invoice:create`) | "Editar", "Remover nota" |
+| Received | "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa." (AC-38; "Importar notas" is a link to `/fiscal/importar`, and its sentence shows only to who may import: the owner, `invoice:create`, or `invoice_import:create`) | "Editar", "Remover nota" |
 
 An issued note is never removed while the company exists: the text for it says only what the table says.
 
