@@ -29,6 +29,17 @@ async function visibleName(page: Page, name: string) {
   });
 }
 
+test("keeps the name on one line with an ellipsis at 320 px, breaking no word in two", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openAs(page, "/balanca/tickets", { ...weighing(), ...signedIn({ companies }) }, "n0");
+  const header = page.getByRole("banner");
+  await expect(header.getByRole("button", { name: /^Avisos/ })).toBeVisible();
+
+  expect(await visibleName(page, NAMES[0])).toMatchObject({ lines: 1, hasBrokenWord: false });
+  await expect(header.getByRole("button", { name: new RegExp(NAMES[0]) }).locator("svg")).toBeHidden();
+  expect(await header.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 for (const [index, name] of NAMES.entries()) {
   for (const large of [false, true]) {
     test(`shows the whole of "${name}" in the header${large ? " with the text at 200%" : ""}`, async ({ page }) => {
