@@ -46,7 +46,9 @@ pub use infra::events::subscribers;
 pub use infra::gateways::icp_brasil_signature::{
     ALLOW_LEGACY_SHA1_CHAIN, RAIZ_V1_SHA256, signature_anchors,
 };
-pub use infra::http::{ApiDoc, invoice_tickets_router, router, router_with_history};
+pub use infra::http::{
+    ApiDoc, invoice_tickets_router, purchase_draft_router, router, router_with_history,
+};
 pub use infra::jobs::{
     ChecksCursor, RETENTION_PURGE_DEFAULT, alert_expiring_certificates, check_processing_invoices,
     expand_invoice_import_zips, expire_invoice_imports, move_invoice_files,
@@ -78,6 +80,8 @@ pub const PERMISSIONS: &[&str] = &[
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
 
 pub const INVOICE_TICKET_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
+
+pub const PURCHASE_DRAFT_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
@@ -158,8 +162,9 @@ mod tests {
     }
 
     #[test]
-    fn a_notes_ticket_serves_only_grain_merchants() {
+    fn a_notes_ticket_and_the_purchase_it_fills_serve_only_grain_merchants() {
         assert_eq!(INVOICE_TICKET_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
+        assert_eq!(PURCHASE_DRAFT_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[sqlx::test(migrations = false)]

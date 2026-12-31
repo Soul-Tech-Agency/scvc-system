@@ -3732,6 +3732,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{id}/purchase-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_purchase_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}/purge": {
         parameters: {
             query?: never;
@@ -14157,6 +14173,11 @@ export interface components {
              * @description ADR 0035 A2.11: the pages `document_too_long` would have.
              */
             page_count?: number | null;
+            /**
+             * Format: uuid
+             * @description The purchase that holds the note of `invoice_has_purchase`; omitted otherwise.
+             */
+            purchase_id?: string | null;
             reason?: string | null;
             scope?: components["schemas"]["PeriodScope"] | null;
             /**
@@ -19390,6 +19411,95 @@ export interface components {
              */
             withholding_reason: string | null;
             withholdings: components["schemas"]["PurchaseWithholdingData"][];
+        };
+        PurchaseDraftBody: {
+            data: components["schemas"]["PurchaseDraftData"];
+        };
+        PurchaseDraftChoiceData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Milho */
+            name: string;
+        };
+        PurchaseDraftData: {
+            /** @description `invoice` (sold now, delivered later) or `trip` (one of its deliveries) */
+            future_delivery: string | null;
+            /** @example João Exemplo */
+            issuer_name: string;
+            items: components["schemas"]["PurchaseDraftItemData"][];
+            /**
+             * @description `read`, `unreadable`, or `none` (no XML)
+             * @example read
+             */
+            items_state: string;
+            note: components["schemas"]["PurchaseDraftNoteData"];
+            /**
+             * Format: int64
+             * @description Cents; `null` as `quantity`
+             * @example 6200
+             */
+            price_per_sack: number | null;
+            producer: components["schemas"]["PurchaseDraftChoiceData"] | null;
+            product: components["schemas"]["PurchaseDraftChoiceData"] | null;
+            /**
+             * Format: int64
+             * @description Grams; `null` with several items or a unit that isn't KG, TON, or SC of 60 kg
+             * @example 30000000
+             */
+            quantity: number | null;
+            /**
+             * Format: uuid
+             * @description The ticket the note is tied to; `null` without `ticket:read`
+             */
+            ticket_id: string | null;
+        };
+        PurchaseDraftItemData: {
+            /** @example MILHO EM GRAOS */
+            description: string;
+            /** @example 10059010 */
+            ncm: string | null;
+            /**
+             * @description In `unit`, up to 4 decimals
+             * @example 30000
+             */
+            quantity: string;
+            /** @example KG */
+            unit: string;
+            /**
+             * @description In reais, up to 10 decimals
+             * @example 1.0333
+             */
+            unit_price: string;
+        };
+        PurchaseDraftNoteData: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description `null` when the company has only its PDF
+             * @example 2026-10-28T12:30:00Z
+             */
+            issued_at: string | null;
+            /**
+             * Format: date
+             * @example 2026-10-28
+             */
+            issued_on: string;
+            /** @description Recorded after its month was closed: the purchase opens with today */
+            late: boolean;
+            /** @example VENDA DE PRODUCAO DO ESTABELECIMENTO */
+            nature: string | null;
+            /** @example 4821 */
+            number: string;
+            /** @example valid */
+            signature: string | null;
+            /** @example xml */
+            source: string | null;
+            /**
+             * Format: int64
+             * @example 3000000
+             */
+            total: number;
         };
         PurchaseItemData: {
             /** Format: int64 */
@@ -54999,6 +55109,96 @@ export interface operations {
                 };
             };
             /** @description The DANFE could not be rendered (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_purchase_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a received note fills in the purchase of its grain; it writes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseDraftBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase:create` or `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company, or the company is a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The note has a purchase (`invoice_has_purchase`, with `purchase_id`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description party, finance, inventory, weighing, or the file storage could not be read (`gateway_error`) */
             502: {
                 headers: {
                     [name: string]: unknown;

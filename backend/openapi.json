@@ -36470,6 +36470,122 @@
         ]
       }
     },
+    "/invoices/{id}/purchase-draft": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_purchase_draft",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What a received note fills in the purchase of its grain; it writes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseDraftBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `purchase:create` or `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company, or the company is a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The note has a purchase (`invoice_has_purchase`, with `purchase_id`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "party, finance, inventory, weighing, or the file storage could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/invoices/{id}/purge": {
       "post": {
         "tags": [
@@ -101733,6 +101849,14 @@
             "description": "ADR 0035 A2.11: the pages `document_too_long` would have.",
             "minimum": 0
           },
+          "purchase_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The purchase that holds the note of `invoice_has_purchase`; omitted otherwise."
+          },
           "reason": {
             "type": [
               "string",
@@ -116841,6 +116965,229 @@
             }
           }
         ]
+      },
+      "PurchaseDraftBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PurchaseDraftData"
+          }
+        }
+      },
+      "PurchaseDraftChoiceData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Milho"
+          }
+        }
+      },
+      "PurchaseDraftData": {
+        "type": "object",
+        "required": [
+          "note",
+          "issuer_name",
+          "producer",
+          "product",
+          "quantity",
+          "price_per_sack",
+          "items_state",
+          "items",
+          "future_delivery",
+          "ticket_id"
+        ],
+        "properties": {
+          "future_delivery": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`invoice` (sold now, delivered later) or `trip` (one of its deliveries)"
+          },
+          "issuer_name": {
+            "type": "string",
+            "example": "João Exemplo"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseDraftItemData"
+            }
+          },
+          "items_state": {
+            "type": "string",
+            "description": "`read`, `unreadable`, or `none` (no XML)",
+            "example": "read"
+          },
+          "note": {
+            "$ref": "#/components/schemas/PurchaseDraftNoteData"
+          },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents; `null` as `quantity`",
+            "example": 6200
+          },
+          "producer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseDraftChoiceData",
+                "description": "The partner with the issuer's document"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseDraftChoiceData",
+                "description": "The only grain product with the item's NCM"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Grams; `null` with several items or a unit that isn't KG, TON, or SC of 60 kg",
+            "example": 30000000
+          },
+          "ticket_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The ticket the note is tied to; `null` without `ticket:read`"
+          }
+        }
+      },
+      "PurchaseDraftItemData": {
+        "type": "object",
+        "required": [
+          "description",
+          "ncm",
+          "unit",
+          "quantity",
+          "unit_price"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "example": "MILHO EM GRAOS"
+          },
+          "ncm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "10059010"
+          },
+          "quantity": {
+            "type": "string",
+            "description": "In `unit`, up to 4 decimals",
+            "example": "30000"
+          },
+          "unit": {
+            "type": "string",
+            "example": "KG"
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "In reais, up to 10 decimals",
+            "example": "1.0333"
+          }
+        }
+      },
+      "PurchaseDraftNoteData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "issued_on",
+          "issued_at",
+          "total",
+          "nature",
+          "source",
+          "signature",
+          "late"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issued_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`null` when the company has only its PDF",
+            "example": "2026-10-28T12:30:00Z"
+          },
+          "issued_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-10-28"
+          },
+          "late": {
+            "type": "boolean",
+            "description": "Recorded after its month was closed: the purchase opens with today"
+          },
+          "nature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "VENDA DE PRODUCAO DO ESTABELECIMENTO"
+          },
+          "number": {
+            "type": "string",
+            "example": "4821"
+          },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "valid"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "xml"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3000000
+          }
+        }
       },
       "PurchaseItemData": {
         "type": "object",

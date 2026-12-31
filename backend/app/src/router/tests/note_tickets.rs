@@ -11,7 +11,7 @@ fn ticket_of(note: &str) -> String {
 }
 
 /// An inbound ticket of 29.700 kg weighed on 28/10/2026, straight in the scale's tables.
-async fn ticket(world: &World, company_id: Uuid) -> Uuid {
+pub(super) async fn ticket(world: &World, company_id: Uuid) -> Uuid {
     let (scale_id, ticket_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)

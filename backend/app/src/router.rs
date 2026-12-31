@@ -799,8 +799,17 @@ fn api_routes(
                     fiscal::COMPANY_KINDS,
                 ))
                 .merge(company_kind::serving(
-                    fiscal::invoice_tickets_router(pool.clone(), ports),
+                    fiscal::invoice_tickets_router(pool.clone(), ports.clone()),
                     fiscal::INVOICE_TICKET_COMPANY_KINDS,
+                ))
+                .merge(company_kind::serving(
+                    fiscal::purchase_draft_router(
+                        pool.clone(),
+                        ports,
+                        fiscal_gateways.clone(),
+                        gateways.file_storage.clone(),
+                    ),
+                    fiscal::PURCHASE_DRAFT_COMPANY_KINDS,
                 ))
         }
         None => routes,
@@ -881,6 +890,7 @@ mod tests {
     mod int84_flags;
     mod linked_ticket_permission;
     mod login_device;
+    mod note_purchase_draft;
     mod note_tickets;
     mod old_exits;
     mod partner_incomplete;

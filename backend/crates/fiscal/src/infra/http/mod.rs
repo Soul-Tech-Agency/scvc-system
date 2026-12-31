@@ -1,5 +1,6 @@
 mod import;
 mod invoice;
+mod invoice_purchase_draft;
 mod invoice_ticket;
 mod number_voiding;
 mod partner_tax_profile;
@@ -48,6 +49,9 @@ use crate::application::usecases::invoice::issuing::IssuingDeps;
 use crate::application::usecases::invoice::list::ListInvoicesUseCase;
 use crate::application::usecases::invoice::partner_draft::PartnerDraftUseCase;
 use crate::application::usecases::invoice::preview::PreviewInvoiceUseCase;
+use crate::application::usecases::invoice::purchase_draft::{
+    PurchaseDraftDeps, PurchaseDraftUseCase,
+};
 use crate::application::usecases::invoice::purge::PurgeInvoiceUseCase;
 use crate::application::usecases::invoice::remove::RemoveInvoiceUseCase;
 use crate::application::usecases::invoice::retry::RetryInvoiceUseCase;
@@ -281,6 +285,35 @@ pub fn invoice_tickets_router(pool: PgPool, ports: FiscalPorts) -> Router {
             put(invoice_ticket::set).delete(invoice_ticket::remove),
         )
         .with_state(Arc::new(usecases))
+}
+
+/// What a note fills in the purchase of its grain, for the companies that buy it
+/// (`PURCHASE_DRAFT_COMPANY_KINDS`).
+pub fn purchase_draft_router(
+    pool: PgPool,
+    ports: FiscalPorts,
+    gateways: FiscalGateways,
+    file_storage: Arc<dyn FileStorage>,
+) -> Router {
+    let usecase = PurchaseDraftUseCase::new(PurchaseDraftDeps {
+        invoices: Arc::new(
+            PgInvoiceRepository::new(pool.clone()).with_closed_months(ports.closed_months),
+        ),
+        product_taxes: Arc::new(PgProductTaxRepository::new(pool)),
+        partners: ports.partners,
+        finance: ports.finance,
+        companies: ports.companies,
+        catalog: ports.products,
+        tickets: ports.tickets,
+        reader: gateways.engines().notes,
+        storage: file_storage,
+    });
+    Router::new()
+        .route(
+            "/invoices/{id}/purchase-draft",
+            get(invoice_purchase_draft::get),
+        )
+        .with_state(Arc::new(usecase))
 }
 
 fn router_with(
@@ -551,6 +584,7 @@ fn router_with(
         invoice::xml,
         invoice::pdf,
         invoice::partner_draft,
+        invoice_purchase_draft::get,
         invoice_ticket::set,
         invoice_ticket::remove,
     ),

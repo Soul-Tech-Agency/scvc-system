@@ -397,6 +397,7 @@ fiscal_invoice_issue                       write_s    -        Emitir nota fisca
 fiscal_invoice_issue_preview               full_read  -        Prévia da emissão de nota fiscal
 fiscal_invoice_list                        read       -        Listar notas fiscais
 fiscal_invoice_partner_draft               closed     -        -
+fiscal_invoice_purchase_draft              closed     -        -
 fiscal_invoice_purge                       purge      physical Excluir nota fiscal de vez
 fiscal_invoice_remove                      write      soft     Remover nota fiscal
 fiscal_invoice_retry                       write_s    -        Reenviar nota fiscal rejeitada

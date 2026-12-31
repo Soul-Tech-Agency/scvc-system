@@ -128,7 +128,12 @@ impl World {
         self.call_as(&self.company, method, path, body).await
     }
 
-    async fn call_with_key(&self, key: &str, method: &str, path: &str) -> (StatusCode, Value) {
+    pub(super) async fn call_with_key(
+        &self,
+        key: &str,
+        method: &str,
+        path: &str,
+    ) -> (StatusCode, Value) {
         self.send(
             Request::builder()
                 .method(method)
