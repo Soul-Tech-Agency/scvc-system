@@ -4,6 +4,7 @@ import { aLink, aStatement } from "@/features/finance/service-contracts/test/fac
 import { aCompany } from "@/test/factories";
 
 import { expectAccessible, memberWith } from "./finance-commerce-world";
+import { wcagViolations } from "./support/axe";
 import {
   BASE,
   CONTRACT_ID,
@@ -193,9 +194,11 @@ test.describe("Contratos de serviço: jornadas", () => {
 
     await page.getByRole("button", { name: "Reabrir contrato" }).first().click();
     const reopen = page.getByRole("alertdialog", { name: "Reabrir o contrato de serviço 001/2026 com Prado Cereais?" });
+    await reopen.getByRole("textbox", { name: "Motivo da reabertura" }).fill("Encerrado por engano.");
+    expect(await wcagViolations(page)).toEqual([]);
     await reopen.getByRole("button", { name: "Reabrir contrato" }).click();
     await expect(page.getByText("Contrato reaberto.")).toBeVisible();
-    expect(state.bodies.reopen).toEqual([{ version: 4 }]);
+    expect(state.bodies.reopen).toEqual([{ version: 4, reason: "Encerrado por engano." }]);
   });
 });
 

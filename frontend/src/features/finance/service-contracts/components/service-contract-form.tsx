@@ -30,7 +30,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, RENEWED_CODE, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
@@ -1046,6 +1046,7 @@ function ServiceContractEdit({ id }: { id: string }) {
   const contract = useServiceContract(id);
   const links = useTicketLinks(id, { page: 1, per_page: 1 });
   const canUpdate = useCan("service_contract:update");
+  const isOwner = useIsOwner();
 
   if (contract.isLoadingError && isForbidden(contract.error)) return <ForbiddenState />;
   if (contract.isLoadingError && isNotFound(contract.error)) {
@@ -1093,7 +1094,7 @@ function ServiceContractEdit({ id }: { id: string }) {
           <Alert variant="info" role="status">
             <AlertDescription className="flex flex-col items-start gap-3">
               <p>{closedText(data.closed_at)}</p>
-              {canUpdate ? (
+              {isOwner ? (
                 <Button asChild variant="outline">
                   <Link href={serviceContractPath(data.id)}>{SERVICE_FORM_TEXTS.reopen}</Link>
                 </Button>

@@ -211,8 +211,9 @@ export function useCloseServiceContract() {
 export function useReopenServiceContract() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, version }: { id: string; version: number }) =>
-      dataOf(await api.POST("/service-contracts/{id}/reopen", { params: { path: { id } }, body: { version } })).data,
+    mutationFn: async ({ id, version, reason }: { id: string; version: number; reason: string }) =>
+      dataOf(await api.POST("/service-contracts/{id}/reopen", { params: { path: { id } }, body: { version, reason } }))
+        .data,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: (_data, _error, { id }) => refreshContract(queryClient, id),
   });

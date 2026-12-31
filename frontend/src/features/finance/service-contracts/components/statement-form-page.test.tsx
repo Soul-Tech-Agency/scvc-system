@@ -176,7 +176,9 @@ describe("StatementFormPage", () => {
     );
     const { queryClient } = renderPage(<StatementFormPage contractId={CONTRACT_ID} />);
     await user.click(await screen.findByRole("button", { name: "Reabrir contrato" }));
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reabrir contrato" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.type(within(dialog).getByRole("textbox", { name: /Motivo da reabertura/ }), "Encerrado por engano.");
+    await user.click(within(dialog).getByRole("button", { name: "Reabrir contrato" }));
     const refresh = await screen.findByRole("button", { name: "Atualizar" });
     await failTheReread(queryClient, "/service-contracts/:id");
     await user.click(refresh);
@@ -188,10 +190,19 @@ describe("StatementFormPage", () => {
     renderPage(<StatementFormPage contractId={CONTRACT_ID} />);
     expect(
       await screen.findByText(
-        "Este contrato de serviço está encerrado e não aceita novas medições. Reabra o contrato para cobrar de novo.",
+        "Este contrato de serviço está encerrado e não aceita novas medições. Para cobrar de novo, o dono precisa reabrir o contrato.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reabrir contrato" })).toBeInTheDocument();
+  });
+
+  it("leaves the reopening of a closed contract to the owner", async () => {
+    serveServiceContract(aServiceContract({ status: "closed" }));
+    renderPage(<StatementFormPage contractId={CONTRACT_ID} />, {
+      membership: restrictedTo("service_statement:create", "service_contract:read", "service_contract:update"),
+    });
+    expect(await screen.findByRole("link", { name: "Voltar ao contrato" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reabrir contrato" })).not.toBeInTheDocument();
   });
 
   it("needs service_statement:create and service_contract:read", async () => {

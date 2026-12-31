@@ -167,7 +167,7 @@ describe("ServiceContractsPage", () => {
     expect(within(dialog).getByRole("button", { name: "Fechar" })).toBeEnabled();
   });
 
-  it("reopens a closed contract with its version", async () => {
+  it("reopens a closed contract with its version and the reason", async () => {
     const user = userEvent.setup();
     serveServiceContracts([aServiceContract({ status: "closed", version: 7 })]);
     const bodies: unknown[] = [];
@@ -184,7 +184,25 @@ describe("ServiceContractsPage", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Reabrir contrato" }));
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir contrato" }));
+    expect(
+      await within(dialog).findByText("Informe o motivo da reabertura, com pelo menos 10 caracteres."),
+    ).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    await user.type(within(dialog).getByRole("textbox", { name: /Motivo da reabertura/ }), "Encerrado por engano.");
+    await user.click(within(dialog).getByRole("button", { name: "Reabrir contrato" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Contrato reaberto."));
-    expect(bodies).toEqual([{ version: 7 }]);
+    expect(bodies).toEqual([{ version: 7, reason: "Encerrado por engano." }]);
+  });
+
+  it("offers to reopen only to the owner", async () => {
+    serveServiceContracts([aServiceContract({ status: "closed" })]);
+    renderPage(<ServiceContractsPage />, {
+      searchParams: "situacao=todos",
+      membership: restrictedTo("service_contract:read", "service_contract:update"),
+    });
+    const [menu] = await screen.findAllByRole("button", { name: "Ações do contrato de serviço 001/2026" });
+    await userEvent.click(menu as HTMLElement);
+    expect(await screen.findByRole("menuitem", { name: "Ver contrato" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Reabrir contrato" })).not.toBeInTheDocument();
   });
 });

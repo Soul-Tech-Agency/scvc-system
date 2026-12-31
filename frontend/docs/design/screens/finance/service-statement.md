@@ -93,7 +93,7 @@ Phone (360 px): the title takes two lines, the badge under it; "Estornar mediç�
 | Notice | Shown when | Text |
 |---|---|---|
 | Changed after billing | the contract's `flagged_tickets` has tickets of this statement (the page reads the contract's flags and keeps the ones whose `statement_id` is this one) | `warning`: "{n} ticket(s) desta medição foi(ram) alterado(s) depois dela. Estorne a medição e cobre de novo. Esta medição não muda sozinha." The tickets in the table carry **Ticket alterado depois da medição** (`warning`, `TriangleAlert`) |
-| Reversed | `status` is `reversed` | `info`: "Esta medição foi estornada em {data e hora}. Os {n} tickets estão livres para uma nova medição." (one ticket: "O ticket está livre para uma nova medição.") With `service_statement:create` and an open contract, the button "Gerar nova medição" (goes to `/comercial/contratos/servico/{id}/medicoes/nova`). On a closed contract: "O contrato está encerrado: para cobrar de novo, reabra o contrato." with "Reabrir contrato" (`service_contract:update`; **Provisório, #84 Q-5**; under (a) the "Gerar nova medição" button stays) |
+| Reversed | `status` is `reversed` | `info`: "Esta medição foi estornada em {data e hora}. Os {n} tickets estão livres para uma nova medição." (one ticket: "O ticket está livre para uma nova medição.") With `service_statement:create` and an open contract, the button "Gerar nova medição" (goes to `/comercial/contratos/servico/{id}/medicoes/nova`). On a closed contract: "O contrato está encerrado: para cobrar de novo, o dono precisa reabrir o contrato." with "Reabrir contrato" (owner only; **Provisório, #84 Q-5**; under (a) the "Gerar nova medição" button stays) |
 | The conta has a baixa | confirmed, and the conta is `Parcial` or `Recebida` (the page knows it from the conta's situation) | `info`: "A conta a receber desta medição já tem baixa. Para estornar a medição, estorne antes as baixas." with "Ver a conta a receber" (`title:read`) and no "Estornar medição" button; the item is disabled with that line in the menu |
 
 ## A medição
@@ -153,7 +153,7 @@ A `Table`, caption "Tickets cobrados na medição de {data}" (hidden), grouped b
 | Open the page | reads the statement, the contract (for its name, the basis, the flags, and the closed state), and, with `title:read`, the conta | `GET /service-statements/{id}` (`finance_service_statement_get`); `GET /service-contracts/{id}` |
 | Estornar medição | the confirmation above | `POST /service-statements/{id}/reverse` (`finance_service_statement_reverse`; no body; 200 with the statement) |
 | Gerar nova medição | goes to the form | none |
-| Reabrir contrato (on the closed-contract notice, with `service_contract:update`) | the confirmation of `service-contract.md`, then the page reads the contract again | `POST /service-contracts/{id}/reopen` with `{ version }` |
+| Reabrir contrato (on the closed-contract notice, for the owner) | the confirmation of `service-contract.md`, then the page reads the contract again | `POST /service-contracts/{id}/reopen` with `{ version, reason }` |
 
 ## States and texts
 

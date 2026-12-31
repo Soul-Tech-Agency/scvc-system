@@ -406,9 +406,21 @@ describe("ReverseMovementDialog", () => {
         { path: "invoice_number", message: "1203" },
       ],
       "/fiscal/notas/n1",
+      null,
     ],
-    ["A nota fiscal desta venda está autorizada. Peça a quem cuida das notas para cancelar a nota antes de desfazer a venda.", undefined, null],
-  ])("keeps the refusal of a sale with a note in the dialog and leads who may read it to the note: %s", async (message, details, href) => {
+    [
+      "A nota fiscal 1203 desta venda está autorizada. Cancele a nota antes de desfazer a venda. A conta já tem baixas. Estorne as baixas antes.",
+      [
+        { path: "invoice_id", message: "n1" },
+        { path: "invoice_number", message: "1203" },
+        { path: "title_id", message: "t1" },
+        { path: "title_kind", message: "receivable" },
+      ],
+      "/fiscal/notas/n1",
+      "/financeiro/contas-a-receber/t1",
+    ],
+    ["A nota fiscal desta venda está autorizada. Peça a quem cuida das notas para cancelar a nota antes de desfazer a venda.", undefined, null, null],
+  ])("keeps the refusal of a sale with a note in the dialog and leads who may read it to the note, and to the bill with a baixa: %s", async (message, details, href, bill) => {
     server.use(
       http.post("/movements/{id}/reverse", () =>
         HttpResponse.json({ error: { code: "sale_invoiced", message, field: null, details } }, { status: 422 }),
@@ -422,6 +434,8 @@ describe("ReverseMovementDialog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
     if (href === null) expect(screen.queryByRole("link", { name: /^Ver a nota/ })).toBeNull();
     else expect(screen.getByRole("link", { name: "Ver a nota 1203" })).toHaveAttribute("href", href);
+    if (bill === null) expect(screen.queryByRole("link", { name: /^Ver a conta/ })).toBeNull();
+    else expect(screen.getByRole("link", { name: "Ver a conta a receber" })).toHaveAttribute("href", bill);
   });
 
   it("shows the host's warning about a baixa", async () => {

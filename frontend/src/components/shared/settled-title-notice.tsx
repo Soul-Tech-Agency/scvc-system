@@ -57,17 +57,22 @@ export function RefusedNoteLinks({ error }: { error: unknown }) {
   const details = isApiError(error) ? error.details.details : null;
   if (!Array.isArray(details)) return null;
   const items = details as { path?: unknown; message?: unknown }[];
-  return items.map((item, index) => {
-    const number = items[index + 1];
-    if (item?.path !== "invoice_id" || typeof item.message !== "string") return null;
-    return (
-      <span key={item.message} className="block">
-        <TextLink href={`/fiscal/notas/${encodeURIComponent(item.message)}`}>
-          {number?.path === "invoice_number" ? `Ver a nota ${String(number.message)}` : "Ver a nota"}
-        </TextLink>
-      </span>
-    );
-  });
+  return (
+    <>
+      {items.map((item, index) => {
+        const number = items[index + 1];
+        if (item?.path !== "invoice_id" || typeof item.message !== "string") return null;
+        return (
+          <span key={item.message} className="block">
+            <TextLink href={`/fiscal/notas/${encodeURIComponent(item.message)}`}>
+              {number?.path === "invoice_number" ? `Ver a nota ${String(number.message)}` : "Ver a nota"}
+            </TextLink>
+          </span>
+        );
+      })}
+      <RefusedTitleLink error={error} />
+    </>
+  );
 }
 
 export function SettledTitleNotice({
