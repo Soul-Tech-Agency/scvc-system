@@ -411,7 +411,10 @@ export function useApplyFunrural() {
       if (planDigest === null || purchaseIds.length === 0) return null;
       return recomputeFunrural({ mode: "apply", purchase_ids: purchaseIds, plan_digest: planDigest }, companyId);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] }),
+    onSettled: (_plan, error) => {
+      const reading = queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
+      return error ? undefined : reading;
+    },
   });
 }
 

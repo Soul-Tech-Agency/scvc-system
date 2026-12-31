@@ -147,7 +147,6 @@ function PriceForm({
       ],
     });
   const [blocking, setBlocking] = useState<Blocking | null>(null);
-  const overContract = usePurchaseOverContract();
   const [announcement, setAnnouncement] = useState("");
   const chosen = useChosenContract(pricing === "contract" ? contract : null).data ?? null;
   const remaining = remainingOfContract(contract, chosen);
@@ -164,6 +163,8 @@ function PriceForm({
     contractPremium,
     above: aboveContractOf({ pricing, contractPricing }, purchase.quantity, remaining),
   };
+  const { isSubmitting } = form.formState;
+  const overContract = usePurchaseOverContract(input.above ?? 0, isSubmitting, () => form.setFocus("price"));
   const price = pricePerSackOf(input);
   const parts = purchasePartsOf(input, purchase.quantity);
   const value = purchaseGrossOf(input, purchase.quantity);
@@ -188,21 +189,21 @@ function PriceForm({
     if (closes) onCancel();
   };
 
-  const save = async (body: PurchasePriceValues): Promise<void> => {
+  const save = async (body: PurchasePriceValues, left: number | null): Promise<void> => {
     try {
       await update.mutateAsync(body);
     } catch (refusal) {
       if (!isOverContract(refusal)) throw refusal;
-      const seen = await overContract.ask(refusal, form.getValues(), purchase.quantity);
+      const seen = await overContract.ask(refusal, form.getValues(), purchase.quantity, { left });
       if (!seen) throw refusal;
-      await save({ ...body, ...seen.price, confirm_over_contract: true });
+      await save({ ...body, ...seen.price, confirm_over_contract: true }, seen.remaining ?? left);
     }
   };
 
   const onSubmit = async (body: PurchasePriceValues) => {
     setBlocking(null);
     try {
-      await save(body);
+      await save(body, remaining);
     } catch (error) {
       if (isApiError(error)) {
         if (error.code === "purchase_not_pending") setBlocking({ message: error.message, closes: true });

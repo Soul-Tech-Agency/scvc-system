@@ -102,7 +102,7 @@ export function purchaseParts(
   ].filter((part) => part.quantity > 0);
 }
 
-export function partText({ quantity, price }: PurchasePart): string {
+function partText({ quantity, price }: PurchasePart): string {
   return `${sacksText(quantity)} a ${formatMoney(price)}`;
 }
 

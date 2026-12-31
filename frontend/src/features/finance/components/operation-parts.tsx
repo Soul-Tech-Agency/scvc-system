@@ -8,7 +8,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatCount } from "@/lib/formatters";
 
 import type { Purchase } from "../api/purchases";
-import { WITHOUT_HARVEST_TEXT, partOrigin, partText, purchaseParts, purchasePrice } from "../lib/commercial";
+import { WITHOUT_HARVEST_TEXT, partOrigin, partsText, purchaseParts, purchasePrice } from "../lib/commercial";
 import { harvestPath, partnerPath, productPath, titleHref } from "../lib/paths";
 import { TitleBadges } from "./finance-badges";
 import { TextLink } from "@/components/shared/text-link";
@@ -32,9 +32,9 @@ export function PurchasePrice({ purchase }: { purchase: Purchase }) {
   const parts = purchaseParts(purchase);
   if (!parts) return <Money value={purchasePrice(purchase)} per="sc" />;
   return (
-    <span className="flex flex-col tabular-nums">
+    <span className="flex flex-col whitespace-normal tabular-nums">
       {parts.map((part) => (
-        <span key={partOrigin(part)}>{partText(part)}</span>
+        <span key={partOrigin(part)}>{partsText([part])}</span>
       ))}
     </span>
   );

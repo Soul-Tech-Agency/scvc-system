@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -158,6 +159,33 @@ describe("the month of a purchase's tax, corrected from the purchase (#172)", ()
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Aplicar a mudança" })).toHaveFocus());
     expect(screen.getByText("Mantida no mês já pago")).toBeInTheDocument();
+  });
+
+  it("reads the purchase again after a lost answer, so a change already saved leaves nothing to apply", async () => {
+    let saved = false;
+    servePurchase(() => (saved ? moved : held));
+    serveNoInvoices();
+    serveRecompute(() => move);
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    const user = userEvent.setup();
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    await user.click(await screen.findByRole("button", { name: "Simular a mudança" }));
+    await user.click(await screen.findByRole("button", { name: "Aplicar a mudança" }));
+    server.use(
+      closeHttp.post(RECOMPUTE, ({ response }) => {
+        saved = true;
+        return response.untyped(HttpResponse.error());
+      }),
+    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Aplicar a mudança do mês?" });
+    await user.click(within(dialog).getByRole("button", { name: "Aplicar a mudança" }));
+
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText("Mantida no mês já pago")).not.toBeInTheDocument());
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Impostos retidos" })).toHaveFocus());
+    expect(screen.queryByRole("table", { name: "Guias que mudam" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aplicar a mudança" })).not.toBeInTheDocument();
   });
 
   it("shows the API's message when the simulation fails, and tries again", async () => {

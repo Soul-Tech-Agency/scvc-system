@@ -105,7 +105,7 @@ describe("PurchasesPage", () => {
     servePurchases((query) => (query.get("per_page") === "1" ? [] : [aPurchaseAboveContract()]));
     renderPage(<PurchasesPage />);
     const list = plain(await find());
-    expect(list).toContain("300,00 sc a R$ 110,00100,00 sc a R$ 120,00");
+    expect(list).toContain("300,00 sc a R$ 110,00 (preço do contrato)100,00 sc a R$ 120,00 (acima do contrato)");
     expect(list).toContain("R$ 45.000,00");
     expect(list).not.toContain("112,50");
   });

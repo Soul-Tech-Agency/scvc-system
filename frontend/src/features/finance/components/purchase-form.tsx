@@ -547,7 +547,6 @@ function PurchaseForm({
   const withoutNote = producerNote === "without";
   const withoutHarvest = harvest === WITHOUT_HARVEST;
   const { isSubmitting } = form.formState;
-  const overContract = usePurchaseOverContract();
   const overConfirmed = useRef<string | null>(null);
   const negativeBalance = useNegativeBalanceConfirm({
     onBack: () => {
@@ -584,6 +583,7 @@ function PurchaseForm({
     contractPremium: values.contractPremium ?? null,
     above: aboveContractOf({ pricing, contractPricing: values.contractPricing ?? null }, quantity, remaining),
   };
+  const overContract = usePurchaseOverContract(priceInput.above ?? 0, isSubmitting, () => form.setFocus("price"));
   const price = pricePerSackOf(priceInput);
   const parts = purchasePartsOf(priceInput, quantity);
   const value = purchaseGrossOf(priceInput, quantity);
@@ -807,7 +807,11 @@ function PurchaseForm({
         await send();
       } catch (refusal) {
         if (!isOverContract(refusal) || outcome.hasLeft()) throw refusal;
-        const seen = await overContract.ask(refusal, form.getValues(), valid.quantity, outcome.hasLeft);
+        const seen = await overContract.ask(refusal, form.getValues(), valid.quantity, {
+          left,
+          split: valid.installments !== undefined,
+          hasLeft: outcome.hasLeft,
+        });
         if (!seen) throw refusal;
         purchase = { ...purchase, ...seen.price };
         left = seen.remaining ?? left;
