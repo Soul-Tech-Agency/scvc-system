@@ -30,7 +30,7 @@ import { usePageError } from "@/lib/page-hold";
 import { cn } from "@/lib/utils";
 
 import { useTimeSheet, type Absence, type SheetDay, type TimeSheet } from "../api/time-clock";
-import { hasExpectedHours, periodText, spokenTotals } from "../lib/expected-hours";
+import { explanationOf, hasExpectedHours, periodText, spokenTotals } from "../lib/expected-hours";
 import { EMPLOYEES_PATH, employeeHref, printHref } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { dayLabel, daysOfMonth, isClosed, marksOf, monthEnded, pairText, todayIn, type Mark } from "../lib/time";
@@ -115,6 +115,8 @@ function MonthBlock({
     </Button>
   );
   const closing = isClosed(sheet.closing) ? sheet.closing : null;
+  const started = `${sheet.month}-01` <= todayIn(serverTime);
+  const lastStep = canUpdate ? "feche o mês com a data da assinatura" : "entregue a quem ajusta o ponto, para fechar o mês";
   const state = closing
     ? {
         variant: "success" as const,
@@ -137,7 +139,7 @@ function MonthBlock({
           variant: "info" as const,
           icon: Info,
           title: `Folha de ${monthWord}: aberta`,
-          text: `Imprima a folha, peça para ${sheet.employee_name ?? "o funcionário"} assinar e feche o mês com a data da assinatura. Depois de fechado, as marcações não mudam.`,
+          text: `Imprima a folha, peça para ${sheet.employee_name ?? "o funcionário"} assinar e ${lastStep}. Depois de fechado, as marcações não mudam.`,
           actions: (
             <>
               {print("default", "Imprimir folha")}
@@ -152,9 +154,11 @@ function MonthBlock({
       : {
           variant: "info" as const,
           icon: Info,
-          title: `Folha de ${monthWord}: o mês ainda não terminou`,
-          text: `A folha só pode ser assinada e fechada depois de ${formatCalendarDate(monthEnd(sheet.month))}. Você já pode ver como ela está.`,
-          actions: print("outline", "Ver a folha"),
+          title: `Folha de ${monthWord}: o mês ainda não ${started ? "terminou" : "começou"}`,
+          text: started
+            ? `A folha só pode ser assinada e fechada depois de ${formatCalendarDate(monthEnd(sheet.month))}. Você já pode ver como ela está.`
+            : "Você já pode ver aqui as ausências registradas para este mês.",
+          actions: started ? print("outline", "Ver a folha") : null,
         };
   const Icon = state.icon;
   return (
@@ -168,7 +172,7 @@ function MonthBlock({
       </AlertTitle>
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{state.text}</p>
-        <div className="flex w-full flex-col gap-2 sm:flex-row">{state.actions}</div>
+        <div className="flex w-full flex-col gap-2 empty:hidden sm:flex-row">{state.actions}</div>
       </AlertDescription>
     </Alert>
   );
@@ -185,10 +189,6 @@ function MenuAction({ label, closed, onSelect }: { label: string; closed: boolea
       </span>
     </DropdownMenuItem>
   );
-}
-
-function isExplained(day: SheetDay): boolean {
-  return day.situation != null && day.situation !== "missing";
 }
 
 function SheetView({ id }: { id: string }) {
@@ -227,6 +227,7 @@ function SheetView({ id }: { id: string }) {
     setSheetOpen(true);
   };
   const disabledReason = closed ? CLOSED_LINE : null;
+  const today = todayIn();
   const absenceEntry = ({ date }: SheetDay): MenuEntry => {
     const absence = data?.absences?.find(({ starts_on, ends_on }) => starts_on <= date && date <= ends_on);
     return absence
@@ -240,7 +241,9 @@ function SheetView({ id }: { id: string }) {
   };
   const entriesFor = (day: SheetDay): MenuEntry[] => [
     { kind: "action", label: "Ver as marcações", onSelect: () => openDay(day.date) },
-    ...(canUpdate ? [{ kind: "action" as const, label: "Incluir marcação", onSelect: () => setAddDate(day.date), disabledReason }] : []),
+    ...(canUpdate && day.date <= today
+      ? [{ kind: "action" as const, label: "Incluir marcação", onSelect: () => setAddDate(day.date), disabledReason }]
+      : []),
     ...(canRegister ? [absenceEntry(day)] : []),
   ];
 
@@ -368,7 +371,7 @@ function SheetView({ id }: { id: string }) {
                     <TableCell className="whitespace-normal tabular-nums">
                       {day.pairs.length > 0 ? (
                         day.pairs.map((pair) => pairText(pair)).join(" · ")
-                      ) : isExplained(day) ? (
+                      ) : explanationOf(day) ? (
                         <EmptyValue hiddenText="sem marcação" />
                       ) : (
                         <span className="text-muted-foreground">Sem marcação</span>

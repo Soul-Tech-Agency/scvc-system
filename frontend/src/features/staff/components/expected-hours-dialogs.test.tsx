@@ -44,6 +44,7 @@ const MONTH_CLOSED =
 const EMPTY_DAY = "Informe as horas (use 0h00 para o dia sem trabalho).";
 const OVERLAPS = "Já existe uma ausência em 19/10/2026. Remova a outra antes.";
 const CONFLICT = "Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.";
+const REMOVED = "O horário desde 01/10/2026 foi removido por outra pessoa.";
 
 function serveSchedules(initial: WorkSchedule[]) {
   const state = {
@@ -321,6 +322,70 @@ describe("WorkScheduleDialog", () => {
     expect(state.saved.at(-1)).toEqual({ ...BY_SOMEBODY_ELSE, minutes: [420, 360, 360, 360, 360, 0, 0] });
   });
 
+  it("says that somebody else removed the schedule, before its hours are typed again", async () => {
+    const state = serveSchedules([SINCE_OCTOBER, SINCE_MARCH]);
+    const { user, dialog } = await open("Horário previsto");
+    await user.clear(await dialog.findByLabelText("Segunda"));
+    await user.type(dialog.getByLabelText("Segunda"), "7");
+    state.schedules = [SINCE_MARCH];
+    await user.click(dialog.getByRole("button", { name: "Salvar" }));
+    await user.click(await dialog.findByRole("button", { name: "Atualizar" }));
+
+    expect(await dialog.findByText(REMOVED)).toBeInTheDocument();
+    await waitFor(() => expect(formAlert()).toHaveFocus());
+    expect(dialog.getByLabelText("Vale a partir de")).not.toHaveFocus();
+    expect(dialog.queryByText(CONFLICT)).not.toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument();
+    expect(dialog.queryByText("Desde 01/10/2026 · 44h00 por semana")).not.toBeInTheDocument();
+    expect(dialog.getByLabelText("Segunda")).toHaveValue("9h00");
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+
+    await user.click(dialog.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(state.saved.at(-1)).toEqual({ ...SINCE_MARCH, starts_on: "2026-10-01", updated_at: null });
+  });
+
+  it("says the same when the schedule it was removing is already gone", async () => {
+    const state = serveSchedules([SINCE_OCTOBER, SINCE_MARCH]);
+    const { user, dialog } = await open("Horário previsto");
+    await user.click(await dialog.findByRole("button", { name: "Remover o horário desde 01/10/2026" }));
+    state.schedules = [BY_SOMEBODY_ELSE, SINCE_MARCH];
+    await user.click(dialog.getByRole("button", { name: "Remover" }));
+    await dialog.findByText(CONFLICT);
+    state.schedules = [SINCE_MARCH];
+    await user.click(dialog.getByRole("button", { name: "Atualizar" }));
+
+    expect(await dialog.findByText(REMOVED)).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Horário previsto de José da Silva" })).toBeInTheDocument();
+    await waitFor(() => expect(formAlert()).toHaveFocus());
+    expect(dialog.getByLabelText("Vale a partir de")).not.toHaveFocus();
+  });
+
+  it("holds the fields while “Atualizar” reads, so that nothing typed meanwhile is lost", async () => {
+    const state = serveSchedules([SINCE_OCTOBER]);
+    const { user, dialog } = await open("Horário previsto");
+    await dialog.findByLabelText("Segunda");
+    state.schedules = [BY_SOMEBODY_ELSE];
+    await user.click(dialog.getByRole("button", { name: "Salvar" }));
+    await dialog.findByText(CONFLICT);
+    const answer = Promise.withResolvers<void>();
+    server.use(
+      http.get("/employees/{id}/work-schedules", async ({ response }) => {
+        await answer.promise;
+        return response(200).json({ data: state.schedules });
+      }),
+    );
+    await user.click(dialog.getByRole("button", { name: "Atualizar" }));
+    expect(await dialog.findByRole("button", { name: "Atualizando…" })).toBeDisabled();
+    expect(dialog.getByLabelText("Segunda")).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Salvar" })).toBeDisabled();
+
+    answer.resolve();
+    await waitFor(() => expect(dialog.getByLabelText("Segunda")).toHaveValue("6h00"));
+    expect(dialog.getByLabelText("Segunda")).toBeEnabled();
+    expect(dialog.getByRole("button", { name: "Salvar" })).toBeEnabled();
+  });
+
   it("keeps the refusal and what was typed when “Atualizar” has no answer", async () => {
     vi.spyOn(notify, "error");
     const state = serveSchedules([SINCE_OCTOBER]);
@@ -334,7 +399,9 @@ describe("WorkScheduleDialog", () => {
     await user.click(dialog.getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(notify.error).toHaveBeenCalled());
     expect(dialog.getByText(CONFLICT)).toBeInTheDocument();
+    await waitFor(() => expect(formAlert()).toHaveFocus());
     expect(dialog.getByLabelText("Segunda")).toHaveValue("7h00");
+    expect(dialog.getByLabelText("Segunda")).toBeEnabled();
   });
 
   it("doesn't take somebody else's change for read after a failure, another window or another removal", async () => {

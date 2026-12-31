@@ -49,6 +49,10 @@ export function hasExpectedHours(days: readonly SheetDay[]): boolean {
   return days.some((day) => day.expected_minutes != null);
 }
 
+export function explanationOf({ situation }: { situation?: DaySituation | null }): DaySituation | null {
+  return situation && situation !== "missing" ? situation : null;
+}
+
 export function differenceText(minutes: number): string {
   return `${minutes > 0 ? "+" : ""}${formatDuration(minutes)}`;
 }

@@ -61,7 +61,8 @@ Desktop, a month that ended and is still open:
 | State | Variant and title | Text | Buttons |
 |---|---|---|---|
 | The month has not ended (the current one) | `info`, "Folha de outubro: o mês ainda não terminou" | "A folha só pode ser assinada e fechada depois de 31/10/2026. Você já pode ver como ela está." | "Ver a folha" (`outline`, goes to the print page, which prints it as partial); "Fechar mês" is not drawn |
-| Ended, open | `info`, "Folha de outubro: aberta" | "Imprima a folha, peça para {nome} assinar e feche o mês com a data da assinatura. Depois de fechado, as marcações não mudam." | "Imprimir folha" (`default`), "Fechar mês" (`outline`, owner or `time_punch:update`) |
+| The month has not begun | `info`, "Folha de novembro: o mês ainda não começou" | "Você já pode ver aqui as ausências registradas para este mês." | none: an empty sheet with signature lines is never offered |
+| Ended, open | `info`, "Folha de outubro: aberta" | "Imprima a folha, peça para {nome} assinar e feche o mês com a data da assinatura. Depois de fechado, as marcações não mudam."; without `time_punch:update`, "Imprima a folha, peça para {nome} assinar e entregue a quem ajusta o ponto, para fechar o mês. Depois de fechado, as marcações não mudam." | "Imprimir folha" (`default`), "Fechar mês" (`outline`, owner or `time_punch:update`) |
 | Closed | `success`, "Folha de outubro: mês fechado" | "Assinada em 03/11/2026. Fechado por Ana Souza em 03/11/2026 às 10:12." | "Imprimir folha" (`outline`), "Reabrir mês" (`outline`, only the owner) |
 
 The title always carries the hidden prefix "Situação: ". A month reopened is an open month again (who reopened it and why are in the audit).
@@ -70,7 +71,7 @@ The title always carries the hidden prefix "Situação: ". A month reopened is a
 
 **The table** has one row per day of the month, in order, from the 1st: day and weekday ("01 qua"), the pairs (each "07:58 → 11:30", joined by " · " on a desktop, one per line on a phone), the hours (`Duration`, `text-right`), the marks (6.9, staff: Ajustado, Desconsiderado, Jornada com mais de 12 horas, Marcação incompleta, Em andamento), and the row menu. A pair over 12 hours is written in full ("13:00 → 07:00 (17/10)") on the day of its Entrada. A night shift appears on the day of its Entrada: "22:00 → 06:00 (17/10)". A day with no punch is "Sem marcação" in `text-muted-foreground`. The `tfoot` has the totals: the hours, and "{n} dias com marcação". For a **diarista** the label reads "{n} dias com marcação (dias trabalhados)": his days with punches are his days worked, and a day with no punch is plain "Sem marcação", never "incompleta" or "falta" (AC-17a). The kind (a `Badge` Registrado or Diarista) sits beside the title, and the start is "Início" in the printed sheet.
 
-**Row actions** (named "Ações do dia 13/10/2026"): "Ver as marcações" (opens `DayPunchesSheet`, `punch-adjustments.md`), "Incluir marcação" (owner or `time_punch:update`), and, for a Registrado, "Registrar ausência" with that day, or "Remover ausência" (destructive) on a day of an absence. In a closed month all but the first are disabled with the second line "Mês fechado. Para ajustar, o dono precisa reabrir o mês.".
+**Row actions** (named "Ações do dia 13/10/2026"): "Ver as marcações" (opens `DayPunchesSheet`, `punch-adjustments.md`), "Incluir marcação" (owner or `time_punch:update`; only until today, there and in the day's sheet), and, for a Registrado, "Registrar ausência" with that day, or "Remover ausência" (destructive) on a day of an absence. In a closed month all but the first are disabled with the second line "Mês fechado. Para ajustar, o dono precisa reabrir o mês.".
 
 **Header.** Breadcrumb "Funcionários / {nome} / Ponto" (below 640 px a single link "Funcionários"); title "Ponto de {nome}"; the `MonthNav` (the same as `my-time.md`), whose limits are the admission month and, for a Diarista or a PJ, the current month: for a Registrado the coming months open too, because an absence registered ahead is seen and removed there; "Mais ações": "Ver funcionário" (`/funcionarios/{id}`, with `employee:read`) and, for a Registrado with `time_punch:update`, "Horário previsto" and "Registrar ausência" (today in the current month, the 1st in another one), disabled in a closed month with the same second line. The history of every adjustment is already in the day's sheet (`punch-adjustments.md`); the audit list is reached from the employee's page.
 
@@ -118,7 +119,7 @@ A Registrado with a schedule (`expected-hours-dialogs.md`) has them beside the w
 |---|---|
 | Loading, first | the breadcrumb, title, and navigator; skeleton of the block and 8 rows |
 | Loading, again (another month) | the block and rows at `opacity-60`, `aria-busy="true"` |
-| Empty month | the block as above; the table shows one row "Nenhuma marcação em outubro de 2026."; "Incluir marcação" stays in the row menu of any day |
+| Empty month | the block as above; the table shows one row "Nenhuma marcação em outubro de 2026."; "Incluir marcação" stays in the row menu of any day until today |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para funcionários" |
 | No permission | `ForbiddenState` without `time_punch:read`; read-only (no "Fechar mês", "Reabrir mês", "Incluir marcação") with only `time_punch:read` |

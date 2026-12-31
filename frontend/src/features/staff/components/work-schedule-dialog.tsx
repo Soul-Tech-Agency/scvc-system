@@ -77,12 +77,14 @@ function HoursInput({ value, onChange, onBlur, ...props }: Omit<NumberTextInputP
 function ScheduleForm({
   schedules,
   draft,
+  focusFirst,
   pending,
   onSave,
   onRemove,
 }: {
   schedules: readonly WorkSchedule[];
   draft: Draft | null;
+  focusFirst: boolean;
   pending: boolean;
   onSave: (values: WorkScheduleValues) => Promise<void>;
   onRemove: (schedule: WorkSchedule, draft: Draft | null) => void;
@@ -97,7 +99,7 @@ function ScheduleForm({
   const { isDirty } = form.formState;
   const [startsOn, hours] = useWatch({ control: form.control, name: ["starts_on", "hours"] });
   const minutes = hours.map(parseHours);
-  useInitialFocus(true, () => form.setFocus("starts_on"));
+  useInitialFocus(focusFirst, () => form.setFocus("starts_on"));
 
   const copyMonday = () => {
     const monday = form.getValues("hours.0");
@@ -238,12 +240,13 @@ export function WorkScheduleDialog({
   const [refreshes, setRefreshes] = useState(0);
   const [removing, setRemoving] = useState<WorkSchedule | null>(null);
   const schedules = list.data;
+  const reading = list.isFetching;
   const pending = save.isPending || remove.isPending;
   const before = removing ? schedules?.find((schedule) => schedule.starts_on < removing.starts_on) : undefined;
 
   useEffect(() => {
-    if (problem) body.current?.querySelector<HTMLElement>("[data-form-alert]")?.focus();
-  }, [problem]);
+    if (problem && !reading) body.current?.querySelector<HTMLElement>("[data-form-alert]")?.focus();
+  }, [problem, reading]);
 
   const close = () => {
     if (!pending) onClose();
@@ -257,12 +260,17 @@ export function WorkScheduleDialog({
     setProblem({ ...problemOf(error), startsOn });
   };
   const refresh = async (startsOn: string) => {
+    const wasThere = schedules?.some((schedule) => schedule.starts_on === startsOn);
     const read = await list.refetch({ throwOnError: true }).catch(sayReadError);
     if (!read?.data) return;
     const saved = read.data.find((schedule) => schedule.starts_on === startsOn);
     setDraft(saved ? { values: valuesOf(saved), correcting: startsOn } : null);
     setRefreshes((count) => count + 1);
     goTo(null);
+    if (wasThere && !saved) {
+      const message = `O horário desde ${formatCalendarDate(startsOn)} foi removido por outra pessoa.`;
+      setProblem({ variant: "warning", message, startsOn });
+    }
   };
 
   const saveSchedule = async ({ starts_on, hours }: WorkScheduleValues) => {
@@ -309,7 +317,7 @@ export function WorkScheduleDialog({
       footer={
         removing ? (
           <>
-            <Button key="back" type="button" variant="outline" autoFocus disabled={pending} onClick={() => goTo(null)}>
+            <Button key="back" type="button" variant="outline" autoFocus disabled={pending || reading} onClick={() => goTo(null)}>
               Voltar
             </Button>
             <PendingButton
@@ -318,6 +326,7 @@ export function WorkScheduleDialog({
               variant="destructive"
               pending={remove.isPending}
               pendingLabel="Removendo…"
+              disabled={reading}
               onClick={() => void removeSchedule(removing)}
             >
               Remover
@@ -334,7 +343,7 @@ export function WorkScheduleDialog({
               form={FORM}
               pending={save.isPending}
               pendingLabel="Salvando…"
-              disabled={!schedules}
+              disabled={!schedules || reading}
             >
               Salvar
             </PendingButton>
@@ -343,13 +352,16 @@ export function WorkScheduleDialog({
       }
     >
       <div ref={body} className="flex flex-col gap-4 empty:hidden">
-        {problem ? <ProblemAlert problem={problem} onRefresh={() => void refresh(problem.startsOn)} /> : null}
+        {problem ? (
+          <ProblemAlert problem={problem} onRefresh={() => void refresh(problem.startsOn)} refreshing={reading} />
+        ) : null}
         {removing ? null : schedules ? (
           <ScheduleForm
             key={refreshes}
             schedules={schedules}
             draft={draft}
-            pending={save.isPending}
+            focusFirst={!problem}
+            pending={save.isPending || reading}
             onSave={saveSchedule}
             onRemove={(schedule, typed) => {
               if (typed) setDraft(typed);

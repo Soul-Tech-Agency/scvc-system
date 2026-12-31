@@ -40,7 +40,7 @@ Say how many hours are expected on each weekday from a date on, and register the
 - **Every day in 0h00:** "Com tudo em 0h00, o previsto deixa de aparecer a partir dessa data."
 - **Corrigir** puts that schedule in the fields, with the focus on Segunda.
 - **The schedules are read when the dialog opens, and again only with "Atualizar"**: not on coming back to the window, nor after an error or another removal. So the version that goes with a change is always the one the person had in front of them: "Salvar" sends the `updated_at` of the schedule of the **typed date** (`null` when that day had none), never the one of "Corrigir", and "Remover" sends the one of its line. The text goes back as it came.
-- **Changed by somebody else (409 `conflict`):** the API's message with "Atualizar". Until it is pressed nothing changes on the screen, and saving again is refused again. It reads the schedules, goes back to the first step, and puts in the fields what the other person saved for that date, as "Corrigir" does; without a schedule on that date, the fields are as on opening. What was typed is gone.
+- **Changed by somebody else (409 `conflict`):** the API's message with "Atualizar". Until it is pressed nothing changes on the screen, and saving again is refused again. It reads the schedules, goes back to the first step, and puts in the fields what the other person saved for that date, as "Corrigir" does. When the other person removed it, the fields are as on opening, and a `warning` with the focus says so before anything is typed again: "O horário desde 01/10/2026 foi removido por outra pessoa." What was typed is gone.
 - **Remover** is the second step of the same dialog (a dialog never opens another): "Remover o horário desde {data}?", with "Os dias voltam a usar o horário anterior." or, without an earlier one that expects hours, "Os dias ficam sem previsto."; "Voltar", with the focus, and "Remover". What was typed is there again after it, except when it was for the removed date.
 
 | Action | Call | After |
@@ -70,7 +70,8 @@ Title "Registrar ausência de {nome}", description "O tipo e os dias aparecem na
 | Saving | "Salvando…", "Removendo…", "Registrando…"; the fields disabled; Esc and `X` do nothing |
 | 422 `month_closed`, `only_registered`, `absence_overlaps`; 409 `conflict`; network failure | `Alert` destructive inside the dialog with the message and the focus; what was typed stays |
 | 409 `conflict` of a schedule | the same `Alert`, with "Atualizar" |
-| "Atualizar" without an answer | the error's toast; the refusal and what was typed stay |
+| "Atualizar" reading | "Atualizando…" on the button; the fields, "Salvar", "Remover" and "Voltar" disabled, so nothing typed meanwhile is lost |
+| "Atualizar" without an answer | the error's toast; the refusal, with the focus, and what was typed stay |
 | 422 `invalid` on `kind`, `starts_on`, `ends_on` (absence) | the message under the field, with the focus |
 | `absence_overlaps` right after an answer that was lost | the API's message and "Pode ser a que você acabou de registrar: confira no ponto do mês." |
 
