@@ -116,3 +116,24 @@ export function aZeroPosition(): ShareholderPosition {
 export function failure(status: number, code: string, message: string, field?: string): Response {
   return Response.json({ error: { code, message, ...(field ? { field } : {}) } }, { status });
 }
+
+export function aPositionWithAdvances(contracts = true): ShareholderPosition {
+  const base = aPosition();
+  const contract = (id: string, number: string) =>
+    contracts ? { contract_id: id, contract_number: number } : { contract_id: null, contract_number: null };
+  return aPosition({
+    shareholder_owes: {
+      ...base.shareholder_owes,
+      total: 25905980,
+      advances: {
+        total: 2500000,
+        truncated: false,
+        items: [
+          { ...contract("0c000000-0000-4000-8000-000000000041", "012/2027"), status: "open", balance: 2000000 },
+          { ...contract("0c000000-0000-4000-8000-000000000042", "009/2027"), status: "closed", balance: 500000 },
+        ],
+      },
+    },
+    net: { amount: -10905980, grain_value_missing: false },
+  });
+}

@@ -15,6 +15,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import type {
+  ShareholderAdvanceLine,
   ShareholderFarmDebtLine,
   ShareholderGrainDebtLine,
   ShareholderNotChargedLine,
@@ -23,7 +24,14 @@ import type {
   ShareholderTitleLine,
 } from "../api/shareholder-positions";
 import { byEncontro } from "../lib/encontro-texts";
-import { SHAREHOLDER_TEXTS, farmDebtText, farmNotLinkedText, grainLineName } from "../lib/shareholder-texts";
+import { contractPath } from "../lib/paths";
+import {
+  SHAREHOLDER_TEXTS,
+  advanceLineName,
+  farmDebtText,
+  farmNotLinkedText,
+  grainLineName,
+} from "../lib/shareholder-texts";
 import { NoPriceBadge } from "./shareholder-net";
 
 const t = SHAREHOLDER_TEXTS;
@@ -452,6 +460,28 @@ export function OpenReceivablesTable({
 
 export function grainLineKey(line: ShareholderGrainDebtLine): string {
   return `${line.product_id}-${line.harvest_id ?? "none"}`;
+}
+
+export function AdvancesList({ lines }: { lines: readonly ShareholderAdvanceLine[] }) {
+  return (
+    <ListRows>
+      {lines.map((line, index) => (
+        <li
+          key={line.contract_id ?? index}
+          className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4 break-inside-avoid"
+        >
+          {line.contract_id ? (
+            <TextLink href={contractPath(line.contract_id)} className="font-medium wrap-anywhere">
+              {advanceLineName(line)}
+            </TextLink>
+          ) : (
+            <span className="font-medium wrap-anywhere">{advanceLineName(line)}</span>
+          )}
+          <Money value={line.balance} />
+        </li>
+      ))}
+    </ListRows>
+  );
 }
 
 export function GrainDebtList({

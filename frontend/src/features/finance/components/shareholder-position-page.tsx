@@ -39,6 +39,7 @@ import { SHAREHOLDER_TEXTS, partnerNameOf } from "../lib/shareholder-texts";
 import { ReferencePriceDialog, UnmarkBillDialog, type UnmarkTarget } from "./shareholder-dialogs";
 import { netFigureText } from "./shareholder-net";
 import {
+  AdvancesList,
   CompanyOwesTable,
   FarmsSection,
   GrainDebtList,
@@ -323,6 +324,13 @@ function PositionView({
               />
               <p className="text-sm text-muted-foreground">{t.grainFootnote}</p>
             </PositionSection>
+            {owes.advances && owes.advances.total > 0 ? (
+              <PositionSection id="adiantamentos" heading={t.advancesHeading} level={3} total={owes.advances.total}>
+                <TruncatedNotice show={owes.advances.truncated} />
+                <AdvancesList lines={owes.advances.items} />
+                <p className="text-sm text-muted-foreground">{t.advancesFootnote}</p>
+              </PositionSection>
+            ) : null}
           </div>
         </PositionSection>
         <FarmsSection debts={position.farm_debts ?? []} notLinked={position.farms_not_linked ?? []} />

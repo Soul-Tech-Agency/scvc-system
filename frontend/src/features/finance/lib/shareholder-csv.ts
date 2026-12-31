@@ -2,7 +2,7 @@ import { decimalString, formatCalendarDate, formatDate, formatMoney } from "@/li
 import { gramsToSacaHundredths } from "@/lib/units";
 
 import type { ShareholderPosition } from "../api/shareholder-positions";
-import { SHAREHOLDER_TEXTS, favorOf, grainLineName, partnerNameOf } from "./shareholder-texts";
+import { SHAREHOLDER_TEXTS, advanceLineName, favorOf, grainLineName, partnerNameOf } from "./shareholder-texts";
 
 const HEADER = ["Bloco", "Linha", "Detalhe", "Data", "Quantidade (sc)", "Valor (R$)"];
 const FORMULA_START = /^[\s\u00a0]*[=+\-@\uff1d\uff0b\uff0d\uff20]|^[\t\r\n]/;
@@ -90,6 +90,11 @@ export function positionCsvRows(position: ShareholderPosition): Row[] {
     rows.push(row(t.grainHeading, grainLineName(line), detail, "", csvSacks(line.quantity_grams), csvMoney(line.reference_value)));
   }
   if (owes.grain_debts.truncated) rows.push(row(t.grainHeading, t.truncatedCsv));
+
+  for (const line of owes.advances?.items ?? []) {
+    rows.push(row(t.advancesHeading, advanceLineName(line), "", "", "", csvMoney(line.balance)));
+  }
+  if (owes.advances?.truncated) rows.push(row(t.advancesHeading, t.truncatedCsv));
 
   for (const line of position.not_charged) {
     rows.push(

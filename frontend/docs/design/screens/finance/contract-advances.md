@@ -6,9 +6,9 @@ Feature: `docs/product/features/contract-advances.md` (its 2026-12-30 decisions 
 
 **Base copy and staleness.** Checked against the `r-compra` copy of the design docs and `features/finance`. Newer working copies (`socio-safra/w`) already have the "Comprovante da devolução", the "Deixar como crédito do cliente" choice and the customer credit notice on the conta, which `r-compra` lacks. The close dialog in both copies still says "O contrato fecha sem cobrar essa diferença", although `title.md` already names the origin `contract_shortfall`. The sócio's position may also have changed (SOC-12 moved it to `/parceiros/{partner_id}/posicao`; "Pago em nome do sócio" was removed from the conta). `frontend-dev` checks `main` before building.
 
-**API names of slices 7 and later are proposals**; those of slices 1 to 6 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
+**API names of slices 9 and later are proposals**; those of slices 1 to 8 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
 
-**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal), with one part waiting for the API: the strip of section 9; **and the first part of slice 6** (sections 5 and 6, except the undo of a load). The wireframes show the buttons of every slice; only those of a built slice are drawn.
+**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal), with one part waiting for the API: the strip of section 9; **and the first part of slice 6** (sections 5 and 6, except the undo of a load); **and slice 7** (section 11). The wireframes show the buttons of every slice; only those of a built slice are drawn.
 
 **Switch:** "Registrar adiantamento", "Ligar lançamento que já existe" and everything of "Abater adiantamento" (the dialog, its buttons, the notice, the warning in "Dar baixa") are offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar" or "Desligar do contrato", which the server accepts either way; a deduction that exists keeps its row and its "Desfazer abatimento".
 
@@ -324,15 +324,15 @@ A fourth sub-block in "O sócio deve à Cerealista", after "Grão devido", drawn
 
 ```
 Adiantamentos a abater                                   R$ 20.000,00
-| Contrato                      Saldo a abater |
-| Compra 012/2027 (aberto)        R$ 20.000,00 |
+| Compra 012/2027 (aberto)                       R$ 20.000,00 |
 Pago antes do grão. Sai daqui quando é abatido em uma carga ou devolvido.
 ```
 
 - The total is part of "O sócio deve" and of the net; the equation line does not change.
-- Rows link to the contract with `contract:read`; otherwise plain text. A closed one says "(encerrado)".
+- Built (slice 7), and not behind the switch: without the line the rows would not add up to the total.
+- Rows link to the contract with `contract:read`; otherwise "Contrato de compra", plain text. A closed one says "(encerrado)".
 - API: `shareholder_owes.advances: { total, items[{ contract_id, contract_number, status, balance }], truncated }`, with the page's 500-line rule.
-- CSV gets one row per contract in the block "Adiantamentos a abater"; print keeps the block. Phone: rows become pairs. Loading, error and permission are the page's; there is no price and no action here.
+- CSV gets one row per contract in the block "Adiantamentos a abater"; print keeps the block. The rows are one list at every width. Loading, error and permission are the page's; there is no price and no action here.
 
 ## 12. Previsão do caixa (slice 10)
 
