@@ -26,6 +26,7 @@ import { RATE_KINDS, RATE_KIND_TEXTS, commissionSentence, isRateKind } from "../
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { usePoliteText } from "../lib/use-polite-text";
 import { rateTermsOfForm, type ContractFormInput, type ContractFormValues } from "../schemas/contract-schema";
+import { choosesLeftover } from "./broker-leftover-dialog";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const BROKER_TEXTS = {
@@ -49,9 +50,11 @@ export const BROKER_TEXTS = {
   leaves: "O corretor sai deste contrato ao salvar.",
   beforePayment: "Enquanto a conta do corretor não tem pagamento, você escolhe ao salvar se a mudança vale para as comissões que já existem.",
   afterPayment:
-    "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
+    "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
+  afterPaymentChoice:
+    "A comissão deste corretor já tem pagamento. Mudar o valor ou a data vale para as cargas com data a partir de hoje. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta pagar a ele.",
   unknownPayment:
-    "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
+    "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
   dateLocked: "Não muda depois do pagamento.",
   paidRemoved: "A comissão deste corretor já tem pagamento.",
 };
@@ -91,6 +94,7 @@ export function ContractBrokerFields({
   const id = useId();
   const sentenceId = `${id}-sentence`;
   const canReadCommissions = useCan("commission:read");
+  const canReadTitles = useCan("title:read");
   const canReadPartners = useCan("partner:read");
   const brokerage = current?.brokerage ?? null;
   const values = useWatch({ control: form.control });
@@ -156,7 +160,7 @@ export function ContractBrokerFields({
       return (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{BROKER_TEXTS.afterPayment}</AlertDescription>
+          <AlertDescription>{canReadTitles && choosesLeftover(brokerage) ? BROKER_TEXTS.afterPaymentChoice : BROKER_TEXTS.afterPayment}</AlertDescription>
         </Alert>
       );
     }

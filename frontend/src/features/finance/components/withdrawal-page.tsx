@@ -97,7 +97,7 @@ export const WITHDRAWAL_TEXTS = {
   money: "No financeiro e no estoque",
   noTitleYet: "Ainda não há: ela nasce quando a taxa for definida.",
   noTitleZero: "Não há: a taxa é R$ 0,00.",
-  removed: "Removida.",
+  canceledNoTitle: "Nada a receber: a retirada não é cobrada.",
   seeMovement: "Ver o movimento",
   manualOrigin: "Saída manual",
   fix: "Como corrigir",
@@ -325,7 +325,7 @@ function MoneyAndStock({ withdrawal }: { withdrawal: Withdrawal }) {
   const canSeeMovements = useCan("movement:read");
   const canOpenTickets = useTicketLinks();
   let title: ReactNode = null;
-  if (withdrawal.status === "canceled") title = WITHDRAWAL_TEXTS.removed;
+  if (withdrawal.status === "canceled" && withdrawal.title_id === null) title = WITHDRAWAL_TEXTS.canceledNoTitle;
   else if (shareholderCase(withdrawal) === "fee-free" && withdrawal.status === "priced") title = SHAREHOLDER_TEXTS.noTitle;
   else if (withdrawal.title_id) {
     title = <TitleSummary record={withdrawal} kind="receivable" reverted={withdrawal.status === "reverted"} />;

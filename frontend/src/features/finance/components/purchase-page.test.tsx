@@ -318,7 +318,7 @@ describe("PurchasePage", () => {
       "href",
       expect.stringContaining(`/comercial/compras/nova?produtor=${PRODUCER_ID}`),
     );
-    expect(screen.getByText("Removida.")).toBeInTheDocument();
+    expect(screen.getByText("Nada a pagar: a compra foi cancelada.")).toBeInTheDocument();
     first.unmount();
 
     current = aPurchase({ ...pending, status: "canceled", rejection_code: "stock_closed" });
@@ -327,7 +327,7 @@ describe("PurchasePage", () => {
     expect(screen.getByText("Código: stock_closed")).toBeInTheDocument();
     second.unmount();
 
-    current = aPurchase({ ...fixation, status: "canceled" });
+    current = aPurchase({ ...fixation, status: "canceled", title_status: "reversed", title_next_due_on: null });
     const third = renderPage(<PurchasePage id={PURCHASE_ID} />);
     expect(
       await screen.findByText(
@@ -335,6 +335,12 @@ describe("PurchasePage", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir: esta compra não vale. Registre outra, se for o caso.")).toBeInTheDocument();
+    const money = screen.getByRole("region", { name: "No financeiro e no estoque" });
+    expect(within(money).getByRole("link", { name: "Compra de Soja em 10/03/2026" })).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-pagar/${TITLE_ID}`,
+    );
+    expect(within(money).getByText("Estornada")).toBeInTheDocument();
     third.unmount();
 
     current = aPurchase({ ...fixation, status: "reverted", title_has_settlements: true });

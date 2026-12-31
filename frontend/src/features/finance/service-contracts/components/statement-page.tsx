@@ -68,7 +68,7 @@ export const STATEMENT_TEXTS = {
   closedLine: "O contrato está encerrado: para cobrar de novo, reabra o contrato.",
   settled: "A conta a receber desta medição já tem baixa. Para estornar a medição, estorne antes as baixas.",
   zero: "Não há conta a receber: o total é R$ 0,00.",
-  removed: "Removida com o estorno.",
+  undone: "Desfeita com o estorno.",
   noTitlePermission: "Você não tem permissão para ver a conta a receber.",
 };
 
@@ -101,7 +101,7 @@ export function hasSettlements(statement: ServiceStatement): boolean {
 function TitleBlock({ statement }: { statement: ServiceStatement }) {
   const canTitles = useCan("title:read");
   let body;
-  if (statement.status === "reversed") body = <p>{STATEMENT_TEXTS.removed}</p>;
+  if (statement.status === "reversed") body = <p>{STATEMENT_TEXTS.undone}</p>;
   else if (statement.total === 0 || statement.title_id === null) body = <p>{STATEMENT_TEXTS.zero}</p>;
   else if (!canTitles) body = <p>{STATEMENT_TEXTS.noTitlePermission}</p>;
   else {

@@ -78,7 +78,7 @@ describe("ServiceContractPage", () => {
     expect(screen.getAllByText("Ticket removido").length).toBeGreaterThan(0);
     expect(await screen.findByRole("heading", { name: "Medições (2)" })).toBeInTheDocument();
     expect(screen.getAllByText("Estornada").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Removida.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Desfeita com o estorno.").length).toBeGreaterThan(0);
     expect(screen.getAllByText("vence 24/12/2026").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: "Gerar medição" })[0]).toHaveAttribute(
       "href",

@@ -174,8 +174,20 @@ describe("WithdrawalPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Retirada não cobrada."));
     expect(await screen.findByText("Esta retirada não é cobrada. A conta a receber foi desfeita.")).toBeInTheDocument();
-    expect(screen.getByText("Removida.")).toBeInTheDocument();
+    expect(screen.getByText("Nada a receber: a retirada não é cobrada.")).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir.")).toBeInTheDocument();
+  });
+
+  it("links the reversed bill of a withdrawal that is not charged, when the server sends it", async () => {
+    serveSettingsOf(300);
+    serveWithdrawal(() => aWithdrawal({ status: "canceled", title_status: "reversed", title_next_due_on: null }));
+    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
+    const money = await screen.findByRole("region", { name: "No financeiro e no estoque" });
+    expect(
+      within(money).getByRole("link", { name: "Taxa de secagem e limpeza de Milho em 14/10/2026" }),
+    ).toHaveAttribute("href", `/financeiro/contas-a-receber/${TITLE_ID}`);
+    expect(within(money).getByText("Estornada")).toBeInTheDocument();
+    expect(screen.queryByText("Nada a receber: a retirada não é cobrada.")).not.toBeInTheDocument();
   });
 
   it("keeps the fee and the não cobrar disabled after a baixa", async () => {

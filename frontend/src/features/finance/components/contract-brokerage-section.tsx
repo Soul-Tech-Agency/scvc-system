@@ -33,9 +33,9 @@ export const BROKERAGE_SECTION_TEXTS = {
   noPayableYet: "Ainda não há: ela nasce quando houver uma comissão ganha.",
   noPayableNoDate: "Ainda não há: ela nasce quando você definir a data.",
   seeCommissions: "Ver as comissões deste contrato",
-  paid: "A conta do corretor já tem pagamento. Se o corretor, o valor ou a data mudarem, a mudança vale só para as entregas daqui em diante.",
+  paid: "A conta do corretor já tem pagamento. Se o corretor, o valor ou a data mudarem, a mudança vale só para as cargas com data a partir de hoje.",
   unknownPaid:
-    "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as entregas daqui em diante.",
+    "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as cargas com data a partir de hoje.",
 };
 
 export const DELIVERY_COMMISSION_LABEL = "Comissão do corretor";
