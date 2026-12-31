@@ -754,13 +754,19 @@ async fn deduction_of(
     amount: i64,
     purchase_id: Uuid,
 ) -> (Title, Uuid, Changes) {
-    let mut title = docs
-        .title_with(
-            TitleKind::Payable,
-            &docs.expense,
-            TitleOrigin::Purchase(purchase_id),
-        )
+    let origin = TitleOrigin::Purchase(purchase_id);
+    let title = docs
+        .title_with(TitleKind::Payable, &docs.expense, origin)
         .await;
+    deduction_on(docs, line, amount, title)
+}
+
+fn deduction_on(
+    docs: &Docs,
+    line: &ContractAdvanceLine,
+    amount: i64,
+    mut title: Title,
+) -> (Title, Uuid, Changes) {
     let by = Uuid::now_v7();
     let planned = Offset::deduct_advance(&mut title, amount, today(), by).unwrap();
     let offset_id = planned.offset.id();
@@ -961,6 +967,57 @@ async fn a_deduction_is_read_with_the_day_of_its_load_and_apart_in_the_bill(pool
     assert_eq!(shares.len(), 1);
     assert_eq!((shares[0].advance, shares[0].amount), (40_000, 0));
     assert!(elsewhere.is_empty());
+}
+
+/// A fixation of the contract, with a bill of 1.000,00 and 400,00 of the advance deducted from it.
+async fn fixed(docs: &Docs, contract: &Contract) -> Title {
+    let fixation = docs.kit.fixation(contract, 100, 12_000, "2026-03-01");
+    let mut changes = test_changes(docs);
+    changes.fixations.push(fixation.clone());
+    let work = &docs.repositories.unit_of_work;
+    work.commit(changes).await.unwrap();
+    let origin = TitleOrigin::Fixation(fixation.id());
+    let title = docs
+        .title_with(TitleKind::Receivable, &docs.expense, origin)
+        .await;
+    let line = advance(docs, contract, 100_000).await.unwrap();
+    let (title, _, changes) = deduction_on(docs, &line, 40_000, title);
+    work.commit(changes).await.unwrap();
+    title
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_fixations_deduction_has_its_day_and_never_its_month_holds_a_load(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = contract_of(&docs, ContractKind::Sale).await;
+    let title = fixed(&docs, &contract).await;
+
+    let lines = read(&docs, &contract).await;
+
+    let line = &lines[0].moves[0];
+    assert_eq!(line.title_id, Some(title.id()));
+    assert_eq!(
+        (line.load_on, line.fixation),
+        (Some(date("2026-03-01")), true)
+    );
+    let version: i64 = sqlx::query_scalar("SELECT version FROM finance.titles WHERE id = $1")
+        .bind(title.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(docs.company_id())
+    .bind(first_of_month(today()))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let held = UndoAccounts::from([(title.id(), version)]);
+    assert!(hold_undo(&mut tx, docs.company_id(), &held).await.is_ok());
 }
 
 #[sqlx::test(migrations = false)]

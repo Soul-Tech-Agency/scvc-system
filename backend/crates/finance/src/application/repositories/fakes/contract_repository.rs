@@ -61,6 +61,11 @@ fn load_on(state: &State, title_id: Uuid) -> Option<NaiveDate> {
                         .any(|part| part.id() == id)
             })
             .map(|sale| sale.sold_on()),
+        TitleOrigin::Fixation(id) => state
+            .fixations
+            .iter()
+            .find(|fixation| fixation.id() == id)
+            .map(|fixation| fixation.fixed_on()),
         _ => None,
     }
 }
@@ -94,6 +99,10 @@ fn advance_line(state: &State, advance: &ContractAdvance) -> Option<ContractAdva
                     entry: entry.clone(),
                     title_id,
                     load_on: title_id.and_then(|id| load_on(state, id)),
+                    fixation: state.titles.iter().any(|title| {
+                        Some(title.id()) == title_id
+                            && matches!(title.origin(), TitleOrigin::Fixation(_))
+                    }),
                     account_id,
                 }
             })

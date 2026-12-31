@@ -21,7 +21,8 @@ use crate::enterprise::value_objects::period_touch::PeriodTouch;
 /// The reason kept when a deduction comes back with its load, with nobody asked for one.
 const LOAD_UNDONE: &str = "A carga foi desfeita e o abatimento do adiantamento voltou junto.";
 
-/// The live deductions of these bills, their sum, and the sum of all that settles the bills.
+/// The live deductions of these bills, their sum, and the sum of all that settles the bills. What
+/// left a fixation's bill with a load settles nothing.
 async fn deductions(
     repositories: &Repositories,
     company_id: Uuid,
@@ -42,6 +43,11 @@ async fn deductions(
     } else {
         repositories.settlements.offsets(company_id, &ids).await?
     };
+    let reversals: Vec<Uuid> = offsets
+        .iter()
+        .filter(|offset| offset.is_reversal())
+        .map(Offset::id)
+        .collect();
     offsets.retain(|offset| offset.purpose() == OffsetPurpose::ContractAdvance);
     offsets.sort_by_key(Offset::id);
     let deducted = settled
@@ -53,7 +59,15 @@ async fn deductions(
         })
         .map(|settlement| settlement.amount())
         .sum();
-    let all = settled.iter().map(|settlement| settlement.amount()).sum();
+    let all = settled
+        .iter()
+        .filter(|settlement| {
+            settlement
+                .offset_id()
+                .is_none_or(|id| !reversals.contains(&id))
+        })
+        .map(|settlement| settlement.amount())
+        .sum();
     Ok((offsets, deducted, all))
 }
 
@@ -170,7 +184,8 @@ async fn take_back(
 }
 
 /// Opens the bill again and gives the amount back to the advance. It works with the advances turned
-/// off, so nothing that was done stays without a way back. Answers the bill's id.
+/// off, so nothing that was done stays without a way back. In a fixation's bill with an undone load,
+/// `load` says whose it was. Answers the bill's id.
 pub async fn undo_deduction(
     repositories: &Repositories,
     ports: &Ports,
@@ -178,6 +193,7 @@ pub async fn undo_deduction(
     offset: Offset,
     reason: &str,
     version: i64,
+    load: Option<Uuid>,
 ) -> Result<Uuid, UseCaseError> {
     let user_id = require_person(actor, "settlement:delete")?;
     let reason = NotChargedReason::parse_reversal(reason)?;
@@ -214,7 +230,7 @@ pub async fn undo_deduction(
     )
     .await?;
     changes.titles.push(Stored::Changed(title));
-    retire_undone(repositories, actor, PaidLoad::Named(None), &mut changes).await?;
+    retire_undone(repositories, actor, PaidLoad::Named(load), &mut changes).await?;
     period_lock::commit(repositories, changes).await?;
     Ok(title_id)
 }

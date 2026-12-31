@@ -117,7 +117,7 @@ impl TitleSummaryData {
         }
     }
 
-    /// The bill of a purchase, a sale or a part of it; `contract_id` only while the load stands.
+    /// The bill of a purchase, a sale, a part of it or a fixation; `contract_id` only while the load stands.
     pub fn of_load(labels: &Labels, origin_id: Uuid, contract_id: Option<Uuid>) -> Self {
         let summary = Self::from_labels(labels, origin_id);
         let Some(title) = labels

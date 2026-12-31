@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::commercial::sale_bill_origins;
 use super::contract::kind_name;
+use super::payment_load::undone_load_waits;
 use super::reversal::waits_only_for_its_payments;
 use super::{LabelIds, Repositories, brl, invalid, require_on_screen, rule};
 use crate::application::repositories::traits::contract_repository::{
@@ -15,6 +16,7 @@ use crate::application::repositories::traits::contract_repository::{
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::sale::SaleItem;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -152,7 +154,13 @@ pub async fn refuse_planting_of_advance(
     ))
 }
 
-/// The contract whose load the bill is of; `None` for any other bill, a fixation's too.
+/// Whether what the bill is of was undone: its load, or every load of a fixation.
+async fn is_bill_undone(repositories: &Repositories, title: &Title) -> Result<bool, UseCaseError> {
+    Ok(waits_only_for_its_payments(repositories, title).await?
+        || undone_load_waits(repositories, title).await? == Some(true))
+}
+
+/// The contract whose load or fixation the bill is of; `None` for any other bill.
 async fn contract_of(
     repositories: &Repositories,
     title: &Title,
@@ -186,6 +194,11 @@ async fn contract_of(
                     .map(|allocation| allocation.target_id())
             })
         }
+        TitleOrigin::Fixation(id) => repositories
+            .fixations
+            .find(company_id, id)
+            .await?
+            .map(|fixation| fixation.contract_id()),
         _ => None,
     })
 }
@@ -227,7 +240,7 @@ pub async fn bill_advance(
         .advances(company_id, &[contract_id])
         .await?;
     lines.retain(|line| line.balance() > 0);
-    if lines.is_empty() || waits_only_for_its_payments(repositories, title).await? {
+    if lines.is_empty() || is_bill_undone(repositories, title).await? {
         return Ok(None);
     }
     let Some(contract) = repositories.contracts.find(company_id, contract_id).await? else {
@@ -252,15 +265,16 @@ pub async fn bill_advance(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BillToDeduct {
     pub title_id: Uuid,
+    /// The day of the load, or of the fixation.
     pub load_on: NaiveDate,
+    pub fixation: bool,
     pub due_on: NaiveDate,
     pub open_amount: i64,
 }
 
 const BILLS_TO_DEDUCT: usize = 50;
 
-/// The bills of the contract's loads that take a deduction, the first due first. A fixation's bill
-/// takes none.
+/// The bills of the contract's loads and fixations that take a deduction, the first due first.
 pub async fn bills_to_deduct(
     repositories: &Repositories,
     contract: &Contract,
@@ -277,10 +291,18 @@ pub async fn bills_to_deduct(
             }
         }
         ContractKind::Sale => {
-            for sale in repositories.sales.of_contract(company_id, id).await? {
-                if sale.is_undone() {
-                    continue;
+            let mut sales = repositories.sales.of_contract(company_id, id).await?;
+            sales.retain(|sale| !sale.is_undone());
+            for fixation in repositories.fixations.of_contract(company_id, id).await? {
+                let of_fixation = |item: &SaleItem| item.fixation_id() == Some(fixation.id());
+                if sales
+                    .iter()
+                    .any(|sale| sale.items().iter().any(of_fixation))
+                {
+                    loads.insert(TitleOrigin::Fixation(fixation.id()), fixation.fixed_on());
                 }
+            }
+            for sale in sales {
                 if sale.contract_id() == Some(id) {
                     loads.insert(TitleOrigin::Sale(sale.id()), sale.sold_on());
                 }
@@ -307,6 +329,7 @@ pub async fn bills_to_deduct(
             Some(BillToDeduct {
                 title_id: title.id(),
                 load_on: *loads.get(&title.origin())?,
+                fixation: matches!(title.origin(), TitleOrigin::Fixation(_)),
                 due_on: title.next_due_on()?,
                 open_amount: title.open_amount(),
             })

@@ -63,6 +63,7 @@ pub async fn hold_undo(
          FROM finance.settlements s
          JOIN finance.contract_advance_moves m
            ON m.offset_id = s.offset_id AND m.company_id = s.company_id
+         JOIN finance.titles b ON b.id = s.title_id AND b.origin <> 'fixation'
          WHERE s.company_id = $1 AND s.title_id = ANY($2) AND s.deleted_at IS NULL
            AND m.reversed_at IS NULL",
     )

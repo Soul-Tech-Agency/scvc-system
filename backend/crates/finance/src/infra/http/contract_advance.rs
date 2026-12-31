@@ -45,8 +45,8 @@ pub struct ContractAdvancesData {
     balance: i64,
     /// Oldest money first, reversed ones included
     items: Vec<ContractAdvanceData>,
-    /// The bills of the contract's loads the balance can be deducted from, the first due first, at
-    /// most 50; empty without a balance, absent while deducting is off
+    /// The bills of the contract's loads and fixations the balance can be deducted from, the first
+    /// due first, at most 50; empty without a balance, absent while deducting is off
     #[serde(skip_serializing_if = "Option::is_none")]
     open_titles: Option<Vec<AdvanceOpenTitleData>>,
 }
@@ -54,8 +54,11 @@ pub struct ContractAdvancesData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AdvanceOpenTitleData {
     title_id: Uuid,
-    /// The day of the load
+    /// The day of the load, or of the fixation
     load_on: NaiveDate,
+    /// The bill is a fixation's, shared by its loads
+    #[schema(required = false)]
+    fixation: bool,
     /// The first open installment's
     due_on: NaiveDate,
     open_amount: i64,
@@ -139,9 +142,12 @@ pub struct ContractAdvanceMoveData {
     /// The bill of a deduction
     #[serde(skip_serializing_if = "Option::is_none")]
     title_id: Option<Uuid>,
-    /// The day of the load that bill is of
+    /// The day of the load that bill is of, or of the fixation
     #[serde(skip_serializing_if = "Option::is_none")]
     load_on: Option<NaiveDate>,
+    /// The bill is a fixation's, shared by its loads
+    #[schema(required = false)]
+    fixation: bool,
     /// Of a deduction, what `POST /offsets/{id}/reverse` undoes
     #[serde(skip_serializing_if = "Option::is_none")]
     offset_id: Option<Uuid>,
@@ -185,6 +191,7 @@ impl ContractAdvanceMoveData {
             amount: entry.amount,
             title_id: line.title_id,
             load_on: line.load_on,
+            fixation: line.fixation,
             offset_id: match entry.target {
                 AdvanceMoveTarget::Deduction { offset_id } => Some(offset_id),
                 AdvanceMoveTarget::Return { .. } => None,
@@ -240,6 +247,7 @@ impl ContractAdvancesData {
                     .map(|bill| AdvanceOpenTitleData {
                         title_id: bill.title_id,
                         load_on: bill.load_on,
+                        fixation: bill.fixation,
                         due_on: bill.due_on,
                         open_amount: bill.open_amount,
                     })
@@ -564,13 +572,13 @@ pub async fn link(
     request_body = DeductContractAdvanceBody,
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the bill and the balance as they are now; nothing is saved", body = AdvanceDeductedBody),
-        (status = 201, description = "Deducted today from the bill of a load of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one", body = AdvanceDeductedBody),
+        (status = 201, description = "Deducted today from the bill of a load or of a fixation of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one", body = AdvanceDeductedBody),
         (status = 400, description = "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such bill in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The bill changed since its `version`, or the advance was used or reversed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused`", body = ErrorBody),
+        (status = 422, description = "`contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load or of a fixation of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

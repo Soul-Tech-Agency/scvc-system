@@ -27,6 +27,7 @@ use crate::application::usecases::contract::remove::{
 use crate::application::usecases::contract::reopen::{
     ReopenContractRequest, ReopenContractUseCase,
 };
+use crate::application::usecases::fixation::get::{GetFixationRequest, GetFixationUseCase};
 use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
 use crate::application::usecases::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase};
 use crate::application::usecases::not_charged::origin_guard::DEDUCTION_LIVE;
@@ -1937,6 +1938,7 @@ async fn the_contract_lists_the_bills_to_deduct_from_the_first_due_first() {
     let expected = |title: &Title, due: &str, open_amount: i64| BillToDeduct {
         title_id: title.id(),
         load_on: date("2026-02-10"),
+        fixation: false,
         due_on: date(due),
         open_amount,
     };
@@ -2671,4 +2673,189 @@ async fn an_advance_and_the_entry_of_its_live_return_stay_until_it_is_undone() {
         .await
         .unwrap();
     undo(&kit, &kit.owner(), &line.advance).await.unwrap();
+}
+
+/// Loads of these sacas on a contract a fixar with an advance, all priced by one fixation of
+/// R$ 140,00: one bill for all of them.
+async fn fixed(kit: &Kit, advanced: i64, loads: &[i64]) -> (Contract, Vec<Sale>, Title) {
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = kit.contract(
+        ContractKind::Sale,
+        1_000,
+        Pricing::ToBeFixed,
+        PaymentModality::OnFixation,
+        None,
+        None,
+    );
+    let fixation = kit.fixation(&contract, 500, 14_000, "2026-03-01");
+    save(kit, &kit.owner(), request(&contract, &account, advanced))
+        .await
+        .unwrap();
+    let mut sales = Vec::new();
+    for count in loads {
+        let sale = kit.sale(kit.buyer, *count, "2026-03-10T15:00:00Z");
+        sales.push(
+            allocate(kit, &sale, &contract, sacks(*count))
+                .await
+                .unwrap(),
+        );
+    }
+    let origin = TitleOrigin::Fixation(fixation.id());
+    let titles = kit.store.live_titles();
+    let title = titles.into_iter().find(|title| title.origin() == origin);
+    (contract, sales, title.unwrap())
+}
+
+async fn may_undo_sale(kit: &Kit, sale: &Sale) -> Result<UndoAccounts, UseCaseError> {
+    let targets = UndoTargets {
+        movement_ids: vec![sale.movement_id()],
+        ..UndoTargets::default()
+    };
+    check_undo(
+        &kit.repositories,
+        &*kit.fiscal_notes,
+        &kit.owner(),
+        &targets,
+    )
+    .await
+}
+
+fn sale_status(kit: &Kit, sale: &Sale) -> CommercialStatus {
+    let state = kit.store.state();
+    let mut sales = state.sales.iter();
+    sales
+        .find(|stored| stored.id() == sale.id())
+        .unwrap()
+        .status()
+}
+
+async fn undo_of_load(kit: &Kit, title: &Title, load: Option<Uuid>) -> Result<(), UseCaseError> {
+    ReverseOffsetUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .of_load(load)
+        .handle(
+            &kit.owner(),
+            ReverseOffsetRequest {
+                id: offsets(kit)[0].0,
+                reason: REASON.to_string(),
+                version: bill(kit, title.id()).version(),
+            },
+        )
+        .await
+        .map(|_| ())
+}
+
+#[tokio::test]
+async fn a_fixations_bill_takes_the_deduction_and_more_when_a_load_makes_it_grow() {
+    let kit = Kit::new();
+    let (contract, _, title) = fixed(&kit, 8_000_000, &[300, 100]).await;
+    assert_eq!(title.amount(), 5_600_000);
+
+    let done = deduct(&kit, &kit.owner(), &title, 5_600_000).await.unwrap();
+
+    assert_eq!((done.open_amount, done.balance), (0, 2_400_000));
+    let later = kit.sale(kit.buyer, 100, "2026-03-12T15:00:00Z");
+    allocate(&kit, &later, &contract, sacks(100)).await.unwrap();
+    let shown = opened(&kit, &kit.owner(), &title).await.contract_advance;
+    assert_eq!(shown.unwrap().available, 1_400_000);
+    let view = page(&kit, &kit.owner(), &contract).await;
+    let bills = view.open_bills.unwrap();
+    assert_eq!(bills.len(), 1);
+    assert_eq!(
+        (bills[0].title_id, bills[0].load_on, bills[0].fixation),
+        (title.id(), date("2026-03-01"), true)
+    );
+    let made = view.advances.unwrap()[0].moves[0].clone();
+    assert_eq!(
+        (made.load_on, made.fixation),
+        (Some(date("2026-03-01")), true)
+    );
+
+    let (offset_id, _) = offsets(&kit)[0];
+    give_back(&kit, &kit.owner(), offset_id).await.unwrap();
+    assert_eq!(bill(&kit, title.id()).open_amount(), 7_000_000);
+    assert_eq!(balance(&kit, &contract).await, 8_000_000);
+}
+
+#[tokio::test]
+async fn a_load_leaves_a_fixations_bill_only_while_what_is_left_covers_the_deduction() {
+    let kit = Kit::new();
+    let (contract, sales, title) = fixed(&kit, 6_000_000, &[300, 200]).await;
+    deduct(&kit, &kit.owner(), &title, 6_000_000).await.unwrap();
+
+    let (code, message) = told(may_undo_sale(&kit, &sales[1]).await);
+
+    assert_eq!(code, "title_has_settlements");
+    assert!(message.ends_with(DEDUCTION_LIVE), "{message}");
+
+    let (offset_id, _) = offsets(&kit)[0];
+    give_back(&kit, &kit.owner(), offset_id).await.unwrap();
+    deduct(&kit, &kit.owner(), &title, 4_000_000).await.unwrap();
+    may_undo_sale(&kit, &sales[1]).await.unwrap();
+    undone(&kit, None, sales[1].movement_id()).await;
+
+    assert_eq!(sale_status(&kit, &sales[1]), CommercialStatus::Canceled);
+    assert_eq!(bill(&kit, title.id()).open_amount(), 200_000);
+    assert_eq!(balance(&kit, &contract).await, 2_000_000);
+    let (_, message) = told(may_undo_sale(&kit, &sales[0]).await);
+    assert!(message.ends_with(DEDUCTION_LIVE), "{message}");
+}
+
+#[tokio::test]
+async fn a_load_undone_while_deducted_leaves_with_the_deduction_said_to_be_its_own() {
+    let kit = Kit::new();
+    let (_, sales, title) = fixed(&kit, 7_000_000, &[300, 200]).await;
+    deduct(&kit, &kit.owner(), &title, 7_000_000).await.unwrap();
+    undone(&kit, None, sales[1].movement_id()).await;
+    assert_eq!(sale_status(&kit, &sales[1]), CommercialStatus::Reverted);
+
+    let unsaid = undo_of_load(&kit, &title, None).await;
+    assert_eq!(refusal(unsaid), "load_sale_id");
+    undo_of_load(&kit, &title, Some(sales[1].id()))
+        .await
+        .unwrap();
+
+    assert_eq!(sale_status(&kit, &sales[1]), CommercialStatus::Canceled);
+    assert_eq!(bill(&kit, title.id()).open_amount(), 4_200_000);
+}
+
+#[tokio::test]
+async fn a_fixation_whose_every_load_was_undone_takes_no_deduction() {
+    let kit = Kit::new();
+    let (contract, sales, title) = fixed(&kit, 3_000_000, &[200]).await;
+    deduct(&kit, &kit.owner(), &title, 1_000_000).await.unwrap();
+    undone(&kit, None, sales[0].movement_id()).await;
+    assert_eq!(sale_status(&kit, &sales[0]), CommercialStatus::Reverted);
+
+    let refused = deduct(&kit, &kit.owner(), &title, 1_000_000).await;
+
+    assert_eq!(refusal(refused), "contract_advance_bill_undone");
+    let shown = opened(&kit, &kit.owner(), &title).await;
+    assert_eq!(shown.contract_advance, None);
+    let view = page(&kit, &kit.owner(), &contract).await;
+    assert_eq!(view.open_bills, Some(Vec::new()));
+}
+
+#[tokio::test]
+async fn a_fixation_says_what_was_deducted_only_to_who_reads_contracts_and_titles() {
+    let kit = Kit::new();
+    let (_, _, title) = fixed(&kit, 1_000_000, &[100]).await;
+    deduct(&kit, &kit.owner(), &title, 1_000_000).await.unwrap();
+    let TitleOrigin::Fixation(id) = title.origin() else {
+        panic!("not a fixation's bill");
+    };
+    let seen = async |granted: &[&str]| {
+        let labels = GetFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.member(granted), GetFixationRequest { id })
+            .await
+            .unwrap()
+            .labels;
+        (labels.reads_title_money(), labels.advance_share(title.id()))
+    };
+
+    assert_eq!(seen(&["fixation:read"]).await, (false, 0));
+    assert_eq!(seen(&["fixation:read", "title:read"]).await, (true, 0));
+    assert_eq!(
+        seen(&["fixation:read", "title:read", "contract:read"]).await,
+        (true, 1_000_000)
+    );
 }

@@ -85512,7 +85512,7 @@
             }
           },
           "201": {
-            "description": "Deducted today from the bill of a load of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one",
+            "description": "Deducted today from the bill of a load or of a fixation of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one",
             "content": {
               "application/json": {
                 "schema": {
@@ -85572,7 +85572,7 @@
             }
           },
           "422": {
-            "description": "`contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused`",
+            "description": "`contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load or of a fixation of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -90513,10 +90513,14 @@
             "format": "date",
             "description": "The first open installment's"
           },
+          "fixation": {
+            "type": "boolean",
+            "description": "The bill is a fixation's, shared by its loads"
+          },
           "load_on": {
             "type": "string",
             "format": "date",
-            "description": "The day of the load"
+            "description": "The day of the load, or of the fixation"
           },
           "open_amount": {
             "type": "integer",
@@ -98290,6 +98294,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "fixation": {
+            "type": "boolean",
+            "description": "The bill is a fixation's, shared by its loads"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -98305,7 +98313,7 @@
               "null"
             ],
             "format": "date",
-            "description": "The day of the load that bill is of"
+            "description": "The day of the load that bill is of, or of the fixation"
           },
           "moved_on": {
             "type": "string",
@@ -98377,7 +98385,7 @@
             "items": {
               "$ref": "#/components/schemas/AdvanceOpenTitleData"
             },
-            "description": "The bills of the contract's loads the balance can be deducted from, the first due first, at\nmost 50; empty without a balance, absent while deducting is off"
+            "description": "The bills of the contract's loads and fixations the balance can be deducted from, the first\ndue first, at most 50; empty without a balance, absent while deducting is off"
           },
           "returned": {
             "type": "integer",
@@ -106932,6 +106940,22 @@
             "type": "integer",
             "format": "int64"
           },
+          "receivable_advance_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The part of `receivable_settled_amount` deducted from the contract's advance; absent at zero,\nor without `contract:read`"
+          },
+          "receivable_advance_available": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What can be deducted now from the contract's advance; absent when nothing can, or without\n`contract:read`"
+          },
           "receivable_amount": {
             "type": [
               "integer",
@@ -106954,6 +106978,21 @@
           "receivable_offset_only": {
             "type": "boolean",
             "description": "The receivable is closed with no money, only by an encontro de contas"
+          },
+          "receivable_open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "receivable_settled_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only for who has `title:read`, as the next two: what was received or deducted from the\nreceivable, in cents"
           },
           "receivable_status": {
             "type": [

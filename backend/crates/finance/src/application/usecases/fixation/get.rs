@@ -51,7 +51,7 @@ impl GetFixationUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&fixation)),
+            label_ids(actor, std::iter::once(&fixation)),
         )
         .await?;
 
