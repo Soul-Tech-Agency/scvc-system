@@ -14,7 +14,7 @@ use crate::enterprise::value_objects::text::NOTES;
 
 pub const LABEL: &str = "Contrato de prestação de serviço";
 
-pub const CLOSED: &str = "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo.";
+pub const CLOSED: &str = "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Para cobrar de novo, o dono precisa reabrir o contrato.";
 pub const OPEN: &str = "Este contrato de serviço já está aberto.";
 pub const WAIVER_DATE_MISSING: &str = "Informe até quando a taxa de retirada fica isenta.";
 pub const WAIVER_BEFORE_PERIOD: &str =

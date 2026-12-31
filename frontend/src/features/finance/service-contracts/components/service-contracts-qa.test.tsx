@@ -399,7 +399,7 @@ describe("Sugerir tickets (QA)", () => {
         response(422).json(
           apiError(
             "service_contract_closed",
-            "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo.",
+            "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Para cobrar de novo, o dono precisa reabrir o contrato.",
           ) as never,
         ),
       ),
@@ -410,7 +410,7 @@ describe("Sugerir tickets (QA)", () => {
     await user.click(screen.getByRole("button", { name: "Vincular 1 ticket" }));
     expect(
       await screen.findByText(
-        "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo.",
+        "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Para cobrar de novo, o dono precisa reabrir o contrato.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar ao contrato" })).toBeInTheDocument();

@@ -212,7 +212,7 @@ Routes: `/service-contracts`, `/service-contracts/next-number`, `/waiver-shortfa
 
 | Code | Proposed text (pt-BR) |
 |---|---|
-| `service_contract_closed` | "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo." |
+| `service_contract_closed` | "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Para cobrar de novo, o dono precisa reabrir o contrato." |
 | `service_contract_open` | "Este contrato de serviço já está aberto." |
 | `ticket_moisture_ambiguous` | "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem." (approved by the user, 2026-11-27) |
 | `ticket_not_linked` | "Este ticket não está vinculado a este contrato de serviço." |
