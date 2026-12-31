@@ -689,6 +689,8 @@ impl Book {
     /// The commission of this broker, who left with a choice, that a load coming back takes again,
     /// and how much of it the choice left to him. The same load's first, then one of its day; one of
     /// another day only when the load would be `his`, since nothing tells a load typed again apart.
+    /// One undone at no known moment was undone before he left: the versions that kept none knew no
+    /// choice.
     fn returning(
         &self,
         delivery: &Delivery,
@@ -700,7 +702,7 @@ impl Book {
         let undone = |commission: &Commission| {
             let load = loads.get(&commission.id())?;
             let now = ended.contains(&commission.origin());
-            let since = now || load.undone_at.is_none_or(|at| at > left_at);
+            let since = now || load.undone_at.is_some_and(|at| at > left_at);
             (now || load.undone).then_some((delivery.load == Some(load.id), since))
         };
         let reversed: i64 = self
@@ -845,7 +847,8 @@ impl Book {
 
     /// Before a paid broker leaves: what stays with him, never below what was paid. It covers his
     /// commissions as a payment does, first what payments marked and then the oldest; the rest is no
-    /// longer owed to him, and neither are the loads still without a price.
+    /// longer owed to him, and neither are the loads still without a price. Given up, one of those is
+    /// worth nothing for good, also when its load is undone and comes back.
     async fn keep(
         &mut self,
         repositories: &Repositories,
@@ -884,6 +887,9 @@ impl Book {
             let share = shares.get(&commission.id()).copied().unwrap_or(0);
             let unpriced = rest > 0 && commission.is_pending();
             if unpriced {
+                if leftover.passes.is_none() {
+                    commission.price(0)?;
+                }
                 commission.cancel();
             }
             if unpriced || commission.keep(share) {
