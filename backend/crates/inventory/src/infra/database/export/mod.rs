@@ -1308,7 +1308,7 @@ mod tests {
             [
                 (
                     "estoque/produtos.csv",
-                    "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em",
+                    "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo",
                 ),
                 (
                     "estoque/safras.csv",
