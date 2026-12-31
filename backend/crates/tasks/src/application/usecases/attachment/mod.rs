@@ -1,6 +1,8 @@
 pub mod get_file;
+pub mod precheck;
 pub mod remove;
 pub mod send;
+pub mod send_staged;
 #[cfg(test)]
 pub(crate) mod test_photo;
 

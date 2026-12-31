@@ -23770,8 +23770,18 @@ export interface components {
             open_to_deliver: number;
         };
         SendAttachmentForm: {
-            /** Format: binary */
-            file: string;
+            /**
+             * Format: binary
+             * @description Required without `upload_id`; never both
+             */
+            file?: string | null;
+            /** @description The name of the file sent in parts; never kept */
+            file_name?: string | null;
+            /**
+             * Format: uuid
+             * @description The file sent in parts with the purpose `tasks_observation_attachment`, in place of `file`
+             */
+            upload_id?: string | null;
         };
         SendContractAttachmentForm: {
             /**
@@ -27963,7 +27973,8 @@ export interface components {
              *     "card_bill_payment", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
              *     `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
              *     attachments, `{ run_id }` for `payroll_run_document`, `{ task_id }` for `tasks_task_file`,
-             *     and `{ request_id, quote_id }` for `procurement_quote_file`
+             *     `{ request_id, quote_id }` for `procurement_quote_file`, and `{ observation_id }` for
+             *     `tasks_observation_attachment`
              */
             target: Record<string, never>;
         };
@@ -27985,7 +27996,7 @@ export interface components {
          *     types and the largest size that route takes.
          * @enum {string}
          */
-        UploadPurpose: "finance_document" | "finance_document_replace" | "finance_contract_attachment" | "finance_partner_contract_attachment" | "finance_service_contract_attachment" | "payroll_run_document" | "tasks_task_file" | "procurement_quote_file";
+        UploadPurpose: "finance_document" | "finance_document_replace" | "finance_contract_attachment" | "finance_partner_contract_attachment" | "finance_service_contract_attachment" | "payroll_run_document" | "tasks_task_file" | "procurement_quote_file" | "tasks_observation_attachment";
         UploadSessionBody: {
             data: components["schemas"]["UploadSessionData"];
         };
@@ -59919,13 +59930,22 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description One part `file`: a photo (JPEG, PNG, or WebP, up to 10 MB) or a video (MP4, MOV, or WebM, up to 60 MB), told apart by its bytes; its name and type are ignored. One file per request */
+        /** @description One part `file`: a photo (JPEG, PNG, or WebP, up to 10 MB) or a video (MP4, MOV, or WebM, up to 60 MB), told apart by its bytes; its name and type are ignored. One file per request. A file sent in parts goes as the text parts `upload_id` and `file_name` in place of `file` */
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["SendAttachmentForm"];
             };
         };
         responses: {
+            /** @description A file sent in parts whose bytes the observation already has, not removed: that attachment, and nothing new is stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentBody"];
+                };
+            };
             /** @description The attachment, stored with its preview when it is a photo */
             201: {
                 headers: {
@@ -59962,7 +59982,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description With `observation:update`, no such observation in the company (`not_found`) */
+            /** @description With `observation:update`, no such observation in the company (`not_found`), or no such upload of the caller (`not_found` on `upload_id`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -59971,7 +59991,25 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a photo or video, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the observation's photos or videos are full (`attachment_limit`) */
+            /** @description The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload named by `upload_id` ended (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a photo or video, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the observation's photos or videos are full (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`) */
             422: {
                 headers: {
                     [name: string]: unknown;

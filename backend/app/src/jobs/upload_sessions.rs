@@ -138,6 +138,7 @@ async fn report(pool: &PgPool, meter: &UploadMeter) -> Result<(), UseCaseError> 
         file_partner_contracts = window.single_requests(TargetRoute::PartnerContractAttachments),
         file_service_contracts = window.single_requests(TargetRoute::ServiceContractAttachments),
         file_payroll_runs = window.single_requests(TargetRoute::PayrollRunDocuments),
+        file_observations = window.single_requests(TargetRoute::ObservationAttachments),
         "upload part pool"
     );
     Ok(())

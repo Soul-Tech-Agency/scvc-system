@@ -61,7 +61,9 @@ fn company_kinds(purpose: UploadPurpose) -> &'static [CompanyKind] {
         | UploadPurpose::FinancePartnerContractAttachment => finance::COMPANY_KINDS,
         UploadPurpose::FinanceServiceContractAttachment => finance::SERVICE_COMPANY_KINDS,
         UploadPurpose::PayrollRunDocument => payroll::COMPANY_KINDS,
-        UploadPurpose::TasksTaskFile => tasks::COMPANY_KINDS,
+        UploadPurpose::TasksTaskFile | UploadPurpose::TasksObservationAttachment => {
+            tasks::COMPANY_KINDS
+        }
         UploadPurpose::ProcurementQuoteFile => procurement::COMPANY_KINDS,
     }
 }
@@ -75,7 +77,8 @@ pub struct UploadOpenInput {
     /// "card_bill_payment", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
     /// `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
     /// attachments, `{ run_id }` for `payroll_run_document`, `{ task_id }` for `tasks_task_file`,
-    /// and `{ request_id, quote_id }` for `procurement_quote_file`
+    /// `{ request_id, quote_id }` for `procurement_quote_file`, and `{ observation_id }` for
+    /// `tasks_observation_attachment`
     #[schema(value_type = Object)]
     target: serde_json::Value,
     #[schema(minimum = 1, maximum = 62_914_560, example = 7_340_032)]

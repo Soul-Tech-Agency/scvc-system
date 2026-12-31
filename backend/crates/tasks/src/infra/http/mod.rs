@@ -44,6 +44,7 @@ use crate::application::usecases::area::update::UpdateAreaUseCase;
 use crate::application::usecases::attachment::get_file::GetAttachmentFileUseCase;
 use crate::application::usecases::attachment::remove::RemoveAttachmentUseCase;
 use crate::application::usecases::attachment::send::SendAttachmentUseCase;
+use crate::application::usecases::attachment::send_staged::SendStagedAttachmentUseCase;
 use crate::application::usecases::daily_report::get::GetDailyReportUseCase;
 use crate::application::usecases::labels::{Labels, Responsible};
 use crate::application::usecases::observation::get::GetObservationUseCase;
@@ -361,6 +362,7 @@ struct UseCases {
     get_observation: GetObservationUseCase,
     update_observation: UpdateObservationUseCase,
     send_attachment: SendAttachmentUseCase,
+    send_staged_attachment: SendStagedAttachmentUseCase,
     get_attachment_file: GetAttachmentFileUseCase,
     remove_attachment: RemoveAttachmentUseCase,
     register_routine: RegisterRoutineUseCase,
@@ -392,6 +394,8 @@ pub fn router(
     let timeline = Arc::new(PgTaskTimelineRepository::new(pool.clone()));
     let files = Arc::new(PgTaskFileRepository::new(pool.clone()));
     let unit_of_work: Arc<dyn UnitOfWork> = Arc::new(PgUnitOfWork::new(pool));
+    let send_attachment =
+        SendAttachmentUseCase::new(lookups.clone(), observations.clone(), file_storage.clone());
 
     let usecases = UseCases {
         register_area: RegisterAreaUseCase::new(areas.clone(), unit_of_work.clone()),
@@ -427,7 +431,7 @@ pub fn router(
             lookups.clone(),
             files.clone(),
             file_storage.clone(),
-            uploads,
+            uploads.clone(),
         ),
         get_task_file: GetTaskFileUseCase::new(
             lookups.clone(),
@@ -447,11 +451,8 @@ pub fn router(
             observations.clone(),
             unit_of_work.clone(),
         ),
-        send_attachment: SendAttachmentUseCase::new(
-            lookups.clone(),
-            observations.clone(),
-            file_storage.clone(),
-        ),
+        send_staged_attachment: SendStagedAttachmentUseCase::new(send_attachment.clone(), uploads),
+        send_attachment,
         get_attachment_file: GetAttachmentFileUseCase::new(
             lookups.clone(),
             observations.clone(),

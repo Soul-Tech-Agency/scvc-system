@@ -382,6 +382,10 @@ fn api_routes(
             Arc::new(StaffEmployeeDirectory::new(pool.clone())),
         )),
     );
+    prechecks.insert(
+        UploadPurpose::TasksObservationAttachment,
+        Arc::new(tasks::observation_attachment_precheck(pool.clone())),
+    );
 
     prechecks.insert(
         UploadPurpose::ProcurementQuoteFile,
@@ -897,6 +901,7 @@ mod tests {
     mod note_purchase_link;
     mod note_recipients;
     mod note_tickets;
+    mod observation_files_in_parts;
     mod old_exits;
     mod partner_incomplete;
     mod partner_purge_blocks;
