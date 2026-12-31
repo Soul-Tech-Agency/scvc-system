@@ -14,7 +14,7 @@ While something waits for a person, everyone who can act on it or follow it sees
 
 ## The summary
 
-`GET /scale-reviews/summary` (`ticket:read`) answers `{ removals, changes, reasons_pending, months_closed, awaiting_links, rejected, possible_duplicates, can_decide }`:
+`GET /scale-reviews/summary` (`ticket:read`) answers `{ removals, changes, reasons_pending, months_closed, awaiting_links, rejected, possible_duplicates, awaiting_approval, single_discounts, ticket_ids, can_decide }`:
 
 | Field | Counts |
 |---|---|
@@ -25,6 +25,9 @@ While something waits for a person, everyone who can act on it or follow it sees
 | `awaiting_links` | tickets of the whole company, in any period, waiting for a link |
 | `rejected` | tickets of the whole company, in any period, refused by the stock, without the possible duplicates: those wait for a check, not for a correction, and are a line of the Tickets page and a notice of their own (3.3); and without the ones in `months_closed`: those need no correction |
 | `possible_duplicates` | tickets of the whole company, in any period, that wait for a person because of another of the same load (`ticket-do-not-post.md`) |
+| `awaiting_approval` | manual tickets that wait for an approval (`ticket-manual.md`) |
+| `single_discounts` | tickets with one discount or none that nobody checked (`ticket.md`, Descontos) |
+| `ticket_ids` | not a count: for each count, the ids of its tickets, at most the 200 newest. The bell tells a new ticket from one that stayed by them, when the list has as many as the count (3.3, "Som dos avisos") |
 | `can_decide` | not a count: whether the person can decide the reviews (owner or `ticket:update`) |
 
 The shell asks for it when the App layout loads (grain merchant companies only, with `ticket:read`; the bell and the sidebar counter share the one request), when the window gets focus, every 30 seconds (promised to the user, 2026-12-29; in a hidden tab every 60, and only with "Som dos avisos" on, so that it can sound: user, 2026-12-27; once the session has ended it stops), and after anything saved that changes a ticket, a review, or the link of a code. A failed read is said inside the bell, with "Tentar de novo" (3.3), so an open bell never says "Nenhum aviso." without knowing it; a 403 or a 404 draws nothing.

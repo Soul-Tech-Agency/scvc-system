@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import type { AppNotice } from "@/components/shared/notice-source";
-import { GATHER_MS, holdTurn, inTurn, isUnknown, type Heard, type Rise } from "@/lib/notice-sound";
+import { GATHER_MS, holdTurn, inTurn, isUnknown, keepHeard, type Heard, type Rise } from "@/lib/notice-sound";
 
 export const NOTICE_TOAST_MS = 8_000;
 export const NOTICE_TOAST_ACTION = "Ver avisos";
@@ -33,10 +33,7 @@ export function useNoticeToast(notices: AppNotice[], openAt: (noticeId: string) 
     const shown = new Map<string, Heard>();
     const toasts: Array<string | number> = [];
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL);
-    const remember = (entries: Heard[]) => {
-      for (const entry of entries) shown.set(entry.key, entry);
-    };
-    if (channel) channel.onmessage = (event: MessageEvent<Heard[]>) => remember(event.data);
+    if (channel) channel.onmessage = (event: MessageEvent<Heard[]>) => keepHeard(shown, event.data);
 
     const show = async () => {
       if (isGone) return;
@@ -47,7 +44,7 @@ export function useNoticeToast(notices: AppNotice[], openAt: (noticeId: string) 
       const written = new Map(fresh.map(({ noticeId, toastTitle }) => [noticeId, toastTitle]));
       const at = Date.now();
       const entries = fresh.map(({ key, count }) => ({ key, count, at }));
-      remember(entries);
+      keepHeard(shown, entries);
       channel?.postMessage(entries);
       toasts.push(
         toast.warning(toastText(arrived.map(({ id, title }) => written.get(id) ?? title)), {
