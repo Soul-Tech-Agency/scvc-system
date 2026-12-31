@@ -2,13 +2,14 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { components } from "@/lib/api/schema";
 import { notify } from "@/lib/notify";
 import { aMovement, aMovementLine, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { INPUT_PURCHASE_ID, TITLE_ID, anInputPurchase } from "../test/factories";
+import { INPUT_PURCHASE_ID, TITLE_ID, anInputPurchase, anInputPurchaseItem } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { InputPurchasePage } from "./input-purchase-page";
 
@@ -26,7 +27,9 @@ const entry = aMovement({
   lines: [aMovementLine({ product_name: "Diesel S10", quantity: 2_000_000 })],
 });
 
-function serve({ entries }: { entries: () => boolean }) {
+type Purchase = components["schemas"]["InputPurchaseData"];
+
+function serve({ entries, purchase = anInputPurchase() }: { entries: () => boolean; purchase?: Purchase }) {
   const reads = { purchase: 0, movements: 0 };
   server.use(
     http.get("/invoices", ({ response }) =>
@@ -34,7 +37,7 @@ function serve({ entries }: { entries: () => boolean }) {
     ),
     http.get("/input-purchases/{id}", ({ response }) => {
       reads.purchase += 1;
-      return response(200).json({ data: anInputPurchase() });
+      return response(200).json({ data: purchase });
     }),
     http.get("/movements", ({ response }) => {
       reads.movements += 1;
@@ -104,6 +107,19 @@ describe("InputPurchasePage: waiting for the stock", () => {
     await vi.advanceTimersByTimeAsync(12_000);
     expect(reads.movements).toBe(settled.movements);
     expect(reads.purchase).toBe(settled.purchase);
+  });
+
+  it("does not poll for goods that are still to come, however long they take", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const items = [anInputPurchaseItem({ line: 1, missing_quantity: 2_000_000 })];
+    const purchase = anInputPurchase({ awaits_delivery: true, delivery: "awaiting", items });
+    const reads = serve({ entries: () => false, purchase });
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    await screen.findByText(/^Falta receber/);
+    const settled = { ...reads };
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(reads).toEqual(settled);
   });
 
   it("does not ask the stock at all when the member may not read the movements", async () => {
