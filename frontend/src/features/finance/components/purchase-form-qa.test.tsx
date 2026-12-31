@@ -560,7 +560,7 @@ describe("Registrar compra: one more", () => {
     setup();
     server.use(
       http.post("/purchases", ({ response }) =>
-        response(422).json(errorBody("insufficient_stock", "O produtor não tem essa quantidade.")),
+        response(422).json(errorBody("purchase_above_balance", "A compra não pode passar disso.")),
       ),
     );
     renderPage(<PurchaseFormPage />);
@@ -568,7 +568,7 @@ describe("Registrar compra: one more", () => {
     await typeQuantity("100");
     await screen.findByText(/^Lousa usada: R\$/);
     await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outra" })[0] as HTMLElement);
-    expect(await screen.findByText("O produtor não tem essa quantidade.")).toBeInTheDocument();
+    expect(await screen.findByText("A compra não pode passar disso.")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("100");
     expect(screen.queryByText("Compra registrada. Formulário limpo.")).not.toBeInTheDocument();
   });

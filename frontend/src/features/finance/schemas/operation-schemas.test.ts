@@ -241,6 +241,43 @@ describe("a purchase above a fixed-price contract", () => {
   });
 });
 
+describe("a quantity that reads as the producer's balance", () => {
+  const contract = {
+    pricing: "contract" as const,
+    contract: CONTRACT_ID,
+    contractPricing: "fixed" as const,
+    contractPrice: 11_000,
+    boardPrice: null,
+  };
+
+  function sent(
+    quantity: number,
+    available: number | null,
+    overrides: Partial<PurchaseFormInput> = {},
+    remaining: number | null = null,
+  ) {
+    const schema = purchaseFormSchema(() => NOW, null, () => remaining, () => available);
+    return schema.safeParse(input({ quantity, ...overrides })).data?.quantity;
+  }
+
+  it("sends the whole balance, whether the figure was rounded up or down", () => {
+    expect(sent(33_442_800, 33_442_500)).toBe(33_442_500);
+    expect(sent(33_442_200, 33_442_300)).toBe(33_442_300);
+    expect(sent(33_442_200, 33_442_300, contract, 33_442_300)).toBe(33_442_300);
+  });
+
+  it("sends what was typed in every other case", () => {
+    expect(sent(33_443_400, 33_442_500)).toBe(33_443_400);
+    expect(sent(33_442_800, 33_442_500, { unit: "kg" })).toBe(33_442_800);
+    expect(sent(33_442_800, null)).toBe(33_442_800);
+    expect(sent(100, 0)).toBe(100);
+  });
+
+  it("doesn't pass what is left of the contract by some grams", () => {
+    expect(sent(33_442_200, 33_442_300, contract, 33_442_200)).toBe(33_442_200);
+  });
+});
+
 describe("purchasePriceSchema", () => {
   const schema = purchasePriceSchema(sacks(400), () => sacks(300));
 

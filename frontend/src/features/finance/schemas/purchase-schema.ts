@@ -8,6 +8,7 @@ import {
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 import { valueOf } from "@/lib/grain-value";
+import { gramsToSacaHundredths } from "@/lib/units";
 
 import type { RegisterPurchaseBody, UpdatePurchaseBody } from "../api/purchases";
 import type { PurchasePart } from "../lib/commercial";
@@ -93,6 +94,8 @@ export type PurchaseFormInput = PurchasePriceInput & {
   withholdingReason: string;
 };
 
+export type AvailableOf = (input: Pick<PurchaseFormInput, "producer" | "product" | "harvest">) => number | null;
+
 export type PurchaseFormValues = RegisterPurchaseBody;
 
 export type PurchasePriceValues = UpdatePurchaseBody;
@@ -137,6 +140,19 @@ export function pricePerSackOf(input: PurchasePriceInput): number | null {
 export function purchaseValueOf(quantity: NumberFieldValue, price: number | null): number | null {
   if (typeof quantity !== "number" || quantity <= 0 || price === null) return null;
   return valueOf(quantity, price);
+}
+
+export function purchaseQuantityOf<T extends NumberFieldValue>(
+  { quantity, unit }: { quantity: T; unit: ContractQuantityUnit },
+  available: number | null,
+  remaining: number | null,
+): T | number {
+  if (unit !== "sc" || typeof quantity !== "number" || quantity <= 0 || available === null || available <= 0) {
+    return quantity;
+  }
+  const readsAsBalance = gramsToSacaHundredths(quantity) === gramsToSacaHundredths(available);
+  const wouldPassContract = remaining !== null && quantity <= remaining && available > remaining;
+  return readsAsBalance && !wouldPassContract ? available : quantity;
 }
 
 export function aboveContractOf(
@@ -290,6 +306,7 @@ export function purchaseFormSchema(
   now: () => number,
   held: SentMoment | null = null,
   remainingOf: RemainingOf = () => null,
+  availableOf: AvailableOf = () => null,
 ) {
   return z
     .object({
@@ -318,12 +335,13 @@ export function purchaseFormSchema(
       if (values.producer === null) add(["producer"], PURCHASE_MESSAGES.producer);
       if (values.product === null) add(["product"], PURCHASE_MESSAGES.product);
       if (values.harvest === null) add(["harvest"], PURCHASE_MESSAGES.harvest);
-      const quantity = values.quantity;
+      const remaining = remainingOf(values.pricing === "contract" ? values.contract : null);
+      const quantity = purchaseQuantityOf(values, availableOf(values), remaining);
       if (quantity === null) add(["quantity"], QUANTITY_MESSAGES.required);
       else if (isInvalidNumber(quantity)) add(["quantity"], quantity.invalid);
       else if (quantity <= 0) add(["quantity"], QUANTITY_MESSAGES.positive);
       const moment = held ?? sentMoment(values, now(), add);
-      const price = { ...values, above: aboveContractOf(values, quantity, remainingOf(values.contract)) };
+      const price = { ...values, above: aboveContractOf(values, quantity, remaining) };
       for (const issue of priceIssues(price, PURCHASE_MESSAGES.noBoardPrice)) {
         if (moment || issue.path[0] !== "boardPrice") add(issue.path, issue.message);
       }

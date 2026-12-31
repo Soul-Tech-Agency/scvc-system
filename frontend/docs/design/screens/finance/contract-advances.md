@@ -150,7 +150,7 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 
 ## 3. Estornar um adiantamento (slice 3)
 
-`ConfirmDialog` `simple`, destructive, required `reason` "Motivo do estorno" ("Informe o motivo do estorno."), focus on "Cancelar".
+`ConfirmDialog` `simple`, destructive, required `reason` "Motivo do estorno", with "Obrigatório, pelo menos 10 caracteres." under it ("Escreva o motivo do estorno (pelo menos 10 caracteres)." when empty), focus on "Cancelar".
 
 - Title "Estornar o adiantamento de R$ 20.000,00?"; text "O lançamento de 05/02/2027 sai da conta Banco Exemplo. O adiantamento fica no histórico como Estornado." Buttons "Cancelar", "Estornar adiantamento"; pending "Estornando…".
 - With a live deduction or devolução: the button is `aria-disabled` with the line under it "Desfaça os abatimentos e as devoluções deste adiantamento antes." The API's 422 shows the same in the dialog if it happens meanwhile.

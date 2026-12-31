@@ -63,11 +63,6 @@ const changed: Refusal = {
   field: "over_contract_quantity",
 };
 const onlyAbove: Refusal = { status: 422, code: "invalid", message: ONLY_ABOVE, field: "price_per_sack" };
-const negative: Refusal = {
-  status: 422,
-  code: "negative_balance_unconfirmed",
-  message: "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.",
-};
 const lost: Refusal = { status: 0, code: "", message: "" };
 
 function leaving(count: number, overrides: Partial<Contract> = {}): Contract {
@@ -373,19 +368,6 @@ describe("Registrar compra: the sacks above a fixed-price contract", () => {
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).not.toHaveProperty("price_per_sack");
     expect(bodies[1]).not.toHaveProperty("over_contract_quantity");
-  });
-
-  it("asks the negative balance and the contract once each", async () => {
-    const { bodies } = setup({ refusals: [negative, over] });
-    await openForm("400");
-    await typePriceAbove("12000");
-    await register();
-    await userEvent.click(await screen.findByRole("button", { name: "Lançar assim" }));
-    await question(ABOVE);
-    await confirm();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/comercial/compras/${PURCHASE_ID}`));
-    expect(bodies).toHaveLength(3);
-    expect(bodies[2]).toEqual({ ...bodies[0], confirm_negative_balance: true, confirm_over_contract: true });
   });
 
   it("asks for the price when it is erased", async () => {

@@ -15,7 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -41,7 +41,7 @@ export type ConfirmDialogProps = {
   confirmText?: string;
   confirmTextLabel?: string;
   ignoreAccents?: boolean;
-  reason?: { label: string; required: string; field?: string };
+  reason?: { label: string; required: string; field?: string; help?: string };
   onConfirm: (reason: string) => unknown;
   codes?: readonly string[];
   codeHints?: Partial<Record<string, ReactNode | ((error: unknown) => ReactNode)>>;
@@ -219,14 +219,20 @@ export function ConfirmDialog({
               readOnly={pending}
               aria-required
               aria-invalid={reasonError !== null || undefined}
-              aria-describedby={reasonError !== null ? `${inputId}-reason-error` : undefined}
+              aria-describedby={
+                reasonError !== null ? `${inputId}-reason-error` : reason.help ? `${inputId}-reason-help` : undefined
+              }
               className="max-h-40"
               onChange={(event) => {
                 setReasonText(event.target.value);
                 setReasonError(null);
               }}
             />
-            {reasonError !== null ? <FieldErrorMessage id={`${inputId}-reason-error`} message={reasonError} /> : null}
+            {reasonError !== null ? (
+              <FieldErrorMessage id={`${inputId}-reason-error`} message={reasonError} />
+            ) : reason.help ? (
+              <FieldDescription id={`${inputId}-reason-help`}>{reason.help}</FieldDescription>
+            ) : null}
           </Field>
         ) : null}
         {error ? (

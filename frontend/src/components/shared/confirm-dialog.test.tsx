@@ -503,6 +503,16 @@ describe("ConfirmDialog with a reason", () => {
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith("Cadastro repetido.");
   });
 
+  it("describes the field with the help, until the message of a refusal takes its place", async () => {
+    render(<Harness onConfirm={vi.fn()} reason={{ ...reason, help: "Pelo menos 10 caracteres." }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    const field = screen.getByRole("textbox", { name: "Motivo" });
+    expect(field).toHaveAccessibleDescription("Pelo menos 10 caracteres.");
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+    expect(field).toHaveAccessibleDescription("Informe o motivo.");
+    expect(screen.queryByText("Pelo menos 10 caracteres.")).not.toBeInTheDocument();
+  });
+
   it("shows no field and gives nothing when no reason is asked", async () => {
     const onConfirm = vi.fn();
     render(<Harness onConfirm={onConfirm} />);

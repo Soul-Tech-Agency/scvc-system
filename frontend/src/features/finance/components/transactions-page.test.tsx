@@ -481,13 +481,15 @@ describe("TransactionsPage", () => {
     const dialog = await screen.findByRole("alertdialog");
     const confirm = within(dialog).getByRole("button", { name: "Estornar" });
     const reason = within(dialog).getByRole("textbox", { name: "Motivo do estorno" });
+    const help = "Obrigatório, pelo menos 10 caracteres.";
+    expect(reason).toHaveAccessibleDescription(help);
 
     await userEvent.click(confirm);
     expect(reason).toHaveAccessibleDescription(message);
     expect(bodies).toEqual([]);
 
     await giveReason("Errado");
-    expect(reason).not.toHaveAccessibleDescription();
+    expect(reason).toHaveAccessibleDescription(help);
     await userEvent.click(confirm);
     await waitFor(() => expect(reason).toHaveAccessibleDescription(message));
     expect(reason).toHaveFocus();
@@ -555,6 +557,24 @@ describe("TransactionsPage", () => {
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("Este lançamento é de uma baixa: estorne a baixa para removê-lo.");
     expect(alert).toHaveTextContent("Para desfazer este lançamento, estorne a baixa na página da conta.");
+  });
+
+  it("shows the refusal of a closed month inside the dialog, with the reason kept", async () => {
+    const message = "O mês de março de 2026 está fechado.";
+    setup([fee]);
+    server.use(
+      http.delete("/transactions/{id}", ({ response }) => response(422).json(errorBody("period_closed", message))),
+    );
+    const error = vi.spyOn(notify, "error");
+    renderPage(<TransactionsPage />);
+    const menu = await openMenu("Tarifa bancária");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await giveReason("Digitada duas vezes.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("textbox", { name: "Motivo do estorno" })).toHaveValue("Digitada duas vezes.");
+    expect(error).not.toHaveBeenCalled();
   });
 
   it("closes the page without transaction:read", () => {

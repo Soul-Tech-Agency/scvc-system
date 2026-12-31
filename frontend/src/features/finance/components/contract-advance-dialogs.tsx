@@ -44,7 +44,7 @@ import {
 import { contractTitle, kindOfContract } from "../lib/contracts";
 import { isNotFound } from "../lib/page-errors";
 import { contractPath } from "../lib/paths";
-import { REVERSAL_REASON } from "../lib/reversal-reason";
+import { EXPLAINED_REVERSAL_REASON } from "../lib/reversal-reason";
 import { usePoliteText } from "../lib/use-polite-text";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import {
@@ -316,7 +316,7 @@ export function ReverseAdvanceDialog({
       description={target ? reverseAdvanceDescription(target) : ""}
       confirmLabel={ADVANCE_TEXTS.reverseConfirm}
       pendingLabel={ADVANCE_TEXTS.reversing}
-      reason={REVERSAL_REASON}
+      reason={EXPLAINED_REVERSAL_REASON}
       codes={["conflict", "contract_advance_in_use", "invalid", PERIOD_CLOSED]}
       codeHints={{
         conflict: (

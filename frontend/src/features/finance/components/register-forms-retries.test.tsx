@@ -114,7 +114,7 @@ const purchase: RegisterCase = {
   cached: purchaseKeys.detail(PURCHASE_ID),
   list: "/comercial/compras",
   another: "Registrar e adicionar outra",
-  confirmation: { flag: "confirm_negative_balance", code: "negative_balance_unconfirmed", button: "Lançar assim" },
+  confirmation: { flag: "confirm_over_contract", code: "allocation_over_contract", button: "Lançar assim mesmo" },
   refreshed: [purchaseKeys.all, titleKeys.all, contractKeys.all, stockBalanceKeys.all],
   serve: () => {
     servePartners([aPartner({ id: PRODUCER_ID, name: "João da Silva", types: ["producer"] })]);
