@@ -171,6 +171,37 @@ describe("InputPurchaseCreateView", () => {
     });
   };
 
+  it("takes the request's new kilos as kilos, even over typed packages", async () => {
+    const { queryClient } = setup({ quantity: "800", unit: "kilogram", item: "Semente" });
+    serveProducts([
+      aProduct({ id: DIESEL_ID, name: "Semente Exemplo", category: "seed", subcategory: "soybean", package_grams: 20_000 }),
+      aProduct({ id: "bigger", name: "Semente Maior", category: "seed", subcategory: "soybean", package_grams: 25_000 }),
+    ]);
+    const kilos = await screen.findByRole("textbox", { name: "Quantidade do item 1" });
+    const packages = screen.getByRole("textbox", { name: /^Embalagens de 20\skg do item 1/ });
+    await userEvent.clear(packages);
+    await userEvent.type(packages, "30");
+    expect(kilos).toHaveValue("600");
+    serveRequest(
+      bought({
+        version: 9,
+        quantity: "900",
+        unit: "kilogram",
+        item: "Semente",
+        choice: aChoice({ quote_id: null, store_name: "Posto Um", amount: 52000 }),
+      }),
+    );
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-12") });
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Usar os valores novos" }));
+    expect(kilos).toHaveValue("900");
+    await userEvent.click(screen.getByRole("combobox", { name: "Produto do item 1" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Semente Maior/ }));
+    expect(kilos).toHaveValue("900");
+    expect(screen.getByRole("textbox", { name: /^Embalagens de 25\skg do item 1/ })).toHaveValue("36");
+  });
+
   it("keeps the due date the clerk typed when he takes the new values", async () => {
     const { queryClient } = setup({ quantity: "2.5", unit: "liter" });
     const due = await screen.findByRole("textbox", { name: "Vencimento da parcela 1" });

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Plus, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -53,7 +53,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
-import { formatQuantity, parseQuantity, productUnitSymbol, type QuantityUnit } from "@/lib/units";
+import { formatQuantity, parseQuantity, productUnitSymbol, quantityDecimalsMessage, type QuantityUnit } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
@@ -235,6 +235,52 @@ function itemIndexOf(field: string | null): number | null {
 
 type PurchaseForm = UseFormReturn<InputPurchaseFormInput, unknown, InputPurchaseFormValues>;
 
+function PackagesField({
+  id,
+  label,
+  value,
+  hasQuantity,
+  describedBy,
+  onChange,
+  onBlur,
+}: {
+  id: string;
+  label: ReactNode;
+  value: number | null;
+  hasQuantity: boolean;
+  describedBy: string | undefined;
+  onChange: (value: number | null) => void;
+  onBlur: (event: FocusEvent<HTMLInputElement>) => void;
+}) {
+  const [refused, setRefused] = useState<string | null>(null);
+  if (refused !== null && hasQuantity) setRefused(null);
+  const invalid = refused !== null;
+  const errorId = `${id}-error`;
+  return (
+    <Field data-invalid={invalid || undefined} className="mt-2">
+      <FieldLabel htmlFor={id}>
+        <FieldLabelText label={label} optional />
+      </FieldLabel>
+      <NumberTextInput
+        id={id}
+        inputMode="numeric"
+        className="text-right tabular-nums"
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? errorId : describedBy}
+        value={refused ?? (value === null ? "" : String(value))}
+        sanitize={(text) => text.replace(/[^\d.,]/g, "")}
+        onChange={(text) => {
+          const whole = !/[.,]/.test(text);
+          setRefused(whole ? null : text);
+          onChange(whole && text !== "" ? Number(text) : null);
+        }}
+        onBlur={onBlur}
+      />
+      {invalid ? <FieldErrorMessage id={errorId} message={quantityDecimalsMessage("un")} /> : null}
+    </Field>
+  );
+}
+
 function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | null }) {
   const helpId = useId();
   const totalId = useId();
@@ -256,12 +302,12 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
   const describedBy = (base: string | undefined, ...extra: string[]) =>
     [base, ...extra].filter(Boolean).join(" ") || undefined;
 
-  const typePackages = (index: number, packageGrams: number, text: string) => {
-    const grams = text === "" ? null : Number(text) * packageGrams;
+  const typePackages = (index: number, packageGrams: number, packages: number | null) => {
+    const grams = packages === null ? null : packages * packageGrams;
     if (grams !== null && !Number.isSafeInteger(grams)) return;
     form.setValue(`items.${index}.fromPackages`, grams !== null);
     form.setValue(`items.${index}.quantity`, grams, { shouldDirty: true, shouldValidate: grams !== null });
-    setSpoken(grams === null ? "" : formatQuantity(grams, "kg"));
+    setSpoken(grams === null ? "" : `Item ${index + 1}: ${formatQuantity(grams, "kg")}`);
   };
 
   const leavePackages = (index: number) => {
@@ -296,7 +342,9 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
             if (unit !== item.unit || (item.fromPackages && packageGrams !== item.packageGrams)) {
               form.setValue(`items.${index}.unit`, unit);
               form.setValue(`items.${index}.quantity`, null);
-              if (item.fromPackages && unit) setSpoken(INPUT_PURCHASE_FORM_TEXTS.quantityCleared);
+              if (item.fromPackages && unit) {
+                setSpoken(`Item ${index + 1}: ${INPUT_PURCHASE_FORM_TEXTS.quantityCleared}`);
+              }
             }
             form.setValue(`items.${index}.packageGrams`, packageGrams);
             field.onChange(next);
@@ -364,29 +412,24 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
           }
         />
         {unit && packageGrams ? (
-          <Field className="mt-2">
-            <FieldLabel htmlFor={packagesId}>
-              <FieldLabelText
-                label={
-                  <>
-                    {`Embalagens de ${formatQuantity(packageGrams, "kg")}`}{" "}
-                    <span className="sr-only">{`do item ${index + 1}`}</span>
-                  </>
-                }
-                optional
-              />
-            </FieldLabel>
-            <NumberTextInput
-              id={packagesId}
-              inputMode="numeric"
-              className="text-right tabular-nums"
-              aria-describedby={perPackage === null ? undefined : perPackageId}
-              value={packages === null ? "" : String(packages)}
-              sanitize={(text) => text.replace(/\D/g, "")}
-              onChange={(text) => typePackages(index, packageGrams, text)}
-              onBlur={rowBlur(() => leavePackages(index), live(index))}
-            />
-          </Field>
+          <PackagesField
+            id={packagesId}
+            label={
+              <>
+                {`Embalagens de ${formatQuantity(packageGrams, "kg")}`}{" "}
+                <span className="sr-only">{`do item ${index + 1}`}</span>
+              </>
+            }
+            value={packages}
+            hasQuantity={item?.quantity != null}
+            describedBy={perPackage === null ? undefined : perPackageId}
+            onChange={(next) => typePackages(index, packageGrams, next)}
+            onBlur={(event) => {
+              if (event.relatedTarget?.getAttribute("name") !== `items.${index}.quantity`) {
+                rowBlur(() => leavePackages(index), live(index))();
+              }
+            }}
+          />
         ) : null}
         {perUnit !== null && unit ? (
           <p id={perUnitId} className="text-sm text-muted-foreground">
@@ -898,8 +941,10 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         form.setValue(`items.${line}.product`, null, typed);
         form.setValue(`items.${line}.unit`, null, typed);
         form.setValue(`items.${line}.quantity`, null, typed);
+        form.setValue(`items.${line}.fromPackages`, false);
       } else if (next.quantityText !== preset.quantityText) {
         form.setValue(`items.${line}.quantity`, stockQuantity(next, form.getValues(`items.${line}.unit`)), typed);
+        form.setValue(`items.${line}.fromPackages`, false);
       }
       form.setValue(`items.${line}.cost`, next.amount, typed);
     }
