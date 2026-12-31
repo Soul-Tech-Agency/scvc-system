@@ -129,7 +129,7 @@ A new section **"Salário lançado"** on `/funcionarios/{id}`, after "Trabalho" 
 
 **Stop and resume (user, 2026-12-29).** With `employee_payment:create`, on an employee with a salary and not terminated, next to "Ver pagamentos":
 
-- "Parar de lançar" (not shown while stopped with no end) opens the dialog "Parar de lançar o salário": "Mês do salário" (current month), "Até quando" (`RadioGroup`: "Deste mês em diante", the default, or "Só este mês"), "Motivo" (required, with "Não escreva sobre doença ou saúde."), and the list of the unpaid months that leave Contas a pagar, updated as the month changes, with "Mês com algum pagamento fica como está."
+- "Parar de lançar" (not shown while stopped with no end) opens the dialog "Parar de lançar o salário": "Mês do salário" (current month), "Até quando" (`RadioGroup`: "Deste mês em diante", the default, or "Só este mês"), "Motivo" (required, with "Não escreva sobre doença ou saúde."), and the list of the unpaid months that leave Contas a pagar, each with what is open in its bill (already without its vales), updated as the month changes, with "Mês com algum pagamento fica como está."
 - "Voltar a lançar" (shown while a month from the previous one on is stopped) opens the dialog with "Primeiro mês do salário" and says that the stopped months before it are not launched.
 - Each stop is a line under the header: "Salário parado a partir de 11/2026. Motivo: …", "Salário de 11/2026 parado. Motivo: …" or "Salário parado de 11/2026 a 12/2026. Motivo: …". A month canceled by it says "Cancelada: salário parado".
 

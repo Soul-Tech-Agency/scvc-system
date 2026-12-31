@@ -78,8 +78,18 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
   const signInHref = withReturnPath(SIGN_IN_PATH, returnPath);
 
   useLayoutEffect(() => {
-    const since = flow?.typed ? flow.codeRequestedAt : typedAt.current;
-    if (since !== null && Date.now() - since >= TYPED_KEPT_MS) setFlow(flow && { ...flow, typed: undefined });
+    const sentAt = flow?.typed ? flow.codeRequestedAt : null;
+    const forgetSince = (since: number | null) => {
+      if (since !== null && Date.now() - since >= TYPED_KEPT_MS) setFlow(flow && { ...flow, typed: undefined });
+    };
+    const shownAgain = () => forgetSince(Math.max(sentAt ?? 0, typedAt.current ?? 0) || null);
+    forgetSince(sentAt ?? typedAt.current);
+    window.addEventListener("pageshow", shownAgain);
+    document.addEventListener("visibilitychange", shownAgain);
+    return () => {
+      window.removeEventListener("pageshow", shownAgain);
+      document.removeEventListener("visibilitychange", shownAgain);
+    };
   }, [flow, setFlow]);
 
   const duplicateHint = (type: string) =>
@@ -115,6 +125,7 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
     );
 
   const onSubmit = async (values: SignUpValues) => {
+    typedAt.current = Date.now();
     const { email: typedEmail, ...rest } = values;
     const byWhatsApp = typedEmail === null || values.confirmation_channel === "whatsapp";
     try {
