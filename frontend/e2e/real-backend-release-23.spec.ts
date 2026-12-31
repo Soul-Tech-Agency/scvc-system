@@ -133,7 +133,7 @@ test("keeps a closed contract's signed copy from a member, in a new tab and in a
     (await api<{ attachments: { removed_at: string | null }[] }>(world, "get", `/contracts/${contract.id}`)).attachments.filter(
       (each) => each.removed_at === null,
     ).length;
-  const menu = (tab: Page) => tab.getByRole("button", { name: "Ações da via contrato.pdf" });
+  const menu = (tab: Page) => tab.getByRole("button", { name: /^Ações da via contrato-\d+-\d{4}-1\.pdf$/ });
   const sentence = "Este contrato está encerrado. Só o dono pode remover a via assinada, pela tela do contrato.";
   const note = "Contrato encerrado: só o dono remove uma via assinada.";
 
@@ -182,7 +182,7 @@ test("keeps a closed contract's signed copy from a member, in a new tab and in a
   await menu(page).click();
   await page.getByRole("menuitem", { name: "Remover" }).click();
   const owners = page.getByRole("alertdialog", { name: "Remover esta via?" });
-  await expect(owners).toContainText("O contrato está encerrado. O arquivo contrato.pdf é apagado de vez");
+  await expect(owners).toContainText(/O contrato está encerrado\. O arquivo contrato-\d+-\d{4}-1\.pdf é apagado de vez/);
   await checkAccessible(page);
   await both(page, "via-dono-confirma");
   await owners.getByRole("button", { name: "Remover", exact: true }).click();
