@@ -744,6 +744,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                     .refused(actor, changes, &request, Some(stored.id()), PERIOD_CLOSED)
                     .await;
             }
+            let refusal = changes.clone();
             changes
                 .periods
                 .push(PeriodTouch::month(company_id, stored.reference_month()));
@@ -768,13 +769,30 @@ impl ChangeScheduledSalaryAmountUseCase {
                 },
                 &mut changes,
             )?;
-            count_again(
+            let counted = count_again(
                 &self.repositories,
                 actor,
                 stored.employee_id(),
                 &mut changes,
             )
-            .await?;
+            .await;
+            let code = match counted {
+                Ok(()) => None,
+                Err(UseCaseError::Domain(DomainError::Rule { code, .. }))
+                    if code == DEDUCTIONS_EXCEED =>
+                {
+                    Some(code)
+                }
+                Err(error) => return Err(error),
+            };
+            let touched: Vec<NaiveDate> = changes.periods.iter().map(|touch| touch.month).collect();
+            let closed = closed_months(&self.repositories, company_id, &touched).await?;
+            let code = code.or((!closed.is_empty()).then_some(PERIOD_CLOSED));
+            if let Some(code) = code {
+                return self
+                    .refused(actor, refusal, &request, Some(stored.id()), code)
+                    .await;
+            }
         }
         changes.events.push(EventEnvelope::new(
             actor,

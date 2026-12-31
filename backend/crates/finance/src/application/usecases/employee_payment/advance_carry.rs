@@ -10,13 +10,17 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::unit_of_work::{AdvanceCarryChange, Changes, Stored};
-use crate::application::usecases::Repositories;
 use crate::application::usecases::period_lock::{closed_months, due_months};
+use crate::application::usecases::{Repositories, brl, rule};
 use crate::enterprise::entities::employee_payment::{Deduction, EmployeePayment};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::services::advance_carry::{CarryAdvance, CarrySalary, carry};
+use crate::enterprise::value_objects::calendar::format_month;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::salary_line::{
+    DEDUCTIONS_EXCEED, SalaryLine, SalaryLineKind,
+};
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// Whether a new advance goes on to the next months. On only after the version that reads the parts
@@ -43,8 +47,9 @@ pub async fn carried_into(
 }
 
 /// Over what `changes` already leaves, puts in it the salaries, bills and advances whose parts
-/// changed. A salary with a payment, or of a closed month, keeps what it took. Nothing changes for
-/// an employee without an advance that goes on.
+/// changed. A salary with a payment, or of a closed month, keeps what it took; when the act itself
+/// writes one, its months go with it, so the closed one refuses. Nothing changes for an employee
+/// without an advance that goes on.
 pub async fn count_again(
     repositories: &Repositories,
     actor: &Actor,
@@ -166,6 +171,21 @@ pub async fn count_again(
             taken: advance.takes().collect(),
         })
         .collect();
+    for (salary, open) in scheduled.iter().zip(&salaries) {
+        let held: i64 = counted
+            .iter()
+            .filter(|advance| advance.stopped)
+            .flat_map(|advance| &advance.taken)
+            .filter(|take| take.salary_id == salary.id())
+            .map(|take| take.amount)
+            .sum();
+        if let Some(left) = open.left
+            && held > 0
+            && held >= left
+        {
+            return Err(no_room(actor, salary, held - left + 1));
+        }
+    }
     let takes = carry(&salaries, &counted);
     let own_month: HashMap<Uuid, Deduction> = advances
         .iter()
@@ -216,6 +236,16 @@ pub async fn count_again(
     let mut written_payments = Vec::new();
     let mut written_titles = Vec::new();
     for (salary, counted) in scheduled.iter().zip(&salaries) {
+        if counted.left.is_none()
+            && before.contains_key(&salary.id())
+            && changes
+                .employee_payments
+                .iter()
+                .any(|change| change.entity().id() == salary.id())
+            && let Some((_, touches)) = unpaid.get(&salary.id())
+        {
+            changes.periods.extend(touches.iter().copied());
+        }
         let (Some(left), Some((title, touches))) = (counted.left, unpaid.get(&salary.id())) else {
             continue;
         };
@@ -274,6 +304,33 @@ pub async fn count_again(
     }
     changes.advance_carry = Some(change);
     Ok(())
+}
+
+/// What a stopped advance took off a salary would leave it for good, because no other month takes it:
+/// the deductions pass by `excess` what fits beside it.
+fn no_room(actor: &Actor, salary: &EmployeePayment, excess: i64) -> UseCaseError {
+    let month = format_month(salary.reference_month());
+    let why = "tem vale que não passa para outro mês";
+    if !actor.has("employee_payment:read") {
+        return rule(
+            DEDUCTIONS_EXCEED,
+            &format!("O salário de {month} já {why}. Os descontos passam do que cabe nele."),
+        );
+    }
+    let deducted: i64 = salary
+        .lines()
+        .iter()
+        .filter(|line| line.kind() == SalaryLineKind::Deduct)
+        .map(SalaryLine::amount)
+        .sum();
+    rule(
+        DEDUCTIONS_EXCEED,
+        &format!(
+            "O salário de {month} já {why}. Os descontos passam em {} do que cabe: além do vale, cabem até {}.",
+            brl(excess),
+            brl((deducted - excess).max(0))
+        ),
+    )
 }
 
 /// A payment of the act, as `changes` leaves it.
