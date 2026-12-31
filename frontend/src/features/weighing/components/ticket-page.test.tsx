@@ -460,7 +460,7 @@ describe("TicketPage", () => {
 
     await userEvent.click(within(await findStatus("Recusado pelo estoque")).getByRole("button", { name: "Relançar no estoque" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.");
+    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: o saldo do parceiro não podia ficar negativo (regra antiga).");
     expect(within(dialog).queryByText("Safra")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
 

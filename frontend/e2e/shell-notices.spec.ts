@@ -40,7 +40,7 @@ test.describe("the bell of the header", () => {
     await expect(notices).toContainText("2 tickets esperam o motivo");
     await expect(notices).toContainText("Ainda não entraram no estoque");
     await expect(notices).toContainText("Precisam de correção");
-    await expect(notices).toContainText("3 tickets entram sozinhos depois");
+    await expect(notices).toContainText("Veja o que cada um espera");
     await waitForAnimations(page);
     await expectAccessible(page);
     if (isPhone(page)) {

@@ -213,13 +213,13 @@ describe("the ticket notices in the bell", () => {
     expect(document.querySelector("a a")).toBeNull();
     expect(screen.getByRole("link", { name: /Recusados pelo estoque.*3.*Precisam de correção$/ })).toHaveAttribute(
       "href",
-      "/balanca/tickets?situacao=rejected&periodo=todos",
+      "/balanca/tickets/recusados",
     );
   });
 
   it.each([
-    [1, "1 ticket entra sozinho depois"],
-    [3, "3 tickets entram sozinhos depois"],
+    [1, "Veja o que ele espera"],
+    [3, "Veja o que cada um espera"],
   ])("tells the %i waiting for their month apart from the refused ones", async (months_closed, detail) => {
     serveSummary({ months_closed });
     renderBell(READER);

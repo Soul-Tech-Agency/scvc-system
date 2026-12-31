@@ -22,10 +22,18 @@ configure({ asyncUtilTimeout: 8_000 });
 
 const WAITING =
   "Este ticket é de 10/2026, que está fechado. Nada foi lançado no estoque nem na venda. Quando o mês for reaberto, ele entra sozinho.";
+const HELD =
+  "Este ticket pode ser o refeito do ticket 48210, excluído na balança. Enquanto ninguém decidir o 48210 em «Exclusões», este não entra no estoque.";
 const CLERK = { membership: restrictedTo("ticket:read", "ticket:update") };
 
 const waiting = () =>
   aTicket({ stock_status: "rejected", stock_rejection: "period_closed", closed_month: "2026-10" });
+
+const maybeRedone = (closed_month: string | null) => ({
+  ...waiting(),
+  closed_month,
+  old_ticket_in_review: { ticket_id: "01960000-0000-7000-8000-000000000e01", scale_code: "48210" },
+});
 
 const held = (overrides: Partial<ScaleChange> = {}) =>
   aB3Ticket({
@@ -88,6 +96,33 @@ describe("a ticket of a closed month", () => {
         "Este ticket entra no estoque em instantes. Se ele pode ser o refeito de um ticket excluído na balança, entra depois que o antigo for revisado.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["open", null, HELD, false],
+    ["closed", "2026-10", `${HELD} O mês 10/2026 também está fechado.`, true],
+  ])("names the old ticket that holds it, with the month %s, and leads to its review", async (_state, month, text, closed) => {
+    serveTicket(maybeRedone(month));
+    renderPage(<TicketPage id={TICKET_ID} />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abrir Exclusões" })).toHaveAttribute("href", "/balanca/revisao?aba=exclusoes");
+    expect(screen.queryByText("Reabra o mês para lançar.") !== null).toBe(closed);
+    expect(screen.queryByText(/entra sozinho|em instantes/)).not.toBeInTheDocument();
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("names the old ticket in the review too", async () => {
+    serveSummary();
+    serveScales([aScale()]);
+    serveTickets(() => [maybeRedone("2026-10")]);
+    renderPage(<ScaleReviewPage />, { searchParams: "?aba=mes-fechado" });
+
+    const item = await screen.findByRole("region", { name: "Ticket 48213" });
+    expect(within(item).getByText(`${HELD} O mês 10/2026 também está fechado.`)).toBeInTheDocument();
+    expect(within(item).getByRole("link", { name: "Abrir Exclusões" })).toHaveAttribute(
+      "href",
+      "/balanca/revisao?aba=exclusoes",
+    );
   });
 
   it("is listed in the review with the count of the ones waiting", async () => {

@@ -365,9 +365,22 @@ const RESIDUE_SETTINGS = "na página «Resíduo da limpeza», em Estoque.";
 
 function ResidueText({ ticket, productText }: { ticket: Ticket; productText: string }) {
   const canOpenSettings = useCan("product:read");
+  const canSeeMovements = useCan("movement:read");
   if (ticket.residue) {
-    const { weight_kg, product_name } = ticket.residue;
-    return <p>{`Resíduo gerado: ${kilos(weight_kg)} de ${product_name ?? "um produto removido"}`}</p>;
+    const { weight_kg, product_name, movement_id } = ticket.residue;
+    return (
+      <p>
+        {`Resíduo gerado: ${kilos(weight_kg)} de ${product_name ?? "um produto removido"}`}
+        {canSeeMovements ? (
+          <>
+            {". "}
+            <TextLink href={`/estoque/movimentos/${movement_id}`} className="max-md:py-2">
+              Ver o movimento do resíduo
+            </TextLink>
+          </>
+        ) : null}
+      </p>
+    );
   }
   if (!ticket.residue_skipped) return null;
   return (
@@ -409,7 +422,7 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
   const producer = participantOf(ticket, "producer");
   const product = productCode(ticket);
-  if (waitsForMonth(ticket) && ticket.closed_month) return <WaitingForMonth month={ticket.closed_month} />;
+  if (waitsForMonth(ticket) && ticket.closed_month) return <WaitingForMonth ticket={ticket} />;
   let fix: ReactNode = null;
   let fixIsLink = false;
   if (cause.fix === "product" && product && canLinkProduct) {
@@ -453,7 +466,7 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   return (
     <>
       <p>O estoque não registrou este ticket.</p>
-      <p>{cause.text}</p>
+      {ticket.old_ticket_in_review ? <WaitingForMonth ticket={ticket} /> : <p>{cause.text}</p>}
       {cause.code ? <p className="text-muted-foreground">{`Código: ${cause.code}`}</p> : null}
       {fix || repost ? (
         <Buttons>

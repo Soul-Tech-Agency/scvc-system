@@ -38,8 +38,8 @@ Each is a card of the list in the bell (3.3) and counts as one in the number of 
 | Reviews (Balança) | `can_decide`, and `removals` or `changes` above 0 | both: "Exclusões e alterações para revisar"; only removals: "Exclusão para revisar", "Exclusões para revisar"; only changes: "Alteração para revisar", "Alterações para revisar" | the nonzero counts: "3 exclusões e 1 alteração", "1 exclusão", "2 alterações" | the sum | `/balanca/revisao?aba=exclusoes` when `removals` > 0, else `?aba=alteracoes` |
 | Reasons (Balança) | `can_decide`, and `reasons_pending` above 0 | "Excluído sem motivo", "Excluídos sem motivo" | "1 ticket espera o motivo", "{n} tickets esperam o motivo" | the count | `/balanca/revisao?aba=exclusoes&mostrar=sem-motivo` |
 | Links (Tickets) | `awaiting_links` above 0 | "Aguardando vínculo" | "Ainda não entrou no estoque", "Ainda não entraram no estoque" | the count | `/balanca/tickets?situacao=awaiting_links&periodo=todos` |
-| Rejected (Tickets) | `rejected` above 0 | "Recusado pelo estoque", "Recusados pelo estoque" | "Precisa de correção", "Precisam de correção" | the count | `/balanca/tickets?situacao=rejected&periodo=todos` |
-| Closed month (Tickets) | `months_closed` above 0 | "Esperando o mês reabrir" | "1 ticket entra sozinho depois", "{n} tickets entram sozinhos depois" | the count | `/balanca/revisao?aba=mes-fechado` |
+| Rejected (Tickets) | `rejected` above 0 | "Recusado pelo estoque", "Recusados pelo estoque" | "Precisa de correção", "Precisam de correção" | the count | `/balanca/tickets/recusados` (`refused-loads.md`) |
+| Closed month (Tickets) | `months_closed` above 0 | "Esperando o mês reabrir" | "Veja o que ele espera", "Veja o que cada um espera" (some also wait for the review of an older ticket) | the count | `/balanca/revisao?aba=mes-fechado` |
 | Duplicates (Tickets) | `possible_duplicates` above 0 | "Conferir duplicado" | "Espera uma pessoa para entrar no estoque", "Esperam uma pessoa para entrar no estoque" | the count | `/balanca/tickets?situacao=conferir_duplicado&periodo=todos` |
 
 One more ticket or review in any of them shows the toast and sounds, also when others already wait (3.3, "Som dos avisos"); "Excluído sem motivo" only sounds.
@@ -63,7 +63,7 @@ The notices stay in the bell on `/balanca/revisao` and `/balanca/tickets` too, w
 | [ticket]  Recusados pelo estoque      ( 3 )  > |
 |           Precisam de correção                 |
 | [ticket]  Esperando o mês reabrir     ( 3 )  > |
-|           3 tickets entram sozinhos depois     |
+|           Veja o que cada um espera            |
 +------------------------------------------------+
 ```
 

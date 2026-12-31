@@ -35,7 +35,7 @@ test.describe("Ticket refused by the old balance rule (negative balance of any p
     await relaunch.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: `Relançar o ticket ${seedRefused.scale_code} no estoque?` });
-    await expect(dialog).toContainText("recusado pela regra antiga de saldo; relance o ticket.");
+    await expect(dialog).toContainText("o saldo do parceiro não podia ficar negativo (regra antiga).");
     await dialog.getByRole("button", { name: "Relançar no estoque" }).focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => sent).toBe(1);

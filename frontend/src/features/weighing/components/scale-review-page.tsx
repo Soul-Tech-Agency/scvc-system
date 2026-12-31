@@ -40,13 +40,14 @@ import { changeOf } from "../api/scale-changes";
 import { removalOf, useScaleReviewSummary, type ScaleReviewSummary } from "../api/scale-removals";
 import { useScales } from "../api/scales";
 import { ticketQueryOptions, useTickets, type Ticket, type TicketListParams } from "../api/tickets";
-import { MONTH_REOPENED, REMOVED_IN_CLOSED_MONTH } from "../lib/closed-month";
+import { REMOVED_IN_CLOSED_MONTH } from "../lib/closed-month";
 import { ticketHref } from "../lib/labels";
 import { CHANGE_IN_REVIEW, changeLines, changedLine } from "../lib/scale-change";
 import {
   ACCEPT_LABEL,
   CAME_BACK,
   CHANGE_PROCESSING,
+  CONSUMED_GUIDE,
   KEEP_LABEL,
   OUT_OF_STOCK,
   cameBack,
@@ -271,6 +272,7 @@ function ReviewItem({
                   removal={removal}
                   stockRejection={ticket.stock_rejection}
                   monthClosed={REMOVED_IN_CLOSED_MONTH}
+                  consumedGuide={canUpdate ? CONSUMED_GUIDE : undefined}
                 />
               </>
             ) : null}
@@ -282,7 +284,7 @@ function ReviewItem({
         ) : null}
         {tab === "mes-fechado" ? (
           <div className="flex flex-col gap-2 text-sm">
-            {ticket.closed_month ? <WaitingForMonth month={ticket.closed_month} /> : <p>{MONTH_REOPENED}</p>}
+            <WaitingForMonth ticket={ticket} />
           </div>
         ) : null}
         {tab === "alteracoes" && change ? (
