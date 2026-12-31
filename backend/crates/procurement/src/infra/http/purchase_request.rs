@@ -552,7 +552,7 @@ pub async fn unmark(
     params(("id" = Uuid, Path, description = "The request's id")),
     request_body(
         content = ChooseBody,
-        description = "With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`). `version` (the request's version the client read) is required when the request has a task"
+        description = "With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval. `version` (the request's version the client read) is required when the request has a task"
     ),
     responses(
         (status = 200, description = "The request, `Aguardando aprovação` (`awaiting_approval`), as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
@@ -642,7 +642,7 @@ pub async fn undo_choice(
     tag = "procurement",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The request's id")),
-    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding"),
+    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read"),
     responses(
         (status = 200, description = "The request, `Aprovado` (`approved`), with its `approval`", body = PurchaseRequestBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -687,7 +687,7 @@ pub async fn approve(
     tag = "procurement",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The request's id")),
-    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding"),
+    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read"),
     responses(
         (status = 200, description = "The request, `Não aprovado` (`rejected`), without its choice, with the decision in `approval` (the store and value refused) until a new choice", body = PurchaseRequestBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),

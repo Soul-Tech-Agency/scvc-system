@@ -44,7 +44,7 @@ impl CancelPurchaseRequestUseCase {
         let action = change_action(actor, "cancel", &before, &purchase_request);
         self.repositories
             .requests
-            .save(&purchase_request, &action, &[])
+            .save(&purchase_request, &action)
             .await?;
         purchase_request.saved();
 
@@ -218,7 +218,6 @@ mod tests {
             canceled.cancellation().unwrap().reason(),
             "Não precisa mais"
         );
-        assert!(kit.store.events().is_empty());
     }
 
     #[tokio::test]

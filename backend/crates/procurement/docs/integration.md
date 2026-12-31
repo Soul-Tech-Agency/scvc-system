@@ -16,8 +16,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, and `category` of the products that exist and aren't removed | `inventory::find_products` |
-| `MemberDirectory` | `names(ids)`: the names of the users that exist and aren't removed, for who chose and who decided; `approvers(company_id)`: the user ids of the company's owners and of its members holding `purchase_approval:create`, for the notice of a request waiting for approval | `party::find_user_contacts` (the names only); `party::find_member_contacts` with `party::find_membership` for each member who isn't an owner (his permissions) |
-| `CompanyDirectory` | `name(company_id)`: the company's name, `None` when it is removed, for the notices | `party::find_companies` |
+| `MemberDirectory` | `names(ids)`: the names of the users that exist and aren't removed, for who chose and who decided | `party::find_user_contacts` (the names only) |
 | `TaskDirectory` | `find(company_id, task_ids)`: the `id`, `number`, and `title` of the company's tasks that exist; `responsible_for(company_id, user_id, task_ids)`: which of them the user is a responsible of now, as a member or as the employee whose current record is linked to his account. `procurement` also checks the string `task:read`, which an `app` test finds in `tasks::PERMISSIONS` | `tasks::find_task_summaries`; `tasks::find_task_responsibles` with `staff::find_employee_people` |
 | `ExpensePaymentDirectory` | `payments(company_id, expenses)`: for each expense (`origin` and `origin_id`) with a live account to pay in the company, `Open`, `Partial`, or `Paid` (see The expense in `docs/choosing-and-buying.md`); the others are left out | `finance::find_payable_payments` |
 
@@ -30,12 +29,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 ## Events
 
-**Publishes**
-
-| Event | When | Payload | Consumed by |
-|---|---|---|---|
-| `PurchaseApprovalRequested` | after `choose`, when someone besides whoever chose can approve (see Notices in `docs/choosing-and-buying.md`) | `company_id`, `company_name`, `purchase_request_id`, `number` (the text `012/2026`), `item`, `store_name`, `amount`, `quote_count`, `lowest` (`None` without a quote), `reason`, `chosen_by`, `recipient_ids` | `notification` (tells the approvers) |
-| `PurchaseApprovalDecided` | after `approve` or `reject`, when whoever chose is a user other than whoever decided | `company_id`, `company_name`, `purchase_request_id`, `number`, `item`, `store_name`, `amount`, `decision` (`approved` or `rejected`), `note`, `decided_by`, `recipient_id` | `notification` (tells whoever chose) |
+**Publishes:** none besides `ActionPerformed`.
 
 **Consumes**
 

@@ -635,7 +635,6 @@ fn api_routes(
                 pool.clone(),
                 products.clone(),
                 memberships.clone(),
-                Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(TasksTaskDirectory::new(pool.clone())),
                 Arc::new(FinanceExpensePaymentDirectory::new(pool.clone())),
                 gateways.file_storage.clone(),
@@ -4040,6 +4039,15 @@ mod tests {
                 .iter()
                 .any(|(table, _)| table == "payroll.cost_centers")
         );
+        sqlx::query(
+            "INSERT INTO outbox.events (id, event_type, payload)
+             VALUES ($1, 'PurchaseApprovalRequested', $2)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(json!({ "payload": { "company_id": company_id } }))
+        .execute(&api.pool)
+        .await
+        .unwrap();
 
         let (status, _, requested) = api
             .call(
@@ -4126,6 +4134,14 @@ mod tests {
 
         assert!(rows_of_company(&api.pool, company_id).await.is_empty());
         assert_eq!(rows_of_company(&api.pool, neighbor_id).await, neighbor_rows);
+        let retired_type: (i32, bool) = sqlx::query_as(
+            "SELECT attempts, failed_at IS NOT NULL FROM outbox.events
+             WHERE event_type = 'PurchaseApprovalRequested'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(retired_type, (0, false));
         let (status, _, partners) = api
             .call("GET", "/partners", Some(&token), Some(&neighbor), None)
             .await;
