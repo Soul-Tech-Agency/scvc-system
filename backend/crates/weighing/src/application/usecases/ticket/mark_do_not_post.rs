@@ -72,7 +72,7 @@ fn other_difference(grams: i64) -> UseCaseError {
 fn not_movable() -> UseCaseError {
     rule(
         "exit_not_movable",
-        "Só a saída de um ticket da mesma carga, marcado «Não lançar» e excluído na balança, passa para este ticket.",
+        "Só a saída de um ticket da mesma carga, marcado “Não lançar” e excluído na balança, passa para este ticket.",
     )
 }
 

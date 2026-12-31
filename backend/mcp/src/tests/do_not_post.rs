@@ -292,7 +292,7 @@ async fn undoing_warns_that_the_grain_leaves_twice() {
 async fn a_possible_duplicate_is_posted_only_after_the_person_says_it_is_another_load() {
     let (server, sent) = server().await;
     let repost = crate::do_not_post::REPOST;
-    let warning = "Possível duplicado do ticket 1200, marcado «Não lançar» e excluído na balança.";
+    let warning = "Possível duplicado do ticket 1200, marcado “Não lançar” e excluído na balança.";
 
     let read = call(
         &server,

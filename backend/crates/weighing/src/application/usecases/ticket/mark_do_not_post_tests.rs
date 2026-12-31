@@ -373,7 +373,7 @@ async fn a_ticket_in_the_stock_or_already_marked_is_refused() {
     assert_eq!(code, "ticket_in_stock");
     assert_eq!(
         message,
-        "Desfaça o lançamento do ticket no estoque antes de marcar «Não lançar»."
+        "Desfaça o lançamento do ticket no estoque antes de marcar “Não lançar”."
     );
 }
 

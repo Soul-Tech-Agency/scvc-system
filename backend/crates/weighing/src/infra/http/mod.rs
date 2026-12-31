@@ -4445,7 +4445,7 @@ mod tests {
         assert_eq!(refusal["error"]["code"], "old_ticket_in_review");
         let message = refusal["error"]["message"].as_str().unwrap();
         assert!(
-            message.contains("Revise o ticket 48213 em «Para revisar», na aba «Exclusões»"),
+            message.contains("Revise o ticket 48213 em “Para revisar”, na aba “Exclusões”"),
             "{message}"
         );
         assert_eq!(kept, StatusCode::OK, "{answer}");

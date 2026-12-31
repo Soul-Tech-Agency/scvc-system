@@ -59,7 +59,7 @@ const IN_STOCK_CORRECTION: &str =
     "Desfaça o lançamento do ticket no estoque antes de corrigir este campo.";
 const IN_STOCK_REMOVAL: &str = "Desfaça o lançamento do ticket no estoque antes de removê-lo.";
 const IN_STOCK_MARK: &str =
-    "Desfaça o lançamento do ticket no estoque antes de marcar «Não lançar».";
+    "Desfaça o lançamento do ticket no estoque antes de marcar “Não lançar”.";
 const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
 const IN_STOCK_HARVEST: &str =
     "Desfaça o lançamento do ticket no estoque antes de mudar a safra dele.";
@@ -2310,7 +2310,7 @@ impl Ticket {
         if self.stock.do_not_post.is_some() {
             return Err(rule(
                 "ticket_not_markable",
-                "Este ticket já está marcado «Não lançar».",
+                "Este ticket já está marcado “Não lançar”.",
             ));
         }
         if self.manual().is_some()
@@ -2322,7 +2322,7 @@ impl Ticket {
         {
             return Err(rule(
                 "ticket_not_markable",
-                "Só um ticket de saída da balança, do estoque próprio e com o produto vinculado, pode ser marcado «Não lançar».",
+                "Só um ticket de saída da balança, do estoque próprio e com o produto vinculado, pode ser marcado “Não lançar”.",
             ));
         }
         Ok(())
@@ -2353,7 +2353,7 @@ impl Ticket {
         if self.release_do_not_post().is_none() {
             return Err(rule(
                 "ticket_not_marked",
-                "Este ticket não está marcado «Não lançar».",
+                "Este ticket não está marcado “Não lançar”.",
             ));
         }
         Ok(self.request_stock(links))

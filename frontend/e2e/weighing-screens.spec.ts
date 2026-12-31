@@ -185,7 +185,7 @@ test.describe("Tickets", () => {
 
   test("only says whom to ask when this person can't undo a linked ticket", { tag: "@visual" }, async ({ page }) => {
     const refused =
-      "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão «Desfazer ticket ligado a nota, contrato ou conta», pode desfazer.";
+      "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão “Desfazer ticket ligado a nota, contrato ou conta”, pode desfazer.";
     const links = [{ kind: "service_contract", reference: "45", record_id: "c1", detail: null }];
     await openAs(
       page,

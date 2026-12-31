@@ -16,7 +16,8 @@ use super::tolerate::{
 use super::update::{UpdateContractRequest, UpdateContractUseCase};
 use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
-use crate::application::usecases::fixtures::{Kit, date, sacks};
+use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
@@ -248,6 +249,36 @@ async fn whoever_left_the_contract_is_named_in_its_later_records() {
         let named = sorted(vec![kit.buyer, kit.supplier, kit.broker, kit.carrier]);
         assert_eq!(sorted(action.subject_ids), named, "{}", action.action);
     }
+}
+
+#[tokio::test]
+async fn whoever_left_the_contract_and_was_forgotten_is_not_named_again() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let id = with_buyers(&kit, &[kit.supplier]).id();
+    let (repositories, ports) = (&kit.repositories, &kit.ports);
+
+    UpdateContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            UpdateContractRequest {
+                additional_buyer_ids: Some(Vec::new()),
+                ..patch(id)
+            },
+        )
+        .await
+        .unwrap();
+    ForgetEncontroReasonsUseCase::new(repositories.clone())
+        .handle(&kit.system(), kit.supplier, inbox("finance.PartnerPurged"))
+        .await
+        .unwrap();
+    CloseContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(&owner, CloseContractRequest { id, charge: None })
+        .await
+        .unwrap();
+
+    let closing = kit.store.actions().pop().unwrap();
+    assert_eq!(closing.subject_ids, [kit.buyer]);
 }
 
 #[tokio::test]

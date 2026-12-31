@@ -120,7 +120,7 @@ fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
     Detailed::new(
         DetailedStatus::UnprocessableEntity,
         EXIT_COVERS_TICKET,
-        format!("Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."),
+        format!("Esta saída cobre o ticket {code}. Desfaça o “Não lançar” do ticket antes."),
     )
     .with_details(vec![
         PathMessage::new("ticket_id", id.to_string()),
@@ -2173,7 +2173,7 @@ mod tests {
                 assert_eq!(refusal.code, "exit_covers_ticket");
                 assert_eq!(
                     refusal.message,
-                    "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes."
+                    "Esta saída cobre o ticket 1234. Desfaça o “Não lançar” do ticket antes."
                 );
                 assert_eq!(
                     refusal.details,

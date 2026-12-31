@@ -423,4 +423,30 @@ impl SaleRepository for PgSaleRepository {
         .await?;
         Ok(rows.into_iter().collect())
     }
+
+    async fn decided_on_ticket(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+        buyer_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM finance.sales s
+               WHERE s.company_id = $1 AND s.ticket_id = $2 AND s.buyer_id = $3
+                 AND (s.price_per_sack IS NOT NULL
+                   OR EXISTS (
+                     SELECT 1 FROM finance.sale_allocations a
+                     WHERE a.company_id = $1 AND a.sale_id = s.id
+                       AND (a.ended_at IS NOT NULL OR a.quantity < s.quantity))
+                   OR EXISTS (
+                     SELECT 1 FROM finance.company_withdrawals w
+                     WHERE w.company_id = $1 AND w.movement_id = s.movement_id)))",
+        )
+        .bind(company_id)
+        .bind(ticket_id)
+        .bind(buyer_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
 }

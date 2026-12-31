@@ -16,14 +16,14 @@ pub const REPOST: &str = "weighing_ticket_repost";
 const CANDIDATES: &str = "weighing_ticket_covering_exit_list";
 const LISTED: usize = 10;
 
-const IN_STOCK: &str = "Desfaça o lançamento do ticket no estoque antes de marcar «Não lançar».";
+const IN_STOCK: &str = "Desfaça o lançamento do ticket no estoque antes de marcar “Não lançar”.";
 const CHOOSE: &str = "Escolha a saída já lançada desta carga.";
 const ASK_EXIT: &str = "Mostre as saídas ao membro e pergunte qual delas é a desta carga. Nunca escolha por ele, nem quando houver só uma.";
 const NONE_FREE: &str =
     "Não encontrei saída lançada à mão com quantidade livre para cobrir este ticket.";
 const HIDDEN: &str =
     "A sua permissão não mostra a quantidade desta saída, e a prévia precisa dela. Faça pela tela.";
-const NOT_MARKED: &str = "Este ticket não está marcado «Não lançar».";
+const NOT_MARKED: &str = "Este ticket não está marcado “Não lançar”.";
 const MARKS: &str = "Ao confirmar, o ticket não vai para o estoque e não gera venda.";
 const UNDOES: &str =
     "O ticket vai tirar o grão do estoque. Se a saída digitada continuar, o grão sai duas vezes.";
@@ -241,7 +241,7 @@ pub fn reposted(ticket: Option<&Value>, body: &Value) -> Enriched {
         .flatten()
         .map(|other| {
             let held = if other["do_not_post"] == true {
-                "marcado «Não lançar»"
+                "marcado “Não lançar”"
             } else {
                 "do mesmo caminhão e dia, já no estoque"
             };

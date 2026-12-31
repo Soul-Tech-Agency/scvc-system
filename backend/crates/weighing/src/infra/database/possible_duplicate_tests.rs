@@ -28,7 +28,7 @@ use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::infra::database::testing::{PgWorld, action, actions, published};
 
 const WARNING: &str =
-    "Possível duplicado do ticket 48213, marcado «Não lançar». Confira antes de lançar.";
+    "Possível duplicado do ticket 48213, marcado “Não lançar”. Confira antes de lançar.";
 
 async fn marked(pg: &PgWorld) -> Ticket {
     let ticket = waiting_with_links(pg).await;
@@ -303,7 +303,7 @@ async fn the_warning_says_when_the_marked_ticket_is_deleted_at_the_scale(pool: P
 
     assert_refused(
         repost(&pg, ticket.id(), false).await,
-        "Possível duplicado do ticket 48213, marcado «Não lançar» e excluído na balança. \
+        "Possível duplicado do ticket 48213, marcado “Não lançar” e excluído na balança. \
          Confira antes de lançar.",
     );
 }

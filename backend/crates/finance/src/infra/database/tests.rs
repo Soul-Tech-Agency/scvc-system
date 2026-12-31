@@ -7718,6 +7718,9 @@ mod barter {
 
     use super::*;
     use crate::application::usecases::commercial::undo_sale;
+    use crate::application::usecases::movement::apply::{
+        ApplyMovementRequest, ApplyMovementUseCase,
+    };
     use crate::application::usecases::reversal::asked_by;
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::application::usecases::settlement::remove::{
@@ -7739,6 +7742,7 @@ mod barter {
     };
     use crate::application::usecases::fixtures::inbox;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+    use crate::infra::database::sale_split_tests::load;
     use shared_kernel::DomainError;
 
     const BARTER_MIGRATION: i64 = 20261027180000;
@@ -8081,6 +8085,35 @@ mod barter {
             .await,
             0
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_load_born_in_a_barter_contract_pays_the_inputs_in_the_same_commit(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+
+        ApplyMovementUseCase::new(pg.repositories.clone(), pg.ports())
+            .with_loads_to_contracts()
+            .handle(
+                &pg.kit.system(),
+                ApplyMovementRequest {
+                    movement: load(&pg.kit, 600),
+                    inbox: inbox("finance.MovementRegistered"),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(live_offsets(&pool, barter.contract.id()).await, 7_200_000);
+        let payable = pg
+            .repositories
+            .titles
+            .find(pg.company_id(), barter.payable.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(payable.open_amount(), 4_800_000);
     }
 
     #[sqlx::test(migrations = false)]

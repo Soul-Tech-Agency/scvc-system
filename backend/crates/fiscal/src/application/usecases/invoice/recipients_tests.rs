@@ -471,16 +471,8 @@ async fn a_note_of_a_removed_branch_is_not_sent_again_while_the_buyer_has_severa
     assert_eq!(stored.status(), Some(IssueStatus::Rejected));
 }
 
-#[tokio::test]
-async fn a_note_whose_answer_was_lost_goes_to_its_branch_even_after_its_removal() {
-    let scene = scene(FakeNfeGateway::authorizing().failing_signature());
-    let world = &scene.world;
-    assert!(issue(world, Some(scene.south.id), None).await.is_err());
-    world.partners.set_documents(
-        scene.buyer_id,
-        vec![scene.north.clone(), removed(&scene.south)],
-    );
-
+/// Runs the processing check and answers the recipient of every note signed so far.
+async fn check(world: &World) -> Vec<String> {
     CheckProcessingInvoicesUseCase::new(world.deps.clone())
         .handle(
             &system(world.company_id),
@@ -492,14 +484,47 @@ async fn a_note_whose_answer_was_lost_goes_to_its_branch_even_after_its_removal(
         )
         .await
         .unwrap();
-
-    let sent: Vec<String> = world
+    world
         .gateway
         .signed_documents()
         .iter()
         .map(|signed| signed.recipient.party.document.as_str().to_string())
-        .collect();
-    assert_eq!(sent, [SOUTH, SOUTH]);
+        .collect()
+}
+
+#[tokio::test]
+async fn a_note_whose_answer_was_lost_goes_to_its_branch_even_after_its_removal() {
+    let scene = scene(FakeNfeGateway::authorizing().failing_signature());
+    let world = &scene.world;
+    assert!(issue(world, Some(scene.south.id), None).await.is_err());
+    world.partners.set_documents(
+        scene.buyer_id,
+        vec![scene.north.clone(), removed(&scene.south)],
+    );
+
+    assert_eq!(check(world).await, [SOUTH, SOUTH]);
+}
+
+#[tokio::test]
+async fn a_note_whose_answer_was_lost_waits_for_the_only_document_and_goes_to_its_correction() {
+    let scene = scene(FakeNfeGateway::authorizing().failing_signature());
+    let world = &scene.world;
+    let only = |cnpj| PartnerDocument {
+        id: Uuid::now_v7(),
+        unit_name: None,
+        document: document(cnpj),
+        ..scene.north.clone()
+    };
+    let wrong = only(COMPANY_CNPJ);
+    let documents = |documents| world.partners.set_documents(scene.buyer_id, documents);
+    documents(vec![wrong.clone()]);
+    assert!(issue(world, None, None).await.is_err());
+
+    documents(vec![removed(&wrong)]);
+    assert_eq!(check(world).await, [COMPANY_CNPJ]);
+
+    documents(vec![removed(&wrong), only(NORTH)]);
+    assert_eq!(check(world).await, [COMPANY_CNPJ, NORTH]);
 }
 
 #[tokio::test]

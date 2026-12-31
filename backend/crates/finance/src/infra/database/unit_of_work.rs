@@ -3480,6 +3480,15 @@ impl PgUnitOfWork {
             .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)
             .execute(&mut *tx)
             .await?;
+            sqlx::query(
+                "UPDATE finance.contracts
+                 SET former_partner_ids = NULLIF(array_remove(former_partner_ids, $2), '{}')
+                 WHERE company_id = $1 AND $2 = ANY(former_partner_ids)",
+            )
+            .bind(company_id)
+            .bind(partner_id)
+            .execute(&mut *tx)
+            .await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
