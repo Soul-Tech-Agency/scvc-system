@@ -36053,7 +36053,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `"[restricted]"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant */
+            /** @description The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `"[restricted]"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant. For a reader of the bills who may not see each person's pay (no `salary:read`), every value of a record of pay is `"[restricted]"` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36125,7 +36125,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant */
+            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant. For a reader of the bills who may not see each person's pay (no `salary:read`), every value of a record of pay is `"[restricted]"` */
             200: {
                 headers: {
                     [name: string]: unknown;

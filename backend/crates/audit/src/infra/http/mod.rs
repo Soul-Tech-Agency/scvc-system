@@ -11,6 +11,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::actor_directory::ActorDirectory;
+use crate::application::ports::pay_directory::PayDirectory;
 use crate::application::repositories::traits::change_record_repository::ChangeRecordRepository;
 use crate::application::repositories::traits::request_record_repository::RequestRecordRepository;
 use crate::application::usecases::change_record::get::GetChangeRecordUseCase;
@@ -29,7 +30,7 @@ struct UseCases {
 
 type AuditState = axum::extract::State<Arc<UseCases>>;
 
-pub fn router(pool: PgPool, actors: Arc<dyn ActorDirectory>) -> Router {
+pub fn router(pool: PgPool, actors: Arc<dyn ActorDirectory>, pay: Arc<dyn PayDirectory>) -> Router {
     let requests: Arc<dyn RequestRecordRepository> =
         Arc::new(PgRequestRecordRepository::new(pool.clone()));
     let changes: Arc<dyn ChangeRecordRepository> = Arc::new(PgChangeRecordRepository::new(pool));
@@ -37,8 +38,12 @@ pub fn router(pool: PgPool, actors: Arc<dyn ActorDirectory>) -> Router {
     let usecases = UseCases {
         list_request_records: ListRequestRecordsUseCase::new(requests.clone(), actors.clone()),
         get_request_record: GetRequestRecordUseCase::new(requests, actors.clone()),
-        list_change_records: ListChangeRecordsUseCase::new(changes.clone(), actors.clone()),
-        get_change_record: GetChangeRecordUseCase::new(changes, actors),
+        list_change_records: ListChangeRecordsUseCase::new(
+            changes.clone(),
+            actors.clone(),
+            pay.clone(),
+        ),
+        get_change_record: GetChangeRecordUseCase::new(changes, actors, pay),
     };
 
     Router::new()
@@ -110,6 +115,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::actor_directory::FakeActorDirectory;
+    use crate::application::ports::fakes::pay_directory::FakePayDirectory;
     use crate::application::usecases::fixtures::{
         change_record, change_record_fields, inbox, minutes_ago, request_record,
         request_record_fields,
@@ -128,6 +134,7 @@ mod tests {
     struct Api {
         pool: PgPool,
         directory: Arc<FakeActorDirectory>,
+        pay: Arc<FakePayDirectory>,
     }
 
     impl Api {
@@ -136,6 +143,7 @@ mod tests {
             Self {
                 pool,
                 directory: Arc::new(directory),
+                pay: Arc::new(FakePayDirectory::default()),
             }
         }
 
@@ -157,7 +165,7 @@ mod tests {
 
         async fn get(&self, who: As, uri: &str) -> (StatusCode, Value) {
             send(
-                router(self.pool.clone(), self.directory.clone()),
+                router(self.pool.clone(), self.directory.clone(), self.pay.clone()),
                 who,
                 Method::GET,
                 uri,
@@ -848,7 +856,11 @@ mod tests {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
         let uri = path.replace("{id}", &Uuid::now_v7().to_string());
         send(
-            router(pool, Arc::new(FakeActorDirectory::default())),
+            router(
+                pool,
+                Arc::new(FakeActorDirectory::default()),
+                Arc::new(FakePayDirectory::default()),
+            ),
             As::Anonymous,
             method.clone(),
             &uri,
