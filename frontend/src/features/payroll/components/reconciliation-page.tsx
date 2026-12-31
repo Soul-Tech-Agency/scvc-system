@@ -23,7 +23,13 @@ import { addMonths, currentMonthInBrasilia, isYearMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
 import { advanceMonthsText, type AdvancePart, type EmployeePayment } from "@/lib/records/employee-payments";
 
-import { SALARY_CHANGED_CODE, useApplyNet, useMonthSalaries, useReconciliation } from "../api/reconciliation";
+import {
+  SALARY_CHANGED_CODE,
+  UnsaidAdvancesError,
+  useApplyNet,
+  useMonthSalaries,
+  useReconciliation,
+} from "../api/reconciliation";
 import { competenceDate, formatCompetence } from "../lib/competence";
 import { employeePaymentPath, newRunPath } from "../lib/paths";
 import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
@@ -49,6 +55,9 @@ export const RECONCILIATION_TEXTS = {
     difference < advances
       ? `O funcionário vai receber de volta ${formatMoney(difference)} do vale.`
       : `O funcionário vai receber de volta os ${formatMoney(advances)} do vale.`,
+  unchecked: "Não foi possível conferir os vales.",
+  uncheckedInWindow:
+    "Não foi possível conferir os vales. Pode confirmar assim mesmo: o vale deste salário é conferido antes de salvar.",
   byHand: (canRedo: boolean) =>
     `Este salário foi registrado à mão: ${
       canRedo ? "cancele o pagamento e registre de novo" : "peça a quem pode cancelar o pagamento e registrar de novo"
@@ -180,10 +189,12 @@ function ReconciliationContent() {
   const label = formatCompetence(competence);
   const reconciliation = useReconciliation(competence);
   const mayHaveAdvances = reconciliation.data?.some((row) => row.difference > 0 && row.payments.length > 0) ?? false;
-  const salaries = useMonthSalaries(month, { enabled: canReadPayments && mayHaveAdvances }).data ?? [];
+  const salaries = useMonthSalaries(month, { enabled: canReadPayments && mayHaveAdvances });
   const apply = useApplyNet();
-  const [applying, setApplying] = useState<ReconciliationRow | null>(null);
-  const advances = applying ? sumOf(advancesTakenFrom(applying, salaries)) : 0;
+  const [applying, setApplying] = useState<{ row: ReconciliationRow; salary?: EmployeePayment } | null>(null);
+  const known = applying?.salary ? [applying.salary] : (salaries.data ?? []);
+  const advances = applying ? sumOf(advancesTakenFrom(applying.row, known)) : 0;
+  const unchecked = applying !== null && !applying.salary && applying.row.difference > 0 && salaries.isLoadingError;
 
   if (isApiError(reconciliation.error) && reconciliation.error.status === 403) return <ForbiddenState />;
 
@@ -216,28 +227,37 @@ function ReconciliationContent() {
           }
         />
       ) : (
-        <ReconciliationTable
-          month={label}
-          rows={reconciliation.data}
-          salaries={salaries}
-          onApply={canReadPayments && canCreatePayments ? setApplying : null}
-        />
+        <>
+          {salaries.isLoadingError ? (
+            <ErrorAlert message={RECONCILIATION_TEXTS.unchecked} onRetry={() => void salaries.refetch()} />
+          ) : null}
+          <ReconciliationTable
+            month={label}
+            rows={reconciliation.data}
+            salaries={salaries.data ?? []}
+            onApply={canReadPayments && canCreatePayments ? (row) => setApplying({ row }) : null}
+          />
+        </>
       )}
       <ConfirmDialog
         open={applying !== null}
         onOpenChange={(open) => {
           if (!open) setApplying(null);
         }}
-        title={RECONCILIATION_TEXTS.confirmTitle(applying ? nameOf(applying) : "")}
+        title={RECONCILIATION_TEXTS.confirmTitle(applying ? nameOf(applying.row) : "")}
         description={
-          applying ? RECONCILIATION_TEXTS.confirmBody(formatMoney(launchedOf(applying)), formatMoney(applying.net)) : ""
+          applying
+            ? RECONCILIATION_TEXTS.confirmBody(formatMoney(launchedOf(applying.row)), formatMoney(applying.row.net))
+            : ""
         }
         notice={
           applying && advances > 0 ? (
             <Alert variant="warning" role="status">
               <TriangleAlert aria-hidden="true" />
-              <AlertDescription>{RECONCILIATION_TEXTS.givesBack(applying.difference, advances)}</AlertDescription>
+              <AlertDescription>{RECONCILIATION_TEXTS.givesBack(applying.row.difference, advances)}</AlertDescription>
             </Alert>
+          ) : unchecked ? (
+            <ErrorAlert message={RECONCILIATION_TEXTS.uncheckedInWindow} onRetry={() => void salaries.refetch()} />
           ) : undefined
         }
         noticeDescribes
@@ -246,9 +266,12 @@ function ReconciliationContent() {
         variant="default"
         codes={[SALARY_CHANGED_CODE, "conflict", "not_scheduled_salary", "title_has_settlements", "salary_deductions_exceed"]}
         codeHints={{ not_scheduled_salary: RECONCILIATION_TEXTS.byHand(canRedo) }}
+        onError={(error) => {
+          if (applying && error instanceof UnsaidAdvancesError) setApplying({ ...applying, salary: error.salary });
+        }}
         onConfirm={async () => {
           if (!applying) return;
-          await apply.mutateAsync({ row: applying, advances });
+          await apply.mutateAsync({ row: applying.row, advances });
           notify.success(RECONCILIATION_TEXTS.applied);
         }}
       />

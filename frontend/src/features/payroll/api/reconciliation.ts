@@ -10,6 +10,19 @@ import { reconciliationKeys } from "./keys";
 
 export const SALARY_CHANGED_CODE = "salary_changed";
 
+export class UnsaidAdvancesError extends ApiError {
+  readonly salary: EmployeePayment;
+
+  constructor(salary: EmployeePayment) {
+    super({
+      status: 409,
+      code: SALARY_CHANGED_CODE,
+      message: "Nada foi salvo ainda. Confira quanto do vale volta para o funcionário e confirme de novo.",
+    });
+    this.salary = salary;
+  }
+}
+
 async function fetchReconciliation(competence: string, signal?: AbortSignal): Promise<ReconciliationRow[]> {
   return dataOf(
     await payrollApi.GET("/payroll/reconciliation", { params: { query: { competence, run_type: "monthly" } }, signal }),
@@ -48,18 +61,24 @@ async function applyNet({ row, advances }: { row: ReconciliationRow; advances: n
   const [shown] = payments;
   const params = { path: { id: shown.id } };
   const salary = dataOf(await payrollApi.GET("/employee-payments/{id}", { params })).data;
-  if (salary.amount !== shown.amount || sumOf(advancesTakenFrom(row, [salary])) !== advances) {
+  if (salary.amount !== shown.amount) {
     throw new ApiError({
       status: 409,
       code: SALARY_CHANGED_CODE,
       message: "O salário mudou enquanto você conferia. Confira os valores de novo.",
     });
   }
+  if (sumOf(advancesTakenFrom(row, [salary])) !== advances) throw new UnsaidAdvancesError(salary);
   const body = { version: salary.version, lines: linesForNet(salary.salary_lines, salary.amount, net) };
   dataOf(await payrollApi.PUT("/employee-payments/{id}/salary-lines", { params, body }));
 }
 
 export function useApplyNet() {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn: applyNet, onSettled: () => queryClient.invalidateQueries() });
+  return useMutation({
+    mutationFn: applyNet,
+    onSettled: () => {
+      void queryClient.invalidateQueries();
+    },
+  });
 }
