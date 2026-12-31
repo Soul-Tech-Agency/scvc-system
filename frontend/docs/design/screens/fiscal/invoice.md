@@ -223,14 +223,14 @@ Spec: `docs/product/features/note-on-ticket.md` (#176), AC-9, AC-10, AC-12. Grai
 
 | Part | Rule |
 |---|---|
-| List | a `RadioGroup` with the exit tickets (`GET /tickets?direction=outbound`), none chosen. First the ones of the note's buyer (`partner_id` and `partner_type=customer`), then the rest without repeating them, newest first in each part. 20 at a time, then "Carregar mais" ("Carregando…"), which moves the focus to the first new ticket |
+| List | a `RadioGroup` with the exit tickets (`GET /tickets?direction=outbound`), none chosen. First the ones of the note's buyer (`partner_id` and `partner_type=customer`), then the rest without repeating them, newest first in each part. 20 at a time, then "Carregar mais" ("Carregando…"), which moves the focus to the first new ticket, unless the person already went to the search |
 | The buyer | the partner with the note's recipient document (`GET /partners?search=`). Without `partner:read`, without a document, or when nobody has it: only the list by date |
 | A ticket | "Ticket {código} · {dia}" and "{comprador} · {peso final}"; "Sem comprador" when the exit has none |
 | Search | "Buscar por placa ou código" (`search`), on the server. `Enter` only searches. Another search drops the choice, so nothing out of sight is linked |
 | The sale | read when a ticket is chosen (`GET /sales?ticket_id=`), without the canceled and undone ones. One: used as it is. Two or more: "De qual safra?" with "{safra}, {sacas}" ("Sem safra" when it has none) |
 | No sale | "Ligar a nota" is disabled and the window says why: "Este ticket não tem venda: a carga é de {produtor}."; "Este ticket ainda não tem venda: falta lançar o ticket no estoque." (waiting for links, being posted, or refused by the stock); "Este ticket não tem venda." |
 | Nothing chosen | "Escolha um ticket." or "Escolha a safra.", when "Ligar a nota" is pressed |
-| Save | `PATCH /invoices/{id}` `{ operation: "sale", operation_id }`; "Ligando…". Success: the window closes, toast "Nota {número} ligada à venda do ticket {código}.", and the row shows "Venda" |
+| Save | "Ligando…". The note is read again first (`GET /invoices/{id}`): when somebody else already linked it, nothing is sent and the window says "Esta nota já foi ligada. Atualize para ver.", with "Atualizar". Then `PATCH /invoices/{id}` `{ operation: "sale", operation_id }`. Success: the window closes, toast "Nota {número} ligada à venda do ticket {código}.", and the row shows "Venda" |
 | Empty | "Nenhum ticket de saída encontrado." |
 | Read failure | the API's message with "Tentar de novo", in the place of what couldn't be read |
 | Refusals (403, 404, 409, 422: the note's month closed, a note that already made a bill, a note issued here) | the API's message in an `Alert` inside the window; "Ligar a nota" waits for another choice. A 409 adds "Atualizar", which closes the window and reads the note again. A network failure keeps the button, to try again |

@@ -26,7 +26,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useExitTickets, useNoteBuyer, useTicketSales, type ExitTicket } from "../api/exit-tickets";
-import { useUpdateInvoice } from "../api/invoices";
+import { useLinkInvoice } from "../api/invoices";
 import { invoiceTitle } from "../lib/invoice-view";
 import { DETAIL_TEXTS, LINK_VALUE_ID } from "./invoice-details";
 import { AlertButton, BlocksSkeleton, ErrorNotice, REFRESH_LABEL, RETRY_LABEL } from "./page-parts";
@@ -80,7 +80,7 @@ function LinkTicketContent({
   onRefresh,
 }: {
   invoice: Invoice;
-  update: ReturnType<typeof useUpdateInvoice>;
+  update: ReturnType<typeof useLinkInvoice>;
   onClose: () => void;
   onLinked: () => void;
   onRefresh: () => void;
@@ -115,6 +115,7 @@ function LinkTicketContent({
     const index = firstNew.current;
     if (index === null || tickets.length <= index) return;
     firstNew.current = null;
+    if (document.activeElement instanceof HTMLInputElement) return;
     list.current?.querySelectorAll<HTMLElement>("[role='radio']")[index]?.focus();
   }, [tickets.length]);
 
@@ -151,6 +152,7 @@ function LinkTicketContent({
         value={search}
         onSearch={(value) => {
           if (value !== search) choose(null);
+          firstNew.current = null;
           setSearch(value);
         }}
         label={LINK_TICKET_TEXTS.search}
@@ -281,11 +283,11 @@ export function LinkTicketDialog({
   onOpenChange: (open: boolean) => void;
   onRefresh: () => void;
 }) {
-  const update = useUpdateInvoice(invoice.id);
+  const update = useLinkInvoice(invoice.id);
   const isTouch = useMediaQuery("(pointer: coarse)");
   const linked = useRef(false);
   const returnFocus = useReturnFocus((event) => {
-    if (!linked.current) return;
+    if (!linked.current && !invoice.operation_id) return;
     linked.current = false;
     event.preventDefault();
     const value = document.getElementById(LINK_VALUE_ID);

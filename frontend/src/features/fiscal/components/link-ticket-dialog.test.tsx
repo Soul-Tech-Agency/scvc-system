@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { invoiceKeys } from "@/lib/records/invoices";
 import { seriousAxeViolations } from "@/test/axe";
 import { aCompany, aPartnerListItem, anInvoice, errorBody, pageOf } from "@/test/factories";
 import { setCoarsePointer } from "@/test/match-media";
@@ -63,7 +64,8 @@ function serve({
   note = ownNote(),
   tickets = [newer, chosen],
   sales = [sale],
-}: { note?: Note; tickets?: ExitTicket[]; sales?: Sale[] } = {}) {
+  secondPage = Promise.resolve(),
+}: { note?: Note; tickets?: ExitTicket[]; sales?: Sale[]; secondPage?: Promise<void> } = {}) {
   const asked = { exits: [] as URLSearchParams[], buyers: [] as (string | null)[], links: [] as unknown[] };
   server.use(
     http.get("/invoices/{id}", ({ response }) => response(200).json({ data: note })),
@@ -72,10 +74,11 @@ function serve({
       asked.buyers.push(new URL(request.url).searchParams.get("search"));
       return response(200).json(pageOf([aPartnerListItem({ id: BUYER_ID, document: BUYER_DOCUMENT })]));
     }),
-    http.get("/tickets", ({ request, response }) => {
+    http.get("/tickets", async ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       asked.exits.push(query);
       const page = Number(query.get("page"));
+      if (page === 2) await secondPage;
       const found = tickets.filter(
         (ticket) =>
           (!query.has("partner_id") ||
@@ -108,6 +111,21 @@ function serve({
 async function openWindow() {
   await userEvent.click(await screen.findByRole("button", { name: "Ligar a um ticket" }));
   return screen.findByRole("dialog", { name: "Ligar a um ticket" });
+}
+
+async function loadMore(secondPage: Promise<void>) {
+  const others = Array.from({ length: 24 }, (_, index) =>
+    anExitTicket({ id: `other-${index}`, scale_code: `90${10 + index}`, participants: [] }),
+  );
+  const buyers = Array.from({ length: 24 }, (_, index) =>
+    anExitTicket({ id: `buyer-${index}`, scale_code: `${index < 15 ? 90 : 41}${40 + index}` }),
+  );
+  serve({ tickets: [...others, ...buyers], secondPage });
+  renderPage(<InvoicePage id={NOTE_ID} />);
+  const dialog = await openWindow();
+  await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(EXITS_PER_PAGE));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Carregar mais" }));
+  return { dialog, search: within(dialog).getByRole("textbox", { name: "Buscar por placa ou código" }) };
 }
 
 async function choose(dialog: HTMLElement, ticket: RegExp) {
@@ -246,7 +264,33 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
     await waitFor(() => expect(button).toBeEnabled());
   });
 
-  it("reads the note again after a conflict", async () => {
+  it.each([
+    ["while the page still shows it with no link", false],
+    ["and the page behind the window already shows it", true],
+  ])("sends nothing when somebody else linked the note first, %s", async (_when, pageKnows) => {
+    const asked = serve();
+    const { queryClient } = renderPage(<InvoicePage id={NOTE_ID} />);
+    const dialog = await openWindow();
+    await choose(dialog, /48301/);
+    server.use(
+      http.get("/invoices/{id}", ({ response }) =>
+        response(200).json({ data: ownNote({ operation: "sale", operation_id: "s-maria" }) }),
+      ),
+    );
+    if (pageKnows) await act(() => queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(NOTE_ID) }));
+    await pressLink(dialog);
+
+    expect(await within(dialog).findByText("Esta nota já foi ligada. Atualize para ver.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Ligar a nota" })).toBeDisabled();
+    expect(asked.links).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    const link = await screen.findByRole("link", { name: "Venda" });
+    expect(dialog).not.toBeInTheDocument();
+    await waitFor(() => expect(link).toHaveFocus());
+  });
+
+  it("reads the note again when the server refuses because two people linked at the same moment", async () => {
     serve();
     server.use(
       http.patch("/invoices/{id}", ({ response }) =>
@@ -312,6 +356,27 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
     expect(radios[EXITS_PER_PAGE]).toHaveAccessibleDescription(/^Sem comprador · /);
     expect(radios[EXITS_PER_PAGE]).toHaveFocus();
     expect(radios[EXITS_PER_PAGE]).not.toBeChecked();
+  });
+
+  it("keeps the focus in the search when the next tickets arrive after the person went there", async () => {
+    const next = Promise.withResolvers<void>();
+    const { dialog, search } = await loadMore(next.promise);
+    await userEvent.click(search);
+    next.resolve();
+
+    await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(44));
+    expect(search).toHaveFocus();
+  });
+
+  it("keeps the focus where it is when a search replaces the list that was still loading", async () => {
+    const { dialog, search } = await loadMore(new Promise(() => undefined));
+    await userEvent.type(search, "90");
+    await userEvent.tab();
+    const clear = within(dialog).getByRole("button", { name: "Limpar busca" });
+    expect(clear).toHaveFocus();
+
+    await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(35));
+    expect(clear).toHaveFocus();
   });
 
   it("lists by date, without asking for the partner, for whoever can't read partners", async () => {
