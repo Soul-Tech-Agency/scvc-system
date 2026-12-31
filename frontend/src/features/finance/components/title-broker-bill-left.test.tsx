@@ -9,7 +9,6 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import type { TitleDetail } from "../api/titles";
 import { BROKERAGE_ID, PARTNER_ID, TITLE_ID, aSettlement, aTitle, anInstallment } from "../test/factories";
 import { giveReason, renderPage } from "../test/helpers";
 import { TitlePage } from "./title-page";
@@ -23,6 +22,8 @@ const LEFT = "Pagamento estornado. A conta do corretor saiu, porque a carga foi 
 const REFUSED =
   "O corretor já recebeu a comissão de uma carga que foi desfeita. Sem esta baixa, a conta dele diminui e não aceita o mesmo valor de novo. Se a carga vai ser lançada de novo, lance antes e corrija depois. Se não, use Estornar e registre só o que ainda falta pagar. Nada foi estornado.";
 const PAYER = restrictedTo("title:read", "settlement:create", "settlement:delete", "account:read");
+
+type TitleDetail = ReturnType<typeof aTitle>;
 
 function brokerBill(overrides: Partial<TitleDetail> = {}): TitleDetail {
   return aTitle({
