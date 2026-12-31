@@ -282,7 +282,9 @@ impl Assistant {
         let mut shown = Vec::with_capacity(items.len());
         let mut batch = Batch::default();
         for (index, item) in items.iter().enumerate() {
-            let at = |message: &str| ToolFailure::new(format!("Item {index}: {message}"));
+            let at = |message: &str| {
+                ToolFailure::new(format!("Item {index}: {}", employees.masked(message)))
+            };
             let body = item
                 .get("body")
                 .filter(|body| body.is_object())

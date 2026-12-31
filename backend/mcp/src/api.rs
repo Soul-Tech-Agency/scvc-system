@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::privacy::Employees;
+
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 pub const SEFAZ_TIMEOUT: Duration = Duration::from_secs(170);
@@ -279,6 +281,14 @@ impl ToolFailure {
         Self {
             status: None,
             message: message.into(),
+        }
+    }
+
+    /// The same refusal without an employee's name or document in its text (AC-8c).
+    pub fn masked(self, employees: &Employees) -> Self {
+        Self {
+            message: employees.masked(&self.message),
+            ..self
         }
     }
 }

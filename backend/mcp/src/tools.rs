@@ -473,7 +473,13 @@ impl Assistant {
         if employees.mentioned_in(args("path")?) || employees.mentioned_in(args("query")?) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
-        let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
+        let mut body = self
+            .state
+            .api
+            .get(identity, &path, &query)
+            .await?
+            .json()
+            .map_err(|failure| failure.masked(&employees))?;
         self.refuse_payroll_title(
             identity,
             &employees,
@@ -531,10 +537,7 @@ impl Assistant {
             .post(identity, &path, body)
             .await?
             .json()
-            .map_err(|failure| ToolFailure {
-                message: employees.masked(&failure.message),
-                ..failure
-            })?;
+            .map_err(|failure| failure.masked(&employees))?;
         without_preview_tokens(&mut answer);
         privacy::check_preview(&mut answer, &employees).map_err(ToolFailure::new)?;
         privacy::apply_full(&operation.id, &mut answer).map_err(ToolFailure::new)?;

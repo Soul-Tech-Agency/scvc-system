@@ -82,8 +82,8 @@ Actions: `auth.assistant_authorization.register|allow|deny`, `auth.assistant_con
 |---|---|---|
 | `GET /.well-known/oauth-authorization-server` | — | RFC 8414 metadata: `S256`, auth method `none`, `client_id_metadata_document_supported: true`, scopes |
 | `GET /oauth/authorize` | query | 303 |
-| `POST /oauth/token` | form | the tokens, or `{ error, error_description }` (400) |
-| `POST /oauth/revoke` | form | 200 |
+| `POST /oauth/token` | form, at most 16 KB | the tokens, or `{ error, error_description }` (400, a longer body included) |
+| `POST /oauth/revoke` | form, at most 16 KB | 200, or the same 400 |
 | `POST /oauth/introspect` | form `token`, `Authorization: Bearer <introspection secret>` | RFC 7662 `{ active, sub, connection_id, companies: [{ company_id, scope }], company_id, scope, aud, client_id, exp, token_type }`: `companies` are the active rows; `company_id` and `scope` only when there is exactly one (so an MCP of the previous release refuses a multi-company token); `{ active: false }` otherwise, also with no active row; a wrong secret gets 401 |
 | `GET /auth/assistant/authorizations/{id}` | the `Caller` | `{ data: { id, client: { id, name, redirect_host }, companies: [{ id, name, owner, assistant_enabled }], scopes, expires_at, multi_company, replaces_connection: { companies: [{ company_id, company_name, scope }] } \| null } }` |
 | `POST /auth/assistant/authorizations/{id}/consent` | the `Caller`, `{ companies: [{ company_id, scope }] }` or, for one release, `{ company_id, scope }` | `{ data: { redirect_to } }` |

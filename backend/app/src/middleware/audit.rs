@@ -19,6 +19,8 @@ use crate::middleware::request_id::RequestId;
 
 const ANONYMIZED: &str = "[anonymized]";
 const ANONYMIZED_PARAMS: [&str; 2] = ["search", "document"];
+const MAX_TEXT: usize = 512;
+const MAX_PARAMS: usize = 50;
 pub const VIEW_START_ROUTE: &str = "/cameras/{id}/viewer-tokens";
 
 #[derive(Clone)]
@@ -92,7 +94,7 @@ pub async fn record(
         .map_or_else(Uuid::now_v7, |id| id.0);
     let method = request.method().clone();
     let route = request.extensions().get::<MatchedPath>().map_or_else(
-        || request.uri().path().to_string(),
+        || short(request.uri().path()),
         |path| path.as_str().to_string(),
     );
     let path_params: Vec<(String, String)> = path_params
@@ -103,13 +105,13 @@ pub async fn record(
                 .collect()
         })
         .unwrap_or_default();
-    let query = request.uri().query().map(str::to_string);
+    let query = request.uri().query().map(short);
     let ip = client_ip::of(&request).map(|ip| ip.to_string());
     let user_agent = request
         .headers()
         .get(USER_AGENT)
         .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
+        .map(short);
 
     let slot = RecordSlot::default();
     request.extensions_mut().insert(slot.clone());
@@ -122,7 +124,7 @@ pub async fn record(
         request_id,
         actor,
         company_id: slot.company(),
-        method: method.to_string(),
+        method: short(method.as_str()),
         route,
         params: params(&path_params, query.as_deref()),
         status: response.status().as_u16(),
@@ -155,11 +157,26 @@ async fn write(pool: &PgPool, envelope: EventEnvelope) -> Result<(), RepositoryE
     outbox::enqueue_events(&mut connection, &[envelope]).await
 }
 
+/// A text of the request as the record keeps it: at most `MAX_TEXT` characters, the last one
+/// `…` when it was cut, with `U+FFFD` in the place of each `\0`.
+fn short(text: &str) -> String {
+    let mut characters = text.chars().map(|character| match character {
+        '\0' => char::REPLACEMENT_CHARACTER,
+        character => character,
+    });
+    let mut kept: String = characters.by_ref().take(MAX_TEXT).collect();
+    if characters.next().is_some() {
+        kept.pop();
+        kept.push('…');
+    }
+    kept
+}
+
 fn recorded(name: &str, value: &str) -> Value {
     if ANONYMIZED_PARAMS.contains(&name) {
         Value::String(ANONYMIZED.to_string())
     } else {
-        Value::String(value.to_string())
+        Value::String(short(value))
     }
 }
 
@@ -173,8 +190,9 @@ fn params(path: &[(String, String)], query: Option<&str>) -> Value {
         .and_then(|query| serde_urlencoded::from_str(query).ok())
         .unwrap_or_default();
     let mut query = Map::new();
-    for (name, value) in pairs {
+    for (name, value) in pairs.into_iter().take(MAX_PARAMS) {
         let value = recorded(&name, &value);
+        let name = short(&name);
         match query.get_mut(&name) {
             Some(Value::Array(values)) => values.push(value),
             Some(existing) => {
@@ -278,6 +296,38 @@ mod tests {
                 }
             })
         );
+    }
+
+    #[test]
+    fn keeps_at_most_512_characters_of_a_text_and_never_part_of_one() {
+        let whole = "ã".repeat(MAX_TEXT);
+
+        assert_eq!(short(&whole), whole);
+        assert_eq!(
+            short(&format!("{whole}o")),
+            format!("{}…", "ã".repeat(MAX_TEXT - 1))
+        );
+    }
+
+    #[test]
+    fn a_nul_character_becomes_the_replacement_character_in_names_and_values() {
+        assert_eq!(
+            params(&pairs(&[("id", "a\0b")]), Some("na%00me=va%00lue&page=1")),
+            json!({
+                "path": { "id": "a\u{FFFD}b" },
+                "query": { "na\u{FFFD}me": "va\u{FFFD}lue", "page": "1" }
+            })
+        );
+    }
+
+    #[test]
+    fn keeps_at_most_50_query_parameters() {
+        let query: Vec<String> = (0..60).map(|number| format!("p{number}=1")).collect();
+
+        let kept = params(&[], Some(&query.join("&")));
+
+        assert_eq!(kept["query"].as_object().unwrap().len(), MAX_PARAMS);
+        assert_eq!(kept["query"]["p49"], "1");
     }
 
     #[test]

@@ -355,7 +355,7 @@ mod tests {
         let mut removed = seeded.record.clone();
         removed.remove();
         PgPartnerRepository::new(pool.clone())
-            .save(&removed, &action(removed.id()))
+            .save(&removed, seeded.record.document(), &action(removed.id()))
             .await
             .unwrap();
 

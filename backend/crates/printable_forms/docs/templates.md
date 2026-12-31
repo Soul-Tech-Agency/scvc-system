@@ -3,7 +3,7 @@
 ## Entities
 
 - `Template`: `id`, `company_id`, `kind` (never changes), `name` (`TemplateName`: trimmed, 1–60 characters, no control or invisible characters; `name_key` = `normalize_for_search`, or the lowercased text when that is empty), `archived_at`, `copied_from_id`.
-- `TemplateVersion`: `number`, `status` (`draft` or `published`), `definition` (`DocumentDefinition`), `layout_revision` (1, set at publish), `row_version` (draft concurrency).
+- `TemplateVersion`: `number`, `status` (`draft` or `published`), `definition` (`DocumentDefinition`), `layout_revision` (1, set at publish), `row_version` (draft concurrency: saving and publishing send the one they read, else 409 `conflict`; one more at each save; a draft opened over a published version starts at the instant, in microseconds, so it never matches a page still open on a draft discarded or published before).
 - At most one draft per template; a published version never changes (database guard).
 
 ## Validation (A2.3)

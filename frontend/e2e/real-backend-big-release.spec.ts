@@ -80,6 +80,7 @@ test("creates one bill together with the purchase, and none when the three field
 
   const dialog = await buyDialog(page, billed.id);
   await dialog.getByRole("combobox", { name: "Fornecedor" }).click();
+  await page.getByRole("combobox", { name: "Buscar parceiro" }).fill("Loja Fornecedora E2E");
   await page.getByRole("option", { name: /^Loja Fornecedora E2E/ }).click();
   await dialog.getByRole("combobox", { name: "Categoria" }).click();
   await page.getByRole("option", { name: /^Energia/ }).click();
@@ -318,7 +319,7 @@ test("logs in with both cookies, logs out, and keeps the same device cookie on t
       await page.waitForTimeout(65_000);
     }
     await typeCode(page, await codeFor(person.id, "login", seen));
-    await expect(page).not.toHaveURL(/\/entrar/, { timeout: 15_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "Escolha a companhia" })).toBeVisible({ timeout: 15_000 });
   };
 
   await logIn();
