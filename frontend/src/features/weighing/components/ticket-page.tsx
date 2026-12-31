@@ -17,8 +17,10 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
+import { purchaseHref } from "@/lib/routes";
 
 import { isManualTicket, manualOf } from "../lib/manual-ticket";
+import { useTiedNote, type PurchaseOfNote } from "../api/ticket-note";
 import type { Ticket } from "../api/tickets";
 import {
   EX_MEMBER,
@@ -68,25 +70,51 @@ import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: "Tickets", href: TICKETS_PATH }] as const;
 const REGISTER_PURCHASE = "Registrar compra";
+const OUT_OF_STOCK = "Disponível quando o ticket estiver no estoque.";
+const READING_NOTE = "Carregando a nota deste ticket…";
+const NOTE_HAS_PURCHASE = "A nota deste ticket já tem uma compra.";
 
 export function ticketTitle(ticket: Pick<Ticket, "scale_code">): string {
   return `Ticket ${ticket.scale_code}`;
 }
 
-function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): MenuEntry[] {
+function usePurchaseEntry(ticket: Ticket, purchaseOfNote?: PurchaseOfNote): MenuEntry | null {
+  const canRegister = useCan("purchase:create");
+  const canReadNotes = useCan("invoice:read");
+  const offered =
+    canRegister &&
+    ticket.direction === "inbound" &&
+    !ticket.third_party &&
+    isGrainTicket(ticket) &&
+    !participantOf(ticket, "producer")?.own_stock;
+  const { note, isReading } = useTiedNote(ticket.id, offered && canReadNotes && purchaseOfNote !== undefined);
+  if (!offered) return null;
+
+  const purchase = note && purchaseOfNote?.(note);
+  if (purchase?.id) return { kind: "link", label: "Ver a compra", href: purchaseHref(purchase.id) };
+
+  const noteReason = isReading ? READING_NOTE : purchase ? NOTE_HAS_PURCHASE : null;
+  const disabledReason = ticket.stock_status === "posted" ? noteReason : OUT_OF_STOCK;
+  if (disabledReason) {
+    return { kind: "action", label: REGISTER_PURCHASE, onSelect: () => undefined, disabledReason };
+  }
+  const source = note && purchase === null ? `nota=${note.id}` : `ticket=${ticket.id}`;
+  return { kind: "link", label: REGISTER_PURCHASE, href: `/comercial/compras/nova?${source}` };
+}
+
+function useMoreActions(
+  ticket: Ticket,
+  open: (dialog: TicketDialog) => void,
+  purchaseOfNote?: PurchaseOfNote,
+): MenuEntry[] {
   const canUpdate = useCan("ticket:update");
   const canDelete = useCan("ticket:delete");
-  const canRegisterPurchase = useCan("purchase:create");
+  const purchase = usePurchaseEntry(ticket, purchaseOfNote);
   const canRegisterFreight = useCan("freight:create");
   const canSeeFreights = useCan("freight:read");
   const canSeeHistory = useCan("change_record:read");
   const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
   const held = isHeldAtScale(ticket) ? KEEP_FIRST : null;
-  const partnersGrain =
-    ticket.direction === "inbound" &&
-    !ticket.third_party &&
-    isGrainTicket(ticket) &&
-    !participantOf(ticket, "producer")?.own_stock;
   return [
     ...(canUpdate && !isManualTicket(ticket) && !ticket.do_not_post
       ? [
@@ -98,18 +126,7 @@ function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): M
           },
         ]
       : []),
-    ...(canRegisterPurchase && partnersGrain
-      ? [
-          ticket.stock_status === "posted"
-            ? { kind: "link" as const, label: REGISTER_PURCHASE, href: `/comercial/compras/nova?ticket=${ticket.id}` }
-            : {
-                kind: "action" as const,
-                label: REGISTER_PURCHASE,
-                onSelect: () => undefined,
-                disabledReason: "Disponível quando o ticket estiver no estoque.",
-              },
-        ]
-      : []),
+    ...(purchase ? [purchase] : []),
     ...(canRegisterFreight
       ? [{ kind: "link" as const, label: "Registrar frete", href: `/financeiro/fretes/novo?ticket=${ticket.id}` }]
       : []),
@@ -161,9 +178,10 @@ function CorrectedLine({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, renderTieNote }: {
+function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, renderTieNote, purchaseOfNote }: {
   extra?: ReactNode;
   renderTieNote?: RenderTieNote;
+  purchaseOfNote?: PurchaseOfNote;
   ticket: Ticket;
   timedOut: boolean;
   refreshing: boolean;
@@ -245,7 +263,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, re
     remember();
     setReasonOpen(true);
   };
-  const entries = useMoreActions(ticket, open);
+  const entries = useMoreActions(ticket, open, purchaseOfNote);
 
   return (
     <>
@@ -391,9 +409,10 @@ type TicketPageProps = {
   id: string;
   renderExtra?: (ticket: Ticket) => ReactNode;
   renderTieNote?: RenderTieNote;
+  purchaseOfNote?: PurchaseOfNote;
 };
 
-function TicketDetail({ id, renderExtra, renderTieNote }: TicketPageProps) {
+function TicketDetail({ id, renderExtra, renderTieNote, purchaseOfNote }: TicketPageProps) {
   const { ticket, timedOut, restart } = useWaitedTicket(id);
   const ticketError = usePageError(ticket);
   const [seen, setSeen] = useState<Situation | null>(null);
@@ -457,6 +476,7 @@ function TicketDetail({ id, renderExtra, renderTieNote }: TicketPageProps) {
         onGone={refresh}
         extra={renderExtra?.(data)}
         renderTieNote={renderTieNote}
+        purchaseOfNote={purchaseOfNote}
       />
     </>
   );
