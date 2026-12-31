@@ -104,7 +104,6 @@ impl RemoveFixationUseCase {
             _ => (Vec::new(), Vec::new()),
         };
         let sale_ids: Vec<Uuid> = sales.iter().map(Sale::id).collect();
-        refuse_release(self.fiscal_notes.as_ref(), actor, &sale_ids).await?;
         let title_ids: Vec<Uuid> = title.iter().map(|title| title.id()).collect();
         let reversed: i64 = self
             .repositories
@@ -114,14 +113,22 @@ impl RemoveFixationUseCase {
             .iter()
             .map(|share| share.reversed)
             .sum();
-        if let Some(settled) = title.as_ref().filter(|title| title.settled() > reversed) {
-            return Err(settled_refusal(
-                &self.repositories,
-                actor.company_id(),
-                &[settled.id()],
-                title_has_settlements(),
-            )
-            .await);
+        let settled = title.as_ref().filter(|title| title.settled() > reversed);
+        let paid = match settled {
+            Some(title) => Some(
+                settled_refusal(
+                    &self.repositories,
+                    actor.company_id(),
+                    &[title.id()],
+                    title_has_settlements(),
+                )
+                .await,
+            ),
+            None => None,
+        };
+        refuse_release(self.fiscal_notes.as_ref(), actor, &sale_ids, paid.as_ref()).await?;
+        if let Some(paid) = paid {
+            return Err(paid);
         }
         let history = match &title {
             Some(title) => {
@@ -517,12 +524,12 @@ mod tests {
         for (actor, text, notes) in [
             (
                 kit.member(&["fixation:delete", "invoice:read"]),
-                "Esta fixação deu o preço de vendas com nota fiscal autorizada ou em processamento na SEFAZ: 1203, 1204. Cancele as notas antes de remover a fixação.",
+                "Esta fixação deu o preço de vendas com nota fiscal autorizada ou em processamento na SEFAZ: 1203, 1204. Cancele as notas antes de remover a fixação. A conta já tem baixas. Estorne as baixas antes.",
                 vec![&issued, &sent],
             ),
             (
                 kit.member(&["fixation:delete"]),
-                "Esta fixação deu o preço de vendas com nota fiscal autorizada ou em processamento na SEFAZ. Peça a quem cuida das notas para cancelar as notas antes de remover a fixação.",
+                "Esta fixação deu o preço de vendas com nota fiscal autorizada ou em processamento na SEFAZ. Peça a quem cuida das notas para cancelar as notas antes de remover a fixação. A conta já tem baixas. Estorne as baixas antes.",
                 Vec::new(),
             ),
         ] {
