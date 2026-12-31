@@ -13027,7 +13027,7 @@
         ],
         "responses": {
           "200": {
-            "description": "With its `quality_items` (a sale contract's classification standard) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`; `document` is `null` without `partner:read` or when not valid, and `name` and `document` for a partner removed since). A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`. A removed contract is answered too, with `deleted_at`, `removed_by_name`, and `removal_reason`",
+            "description": "With its `quality_items` (a sale contract's classification standard) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`; `document` is `null` without `partner:read` or when not valid, and `name` and `document` for a partner removed since). A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`. A removed contract is answered too, with `deleted_at`, `removed_by_name`, and `removal_reason`: look at `deleted_at`, because its `status` still says `open` or `closed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -13829,7 +13829,7 @@
             }
           },
           "404": {
-            "description": "With `contract:update`, no such contract or attachment in the company, or already removed (`not_found`)",
+            "description": "With `contract:update`, no such contract or attachment in the company (a removed contract still answers), or the attachment was already removed (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14427,6 +14427,16 @@
           },
           "409": {
             "description": "Another contract of the same kind has this number (`contract_number_in_use`), or the contract changed since `version` (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Its partner or one of its additional buyers was removed from the register (`contract_partner_removed`): the contract is typed again",
             "content": {
               "application/json": {
                 "schema": {

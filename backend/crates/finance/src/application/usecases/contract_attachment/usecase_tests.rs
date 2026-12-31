@@ -659,7 +659,7 @@ async fn the_contract_shows_its_attachments_and_the_list_filters_by_signed() {
 }
 
 #[tokio::test]
-async fn a_removed_contract_keeps_its_copies_which_open_but_take_no_change() {
+async fn a_removed_contract_keeps_its_copies_which_open_and_can_be_erased_but_takes_no_other() {
     let kit = Kit::new();
     let contract = contract(&kit);
     let owner = kit.owner();
@@ -681,15 +681,25 @@ async fn a_removed_contract_keeps_its_copies_which_open_but_take_no_change() {
         .await
         .unwrap();
     let late = send(&kit, &owner, contract.id(), &pdf("b")).await;
-    let taken = remove(&kit, &owner, contract.id(), copy.id()).await;
+    let by_reader = remove(&kit, &reader, contract.id(), copy.id()).await;
 
     assert!(removed.data.signed());
     assert_eq!(removed.data.attachments, kept);
     assert_eq!(opened, pdf("a"));
     assert!(matches!(late, Err(UseCaseError::NotFound(_))));
-    assert!(matches!(taken, Err(UseCaseError::NotFound(_))));
+    assert!(matches!(
+        by_reader,
+        Err(UseCaseError::Forbidden("contract:update"))
+    ));
     assert_eq!(stored(&kit), kept);
-    assert_eq!(kit.storage.keys(), [copy.key()]);
+
+    let updater = kit.member(&["contract:update"]);
+    remove(&kit, &updater, contract.id(), copy.id())
+        .await
+        .unwrap();
+
+    assert!(stored(&kit)[0].is_removed());
+    assert!(kit.storage.keys().is_empty());
 }
 
 #[tokio::test]

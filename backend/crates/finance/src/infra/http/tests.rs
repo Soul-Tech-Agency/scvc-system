@@ -1230,6 +1230,12 @@ async fn a_contract_removed_by_mistake_is_found_read_and_brought_back(pool: PgPo
         .await;
     let other = api.contract("sale", 500, terms).await;
     let version = json!({ "version": removed["data"]["version"] });
+    api.partners.remove(api.company_id, api.buyer);
+    let gone = api
+        .error(Method::POST, &restore, Some(version.clone()))
+        .await;
+    api.partners
+        .set(api.company_id, api.buyer, "Comprador Exemplo");
     let taken = api
         .error(Method::POST, &restore, Some(version.clone()))
         .await;
@@ -1259,6 +1265,13 @@ async fn a_contract_removed_by_mistake_is_found_read_and_brought_back(pool: PgPo
     assert_eq!(all["meta"]["total"], 0);
     assert_eq!(notices["data"][0]["removal_reason"], "Digitado duas vezes");
     assert_eq!(changed, StatusCode::NOT_FOUND);
+    assert_eq!(
+        gone,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "contract_partner_removed".to_string()
+        )
+    );
     assert_eq!(
         taken,
         (StatusCode::CONFLICT, "contract_number_in_use".to_string())

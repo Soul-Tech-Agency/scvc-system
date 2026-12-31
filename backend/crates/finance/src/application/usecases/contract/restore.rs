@@ -5,8 +5,12 @@ use uuid::Uuid;
 use super::figures::{ContractView, owe, view};
 use super::{contract_json, detail_label_ids, find_even_removed, kind_name};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Labels, Ports, Repositories, conflict, load_labels};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, conflict, load_labels, require_partners, rule,
+};
 use crate::enterprise::entities::contract::Contract;
+
+const PARTNER_REMOVED: &str = "O cadastro de um parceiro deste contrato foi removido, por isso o contrato não pode voltar. Cadastre o parceiro de novo, se precisar, e digite o contrato outra vez.";
 
 pub struct RestoreContractRequest {
     pub id: Uuid,
@@ -50,6 +54,7 @@ impl RestoreContractUseCase {
         if !stored.is_removed() {
             return Err(UseCaseError::NotFound("contract"));
         }
+        self.refuse_removed_partner(&stored).await?;
         self.refuse_taken_number(&stored).await?;
         let mut contract = stored.clone();
         contract.bring_back();
@@ -78,6 +83,16 @@ impl RestoreContractUseCase {
         Ok(RestoreContractResponse { data, labels })
     }
 
+    /// As in the registration: no live contract has a removed partner or buyer.
+    async fn refuse_removed_partner(&self, contract: &Contract) -> Result<(), UseCaseError> {
+        match require_partners(&self.ports, contract.company_id(), &contract.buyer_ids()).await {
+            Err(UseCaseError::NotFound(_)) => {
+                Err(rule("contract_partner_removed", PARTNER_REMOVED))
+            }
+            checked => checked,
+        }
+    }
+
     async fn refuse_taken_number(&self, contract: &Contract) -> Result<(), UseCaseError> {
         let Some(number) = contract.number() else {
             return Ok(());
@@ -104,6 +119,8 @@ impl RestoreContractUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::DomainError;
+
     use super::*;
     use crate::application::usecases::contract::remove::{
         RemoveContractRequest, RemoveContractUseCase,
@@ -219,6 +236,31 @@ mod tests {
             "Já existe um contrato de venda com o número 900/2026. Mude o número dele antes de trazer este de volta."
         );
         assert_eq!(kit.store.commits(), commits);
+    }
+
+    #[tokio::test]
+    async fn a_partner_or_a_buyer_removed_meanwhile_keeps_it_out_and_says_what_to_do() {
+        let kit = Kit::new();
+        let mut several = contract(&kit, ContractKind::Sale);
+        several.set_additional_buyers(vec![kit.supplier]).unwrap();
+        kit.store
+            .seed(|state| state.contracts = vec![several.clone()]);
+        let removed = remove(&kit, &several).await;
+        let commits = kit.store.commits();
+
+        for gone in [kit.buyer, kit.supplier] {
+            kit.partners.remove(kit.company_id, gone);
+            let refused = restore(&kit, &kit.owner(), &removed).await;
+            kit.partners.set(kit.company_id, gone, "Empresa Exemplo");
+
+            let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = refused else {
+                panic!("a contract came back with a removed partner");
+            };
+            assert_eq!(code, "contract_partner_removed");
+            assert_eq!(message, PARTNER_REMOVED);
+        }
+        assert_eq!(kit.store.commits(), commits);
+        assert!(restore(&kit, &kit.owner(), &removed).await.is_ok());
     }
 
     #[tokio::test]
