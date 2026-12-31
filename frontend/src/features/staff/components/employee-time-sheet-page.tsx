@@ -55,6 +55,7 @@ function emptyDay(date: string): SheetDay {
     expected_minutes: null,
     difference_minutes: null,
     situation: null,
+    absence_id: null,
   };
 }
 

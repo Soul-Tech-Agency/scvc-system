@@ -4,7 +4,7 @@
 
 - `Employee` and `TimePunch` have a `version` (see Concurrency in `backend/docs/database.md`).
 - The salary ledger: the employee row, then his ledger rows `FOR UPDATE`, then the decision, for every writer (use cases, the job, finance's answers); see Concurrency in `docs/salary.md`.
-- Adding, changing, or disregarding a punch, closing or reopening a month, and setting or removing a work schedule lock the employee's row (`FOR UPDATE`) first, so a closing never races an adjustment of the same month. An own punch locks it too, so two taps at once are written one after the other.
+- Adding, changing, or disregarding a punch, closing or reopening a month, and setting or removing a work schedule or an absence lock the employee's row (`FOR UPDATE`) first, so a closing never races an adjustment of the same month. An own punch locks it too, so two taps at once are written one after the other.
 - The order of a punch and a closing (see A closed month never changes in `docs/time-clock.md`) is decided under that lock. An own punch takes its time after reading the closed months, and re-checks them under the lock: a month closed meanwhile answers 409 `conflict`, and the employee punches again. A closing takes the count and the versions of the employee's punches before it reads the sheet and compares them under the lock: if any was recorded or adjusted meanwhile, whatever its time, it answers 409 `conflict`, and the manager closes again.
 
 ## Ports
@@ -55,7 +55,7 @@ Second slice only (`docs/face-check.md`): the shared `FileStorage` (`crates/shar
 | `ScheduledSalaryRegistered`, `ScheduledSalaryRejected`, `ScheduledSalaryCanceled`, `ScheduledSalaryCancelRefused` | `finance` | the answers about a launch, as `System` in the event's company (`docs/salary.md`); a launch missing in that company is acknowledged with no write |
 | `ScheduledSalarySettled` | `finance` | a launched month was settled in full (#74 S2): `staff.ScheduledSalarySettled` ensures the next two due months within the cap of the current month + 2 (`docs/salary.md`, "Launch on settlement"). A removed company, or a launch missing in the company, is acknowledged with no write and no inbox entry for the removed company |
 | `ScheduledSalaryReplacedByManual` | `finance` | the clerk registered a manual Salário of a launch's month and finance canceled the unsettled launch (#74 S1b, AC-35): `staff.ScheduledSalaryReplacedByManual` makes the row `withdrawn` (from `launched`, `withdrawing`, `kept` or `requested`), supersedes a pending termination, audits `staff.employee.salary_launch_cancel` with `reason: replaced_by_manual`. A removed company, or a launch missing in it, is acknowledged with no write |
-| `CompanyPurged` | `party` | deletes all of the company's employees, invitations to the time clock, work schedules, punches, adjustments, closings, idempotency keys, salary ledger and terms, and, with the second slice, consents and photos (`delete_prefix("staff/<company_id>/")` first, then the rows; the data went to its export first, photos excepted); one `ActionPerformed` (`staff.company_purged`) with counts |
+| `CompanyPurged` | `party` | deletes all of the company's employees, invitations to the time clock, work schedules, absences, punches, adjustments, closings, idempotency keys, salary ledger and terms, and, with the second slice, consents and photos (`delete_prefix("staff/<company_id>/")` first, then the rows; the data went to its export first, photos excepted); one `ActionPerformed` (`staff.company_purged`) with counts |
 | `PartnerPurged` | `party` | for each employee of that partner, under his row's lock: withdraws his live salary launches as a removal does, deletes his invitation to the time clock and his salary terms (nothing more is launched; the ledger stays as history, as finance keeps the titles), clears `job_title` (to an empty text) and `notes`, keeps the dates, punches, and closings (labor records are usually kept for years); with the second slice, deletes his reference photo and pending photos; one `ActionPerformed` (`staff.partner_purged`) with counts |
 
 ## Jobs
@@ -70,7 +70,7 @@ With the face check's slice, a daily job (`System`, run by `app`) deletes the re
 
 ## Audit
 
-Every record carries the employee's partner and linked user in `subject_ids`, so `PartnerPurged` and `UserPurged` anonymize them. Personal fields: `job_title`, `notes`, every `reason`, the last digits of the invited phone (`phone_ending`), a work schedule's first day and minutes (records readable only with `time_punch:read`), and the salary's `amount` and `pay_day` (records readable only with `employee_payment:read`). Photos never go into a record.
+Every record carries the employee's partner and linked user in `subject_ids`, so `PartnerPurged` and `UserPurged` anonymize them. Personal fields: `job_title`, `notes`, every `reason`, the last digits of the invited phone (`phone_ending`), a work schedule's first day and minutes and an absence's kind and days (records readable only with `time_punch:read`), and the salary's `amount` and `pay_day` (records readable only with `employee_payment:read`). Photos never go into a record.
 
 ## Tables
 
@@ -78,5 +78,5 @@ Every record carries the employee's partner and linked user in `subject_ids`, so
 |---|---|
 | `staff.employee_salaries`, `staff.salary_launches` | see `docs/salary.md` |
 | `staff.time_clock_invitations` | the last invitation of each employee to the time clock; see `docs/time-clock-invitation.md`; deleted with the employee's row (`ON DELETE CASCADE`), so a version that doesn't know the table still purges; not exported |
-| `staff.work_schedules` | the hours expected of each registered employee; see `docs/expected-hours.md`; deleted with the employee's row (`ON DELETE CASCADE`); not exported yet (#170, slice 3) |
+| `staff.work_schedules`, `staff.absences` | the hours expected of each registered employee, and his vacation, days off and absences; see `docs/expected-hours.md`; deleted with the employee's row (`ON DELETE CASCADE`); not exported yet (#170, slice 3) |
 | `staff.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`) |

@@ -20,6 +20,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/absences/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["staff_absence_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts": {
         parameters: {
             query?: never;
@@ -2158,6 +2174,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["staff_employee_update"];
+        trace?: never;
+    };
+    "/employees/{id}/absences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["staff_absence_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/employees/{id}/change-kind": {
@@ -8448,6 +8480,27 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AbsenceBody: {
+            data: components["schemas"]["AbsenceData"];
+        };
+        AbsenceData: {
+            /**
+             * Format: date
+             * @description The last day, included
+             * @example 2026-10-30
+             */
+            ends_on: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AbsenceKindData"];
+            /**
+             * Format: date
+             * @example 2026-10-19
+             */
+            starts_on: string;
+        };
+        /** @enum {string} */
+        AbsenceKindData: "vacation" | "day_off" | "justified_absence" | "absence";
         AcceptEntryReversalBody: {
             /** @description The one of the preview just shown */
             preview_token: string;
@@ -12574,7 +12627,7 @@ export interface components {
             pairs: components["schemas"]["PairData"][];
         };
         /** @enum {string} */
-        DaySituationData: "holiday" | "missing";
+        DaySituationData: "holiday" | "day_off" | "vacation" | "justified_absence" | "absence" | "missing";
         DayToCheckData: {
             /** Format: date */
             date: string;
@@ -19313,6 +19366,20 @@ export interface components {
             data: components["schemas"]["RefusedTicketData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        RegisterAbsenceBody: {
+            /**
+             * Format: date
+             * @description The last day, included
+             * @example 2026-10-30
+             */
+            ends_on?: string | null;
+            kind?: components["schemas"]["AbsenceKindData"] | null;
+            /**
+             * Format: date
+             * @example 2026-10-19
+             */
+            starts_on?: string | null;
+        };
         RegisterAccountBody: {
             bank?: components["schemas"]["BankBody"] | null;
             /** @example bank */
@@ -22944,6 +23011,11 @@ export interface components {
             data: components["schemas"]["SharingLinkData"][];
         };
         SheetDayData: {
+            /**
+             * Format: uuid
+             * @description The absence that covers the day, one of `absences`
+             */
+            absence_id: string | null;
             /** Format: date */
             date: string;
             /**
@@ -24392,6 +24464,8 @@ export interface components {
             meta: components["schemas"]["ServerMeta"];
         };
         TimeSheetData: {
+            /** @description Those with a day in the month, by first day */
+            absences: components["schemas"]["AbsenceData"][];
             /** Format: date */
             admitted_on: string;
             closing: components["schemas"]["ClosingData"] | null;
@@ -27027,6 +27101,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorizationServerMetadata"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_absence_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The absence's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed, all its days */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such absence in the company, or already removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A day in a closed month (`month_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Unexpected error (`internal`) */
@@ -42451,6 +42613,100 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    staff_absence_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterAbsenceBody"];
+            };
+        };
+        responses: {
+            /** @description The absence; no reason and no file are taken or kept */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbsenceBody"];
+                };
+            };
+            /** @description Malformed request, a reason or any other field included (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a registered employee (`only_registered`), a day in a closed month (`month_closed`), another absence on one of the days (`absence_overlaps`, its message has the day), or invalid data (`invalid`, with `field`: `kind`, `starts_on`, `ends_on`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     staff_employee_change_kind: {
         parameters: {
             query?: never;
@@ -43592,7 +43848,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended */
+            /** @description The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule or an absence, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -39,6 +39,112 @@
         }
       }
     },
+    "/absences/{id}": {
+      "delete": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_absence_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The absence's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed, all its days"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such absence in the company, or already removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A day in a closed month (`month_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/accounts": {
       "get": {
         "tags": [
@@ -20926,6 +21032,129 @@
         ]
       }
     },
+    "/employees/{id}/absences": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_absence_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterAbsenceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The absence; no reason and no file are taken or kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbsenceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, a reason or any other field included (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a registered employee (`only_registered`), a day in a closed month (`month_closed`), another absence on one of the days (`absence_overlaps`, its message has the day), or invalid data (`invalid`, with `field`: `kind`, `starts_on`, `ends_on`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/employees/{id}/change-kind": {
       "post": {
         "tags": [
@@ -22459,7 +22688,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended",
+            "description": "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule or an absence, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended",
             "content": {
               "application/json": {
                 "schema": {
@@ -84435,6 +84664,55 @@
   },
   "components": {
     "schemas": {
+      "AbsenceBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AbsenceData"
+          }
+        }
+      },
+      "AbsenceData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "starts_on",
+          "ends_on"
+        ],
+        "properties": {
+          "ends_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The last day, included",
+            "example": "2026-10-30"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AbsenceKindData"
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-10-19"
+          }
+        }
+      },
+      "AbsenceKindData": {
+        "type": "string",
+        "enum": [
+          "vacation",
+          "day_off",
+          "justified_absence",
+          "absence"
+        ]
+      },
       "AcceptEntryReversalBody": {
         "type": "object",
         "required": [
@@ -96230,6 +96508,10 @@
         "type": "string",
         "enum": [
           "holiday",
+          "day_off",
+          "vacation",
+          "justified_absence",
+          "absence",
           "missing"
         ]
       },
@@ -115916,6 +116198,39 @@
           }
         }
       },
+      "RegisterAbsenceBody": {
+        "type": "object",
+        "properties": {
+          "ends_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The last day, included",
+            "example": "2026-10-30"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AbsenceKindData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "starts_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-10-19"
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterAccountBody": {
         "type": "object",
         "required": [
@@ -125733,9 +126048,18 @@
           "incomplete",
           "expected_minutes",
           "difference_minutes",
-          "situation"
+          "situation",
+          "absence_id"
         ],
         "properties": {
+          "absence_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The absence that covers the day, one of `absences`"
+          },
           "date": {
             "type": "string",
             "format": "date"
@@ -125779,7 +126103,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/DaySituationData",
-                "description": "`missing`: hours expected and no punch, on a day already over"
+                "description": "`missing`: hours expected and no punch, on a day already over; an absence comes before a holiday"
               },
               {
                 "type": "null"
@@ -130324,9 +130648,17 @@
           "days_with_punches",
           "roles_to_check_refuse",
           "closing",
+          "absences",
           "totals"
         ],
         "properties": {
+          "absences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbsenceData"
+            },
+            "description": "Those with a day in the month, by first day"
+          },
           "admitted_on": {
             "type": "string",
             "format": "date"
@@ -130402,7 +130734,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SheetTotalsData",
-                "description": "Up to the last day already over; `null` without expected hours, and before the month's first day is over"
+                "description": "Up to the last day already over; `null` without expected hours and absences, and before the month's first day is over"
               },
               {
                 "type": "null"

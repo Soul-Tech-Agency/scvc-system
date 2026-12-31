@@ -15,7 +15,8 @@ const EMPLOYEE_OPERATIONS: [&str; 4] = [
 const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
     ["payroll_charge_profile_list", "payroll_cost_center_list"];
 const EMPLOYEE_ACTIONS: [&str; 3] = ["staff.", "payroll.", "finance.employee_payment."];
-const EMPLOYEE_ROUTES: [&str; 6] = [
+const EMPLOYEE_ROUTES: [&str; 7] = [
+    "/absences",
     "/employees",
     "/employee-payments",
     "/payroll",
@@ -986,6 +987,7 @@ mod tests {
             { "id": "r3", "route": "/employees/{id}", "params": {} },
             { "id": "r4", "route": "/partners/{id}", "params": { "id": "e1" } },
             { "id": "r5", "route": "/employeesx", "params": {} },
+            { "id": "r6", "route": "/absences/{id}", "params": {} },
         ] });
         full("audit_request_record_list", &mut requests, &employees()).unwrap();
         let kept: Vec<&str> = requests["data"]

@@ -4,13 +4,12 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{keep_closed_months, read_for_change, schedule_action, schedule_json};
+use super::{keep_closed_months, only_registered, read_for_change, schedule_action, schedule_json};
+use crate::application::repositories::traits::absence_repository::AbsenceRepository;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
 use crate::application::repositories::traits::work_schedule_repository::WorkScheduleRepository;
-use crate::application::usecases::rule;
 use crate::enterprise::entities::work_schedule::WorkSchedule;
-use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 
 pub struct SetWorkScheduleRequest {
     pub employee_id: Uuid,
@@ -26,6 +25,7 @@ pub struct SetWorkScheduleResponse {
 pub struct SetWorkScheduleUseCase {
     employee_repository: Arc<dyn EmployeeRepository>,
     work_schedule_repository: Arc<dyn WorkScheduleRepository>,
+    absence_repository: Arc<dyn AbsenceRepository>,
     time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
 }
 
@@ -33,11 +33,13 @@ impl SetWorkScheduleUseCase {
     pub fn new(
         employee_repository: Arc<dyn EmployeeRepository>,
         work_schedule_repository: Arc<dyn WorkScheduleRepository>,
+        absence_repository: Arc<dyn AbsenceRepository>,
         time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
     ) -> Self {
         Self {
             employee_repository,
             work_schedule_repository,
+            absence_repository,
             time_sheet_closing_repository,
         }
     }
@@ -54,16 +56,12 @@ impl SetWorkScheduleUseCase {
             actor,
             self.employee_repository.as_ref(),
             self.work_schedule_repository.as_ref(),
+            self.absence_repository.as_ref(),
             self.time_sheet_closing_repository.as_ref(),
             request.employee_id,
         )
         .await?;
-        if employee.kind() != EmploymentKind::Registered {
-            return Err(rule(
-                "only_registered",
-                "Só funcionário registrado tem horário previsto e ausências.",
-            ));
-        }
+        only_registered(&employee)?;
         let schedule = WorkSchedule::new(
             employee.company_id(),
             employee.id(),
@@ -116,6 +114,7 @@ mod tests {
         minutes: &[i32],
     ) -> Result<WorkSchedule, UseCaseError> {
         SetWorkScheduleUseCase::new(
+            world.store.clone(),
             world.store.clone(),
             world.store.clone(),
             world.store.clone(),
@@ -275,6 +274,21 @@ mod tests {
         .await;
 
         assert!(accepted.is_ok());
+    }
+
+    #[tokio::test]
+    async fn accepts_a_schedule_that_changes_only_vacation_days_of_a_closed_month() {
+        let world = World::new();
+        let boss = owner(world.company_id);
+        world.schedule(&world.jose, "2025-08-01", FULL_WEEK);
+        world.absence(&world.jose, "vacation", "2025-09-15", "2025-09-30");
+        world.close_month(&world.jose, "2025-09");
+
+        let on_vacation = set(&world, &boss, &world.jose, "2025-09-15", &SHORT_WEEK).await;
+        let before_it = set(&world, &boss, &world.jose, "2025-09-12", &SHORT_WEEK).await;
+
+        assert!(on_vacation.is_ok());
+        assert_eq!(rule_code(before_it), "month_closed");
     }
 
     #[tokio::test]

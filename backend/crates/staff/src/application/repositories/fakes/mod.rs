@@ -1,3 +1,4 @@
+pub mod absence_repository;
 pub mod company_data_repository;
 pub mod employee_repository;
 pub mod salary_ledger_repository;

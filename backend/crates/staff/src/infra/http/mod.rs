@@ -1,3 +1,4 @@
+mod absence;
 mod employee;
 mod error;
 mod salary;
@@ -9,7 +10,7 @@ mod work_schedule;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use serde::{Deserialize, Deserializer};
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
@@ -21,11 +22,14 @@ use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::time_clock_limits::TimeClockLimits;
+use crate::application::repositories::traits::absence_repository::AbsenceRepository;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
 use crate::application::repositories::traits::work_schedule_repository::WorkScheduleRepository;
+use crate::application::usecases::absence::register::RegisterAbsenceUseCase;
+use crate::application::usecases::absence::remove::RemoveAbsenceUseCase;
 use crate::application::usecases::employee::SalaryPorts;
 use crate::application::usecases::employee::change_kind::ChangeEmployeeKindUseCase;
 use crate::application::usecases::employee::get::GetEmployeeUseCase;
@@ -64,6 +68,7 @@ use crate::application::usecases::work_schedule::list::ListWorkSchedulesUseCase;
 use crate::application::usecases::work_schedule::remove::RemoveWorkScheduleUseCase;
 use crate::application::usecases::work_schedule::set::SetWorkScheduleUseCase;
 use crate::infra::clock::SystemClock;
+use crate::infra::database::absence_repository::PgAbsenceRepository;
 use crate::infra::database::employee_repository::PgEmployeeRepository;
 use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 use crate::infra::database::time_clock_invitation_repository::PgTimeClockInvitationRepository;
@@ -106,6 +111,8 @@ struct UseCases {
     list_work_schedules: ListWorkSchedulesUseCase,
     set_work_schedule: SetWorkScheduleUseCase,
     remove_work_schedule: RemoveWorkScheduleUseCase,
+    register_absence: RegisterAbsenceUseCase,
+    remove_absence: RemoveAbsenceUseCase,
 }
 
 type StaffState = axum::extract::State<Arc<UseCases>>;
@@ -140,6 +147,7 @@ pub fn router_with_finance(
         Arc::new(PgTimeSheetClosingRepository::new(pool.clone()));
     let schedules: Arc<dyn WorkScheduleRepository> =
         Arc::new(PgWorkScheduleRepository::new(pool.clone()));
+    let absences: Arc<dyn AbsenceRepository> = Arc::new(PgAbsenceRepository::new(pool.clone()));
     let time_clock = TimeClockPorts {
         employees: employees.clone(),
         invitations: Arc::new(PgTimeClockInvitationRepository::new(pool)),
@@ -153,6 +161,7 @@ pub fn router_with_finance(
         punches: punches.clone(),
         closings: closings.clone(),
         schedules: schedules.clone(),
+        absences: absences.clone(),
         partners: partners.clone(),
         memberships: memberships.clone(),
         companies,
@@ -291,9 +300,22 @@ pub fn router_with_finance(
         set_work_schedule: SetWorkScheduleUseCase::new(
             employees.clone(),
             schedules.clone(),
+            absences.clone(),
             closings.clone(),
         ),
-        remove_work_schedule: RemoveWorkScheduleUseCase::new(employees, schedules, closings),
+        remove_work_schedule: RemoveWorkScheduleUseCase::new(
+            employees.clone(),
+            schedules.clone(),
+            absences.clone(),
+            closings.clone(),
+        ),
+        register_absence: RegisterAbsenceUseCase::new(
+            employees.clone(),
+            schedules.clone(),
+            absences.clone(),
+            closings.clone(),
+        ),
+        remove_absence: RemoveAbsenceUseCase::new(employees, schedules, absences, closings),
     };
 
     Router::new()
@@ -352,6 +374,8 @@ pub fn router_with_finance(
             "/employees/{id}/work-schedules/{starts_on}",
             put(work_schedule::set).delete(work_schedule::remove),
         )
+        .route("/employees/{id}/absences", post(absence::register))
+        .route("/absences/{id}", delete(absence::remove))
         .route(
             "/time-punches",
             post(time_punch::register_own).get(time_punch::list),
@@ -407,6 +431,8 @@ pub fn router_with_finance(
         work_schedule::list,
         work_schedule::set,
         work_schedule::remove,
+        absence::register,
+        absence::remove,
     ),
     components(schemas(
         employee::EmploymentKindData,
@@ -481,6 +507,10 @@ pub fn router_with_finance(
         work_schedule::WorkScheduleBody,
         work_schedule::WorkScheduleListBody,
         work_schedule::SetWorkScheduleBody,
+        absence::AbsenceKindData,
+        absence::AbsenceData,
+        absence::AbsenceBody,
+        absence::RegisterAbsenceBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "staff", description = "Employees, their time punches, the monthly time sheet, and closed months"))

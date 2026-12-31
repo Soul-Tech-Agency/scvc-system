@@ -1,3 +1,4 @@
+pub mod absence;
 pub mod employee;
 pub mod salary_launch;
 pub mod time_clock_invitation;

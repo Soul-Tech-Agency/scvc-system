@@ -5,6 +5,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{keep_closed_months, read_for_change, schedule_action, schedule_json};
+use crate::application::repositories::traits::absence_repository::AbsenceRepository;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
 use crate::application::repositories::traits::work_schedule_repository::WorkScheduleRepository;
@@ -17,6 +18,7 @@ pub struct RemoveWorkScheduleRequest {
 pub struct RemoveWorkScheduleUseCase {
     employee_repository: Arc<dyn EmployeeRepository>,
     work_schedule_repository: Arc<dyn WorkScheduleRepository>,
+    absence_repository: Arc<dyn AbsenceRepository>,
     time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
 }
 
@@ -24,11 +26,13 @@ impl RemoveWorkScheduleUseCase {
     pub fn new(
         employee_repository: Arc<dyn EmployeeRepository>,
         work_schedule_repository: Arc<dyn WorkScheduleRepository>,
+        absence_repository: Arc<dyn AbsenceRepository>,
         time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
     ) -> Self {
         Self {
             employee_repository,
             work_schedule_repository,
+            absence_repository,
             time_sheet_closing_repository,
         }
     }
@@ -45,6 +49,7 @@ impl RemoveWorkScheduleUseCase {
             actor,
             self.employee_repository.as_ref(),
             self.work_schedule_repository.as_ref(),
+            self.absence_repository.as_ref(),
             self.time_sheet_closing_repository.as_ref(),
             request.employee_id,
         )
@@ -79,6 +84,7 @@ mod tests {
 
     async fn remove(world: &World, actor: &Actor, starts_on: &str) -> Result<(), UseCaseError> {
         RemoveWorkScheduleUseCase::new(
+            world.store.clone(),
             world.store.clone(),
             world.store.clone(),
             world.store.clone(),

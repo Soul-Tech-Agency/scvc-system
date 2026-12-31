@@ -3,14 +3,16 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
+use crate::enterprise::entities::absence::Absence;
 use crate::enterprise::entities::work_schedule::WorkSchedule;
 use crate::enterprise::value_objects::month::Month;
 
-/// The employee's schedules and closed months as they were when a change was checked against
-/// them.
+/// The employee's schedules, absences and closed months as they were when a change was checked
+/// against them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SchedulesRead {
+pub struct ExpectedHoursRead {
     pub schedules: Vec<WorkSchedule>,
+    pub absences: Vec<Absence>,
     pub closed_months: Vec<Month>,
 }
 
@@ -30,7 +32,7 @@ pub trait WorkScheduleRepository: Send + Sync {
         &self,
         schedule: &WorkSchedule,
         saved_by: Uuid,
-        read: &SchedulesRead,
+        read: &ExpectedHoursRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
@@ -38,7 +40,7 @@ pub trait WorkScheduleRepository: Send + Sync {
         &self,
         schedule: &WorkSchedule,
         removed_by: Uuid,
-        read: &SchedulesRead,
+        read: &ExpectedHoursRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 }

@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
+use uuid::Uuid;
 
 use crate::enterprise::entities::time_punch::TimePunch;
+use crate::enterprise::value_objects::absence_kind::AbsenceKind;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::expected_hours::{ExpectedDay, ExpectedHours};
 use crate::enterprise::value_objects::month::Month;
@@ -12,8 +14,23 @@ use crate::enterprise::value_objects::pairing::{ClosedMonths, Pair, PunchMark, p
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DaySituation {
     Holiday,
+    DayOff,
+    Vacation,
+    JustifiedAbsence,
+    Absence,
     /// Hours expected and no punch, on a day already over: "Sem marcação", never "Falta".
     Missing,
+}
+
+impl From<AbsenceKind> for DaySituation {
+    fn from(kind: AbsenceKind) -> Self {
+        match kind {
+            AbsenceKind::Vacation => Self::Vacation,
+            AbsenceKind::DayOff => Self::DayOff,
+            AbsenceKind::JustifiedAbsence => Self::JustifiedAbsence,
+            AbsenceKind::Absence => Self::Absence,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,9 +120,16 @@ impl SheetDay {
             .map(|expected| self.minutes() - expected)
     }
 
+    pub fn absence_id(&self) -> Option<Uuid> {
+        self.expected.absence.map(|(id, _)| id)
+    }
+
+    /// An absence comes before a holiday: a person registered it.
     pub fn situation(&self) -> Option<DaySituation> {
         let expects = self.expected.minutes.is_some_and(|expected| expected > 0);
-        if self.expected.holiday {
+        if let Some((_, kind)) = self.expected.absence {
+            Some(kind.into())
+        } else if self.expected.holiday {
             Some(DaySituation::Holiday)
         } else if expects && self.over && !self.worked() {
             Some(DaySituation::Missing)
@@ -148,7 +172,8 @@ pub fn sheet_days(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SheetTotals {
     pub until: NaiveDate,
-    pub hours: SheetHours,
+    /// `None`: only absences until then.
+    pub hours: Option<SheetHours>,
     pub situations: BTreeMap<DaySituation, usize>,
 }
 
@@ -229,16 +254,21 @@ impl TimeSheet {
         self.days.iter().filter(|day| day.worked()).count()
     }
 
-    /// Up to the last day already over; `None` when nothing was expected until then.
+    /// Up to the last day already over; `None` when nothing was expected until then, and no
+    /// absence was registered.
     pub fn totals(&self) -> Option<SheetTotals> {
         let over = self.days.split(|day| !day.over).next()?;
         let mut situations: BTreeMap<DaySituation, usize> = BTreeMap::new();
         for situation in over.iter().filter_map(SheetDay::situation) {
             *situations.entry(situation).or_default() += 1;
         }
+        let hours = SheetHours::of(over);
+        if hours.is_none() && situations.is_empty() {
+            return None;
+        }
         Some(SheetTotals {
             until: over.last()?.date,
-            hours: SheetHours::of(over)?,
+            hours,
             situations,
         })
     }
@@ -246,9 +276,8 @@ impl TimeSheet {
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
+    use crate::enterprise::entities::absence::{Absence, NewAbsence};
     use crate::enterprise::entities::employee::{Employee, NewEmployee};
     use crate::enterprise::entities::time_punch::TimePunchRecord;
     use crate::enterprise::entities::work_schedule::WorkSchedule;
@@ -281,9 +310,33 @@ mod tests {
             .unwrap()
     }
 
+    fn worked(day: u32, from: &str, to: &str) -> [TimePunch; 2] {
+        [from, to].map(|time| punch(&format!("2026-10-{day:02}T{time}:00")))
+    }
+
+    fn absence(kind: AbsenceKind, first: u32, last: u32) -> Absence {
+        Absence::new(NewAbsence {
+            company_id: Uuid::nil(),
+            employee_id: Uuid::nil(),
+            kind: Some(kind),
+            starts_on: NaiveDate::from_ymd_opt(2026, 10, first),
+            ends_on: NaiveDate::from_ymd_opt(2026, 10, last),
+        })
+        .unwrap()
+    }
+
     /// October of someone expected 8h00 from Monday to Friday and 4h00 on Saturdays since
     /// `starts_on`.
     fn october_expecting(starts_on: &str, punches: &[TimePunch], now: &str) -> TimeSheet {
+        october_with(Some(starts_on), &[], punches, now)
+    }
+
+    fn october_with(
+        starts_on: Option<&str>,
+        absences: &[Absence],
+        punches: &[TimePunch],
+        now: &str,
+    ) -> TimeSheet {
         let rita = Employee::new(NewEmployee {
             company_id: Uuid::nil(),
             partner_id: Uuid::nil(),
@@ -294,30 +347,130 @@ mod tests {
             notes: None,
         })
         .unwrap();
-        let schedule = WorkSchedule::new(
-            Uuid::nil(),
-            rita.id(),
-            starts_on.parse().unwrap(),
-            &[480, 480, 480, 480, 480, 240, 0],
-        )
-        .unwrap();
+        let schedule = |starts_on: &str| {
+            WorkSchedule::new(
+                Uuid::nil(),
+                rita.id(),
+                starts_on.parse().unwrap(),
+                &[480, 480, 480, 480, 480, 240, 0],
+            )
+            .unwrap()
+        };
+        let schedules = starts_on.into_iter().map(schedule).collect();
         let now = brasilia(now);
-        TimeSheet::build(Month::parse("2026-10").unwrap(), punches, now)
-            .expecting(&ExpectedHours::new(&rita, vec![schedule]), date_of(now))
+        TimeSheet::build(Month::parse("2026-10").unwrap(), punches, now).expecting(
+            &ExpectedHours::new(&rita, schedules, absences),
+            date_of(now),
+        )
+    }
+
+    #[test]
+    fn the_month_sums_the_expected_the_worked_and_what_explains_each_day() {
+        let absences = [
+            absence(AbsenceKind::JustifiedAbsence, 14, 14),
+            absence(AbsenceKind::DayOff, 17, 17),
+            absence(AbsenceKind::Vacation, 19, 30),
+        ];
+        let mut punches = Vec::new();
+        for day in [1, 2, 5, 6, 7, 8, 9, 15] {
+            punches.extend(worked(day, "08:00", "16:00"));
+        }
+        for saturday in [3, 10, 31] {
+            punches.extend(worked(saturday, "08:00", "12:00"));
+        }
+        punches.extend(worked(12, "08:00", "13:00"));
+        punches.extend(worked(16, "07:58", "11:30"));
+        punches.extend(worked(16, "13:00", "17:32"));
+
+        let sheet = october_with(
+            Some("2026-10-01"),
+            &absences,
+            &punches,
+            "2026-11-03T09:00:00",
+        );
+
+        let totals = sheet.totals().unwrap();
+        assert_eq!(totals.until.to_string(), "2026-10-31");
+        assert_eq!(
+            totals.hours,
+            Some(SheetHours {
+                from: "2026-10-01".parse().unwrap(),
+                expected_minutes: 100 * 60,
+                worked_minutes: 89 * 60 + 4,
+            })
+        );
+        assert_eq!(
+            totals.situations.into_iter().collect::<Vec<_>>(),
+            [
+                (DaySituation::Holiday, 1),
+                (DaySituation::DayOff, 1),
+                (DaySituation::Vacation, 12),
+                (DaySituation::JustifiedAbsence, 1),
+                (DaySituation::Missing, 1),
+            ]
+        );
+        let absent = day(&sheet, "2026-10-14");
+        assert_eq!(absent.difference_minutes(), Some(-480));
+        assert_eq!(absent.absence_id(), Some(absences[0].id()));
+        assert_eq!(day(&sheet, "2026-10-13").absence_id(), None);
+    }
+
+    #[test]
+    fn a_punch_during_a_vacation_counts_and_the_day_keeps_its_word() {
+        let vacation = [absence(AbsenceKind::Vacation, 19, 30)];
+
+        let sheet = october_with(
+            Some("2026-10-01"),
+            &vacation,
+            &worked(20, "09:00", "12:00"),
+            "2026-11-03T09:00:00",
+        );
+
+        let worked = day(&sheet, "2026-10-20");
+        assert_eq!(worked.situation(), Some(DaySituation::Vacation));
+        assert_eq!(worked.minutes(), 180);
+        assert_eq!(worked.difference_minutes(), Some(180));
+    }
+
+    #[test]
+    fn a_coming_absence_shows_its_word_and_waits_for_the_total() {
+        let vacation = [absence(AbsenceKind::Vacation, 15, 30)];
+
+        let sheet = october_with(Some("2026-10-01"), &vacation, &[], "2026-10-16T10:00:00");
+
+        let coming = day(&sheet, "2026-10-20");
+        assert_eq!(coming.situation(), Some(DaySituation::Vacation));
+        assert_eq!(coming.difference_minutes(), None);
+        let totals = sheet.totals().unwrap();
+        assert_eq!(totals.situations.get(&DaySituation::Vacation), Some(&1));
+    }
+
+    #[test]
+    fn absences_without_a_schedule_are_counted_and_compare_no_hours() {
+        let absences = [absence(AbsenceKind::Absence, 13, 14)];
+
+        let sheet = october_with(None, &absences, &[], "2026-11-03T09:00:00");
+
+        assert_eq!(day(&sheet, "2026-10-13").expected_minutes(), None);
+        assert_eq!(day(&sheet, "2026-10-12").situation(), None);
+        let totals = sheet.totals().unwrap();
+        assert_eq!(totals.hours, None);
+        assert_eq!(
+            totals.situations,
+            BTreeMap::from([(DaySituation::Absence, 2)])
+        );
     }
 
     #[test]
     fn a_day_over_shows_the_worked_less_the_expected_and_what_explains_it() {
-        let mut punches = vec![
+        let punches = [
             punch("2026-10-16T07:58:00"),
             punch("2026-10-16T11:30:00"),
             punch("2026-10-16T13:00:00"),
             punch("2026-10-16T17:32:00"),
             punch("2026-10-12T08:00:00"),
             punch("2026-10-12T13:00:00"),
-            punch("2026-10-13T08:00:00"),
         ];
-        punches[6].disregard().unwrap();
 
         let sheet = october_expecting("2026-10-01", &punches, "2026-11-03T09:00:00");
 
@@ -338,6 +491,18 @@ mod tests {
         assert_eq!(line("2026-10-13"), (Some(480), Some(-480), missing));
         assert_eq!(line("2026-10-17"), (Some(240), Some(-240), missing));
         assert_eq!(line("2026-10-18"), (Some(0), Some(0), None));
+    }
+
+    #[test]
+    fn a_day_over_whose_only_punch_was_disregarded_is_missing() {
+        let mut punches = [punch("2026-10-13T08:00:00")];
+        punches[0].disregard().unwrap();
+
+        let sheet = october_expecting("2026-10-01", &punches, "2026-11-03T09:00:00");
+
+        let line = day(&sheet, "2026-10-13");
+        assert!(line.has_punches());
+        assert_eq!(line.situation(), Some(DaySituation::Missing));
     }
 
     #[test]
@@ -373,9 +538,10 @@ mod tests {
         }
         let totals = sheet.totals().unwrap();
         assert_eq!(totals.until.to_string(), "2026-10-15");
-        assert_eq!(totals.hours.from.to_string(), "2026-10-01");
-        assert_eq!(totals.hours.expected_minutes, 88 * 60);
-        assert_eq!(totals.hours.worked_minutes, 8 * 60);
+        let hours = totals.hours.unwrap();
+        assert_eq!(hours.from.to_string(), "2026-10-01");
+        assert_eq!(hours.expected_minutes, 88 * 60);
+        assert_eq!(hours.worked_minutes, 8 * 60);
         assert_eq!(
             totals.situations,
             BTreeMap::from([(DaySituation::Holiday, 1), (DaySituation::Missing, 11)])
@@ -391,7 +557,7 @@ mod tests {
         assert_eq!(day(&sheet, "2026-10-15").difference_minutes(), None);
         let totals = sheet.totals().unwrap();
         assert_eq!(totals.until.to_string(), "2026-10-14");
-        assert_eq!(totals.hours.expected_minutes, 80 * 60);
+        assert_eq!(totals.hours.unwrap().expected_minutes, 80 * 60);
     }
 
     #[test]
@@ -407,7 +573,7 @@ mod tests {
 
         assert_eq!(sheet.total_minutes(), 17 * 60);
         assert_eq!(day(&sheet, "2026-10-14").difference_minutes(), None);
-        let hours = sheet.totals().unwrap().hours;
+        let hours = sheet.totals().unwrap().hours.unwrap();
         assert_eq!(hours.from.to_string(), "2026-10-15");
         assert_eq!((hours.expected_minutes, hours.worked_minutes), (480, 540));
     }

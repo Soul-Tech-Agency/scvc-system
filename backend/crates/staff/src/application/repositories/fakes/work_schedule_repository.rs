@@ -4,18 +4,19 @@ use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use super::store::{FakeStore, conflict};
+use crate::application::repositories::traits::absence_repository::AbsenceRepository;
 use crate::application::repositories::traits::work_schedule_repository::{
-    SchedulesRead, WorkScheduleRepository,
+    ExpectedHoursRead, WorkScheduleRepository,
 };
 use crate::enterprise::entities::work_schedule::WorkSchedule;
 
 impl FakeStore {
-    async fn check(
+    pub(super) async fn check(
         &self,
-        schedule: &WorkSchedule,
-        read: &SchedulesRead,
+        company_id: Uuid,
+        employee_id: Uuid,
+        read: &ExpectedHoursRead,
     ) -> Result<(), RepositoryError> {
-        let (company_id, employee_id) = (schedule.company_id(), schedule.employee_id());
         if !self.employee_is_live(company_id, employee_id) {
             return Err(conflict("staff.employees"));
         }
@@ -24,8 +25,12 @@ impl FakeStore {
         if closed_months != self.open_months(employee_id) {
             return Err(conflict("staff.time_sheet_closings"));
         }
-        if self.of_employees(company_id, &[employee_id]).await? != read.schedules {
+        let ids = [employee_id];
+        if WorkScheduleRepository::of_employees(self, company_id, &ids).await? != read.schedules {
             return Err(conflict("staff.work_schedules"));
+        }
+        if AbsenceRepository::of_employees(self, company_id, &ids).await? != read.absences {
+            return Err(conflict("staff.absences"));
         }
         Ok(())
     }
@@ -64,10 +69,11 @@ impl WorkScheduleRepository for FakeStore {
         &self,
         schedule: &WorkSchedule,
         _saved_by: Uuid,
-        read: &SchedulesRead,
+        read: &ExpectedHoursRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        self.check(schedule, read).await?;
+        self.check(schedule.company_id(), schedule.employee_id(), read)
+            .await?;
         self.take_schedule(schedule);
         self.add_schedule(schedule.clone());
         self.record(action);
@@ -78,10 +84,11 @@ impl WorkScheduleRepository for FakeStore {
         &self,
         schedule: &WorkSchedule,
         _removed_by: Uuid,
-        read: &SchedulesRead,
+        read: &ExpectedHoursRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        self.check(schedule, read).await?;
+        self.check(schedule.company_id(), schedule.employee_id(), read)
+            .await?;
         self.take_schedule(schedule);
         self.record(action);
         Ok(())

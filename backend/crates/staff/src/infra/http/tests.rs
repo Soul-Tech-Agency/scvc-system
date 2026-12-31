@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::*;
 
+mod absence;
 mod time_clock;
 mod work_schedule;
 use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
@@ -1691,7 +1692,7 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 34);
+    assert_eq!(ids.len(), 36);
 }
 
 #[test]
@@ -1731,7 +1732,12 @@ fn always_present_nullable_fields_are_required_and_nullable() {
         ),
         (
             "SheetDayData",
-            &["expected_minutes", "difference_minutes", "situation"],
+            &[
+                "expected_minutes",
+                "difference_minutes",
+                "situation",
+                "absence_id",
+            ],
         ),
         ("SheetTotalsData", &["hours"]),
         (
@@ -1778,6 +1784,8 @@ fn own_routes_adjustments_and_closings_need_a_session() {
         ("/employees/{id}/time-sheets/{month}/reopen", "post"),
         ("/employees/{id}/work-schedules/{starts_on}", "put"),
         ("/employees/{id}/work-schedules/{starts_on}", "delete"),
+        ("/employees/{id}/absences", "post"),
+        ("/absences/{id}", "delete"),
         ("/employees/{id}/purge", "post"),
     ] {
         assert_eq!(

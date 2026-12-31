@@ -85,7 +85,7 @@ A month closed after the employee signed its printed sheet.
 - **Header:** the company's name and document (`CompanyDirectory`), the employee's name and CPF (`PartnerDirectory`), his kind (Registrado or Diarista), his function and admission date, and the month.
 - **One line per day of the month:** the date and weekday, its pairs as Entrada and Saída (each marked when adjusted, and when over 12 hours), its disregarded punches, its hours, and "Marcação incompleta" when it applies.
 - **Totals:** the days with punches and the hours.
-- **The expected hours,** for a registered employee with a schedule: what each day expected, the difference, and their totals (`docs/expected-hours.md`).
+- **The expected hours and the absences** of a registered employee: what each day expected, the difference, what explains the day, and their totals (`docs/expected-hours.md`).
 - **The closing,** when the month is closed: `signed_on` and who closed it.
 - **Partial:** a sheet of a month not ended yet shows "Folha parcial", judged by `meta.server_time` (see Routes).
 
