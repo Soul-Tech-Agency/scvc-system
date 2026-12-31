@@ -37,6 +37,15 @@ pub const FILLED_FIELDS: [(&str, &[&str]); 5] = [
     ("inventory_movement_reverse", &["scope"]),
 ];
 
+/// The second permission of a read that asks for both. Its 403 text can't say it: "Missing `a` or
+/// `b`" is also how the invoice imports, open to who has either one, are described.
+const ALSO_NEEDED: &[(&str, &str)] = &[
+    ("finance_guide_list", "title:read"),
+    ("finance_offset_encontro_author_list", "title:read"),
+    ("finance_offset_list", "title:read"),
+    ("finance_sale_allocation_suggestion", "contract:read"),
+];
+
 /// `None` for an optional body with no field left: the operation then takes no body.
 fn without_filled_fields(operation_id: &str, mut body: Value) -> Option<Value> {
     let Some((_, filled)) = FILLED_FIELDS.iter().find(|(id, _)| *id == operation_id) else {
@@ -92,7 +101,8 @@ pub struct Operation {
     pub summary: String,
     /// The operation's own description (its guidance for the model), when any.
     pub description: Option<String>,
-    pub permission: Option<String>,
+    /// All of them, and none when the member's own part decides.
+    pub permissions: Vec<String>,
     pub params: Vec<Param>,
     pub method: String,
     pub class: Class,
@@ -337,7 +347,15 @@ impl Catalog {
                             .as_str()
                             .filter(|text| !text.is_empty())
                             .map(str::to_owned),
-                        permission: permission(&operation["responses"]["403"]["description"]),
+                        permissions: permission(&operation["responses"]["403"]["description"])
+                            .into_iter()
+                            .chain(
+                                ALSO_NEEDED
+                                    .iter()
+                                    .filter(|(needing, _)| *needing == id)
+                                    .map(|(_, needed)| (*needed).to_owned()),
+                            )
+                            .collect(),
                         params,
                         method: method.to_owned(),
                         class,
@@ -809,7 +827,7 @@ mod tests {
     fn business_reads_are_offered_with_their_permission() {
         let catalog = catalog();
         let partners = catalog.get("party_partner_list").unwrap();
-        assert_eq!(partners.permission.as_deref(), Some("partner:read"));
+        assert_eq!(partners.permissions, ["partner:read"]);
         assert_eq!(partners.path, "/partners");
         assert!(catalog.get("finance_title_list").is_some());
         assert!(catalog.get("inventory_stock_balance_list").is_some());
@@ -823,14 +841,28 @@ mod tests {
             .filter(|operation| operation.path.starts_with("/purchase-withholdings"))
             .collect();
         assert!(offered.iter().all(|operation| !operation.is_write()));
-        for id in ["finance_guide_list", "finance_guide_waiting_for_note_list"] {
+        for (id, needed) in [
+            ("finance_guide_list", &["purchase:read", "title:read"][..]),
+            ("finance_guide_waiting_for_note_list", &["purchase:read"]),
+        ] {
             let read = offered.iter().find(|operation| operation.id == id);
-            assert_eq!(
-                read.and_then(|operation| operation.permission.as_deref()),
-                Some("purchase:read"),
-                "{id}"
-            );
+            assert_eq!(read.unwrap().permissions, needed, "{id}");
         }
+    }
+
+    #[test]
+    fn a_read_that_asks_for_two_permissions_names_the_second_in_its_refusal() {
+        let catalog = catalog();
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+        for (id, needed) in ALSO_NEEDED {
+            let operation = catalog.get(id).unwrap();
+            assert_eq!(operation.permissions.len(), 2, "{id}");
+            let refusal = &doc["paths"][&operation.path][&operation.method]["responses"]["403"];
+            let text = refusal["description"].as_str().unwrap();
+            assert!(text.contains(&format!("or `{needed}`")), "{id}: {text}");
+        }
+        let either = catalog.get("fiscal_invoice_import_list").unwrap();
+        assert_eq!(either.permissions, ["invoice:create"]);
     }
 
     #[test]
@@ -907,7 +939,7 @@ mod tests {
             "tasks_task_step_update",
             "tasks_task_timeline_list",
         ] {
-            assert_eq!(catalog.get(id).unwrap().permission, None, "{id}");
+            assert!(catalog.get(id).unwrap().permissions.is_empty(), "{id}");
         }
     }
 

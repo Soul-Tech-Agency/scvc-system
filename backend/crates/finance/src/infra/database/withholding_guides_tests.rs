@@ -4,11 +4,16 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Caller, PageRequest};
 
 use super::*;
+use crate::application::repositories::traits::cash_forecast_reader::CashForecastReader;
 use crate::application::repositories::traits::purchase_withholding_repository::{
     Guide, GuideFilter, PurchaseWithholdingFilter, WithheldEntry,
 };
+use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
+};
+use crate::application::usecases::title::get::{
+    GetTitleRequest, GetTitleUseCase, ReversedPurchase,
 };
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::settlement::Settlement;
@@ -17,8 +22,12 @@ use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
+use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+use crate::infra::database::cash_forecast_reader::PgCashForecastReader;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+use crate::infra::database::dashboard_queries::find_title_totals;
+use crate::infra::database::queries::find_category_expenses;
 use crate::infra::database::testing::{reapply_after, revert_after};
 
 const BEFORE_GUIDES: &str = "20270308100000";
@@ -65,7 +74,7 @@ impl Case {
         title
     }
 
-    async fn reverse_guide(&self, guide: &Title, amount: i64) {
+    async fn reverse_guide(&self, guide: &Title, amount: i64, left: Option<&Purchase>) {
         let offset = Offset::restore(OffsetRecord {
             id: Uuid::now_v7(),
             company_id: guide.company_id(),
@@ -82,6 +91,7 @@ impl Case {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: Some(ReversalReason::WithholdingLeftMonth),
+            purchase_id: left.map(Purchase::id),
         })
         .unwrap();
         let taken = Settlement::offset(
@@ -211,9 +221,9 @@ async fn each_guide_of_a_month_reads_only_what_is_on_it(pool: PgPool) {
     .await
     .unwrap();
     let second = case.guide_after(&first, 1, FUNRURAL).await;
-    case.reverse_guide(&second, FUNRURAL).await;
+    case.reverse_guide(&second, FUNRURAL, None).await;
     let third = case.guide_after(&first, 2, 2 * FUNRURAL).await;
-    case.reverse_guide(&third, FUNRURAL).await;
+    case.reverse_guide(&third, FUNRURAL, None).await;
     case.put_on(&open, &third).await;
 
     let company_id = case.docs.company_id();
@@ -308,6 +318,123 @@ async fn a_purchase_saved_again_keeps_the_guide_its_tax_is_on(pool: PgPool) {
     assert_eq!(case.guide_kept(&purchase).await, Some(guide.id()));
 }
 
+#[sqlx::test(migrations = false)]
+async fn a_guides_reversal_is_read_with_the_purchase_it_came_from(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let left = case.purchase("2026-09-05").await;
+    let guide = case.month("2026-09-01").await.unwrap();
+    case.reverse_guide(&guide, FUNRURAL, Some(&left)).await;
+
+    let shown = GetTitleUseCase::new(case.docs.repositories.clone(), case.docs.kit.ports.clone())
+        .handle(&case.docs.owner(), GetTitleRequest { id: guide.id() })
+        .await
+        .unwrap();
+
+    let read: Vec<_> = shown
+        .reversals
+        .iter()
+        .map(|reversal| (reversal.offset.amount(), reversal.purchase.clone()))
+        .collect();
+    assert_eq!(
+        read,
+        [(
+            FUNRURAL,
+            Some(ReversedPurchase {
+                id: left.id(),
+                purchased_on: date("2026-09-05"),
+                product_name: Some("Soja".to_string()),
+            })
+        )]
+    );
+    let purchases = &case.docs.repositories.purchases;
+    let named = [left.id()];
+    assert_eq!(
+        purchases
+            .find_many(case.docs.company_id(), &named)
+            .await
+            .unwrap(),
+        [case.stored(&left).await]
+    );
+    assert!(
+        purchases
+            .find_many(Uuid::now_v7(), &named)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_a_guide_lost_is_in_no_total_to_pay(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-05").await;
+    let left = case.purchase("2026-09-06").await;
+    let guide = case.month("2026-09-01").await.unwrap();
+    assert_eq!(guide.amount(), 2 * FUNRURAL);
+    let company_id = case.docs.company_id();
+    let due_on = date("2026-10-20");
+    let to_pay = async || {
+        let mut conn = pool.acquire().await.unwrap();
+        find_title_totals(&mut conn, company_id, None, today())
+            .await
+            .unwrap()
+            .payable
+            .open_amount
+    };
+    let forecast = async || {
+        PgCashForecastReader::new(pool.clone())
+            .read(company_id, date("2026-10-01"), date("2026-10-31"), true)
+            .await
+            .unwrap()
+    };
+    let (owed, balance) = (to_pay().await, forecast().await.balance);
+
+    case.reverse_guide(&guide, FUNRURAL, Some(&left)).await;
+
+    assert_eq!(to_pay().await, owed - FUNRURAL);
+    let expected = forecast().await;
+    assert_eq!(expected.due[&due_on].payable, FUNRURAL);
+    assert_eq!(expected.balance, balance);
+    let listed = case
+        .docs
+        .repositories
+        .titles
+        .list(
+            company_id,
+            &TitleFilter {
+                origin: Some(TitleOriginKind::MonthlyWithholding),
+                ..TitleFilter::default()
+            },
+            today(),
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!((listed.total, listed.open_amount), (1, FUNRURAL));
+    let report = case
+        .docs
+        .repositories
+        .categories
+        .report(company_id, due_on, today())
+        .await
+        .unwrap();
+    let taxes = report
+        .iter()
+        .find(|line| line.category_id == guide.category_id())
+        .unwrap();
+    assert_eq!(
+        (taxes.due, taxes.done, taxes.reversed),
+        (FUNRURAL, 0, FUNRURAL)
+    );
+    let costs = find_category_expenses(&pool, company_id, &[guide.category_id()], due_on, today())
+        .await
+        .unwrap();
+    assert_eq!(
+        costs.iter().map(|cost| cost.amount).collect::<Vec<_>>(),
+        [FUNRURAL]
+    );
+}
+
 async fn rows_kept(pool: &PgPool) -> Vec<String> {
     let mut rows = Vec::new();
     for table in [
@@ -377,6 +504,7 @@ async fn a_guide_named_by_an_amount_holds_the_down_and_not_the_company_purge(poo
         .unwrap_err();
     assert!(refused.to_string().contains("would be lost"), "{refused}");
     assert_eq!(case.guide_kept(&purchase).await, Some(guide.id()));
+    case.reverse_guide(&guide, FUNRURAL, Some(&purchase)).await;
 
     PurgeCompanyFinanceUseCase::new(
         Arc::new(PgCompanyDataRepository::new(pool.clone())),

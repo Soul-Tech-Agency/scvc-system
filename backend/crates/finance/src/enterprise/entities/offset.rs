@@ -27,6 +27,7 @@ pub struct Offset {
     reversal_reason: Option<String>,
     intercompany_settlement_id: Option<Uuid>,
     reason_code: Option<ReversalReason>,
+    purchase_id: Option<Uuid>,
 }
 
 pub struct OffsetRecord {
@@ -45,6 +46,8 @@ pub struct OffsetRecord {
     pub reversal_reason: Option<String>,
     pub intercompany_settlement_id: Option<Uuid>,
     pub reason_code: Option<ReversalReason>,
+    /// The purchase whose tax left a month's withheld-tax payable.
+    pub purchase_id: Option<Uuid>,
 }
 
 pub struct OffsetDraft {
@@ -242,6 +245,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         };
         let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
@@ -284,6 +288,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         };
         let mut settlements = Vec::with_capacity(2);
         for (title, number) in [payable, receivable] {
@@ -343,6 +348,7 @@ impl Offset {
             reversal_reason: record.reversal_reason,
             intercompany_settlement_id: record.intercompany_settlement_id,
             reason_code: record.reason_code,
+            purchase_id: record.purchase_id,
         })
     }
 
@@ -371,6 +377,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: Some(draft.reason),
+            purchase_id: None,
         };
         let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
@@ -398,6 +405,10 @@ impl Offset {
 
     pub fn is_reversal(&self) -> bool {
         self.purpose == OffsetPurpose::Reversal
+    }
+
+    pub fn purchase_id(&self) -> Option<Uuid> {
+        self.purchase_id
     }
 
     pub fn not_charge(
@@ -457,6 +468,7 @@ impl Offset {
             reversed_by: None,
             reversal_reason: None,
             reason_code: None,
+            purchase_id: None,
         };
         let settlements = settle_in_order(&mut [title], offset.amount, |title, number, part| {
             Settlement::offset(
@@ -498,6 +510,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         };
         let settlement = Settlement::offset(
             offset.company_id,
@@ -540,6 +553,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         };
         let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
             Settlement::offset(
@@ -807,6 +821,7 @@ mod tests {
             intercompany_settlement_id: None,
             reason_code: (purpose == OffsetPurpose::Reversal)
                 .then_some(ReversalReason::SaleCanceled),
+            purchase_id: None,
         }
     }
 

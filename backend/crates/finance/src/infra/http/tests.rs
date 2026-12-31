@@ -31,6 +31,7 @@ use crate::application::ports::partner_directory::{
 use crate::application::ports::product_catalog::ProductInfo;
 use crate::application::ports::ticket_directory::TicketInfo;
 use crate::application::queries::operation::OperationKind;
+use crate::application::usecases::withholding::{GUIDE_REVERSAL_ACTIVE, SECOND_GUIDE_ACTIVE};
 use crate::enterprise::value_objects::ticket_direction::TicketDirection;
 use crate::infra::database::queries::{find_operation_ids, find_sales};
 use crate::infra::database::testing::{migrate, outbox_types};
@@ -1962,10 +1963,20 @@ async fn the_bill_of_an_undone_purchase_ends_reversed_at_once_or_with_its_last_p
             true => ("Compra desfeita", json!("Maria")),
             false => ("Compra recusada pelo estoque", Value::Null),
         };
+        let line = &shown["data"]["settlements"][0];
         assert_eq!(
-            shown["data"]["settlements"][0]["reversal"],
+            line["reversal"],
             json!({ "reason": reason, "by_name": by_name })
         );
+        assert_eq!(
+            shown["data"]["reversals"],
+            json!([{
+                "on": line["settled_on"], "amount": bill["amount"], "reason": reason,
+                "by_name": by_name, "purchase_id": null, "product_name": null,
+                "purchased_on": null
+            }])
+        );
+        assert_eq!(shown["data"].get("guide_reversal_active"), None);
     }
 }
 
@@ -4684,6 +4695,15 @@ async fn the_guides_of_a_period_are_read_with_both_permissions(pool: PgPool) {
     assert_eq!(bill["difference_amount"], 0);
     let producers = api.ok(Method::GET, "/titles?origin=purchase", None).await;
     assert_eq!(producers["data"][0]["difference_amount"], Value::Null);
+    let shown = api
+        .ok(Method::GET, &format!("/titles/{}", id(bill)), None)
+        .await;
+    assert_eq!(
+        shown["data"]["guide_reversal_active"],
+        GUIDE_REVERSAL_ACTIVE
+    );
+    assert_eq!(shown["data"]["second_guide_active"], SECOND_GUIDE_ACTIVE);
+    assert_eq!(shown["data"].get("reversals"), None);
 
     let uri = "/purchase-withholdings/guides?from=2026-03-05&to=2026-03-06";
     let guides = api.ok(Method::GET, uri, None).await;

@@ -158,6 +158,7 @@ async fn deduct(docs: &Docs, line: &ContractAdvanceLine, amount: i64) -> (Title,
         reversal_reason: None,
         intercompany_settlement_id: None,
         reason_code: None,
+        purchase_id: None,
     })
     .unwrap();
     title.settle(1, amount).unwrap();

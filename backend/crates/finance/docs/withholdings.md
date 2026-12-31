@@ -261,7 +261,9 @@ The month's payables are its guides, numbered in the order they were created, th
 
 - **An amount belongs to one guide**: the one it names (`guide_title_id`), or the month's first. The withheld list, the purchases waiting for a note, and the bill all ask the same rule (`own_guide!` in `infra/database/purchase_withholding_repository.rs`), so no row repeats and no count changes in a month with two.
 - **Its situation** is the bill's, everywhere (`Guide::status`): `open`, also after a reversal with nothing paid; `partial`; `settled`; `reversed` when reversals emptied it.
-- The migration `20270309100000` only adds two empty columns: this one and `finance.offsets.purchase_id` (the purchase a guide's reversal is about, read by a later slice). Undoing it is refused once either has a value.
+- The migration `20270309100000` only adds two empty columns: this one and `finance.offsets.purchase_id` (the purchase a guide's reversal is about, in `reversals` of `GET /titles/{id}`). Undoing it is refused once either has a value. Neither foreign key ties the company, so whoever writes them takes the id from what it read in the company, never from a request.
+- **Two switches**, both off (`usecases/withholding.rs`): with `GUIDE_REVERSAL_ACTIVE` what leaves a guide is a reversal and its amount stays, instead of shrinking; with `SECOND_GUIDE_ACTIVE` a new purchase of a month whose guide has a payment opens another guide, instead of growing it. `GET /titles/{id}` of a guide says both (`guide_reversal_active`, `second_guide_active`), for the screen's text.
+- What reversals took from a guide is in no total to pay: the list of bills, the dashboard, the cash forecast and the category report count what is open, and the report shows it as `reversed` on the day of the reversal.
 
 ## Usecases
 
@@ -298,7 +300,7 @@ Choosing a purchase's taxes is part of `purchase register` (`purchase:create`) a
 - The routes of the taxes, the producers' settings, the withheld amounts, the guides, the purchases waiting for a note, the recompute, and the bell serve grain merchants only: a farm gets 404 (`docs/company-kinds.md`).
 - **A farm withholds nothing** (`farm` in the purchase usecases, from the active company's kind): `POST /purchases` ignores the taxes, both the producer's and the ones named; `PATCH /purchases/{id}` keeps or takes off the ones withheld before and ignores any other. Neither asks a farm for the note answer or for a reason, and nobody is told. What a farm already withheld, its months, and their payables stay as they are, seen and paid as before.
 - `GET /withholding-notices` answers The bell: `kind`, `purchase_id`, `producer_id`, `producer_name`, `tax_name`, `reason`, `previous_rate`, `rate`, `previous_month`, `month`, `changed_by_name`, `occurred_at`.
-- Export: `financeiro/compras.csv` adds "Motivo do imposto tirado", its last column, and the columns "Competência", "Origem da competência" and "Competência pendente".
+- Export: `financeiro/compras.csv` adds "Motivo do imposto tirado", its last column, and the columns "Competência", "Origem da competência" and "Competência pendente". `financeiro/retencoes_das_compras.csv` ends with "Id do título da guia", empty for an amount that names none: it is on its month's first guide.
 - A tax carries `payee_name` (`PartnerDirectory.names`) and `due_day_adjustment`; `register` takes it optionally (default `previous_business_day`), `update` optionally.
 - Each row of `GET /purchase-withholdings` adds `competence_pending_reason` (the code, next to `competence_pending`; the screen maps the label, ADR 0028 Delta 6 §4) and `due_on`, its month's payable's own date (see The due date: the earliest open installment, or the last one when all are settled; `null` while the month has none). The screen `/financeiro/impostos-retidos` shows each row's month as "Competência {mm/aaaa} · vence {dd/mm/aaaa}" (user, 2026-11-27), from `competence` and `due_on`, instead of the purchase's month.
 

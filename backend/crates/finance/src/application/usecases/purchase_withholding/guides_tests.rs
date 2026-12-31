@@ -12,7 +12,9 @@ use super::waiting_tests::{draft, guide, priced, store};
 use crate::application::repositories::traits::purchase_withholding_repository::Guide;
 use crate::application::repositories::traits::title_repository::{TitleFilter, TitleStatusFilter};
 use crate::application::usecases::fixtures::{Kit, date, owner};
-use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
+use crate::application::usecases::title::get::{
+    GetTitleRequest, GetTitleUseCase, ReversedPurchase,
+};
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::settlement::Settlement;
@@ -44,16 +46,15 @@ fn next_guide(kit: &Kit, first: &Title, last: i16, amount: i64) -> Title {
     title
 }
 
-fn reverse(kit: &Kit, title: &Title, amount: i64) {
-    let on = date("2026-12-10");
-    let offset = Offset::restore(OffsetRecord {
+fn reversal(kit: &Kit, amount: i64) -> OffsetRecord {
+    OffsetRecord {
         id: Uuid::now_v7(),
         company_id: kit.company_id,
         purpose: OffsetPurpose::Reversal,
         contract_id: None,
         sale_id: None,
         amount,
-        settled_on: on,
+        settled_on: date("2026-12-10"),
         created_at: shared_kernel::now(),
         deleted_at: None,
         reason: Some(ReversalReason::WithholdingLeftMonth.reason(None)),
@@ -62,14 +63,27 @@ fn reverse(kit: &Kit, title: &Title, amount: i64) {
         reversal_reason: None,
         intercompany_settlement_id: None,
         reason_code: Some(ReversalReason::WithholdingLeftMonth),
-    })
+        purchase_id: None,
+    }
+}
+
+fn reverse(kit: &Kit, title: &Title, record: OffsetRecord) -> Title {
+    let offset = Offset::restore(record).unwrap();
+    let taken = Settlement::offset(
+        kit.company_id,
+        offset.id(),
+        title.id(),
+        1,
+        offset.amount(),
+        offset.settled_on(),
+    )
     .unwrap();
-    let taken = Settlement::offset(kit.company_id, offset.id(), title.id(), 1, amount, on).unwrap();
+    let reduced = kit.pay(title, offset.amount());
     kit.store.seed(|state| {
         state.offsets.push(offset);
         state.settlements.push(taken);
     });
-    kit.pay(title, amount);
+    reduced
 }
 
 fn undone(mut purchase: Purchase, reverted: &[Uuid]) -> Purchase {
@@ -98,8 +112,8 @@ fn november() -> November {
     let second = next_guide(&kit, &first, 1, 16_300);
     let third = next_guide(&kit, &first, 2, 29_340);
     kit.pay(&first, 48_900);
-    reverse(&kit, &second, 16_300);
-    reverse(&kit, &third, 9_780);
+    reverse(&kit, &second, reversal(&kit, 16_300));
+    reverse(&kit, &third, reversal(&kit, 9_780));
 
     let a = store(&kit, buy(200));
     let b = store(&kit, undone(buy(100), &[funrural.id()]));
@@ -277,6 +291,71 @@ async fn the_three_states_of_a_guide_read_the_same_on_every_screen() {
         numbers.sort();
         assert_eq!(numbers, expected, "{status:?}");
     }
+}
+
+#[tokio::test]
+async fn a_reversal_is_never_listed_as_a_payment_of_the_bill() {
+    let kit = Kit::new();
+    let maria = Uuid::now_v7();
+    kit.members.set(kit.company_id, maria, "Maria");
+    let funrural = kit.withholding_tax("Funrural", 163, true);
+    let left = store(&kit, draft(&kit, "2026-11-05", 100, None, &[]));
+    let bill = guide(&kit, &funrural, "2026-11-01", 48_900);
+    let reduced = reverse(
+        &kit,
+        &bill,
+        OffsetRecord {
+            settled_on: date("2026-12-12"),
+            created_by: Some(maria),
+            purchase_id: Some(left),
+            ..reversal(&kit, 16_300)
+        },
+    );
+    reverse(&kit, &reduced, reversal(&kit, 9_780));
+
+    let shown = GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(&kit.owner(), GetTitleRequest { id: bill.id() })
+        .await
+        .unwrap();
+
+    let lines: Vec<_> = shown
+        .reversals
+        .iter()
+        .map(|line| {
+            let by = line
+                .offset
+                .created_by()
+                .and_then(|id| shown.labels.member(id));
+            (
+                line.offset.settled_on(),
+                line.offset.amount(),
+                line.offset.reason(),
+                by,
+                line.purchase.clone(),
+            )
+        })
+        .collect();
+    let reason = Some("Retenção saiu do mês");
+    assert_eq!(
+        lines,
+        [
+            (date("2026-12-10"), 9_780, reason, None, None),
+            (
+                date("2026-12-12"),
+                16_300,
+                reason,
+                Some("Maria"),
+                Some(ReversedPurchase {
+                    id: left,
+                    purchased_on: date("2026-11-05"),
+                    product_name: Some("Soja".to_string()),
+                })
+            ),
+        ]
+    );
+    assert!(shown.reversed_payments.is_empty());
+    let read = shown.labels.guide(bill.id()).unwrap();
+    assert_eq!((read.paid(), read.open()), (0, 22_820));
 }
 
 #[tokio::test]

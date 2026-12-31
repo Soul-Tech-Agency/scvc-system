@@ -24,7 +24,9 @@ use crate::application::usecases::intercompany::both_sides::can_settle_both_side
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
 use crate::application::usecases::partner_credit::NamedPartnerCredit;
 use crate::application::usecases::payment_load::PaymentLoad;
-use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase, NamedAuthor};
+use crate::application::usecases::title::get::{
+    GetTitleRequest, GetTitleUseCase, NamedAuthor, TitleReversal,
+};
 use crate::application::usecases::title::list::{
     ListTitlesRequest, ListTitlesUseCase, TitleTotals,
 };
@@ -35,6 +37,7 @@ use crate::application::usecases::title::update::{
     TitleUpdateWarning, UpdateTitleRequest, UpdateTitleUseCase,
 };
 use crate::application::usecases::title::{InstallmentInput, TitleView};
+use crate::application::usecases::withholding::{GUIDE_REVERSAL_ACTIVE, SECOND_GUIDE_ACTIVE};
 use crate::enterprise::entities::partner_credit::CreditMoveTarget;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{Title, installment_status, title_status};
@@ -771,12 +774,64 @@ pub struct TitleWithPaymentAccountData {
     /// reversed is chosen among them (`load_sale_id`); absent otherwise
     #[serde(skip_serializing_if = "Vec::is_empty")]
     payment_loads: Vec<TitlePaymentLoadData>,
+    /// What reversals took from the title, the oldest first, each once whatever the installments it
+    /// moved; its lines in `settlements` have `reversal`. Absent without one
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reversals: Vec<TitleReversalLineData>,
     /// The payments that were reversed, the first reversed first; absent without one
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reversed_payments: Vec<TitleReversedPaymentData>,
     /// Only on a month's withheld-tax payable with purchases still without the producer's note
     #[serde(skip_serializing_if = "Option::is_none")]
     waiting_for_note: Option<TitleWaitingForNoteData>,
+    /// Only on a month's withheld-tax payable: what leaves it is a reversal and its amount stays;
+    /// while `false`, it shrinks
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guide_reversal_active: Option<bool>,
+    /// Only on a month's withheld-tax payable: once it has a payment, a new purchase of the month
+    /// opens another payable; while `false`, it grows
+    #[serde(skip_serializing_if = "Option::is_none")]
+    second_guide_active: Option<bool>,
+}
+
+/// A reversal of the title, or of a part of it: no payment
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleReversalLineData {
+    on: NaiveDate,
+    /// Cents
+    #[schema(example = 16_300)]
+    amount: i64,
+    #[schema(example = "Retenção saiu do mês")]
+    reason: String,
+    /// `null` when the system did it, or when the member is no longer found
+    #[schema(required = true, example = "Maria")]
+    by_name: Option<String>,
+    /// The purchase whose tax left a month's withheld-tax payable; `null` on any other reversal, as
+    /// the next two
+    #[schema(required = true)]
+    purchase_id: Option<Uuid>,
+    #[schema(required = true, example = "Soja")]
+    product_name: Option<String>,
+    #[schema(required = true)]
+    purchased_on: Option<NaiveDate>,
+}
+
+impl TitleReversalLineData {
+    fn new(reversal: TitleReversal, labels: &Labels) -> Self {
+        let TitleReversal { offset, purchase } = reversal;
+        Self {
+            on: offset.settled_on(),
+            amount: offset.amount(),
+            reason: offset.reason().unwrap_or_default().to_string(),
+            by_name: offset
+                .created_by()
+                .and_then(|id| labels.member(id))
+                .map(str::to_string),
+            purchase_id: purchase.as_ref().map(|purchase| purchase.id),
+            purchased_on: purchase.as_ref().map(|purchase| purchase.purchased_on),
+            product_name: purchase.and_then(|purchase| purchase.product_name),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1232,6 +1287,10 @@ pub async fn get(
         }
         None => (false, false),
     };
+    let is_guide = matches!(
+        response.data.title.origin(),
+        TitleOrigin::MonthlyWithholding(_)
+    );
     Ok(Json(TitleWithPaymentAccountBody {
         data: TitleWithPaymentAccountData {
             title: TitleDetailData::new(&response.data, &response.labels)
@@ -1251,6 +1310,11 @@ pub async fn get(
                 .payment_loads
                 .into_iter()
                 .map(TitlePaymentLoadData::from)
+                .collect(),
+            reversals: response
+                .reversals
+                .into_iter()
+                .map(|reversal| TitleReversalLineData::new(reversal, &response.labels))
                 .collect(),
             reversed_payments: response
                 .reversed_payments
@@ -1287,6 +1351,8 @@ pub async fn get(
                 }),
             author: response.author.map(TitleAuthorData::from),
             waiting_for_note: response.waiting_for_note.map(TitleWaitingForNoteData::from),
+            guide_reversal_active: is_guide.then_some(GUIDE_REVERSAL_ACTIVE),
+            second_guide_active: is_guide.then_some(SECOND_GUIDE_ACTIVE),
             can_encontro: response.can_encontro,
             encontros: response
                 .encontros

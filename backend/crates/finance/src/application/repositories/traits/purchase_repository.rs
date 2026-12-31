@@ -30,6 +30,12 @@ pub struct GrainPurchases {
 pub trait PurchaseRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Purchase>, RepositoryError>;
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Purchase>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,

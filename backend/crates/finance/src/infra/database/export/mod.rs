@@ -2388,6 +2388,7 @@ struct PurchaseWithholdingRow {
     rate: i32,
     amount: Option<i64>,
     status: String,
+    guide_title_id: Option<Uuid>,
 }
 
 async fn purchase_withholdings(
@@ -2401,10 +2402,11 @@ async fn purchase_withholdings(
         "Percentual",
         "Valor retido",
         "Situação",
+        "Id do título da guia",
     ]);
     each_row(
         conn,
-        "SELECT w.purchase_id, w.tax_id, w.name, w.rate, w.amount, w.status
+        "SELECT w.purchase_id, w.tax_id, w.name, w.rate, w.amount, w.status, w.guide_title_id
          FROM finance.purchase_withholdings w
          JOIN finance.purchases p ON p.id = w.purchase_id
          WHERE p.company_id = $1 AND (w.purchase_id, w.tax_id) > ($2, $3)
@@ -2422,6 +2424,7 @@ async fn purchase_withholdings(
                 percentage(row.rate),
                 row.amount.map(CsvField::money).unwrap_or_default(),
                 CsvField::text(labels::withholding_status(status)),
+                row.guide_title_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },

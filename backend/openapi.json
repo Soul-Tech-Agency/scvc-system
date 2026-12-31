@@ -134954,6 +134954,65 @@
           }
         }
       },
+      "TitleReversalLineData": {
+        "type": "object",
+        "description": "A reversal of the title, or of a part of it: no payment",
+        "required": [
+          "on",
+          "amount",
+          "reason",
+          "by_name",
+          "purchase_id",
+          "product_name",
+          "purchased_on"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents",
+            "example": 16300
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the system did it, or when the member is no longer found",
+            "example": "Maria"
+          },
+          "on": {
+            "type": "string",
+            "format": "date"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "purchase_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The purchase whose tax left a month's withheld-tax payable; `null` on any other reversal, as\nthe next two"
+          },
+          "purchased_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Retenção saiu do mês"
+          }
+        }
+      },
       "TitleReversedPaymentData": {
         "type": "object",
         "description": "A payment that was reversed: the installment owes it again",
@@ -135350,6 +135409,13 @@
                 },
                 "description": "Every \"Encontro de contas\" of the title, live and reversed, oldest first"
               },
+              "guide_reversal_active": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only on a month's withheld-tax payable: what leaves it is a reversal and its amount stays;\nwhile `false`, it shrinks"
+              },
               "partner_payment_account": {
                 "oneOf": [
                   {
@@ -135367,12 +135433,26 @@
                 },
                 "description": "On a fixation's receivable more than one load shares, one of them undone: whose payment is\nreversed is chosen among them (`load_sale_id`); absent otherwise"
               },
+              "reversals": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TitleReversalLineData"
+                },
+                "description": "What reversals took from the title, the oldest first, each once whatever the installments it\nmoved; its lines in `settlements` have `reversal`. Absent without one"
+              },
               "reversed_payments": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/TitleReversedPaymentData"
                 },
                 "description": "The payments that were reversed, the first reversed first; absent without one"
+              },
+              "second_guide_active": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only on a month's withheld-tax payable: once it has a payment, a new purchase of the month\nopens another payable; while `false`, it grows"
               },
               "shareholder_mark": {
                 "oneOf": [

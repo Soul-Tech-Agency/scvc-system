@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -22,7 +23,9 @@ use crate::application::usecases::payment_load::{PaymentLoad, loads_to_choose};
 use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::shareholder;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, reads_reasons};
+use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_credit::PartnerCredit;
+use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::title::Title;
@@ -48,6 +51,8 @@ pub struct GetTitleResponse {
     pub customer_credits: Vec<NamedPartnerCredit>,
     /// The loads to choose from when the caller reverses a payment of a fixation's bill.
     pub payment_loads: Vec<PaymentLoad>,
+    /// What reversals took from this bill, the oldest first.
+    pub reversals: Vec<TitleReversal>,
     /// The payments of this bill that were reversed, and whether the caller is shown why.
     pub reversed_payments: Vec<Settlement>,
     pub reads_reasons: bool,
@@ -63,6 +68,21 @@ pub struct GetTitleResponse {
     pub contract_sales_open_amount: Option<i64>,
     /// On a month's withheld-tax payable, its purchases still without the producer's note.
     pub waiting_for_note: Option<WaitingGuide>,
+}
+
+/// One reversal of the bill, whatever the installments it moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleReversal {
+    pub offset: Offset,
+    pub purchase: Option<ReversedPurchase>,
+}
+
+/// The purchase whose tax left a month's withheld-tax payable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReversedPurchase {
+    pub id: Uuid,
+    pub purchased_on: NaiveDate,
+    pub product_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -252,7 +272,10 @@ impl GetTitleUseCase {
             _ => None,
         };
 
+        let reversals = self.reversals(actor.company_id(), &labels).await?;
+
         Ok(GetTitleResponse {
+            reversals,
             contract_sales_open_amount,
             waiting_for_note,
             can_not_charge,
@@ -272,6 +295,54 @@ impl GetTitleUseCase {
             shareholder_mark,
             author,
         })
+    }
+
+    async fn reversals(
+        &self,
+        company_id: Uuid,
+        labels: &Labels,
+    ) -> Result<Vec<TitleReversal>, UseCaseError> {
+        let mut offsets: Vec<&Offset> = labels
+            .offsets
+            .values()
+            .filter(|offset| offset.is_reversal())
+            .collect();
+        offsets.sort_by_key(|offset| (offset.settled_on(), offset.created_at(), offset.id()));
+        let ids: Vec<Uuid> = offsets
+            .iter()
+            .filter_map(|offset| offset.purchase_id())
+            .collect();
+        let (purchases, products) = if ids.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            let purchases = self
+                .repositories
+                .purchases
+                .find_many(company_id, &ids)
+                .await?;
+            let products: Vec<Uuid> = purchases.iter().map(Purchase::product_id).collect();
+            (
+                purchases,
+                self.ports.products.find(company_id, &products).await?,
+            )
+        };
+        Ok(offsets
+            .into_iter()
+            .map(|offset| TitleReversal {
+                offset: offset.clone(),
+                purchase: purchases
+                    .iter()
+                    .find(|purchase| Some(purchase.id()) == offset.purchase_id())
+                    .map(|purchase| ReversedPurchase {
+                        id: purchase.id(),
+                        purchased_on: purchase.purchased_on(),
+                        product_name: products
+                            .iter()
+                            .find(|product| product.id == purchase.product_id())
+                            .map(|product| product.name.clone()),
+                    }),
+            })
+            .collect())
     }
 
     async fn author(&self, company_id: Uuid, title_id: Uuid) -> Result<NamedAuthor, UseCaseError> {
