@@ -325,7 +325,7 @@ describe("NewObservationPage", () => {
     serveRun({ sector: { id: SECTOR_ID, name: "Moega" } });
     renderPage(<NewObservationPage />, { searchParams: `?execucao=${RUN_ID}`, membership: restrictedTo() });
     expect(await screen.findByText("Na rotina Tratar as galinhas, 17/10/2026")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Feito" })).toBeChecked();
+    expect(await screen.findByRole("radio", { name: "Feito" })).toBeChecked();
     expect(screen.getByRole("combobox", { name: "Setor" })).toHaveTextContent("Moega");
     await user.type(screen.getByLabelText("O que você viu ou fez"), "Ovos recolhidos");
     await user.click(screen.getByRole("button", { name: "Registrar observação" }));
