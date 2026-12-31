@@ -6,16 +6,18 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
-use super::FakeFinance;
+use super::{FakeFinance, State};
 use crate::application::queries::fiscal_note::{MatchQuery, MatchVisibility, OperationMatch};
 use crate::application::repositories::traits::fiscal_note_title_repository::{
     FiscalNoteTitleLock, FiscalNoteTitleRepository, TitleFromNote,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
 use crate::application::usecases::period_lock::refusal_of;
+use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// Titles made from notes over the fake store; `create` answers `Existing` as the unique index
 /// would. `held` is true while a lock is taken and not yet used or dropped. `registered` is
@@ -49,6 +51,18 @@ fn live(store: &FakeFinance, company_id: Uuid, invoice_id: Uuid) -> Option<Title
     })
 }
 
+fn lets_its_note_go(state: &State, purchase: &Purchase) -> bool {
+    match purchase.status() {
+        CommercialStatus::Canceled => true,
+        CommercialStatus::Reverted => !state.titles.iter().any(|title| {
+            title.origin() == TitleOrigin::Purchase(purchase.id())
+                && !title.is_removed()
+                && !title.is_reversed()
+        }),
+        _ => false,
+    }
+}
+
 fn using(
     store: &FakeFinance,
     company_id: Uuid,
@@ -58,21 +72,21 @@ fn using(
     let state = store.state();
     let opened = state.purchases.iter().find(|purchase| {
         purchase.company_id() == company_id
-            && purchase.status() != CommercialStatus::Canceled
+            && !lets_its_note_go(&state, purchase)
             && purchase
                 .fiscal_note()
                 .is_some_and(|note| note.invoice_id == invoice_id)
     });
-    let canceled = |id: &Uuid| {
+    let free = |id: &Uuid| {
         state.purchases.iter().any(|purchase| {
             purchase.company_id() == company_id
                 && purchase.id() == *id
-                && purchase.status() == CommercialStatus::Canceled
+                && lets_its_note_go(&state, purchase)
         })
     };
     opened
         .map(|purchase| purchase.id())
-        .or_else(|| linked.filter(|id| !canceled(id)))
+        .or_else(|| linked.filter(|id| !free(id)))
 }
 
 #[async_trait]

@@ -174,7 +174,12 @@ mod tests {
     use crate::application::usecases::purchase::register::{
         RegisterPurchaseResponse, RegisterPurchaseUseCase,
     };
+    use crate::application::usecases::purchase::update::{
+        UpdatePurchaseRequest, UpdatePurchaseUseCase,
+    };
+    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     const BUYER: [&str; 2] = ["purchase:create", INVOICE_READ];
 
@@ -402,7 +407,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_canceled_purchase_frees_its_note_and_a_reverted_one_keeps_it() {
+    async fn an_undone_purchase_frees_its_note_once_it_has_no_bill() {
         let case = Case::new();
         let invoice_id = case.note();
         let undo = |id: Uuid, title_kept: bool| {
@@ -422,10 +427,80 @@ mod tests {
             note.operation = Some((NoteOperationKind::Purchase, first));
         });
         let second = case.buy(invoice_id).await.unwrap().data.id();
-        undo(second, true);
-
         assert_ne!(first, second);
+        undo(second, true);
+        let bill = Title::new(TitleDraft {
+            company_id: case.kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(case.kit.producer),
+            description: "Compra de Soja",
+            category_id: case.kit.expense().id(),
+            origin: TitleOrigin::Purchase(second),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-03-20"),
+                amount: 10_000,
+            }],
+        })
+        .unwrap();
+        case.kit.store_title(&bill);
         assert_eq!(case.refused(invoice_id).await, "invoice_has_purchase");
+
+        case.kit.store.seed(|state| {
+            state
+                .titles
+                .iter_mut()
+                .find(|title| title.id() == bill.id())
+                .unwrap()
+                .remove();
+        });
+
+        assert_ne!(case.buy(invoice_id).await.unwrap().data.id(), second);
+    }
+
+    #[tokio::test]
+    async fn the_answer_about_the_note_it_was_opened_from_never_changes() {
+        let case = Case::new();
+        let edit = async |id: Uuid, answer: ProducerNote| {
+            UpdatePurchaseUseCase::new(case.kit.repositories.clone(), case.kit.ports.clone())
+                .handle(
+                    &case.kit.owner(),
+                    UpdatePurchaseRequest {
+                        id,
+                        producer_note: Some(answer),
+                        ..UpdatePurchaseRequest::default()
+                    },
+                )
+                .await
+        };
+        let opened = case.buy(case.note()).await.unwrap().data.id();
+        let commits = case.kit.store.commits();
+
+        for answer in [ProducerNote::WithoutNote, ProducerNote::NoteToCome] {
+            match edit(opened, answer).await.map(|_| ()) {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    assert_eq!(field, "producer_note");
+                    assert_eq!(
+                        message,
+                        "Esta compra foi aberta a partir da nota do produtor. Para mudar esta resposta, estorne a compra."
+                    );
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        edit(opened, ProducerNote::WithNote).await.unwrap();
+        assert_eq!(case.kit.store.commits(), commits);
+
+        let typed = case
+            .buy_as(&case.kit.owner(), None, case.request(100))
+            .await
+            .unwrap()
+            .data
+            .id();
+        let changed = edit(typed, ProducerNote::WithoutNote).await.unwrap();
+        assert_eq!(
+            changed.data.producer_note(),
+            Some(ProducerNote::WithoutNote)
+        );
     }
 
     #[tokio::test]

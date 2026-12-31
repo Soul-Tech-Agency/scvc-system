@@ -13,6 +13,7 @@ use super::card_repository::{
 };
 use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
+use super::fiscal_note_titles::lets_its_note_go;
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::intercompany_repository::write_refund as write_intercompany_refund;
 use super::intercompany_repository::{
@@ -2164,19 +2165,21 @@ async fn write_month_due_dates(
     Ok(())
 }
 
-/// The note a new purchase was opened from. First releases the note from the purchases an older
-/// server canceled, which leaves their rows holding it.
+/// The note a new purchase was opened from. First releases the note from the purchases that no
+/// longer use it and whose rows still hold it: one an older server canceled, and one undone while
+/// its bill was being paid.
 async fn insert_purchase_note(
     conn: &mut PgConnection,
     purchase: &Purchase,
     note: &PurchaseNote,
 ) -> Result<(), RepositoryError> {
-    sqlx::query(
+    sqlx::query(concat!(
         "UPDATE finance.purchase_fiscal_notes n SET released_at = now()
          FROM finance.purchases p
          WHERE p.id = n.purchase_id AND n.company_id = $1 AND n.invoice_id = $2
-           AND n.released_at IS NULL AND p.status = 'canceled'",
-    )
+           AND n.released_at IS NULL AND ",
+        lets_its_note_go!(),
+    ))
     .bind(purchase.company_id())
     .bind(note.invoice_id)
     .execute(&mut *conn)

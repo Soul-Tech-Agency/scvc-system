@@ -31,6 +31,8 @@ use crate::application::usecases::title::from_fiscal_note::{
     TitleDraftRequest,
 };
 use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const WAIT: Duration = Duration::from_secs(30);
 const BEFORE: &str = "20270311100000";
@@ -223,6 +225,20 @@ impl Case {
         .unwrap()
     }
 
+    /// Undone by the stock, its bill kept when it was being paid.
+    async fn undo(&self, mut purchase: Purchase, bill_kept: bool) {
+        purchase.undo(bill_kept, None);
+        let mut changes = Changes::audited(ActionPerformed::new(
+            &self.docs.system(),
+            "finance.test",
+            "purchase",
+            purchase.id(),
+        ));
+        changes.purchases.push(Stored::Changed(purchase));
+        let written = self.docs.repositories.unit_of_work.commit(changes).await;
+        assert!(written.unwrap());
+    }
+
     /// The purchase fiscal is told of, and whether it was opened from the note.
     async fn told(&self, invoice_id: Uuid, linked: Option<Uuid>) -> Option<(Uuid, bool)> {
         find_purchase_of_note(&self.docs.pool, self.docs.company_id(), invoice_id, linked)
@@ -383,31 +399,53 @@ async fn a_purchase_an_older_server_canceled_frees_its_note(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_canceled_purchase_frees_its_note_and_a_reverted_one_keeps_it(pool: PgPool) {
+async fn a_canceled_purchase_frees_its_note(pool: PgPool) {
     let case = Case::new(&pool).await;
-    for (title_kept, held) in [(false, 0), (true, 1)] {
-        let invoice_id = case.note();
-        let mut purchase = case.buy(Some(invoice_id)).await.unwrap();
-        let id = purchase.id();
-        purchase.undo(title_kept, None);
-        let mut changes = Changes::audited(ActionPerformed::new(
-            &case.docs.system(),
-            "finance.test",
-            "purchase",
-            id,
-        ));
-        changes.purchases.push(Stored::Changed(purchase));
-        let written = case.docs.repositories.unit_of_work.commit(changes).await;
-        assert!(written.unwrap());
+    let invoice_id = case.note();
+    let purchase = case.buy(Some(invoice_id)).await.unwrap();
+    let id = purchase.id();
 
-        assert_eq!(case.holding(invoice_id).await.len(), held);
-        match case.buy(Some(invoice_id)).await {
-            Ok(again) => assert!(!title_kept && again.id() != id),
-            Err(refused) => {
-                assert!(title_kept);
-                assert_eq!(refusal(refused), ("invoice_has_purchase", Some(id)));
-            }
-        }
+    case.undo(purchase, false).await;
+
+    assert!(case.holding(invoice_id).await.is_empty());
+    assert_ne!(case.buy(Some(invoice_id)).await.unwrap().id(), id);
+}
+
+/// The stock undid it while its bill was being paid: the note is his until that payment is reversed,
+/// which takes the bill too. Linked by hand or opened from the note, it counts the same.
+#[sqlx::test(migrations = false)]
+async fn a_purchase_undone_while_paid_frees_its_note_with_its_payment(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let expense = case.docs.expense.clone();
+    for opened in [true, false] {
+        let invoice_id = case.note();
+        let purchase = case.buy(opened.then_some(invoice_id)).await.unwrap();
+        let id = purchase.id();
+        case.link(invoice_id, id);
+        let bill = case
+            .docs
+            .title_with(TitleKind::Payable, &expense, TitleOrigin::Purchase(id))
+            .await;
+        let payment = case.docs.settle(&bill, 40_000, 0, 0).await;
+        case.undo(purchase, true).await;
+        let status = async || {
+            let company_id = case.docs.company_id();
+            let told = find_purchase_of_note(&pool, company_id, invoice_id, Some(id)).await;
+            told.unwrap().unwrap().status
+        };
+
+        assert_eq!(status().await, "reverted");
+        let refused = case.buy(Some(invoice_id)).await.unwrap_err();
+        assert_eq!(refusal(refused), ("invoice_has_purchase", Some(id)));
+
+        case.docs.reverse(&payment).await;
+
+        assert_eq!(status().await, "canceled");
+        assert_eq!(case.told(invoice_id, None).await, None);
+        let again = case.buy(Some(invoice_id)).await.unwrap().id();
+        assert_ne!(again, id);
+        assert_eq!(case.holding(invoice_id).await, [again]);
+        assert_eq!(case.told(invoice_id, Some(id)).await, Some((again, true)));
     }
 }
 
