@@ -36,6 +36,7 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { valueOf } from "@/lib/grain-value";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
+import { harvestText } from "@/lib/records/harvests";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { saleKeys } from "../api/keys";
@@ -613,7 +614,7 @@ function SplitEditor({
               selectedLabel={row.name}
               placeholder="Escolha o contrato"
               searchLabel={CONTRACT_SEARCH}
-              emptyText={`Nenhum contrato de venda aberto de ${buyerName(sale)} para a safra ${sale.harvest_name ?? "Safra removida"}.`}
+              emptyText={`Nenhum contrato de venda aberto de ${buyerName(sale)} para a ${harvestText(sale.harvest_name ?? "Safra removida")}.`}
               emptyAction={
                 canCreate ? (
                   <TextLink

@@ -275,14 +275,14 @@ test("closes a harvest, refuses a purchase of it, and accepts it after reopening
   await checkAccessible(page);
   await page.getByRole("alertdialog").getByRole("button", { name: "Fechar safra" }).click();
   await expect(page).toHaveURL(/\/comercial\/fechamentos-de-safra\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Fechamento da safra Safra E2E" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Fechamento da Safra E2E" })).toBeVisible();
 
   const typedAfter = { ...purchase, quantity: sacks(10), purchased_on: dayInBrasilia() };
   expect(await refusedCode(world, "/purchases", typedAfter)).toBe("harvest_closing_in_force");
 
   await page.getByRole("button", { name: "Mais ações do fechamento" }).click();
   await page.getByRole("menuitem", { name: "Reabrir safra" }).click();
-  const dialog = page.getByRole("dialog", { name: "Reabrir a safra Safra E2E?" });
+  const dialog = page.getByRole("dialog", { name: "Reabrir a Safra E2E?" });
   await dialog.getByRole("textbox", { name: "Motivo da reabertura" }).fill("Compra registrada depois");
   await dialog.getByRole("button", { name: "Reabrir safra" }).click();
   await expect(page.getByText("Este fechamento foi reaberto")).toBeVisible();

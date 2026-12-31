@@ -12,6 +12,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 - **Confirmations state the consequence** and name the button after the action.
 - **Success is brief:** "Alterações salvas." Not "Operação realizada com sucesso!".
 - **Numbers with units, dates in the Brazilian form,** always.
+- **A harvest's name inside a sentence is written with `harvestText`** (`src/lib/records/harvests.ts`), which leaves the word "safra" out when the name already starts with it: "Fechamento da safra Soja 2025/26", "Fechamento da Safra 2025/26". A label and its value ("Safra: Safra 2025/26") stay as they are.
 - **Never reveal who has an account** on the public screens (the API answers the same either way; so does the text). One exception is the API's own contract (Q5): sign-up says which of the e-mail, the celular, or the document is already taken (`screens/party/sign-up.md`).
 - **Placeholders** are examples ("nome@empresa.com.br", "(14) 99999-9999"), never instructions.
 - **Time words:** "agora há pouco" is not used; show dates.
