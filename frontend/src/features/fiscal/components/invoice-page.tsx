@@ -42,8 +42,6 @@ import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import {
-  isUnsentAfterSaleChange,
-  unsentNoteText,
   downloadInvoiceFile,
   invoiceKeys,
   issueStatusOf,
@@ -112,12 +110,8 @@ export const INVOICE_TEXTS = {
   authorizedToast: "Nota autorizada.",
   resentToast: "Nota reenviada. Aguardando a SEFAZ.",
   refusedAgain: "A SEFAZ recusou a nota de novo.",
-  unsentAgain: "A venda mudou de novo, e a nota não foi enviada.",
   unknown: "Não sabemos se a nota foi enviada. Atualize a página antes de tentar de novo.",
 } as const;
-
-const HOW_TO_FIX_UNSENT =
-  "Confira a venda e reenvie a nota. Ela sai com o mesmo número, com os dados de agora da venda, e a regra fiscal é escolhida de novo.";
 
 const HOW_TO_FIX: Readonly<Record<InvoiceIssueStatus | "received", string>> = {
   processing: "Aguarde a resposta da SEFAZ. Se demorar, use Atualizar.",
@@ -274,7 +268,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       if (nextStatus === "authorized") notify.success(INVOICE_TEXTS.authorizedToast);
       else if (nextStatus === "processing") notify.success(INVOICE_TEXTS.resentToast);
       else {
-        setAnnouncement(isUnsentAfterSaleChange(next) ? INVOICE_TEXTS.unsentAgain : INVOICE_TEXTS.refusedAgain);
+        setAnnouncement(INVOICE_TEXTS.refusedAgain);
         window.setTimeout(() => statusHeading.current?.focus(), 0);
       }
     } catch (error) {
@@ -444,7 +438,6 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     </DropdownMenu>
   ) : null;
 
-  const unsent = isUnsentAfterSaleChange(invoice);
   const rejectedAnswer = latestAnswerWith(invoice, "rejected");
   const deniedAnswer = latestAnswerWith(invoice, "denied");
   const authorization = latestAnswerWith(invoice, "authorized");
@@ -485,19 +478,10 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       case "rejected":
         return (
           <StatusBlock variant="destructive" icon={XCircle} title={INVOICE_STATUS_BADGES.rejected.label} headingRef={statusHeading}>
-            {unsent ? (
-              <>
-                <p>{unsentNoteText(invoice.number)}</p>
-                {target?.href ? <TextLink href={target.href}>{OPERATION_SEE_LABELS[target.operation]}</TextLink> : null}
-              </>
-            ) : (
-              <>
-                <p>{`A SEFAZ recusou a nota: ${answerText(rejectedAnswer)}.`}</p>
-                <p>{`O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}</p>
-              </>
-            )}
+            <p>{`A SEFAZ recusou a nota: ${answerText(rejectedAnswer)}.`}</p>
+            <p>{`O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}</p>
             {refusalAlert}
-            {!unsent && whereToFix.length > 0 ? (
+            {whereToFix.length > 0 ? (
               <div>
                 <p className="mb-1">{INVOICE_TEXTS.whereToFix}</p>
                 <ul className="flex flex-col gap-1 pl-5 list-disc">
@@ -651,7 +635,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       {howToFixKey ? (
         <section aria-labelledby="como-corrigir" className="flex flex-col gap-3">
           <SectionHeading id="como-corrigir">{INVOICE_TEXTS.howToFix}</SectionHeading>
-          <p className="max-w-prose">{unsent ? HOW_TO_FIX_UNSENT : HOW_TO_FIX[howToFixKey]}</p>
+          <p className="max-w-prose">{HOW_TO_FIX[howToFixKey]}</p>
           {howToFixActions.length > 0 ? (
             <div className="flex flex-col flex-wrap gap-2 sm:flex-row sm:items-center">{howToFixActions}</div>
           ) : null}

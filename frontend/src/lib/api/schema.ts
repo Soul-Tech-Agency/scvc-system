@@ -5589,38 +5589,6 @@ export interface paths {
         patch: operations["finance_sale_update"];
         trace?: never;
     };
-    "/sales/{id}/allocation-suggestion": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["finance_sale_allocation_suggestion"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/sales/{id}/allocations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: operations["finance_sale_allocations_set"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/sales/{id}/cancel": {
         parameters: {
             query?: never;
@@ -7482,15 +7450,6 @@ export interface components {
         AdjustmentDirectionData: "increase" | "decrease";
         /** @enum {string} */
         AdjustmentKindData: "add" | "change" | "disregard";
-        AllocationLineBody: {
-            /** Format: uuid */
-            contract_id: string;
-            /**
-             * Format: int64
-             * @example 19819800
-             */
-            quantity: number;
-        };
         AllocationListBody: {
             data: components["schemas"]["AllocationRowData"][];
         };
@@ -7518,13 +7477,6 @@ export interface components {
             scope: string;
             /** Format: date */
             valid_from: string;
-        };
-        AllocationSuggestionBody: {
-            data: components["schemas"]["AllocationSuggestionData"];
-        };
-        AllocationSuggestionData: {
-            candidates: components["schemas"]["SuggestionCandidateData"][];
-            lines: components["schemas"]["SuggestionLineData"][];
         };
         AmountsData: {
             /** Format: int64 */
@@ -11660,11 +11612,6 @@ export interface components {
              * @description ADR 0035 Amendment 1: the active template holding the name of `template_name_in_use`.
              */
             conflicting_template_id?: string | null;
-            /**
-             * Format: uuid
-             * @description ADR 0041 §6c: the contract of the refused part of a sale; omitted otherwise.
-             */
-            contract_id?: string | null;
             /** @description ADR 0035 D12: every refused item of `invalid`; omitted when empty. */
             details?: components["schemas"]["PathMessage"][];
             /**
@@ -11699,42 +11646,18 @@ export interface components {
             /** @description ADR 0045 D9: the required accounts still open of `month_accounts_open`; omitted otherwise. */
             open_accounts?: components["schemas"]["ErrorOpenAccount"][] | null;
             /**
-             * @description ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract`;
-             *     omitted when empty.
-             */
-            over_contract?: components["schemas"]["ErrorOverContract"][];
-            /**
              * Format: int32
              * @description ADR 0035 A2.11: the pages `document_too_long` would have.
              */
             page_count?: number | null;
             reason?: string | null;
             scope?: components["schemas"]["PeriodScope"] | null;
-            /**
-             * Format: uuid
-             * @description ADR 0037: the title that blocks `title_has_settlements` and `sale_split_locked`; omitted
-             *     otherwise.
-             */
-            title_id?: string | null;
         };
         /** @description ADR 0045 D9: a required account still open, in `month_accounts_open`. */
         ErrorOpenAccount: {
             /** Format: uuid */
             id: string;
             name: string;
-        };
-        /** @description ADR 0041 §6c: a contract taken past its quantity by a refused allocation. */
-        ErrorOverContract: {
-            /** Format: uuid */
-            contract_id: string;
-            /**
-             * Format: int64
-             * @description The quantity past the contract's, in grams (> 0).
-             * @example 1500000
-             */
-            excess: number;
-            /** @example 015 */
-            number: string;
         };
         /** @enum {string} */
         EventActorKindData: "user" | "system" | "integration";
@@ -18425,10 +18348,6 @@ export interface components {
         SaleBody: {
             data: components["schemas"]["SaleData"];
         };
-        SaleCorrectionBody: {
-            /** @example Contrato trocado na digitação */
-            note: string;
-        };
         SaleData: components["schemas"]["ContractSummaryData"] & components["schemas"]["TitleSummaryData"] & {
             allocations: components["schemas"]["SaleAllocationData"][];
             /** Format: uuid */
@@ -18471,11 +18390,6 @@ export interface components {
             unpriced_quantity: number;
             /** Format: int64 */
             value: number | null;
-            /**
-             * Format: int64
-             * @example 3
-             */
-            version: number;
         };
         SaleItemData: {
             /** Format: int64 */
@@ -18982,22 +18896,6 @@ export interface components {
             employee_id: string;
             /** @example vacation_due */
             kind: string;
-        };
-        SetSaleAllocationsBody: {
-            allocations: components["schemas"]["AllocationLineBody"][];
-            confirm_end_allocations?: boolean | null;
-            confirm_over_contract?: boolean | null;
-            correction?: components["schemas"]["SaleCorrectionBody"] | null;
-            /**
-             * Format: int64
-             * @example 6500
-             */
-            remainder_price_per_sack?: number | null;
-            /**
-             * Format: int64
-             * @example 3
-             */
-            version: number;
         };
         SettingsBody: {
             data: components["schemas"]["SettingsData"];
@@ -19790,52 +19688,6 @@ export interface components {
         };
         /** @enum {string} */
         StockStatusData: "skipped" | "awaiting_links" | "requested" | "posted" | "rejected" | "reversal_requested" | "reverted";
-        SuggestionCandidateData: {
-            complete: boolean;
-            /** Format: uuid */
-            contract_id: string;
-            /** Format: int64 */
-            delivered: number;
-            /** Format: date */
-            delivery_from: string;
-            has_barter: boolean;
-            has_brokerage: boolean;
-            /** @example 008/2026 */
-            number: string | null;
-            over_delivered: boolean;
-            /** @example Cerealista Boa Safra */
-            partner_name: string | null;
-            /** Format: date */
-            payment_due_on: string | null;
-            /** @example term */
-            payment_modality: string;
-            /**
-             * Format: int32
-             * @example 30
-             */
-            payment_term_days: number | null;
-            /** Format: int64 */
-            premium: number | null;
-            /**
-             * Format: int64
-             * @example 13000
-             */
-            price_per_sack: number | null;
-            /** @example fixed */
-            pricing: string;
-            /** Format: int64 */
-            quantity: number;
-            /** Format: int64 */
-            remaining: number;
-            /** @example open */
-            status: string;
-        };
-        SuggestionLineData: {
-            /** Format: uuid */
-            contract_id: string;
-            /** Format: int64 */
-            quantity: number;
-        };
         SystemRowData: {
             /**
              * Format: int64
@@ -21702,8 +21554,6 @@ export interface components {
         UpdateSaleBody: {
             /** Format: uuid */
             buyer_id?: string | null;
-            confirm_end_allocations?: boolean | null;
-            confirm_over_contract?: boolean | null;
             /** Format: uuid */
             contract_id?: string | null;
             /**
@@ -21711,11 +21561,6 @@ export interface components {
              * @example 6500
              */
             price_per_sack?: number | null;
-            /**
-             * Format: int64
-             * @example 3
-             */
-            version?: number | null;
         };
         UpdateScaleBody: {
             name?: string | null;
@@ -25709,7 +25554,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, held it back */
+            /** @description Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, or, for an account not confirmed yet, of 100 codes per hour and 300 per day by the same channel in the whole system, held it back */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -30006,7 +29851,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes` */
+            /** @description Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -30922,7 +30767,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes` */
+            /** @description Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -31833,7 +31678,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It has purchases, sales, or fixations, a live charge of its difference, or a commission kept in the history of an old sale (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
+            /** @description It has purchases, sales, or fixations, or a live charge of its difference (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -31928,7 +31773,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The terms after an allocation or fixation (`contract_in_use`), removing the broker or switching his commission to or from `fixed` when that would delete a commission kept in the history of an old sale (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`, with "Estorne o Não cobrado antes." when only a live Não cobrado puts it below), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`) */
+            /** @description The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`, with "Estorne o Não cobrado antes." when only a live Não cobrado puts it below), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -44990,7 +44835,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another note took the number at the same time, three times (`conflict`), the note changed after its preview (`invoice_preview_changed`; no number is taken), or the sale changed while its note was built (`sale_changed`; no number is taken; a sale that changes after the numbering answers 201 with the note `rejected`, never sent, its answer `sale_changed`, to be sent again with the same number) */
+            /** @description Another note took the number at the same time, three times (`conflict`), or the note changed after its preview (`invoice_preview_changed`; no number is taken) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -45825,7 +45670,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Changed at the same time (`conflict`), the note changed after its preview (`invoice_preview_changed`; nothing is sent), or the sale changed while its note was built (`sale_changed`; nothing is sent; a change just before the sending answers 200 with the note still `rejected`, its last answer `sale_changed`) */
+            /** @description Changed at the same time (`conflict`), or the note changed after its preview (`invoice_preview_changed`; nothing is sent) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -46451,7 +46296,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The pending change. The user's e-mail or phone changes only after the code sent to the new contact is confirmed (`POST /auth/contact-changes`); a new request replaces the pending one of the same channel and its code. Above 1 code per minute or 5 per hour for the same contact, the answer is the same but no code is sent */
+            /** @description The pending change. The user's e-mail or phone changes only after the code sent to the new contact is confirmed (`POST /auth/contact-changes`); a new request replaces the pending one of the same channel and its code. Above 1 code per minute or 5 per hour for the same contact, or 100 of these codes in 24 hours in the whole system, the answer is the same but no code is sent */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -47889,13 +47734,22 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description OAuth `invalid_request`: no token */
+            /** @description OAuth `invalid_request`: no token, or a body over 16 KB */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description Too many requests from this IP (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description OAuth `server_error` */
@@ -47934,13 +47788,22 @@ export interface operations {
                     "application/json": components["schemas"]["TokenBody"];
                 };
             };
-            /** @description OAuth error: `invalid_request`, or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection) */
+            /** @description OAuth error: `invalid_request` (a body over 16 KB included), or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection) */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description Too many requests from this IP (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description OAuth `server_error` */
@@ -63764,14 +63627,6 @@ export interface operations {
                 contract_id?: string;
                 ticket_id?: string;
                 movement_id?: string;
-                /** @example true */
-                unallocated?: boolean;
-                /**
-                 * @description `exit` (a sale from the company's stock) or `transfer` (a sale to a producer,
-                 *     "Vendas a produtores")
-                 * @example transfer
-                 */
-                movement_kind?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -63782,7 +63637,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled, other than sales to producers, with a quantity no contract takes (`unallocated_quantity` above 0, "Com saldo não alocado"), `unallocated=false` the others, before the page is cut; `movement_kind` is `exit` (sales from the company's stock) or `transfer` (sales to producers, "Vendas a produtores"), also before the page. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get` */
+            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -63818,7 +63673,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page, status, period, `unallocated`, or `movement_kind` (`invalid`, with `field`) */
+            /** @description Invalid page, status, or period (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -63924,7 +63779,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity); `price_per_sack` prices the whole sale with no allocation. When the sale is split (it has allocations, none of the whole quantity), a `price_per_sack` or a `contract_id` ends the split: it is refused while a part's own receivable, or a fixation receivable a part a fixar feeds, has a settlement or an offset (`sale_split_locked`), and otherwise needs `confirm_end_allocations: true` with the sale's `version` (the list of what it undoes is the sale's `allocations`). The whole load on one contract is no split: it needs neither field. Split or not, a `contract_id` that takes the contract past its quantity needs `confirm_over_contract: true` (`allocation_over_contract` without it, nothing saved); the contract that already has the whole sale is not checked again. `version`, when sent, must be the sale's current one. A new buyer is re-checked against every allocated contract, and an allocation with a receivable of its own ends and is created again for him; on a split sale that needs the same `confirm_end_allocations: true` and `version`. Nothing is removed: a receivable undone is reversed ("Estornado"). With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables) */
+        /** @description Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. With a buyer and every item priced, the sale is priced and its receivable is generated (for a contract a fixar, its items' values join their fixations' receivables) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateSaleBody"];
@@ -63976,7 +63831,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `version` is not the sale's current one, or it or a contract changed at the same time (`conflict`) */
+            /** @description It, or the contract, changed at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -63985,174 +63840,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not pending (`sale_not_pending`); a sale whose stored items don't add up to its allocations (`sale_split_mismatch`); an edit that ends the sale's split while a part's receivable or a fixation receivable it feeds has a settlement or an offset (`sale_split_locked` on `price_per_sack` or `contract_id`, with `contract_id` and `title_id`; with "Estorne o Não cobrado antes." when that title has a live Não cobrado), or that edit, or a new buyer of a split sale, without `confirm_end_allocations: true` (`sale_split_confirmation_required` on `confirm_end_allocations`), or confirmed without `version` (`invalid` on `version`), a `contract_id` that takes the contract past its quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`, or only `contract_id` without `contract:read`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or an ended allocation's receivable with a settlement or its broker's payable paid (`title_has_settlements`, with `title_id` and `contract_id`), or invalid data (`invalid`, with `field`) */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unexpected error (`internal`) */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            503: components["responses"]["Timeout"];
-        };
-    };
-    finance_sale_allocation_suggestion: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
-                "X-Company-Id"?: components["parameters"]["XCompanyId"];
-            };
-            path: {
-                /** @description The sale's id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A read, nothing saved. `candidates`: the open sale contracts of the sale's product and harvest of which the sale's buyer is a buyer (the principal or an additional one), oldest first (`delivery_from`, then registration); each with `delivered` and `remaining` (`quantity` − `delivered`, at least 0) leaving this sale's own allocations out, `complete` (`delivered` reaches `quantity`, "Contrato completo") and `over_delivered` on the same `delivered`, its pricing and payment terms, `has_brokerage` (a current broker) and `has_barter`. `lines`: the sale's quantity filled in that order, each contract up to its `remaining`, a complete one never; what is left is not in `lines`. No candidates for a sale without buyer or harvest, or a sale to a producer */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AllocationSuggestionBody"];
-                };
-            };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not logged in (`unauthenticated`) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Missing `sale:read` or `contract:read` (`forbidden`) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description No such sale in the company (`not_found`) */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unexpected error (`internal`) */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            503: components["responses"]["Timeout"];
-        };
-    };
-    finance_sale_allocations_set: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
-                "X-Company-Id"?: components["parameters"]["XCompanyId"];
-            };
-            path: {
-                /** @description The sale's id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        /** @description Replaces the sale's whole list of allocations, under its `version`: each line a sale contract and a quantity in grams above 0, at most 20 lines, each contract on one line only; `[]` removes every allocation. A line unchanged (same contract and quantity) keeps its allocation, receivable and commission; a changed or removed one is ended and its receivable and commission reversed ("Estornado"), a new one is priced by its contract (a `fixed` contract's price, or that contract's fixations, oldest first) and gets its own receivable (a `fixed` contract, due by its terms) and its broker's commission. `remainder_price_per_sack` prices what no contract takes ("venda avulsa", one receivable due on `sold_on`); without it a remainder of the same grams keeps its price and its receivable, and one whose grams change stays unpriced, with no receivable (the old one is reversed). `confirm_over_contract: true` saves lines that take a contract past its quantity. A priced sale changes too, with `confirm_end_allocations: true`; a part whose receivable has a settlement never does. While the sale has an NF-e processing or authorized, a change is a correction: `correction.note` gives the reason (at most 500 characters), and neither the sale's value nor the installments may change. A change of a part a fixar whose fixation receivable has a settlement or an offset needs the reason too, and never takes that receivable below what was settled on it */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetSaleAllocationsBody"];
-            };
-        };
-        responses: {
-            /** @description The sale with its new `allocations`, `unallocated_quantity` and `version`, as in `finance_sale_get`; a list equal to the saved one changes nothing */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SaleBody"];
-                };
-            };
-            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not logged in (`unauthenticated`) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Missing `sale:update` (`forbidden`) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description No such sale, or a contract not found in the company or removed (`not_found`) */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The sale's `version` is not the current one, or it, a contract, or a receivable it would undo changed at the same time (`conflict`) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; a contract repeated on a later line (`invalid` on that line's `allocations[i].contract_id`, with `contract_id`); lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`; without `contract:read`, `over_contract` is omitted and the first contract is in `contract_id`); a receivable that would be reversed and has a settlement or an offset, a fixation receivable with less open than what leaves it, or a commission already paid (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a change of a priced sale, or one that leaves the remainder without its typed price, without `confirm_end_allocations: true` (`sale_split_confirmation_required` on `confirm_end_allocations`); a change of a sale with an NF-e processing or authorized, or of a part a fixar whose fixation receivable has a settlement or an offset, without `correction` (`sale_allocation_locked`), of its value (`sale_invoiced_value_change`), or of its receivables' installments (`sale_invoiced_terms_change`); a `correction` without a note, empty, or too long (`invalid` on `correction`); a canceled or undone sale (`sale_not_pending`); a sale whose stored items don't add up to its allocations (`sale_split_mismatch`) */
+            /** @description Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -74367,7 +74055,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, `not_charged` (closed only by "Não cobrar", never in `settled`), or `reversed` ("Estornado": closed only by a reversal, in neither of the two); `not_charged=true` keeps the titles with a live "Não cobrar"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's allocations (`sale_allocation`), one "Venda" filter. `origin_id` matches the title's own `origin_id` exactly: a sale's id finds its `sale` receivable (the priced remainder) but not the receivables of its allocations, whose `origin_id` is the allocation's id (filter those by `origin=sale_allocation`, or read them on the sale's `allocations`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
+            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, `not_charged` (closed only by "Não cobrar", never in `settled`), or `reversed` ("Estornado": closed only by a reversal, in neither of the two); `not_charged=true` keeps the titles with a live "Não cobrar"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's shares (`sale_allocation`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
             200: {
                 headers: {
                     [name: string]: unknown;

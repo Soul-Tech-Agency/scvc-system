@@ -137,7 +137,7 @@ pub struct ConfirmedCompanyPurgeBody {
         description = "The e-mail or the phone of the user; the code goes by e-mail to an e-mail and by WhatsApp to a phone"
     ),
     responses(
-        (status = 202, description = "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, held it back", body = CodeRequestedBody),
+        (status = 202, description = "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, or, for an account not confirmed yet, of 100 codes per hour and 300 per day by the same channel in the whole system, held it back", body = CodeRequestedBody),
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
         (status = 401, description = "A `session` cookie or a key that does not authenticate (`unauthenticated`); a stale cookie is also cleared", body = ErrorBody),
         (status = 403, description = "Sent with the `session` cookie from an `Origin` that is not allowed (`forbidden`)", body = ErrorBody),

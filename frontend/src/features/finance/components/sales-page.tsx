@@ -31,15 +31,13 @@ import {
 } from "../lib/commercial";
 import { BY_VALUE_TEXTS } from "../lib/contracts-by-value";
 import { isForbidden } from "../lib/page-errors";
-import { historyPath, movementPath, newMovementPath, salePath, saleSplitPath, ticketPath, titleHref } from "../lib/paths";
-import { isSplitSale } from "../lib/sale-split";
+import { historyPath, movementPath, newMovementPath, salePath, ticketPath, titleHref } from "../lib/paths";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { RowActions, type RowAction } from "./row-actions";
-import { SALE_CONTRACTS_TEXTS, SaleContractsCell, useCanSplit } from "./sale-contracts-section";
 import { SalePriceDialog } from "./sale-price-dialog";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -77,22 +75,17 @@ function useSaleActions() {
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
   const canSeeHistory = useCan("change_record:read");
-  const canSplit = useCanSplit();
   return (sale: Sale, handlers: { define: () => void; cancel: () => void; reverse: () => void }): RowAction[] => {
     const pending = sale.status === "pending";
-    const split = isSplitSale(sale);
-    const titleTarget = sale.title_id && !split
+    const titleTarget = sale.title_id
       ? titleHref(sale.title_id, "receivable")
-      : fixationReceivables(sale).length > 0 || (split && (sale.title_id || sale.allocations.some((part) => part.title_id)))
+      : fixationReceivables(sale).length > 0
         ? salePath(sale.id)
         : null;
     return [
       { kind: "link", label: "Ver venda", href: salePath(sale.id) },
       ...(canUpdate && pending
         ? [{ kind: "select" as const, label: "Definir comprador e preço", onSelect: handlers.define }]
-        : []),
-      ...(canSplit(sale)
-        ? [{ kind: "link" as const, label: SALE_CONTRACTS_TEXTS.divide, href: saleSplitPath(sale.id) }]
         : []),
       ...(canSeeTitles && titleTarget ? [{ kind: "link" as const, label: "Ver conta a receber", href: titleTarget }] : []),
       ...(canOpenTickets && sale.ticket_id
@@ -132,11 +125,7 @@ function PriceCell({ sale }: { sale: Sale }) {
   if (summary.kind === "fixation") {
     return (
       <span className="flex flex-col items-end">
-        <span>
-          {isSplitSale(sale) && !sale.allocations.some((part) => part.contract_pricing === "to_be_fixed")
-            ? SALES_TEXTS.various
-            : SALES_TEXTS.byFixation}
-        </span>
+        <span>{SALES_TEXTS.byFixation}</span>
         <span className="text-sm text-muted-foreground tabular-nums">{unpricedText(summary.unpriced)}</span>
       </span>
     );
@@ -238,9 +227,6 @@ function SalesList() {
           <span className="text-sm lg:hidden">
             <OriginCell sale={info.row.original} />
           </span>
-          <span className="pt-1 xl:hidden">
-            <SaleContractsCell sale={info.row.original} />
-          </span>
         </span>
       ),
     }),
@@ -274,12 +260,6 @@ function SalesList() {
       header: "Valor",
       meta: { align: "right", className: "max-lg:hidden" },
       cell: (info) => <ValueCell sale={info.row.original} />,
-    }),
-    helper.display({
-      id: "contract",
-      header: "Contrato",
-      meta: { className: "whitespace-normal max-xl:hidden" },
-      cell: (info) => <SaleContractsCell sale={info.row.original} />,
     }),
     helper.display({
       id: "origin",
@@ -383,7 +363,6 @@ function SalesList() {
             <span className="text-sm">
               <OriginCell sale={sale} />
             </span>
-            <SaleContractsCell sale={sale} />
           </div>
         )}
       />

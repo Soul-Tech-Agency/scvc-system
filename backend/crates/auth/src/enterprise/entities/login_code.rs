@@ -12,6 +12,12 @@ pub const MAX_ATTEMPTS: i16 = 5;
 pub enum LimitScope {
     Destination,
     User,
+    /// Every `SignUp` code by the same channel, whoever it goes to; it neither counts nor holds
+    /// back any other code.
+    SignUps,
+    /// Every `ContactChange` code, by any channel and whoever it goes to; it neither counts nor
+    /// holds back any other code.
+    ContactChanges,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +27,7 @@ pub struct SendLimit {
     pub max: i64,
 }
 
-pub const SEND_LIMITS: [SendLimit; 3] = [
+pub const SEND_LIMITS: [SendLimit; 6] = [
     SendLimit {
         scope: LimitScope::Destination,
         window: TimeDelta::minutes(1),
@@ -36,6 +42,21 @@ pub const SEND_LIMITS: [SendLimit; 3] = [
         scope: LimitScope::User,
         window: TimeDelta::hours(24),
         max: 20,
+    },
+    SendLimit {
+        scope: LimitScope::SignUps,
+        window: TimeDelta::hours(1),
+        max: 100,
+    },
+    SendLimit {
+        scope: LimitScope::SignUps,
+        window: TimeDelta::hours(24),
+        max: 300,
+    },
+    SendLimit {
+        scope: LimitScope::ContactChanges,
+        window: TimeDelta::hours(24),
+        max: 100,
     },
 ];
 
@@ -475,7 +496,7 @@ mod tests {
     #[test]
     fn at_most_one_code_per_minute_and_five_per_hour_per_destination_and_twenty_a_day_per_user() {
         assert_eq!(
-            SEND_LIMITS,
+            SEND_LIMITS[..3],
             [
                 SendLimit {
                     scope: LimitScope::Destination,
@@ -493,6 +514,37 @@ mod tests {
                     max: 20
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn at_most_100_sign_up_codes_an_hour_and_300_a_day_by_each_channel_in_the_whole_system() {
+        assert_eq!(
+            SEND_LIMITS[3..5],
+            [
+                SendLimit {
+                    scope: LimitScope::SignUps,
+                    window: TimeDelta::hours(1),
+                    max: 100
+                },
+                SendLimit {
+                    scope: LimitScope::SignUps,
+                    window: TimeDelta::hours(24),
+                    max: 300
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn at_most_100_contact_change_codes_in_24_hours_in_the_whole_system() {
+        assert_eq!(
+            SEND_LIMITS[5..],
+            [SendLimit {
+                scope: LimitScope::ContactChanges,
+                window: TimeDelta::hours(24),
+                max: 100
+            }]
         );
     }
 

@@ -60,7 +60,6 @@ fn sale_info(sale: finance::SaleSummary) -> Result<fiscal::SaleInfo, UseCaseErro
 
     Ok(fiscal::SaleInfo {
         id: sale.id,
-        version: sale.version,
         buyer_id: sale.buyer_id,
         product_id: sale.product_id,
         quantity: sale.quantity,
@@ -102,15 +101,6 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
             .into_iter()
             .map(sale_info)
             .collect()
-    }
-
-    async fn claim_sale(
-        &self,
-        company_id: Uuid,
-        sale_id: Uuid,
-        version: i64,
-    ) -> Result<bool, UseCaseError> {
-        Ok(finance::claim_sale_version(&self.pool, company_id, sale_id, version).await?)
     }
 
     async fn operation_ids(
@@ -169,7 +159,7 @@ mod tests {
     fn summary(freight: Option<finance::SaleSummaryFreight>) -> finance::SaleSummary {
         finance::SaleSummary {
             id: Uuid::now_v7(),
-            version: 3,
+            version: 0,
             buyer_id: Some(Uuid::now_v7()),
             product_id: Uuid::now_v7(),
             quantity: 30_000_000,
@@ -206,7 +196,6 @@ mod tests {
             info,
             fiscal::SaleInfo {
                 id: sale.id,
-                version: 3,
                 buyer_id: sale.buyer_id,
                 product_id: sale.product_id,
                 quantity: 30_000_000,

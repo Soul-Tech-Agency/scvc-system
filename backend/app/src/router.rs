@@ -2,6 +2,7 @@ pub mod uploads;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -13,6 +14,7 @@ use shared_kernel::http::{ErrorBody, error_response};
 use shared_kernel::storage::{StagedUploads, UploadPurpose};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 use sqlx::PgPool;
+use tokio::sync::Mutex;
 use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
@@ -35,6 +37,24 @@ use crate::gateways::staged_uploads::PgStagedUploads;
 use crate::middleware;
 use crate::middleware::company_kind;
 
+const HEALTH_KEPT_FOR: Duration = Duration::from_secs(1);
+
+/// The last answer of the database, with its time, shared by every call to `GET /health`.
+#[derive(Clone)]
+pub struct HealthCheck {
+    pool: PgPool,
+    last: Arc<Mutex<Option<(Instant, bool)>>>,
+}
+
+impl HealthCheck {
+    fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            last: Arc::default(),
+        }
+    }
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct HealthBody {
     data: HealthData,
@@ -56,11 +76,19 @@ pub struct HealthData {
         (status = 500, description = "The database does not answer", body = ErrorBody),
     )
 )]
-pub async fn health(State(pool): State<PgPool>) -> Result<Json<HealthBody>, UseCaseError> {
-    sqlx::query("SELECT 1")
-        .execute(&pool)
-        .await
-        .map_err(RepositoryError::from)?;
+pub async fn health(State(check): State<HealthCheck>) -> Result<Json<HealthBody>, UseCaseError> {
+    let mut last = check.last.lock().await;
+    match *last {
+        Some((at, true)) if at.elapsed() < HEALTH_KEPT_FOR => {}
+        Some((at, false)) if at.elapsed() < HEALTH_KEPT_FOR => {
+            return Err(RepositoryError::Unexpected("the database did not answer".into()).into());
+        }
+        _ => {
+            let answer = sqlx::query("SELECT 1").execute(&check.pool).await;
+            *last = Some((Instant::now(), answer.is_ok()));
+            answer.map_err(RepositoryError::from)?;
+        }
+    }
 
     Ok(Json(HealthBody {
         data: HealthData {
@@ -414,20 +442,17 @@ fn api_routes(
         .merge(company_kind::serving(
             finance::with_staged_uploads(
                 finance::with_owner_directory(
-                    finance::with_fiscal_notes(
-                        finance::router(
-                            pool.clone(),
-                            partners.clone(),
-                            products.clone(),
-                            harvests.clone(),
-                            Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                            Arc::new(InventoryStockDirectory::new(pool.clone())),
-                            Arc::new(PartyMemberDirectory::new(pool.clone())),
-                            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                            Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
-                            gateways.file_storage.clone(),
-                        ),
-                        Arc::new(FiscalNoteDirectory::new(pool.clone())),
+                    finance::router(
+                        pool.clone(),
+                        partners.clone(),
+                        products.clone(),
+                        harvests.clone(),
+                        Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                        Arc::new(InventoryStockDirectory::new(pool.clone())),
+                        Arc::new(PartyMemberDirectory::new(pool.clone())),
+                        Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                        Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+                        gateways.file_storage.clone(),
                     ),
                     Arc::new(PartyOwnerDirectory::new(pool.clone())),
                 ),
@@ -702,7 +727,9 @@ pub fn build(
     spec: utoipa::openapi::OpenApi,
 ) -> Result<Router, crate::BoxError> {
     let api = api(api_routes(pool.clone(), config, gateways)?, config, &pool);
-    let router = Router::new().route("/health", get(health)).with_state(pool);
+    let router = Router::new()
+        .route("/health", get(health))
+        .with_state(HealthCheck::new(pool));
 
     let router = match config.environment {
         Environment::Development => {
@@ -976,6 +1003,21 @@ mod tests {
             body_of(response).await,
             json!({ "error": { "code": "internal", "message": "Erro interno. Tente novamente." } })
         );
+    }
+
+    #[sqlx::test]
+    async fn health_repeats_its_last_answer_for_one_second(pool: PgPool) {
+        let check = HealthCheck::new(pool.clone());
+        let ask = || health(State(check.clone()));
+
+        *check.last.lock().await = Some((Instant::now(), false));
+        assert!(ask().await.is_err());
+        *check.last.lock().await = Some((Instant::now() - HEALTH_KEPT_FOR, false));
+        assert!(ask().await.is_ok());
+        pool.close().await;
+        assert!(ask().await.is_ok());
+        *check.last.lock().await = Some((Instant::now() - HEALTH_KEPT_FOR, true));
+        assert!(ask().await.is_err());
     }
 
     #[sqlx::test]
@@ -2364,7 +2406,8 @@ mod tests {
         channels.sort();
         assert_eq!(channels, ["email", "whatsapp"]);
         assert!(sent.iter().all(|message| {
-            message.body.contains("Antes, ele era pago a João da Silva")
+            message.body.contains("na companhia Cerealista Boa Safra.")
+                && message.body.contains("Antes, ele era pago a João da Silva")
                 && message.body.contains("Agora, é pago a Maria Lima")
                 && !message.body.contains("390.533.447-05")
                 && !message.body.contains("39053344705")
@@ -5463,6 +5506,47 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    #[sqlx::test]
+    async fn every_code_is_sent_by_the_dispatcher_of_the_codes(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let [codes, _] = crate::dispatcher::Dispatcher::codes_and_others(
+            &api.pool,
+            crate::subscribers(
+                &api.pool,
+                &config(Environment::Production),
+                api.messages.clone(),
+                &gateways(),
+            ),
+        );
+        let api = Running {
+            dispatcher: codes,
+            ..api
+        };
+
+        confirmed_user_ana(&api).await;
+        ask_contact_change(&api, &token, json!({ "email": "outra@example.com" })).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/company/purge",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "channel": "whatsapp" })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        for (template, sent) in [
+            ("sign_up_code", 2),
+            ("contact_change_code", 1),
+            ("company_purge_code", 1),
+        ] {
+            assert_eq!(api.sent_with(template).await.len(), sent, "{template}");
+        }
     }
 
     #[sqlx::test]

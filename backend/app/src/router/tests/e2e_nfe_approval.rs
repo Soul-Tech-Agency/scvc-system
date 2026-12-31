@@ -930,43 +930,6 @@ async fn e2e_a_rejected_production_note_is_sent_again_only_after_the_member_appr
 }
 
 #[sqlx::test]
-async fn e2e_the_split_sees_the_note_of_the_sale_and_the_issue_moved_its_version(pool: PgPool) {
-    let journey = journey(pool, "homologation").await;
-    let sale = format!("/sales/{}", journey.sale);
-    let (_, before) = session_call(&journey, "GET", &sale, None).await;
-    let before = before["data"]["version"].as_i64().unwrap();
-    let issued = journey.issue_on_the_screen().await;
-    assert_eq!(issued["issue"]["status"], "authorized", "{issued:#}");
-    let (_, after) = session_call(&journey, "GET", &sale, None).await;
-    let after = after["data"]["version"].as_i64().unwrap();
-    assert_eq!(after, before + 1);
-
-    for (version, status, code) in [
-        (before, StatusCode::CONFLICT, "conflict"),
-        (
-            after,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "sale_allocation_locked",
-        ),
-    ] {
-        let (answered, body) = session_call(
-            &journey,
-            "PUT",
-            &format!("{sale}/allocations"),
-            Some(json!({
-                "version": version,
-                "allocations": [],
-                "remainder_price_per_sack": 15000,
-                "confirm_end_allocations": true,
-            })),
-        )
-        .await;
-        assert_eq!(answered, status, "{body}");
-        assert_eq!(body["error"]["code"], code, "{body}");
-    }
-}
-
-#[sqlx::test]
 async fn e2e_a_production_note_is_canceled_only_after_the_member_approves_it(pool: PgPool) {
     let journey = journey(pool, "production").await;
     let issued = journey.issue_on_the_screen().await;

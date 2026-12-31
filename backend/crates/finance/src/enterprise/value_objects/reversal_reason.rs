@@ -19,6 +19,10 @@ text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
     FixationReleased => "fixation_released",
 });
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+)]
 impl ReversalReason {
     pub fn text(self) -> &'static str {
         match self {

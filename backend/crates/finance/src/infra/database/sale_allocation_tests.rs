@@ -173,9 +173,6 @@ impl Pg {
                     buyer_id: None,
                     price_per_sack: price,
                     contract_id: contract.map(Contract::id),
-                    version: Some(self.find_sale(sale.id()).await.version()),
-                    confirm_end_allocations: Some(true),
-                    confirm_over_contract: None,
                 },
             )
             .await

@@ -32,15 +32,7 @@ import {
   fetchFiscalProfile,
   fiscalProfileKeys,
 } from "@/lib/records/fiscal-profile";
-import {
-  SALE_CHANGED_CODE,
-  invoiceKeys,
-  isUnsentAfterSaleChange,
-  issueInvoice,
-  issueStatusOf,
-  unsentNoteText,
-  type Invoice,
-} from "@/lib/records/invoices";
+import { invoiceKeys, issueInvoice, issueStatusOf, type Invoice } from "@/lib/records/invoices";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 export const ISSUE_TEXTS = {
@@ -59,7 +51,6 @@ export const ISSUE_TEXTS = {
   unknown: "Não sabemos se a nota foi enviada. Confira as notas desta venda antes de tentar de novo.",
   checkNotes: "Conferir as notas",
   retry: "Tente de novo.",
-  saleChanged: "Confira a venda e emita de novo. O que você digitou foi mantido.",
   close: "Fechar",
   seeNote: "Ver nota",
 } as const;
@@ -104,27 +95,20 @@ function ResultView({
   onClose: () => void;
 }) {
   const { invoice, status } = result;
-  const unsent = isUnsentAfterSaleChange(invoice);
-  const answer = unsent ? null : latestAnswer(invoice);
+  const answer = latestAnswer(invoice);
   return (
     <>
       <DialogHeader>
         <DialogTitle tabIndex={-1} data-result-title="" className="outline-none">
-          {unsent
-            ? "A nota não foi enviada"
-            : status === "denied"
-              ? "A SEFAZ denegou a nota"
-              : "A SEFAZ rejeitou a nota"}
+          {status === "denied" ? "A SEFAZ denegou a nota" : "A SEFAZ rejeitou a nota"}
         </DialogTitle>
-        <DialogDescription>{`A nota ${invoice.number} foi criada, mas não foi ${unsent ? "enviada" : "autorizada"}.`}</DialogDescription>
+        <DialogDescription>{`A nota ${invoice.number} foi criada, mas não foi autorizada.`}</DialogDescription>
       </DialogHeader>
       {answer ? <p className="font-medium">{answer}</p> : null}
       <p>
-        {unsent
-          ? unsentNoteText(invoice.number)
-          : status === "denied"
-            ? `Esta nota não pode ser enviada de novo, e o número ${invoice.number} não volta. Fale com o seu contador.`
-            : `O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}
+        {status === "denied"
+          ? `Esta nota não pode ser enviada de novo, e o número ${invoice.number} não volta. Fale com o seu contador.`
+          : `O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}
       </p>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
@@ -310,11 +294,6 @@ export function IssueInvoiceDialog({
       }
       if (error.status === 409 && error.code === "conflict") {
         setRefusal({ message: error.message, extra: <p>{ISSUE_TEXTS.retry}</p> });
-        return;
-      }
-      if (error.status === 409 && error.code === SALE_CHANGED_CODE) {
-        onSaleOutdated();
-        setRefusal({ message: error.message, extra: <p>{ISSUE_TEXTS.saleChanged}</p> });
         return;
       }
       if (error.status === 422) {

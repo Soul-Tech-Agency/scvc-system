@@ -274,7 +274,7 @@ describe("ContractPage", () => {
     const dialog = await screen.findByRole("alertdialog", { name: /^Remover a fixação de 100,00\ssc a R\$\s130,00 \/ sc\?$/ });
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("Uma venda usa esta fixação. Mesmo se ela for desfeita, a fixação fica no contrato, porque o estorno fica no histórico da conta.");
+    expect(alert).toHaveTextContent("Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda.");
     expect(within(alert).getByRole("link", { name: "Ver as vendas deste contrato" })).toHaveAttribute(
       "href",
       `/comercial/vendas?contrato=${SALE_CONTRACT_ID}&periodo=todos`,

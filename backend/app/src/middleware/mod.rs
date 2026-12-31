@@ -112,6 +112,7 @@ fn apply_with(
                     .assistant
                     .as_ref()
                     .map(|settings| settings.introspection_secret.as_str()),
+                config.environment,
             ),
             rate_limit::limit,
         ))
@@ -2735,6 +2736,52 @@ pub(crate) mod tests {
         assert_eq!(records[0]["route"], "/caller/kind");
         assert_eq!(records[1]["status"], 404);
         assert_eq!(records[1]["route"], "/nothing/here");
+    }
+
+    #[sqlx::test]
+    async fn the_record_keeps_at_most_512_characters_of_each_text(pool: PgPool) {
+        let path = format!("/nothing/{}", "a".repeat(600));
+        let uri = format!("{path}?name={}", "b".repeat(600));
+        let user_agent = "c".repeat(600);
+
+        send(
+            &router(&pool),
+            get_with(&uri, &[("user-agent", user_agent.as_str())]),
+        )
+        .await;
+
+        let cut = |text: &str, kept: usize| format!("{}…", &text[..kept]);
+        let records = request_records(&pool).await;
+        assert_eq!(records[0]["route"], cut(&path, 511));
+        assert_eq!(records[0]["user_agent"], cut(&user_agent, 511));
+        assert_eq!(
+            records[0]["params"]["query"],
+            json!({ "name": cut(&"b".repeat(600), 511 - "name=".len()) })
+        );
+    }
+
+    #[sqlx::test]
+    async fn a_nul_character_is_recorded_as_the_replacement_character_in_a_read_and_in_a_write(
+        pool: PgPool,
+    ) {
+        let router = router(&pool);
+
+        let read = send(&router, get_with("/things?name=a%00b", &[])).await;
+        let change = send(
+            &router,
+            Request::post("/things?name=a%00b")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(read.status(), StatusCode::OK);
+        assert_eq!(change.status(), StatusCode::OK);
+        let records = request_records(&pool).await;
+        assert_eq!(records.len(), 2);
+        for record in &records {
+            assert_eq!(record["params"]["query"], json!({ "name": "a\u{FFFD}b" }));
+        }
     }
 
     #[sqlx::test]

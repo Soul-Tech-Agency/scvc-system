@@ -472,6 +472,10 @@ impl Title {
         self.reversed_by_offset_id.is_some()
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "R2 1-0c2 writes the first re-issue")
+    )]
     pub fn number_after(&mut self, last: i16) -> Result<(), DomainError> {
         self.origin_seq = last.checked_add(1).ok_or_else(|| DomainError::Invalid {
             field: "origin_seq",
@@ -900,6 +904,10 @@ impl Title {
         }
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+    )]
     pub fn reverse(&mut self, draft: ReversalDraft) -> Result<PlannedOffset, DomainError> {
         if self.is_reversed() {
             return Err(title_reversed());

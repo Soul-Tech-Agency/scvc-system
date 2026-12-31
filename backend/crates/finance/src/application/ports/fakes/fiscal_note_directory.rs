@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -10,7 +10,6 @@ use crate::application::ports::fiscal_note_directory::{FiscalNoteDirectory, Fisc
 #[derive(Default)]
 pub struct FakeFiscalNoteDirectory {
     notes: Mutex<HashMap<(Uuid, String), FiscalNoteRef>>,
-    sales: Mutex<HashSet<(Uuid, Uuid)>>,
 }
 
 impl FakeFiscalNoteDirectory {
@@ -19,10 +18,6 @@ impl FakeFiscalNoteDirectory {
             .lock()
             .unwrap()
             .insert((company_id, access_key.to_string()), note);
-    }
-
-    pub fn issue_for_sale(&self, company_id: Uuid, sale_id: Uuid) {
-        self.sales.lock().unwrap().insert((company_id, sale_id));
     }
 }
 
@@ -39,9 +34,5 @@ impl FiscalNoteDirectory for FakeFiscalNoteDirectory {
             .unwrap()
             .get(&(company_id, access_key.to_string()))
             .cloned())
-    }
-
-    async fn sale_has_note(&self, company_id: Uuid, sale_id: Uuid) -> Result<bool, UseCaseError> {
-        Ok(self.sales.lock().unwrap().contains(&(company_id, sale_id)))
     }
 }

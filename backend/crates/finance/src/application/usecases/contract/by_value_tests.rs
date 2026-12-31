@@ -188,9 +188,6 @@ async fn deliver(kit: &Kit, contract_id: Uuid) -> Option<bool> {
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract_id),
-                version: None,
-                confirm_end_allocations: None,
-                confirm_over_contract: None,
             },
         )
         .await

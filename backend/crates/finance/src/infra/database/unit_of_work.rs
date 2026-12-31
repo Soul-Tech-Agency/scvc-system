@@ -39,8 +39,8 @@ use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
     RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored,
-    TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
-    closed_period_of, period_closed_conflict,
+    TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, closed_period_of,
+    period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -51,7 +51,6 @@ use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
-use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
@@ -947,20 +946,17 @@ async fn lock_titles(
     changes: &Changes,
     reversals: &[Uuid],
 ) -> Result<(), RepositoryError> {
-    let mut keys: Vec<(Uuid, Uuid)> = changes
-        .unsettled_titles
-        .iter()
-        .flat_map(|guard| guard.title_ids.iter().map(|id| (*id, guard.company_id)))
-        .collect();
-    if !reversals.is_empty() {
-        keys.extend(changes.titles.iter().filter_map(|change| match change {
-            Stored::Changed(title) => Some((title.id(), title.company_id())),
-            Stored::New(_) => None,
-        }));
-    }
-    if keys.is_empty() {
+    if reversals.is_empty() {
         return Ok(());
     }
+    let mut keys: Vec<(Uuid, Uuid)> = changes
+        .titles
+        .iter()
+        .filter_map(|change| match change {
+            Stored::Changed(title) => Some((title.id(), title.company_id())),
+            Stored::New(_) => None,
+        })
+        .collect();
     keys.sort();
     keys.dedup();
     let (ids, companies): (Vec<Uuid>, Vec<Uuid>) = keys.into_iter().unzip();
@@ -975,67 +971,6 @@ async fn lock_titles(
     .bind(&companies)
     .fetch_all(&mut *conn)
     .await?;
-    Ok(())
-}
-
-async fn check_titles_cover_settlements(
-    conn: &mut PgConnection,
-    titles: &[Stored<Title>],
-) -> Result<(), RepositoryError> {
-    let ids: Vec<Uuid> = titles
-        .iter()
-        .filter_map(|change| match change {
-            Stored::Changed(title) => Some(title.id()),
-            Stored::New(_) => None,
-        })
-        .collect();
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let short: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-           SELECT 1 FROM finance.titles t
-           JOIN finance.settlements s ON s.title_id = t.id AND s.deleted_at IS NULL
-           LEFT JOIN finance.installments i
-             ON i.title_id = t.id AND i.number = s.installment_number
-           WHERE t.id = ANY($1)
-           GROUP BY t.id, s.installment_number
-           HAVING bool_or(t.deleted_at IS NOT NULL)
-               OR SUM(s.amount) > COALESCE(MAX(i.amount), 0))",
-    )
-    .bind(&ids)
-    .fetch_one(&mut *conn)
-    .await?;
-    if short {
-        return Err(conflict("titles"));
-    }
-    Ok(())
-}
-
-async fn check_unsettled_titles(
-    conn: &mut PgConnection,
-    guard: &UnsettledTitles,
-) -> Result<(), RepositoryError> {
-    if guard.title_ids.is_empty() {
-        return Ok(());
-    }
-    let mut ids = guard.title_ids.clone();
-    ids.sort();
-    ids.dedup();
-    let settled: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-           SELECT 1 FROM finance.settlements s
-           LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
-           WHERE s.company_id = $1 AND s.title_id = ANY($2) AND s.deleted_at IS NULL
-             AND o.purpose IS DISTINCT FROM 'reversal')",
-    )
-    .bind(guard.company_id)
-    .bind(&ids)
-    .fetch_one(&mut *conn)
-    .await?;
-    if settled {
-        return Err(conflict("titles"));
-    }
     Ok(())
 }
 
@@ -2140,17 +2075,14 @@ async fn write_sale_items(conn: &mut PgConnection, sale: &Sale) -> Result<(), Re
     let fixations: Vec<Option<Uuid>> = items.iter().map(|item| item.fixation_id()).collect();
     let board_prices: Vec<Option<Uuid>> = items.iter().map(|item| item.board_price_id()).collect();
     let values: Vec<Option<i64>> = items.iter().map(|item| item.value()).collect();
-    let allocation_ids: Vec<Option<Uuid>> = items.iter().map(|item| item.allocation_id()).collect();
     sqlx::query(
         "INSERT INTO finance.sale_items
            (sale_id, line, quantity, price_per_sack, fixation_id, board_price_id, value,
             allocation_id)
-         SELECT $1, line, quantity, price_per_sack, fixation_id, board_price_id, value,
-                allocation_id
+         SELECT $1, line, quantity, price_per_sack, fixation_id, board_price_id, value, $8
          FROM unnest($2::smallint[], $3::bigint[], $4::bigint[], $5::uuid[], $6::uuid[],
-                     $7::bigint[], $8::uuid[])
-           AS item (line, quantity, price_per_sack, fixation_id, board_price_id, value,
-                    allocation_id)",
+                     $7::bigint[])
+           AS item (line, quantity, price_per_sack, fixation_id, board_price_id, value)",
     )
     .bind(sale.id())
     .bind(&lines)
@@ -2159,7 +2091,7 @@ async fn write_sale_items(conn: &mut PgConnection, sale: &Sale) -> Result<(), Re
     .bind(&fixations)
     .bind(&board_prices)
     .bind(&values)
-    .bind(&allocation_ids)
+    .bind(sale.whole_allocation_id())
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
@@ -2700,55 +2632,6 @@ async fn write_commission(
     Ok(())
 }
 
-async fn insert_commission_reversal(
-    conn: &mut PgConnection,
-    reversal: &CommissionReversal,
-) -> Result<(), RepositoryError> {
-    sqlx::query(
-        "INSERT INTO finance.commission_reversals
-           (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_by,
-            created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-    )
-    .bind(reversal.id())
-    .bind(reversal.company_id())
-    .bind(reversal.commission_id())
-    .bind(reversal.amount())
-    .bind(reversal.reason_code().as_str())
-    .bind(reversal.reason())
-    .bind(reversal.reversed_on())
-    .bind(reversal.created_by())
-    .bind(reversal.created_at())
-    .execute(&mut *conn)
-    .await
-    .map_err(write_error)?;
-    Ok(())
-}
-
-async fn insert_broker_debit_proposal(
-    conn: &mut PgConnection,
-    proposal: &BrokerDebitProposal,
-) -> Result<(), RepositoryError> {
-    sqlx::query(
-        "INSERT INTO finance.broker_debit_proposals
-           (id, company_id, broker_id, brokerage_id, commission_id, commission_reversal_id, amount,
-            created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-    )
-    .bind(proposal.id())
-    .bind(proposal.company_id())
-    .bind(proposal.broker_id())
-    .bind(proposal.brokerage_id())
-    .bind(proposal.commission_id())
-    .bind(proposal.commission_reversal_id())
-    .bind(proposal.amount())
-    .bind(proposal.created_at())
-    .execute(&mut *conn)
-    .await
-    .map_err(write_error)?;
-    Ok(())
-}
-
 async fn write_brokerages(
     conn: &mut PgConnection,
     changes: &Changes,
@@ -2762,8 +2645,7 @@ async fn write_brokerages(
         sqlx::query("DELETE FROM finance.commissions WHERE id = ANY($1)")
             .bind(&ids)
             .execute(&mut *conn)
-            .await
-            .map_err(write_error)?;
+            .await?;
     }
     let ids: Vec<Uuid> = changes
         .deleted_brokerages
@@ -2783,18 +2665,12 @@ async fn write_brokerages(
     for change in changed.into_iter().chain(new) {
         write_brokerage(conn, change).await?;
     }
-    for reversal in &changes.commission_reversals {
-        insert_commission_reversal(conn, reversal).await?;
-    }
     let (changed, new): (Vec<_>, Vec<_>) = changes
         .commissions
         .iter()
         .partition(|change| matches!(change, Stored::Changed(_)));
     for change in changed.into_iter().chain(new) {
         write_commission(conn, change).await?;
-    }
-    for proposal in &changes.broker_debit_proposals {
-        insert_broker_debit_proposal(conn, proposal).await?;
     }
     Ok(())
 }
@@ -3026,9 +2902,6 @@ impl PgUnitOfWork {
         }
         let reversals = reversal_ids(&changes);
         lock_titles(&mut tx, &changes, &reversals).await?;
-        if let Some(guard) = &changes.unsettled_titles {
-            check_unsettled_titles(&mut tx, guard).await?;
-        }
         for change in &changes.withdrawals {
             write_withdrawal(&mut tx, change).await?;
         }
@@ -3134,7 +3007,6 @@ impl PgUnitOfWork {
             delete_board_price(&mut tx, entry).await?;
         }
         write_shareholder(&mut tx, &changes.shareholder).await?;
-        check_titles_cover_settlements(&mut tx, &changes.titles).await?;
         let settled = settled_salaries(&mut tx, &changes).await?;
         let actions: Vec<ActionPerformed> = changes.actions.iter().cloned().chain(seeded).collect();
         if settled.is_empty() {
@@ -3361,25 +3233,6 @@ mod tests {
             .unwrap_err();
 
             let mapped = contention_is_conflict(RepositoryError::from(error));
-
-            assert!(
-                matches!(&mapped, RepositoryError::Conflict(name) if name == "finance.contention"),
-                "{code}: {mapped:?}"
-            );
-        }
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_deadlock_on_a_title_or_settlement_write_answers_a_contention_conflict(pool: PgPool) {
-        for code in ["40001", "40P01"] {
-            let error = sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-                "DO $$ BEGIN RAISE EXCEPTION 'contention' USING ERRCODE = '{code}'; END $$"
-            )))
-            .execute(&pool)
-            .await
-            .unwrap_err();
-
-            let mapped = contention_is_conflict(write_error(error));
 
             assert!(
                 matches!(&mapped, RepositoryError::Conflict(name) if name == "finance.contention"),

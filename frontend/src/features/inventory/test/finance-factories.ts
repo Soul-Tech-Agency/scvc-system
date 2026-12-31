@@ -136,7 +136,6 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     value: 675_000,
     allocations: [],
     unallocated_quantity: 0,
-    version: 1,
     ...overrides,
   };
 }

@@ -51,6 +51,13 @@ impl notification::RecipientDirectory for PartyRecipientDirectory {
             .map(recipient)
             .collect())
     }
+
+    async fn company_name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
+        Ok(party::find_companies(&self.pool, &[company_id])
+            .await?
+            .pop()
+            .map(|company| company.name))
+    }
 }
 
 fn recipient(user: party::UserContact) -> notification::Recipient {

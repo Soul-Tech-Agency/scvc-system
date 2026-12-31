@@ -616,20 +616,9 @@ mod tests {
     fn the_committed_spec_is_up_to_date() {
         let committed = std::fs::read_to_string(export_path()).unwrap_or_default();
 
-        let generated = spec_json().unwrap();
-        let different = committed
-            .lines()
-            .map(Some)
-            .chain(std::iter::repeat(None))
-            .zip(generated.lines().map(Some).chain(std::iter::repeat(None)))
-            .take(committed.lines().count().max(generated.lines().count()) + 1)
-            .enumerate()
-            .find(|(_, (committed, generated))| committed != generated);
-
         assert!(
-            committed == generated,
-            "backend/openapi.json is out of date: run `cargo run -p app -- export-openapi`; \
-             first difference (index, (committed, generated)): {different:?}"
+            committed == spec_json().unwrap(),
+            "backend/openapi.json is out of date: run `cargo run -p app -- export-openapi`"
         );
     }
 
@@ -708,6 +697,8 @@ mod tests {
         assert!(has("/company/purge", "post", "429"));
         assert!(has("/companies/{id}/purge", "post", "429"));
         assert!(has("/members", "post", "429"));
+        assert!(has("/oauth/token", "post", "429"));
+        assert!(has("/oauth/revoke", "post", "429"));
         assert!(has("/fiscal-profile/certificate", "post", "429"));
         for (path, method) in [
             ("/purchase-requests", "post"),

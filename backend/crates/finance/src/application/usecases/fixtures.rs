@@ -8,7 +8,6 @@ use shared_kernel::storage::InMemoryFileStorage;
 use uuid::Uuid;
 
 use super::{Ports, Repositories};
-use crate::application::ports::fakes::fiscal_note_directory::FakeFiscalNoteDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
@@ -218,7 +217,6 @@ pub struct Kit {
     pub members: Arc<FakeMemberDirectory>,
     pub plantings: Arc<FakePlantingDirectory>,
     pub purchase_requests: Arc<FakePurchaseRequestDirectory>,
-    pub fiscal_notes: Arc<FakeFiscalNoteDirectory>,
     pub soybean: ProductInfo,
     pub corn: ProductInfo,
     pub diesel: ProductInfo,
@@ -362,7 +360,6 @@ impl Kit {
             members,
             plantings,
             purchase_requests,
-            fiscal_notes: Arc::new(FakeFiscalNoteDirectory::default()),
             partners,
             tickets,
             stock,

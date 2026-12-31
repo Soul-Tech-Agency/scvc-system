@@ -64,7 +64,12 @@ impl SendWithholdingTaxPaymentChangedUseCase {
         }
 
         let members = self.recipient_directory.members(actor.company_id()).await?;
+        let company_name = self
+            .recipient_directory
+            .company_name(actor.company_id())
+            .await?;
         let content = Content::WithholdingTaxPaymentChanged {
+            company_name,
             tax_name: request.tax_name,
             changed_by_name: changed_by_name(&members, request.changed_by),
             previous_payee_name: request.previous_payee_name,
@@ -184,12 +189,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_notice_says_who_changed_it_the_tax_the_old_and_new_payee_and_the_days() {
+    async fn the_notice_says_who_changed_it_the_tax_the_company_the_payees_and_the_days() {
         let company_id = Uuid::now_v7();
         let (ana, carla) = (ana(), carla());
         let setup = setup(
             FakeRecipientDirectory::default()
-                .with_members(company_id, vec![owner(&ana), member(&carla)]),
+                .with_members(company_id, vec![owner(&ana), member(&carla)])
+                .with_company_name(company_id, "Cerealista Boa Safra"),
         );
 
         setup
@@ -208,7 +214,7 @@ mod tests {
         );
         assert_eq!(
             email.body,
-            "Carla alterou o pagamento do imposto Funrural. Antes, ele era pago a Receita Federal, com vencimento no dia 20. Agora, é pago a Posto Estrada, com vencimento no dia 25. Se você não reconhece essa alteração, confira no Safra antes de pagar esse imposto."
+            "Carla alterou o pagamento do imposto Funrural na companhia Cerealista Boa Safra. Antes, ele era pago a Receita Federal, com vencimento no dia 20. Agora, é pago a Posto Estrada, com vencimento no dia 25. Se você não reconhece essa alteração, confira no Safra antes de pagar esse imposto."
         );
     }
 

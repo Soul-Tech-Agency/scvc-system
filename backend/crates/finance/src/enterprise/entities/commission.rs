@@ -3,11 +3,9 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::entities::brokerage::Brokerage;
-use crate::enterprise::entities::commission_reversal::CommissionReversal;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
-use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Delivery {
@@ -207,17 +205,6 @@ impl Commission {
         if self.status != CommissionStatus::Reversed {
             self.status = CommissionStatus::Canceled;
         }
-    }
-
-    /// Takes the whole commission back for good, whatever was paid of it (ADR 0037 R2 12.2). One
-    /// with nothing earned has nothing to take back: it is canceled.
-    pub fn reverse(&mut self, cause: ReversalCause) -> Result<CommissionReversal, DomainError> {
-        let amount = self.counted();
-        if amount <= 0 {
-            return Err(corrupt("Esta comissão não tem valor a estornar."));
-        }
-        self.status = CommissionStatus::Reversed;
-        Ok(CommissionReversal::new(self, amount, cause))
     }
 
     pub fn revert(&mut self) {

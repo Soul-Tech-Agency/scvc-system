@@ -115,7 +115,7 @@ describe("MovementPage estorno", () => {
 
     expect(await screen.findByText("Objetivo")).toBeInTheDocument();
     const dialog = await openDialog("Estornar a venda de Soja?");
-    expect(dialog).toHaveTextContent("O financeiro cancela a venda, e a conta a receber dela fica no histórico como «Estornado».");
+    expect(dialog).toHaveTextContent("O financeiro cancela a venda e remove a conta a receber dela.");
     expect(dialog).toHaveTextContent("a quantidade volta a ficar livre nas fixações");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 

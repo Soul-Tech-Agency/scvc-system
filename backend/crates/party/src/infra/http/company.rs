@@ -432,7 +432,7 @@ pub async fn remove(
         (status = 404, description = "The company or the user does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "A purge of the company is already scheduled or started (`purge_already_scheduled`)", body = ErrorBody),
-        (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -505,7 +505,7 @@ pub async fn cancel_purge(
         (status = 404, description = "No removed company with this id of which the user is a member, or the user does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "A purge of the company is already scheduled or started (`purge_already_scheduled`)", body = ErrorBody),
-        (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

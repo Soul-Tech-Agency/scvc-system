@@ -3,7 +3,6 @@ import { z } from "zod";
 import { isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
 
 import type { UpdateSaleBody } from "../api/sales";
-import { isSplitSale } from "../lib/sale-split";
 
 export const SALE_PRICE_MESSAGES = {
   buyer: "Escolha o comprador.",
@@ -13,7 +12,7 @@ export const SALE_PRICE_MESSAGES = {
   contract: "Escolha o contrato.",
 };
 
-export const SALE_PRICE_MODES = ["typed", "contract", "keep"] as const;
+export const SALE_PRICE_MODES = ["typed", "contract"] as const;
 export type SalePriceMode = (typeof SALE_PRICE_MODES)[number];
 
 export type SalePriceInput = {
@@ -50,22 +49,16 @@ export const salePriceSchema = z
     if (values.mode === "typed" && typeof values.price === "number") {
       return { buyer_id: values.buyer, price_per_sack: values.price };
     }
-    if (values.mode === "keep") return { buyer_id: values.buyer };
     return { buyer_id: values.buyer, contract_id: values.contract };
   });
 
-export type SeenSale = {
-  buyer_id: string | null;
-  price_per_sack: number | null;
-  contract_id: string | null;
-  allocations?: readonly unknown[];
-};
+export type SeenSale = { buyer_id: string | null; price_per_sack: number | null; contract_id: string | null };
 
 export function salePriceDefaults(sale: SeenSale): SalePriceInput {
   return {
     buyer: sale.buyer_id,
-    mode: isSplitSale(sale) ? "keep" : sale.contract_id ? "contract" : "typed",
-    price: isSplitSale(sale) ? null : sale.price_per_sack,
+    mode: sale.contract_id ? "contract" : "typed",
+    price: sale.price_per_sack,
     contract: sale.contract_id,
   };
 }
@@ -73,10 +66,7 @@ export function salePriceDefaults(sale: SeenSale): SalePriceInput {
 export function changedSaleBody(body: SalePriceValues, seen: SeenSale): SalePriceValues | null {
   const changed: SalePriceValues = {};
   if (body.buyer_id !== seen.buyer_id) changed.buyer_id = body.buyer_id;
-  if (
-    body.price_per_sack !== undefined &&
-    (body.price_per_sack !== seen.price_per_sack || seen.contract_id !== null || isSplitSale(seen))
-  ) {
+  if (body.price_per_sack !== undefined && (body.price_per_sack !== seen.price_per_sack || seen.contract_id !== null)) {
     changed.price_per_sack = body.price_per_sack;
   }
   if (body.contract_id !== undefined && body.contract_id !== seen.contract_id) changed.contract_id = body.contract_id;
@@ -90,9 +80,7 @@ export function rereadSaleValues(values: SalePriceInput, seen: SeenSale, fresh: 
   const pricingChanged =
     values.mode !== opened.mode || values.price !== opened.price || values.contract !== opened.contract;
   const buyer = buyerChanged ? values.buyer : next.buyer;
-  const splitMoved = isSplitSale(seen) !== isSplitSale(fresh);
-  if (!pricingChanged && (!buyerChanged || splitMoved)) return { ...next, buyer };
-  if (values.mode === "keep" && !isSplitSale(fresh)) return { ...next, buyer };
+  if (!buyerChanged && !pricingChanged) return { ...next, buyer };
   const contractFits = buyer === values.buyer || values.contract === next.contract;
   return { buyer, mode: values.mode, price: values.price, contract: contractFits ? values.contract : null };
 }

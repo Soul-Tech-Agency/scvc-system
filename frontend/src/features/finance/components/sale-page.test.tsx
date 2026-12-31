@@ -275,7 +275,7 @@ describe("SalePage", () => {
     dialog = await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Venda cancelada."));
-    expect(await screen.findByText("Esta venda foi cancelada e não gera cobrança.")).toBeInTheDocument();
+    expect(await screen.findByText("Esta venda foi cancelada e não gera conta a receber.")).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir: esta venda não vale.")).toBeInTheDocument();
   });
 

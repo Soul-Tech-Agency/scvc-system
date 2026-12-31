@@ -88,7 +88,7 @@ describe("InvoicesPage attention strip", () => {
 
     const title = await screen.findByRole("heading", { name: "Notas que precisam de você" });
     const strip = title.closest("[data-slot=alert]") as HTMLElement;
-    expect(strip).toHaveTextContent("1 nota foi rejeitada e espera correção.");
+    expect(strip).toHaveTextContent("1 nota foi rejeitada pela SEFAZ e espera correção.");
     expect(strip).not.toHaveTextContent("ainda espera");
     expect(strip).toHaveAttribute("role", "status");
   });

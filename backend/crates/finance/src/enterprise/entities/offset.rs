@@ -73,6 +73,10 @@ const PAID_BY_OTHER_UNDONE: &str = "Pagamento com cartão de outra pessoa desfei
 const REFUNDED: &str = "Reembolso entre companhias.";
 const REFUND_UNDONE: &str = "Reembolso entre companhias estornado.";
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+)]
 pub struct ReversalDraft {
     pub settled_on: NaiveDate,
     pub reason: ReversalReason,
@@ -255,6 +259,10 @@ impl Offset {
         })
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+    )]
     pub(crate) fn reversal(
         draft: ReversalDraft,
         title: &mut Title,

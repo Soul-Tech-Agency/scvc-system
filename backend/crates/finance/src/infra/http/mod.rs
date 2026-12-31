@@ -81,7 +81,6 @@ use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 pub use attach_targets::attach_targets_router;
 pub use card_preview::card_preview_router;
 pub use intercompany_not_charged::{intercompany_not_charged_router, with_owner_directory};
-pub use sale::with_fiscal_notes;
 pub use sharing::sharing_router;
 #[cfg(test)]
 use sharing::sharing_router_offering_credit;
@@ -332,11 +331,6 @@ pub fn router(
         .route("/sales", get(sale::list))
         .route("/sales/{id}", get(sale::get).patch(sale::update))
         .route("/sales/{id}/cancel", post(sale::cancel))
-        .route("/sales/{id}/allocations", put(sale::set_allocations))
-        .route(
-            "/sales/{id}/allocation-suggestion",
-            get(sale::allocation_suggestion),
-        )
         .route("/withdrawals", get(withdrawal::list))
         .route(
             "/withdrawals/{id}",
@@ -1006,8 +1000,6 @@ pub struct StatementsApiDoc;
         sale::get,
         sale::update,
         sale::cancel,
-        sale::set_allocations,
-        sale::allocation_suggestion,
         withdrawal::list,
         withdrawal::get,
         withdrawal::update,
@@ -1310,12 +1302,6 @@ pub struct StatementsApiDoc;
         purchase::PurchaseBody,
         purchase::PurchaseListBody,
         sale::UpdateSaleBody,
-        sale::AllocationLineBody,
-        sale::SetSaleAllocationsBody,
-        sale::SuggestionCandidateData,
-        sale::SuggestionLineData,
-        sale::AllocationSuggestionData,
-        sale::AllocationSuggestionBody,
         sale::SaleItemData,
         sale::SaleAllocationData,
         sale::SaleData,

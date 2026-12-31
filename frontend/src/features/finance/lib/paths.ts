@@ -166,11 +166,6 @@ export function salePath(id: string): string {
   return `${COMMERCIAL_PATHS.sales}/${id}`;
 }
 
-export function saleSplitPath(id: string, fromContract?: string): string {
-  const path = `${salePath(id)}/dividir`;
-  return fromContract ? `${path}?${new URLSearchParams({ contrato: fromContract, voltar: "contrato" })}` : path;
-}
-
 export function withdrawalPath(id: string): string {
   return `${COMMERCIAL_PATHS.withdrawals}/${id}`;
 }
