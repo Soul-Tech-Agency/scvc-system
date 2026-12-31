@@ -12,7 +12,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::invoice_ticket::InvoiceTicketData;
-use super::{FiscalState, bad_request, double_option};
+use super::{FiscalState, UseCases, bad_request, double_option};
 use crate::application::usecases::import::may_import;
 use crate::application::usecases::invoice::InvoiceLabels;
 use crate::application::usecases::invoice::attach::{
@@ -722,11 +722,17 @@ pub struct InvoiceDetailBody {
 }
 
 impl InvoiceBody {
-    fn new(invoice: &Invoice) -> Self {
+    fn new(invoice: &Invoice, labels: &InvoiceLabels) -> Self {
         Self {
-            data: InvoiceData::new(invoice, &InvoiceLabels::default()),
+            data: InvoiceData::new(invoice, labels),
         }
     }
+}
+
+/// The note just saved, as `GET /invoices/{id}` shows it.
+async fn saved(usecases: &UseCases, actor: &Actor, invoice: &Invoice) -> Json<InvoiceBody> {
+    let labels = usecases.get_invoice.labels_of_saved(actor, invoice).await;
+    Json(InvoiceBody::new(invoice, &labels))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -899,10 +905,8 @@ pub async fn attach(
                         id: response.data.id(),
                     }
                 } else {
-                    AttachedInvoiceData::Note(Box::new(InvoiceData::new(
-                        &response.data,
-                        &InvoiceLabels::default(),
-                    )))
+                    let Json(note) = saved(&usecases, &actor, &response.data).await;
+                    AttachedInvoiceData::Note(Box::new(note.data))
                 },
                 restored: response.restored,
                 ignored: response
@@ -959,7 +963,8 @@ pub async fn issue(
             },
         )
         .await?;
-    Ok((StatusCode::CREATED, Json(InvoiceBody::new(&response.data))))
+    let note = saved(&usecases, &actor, &response.data).await;
+    Ok((StatusCode::CREATED, note))
 }
 
 const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_document_required` (field `recipient_document_id`: the buyer has several CNPJs, and none was chosen), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `production_issuing_closed`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
@@ -1190,7 +1195,7 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+    Ok(saved(&usecases, &actor, &response.data).await)
 }
 
 #[utoipa::path(
@@ -1220,7 +1225,7 @@ pub async fn remove(
         .remove_invoice
         .handle(&actor, RemoveInvoiceRequest { id })
         .await?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+    Ok(saved(&usecases, &actor, &response.data).await)
 }
 
 #[utoipa::path(
@@ -1272,7 +1277,7 @@ pub async fn retry(
         )
         .await
         .map_err(IntoResponse::into_response)?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+    Ok(saved(&usecases, &actor, &response.data).await)
 }
 
 #[utoipa::path(
@@ -1312,7 +1317,9 @@ pub async fn cancel(
         )
         .await
     {
-        Ok(response) => Json(InvoiceBody::new(&response.data)).into_response(),
+        Ok(response) => saved(&usecases, &actor, &response.data)
+            .await
+            .into_response(),
         Err(error) if is_status_unknown(&error) => (
             StatusCode::BAD_GATEWAY,
             Json(ErrorBody::new(
@@ -1488,7 +1495,10 @@ pub async fn purge(
         .purge_invoice
         .handle(&actor, PurgeInvoiceRequest { id })
         .await?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+    Ok(Json(InvoiceBody::new(
+        &response.data,
+        &InvoiceLabels::default(),
+    )))
 }
 
 async fn download(
