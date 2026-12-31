@@ -97,6 +97,23 @@ describe("ApplicationPage", () => {
     expect(await screen.findByRole("heading", { name: "Situação: Aguardando o estoque" })).toBeInTheDocument();
   });
 
+  it("says which month is closed and who reopens it, in the refusal and in the refused cancelation", async () => {
+    serveApplication(() => ({ ...rejected, stock_rejection: "period_closed" }));
+    const refused = renderPage(<ApplicationPage id={APPLICATION_ID} />);
+    expect(
+      await screen.findByText("O mês 11/2025 está fechado. Um dono precisa reabrir o mês. Depois, lance de novo."),
+    ).toBeInTheDocument();
+    refused.unmount();
+
+    serveApplication(() => anApplication({ stock_rejection: "period_closed" }));
+    renderPage(<ApplicationPage id={APPLICATION_ID} />);
+    expect(
+      await screen.findByText(
+        "O mês 11/2025 está fechado. Um dono precisa reabrir o mês. A aplicação continua lançada. Tente cancelar de novo.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the refusal on the page when the balance is still short", async () => {
     serveApplication(() => rejected);
     server.use(

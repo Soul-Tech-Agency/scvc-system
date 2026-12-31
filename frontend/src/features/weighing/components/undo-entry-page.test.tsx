@@ -311,12 +311,20 @@ describe("UndoEntryPage", () => {
         blockers: [{ kind: "insufficient_stock", month: null, harvest_id: null, harvest_name: null }],
       }),
     );
-    renderPage(<UndoEntryPage id={TICKET_ID} />);
+    const page = renderPage(<UndoEntryPage id={TICKET_ID} />);
 
     expect(await screen.findByText(NO_STOCK)).toBeInTheDocument();
     expect(summaryLines()).toContain("Saldo da companhia hoje: 50,00 sc");
     expect(screen.queryByText(/fica negativo em/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Aceitar" })).not.toBeInTheDocument();
+    page.unmount();
+
+    renderPage(<UndoEntryPage id={TICKET_ID} />, { membership: restrictedTo("ticket:read", "ticket:update") });
+    expect(
+      await screen.findByText(
+        "O estoque da companhia não tem mais esta quantidade e não pode ficar negativo. Peça a quem lança no estoque a entrada que faltou; depois tente de novo.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("speaks of the company's stock, not of a debt, when the grain is the company's", async () => {

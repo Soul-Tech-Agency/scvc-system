@@ -1,12 +1,13 @@
 import { WITHOUT_HARVEST_LABEL } from "@/components/shared/harvest-select";
 import { formatCount } from "@/lib/formatters";
-import { formatYearMonth } from "@/lib/month";
+import { closedMonthText } from "@/lib/month";
 
 import type { RefusedLoad } from "../api/refused-tickets";
 import type { Ticket } from "../api/tickets";
 import { heldByOldTicketText, waitingText, waitsForMonth } from "./closed-month";
 import { duplicateLines } from "./do-not-post";
 import {
+  ASK_FOR_ENTRY,
   OWN_STOCK_LABEL,
   POSSIBLE_DUPLICATE,
   REMOVED_PARTNER,
@@ -25,8 +26,6 @@ const NO_BALANCE = "insufficient_stock";
 const UNKNOWN_BLOCKER = "Não dá para relançar agora. Abra o ticket para ver o motivo.";
 const SAME_AS_THE_CAUSE: readonly string[] = ["product_not_found", "product_unit_not_kilogram", "owner_not_found"];
 const BLOCKERS: Readonly<Record<string, string>> = {
-  [NO_BALANCE]:
-    "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance. Se a safra estiver fechada, um dono precisa reabrir antes.",
   awaiting_links: "Confira o produto e o produtor, vincule ou corrija, e relance.",
   ticket_not_for_stock: "Este ticket não vai ao estoque como está: confira o produto e o peso.",
   application_required:
@@ -43,7 +42,15 @@ export function ticketLink({ id, scale_code }: Pick<Ticket, "id" | "scale_code">
   return { href: ticketHref(id), label: `Abrir ticket ${scale_code}` };
 }
 
-function blockerText(code: string | null, ticket: Ticket): string {
+function noBalanceText(canRegister: boolean): string {
+  const next = canRegister
+    ? "Registre no estoque a entrada que faltou e depois relance"
+    : `${ASK_FOR_ENTRY}; depois relance`;
+  return `Hoje o estoque recusaria de novo: falta saldo. ${next}. Se a safra estiver fechada, um dono precisa reabrir antes.`;
+}
+
+function blockerText(code: string | null, ticket: Ticket, canRegister: boolean): string {
+  if (code === NO_BALANCE) return noBalanceText(canRegister);
   if (code === POSSIBLE_DUPLICATE) {
     return duplicateLines(ticket).map((line) => line.text).join(" ") || rejectionCause(code).text;
   }
@@ -59,7 +66,7 @@ export function lacksBalance({ repost_blocker }: Pick<RefusedLoad, "repost_block
   return repost_blocker === NO_BALANCE;
 }
 
-export function loadView(load: RefusedLoad, waiting: readonly Ticket[] = []): LoadView {
+export function loadView(load: RefusedLoad, waiting: readonly Ticket[] = [], canRegister = true): LoadView {
   const { ticket } = load;
   const { closed_month: month, old_ticket_in_review: old } = ticket;
   if (old) {
@@ -70,12 +77,12 @@ export function loadView(load: RefusedLoad, waiting: readonly Ticket[] = []): Lo
     };
   }
   if (!load.can_repost && !(month && lacksBalance(load))) {
-    return { canRepost: false, text: blockerText(load.repost_blocker, ticket), link: ticketLink(ticket) };
+    return { canRepost: false, text: blockerText(load.repost_blocker, ticket, canRegister), link: ticketLink(ticket) };
   }
   if (month && waitsForMonth(ticket)) return { canRepost: false, text: waitingText(month), link: null };
   const sent = waiting.find(({ product }) => product?.product_id === ticket.product?.product_id);
   if (sent) return { canRepost: false, text: waitsForStockText(sent), link: null };
-  return { canRepost: true, text: month ? `O mês ${formatYearMonth(month)} está fechado.` : null, link: null };
+  return { canRepost: true, text: month ? closedMonthText(month) : null, link: null };
 }
 
 function nameOf(linked: string | null, sent: string | null, code: string | null, removed: string): string {

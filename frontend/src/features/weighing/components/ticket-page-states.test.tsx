@@ -400,6 +400,22 @@ describe("TicketPage status block by situation", () => {
     expect(await findStatus("No estoque")).toHaveTextContent(text);
   });
 
+  it("says which month keeps the undo from working, and who reopens it", async () => {
+    show(aTicket({ stock_rejection: "period_closed", closed_month: "2026-10" }));
+    expect(await findStatus("No estoque")).toHaveTextContent(
+      "O mês 10/2026 está fechado. Um dono precisa reabrir o mês. Depois, tente de novo.",
+    );
+  });
+
+  it("sends who can't post in the stock to someone who can, when the grain is gone", async () => {
+    show(aTicket({ stock_rejection: "insufficient_stock" }), {
+      membership: restrictedTo("ticket:read", "ticket:update"),
+    });
+    const block = await findStatus("No estoque");
+    expect(block).toHaveTextContent("Peça a quem lança no estoque a entrada que faltou; depois tente de novo.");
+    expect(block).not.toHaveTextContent("Registre o que falta");
+  });
+
   it("names and links the bill that still has money, only to who reads the bills", async () => {
     const refused = aTicket({ stock_rejection: "title_has_settlements", stock_rejection_title_id: "bill-1" });
     let asked = 0;

@@ -13,12 +13,13 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useCan, useCanAny, useIsOwner } from "@/lib/account/active-company-context";
 import { LOST_ANSWER_CODE } from "@/lib/api/register-key";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { formatWeightKg } from "@/lib/units";
 
 import { REFUSED_PER_PAGE, useRefusedTickets, useRepostLoad, type RefusedLoad } from "../api/refused-tickets";
@@ -162,6 +163,7 @@ function RepostNotice({ load, older }: { load: RefusedLoad; older: boolean }) {
 function RefusedLoads() {
   const canRepost = useCan("ticket:update");
   const canSeeBalances = useCan("stock_balance:read");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
   const owner = useIsOwner();
   const { page, setPage } = usePaginationParams();
   const loads = useRefusedTickets(page);
@@ -171,7 +173,7 @@ function RefusedLoads() {
   const [open, setOpen] = useState(false);
   const sent = useRef(false);
   const rows = loads.data?.data ?? [];
-  const viewOf = (load: RefusedLoad) => loadView(load, waiting);
+  const viewOf = (load: RefusedLoad) => loadView(load, waiting, canRegister);
   const selection = useTicketSelection(
     rows.filter((load) => viewOf(load).canRepost).map((load) => load.ticket),
     REPOST_MANY_ACTIVE,

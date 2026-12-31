@@ -118,7 +118,18 @@ describe("ticket view", () => {
       text: "A conta da venda ou da retirada deste ticket tem baixa. Estorne a baixa na conta e desfaça o lançamento de novo.",
       code: null,
     });
-    expect(reversalRejection("period_closed").text).toContain("reabrir o mês");
+    expect(reversalRejection("insufficient_stock").text).toBe(
+      "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo.",
+    );
+    expect(reversalRejection("insufficient_stock", null, false).text).toBe(
+      "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Peça a quem lança no estoque a entrada que faltou; depois tente de novo.",
+    );
+    expect(reversalRejection("period_closed", "2026-10").text).toBe(
+      "O mês 10/2026 está fechado. Um dono precisa reabrir o mês. Depois, tente de novo.",
+    );
+    expect(reversalRejection("period_closed").text).toBe(
+      "O mês deste lançamento estava fechado no financeiro. Se já foi reaberto, tente de novo.",
+    );
     expect(reversalRejection("x")).toEqual({ text: "O estoque recusou desfazer o lançamento.", code: "x" });
   });
 

@@ -542,7 +542,11 @@ describe("the ticket of the cerealista", () => {
 
     await userEvent.click(screen.getByRole("button", OPEN));
     const choice = await screen.findByRole("button", { name: /^Ticket 4521 · 10\/03\/2026 · Soja/ });
-    expect(screen.getByText("Você não tem permissão para ver os tickets desta cerealista.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Você não tem permissão para ver os tickets desta cerealista. Peça ao dono da cerealista, ou preencha a colheita à mão.",
+      ),
+    ).toBeInTheDocument();
     expect(queries[0]).toMatch(/weighed_from=\d{4}-\d{2}-\d{2}&weighed_to=\d{4}-\d{2}-\d{2}/);
     await userEvent.click(choice);
 

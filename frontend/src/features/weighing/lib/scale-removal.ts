@@ -1,4 +1,5 @@
 import { formatDateTime, formatMoney } from "@/lib/formatters";
+import { closedMonthText } from "@/lib/month";
 
 import { changeOf } from "../api/scale-changes";
 import {
@@ -9,6 +10,7 @@ import {
   type TicketLink,
 } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
+import { MONTH_CLOSED } from "./closed-month";
 
 export const REVIEW_PATH = "/balanca/revisao";
 export const REMOVALS_HREF = `${REVIEW_PATH}?aba=exclusoes`;
@@ -121,7 +123,12 @@ const REASON_SENTENCES: Readonly<Record<string, string>> = {
   fee_charged: "Taxa de secagem e limpeza já cobrada.",
 };
 
-export function reviewReasonText(code: string, stockRejection: string | null): { text: string; known: boolean } {
+export function reviewReasonText(
+  code: string,
+  stockRejection: string | null,
+  closedMonth: string | null = null,
+): { text: string; known: boolean } {
+  if (code === MONTH_CLOSED && closedMonth) return { text: closedMonthText(closedMonth), known: true };
   if (code === "stock_rejected" && stockRejection === "title_has_settlements") {
     return { text: "A conta da venda ou da retirada tem baixa. Estorne a baixa antes de estornar o ticket.", known: true };
   }

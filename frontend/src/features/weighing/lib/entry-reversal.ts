@@ -5,7 +5,7 @@ import { isGrain } from "@/lib/product-categories";
 import { formatQuantity, productUnitSymbol } from "@/lib/units";
 
 import type { EntryReversal, EntryReversalBlocker, EntryReversalUse } from "../api/entry-reversal";
-import { OWN_STOCK_LABEL, ticketHref } from "./labels";
+import { OWN_STOCK_LABEL, missingStockText, ticketHref } from "./labels";
 
 export const SEE_UNDO_LABEL = "Ver o que acontece se desfizer";
 export const UNDO_ENTRY_LEAD = "Você vai desfazer só a entrada. A compra e o pagamento não são desfeitos.";
@@ -102,7 +102,7 @@ export function changedText(preview: EntryReversal, before: number | null): stri
   return `O saldo mudou enquanto você lia${numbers}. Confira de novo e aceite.`;
 }
 
-export function blockerText({ kind, month, harvest_name }: EntryReversalBlocker): string {
+export function blockerText({ kind, month, harvest_name }: EntryReversalBlocker, canRegister: boolean): string {
   switch (kind) {
     case "not_posted":
       return ENTRY_GONE;
@@ -111,7 +111,7 @@ export function blockerText({ kind, month, harvest_name }: EntryReversalBlocker)
     case "closed_harvest":
       return `A safra ${harvest_name ?? "desta entrada"} está fechada. Antes de desfazer, o dono precisa reabrir a safra.`;
     case "insufficient_stock":
-      return "O estoque da companhia não tem mais esta quantidade e não pode ficar negativo. Registre o que falta no estoque e tente de novo.";
+      return `O estoque da companhia não tem mais esta quantidade e não pode ficar negativo. ${missingStockText(canRegister)}`;
     default:
       return "Esta entrada não pode ser desfeita agora.";
   }
