@@ -359,6 +359,7 @@ describe("AbsenceDialog", () => {
     await user.click(dialog.getByRole("button", { name: "Registrar" }));
     await waitFor(() => expect(formAlert()).toHaveFocus());
     expect(formAlert()).toHaveTextContent(OVERLAPS);
+    expect(formAlert()).not.toHaveTextContent("Pode ser a que você acabou de registrar");
     expect(dialog.getByRole("radio", { name: "Folga" })).toBeChecked();
     expect(notify.success).not.toHaveBeenCalled();
   });

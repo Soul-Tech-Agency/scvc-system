@@ -39483,7 +39483,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:read` (`forbidden`)",
+            "description": "Missing `ticket:update` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {

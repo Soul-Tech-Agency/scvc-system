@@ -173,7 +173,7 @@ impl AcceptEntryReversalUseCase {
         actor: &Actor,
         request: PreviewEntryReversalRequest,
     ) -> Result<PreviewEntryReversalResponse, UseCaseError> {
-        actor.require("ticket:read")?;
+        actor.require("ticket:update")?;
         let company_id = actor.company_id();
         let page = PageRequest::new(request.page, request.per_page)?;
         let undo = self.load(company_id, request.id).await?;
@@ -273,6 +273,7 @@ impl AcceptEntryReversalUseCase {
             "balance_before": undo.now,
             "balance_after": undo.after(),
         }))
+        .personal_fields(["/quantity", "/balance_before", "/balance_after"])
         .read_permission("stock_balance:read")
         .subject_ids(undo.entry.partner_ids());
         self.movement_repository
@@ -890,7 +891,7 @@ mod tests {
         );
 
         let reader = case
-            .preview(&member(world.company_id, &["ticket:read"]), entry.id())
+            .preview(&member(world.company_id, &["ticket:update"]), entry.id())
             .await;
 
         assert!(reader.used);
@@ -900,7 +901,10 @@ mod tests {
         let refused = case
             .usecase
             .preview(
-                &member(world.company_id, &["movement:read"]),
+                &member(
+                    world.company_id,
+                    &["ticket:read", "movement:read", "stock_balance:read"],
+                ),
                 PreviewEntryReversalRequest {
                     id: entry.id(),
                     page: None,
@@ -910,7 +914,7 @@ mod tests {
             .await;
         assert!(matches!(
             refused,
-            Err(UseCaseError::Forbidden("ticket:read"))
+            Err(UseCaseError::Forbidden("ticket:update"))
         ));
     }
 
@@ -928,8 +932,11 @@ mod tests {
             member(world.company_id, &granted)
         };
 
+        let refused = case
+            .accept(&without("ticket:update"), entry.id(), token.clone())
+            .await;
+        assert_eq!(code(&refused.unwrap_err()), "forbidden");
         for actor in [
-            without("ticket:update"),
             without("movement:create"),
             without("stock_balance:read"),
             integration(world.company_id, &ALL),
@@ -977,6 +984,10 @@ mod tests {
         assert_eq!(
             action.read_permission.as_deref(),
             Some("stock_balance:read")
+        );
+        assert_eq!(
+            action.personal_fields,
+            ["/quantity", "/balance_before", "/balance_after"]
         );
         assert_eq!(action.subject_ids, [world.ana]);
         let after = action.after.as_ref().unwrap();
