@@ -12,8 +12,25 @@ use crate::application::usecases::period_lock::refusal_of;
 use crate::application::usecases::undo_check::UndoAccounts;
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 
-/// The stock's transaction, at its end: the accounts `check_undo` read are locked, still as it read
-/// them, and get a new version, so a payment read before them and written later conflicts too.
+const LOCK: [&str; 2] = [
+    "SELECT id, version FROM finance.sales
+     WHERE company_id = $1 AND id = ANY($2)
+     ORDER BY id
+     FOR UPDATE NOWAIT",
+    "SELECT id, version FROM finance.titles
+     WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL
+     ORDER BY id
+     FOR UPDATE NOWAIT",
+];
+
+const NEW_VERSION: [&str; 2] = [
+    "UPDATE finance.sales SET version = version + 1 WHERE company_id = $1 AND id = ANY($2)",
+    "UPDATE finance.titles SET version = version + 1 WHERE company_id = $1 AND id = ANY($2)",
+];
+
+/// The stock's transaction, at its end: the sales and the accounts `check_undo` read are locked,
+/// still as it read them, and get a new version, so a payment, or an NF-e about to be sent
+/// (`claim_sale_version`), that read them before and writes later conflicts too.
 /// `Conflict` when one changed since, or is being changed now: it never waits for another
 /// transaction (`NOWAIT`), so it can't deadlock with a payment nor keep a load waiting for the
 /// stock rows this transaction holds. Before that it takes the keys of the months the purchases'
@@ -49,27 +66,26 @@ pub async fn hold_undo(
             false,
         ));
     }
-    let locked: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT id, version FROM finance.titles
-         WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL
-         ORDER BY id
-         FOR UPDATE NOWAIT",
-    )
-    .bind(company_id)
-    .bind(&ids)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(|error| contention(error.into()))?;
-    if locked.into_iter().collect::<UndoAccounts>() != *accounts {
+    let mut locked = UndoAccounts::new();
+    for lock in LOCK {
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(lock)
+            .bind(company_id)
+            .bind(&ids)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(|error| contention(error.into()))?;
+        locked.extend(rows);
+    }
+    if locked != *accounts {
         return Err(conflict("titles"));
     }
-    sqlx::query(
-        "UPDATE finance.titles SET version = version + 1 WHERE company_id = $1 AND id = ANY($2)",
-    )
-    .bind(company_id)
-    .bind(&ids)
-    .execute(&mut *conn)
-    .await?;
+    for new_version in NEW_VERSION {
+        sqlx::query(new_version)
+            .bind(company_id)
+            .bind(&ids)
+            .execute(&mut *conn)
+            .await?;
+    }
     Ok(())
 }
 
@@ -78,6 +94,7 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
+    use crate::infra::database::queries::claim_sale_version;
     use crate::infra::database::testing::migrate;
 
     async fn title(pool: &PgPool, company_id: Uuid) -> Uuid {
@@ -147,6 +164,42 @@ mod tests {
         undoing.commit().await.unwrap();
         let mut late = pool.acquire().await.unwrap();
         assert_eq!(pay(&mut late, id, 1).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_sent_at_the_same_instant_and_the_undoing_never_both_go_through(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO finance.sales
+               (id, company_id, movement_id, movement_kind, product_id, quantity, sold_on,
+                occurred_at, status, created_at)
+             VALUES ($1, $2, $1, 'exit', $1, 60000, DATE '2026-11-01', now(), 'priced', now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let read = UndoAccounts::from([(id, 0)]);
+
+        assert_eq!(
+            claim_sale_version(&pool, company_id, id, 0).await.unwrap(),
+            Some(id)
+        );
+        let mut undoing = pool.begin().await.unwrap();
+        assert!(conflicts(hold_undo(&mut undoing, company_id, &read).await));
+        undoing.rollback().await.unwrap();
+
+        let mut undoing = pool.begin().await.unwrap();
+        hold_undo(&mut undoing, company_id, &UndoAccounts::from([(id, 1)]))
+            .await
+            .unwrap();
+        undoing.commit().await.unwrap();
+        assert_eq!(
+            claim_sale_version(&pool, company_id, id, 1).await.unwrap(),
+            None
+        );
     }
 
     #[sqlx::test(migrations = false)]

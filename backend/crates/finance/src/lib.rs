@@ -7,7 +7,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::fiscal_note_directory::{
-    FiscalNoteDirectory, FiscalNoteRef, NoFiscalNotes,
+    FiscalNoteDirectory, FiscalNoteRef, NoFiscalNotes, SaleNote,
 };
 pub use application::ports::fiscal_note_reader::{
     FiscalNoteReader, NoteForTitle, NoteMark, NoteOperationKind,
@@ -103,16 +103,18 @@ pub use infra::http::{
     withholdings_router,
 };
 
-/// Asked before the stock undoes an operation: 422 `title_has_settlements` while one of the targets
-/// still has money (user, 2026-12-29). It reads as `actor` and writes nothing. The answer goes to
-/// `hold_undo`, inside the stock's transaction.
+/// Asked before the stock undoes an operation: 422 `sale_invoiced` while a sale has a live NF-e, and
+/// `title_has_settlements` while one of the targets still has money (user, 2026-12-29). It reads as
+/// `actor` and writes nothing. The answer goes to `hold_undo`, inside the stock's transaction.
 pub async fn check_undo(
     pool: &sqlx::PgPool,
+    notes: &dyn FiscalNoteDirectory,
     actor: &shared_kernel::Actor,
     targets: &UndoTargets,
 ) -> Result<UndoAccounts, shared_kernel::UseCaseError> {
     application::usecases::undo_check::check_undo(
         &infra::database::repositories(pool),
+        notes,
         actor,
         targets,
     )

@@ -1853,3 +1853,11 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **G-6 (2026-12-29):** the purchases with a tax withheld and no note linked are shown by guide before it is due. It never stops the payment.
 - **G-7 (2026-12-29):** a note that arrives after the producer was paid only warns: nothing is charged, credited or written by itself until the accountant answers.
 - Canonical docs: `docs/product/features/withholding-guides-history.md` (G-1 to G-9) and `backend/crates/finance/docs/withholdings.md`.
+
+## 2026-12-31: a sale with an NF-e is not undone (FIS-P6, user, 2026-12-29)
+
+- **User (2026-12-29):** undoing a sale that has an NF-e, or changing its price, buyer or quantity, needs the note canceled first.
+- A correction letter doesn't stand in for the cancel: by law it changes no value, quantity, price or buyer.
+- Only an NF-e this company issued through the system in production counts: not a test note, nor one typed or imported.
+- Open with the user: what to do with the sale when SEFAZ no longer cancels the note.
+- Canonical doc: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (A sale with an NF-e).

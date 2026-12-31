@@ -259,16 +259,20 @@ async fn a_fixation_whose_loads_were_all_undone_goes_and_its_receivable_stays() 
     let sale = delivered(&kit, &contract, 900).await;
     cancel(&kit, &sale).await.unwrap();
 
-    RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &kit.owner(),
-            RemoveFixationRequest {
-                id: fixation.id(),
-                reason: None,
-            },
-        )
-        .await
-        .unwrap();
+    RemoveFixationUseCase::new(
+        kit.repositories.clone(),
+        kit.ports.clone(),
+        kit.fiscal_notes.clone(),
+    )
+    .handle(
+        &kit.owner(),
+        RemoveFixationRequest {
+            id: fixation.id(),
+            reason: None,
+        },
+    )
+    .await
+    .unwrap();
 
     assert!(kit.store.state().fixations.is_empty());
     let receivable = kit

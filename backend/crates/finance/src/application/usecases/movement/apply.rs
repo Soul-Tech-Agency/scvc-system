@@ -1178,7 +1178,14 @@ mod tests {
             movement_ids: vec![original.movement_id],
             ..UndoTargets::default()
         };
-        match check_undo(&kit.repositories, &kit.owner(), &targets).await {
+        match check_undo(
+            &kit.repositories,
+            &*kit.fiscal_notes,
+            &kit.owner(),
+            &targets,
+        )
+        .await
+        {
             Ok(_) => true,
             Err(UseCaseError::Detailed(refusal)) if refusal.code == "title_has_settlements" => {
                 false

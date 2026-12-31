@@ -377,22 +377,20 @@ async fn the_undo_of_a_charge_answers_its_bill_only_once_it_is_applied(pool: PgP
         ..UndoTargets::default()
     };
 
-    let before = crate::check_undo(&pool, &kit.owner(), &targets)
+    let before = crate::check_undo(&pool, &*kit.fiscal_notes, &kit.owner(), &targets)
         .await
         .unwrap();
     apply(&pool, &kit, movement.clone()).await.unwrap();
-    let after = crate::check_undo(&pool, &kit.owner(), &targets)
+    let after = crate::check_undo(&pool, &*kit.fiscal_notes, &kit.owner(), &targets)
         .await
         .unwrap();
 
-    let bill = find_sale_titles_by_movement(&pool, kit.company_id, &[movement.movement_id])
+    let bills = find_sale_titles_by_movement(&pool, kit.company_id, &[movement.movement_id])
         .await
         .unwrap();
     assert!(before.is_empty());
-    assert_eq!(
-        after.into_keys().collect::<Vec<_>>(),
-        bill.into_values().collect::<Vec<_>>()
-    );
+    assert_eq!(bills.len(), 1);
+    assert!(bills.values().all(|bill| after.contains_key(bill)));
 }
 
 #[sqlx::test(migrations = false)]

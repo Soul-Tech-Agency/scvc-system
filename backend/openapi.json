@@ -27488,7 +27488,7 @@
             }
           },
           "422": {
-            "description": "Its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or got its first Não cobrado or encontro at the same time (`title_has_offset_history`: ask again)",
+            "description": "A sale it gave the price to has an NF-e authorized or in processing (`sale_invoiced`, with `invoice_id` and `invoice_number` of each note in `error.details` for who has `invoice:read`; cancel it first); its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or got its first Não cobrado or encontro at the same time (`title_has_offset_history`: ask again)",
             "content": {
               "application/json": {
                 "schema": {

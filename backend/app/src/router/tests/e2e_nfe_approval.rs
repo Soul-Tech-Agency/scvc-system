@@ -812,6 +812,23 @@ impl Journey {
         answer["data"].clone()
     }
 
+    /// The sale's ticket, after somebody asked to undo it and the stock answered.
+    async fn undo_the_ticket(&self) -> Value {
+        let (_, sale) = session_call(self, "GET", &format!("/sales/{}", self.sale), None).await;
+        let ticket = format!("/tickets/{}", sale["data"]["ticket_id"].as_str().unwrap());
+        let (status, asked) = session_call(
+            self,
+            "POST",
+            &format!("{ticket}/revert"),
+            Some(json!({ "reason": "Carga lançada por engano" })),
+        )
+        .await;
+        assert!(status.is_success(), "{status} {asked}");
+        self.api.dispatcher.deliver_pending().await;
+        let (_, read) = session_call(self, "GET", &ticket, None).await;
+        read["data"].clone()
+    }
+
     async fn register_item(&self, path: &str, body: Value, summary: Vec<String>) -> Registered {
         let item = json!({ "method": "POST", "path": path, "body": body, "summary": summary });
         register_one(&self.api, &self.access, item).await
@@ -931,7 +948,7 @@ async fn e2e_a_rejected_production_note_is_sent_again_only_after_the_member_appr
 
 #[sqlx::test]
 async fn e2e_the_split_sees_the_note_of_the_sale_and_the_issue_moved_its_version(pool: PgPool) {
-    let journey = journey(pool, "homologation").await;
+    let journey = journey(pool, "production").await;
     let sale = format!("/sales/{}", journey.sale);
     let (_, before) = session_call(&journey, "GET", &sale, None).await;
     let before = before["data"]["version"].as_i64().unwrap();
@@ -964,6 +981,60 @@ async fn e2e_the_split_sees_the_note_of_the_sale_and_the_issue_moved_its_version
         assert_eq!(answered, status, "{body}");
         assert_eq!(body["error"]["code"], code, "{body}");
     }
+}
+
+#[sqlx::test]
+async fn e2e_a_ticket_whose_sale_has_a_note_is_undone_only_after_the_note_is_canceled(
+    pool: PgPool,
+) {
+    let journey = journey(pool, "production").await;
+    let issued = journey.issue_on_the_screen().await;
+    assert_eq!(issued["issue"]["status"], "authorized", "{issued:#}");
+
+    let refused = journey.undo_the_ticket().await;
+
+    assert_eq!(refused["stock_status"], "posted", "{refused}");
+    assert_eq!(refused["stock_rejection"], "sale_invoiced");
+    let (status, canceled) = session_call(
+        &journey,
+        "POST",
+        &format!("/invoices/{}/cancel", issued["id"].as_str().unwrap()),
+        Some(json!({ "reason": "Venda desfeita a pedido do comprador" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{canceled}");
+    let undone = journey.undo_the_ticket().await;
+    assert_eq!(undone["stock_status"], "reverted", "{undone}");
+    let sale = format!("/sales/{}", journey.sale);
+    let (_, sale) = session_call(&journey, "GET", &sale, None).await;
+    assert_eq!(sale["data"]["status"], "canceled");
+}
+
+/// A test note is worth nothing at the tax office.
+#[sqlx::test]
+async fn e2e_a_test_note_holds_neither_the_split_nor_the_undo_of_the_ticket(pool: PgPool) {
+    let journey = journey(pool, "homologation").await;
+    let issued = journey.issue_on_the_screen().await;
+    assert_eq!(issued["issue"]["status"], "authorized", "{issued:#}");
+    let sale = format!("/sales/{}", journey.sale);
+    let (_, read) = session_call(&journey, "GET", &sale, None).await;
+
+    let (status, split) = session_call(
+        &journey,
+        "PUT",
+        &format!("{sale}/allocations"),
+        Some(json!({
+            "version": read["data"]["version"],
+            "allocations": [],
+            "remainder_price_per_sack": 15000,
+            "confirm_end_allocations": true,
+        })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{split}");
+    let undone = journey.undo_the_ticket().await;
+    assert_eq!(undone["stock_status"], "reverted", "{undone}");
 }
 
 #[sqlx::test]

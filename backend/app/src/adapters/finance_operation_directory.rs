@@ -136,7 +136,15 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
         sale_id: Uuid,
         version: i64,
     ) -> Result<bool, UseCaseError> {
-        Ok(finance::claim_sale_version(&self.pool, company_id, sale_id, version).await?)
+        let Some(movement_id) =
+            finance::claim_sale_version(&self.pool, company_id, sale_id, version).await?
+        else {
+            return Ok(false);
+        };
+        let mut conn = self.pool.acquire().await.map_err(RepositoryError::from)?;
+        let undone =
+            inventory::find_reversed_movements(&mut conn, company_id, &[movement_id]).await?;
+        Ok(undone.is_empty())
     }
 
     async fn operation_ids(
@@ -703,6 +711,29 @@ mod tests {
         .await
         .unwrap();
         id
+    }
+
+    #[sqlx::test]
+    async fn a_sale_whose_exit_the_stock_already_undid_is_not_claimed(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = seeded(&pool).await.company_id;
+        let sold = sale_row(&pool, company_id, "priced", None, None).await;
+        let undone = sale_row(&pool, company_id, "priced", None, None).await;
+        sqlx::query(
+            "INSERT INTO inventory.movements
+               (id, company_id, kind, origin, origin_id, occurred_at, created_at)
+             SELECT gen_random_uuid(), company_id, 'reversal', 'reversal', movement_id, now(), now()
+             FROM finance.sales WHERE id = $1",
+        )
+        .bind(undone)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let directory = FinanceOperationDirectory::new(pool);
+
+        assert!(directory.claim_sale(company_id, sold, 0).await.unwrap());
+        assert!(!directory.claim_sale(company_id, sold, 0).await.unwrap());
+        assert!(!directory.claim_sale(company_id, undone, 0).await.unwrap());
     }
 
     async fn priced_item(pool: &PgPool, sale_id: Uuid) {

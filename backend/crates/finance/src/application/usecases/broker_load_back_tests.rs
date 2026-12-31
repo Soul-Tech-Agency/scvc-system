@@ -431,16 +431,20 @@ impl Scene {
     }
 
     pub async fn unfix(&self, fixation: Uuid) {
-        RemoveFixationUseCase::new(self.repositories.clone(), self.kit.ports.clone())
-            .handle(
-                &self.kit.owner(),
-                RemoveFixationRequest {
-                    id: fixation,
-                    reason: None,
-                },
-            )
-            .await
-            .unwrap();
+        RemoveFixationUseCase::new(
+            self.repositories.clone(),
+            self.kit.ports.clone(),
+            self.kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &self.kit.owner(),
+            RemoveFixationRequest {
+                id: fixation,
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
     }
 }
 

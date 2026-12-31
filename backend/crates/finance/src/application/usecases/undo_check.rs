@@ -1,6 +1,6 @@
-//! An operation that still has money isn't undone (user, 2026-12-29). The grain moves in
-//! `inventory`, which asks here first; it is refused exactly when `movement::apply` would keep the
-//! account and mark the operation `Reverted`.
+//! An operation that still has money isn't undone (user, 2026-12-29), nor is a sale with an NF-e
+//! (`sale::invoiced`). The grain moves in `inventory`, which asks here first; for its money it is
+//! refused exactly when `movement::apply` would keep the account and mark the operation `Reverted`.
 use std::collections::BTreeMap;
 
 use shared_kernel::{Actor, Detailed, DetailedStatus, DomainError, PathMessage, UseCaseError};
@@ -12,6 +12,8 @@ use super::commercial::{fixation_titles, release_fixation_items, sale_title_orig
 use super::not_charged::origin_guard::settled_refusal;
 use super::period_lock::{closed_months, refusal_of};
 use super::reversal::asked_by;
+use super::sale::invoiced::refuse_undo;
+use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::{Repositories, require_system};
 use crate::enterprise::entities::input_purchase::InputPurchase;
@@ -31,17 +33,19 @@ pub struct UndoTargets {
     pub movement_ids: Vec<Uuid>,
 }
 
-/// The accounts of the operations, by id, as the check read them. A change since then is money that
-/// may have entered, so the stock's transaction holds them at these versions before it commits.
+/// The accounts of the operations, and the sales themselves, by id, as the check read them. A change
+/// since then is money that may have entered or a note that was sent, so the stock's transaction
+/// holds them at these versions before it commits.
 pub type UndoAccounts = BTreeMap<Uuid, i64>;
 
 /// 422 `title_has_settlements`, with the account's name, id and kind for who may read it, and for
 /// the system, which reverses a ticket's stock and answers with the id only. Before it, 422
 /// `period_closed` when the Funrural of a purchase is in a closed month: its competence, which may
 /// not be the month of the movement (Q-11); or when a broker's bill the undo would lower is due in
-/// one.
+/// one. Then, also before the money, 422 `sale_invoiced` while a sale has a live NF-e.
 pub async fn check_undo(
     repositories: &Repositories,
+    notes: &dyn FiscalNoteDirectory,
     actor: &Actor,
     targets: &UndoTargets,
 ) -> Result<UndoAccounts, UseCaseError> {
@@ -87,7 +91,7 @@ pub async fn check_undo(
         accounts.extend(versions(&titles));
     }
     for movement_id in &targets.movement_ids {
-        match of_movement(repositories, actor, *movement_id).await? {
+        match of_movement(repositories, notes, actor, *movement_id).await? {
             Ok(free) => accounts.extend(free),
             Err(title) => return Err(refusal(repositories, actor, &title).await),
         }
@@ -127,11 +131,12 @@ fn versions<'a>(titles: impl IntoIterator<Item = &'a Title>) -> UndoAccounts {
         .collect()
 }
 
-/// The accounts free to go, or the one that still has money.
+/// The accounts free to go, with their sale, or the one that still has money.
 type Accounts = Result<UndoAccounts, Box<Title>>;
 
 async fn of_movement(
     repositories: &Repositories,
+    notes: &dyn FiscalNoteDirectory,
     actor: &Actor,
     movement_id: Uuid,
 ) -> Result<Accounts, UseCaseError> {
@@ -143,7 +148,7 @@ async fn of_movement(
     {
         return match sale.is_undone() {
             true => Ok(Ok(UndoAccounts::new())),
-            false => of_sale(repositories, actor, &sale).await,
+            false => of_sale(repositories, notes, actor, &sale).await,
         };
     }
     let withdrawal = repositories
@@ -169,6 +174,7 @@ async fn of_movement(
 /// The barter goes back with the sale, so it is undone on a copy before looking for money.
 async fn of_sale(
     repositories: &Repositories,
+    notes: &dyn FiscalNoteDirectory,
     actor: &Actor,
     sale: &Sale,
 ) -> Result<Accounts, UseCaseError> {
@@ -181,6 +187,7 @@ async fn of_sale(
         Some(cause),
     )
     .await?;
+    refuse_undo(notes, actor, sale.id()).await?;
     let fixations = fixation_titles(repositories, company_id, sale).await?;
     if let Err(blocking) = release_fixation_items(
         sale.fixation_items(),
@@ -196,11 +203,12 @@ async fn of_sale(
         .titles
         .by_origins(company_id, &sale_title_origins(sale))
         .await?;
-    let accounts = versions(
+    let mut accounts = versions(
         titles
             .iter()
             .chain(fixations.values().map(|(title, _)| title)),
     );
+    accounts.insert(sale.id(), sale.version());
     if !titles.is_empty() {
         barter::undo_offsets(
             repositories,
@@ -273,28 +281,49 @@ mod tests {
         title
     }
 
-    fn refused(result: Result<UndoAccounts, UseCaseError>) -> (String, Vec<PathMessage>) {
+    fn refused_as(
+        code: &str,
+        result: Result<UndoAccounts, UseCaseError>,
+    ) -> (String, Vec<PathMessage>) {
         match result {
             Err(UseCaseError::Detailed(refusal)) => {
-                assert_eq!(refusal.code, "title_has_settlements");
+                assert_eq!(refusal.code, code);
                 (refusal.message.clone(), refusal.details.clone())
             }
             other => panic!("expected the refusal, got {other:?}"),
         }
     }
 
+    fn refused(result: Result<UndoAccounts, UseCaseError>) -> (String, Vec<PathMessage>) {
+        refused_as("title_has_settlements", result)
+    }
+
     async fn refused_only_while_paid(kit: &Kit, title: &Title, targets: UndoTargets) {
         assert_eq!(
-            check_undo(&kit.repositories, &kit.owner(), &targets)
-                .await
-                .unwrap(),
-            UndoAccounts::from([(title.id(), title.version())])
+            check_undo(
+                &kit.repositories,
+                &*kit.fiscal_notes,
+                &kit.owner(),
+                &targets
+            )
+            .await
+            .unwrap()
+            .get(&title.id()),
+            Some(&title.version())
         );
 
         kit.pay(title, 1_000);
 
         assert_eq!(
-            refused(check_undo(&kit.repositories, &kit.owner(), &targets).await),
+            refused(
+                check_undo(
+                    &kit.repositories,
+                    &*kit.fiscal_notes,
+                    &kit.owner(),
+                    &targets
+                )
+                .await
+            ),
             (
                 "Conta \"Conta da operação\": A conta já tem baixas. Estorne as baixas antes."
                     .to_string(),
@@ -308,6 +337,7 @@ mod tests {
             refused(
                 check_undo(
                     &kit.repositories,
+                    &*kit.fiscal_notes,
                     &kit.member(&["movement:create"]),
                     &targets
                 )
@@ -318,24 +348,41 @@ mod tests {
                 Vec::new()
             )
         );
-        let (_, details) =
-            refused(check_undo(&kit.repositories, &system(kit.company_id), &targets).await);
+        let (_, details) = refused(
+            check_undo(
+                &kit.repositories,
+                &*kit.fiscal_notes,
+                &system(kit.company_id),
+                &targets,
+            )
+            .await,
+        );
         assert_eq!(
             details[0],
             PathMessage::new("title_id", title.id().to_string())
         );
         assert!(
-            check_undo(&kit.repositories, &owner(Uuid::now_v7()), &targets)
-                .await
-                .unwrap()
-                .is_empty()
+            check_undo(
+                &kit.repositories,
+                &*kit.fiscal_notes,
+                &owner(Uuid::now_v7()),
+                &targets
+            )
+            .await
+            .unwrap()
+            .is_empty()
         );
 
         kit.store_title(title);
 
-        check_undo(&kit.repositories, &kit.owner(), &targets)
-            .await
-            .unwrap();
+        check_undo(
+            &kit.repositories,
+            &*kit.fiscal_notes,
+            &kit.owner(),
+            &targets,
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -387,16 +434,21 @@ mod tests {
 
         for actor in [kit.owner(), system(kit.company_id)] {
             assert!(matches!(
-                check_undo(&kit.repositories, &actor, &targets).await,
+                check_undo(&kit.repositories, &*kit.fiscal_notes, &actor, &targets).await,
                 Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-10-01")
             ));
         }
 
         kit.store.seed(|state| state.month_closes.clear());
         kit.store.close_month(kit.company_id, date("2026-11-01"));
-        check_undo(&kit.repositories, &kit.owner(), &targets)
-            .await
-            .unwrap();
+        check_undo(
+            &kit.repositories,
+            &*kit.fiscal_notes,
+            &kit.owner(),
+            &targets,
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -470,5 +522,87 @@ mod tests {
             )
             .await;
         }
+    }
+
+    #[tokio::test]
+    async fn a_sale_with_an_nfe_is_not_undone_and_the_note_comes_before_the_money() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let receivable = title(&kit, TitleKind::Receivable, TitleOrigin::Sale(sale.id()));
+        let targets = UndoTargets {
+            movement_ids: vec![sale.movement_id()],
+            ..UndoTargets::default()
+        };
+        kit.fiscal_notes.issue_for_sale(Uuid::now_v7(), sale.id());
+        assert_eq!(
+            check_undo(
+                &kit.repositories,
+                &*kit.fiscal_notes,
+                &kit.owner(),
+                &targets
+            )
+            .await
+            .unwrap(),
+            UndoAccounts::from([
+                (receivable.id(), receivable.version()),
+                (sale.id(), sale.version()),
+            ])
+        );
+
+        let note = kit.fiscal_notes.issue_for_sale(kit.company_id, sale.id());
+        kit.pay(&receivable, 1_000);
+
+        let named = vec![
+            PathMessage::new("invoice_id", note.invoice_id.to_string()),
+            PathMessage::new("invoice_number", "1204"),
+        ];
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            kit.company_id,
+            ["movement:create".to_string()].into(),
+        );
+        let text = "A nota fiscal 1204 desta venda está autorizada. Cancele a nota antes de desfazer a venda.";
+        let unnamed = "A nota fiscal desta venda está autorizada. Peça a quem cuida das notas para cancelar a nota antes de desfazer a venda.";
+        for (actor, message, details) in [
+            (
+                kit.member(&["movement:create", "invoice:read"]),
+                text,
+                named.clone(),
+            ),
+            (kit.system(), text, named),
+            (kit.member(&["movement:create"]), unnamed, Vec::new()),
+            (key, unnamed, Vec::new()),
+        ] {
+            let result = check_undo(&kit.repositories, &*kit.fiscal_notes, &actor, &targets).await;
+            assert_eq!(
+                refused_as("sale_invoiced", result),
+                (message.to_string(), details)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sale_whose_nfe_is_still_being_answered_is_not_undone() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        kit.fiscal_notes.send_for_sale(kit.company_id, sale.id());
+        let targets = UndoTargets {
+            movement_ids: vec![sale.movement_id()],
+            ..UndoTargets::default()
+        };
+
+        let result = check_undo(
+            &kit.repositories,
+            &*kit.fiscal_notes,
+            &kit.owner(),
+            &targets,
+        )
+        .await;
+
+        assert_eq!(
+            refused_as("sale_invoiced", result).0,
+            "A nota fiscal 1203 desta venda está em processamento na SEFAZ. Espere a resposta antes de desfazer a venda."
+        );
     }
 }

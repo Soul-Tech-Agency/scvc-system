@@ -1759,16 +1759,20 @@ async fn a_fixation_whose_not_charged_was_reversed_goes_and_its_receivable_is_re
     .await
     .unwrap();
 
-    RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &owner,
-            RemoveFixationRequest {
-                id: fixation.id(),
-                reason: None,
-            },
-        )
-        .await
-        .unwrap();
+    RemoveFixationUseCase::new(
+        kit.repositories.clone(),
+        kit.ports.clone(),
+        kit.fiscal_notes.clone(),
+    )
+    .handle(
+        &owner,
+        RemoveFixationRequest {
+            id: fixation.id(),
+            reason: None,
+        },
+    )
+    .await
+    .unwrap();
 
     assert!(kit.store.state().fixations.is_empty());
     let titles = kit.store.live_titles();
