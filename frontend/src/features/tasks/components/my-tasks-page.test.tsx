@@ -107,6 +107,13 @@ describe("MyTasksPage", () => {
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
+  it("names a task without an area", async () => {
+    serveMine(() => [{ ...late, area: null }]);
+    renderPage(<MyTasksPage />, restrictedTo());
+
+    expect(await screen.findByText("nº 1 · Sem área")).toBeInTheDocument();
+  });
+
   it("starts a task with one tap and a confirmation", async () => {
     let current = late;
     serveMine(() => [current]);

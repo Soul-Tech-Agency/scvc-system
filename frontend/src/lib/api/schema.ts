@@ -8456,10 +8456,13 @@ export interface components {
         };
         AreaFiguresData: {
             figures: components["schemas"]["FiguresData"];
-            /** Format: uuid */
-            id: string;
+            /**
+             * Format: uuid
+             * @description `null`, as the name, on the line of the tasks without an area.
+             */
+            id: string | null;
             /** @example Silos e Armazenagem */
-            name: string;
+            name: string | null;
         };
         AreaListBody: {
             data: components["schemas"]["AreaData"][];
@@ -22358,7 +22361,7 @@ export interface components {
             text: string;
         };
         TaskData: {
-            area: components["schemas"]["RefData"];
+            area: components["schemas"]["RefData"] | null;
             caller_is_responsible: boolean;
             cancel_reason: string | null;
             /** Format: date */
@@ -36507,7 +36510,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
+        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateDiscountAliasBody"];

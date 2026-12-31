@@ -63,7 +63,7 @@ struct TaskRow {
     title: String,
     description: Option<String>,
     notes: Option<String>,
-    area_id: Uuid,
+    area_id: Option<Uuid>,
     sector_id: Option<Uuid>,
     requester_id: Uuid,
     responsible_user_ids: Vec<Option<Uuid>>,

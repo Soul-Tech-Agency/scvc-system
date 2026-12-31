@@ -134,7 +134,7 @@ impl RegisterTaskUseCase {
             title_text: &request.title,
             description: request.description.as_deref(),
             notes: request.notes.as_deref(),
-            area_id: request.area_id,
+            area_id: Some(request.area_id),
             sector_id: request.sector_id,
             requester_id,
             rules,
@@ -147,7 +147,7 @@ impl RegisterTaskUseCase {
         require_sector_of_area(
             &*self.lookups.sectors,
             company_id,
-            request.area_id,
+            Some(request.area_id),
             request.sector_id,
         )
         .await?;

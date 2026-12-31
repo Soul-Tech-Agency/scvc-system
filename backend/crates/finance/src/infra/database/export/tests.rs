@@ -1154,6 +1154,12 @@ async fn withdrawals(pool: &PgPool, s: &Ids) {
             .bind(s.charged),
     )
     .await;
+    exec(
+        pool,
+        sqlx::query("UPDATE finance.withdrawals SET covered_quantity = 240000 WHERE id = $1")
+            .bind(s.uncharged),
+    )
+    .await;
 }
 
 async fn partner_contracts(pool: &PgPool, s: &Ids) {
@@ -2369,7 +2375,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.partner_member
             ),
             format!(
-                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;;0;600;",
+                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;;0;240;",
                 s.uncharged, s.other_withdrawal_movement, s.producer, s.soy
             ),
         ],
