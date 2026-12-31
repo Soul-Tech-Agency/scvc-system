@@ -272,7 +272,7 @@ test.describe("Screens new in this release", () => {
 
     test(`closes the window of ${screen.path} with Escape and gives the focus back`, async ({ page }) => {
       const errors = await enter(page, screen.path, screen.data);
-      const opener = page.getByRole(action.role, { name: action.name });
+      const opener = page.getByRole(action.role, { name: action.name, exact: true });
       await opener.focus();
       await page.keyboard.press("Enter");
       const opened = page.getByRole("dialog").or(page.getByRole("alertdialog")).or(page.getByRole("listbox"));
