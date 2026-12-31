@@ -8,7 +8,7 @@ A manual ticket (#132; see `docs/manual-tickets.md`, which lists how the manual 
 
 ## The presence report
 
-`PUT /scales/{scale_id}/tickets/{external_id}/presence` (`ReportScalePresenceUseCase`), owner or `ticket:create` (the scale automation's key). Body `{ present, observed_at, removed_at_scale_at?, backlog?, source? }`, answered `204`.
+`PUT /scales/{scale_id}/tickets/{external_id}/presence` (`ReportScalePresenceUseCase`), owner or `ticket:create` (the scale automation's key); a person who isn't an owner also needs `manual_ticket:manage`, as in `POST /tickets`, because "returned" lets a held ticket enter the stock and "deleted" keeps one out. Body `{ present, observed_at, removed_at_scale_at?, backlog?, source? }`, answered `204`.
 
 - Path, isolation, body, clock and floor checks, ordering by `observed_at` (ties ignored), the 5 episodes per ticket in 24 hours (429 `scale_removal_limit`) and one transaction per report: as ADR 0008 (the route and "What a report does"). The report never touches the ticket's data or stock. It bumps the ticket's `version` only when it opens an episode (the episode then holds the ticket, so a copy read before it, by a job, a correction, a repost or a remove, is refused as a conflict); moving the mark or closing an episode bumps nothing.
 - `source` (`log`, `absence`, `reconciliation`, optional): `reconciliation` gives the episode the origin `reconciliation`; anything else `app_report`. Another value is 422 `invalid` on `source`.

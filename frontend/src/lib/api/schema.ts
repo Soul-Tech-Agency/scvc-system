@@ -50155,7 +50155,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `integration_key:create`, or a permission the member does not hold (`forbidden`) */
+            /** @description Missing `integration_key:create`, or a permission the member does not hold; or `ticket:create` given by who does not have `manual_ticket:manage`, whose `message` says why: a ticket sent by a key never waits for approval (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -50403,7 +50403,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `integration_key:update`, or a permission of the key the member does not hold (`forbidden`) */
+            /** @description Missing `integration_key:update`, or a permission of the key the member does not hold; or `ticket:create` added by who does not have `manual_ticket:manage`, with the `message` of the creation: a key that already had it can still be renamed and narrowed (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -75434,7 +75434,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:create` (`forbidden`) */
+            /** @description Missing `ticket:create`, or, for a person, `manual_ticket:manage` too, as in `POST /tickets` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -75610,7 +75610,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:create` (`forbidden`) */
+            /** @description Missing `ticket:create`, or, for a person, `manual_ticket:manage` too, because the report decides what enters the stock (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
