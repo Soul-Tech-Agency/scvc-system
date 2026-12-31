@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { CONTRACT_NOTICES_KEY } from "@/lib/records/contract-notices";
 import { aMovement, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
@@ -379,7 +380,7 @@ describe("PurchasePage", () => {
     ).toBeInTheDocument();
   });
 
-  it("warns about a baixa before the estorno and reverses the movement", async () => {
+  it("warns about a baixa before the estorno, reverses the movement, and reads the contracts again once undone", async () => {
     serveNoInvoices();
     const success = vi.spyOn(notify, "success");
     let current = aPurchase({ ...fixation, title_has_settlements: true });
@@ -393,7 +394,8 @@ describe("PurchasePage", () => {
         return response(200).json({ negative_balances: [], data: aMovement({ kind: "reversal" }) });
       }),
     );
-    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    const { queryClient } = renderPage(<PurchasePage id={PURCHASE_ID} />);
+    queryClient.setQueryData(CONTRACT_NOTICES_KEY, { data: [] });
     expect(
       await screen.findByText(
         "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
@@ -406,6 +408,7 @@ describe("PurchasePage", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Compra estornada."));
     expect(reversed).toEqual([MOVEMENT]);
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Cancelada" })).toHaveFocus();
+    await waitFor(() => expect(queryClient.getQueryState(CONTRACT_NOTICES_KEY)?.isInvalidated).toBe(true));
   });
 
   it("shows the page states", async () => {
