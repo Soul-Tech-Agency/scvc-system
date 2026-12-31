@@ -1,6 +1,6 @@
 "use client";
 
-import { PackagePlus } from "lucide-react";
+import { PackagePlus, TriangleAlert } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -18,13 +18,17 @@ import { FilterField } from "@/components/shared/filter-field";
 import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
+import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
 import { INPUT_PURCHASE_UNDO_ASKS_REASON } from "@/lib/records/movements";
 
-import { useInputPurchases, type InputPurchase } from "../api/input-purchases";
+import { useInputPurchases, usePendingDeliveryCount, type InputPurchase } from "../api/input-purchases";
 import type { InputPurchaseListParams } from "../api/keys";
+import { areInputReceiptsActive, useFinanceSettings } from "../api/settings";
+import { deliveryLabel } from "../lib/input-delivery";
 import {
+  INPUT_DELIVERY_LABELS,
   INPUT_PURCHASE_STATUSES,
   REMOVED_PRODUCT_LABEL,
   REMOVED_SUPPLIER_LABEL,
@@ -64,7 +68,16 @@ export const INPUT_PURCHASES_TEXTS = {
   filteredText:
     "Nenhuma compra corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   noInvoice: "sem nota",
+  waitingDescription:
+    "Diesel, adubo, sementes e peças que a companhia compra. Cada compra gera a conta a pagar ao fornecedor e entra no estoque na compra ou na chegada.",
+  waitingEmptyText:
+    "Registre aqui o diesel, o adubo, as sementes e as peças que a companhia compra. Cada compra gera a conta a pagar e entra no estoque na compra ou quando chegar.",
+  pending: (count: number) => `Falta receber em ${inputPurchaseCountText(count)}`,
 };
+
+const PENDING_DELIVERY = "falta";
+const DELIVERY_OPTIONS = [{ value: PENDING_DELIVERY, label: INPUT_DELIVERY_LABELS.awaiting }] as const;
+const PENDING_DELIVERY_PATH = `${OPERATION_PATHS.inputPurchases}?entrega=${PENDING_DELIVERY}&periodo=todos`;
 
 const STATUS_OPTIONS = [
   { value: "registered", label: "Registradas" },
@@ -76,6 +89,7 @@ const purchaseFilters = {
   fornecedor: parseAsString,
   produto: parseAsString,
   situacao: parseAsStringLiteral(INPUT_PURCHASE_STATUSES),
+  entrega: parseAsStringLiteral([PENDING_DELIVERY]),
 };
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
@@ -85,6 +99,7 @@ type FilterValues = {
   fornecedor: string | null;
   produto: string | null;
   situacao: InputPurchaseStatus | null;
+  entrega: typeof PENDING_DELIVERY | null;
 };
 
 export function invoiceText(invoiceNumber: string | null): string {
@@ -97,6 +112,19 @@ export function itemsText(purchase: Pick<InputPurchase, "items">): string {
   const name = first.product_name ?? REMOVED_PRODUCT_LABEL;
   if (rest.length === 0) return name;
   return `${name} e mais ${rest.length} ${rest.length === 1 ? "item" : "itens"}`;
+}
+
+function Delivery({ purchase }: { purchase: InputPurchase }) {
+  const label = purchase.status === "registered" && !purchase.undone ? deliveryLabel(purchase.delivery) : null;
+  if (label === null) return null;
+  return (
+    <span className="flex items-center gap-1 text-sm text-muted-foreground">
+      {purchase.delivery === "received_with_difference" ? (
+        <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+      ) : null}
+      {label}
+    </span>
+  );
 }
 
 function useInputPurchaseActions() {
@@ -154,6 +182,8 @@ function InputPurchasesList() {
   const areaRef = useRef<HTMLDivElement>(null);
   const filtersSupplier = priced || canReadPartners;
   const filtersProduct = priced || canReadProducts;
+  const settings = useFinanceSettings();
+  const showsDelivery = areInputReceiptsActive(settings.data);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(purchaseFilters);
   const supplierChipName = usePartnerChipName(filters.fornecedor);
@@ -167,15 +197,21 @@ function InputPurchasesList() {
     ...(filters.fornecedor ? { supplier_id: filters.fornecedor } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...(filters.situacao ? { status: filters.situacao } : {}),
+    ...(filters.entrega && (showsDelivery || settings.isPending) ? { pending_delivery: true } : {}),
   };
   const purchases = useInputPurchases(params);
+  const offersPending = showsDelivery && filters.entrega === null;
+  const pending = usePendingDeliveryCount({ enabled: offersPending });
+  const pendingCount = offersPending && !pending.isError ? (pending.data ?? 0) : 0;
   const actionsFor = useInputPurchaseActions();
   const [reversing, setReversing] = useState<InputPurchase | null>(null);
 
   if (isForbidden(purchases.error)) return <ForbiddenState />;
 
   const periodChanged = period.value.preset !== DEFAULT_INPUT_PURCHASE_PERIOD;
-  const isFiltered = activeKeys.length > 0 || periodChanged;
+  const activeCount =
+    activeKeys.filter((key) => key !== "entrega" || showsDelivery).length + Number(periodChanged);
+  const isFiltered = activeCount > 0;
 
   const clearAll = () => {
     clearFilters();
@@ -227,7 +263,12 @@ function InputPurchasesList() {
     helper.display({
       id: "status",
       header: "Situação",
-      cell: (info) => <InputPurchaseStatusBadge status={info.row.original.status} />,
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <InputPurchaseStatusBadge status={info.row.original.status} />
+          {showsDelivery ? <Delivery purchase={info.row.original} /> : null}
+        </span>
+      ),
     }),
     helper.display({
       id: "actions",
@@ -244,7 +285,7 @@ function InputPurchasesList() {
     <EmptyState
       icon={PackagePlus}
       title={INPUT_PURCHASES_TEXTS.emptyTitle}
-      description={INPUT_PURCHASES_TEXTS.emptyText}
+      description={showsDelivery ? INPUT_PURCHASES_TEXTS.waitingEmptyText : INPUT_PURCHASES_TEXTS.emptyText}
       action={
         <div className="flex flex-wrap justify-center gap-2">
           <Button type="button" variant="outline" onClick={() => openPeriodControl(periodRef.current, areaRef.current)}>
@@ -261,6 +302,7 @@ function InputPurchasesList() {
     fornecedor: filters.fornecedor,
     produto: filters.produto,
     situacao: filters.situacao,
+    entrega: filters.entrega,
   };
 
   const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
@@ -286,6 +328,12 @@ function InputPurchasesList() {
       label: "Situação",
       value: STATUS_OPTIONS.find((option) => option.value === filters.situacao)?.label ?? null,
       onRemove: () => setFilters({ situacao: null }),
+    },
+    {
+      key: "entrega",
+      label: "Entrega",
+      value: showsDelivery && filters.entrega ? INPUT_DELIVERY_LABELS.awaiting : null,
+      onRemove: () => setFilters({ entrega: null }),
     },
     {
       key: "periodo",
@@ -340,11 +388,22 @@ function InputPurchasesList() {
                 }
               />
             </FilterField>
+            {showsDelivery ? (
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Entrega"
+                  allLabel="Todas"
+                  options={DELIVERY_OPTIONS}
+                  value={draft.entrega}
+                  onChange={(next) => change({ entrega: next === PENDING_DELIVERY ? PENDING_DELIVERY : null })}
+                />
+              </FilterField>
+            ) : null}
           </>
         )}
         chips={filterChips}
-        filterCount={2 + Number(filtersSupplier) + Number(filtersProduct)}
-        activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
+        filterCount={2 + Number(filtersSupplier) + Number(filtersProduct) + Number(showsDelivery)}
+        activeCount={activeCount}
         isFiltered={isFiltered}
         onClear={clearAll}
       />
@@ -355,8 +414,23 @@ function InputPurchasesList() {
     <div className="flex flex-col">
       <PageHeader
         title={INPUT_PURCHASES_TEXTS.title}
-        count={<ListCount text={total === undefined ? null : inputPurchaseCountText(total)} />}
-        description={INPUT_PURCHASES_TEXTS.description}
+        count={
+          <>
+            <ListCount text={total === undefined ? null : inputPurchaseCountText(total)} />
+            {pendingCount > 0 ? (
+              <span className="block">
+                <TextLink
+                  href={PENDING_DELIVERY_PATH}
+                  className="max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                  onClick={focusPageHeading}
+                >
+                  {INPUT_PURCHASES_TEXTS.pending(pendingCount)}
+                </TextLink>
+              </span>
+            ) : null}
+          </>
+        }
+        description={showsDelivery ? INPUT_PURCHASES_TEXTS.waitingDescription : INPUT_PURCHASES_TEXTS.description}
         primaryAction={createLink}
       />
       <div className="mb-4">{filterArea}</div>
@@ -395,6 +469,7 @@ function InputPurchasesList() {
               {` · ${invoiceText(purchase.invoice_number)}`}
             </span>
             <span className="text-sm wrap-anywhere">{itemsText(purchase)}</span>
+            {showsDelivery ? <Delivery purchase={purchase} /> : null}
             {priced ? (
               <span className="text-sm">
                 <Money value={purchase.total} />

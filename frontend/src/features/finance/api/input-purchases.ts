@@ -90,6 +90,16 @@ export function useInputPurchases(params: InputPurchaseListParams) {
   return useQuery({ ...inputPurchaseListQueryOptions(params), placeholderData: keepPreviousData });
 }
 
+export const PENDING_DELIVERY_PARAMS: InputPurchaseListParams = { pending_delivery: true, page: 1, per_page: 1 };
+
+export function usePendingDeliveryCount({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: [...inputPurchaseKeys.list(PENDING_DELIVERY_PARAMS), "count"] as const,
+    queryFn: async ({ signal }) => (await fetchInputPurchases(PENDING_DELIVERY_PARAMS, signal)).meta.total,
+    enabled,
+  });
+}
+
 function refreshAfterInputPurchase(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() }),
