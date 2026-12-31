@@ -1,0 +1,331 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { waitForHydration } from "./support/hydration";
+import { API_URL } from "./support/mock-api";
+import { BACKEND_LOG } from "./support/real-backend";
+import {
+  api,
+  checkAccessible,
+  dayInBrasilia,
+  grain,
+  monthsAgo,
+  newPartner,
+  newWorld,
+  picture,
+  sacks,
+  type World,
+} from "./support/real-backend-world";
+
+test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
+
+type Allocation = { contract_id: string; quantity: number; title_amount: number | null };
+type Sale = {
+  id: string;
+  status: string;
+  title_id: string | null;
+  title_amount: number | null;
+  allocations: Allocation[];
+};
+
+async function open(page: Page, path: string) {
+  await page.goto(path);
+  await waitForHydration(page);
+}
+
+async function refusedCode(world: World, path: string, data: unknown): Promise<string | undefined> {
+  const response = await world.request.post(`${API_URL}${path}`, {
+    headers: { Origin: process.env.E2E_ORIGIN ?? "http://localhost:3100", "X-Company-Id": world.companyId },
+    data,
+  });
+  return ((await response.json()) as { error?: { code: string } }).error?.code;
+}
+
+async function bought(world: World, purchase: Record<string, unknown>) {
+  const { id } = await api<{ id: string }>(world, "post", "/purchases", {
+    purchased_on: dayInBrasilia(),
+    confirm_negative_balance: true,
+    ...purchase,
+  });
+  await expect
+    .poll(
+      async () =>
+        (await api<{ stock_movement_id: string | null }>(world, "get", `/purchases/${id}`)).stock_movement_id !== null,
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+}
+
+async function pendingSale(world: World) {
+  const soy = await grain(world);
+  const buyer = await newPartner(world, "Compradora E2E", "customer");
+  const line = { product_id: soy.productId, harvest_id: soy.harvestId };
+  await api(world, "post", "/movements", { kind: "entry", lines: [{ ...line, quantity: sacks(1000) }] });
+  await api(world, "post", "/movements", {
+    kind: "exit",
+    counterparty_id: buyer.id,
+    lines: [{ ...line, quantity: sacks(100) }],
+  });
+  const list = () => api<Sale[]>(world, "get", `/sales?buyer_id=${buyer.id}`);
+  await expect.poll(async () => (await list()).length, { timeout: 30_000 }).toBe(1);
+  const [sale] = await list();
+  return { soy, buyer, saleId: sale.id, read: () => api<Sale>(world, "get", `/sales/${sale.id}`) };
+}
+
+test("prices a sale and creates its receivable once", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "venda");
+  const { saleId, read } = await pendingSale(world);
+
+  await open(page, `/comercial/vendas/${saleId}`);
+  await page.getByRole("button", { name: "Definir comprador e preço", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Definir o comprador e o preço" });
+  await dialog.getByRole("textbox", { name: "Preço por saca" }).fill("130,00");
+  await checkAccessible(page);
+  await dialog.getByRole("button", { name: "Definir comprador e preço", exact: true }).click();
+  await expect(page.getByText("Venda precificada.").first()).toBeVisible();
+
+  await expect.poll(async () => (await read()).title_amount, { timeout: 30_000 }).toBe(1_300_000);
+  expect((await read()).status).toBe("priced");
+  expect(await api<unknown[]>(world, "get", "/titles?kind=receivable")).toHaveLength(1);
+  await picture(page, "venda-precificada");
+});
+
+test("divides a sale between two contracts, one receivable for each part", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "divisao");
+  const { soy, buyer, saleId, read } = await pendingSale(world);
+  const contract = async (count: number, price: number, from: number) =>
+    (
+      await api<{ id: string }>(world, "post", "/contracts", {
+        kind: "sale",
+        partner_id: buyer.id,
+        product_id: soy.productId,
+        harvest_id: soy.harvestId,
+        quantity: sacks(count),
+        pricing: "fixed",
+        price_per_sack: price,
+        payment_modality: "on_delivery",
+        delivery_from: dayInBrasilia(from),
+        delivery_until: dayInBrasilia(60),
+      })
+    ).id;
+  const first = await contract(60, 13_000, -20);
+  const second = await contract(80, 14_000, -10);
+
+  await open(page, `/comercial/vendas/${saleId}/dividir`);
+  await expect(page.getByRole("heading", { level: 1, name: "Dividir a venda entre contratos" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Quantidade da linha 2, em kg" })).toBeVisible();
+  await checkAccessible(page);
+  await page.getByRole("button", { name: "Salvar divisão" }).click();
+  await expect(page).toHaveURL(new RegExp(`/comercial/vendas/${saleId}$`));
+
+  await expect
+    .poll(
+      async () =>
+        (await read()).allocations.map(({ contract_id, quantity, title_amount }) => [contract_id, quantity, title_amount]),
+      { timeout: 30_000 },
+    )
+    .toEqual([
+      [first, sacks(60), 780_000],
+      [second, sacks(40), 560_000],
+    ]);
+  await picture(page, "venda-dividida");
+});
+
+test("closes a short purchase contract and charges the difference once", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "diferenca");
+  const soy = await grain(world);
+  const producer = await newPartner(world, "Produtor E2E", "producer");
+  const contract = await api<{ id: string }>(world, "post", "/contracts", {
+    kind: "purchase",
+    partner_id: producer.id,
+    product_id: soy.productId,
+    harvest_id: soy.harvestId,
+    quantity: sacks(1000),
+    pricing: "fixed",
+    price_per_sack: 10_000,
+    payment_modality: "on_delivery",
+    delivery_from: dayInBrasilia(-20),
+    delivery_until: dayInBrasilia(60),
+  });
+  await bought(world, {
+    producer_id: producer.id,
+    product_id: soy.productId,
+    harvest_id: soy.harvestId,
+    quantity: sacks(400),
+    contract: { contract_id: contract.id },
+  });
+  await api(world, "post", "/board-prices", { product_id: soy.productId, price_per_sack: 12_000 });
+  type Closed = { status: string; shortfall?: { amount: number; title_id: string | null } };
+  const read = () => api<Closed>(world, "get", `/contracts/${contract.id}`);
+  expect(await api<unknown[]>(world, "get", "/titles?kind=receivable")).toHaveLength(0);
+
+  await open(page, `/comercial/contratos/${contract.id}`);
+  await page.getByRole("button", { name: "Mais ações", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Encerrar contrato" }).click();
+  const dialog = page.getByRole("alertdialog");
+  const charge = dialog.getByRole("checkbox", { name: "Cobrar a diferença" });
+  await expect(charge).not.toBeChecked();
+  await charge.check();
+  await expect(dialog.getByRole("textbox", { name: "Valor da diferença" })).toHaveValue("12.000,00");
+  await checkAccessible(page);
+  await picture(page, "contrato-cobrar-diferenca");
+  await dialog.getByRole("button", { name: "Encerrar contrato" }).click();
+  await expect(page.getByText(/Contrato encerrado\. Cobrança de R\$\s12\.000,00 criada\./).first()).toBeVisible();
+
+  const closed = await read();
+  expect(closed.status).toBe("closed");
+  expect(closed.shortfall?.amount).toBe(1_200_000);
+  const receivables = await api<{ id: string; amount: number; partner_id: string; next_due_on: string }[]>(
+    world,
+    "get",
+    "/titles?kind=receivable",
+  );
+  expect(receivables).toEqual([
+    expect.objectContaining({
+      id: closed.shortfall?.title_id,
+      amount: 1_200_000,
+      partner_id: producer.id,
+      next_due_on: dayInBrasilia(),
+    }),
+  ]);
+});
+
+test("closes a month, refuses a payment dated inside it, and closes it again after reopening", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "mes");
+  const month = monthsAgo(1);
+  const account = await api<{ id: string; close_settings_version: number }>(world, "post", "/accounts", {
+    name: "Caixa E2E",
+    kind: "cash",
+    opening_balance: 100_000,
+    opening_on: `${month}-01`,
+  });
+  await api(world, "patch", `/accounts/${account.id}/close-settings`, {
+    first_close_month: month,
+    version: account.close_settings_version,
+  });
+  const categories = await api<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
+  const monthState = async () =>
+    (await api<{ state: string }>(world, "get", `/period-closes/months/${month}`)).state;
+
+  await open(page, `/financeiro/fechamento/${month}/${account.id}`);
+  await page.getByRole("textbox", { name: /^Saldo contado em/ }).fill("1000,00");
+  await page.getByRole("button", { name: /^Fechar Caixa E2E em/ }).click();
+  await checkAccessible(page);
+  await page.getByRole("alertdialog").getByRole("button", { name: "Fechar conta" }).click();
+  await expect(page.getByText(/^Conta fechada\. O mês .* também foi fechado\./).first()).toBeVisible();
+  expect(await monthState()).toBe("closed");
+
+  const backdated = {
+    account_id: account.id,
+    direction: "out",
+    amount: 5_000,
+    occurred_on: `${month}-15`,
+    description: "Compra na loja",
+    category_id: categories.find((category) => category.name === "Energia")?.id,
+  };
+  expect(await refusedCode(world, "/transactions", backdated)).toBe("period_closed");
+
+  await open(page, `/financeiro/fechamento/${month}`);
+  await page.getByRole("button", { name: "Reabrir mês" }).click();
+  const reopen = page.getByRole("dialog");
+  await reopen.getByLabel("Motivo").fill("Nota atrasada do mês passado.");
+  await reopen.getByRole("button", { name: "Reabrir mês" }).click();
+  await expect(page.getByText("Mês reaberto.").first()).toBeVisible();
+  await page.getByRole("button", { name: "Fechar mês", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Fechar mês" }).click();
+  await expect(page.getByText("Mês fechado.").first()).toBeVisible();
+  expect(await monthState()).toBe("closed");
+  await picture(page, "mes-fechado");
+});
+
+test("closes a harvest, refuses a purchase of it, and accepts it after reopening", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "safra");
+  const soy = await grain(world);
+  const producer = await newPartner(world, "Produtor E2E", "producer");
+  const purchase = {
+    producer_id: producer.id,
+    product_id: soy.productId,
+    harvest_id: soy.harvestId,
+    price_per_sack: 10_000,
+  };
+  await bought(world, { ...purchase, quantity: sacks(100) });
+
+  await open(page, `/comercial/fechamentos-de-safra/novo?safra=${soy.harvestId}`);
+  await page.getByRole("button", { name: "Fechar safra", exact: true }).click();
+  await checkAccessible(page);
+  await page.getByRole("alertdialog").getByRole("button", { name: "Fechar safra" }).click();
+  await expect(page).toHaveURL(/\/comercial\/fechamentos-de-safra\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Fechamento da safra Safra E2E" })).toBeVisible();
+
+  const typedAfter = { ...purchase, quantity: sacks(10), purchased_on: dayInBrasilia(), confirm_negative_balance: true };
+  expect(await refusedCode(world, "/purchases", typedAfter)).toBe("harvest_closing_in_force");
+
+  await page.getByRole("button", { name: "Mais ações do fechamento" }).click();
+  await page.getByRole("menuitem", { name: "Reabrir safra" }).click();
+  const dialog = page.getByRole("dialog", { name: "Reabrir a safra Safra E2E?" });
+  await dialog.getByRole("textbox", { name: "Motivo da reabertura" }).fill("Compra registrada depois");
+  await dialog.getByRole("button", { name: "Reabrir safra" }).click();
+  await expect(page.getByText("Este fechamento foi reaberto")).toBeVisible();
+  await bought(world, { ...purchase, quantity: sacks(10) });
+  await picture(page, "safra-reaberta");
+});
+
+test("buys 400 sc on a contract with 300 sc left at two prices, R$ 45.000,00 in all", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "acima");
+  const soy = await grain(world);
+  const producer = await newPartner(world, "Produtor E2E", "producer");
+  const contract = await api<{ id: string }>(world, "post", "/contracts", {
+    kind: "purchase",
+    partner_id: producer.id,
+    product_id: soy.productId,
+    harvest_id: soy.harvestId,
+    quantity: sacks(300),
+    pricing: "fixed",
+    price_per_sack: 11_000,
+    payment_modality: "on_delivery",
+    delivery_from: dayInBrasilia(-20),
+    delivery_until: dayInBrasilia(60),
+  });
+  await api(world, "post", "/movements", {
+    kind: "entry",
+    lines: [{ product_id: soy.productId, harvest_id: soy.harvestId, owner_id: producer.id, quantity: sacks(400) }],
+  });
+
+  await open(page, `/comercial/compras/nova?contrato=${contract.id}`);
+  await page.getByRole("textbox", { name: "Quantidade", exact: true }).fill("400");
+  await page.getByRole("radio", { name: "Sim, a nota já está aqui" }).check();
+  const above = page.getByRole("textbox", { name: "Preço das sacas acima do contrato" });
+  await expect(above).toHaveValue("110,00");
+  await above.fill("120,00");
+  await checkAccessible(page);
+  await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
+  const question = page.getByRole("alertdialog", { name: "Lançar acima do contrato?" });
+  await expect(question).toContainText(
+    /300,00\ssc a R\$\s110,00 \(preço do contrato\) e 100,00\ssc a R\$\s120,00 \(acima do contrato\): total R\$\s45\.000,00\./,
+  );
+  await checkAccessible(page);
+  await picture(page, "compra-acima-do-contrato");
+  expect(await api<unknown[]>(world, "get", "/purchases")).toHaveLength(0);
+  await question.getByRole("button", { name: "Lançar assim mesmo" }).click();
+  await expect(page).toHaveURL(/\/comercial\/compras\/[0-9a-f-]{36}$/);
+
+  const purchases = await api<{ value: number; over_contract?: Record<string, number> }[]>(world, "get", "/purchases");
+  expect(purchases).toEqual([
+    expect.objectContaining({
+      value: 4_500_000,
+      over_contract: expect.objectContaining({ quantity: sacks(100), price_per_sack: 12_000, value: 1_200_000 }),
+    }),
+  ]);
+  await expect
+    .poll(
+      async () => (await api<{ amount: number }[]>(world, "get", "/titles?kind=payable")).map((title) => title.amount),
+      { timeout: 30_000 },
+    )
+    .toEqual([4_500_000]);
+  await expect(page.getByText(/R\$\s45\.000,00/).first()).toBeVisible();
+});
