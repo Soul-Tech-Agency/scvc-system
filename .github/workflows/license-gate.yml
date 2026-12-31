@@ -29,4 +29,4 @@ jobs:
           workspaces: backend
           save-if: false
       - working-directory: backend
-        run: cargo test -p inventory --locked -- --ignored --nocapture the_count_of_a_farm_with
+        run: cargo test -p inventory --locked -- --ignored --nocapture the_

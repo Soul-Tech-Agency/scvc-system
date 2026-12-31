@@ -202,6 +202,14 @@ const freight: RegisterCase = {
   edit: () => type("Valor informado pela transportadora (opcional)", "330000"),
 };
 
+async function fillEmployeePayment(kind: string) {
+  await choose("Funcionário", "José da Silva");
+  await choose("Tipo", kind);
+  await type("Valor", "250000");
+  await press("Continuar");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Salários"));
+}
+
 const employeePayment: RegisterCase = {
   path: "/employee-payments",
   data: { data: anEmployeePayment(), salary_duplicate: null },
@@ -225,13 +233,7 @@ const employeePayment: RegisterCase = {
     serveEmployeePayments(() => []);
     serveEmploymentKind(() => "registered");
   },
-  fill: async () => {
-    await choose("Funcionário", "José da Silva");
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Tipo" })).toHaveTextContent("Salário"));
-    await type("Valor", "250000");
-    await press("Continuar");
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Salários"));
-  },
+  fill: () => fillEmployeePayment("Hora extra"),
   edit: () => userEvent.type(screen.getByRole("textbox", { name: "Observações (opcional)" }), "Vale"),
 };
 
@@ -354,7 +356,7 @@ describe("a payment to an employee sent again", () => {
     const info = vi.spyOn(notify, "info");
     const success = vi.spyOn(notify, "success");
     open(employeePayment.page);
-    await employeePayment.fill();
+    await fillEmployeePayment("Salário");
     await lose(world, employeePayment.submit);
     await press(employeePayment.submit);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/pagamentos-a-funcionarios"));
@@ -371,7 +373,7 @@ describe("a payment to an employee sent again", () => {
     const world = serveRegister(employeePayment.path, employeePayment.data);
     world.replay = { salary_duplicate: answered };
     open(employeePayment.page);
-    await employeePayment.fill();
+    await fillEmployeePayment("Salário");
     await lose(world, "Registrar e adicionar outro");
     await press("Registrar e adicionar outro");
     expect(await screen.findByText((text) => text.startsWith(announced))).toBeInTheDocument();
@@ -388,8 +390,9 @@ describe("a payment to an employee sent again", () => {
       employeePayment.page,
       restrictedTo("employee_payment:create", "partner:read", "category:read", "employee:read"),
     );
-    await employeePayment.fill();
+    await fillEmployeePayment("Salário");
     await press(employeePayment.submit);
+    await press("É o salário inteiro");
     await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
     expect(formAlert().textContent).toBe(ALREADY_SAVED);
     expect(info).not.toHaveBeenCalled();

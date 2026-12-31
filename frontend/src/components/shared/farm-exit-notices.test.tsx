@@ -134,19 +134,58 @@ describe("the farm's grain that left the cerealista, in the bell", () => {
     await waitFor(() => expect(tones).toEqual(["notice"]));
   });
 
-  it("stays silent when a cerealista with only old loads is linked", async () => {
+  it.each<[string, GrainMerchantExits[], GrainMerchantExits[]]>([
+    ["the first cerealista linked has only old loads", [], [aMerchant("Cerealista Exemplo", 0, 30)]],
+    [
+      "one more cerealista is linked and has only old loads",
+      [aMerchant("Cerealista Exemplo", 1, 30)],
+      [aMerchant("Cerealista Exemplo", 1, 30), aMerchant("Armazém Modelo", 0, 12)],
+    ],
+    [
+      "the person is given access to one more cerealista",
+      [aMerchant("Cerealista Exemplo", 1, 30), aMerchant("Armazém Modelo", null)],
+      [aMerchant("Cerealista Exemplo", 1, 30), aMerchant("Armazém Modelo", 2, 12)],
+    ],
+    [
+      "an old load is corrected, with no other in the 7 days",
+      [aMerchant("Cerealista Exemplo", 0, 30)],
+      [aMerchant("Cerealista Exemplo", 1, 30)],
+    ],
+    [
+      "nothing changed in two cerealistas of the same name",
+      [aMerchant("Cerealista Exemplo", 1, 5), aMerchant("Cerealista Exemplo", 1, 30)],
+      [aMerchant("Cerealista Exemplo", 1, 5), aMerchant("Cerealista Exemplo", 1, 30)],
+    ],
+  ])("stays silent when %s", async (_what, before, after) => {
     const { tones } = installAudio();
-    let merchants: GrainMerchantExits[] = [];
+    let merchants = before;
     serve(() => merchants);
     const { queryClient } = renderBell();
     await waitFor(() => expect(queryClient.getQueryData(farmExitKeys.recent())).toBeDefined());
     fireEvent.click(document.body);
 
-    merchants = [aMerchant("Cerealista Exemplo", 0, 30)];
+    merchants = after;
     await act(() => queryClient.invalidateQueries({ queryKey: farmExitKeys.recent() }));
     await act(() => new Promise((resolve) => setTimeout(resolve, GATHER_MS + 200)));
 
     expect(tones).toEqual([]);
+    expect(screen.queryByText("Saídas de grão na cerealista.")).not.toBeInTheDocument();
+  });
+
+  it("speaks once of a new load at one of two cerealistas", async () => {
+    const { tones } = installAudio();
+    let merchants = [aMerchant("Cerealista Exemplo", 1, 30), aMerchant("Armazém Modelo", 0, 12)];
+    serve(() => merchants);
+    const { queryClient } = renderBell();
+    await waitFor(() => expect(queryClient.getQueryData(farmExitKeys.recent())).toBeDefined());
+    fireEvent.click(document.body);
+
+    merchants = [aMerchant("Cerealista Exemplo", 1, 30), aMerchant("Armazém Modelo", 1, 13)];
+    await act(() => queryClient.invalidateQueries({ queryKey: farmExitKeys.recent() }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, GATHER_MS + 200)));
+
+    await waitFor(() => expect(tones).toEqual(["notice"]));
+    expect(screen.getAllByText("Saídas de grão na cerealista.")).toHaveLength(1);
   });
 
   it.each([

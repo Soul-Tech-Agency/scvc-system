@@ -19719,7 +19719,7 @@
             }
           },
           "422": {
-            "description": "A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)",
+            "description": "A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), one more `salary` of a month whose automatic one has any payment, without it too (`salary_month_already_paid`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20151,7 +20151,7 @@
             }
           },
           "422": {
-            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), or the month has no advance to deduct (`no_advance_to_deduct`)",
+            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), or its month or the one its payable is due in is closed (`period_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20277,7 +20277,7 @@
             }
           },
           "422": {
-            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`)",
+            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), its month or the one its payable is due in is closed (`period_closed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -39832,6 +39832,89 @@
           },
           "502": {
             "description": "The audit could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/movements/old-exits": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "inventory_movement_old_exits",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The exits of tickets that by today's rule, the oldest grain first, would have left a place that still has that grain, from the oldest, and the ones that would but stay, each with why. Counted again at each call; nothing is written. A ticket with a harvest of its own, an exit typed by hand and one undone are in neither. Grain merchants only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OldExitsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The active company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -65488,7 +65571,7 @@
           }
         ],
         "requestBody": {
-          "description": "Optional: why the grain left. No body, an empty body and `{}` cancel as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`",
+          "description": "Optional: why the grain left. No body, an empty body, `null` and `{}` cancel as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`",
           "content": {
             "application/json": {
               "schema": {
@@ -107154,6 +107237,65 @@
           }
         }
       },
+      "KeptOldExitData": {
+        "type": "object",
+        "required": [
+          "exit",
+          "reason",
+          "fits",
+          "closed_harvest_id",
+          "closed_harvest_name",
+          "closed_month",
+          "contracts"
+        ],
+        "properties": {
+          "closed_harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only of a `closed_harvest`"
+          },
+          "closed_harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2025"
+          },
+          "closed_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only of a `closed_month`",
+            "example": "2026-11"
+          },
+          "contracts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OldExitContractData"
+            },
+            "description": "The contracts its sale delivers to, whatever the reason"
+          },
+          "exit": {
+            "$ref": "#/components/schemas/OldExitData"
+          },
+          "fits": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only of a `partial`: the most of the load one older place has",
+            "example": 24000000
+          },
+          "reason": {
+            "$ref": "#/components/schemas/OldExitKeptReasonData"
+          }
+        }
+      },
       "KeyLabelData": {
         "type": "object",
         "required": [
@@ -110321,6 +110463,276 @@
           "invoice_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "OldExitBalanceData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "owner_id",
+          "owner_name",
+          "harvest_id",
+          "harvest_name",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          },
+          "before": {
+            "type": "integer",
+            "format": "int64",
+            "example": 18000000
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for the grain sem safra"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2025"
+          },
+          "owner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for the company's own grain"
+          },
+          "owner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string",
+            "example": "Milho"
+          }
+        }
+      },
+      "OldExitContractData": {
+        "type": "object",
+        "required": [
+          "number",
+          "harvest_id",
+          "harvest_name"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2026"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "901/2026"
+          }
+        }
+      },
+      "OldExitData": {
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "ticket_code",
+          "movement_id",
+          "day",
+          "product_id",
+          "product_name",
+          "owner_id",
+          "owner_name",
+          "quantity",
+          "harvest_id",
+          "harvest_name",
+          "would_leave"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "The exit's day in Brasília",
+            "example": "2026-10-02"
+          },
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The harvest it left"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2026"
+          },
+          "movement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for the company's own grain"
+          },
+          "owner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string",
+            "example": "Milho"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          },
+          "ticket_code": {
+            "type": "string",
+            "example": "48101"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "would_leave": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OldExitPortionData"
+            },
+            "description": "Where it would leave, the first place first, with what would stay in its harvest; empty when no older place has the company's whole load"
+          }
+        }
+      },
+      "OldExitKeptReasonData": {
+        "type": "string",
+        "enum": [
+          "stock_working",
+          "partial",
+          "contract",
+          "closed_harvest",
+          "closed_month"
+        ]
+      },
+      "OldExitPortionData": {
+        "type": "object",
+        "required": [
+          "harvest_id",
+          "harvest_name",
+          "quantity"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for the grain sem safra"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2025"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 18000000
+          }
+        }
+      },
+      "OldExitsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OldExitsData"
+          }
+        }
+      },
+      "OldExitsData": {
+        "type": "object",
+        "description": "Every quantity is in grams",
+        "required": [
+          "change_count",
+          "changes",
+          "balances",
+          "kept_count",
+          "kept"
+        ],
+        "properties": {
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OldExitBalanceData"
+            },
+            "description": "Every balance that would differ with all of them changed, by product, the company's first, then each owner's from the oldest harvest"
+          },
+          "change_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many would change; `changes` has the 500 oldest",
+            "example": 2
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OldExitData"
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeptOldExitData"
+            }
+          },
+          "kept_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many would change but stay; `kept` has the 500 oldest",
+            "example": 2
           }
         }
       },
@@ -119003,7 +119415,7 @@
           },
           "confirm_smaller_salary": {
             "type": "boolean",
-            "description": "Required (`true`) to register a `salary` smaller than the automatic one of the month it\ncancels, or that cancels any without `employee_payment:read`"
+            "description": "Required (`true`) to register a `salary` smaller than the automatic one of the month it\ncancels, or that cancels any without `employee_payment:read`; also one more `salary` of a\nmonth whose automatic one has any payment"
           },
           "days": {
             "type": [

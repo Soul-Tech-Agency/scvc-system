@@ -557,6 +557,12 @@ mod tests {
         }
     }
 
+    /// #175: only the owner, in person.
+    #[test]
+    fn the_old_exits_stay_closed_to_the_assistant() {
+        assert_eq!(lines()["inventory_movement_old_exits"].class, Class::Closed);
+    }
+
     #[test]
     fn the_scale_auto_reversal_switch_stays_closed_to_the_assistant() {
         let lines = lines();

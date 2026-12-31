@@ -84,6 +84,7 @@ pub use infra::database::queries::{
     find_sales, find_scheduled_salary_payment_states, find_settings, find_settlement_title_id,
     find_shareholder_ids, find_title_partner_id,
 };
+pub use infra::database::sale_contracts::{SaleContractSummary, find_sale_contracts_by_movement};
 pub use infra::database::ticket_links::{find_harvests_counting_ticket, ticket_commercial_links};
 pub use infra::database::undo_hold::hold_undo;
 pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};

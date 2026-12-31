@@ -3,6 +3,7 @@ pub mod at_grain_merchants;
 pub mod changes;
 pub mod get;
 pub mod list;
+pub mod old_exits;
 pub mod post_field_application_stock;
 pub mod post_ticket_stock;
 pub mod register;

@@ -11,23 +11,30 @@ export function isOverContract(error: unknown): error is ApiError {
   return isApiError(error) && (error.code === "allocation_over_contract" || error.code === "over_contract_changed");
 }
 
-export function useOverContractConfirm(texts: { title: string; confirm: string } = OVER_CONTRACT_TEXTS) {
-  const [pending, setPending] = useState<{ message: ReactNode; resolve: (confirmed: boolean) => void } | null>(null);
+export function useOverContractConfirm(
+  texts: { title: string; confirm: string; back?: string } = OVER_CONTRACT_TEXTS,
+) {
+  const [pending, setPending] = useState<{
+    message: ReactNode;
+    title: string;
+    resolve: (confirmed: boolean) => void;
+  } | null>(null);
   const answer = (confirmed: boolean) => {
     pending?.resolve(confirmed);
     setPending(null);
   };
-  const ask = (message: ReactNode) => new Promise<boolean>((resolve) => setPending({ message, resolve }));
+  const ask = (message: ReactNode, title = texts.title) =>
+    new Promise<boolean>((resolve) => setPending({ message, title, resolve }));
   const dialog = pending ? (
     <ConfirmDialog
       open
       onOpenChange={(next) => {
         if (!next) answer(false);
       }}
-      title={texts.title}
+      title={pending.title}
       description={pending.message}
       confirmLabel={texts.confirm}
-      cancelLabel={CANCEL_LABEL}
+      cancelLabel={texts.back ?? CANCEL_LABEL}
       variant="default"
       onConfirm={() => answer(true)}
     />

@@ -4068,6 +4068,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/movements/old-exits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_movement_old_exits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/movements/{id}": {
         parameters: {
             query?: never;
@@ -16159,6 +16175,30 @@ export interface components {
             /** Format: int32 */
             template_version: number;
         };
+        KeptOldExitData: {
+            /**
+             * Format: uuid
+             * @description Only of a `closed_harvest`
+             */
+            closed_harvest_id: string | null;
+            /** @example Milho 2025 */
+            closed_harvest_name: string | null;
+            /**
+             * @description Only of a `closed_month`
+             * @example 2026-11
+             */
+            closed_month: string | null;
+            /** @description The contracts its sale delivers to, whatever the reason */
+            contracts: components["schemas"]["OldExitContractData"][];
+            exit: components["schemas"]["OldExitData"];
+            /**
+             * Format: int64
+             * @description Only of a `partial`: the most of the load one older place has
+             * @example 24000000
+             */
+            fits: number | null;
+            reason: components["schemas"]["OldExitKeptReasonData"];
+        };
         KeyLabelData: {
             key: string;
             label: string;
@@ -17230,6 +17270,121 @@ export interface components {
             access_key: string | null;
             /** Format: uuid */
             invoice_id: string;
+        };
+        OldExitBalanceData: {
+            /**
+             * Format: int64
+             * @example 0
+             */
+            after: number;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            before: number;
+            /**
+             * Format: uuid
+             * @description `null` for the grain sem safra
+             */
+            harvest_id: string | null;
+            /** @example Milho 2025 */
+            harvest_name: string | null;
+            /**
+             * Format: uuid
+             * @description `null` for the company's own grain
+             */
+            owner_id: string | null;
+            /** @example João */
+            owner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+        };
+        OldExitContractData: {
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Milho 2026 */
+            harvest_name: string | null;
+            /** @example 901/2026 */
+            number: string | null;
+        };
+        OldExitData: {
+            /**
+             * Format: date
+             * @description The exit's day in Brasília
+             * @example 2026-10-02
+             */
+            day: string;
+            /**
+             * Format: uuid
+             * @description The harvest it left
+             */
+            harvest_id: string;
+            /** @example Milho 2026 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            movement_id: string;
+            /**
+             * Format: uuid
+             * @description `null` for the company's own grain
+             */
+            owner_id: string | null;
+            /** @example João */
+            owner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            quantity: number;
+            /** @example 48101 */
+            ticket_code: string;
+            /** Format: uuid */
+            ticket_id: string;
+            /** @description Where it would leave, the first place first, with what would stay in its harvest; empty when no older place has the company's whole load */
+            would_leave: components["schemas"]["OldExitPortionData"][];
+        };
+        /** @enum {string} */
+        OldExitKeptReasonData: "stock_working" | "partial" | "contract" | "closed_harvest" | "closed_month";
+        OldExitPortionData: {
+            /**
+             * Format: uuid
+             * @description `null` for the grain sem safra
+             */
+            harvest_id: string | null;
+            /** @example Milho 2025 */
+            harvest_name: string | null;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            quantity: number;
+        };
+        OldExitsBody: {
+            data: components["schemas"]["OldExitsData"];
+        };
+        /** @description Every quantity is in grams */
+        OldExitsData: {
+            /** @description Every balance that would differ with all of them changed, by product, the company's first, then each owner's from the oldest harvest */
+            balances: components["schemas"]["OldExitBalanceData"][];
+            /**
+             * Format: int64
+             * @description How many would change; `changes` has the 500 oldest
+             * @example 2
+             */
+            change_count: number;
+            changes: components["schemas"]["OldExitData"][];
+            kept: components["schemas"]["KeptOldExitData"][];
+            /**
+             * Format: int64
+             * @description How many would change but stay; `kept` has the 500 oldest
+             * @example 2
+             */
+            kept_count: number;
         };
         OldTicketInReviewData: {
             /** @example 48213 */
@@ -20242,7 +20397,8 @@ export interface components {
             category_id: string;
             /**
              * @description Required (`true`) to register a `salary` smaller than the automatic one of the month it
-             *     cancels, or that cancels any without `employee_payment:read`
+             *     cancels, or that cancels any without `employee_payment:read`; also one more `salary` of a
+             *     month whose automatic one has any payment
              */
             confirm_smaller_salary?: boolean;
             /**
@@ -42289,7 +42445,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
+            /** @description A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), one more `salary` of a month whose automatic one has any payment, without it too (`salary_month_already_paid`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -42615,7 +42771,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), or the month has no advance to deduct (`no_advance_to_deduct`) */
+            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), or its month or the one its payable is due in is closed (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -42709,7 +42865,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`) */
+            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), its month or the one its payable is due in is closed (`period_closed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -57038,6 +57194,75 @@ export interface operations {
             };
             /** @description The audit could not be read (`gateway_error`) */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_movement_old_exits: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The exits of tickets that by today's rule, the oldest grain first, would have left a place that still has that grain, from the oldest, and the ones that would but stay, each with why. Counted again at each call; nothing is written. A ticket with a harvest of its own, an exit typed by hand and one undone are in neither. Grain merchants only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OldExitsBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -75680,7 +75905,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Optional: why the grain left. No body, an empty body and `{}` cancel as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request` */
+        /** @description Optional: why the grain left. No body, an empty body, `null` and `{}` cancel as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request` */
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["CancelSaleBody"] | null;

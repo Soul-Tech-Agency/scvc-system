@@ -451,6 +451,13 @@ describe("TicketPage status block by situation", () => {
     expect(block).not.toHaveTextContent("Safra");
   });
 
+  it("keeps the harvest of a load of grain whose code was linked to another product since", async () => {
+    const product = aTicketProduct({ product_name: "Adubo", product_category: "fertilizer" });
+    show(aTicket({ product, posted_harvest_id: "h1" }));
+
+    expect(await findStatus("No estoque")).toHaveTextContent("Safra: escolhida pelo estoque");
+  });
+
   it("hides the movement links from a member without movement:read", async () => {
     show(aTicket(), { membership: restrictedTo("ticket:read", "ticket:update") });
 
