@@ -39,6 +39,7 @@ Contact change, audit, and stock (backlog #2, #4, #5):
 | Movimentos | `/estoque/movimentos` | `screens/inventory/movements.md` |
 | Registrar movimento | `/estoque/movimentos/novo` | `screens/inventory/movement-form.md` |
 | Um movimento (com o estorno) | `/estoque/movimentos/{id}` | `screens/inventory/movement.md` |
+| Saídas na cerealista (farm) | `/estoque/saidas-na-cerealista` | `screens/inventory/farm-exits.md` |
 | Produtos | `/estoque/produtos` | `screens/inventory/products.md` |
 | Cadastrar ou editar produto | `/estoque/produtos/novo`, `/estoque/produtos/{id}` | `screens/inventory/product-form.md` |
 | Safras | `/estoque/safras` | `screens/inventory/harvests.md` |
