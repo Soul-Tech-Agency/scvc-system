@@ -190,11 +190,19 @@ describe("PlantingPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows a plantio without applications with the way to register one", async () => {
+  it("shows a plantio without applications with the way to register one, only for who can use its form", async () => {
     servePlantings();
     serveCosts(somePlantingCosts({ applications: [], applications_total: 0 }));
-    renderPage(<PlantingPage id={PLANTING_ID} />);
+    const owner = renderPage(<PlantingPage id={PLANTING_ID} />);
     expect(await screen.findByText("Nenhuma aplicação lançada neste talhão ainda.")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Registrar aplicação" })).toHaveLength(2);
+    owner.unmount();
+
+    renderPage(<PlantingPage id={PLANTING_ID} />, {
+      membership: restrictedTo("field:read", "field_cost:read", "field_application:create", "harvest:read"),
+    });
+    expect(await screen.findByText("Nenhuma aplicação lançada neste talhão ainda.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar aplicação" })).not.toBeInTheDocument();
   });
 
   it("shows the plantio without the costs to a member without field_cost:read", async () => {

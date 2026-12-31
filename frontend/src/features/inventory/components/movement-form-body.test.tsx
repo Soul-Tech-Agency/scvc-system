@@ -6,6 +6,7 @@ import { aCompany, aPartner, aProduct, aStockBalance, pageOf } from "@/test/fact
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
 
 import { renderPage } from "../test/helpers";
 import {
@@ -153,6 +154,27 @@ describe("MovementFormPage request bodies", () => {
       reason: "Vazou",
       lines: [{ product_id: "u1", owner_id: null, harvest_id: null, quantity: 10_000 }],
     });
+  });
+
+  it.each([
+    { who: "the owner", membership: undefined, links: 1 },
+    {
+      who: "who can't read the talhões its form asks for",
+      membership: restrictedTo("movement:create", "product:read", "harvest:read", "field_application:create"),
+      links: 0,
+    },
+  ])("sends a farm's fertilizer to an application, with $links link for $who", async ({ membership, links }) => {
+    harness = serveMovementForm({
+      products: [aProduct({ id: "u1", name: "Ureia 46%", category: "fertilizer", subcategory: "urea", unit: "kilogram" })],
+    });
+    renderPage(<MovementFormPage />, {
+      searchParams: "?tipo=exit&produto=u1",
+      company: aCompany({ kind: "farm" }),
+      membership,
+    });
+
+    expect(await screen.findByText(/^Defensivo e fertilizante só saem do estoque pela aplicação/)).toBeInTheDocument();
+    expect(screen.queryAllByRole("link", { name: "Registrar aplicação" })).toHaveLength(links);
   });
 
   it("asks an increase outside grain for its total cost, accepts zero, and sends it", async () => {

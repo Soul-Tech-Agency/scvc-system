@@ -10,11 +10,12 @@ import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
 import { REGISTER_MOVEMENT } from "@/lib/permissions";
+import { isGrain } from "@/lib/product-categories";
 import { stockBalanceListQueryOptions } from "@/lib/records/stock-balances";
 import { STOCK_BALANCES_PATH } from "@/lib/routes";
 
 import type { Ticket } from "../api/tickets";
-import { isGrainTicket, participantOf } from "../lib/ticket-view";
+import { participantOf } from "../lib/ticket-view";
 
 type NegativeBalance = NonNullable<Ticket["stock_negative_balance"]>;
 
@@ -45,10 +46,16 @@ export function NegativeBalanceNotice({
   const canRegister = useCanAny(REGISTER_MOVEMENT);
   const buysGrain = useActiveCompany()?.company.kind === "grain_merchant";
   const producer = participantOf(ticket, "producer");
-  const ownStock = producer?.own_stock === true;
-  const ownerId = producer?.partner_id ?? null;
-  const productId = ticket.product?.product_id ?? null;
-  const grain = isGrainTicket(ticket);
+  const moved = negative.of ?? {
+    own_stock: producer?.own_stock === true,
+    partner_id: producer?.partner_id ?? null,
+    partner_name: ownerText,
+    product_id: ticket.product?.product_id ?? null,
+    product_name: productText,
+    product_category: ticket.product?.product_category ?? null,
+  };
+  const { own_stock: ownStock, partner_id: ownerId, product_id: productId } = moved;
+  const grain = isGrain(moved.product_category);
   const canOpen = canSeeBalance && productId !== null && (ownStock || ownerId !== null);
   const today = useQuery({
     ...stockBalanceListQueryOptions({
@@ -61,10 +68,10 @@ export function NegativeBalanceNotice({
     enabled: canOpen,
   });
   const stillNegative = today.data ? today.data.meta.total > 0 : null;
-  const balance = ownStock ? "estoque da companhia" : `saldo de ${ownerText}`;
+  const balance = ownStock ? "estoque da companhia" : `saldo de ${moved.partner_name ?? "um parceiro removido"}`;
   const title = ownStock ? "O estoque da companhia ficou negativo" : "O saldo do produtor ficou negativo";
 
-  const where = `${productText}${harvestText(negative, grain)}`;
+  const where = `${moved.product_name ?? "um produto removido"}${harvestText(negative, grain)}`;
 
   if (stillNegative === false) {
     return (

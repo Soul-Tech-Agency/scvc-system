@@ -93,6 +93,20 @@ describe("ManualTicketPage", () => {
     expect(screen.queryByRole("combobox", { name: /Safra/ })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["grain", /Soja/, 1],
+    ["a product that isn't grain", /Adubo/, 0],
+  ])("says who chooses the harvest in the review only for grain: %s", async (_what, product, lines) => {
+    renderManual(<ManualTicketPage />);
+    await fillStepOne({ product });
+    await next("As pesagens");
+    await fillStepTwo();
+    await next("Conferir");
+
+    expect(screen.queryAllByText("Safra")).toHaveLength(lines);
+    expect(screen.queryAllByText("O estoque escolhe")).toHaveLength(lines);
+  });
+
   it("asks who receives the grain of an exit on step 1, without requiring it", async () => {
     const served = serveManual();
     renderManual(<ManualTicketPage />);

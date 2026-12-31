@@ -25,6 +25,7 @@ export function hasAnyPermission(membership: Membership | null | undefined): boo
 
 export const EVERY_MOVEMENT_CREATE = "movement:create";
 export const REGISTER_MOVEMENT = ["stock_entry_exit:create", EVERY_MOVEMENT_CREATE] as const;
+export const REGISTER_APPLICATION = ["field_application:create", "harvest:read", "field:read", "product:read"] as const;
 
 export const SHARED_ACCOUNT_USE = "shared_account:use";
 export const SHARED_ACCOUNT_USE_LABEL = "Usar conta de outra companhia";

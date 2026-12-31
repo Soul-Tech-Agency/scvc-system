@@ -149,7 +149,7 @@ function TicketFactsToApprove({ ticket }: { ticket: Ticket }) {
       <LabeledValue label="Tara" value={kilos(ticket.tare_weight_kg)} />
       <LabeledValue label="Descontos" value={discounts > 0 ? kilos(discounts) : "Sem desconto"} />
       <LabeledValue label="Peso final" value={kilos(ticket.final_weight_kg)} />
-      <LabeledValue label="Safra" value={harvestText(ticket)} />
+      {isGrainTicket(ticket) ? <LabeledValue label="Safra" value={harvestText(ticket)} /> : null}
       {canReadBalances && ticket.direction === "outbound" ? <ExitBalance ticket={ticket} /> : null}
     </LabeledValueList>
   );

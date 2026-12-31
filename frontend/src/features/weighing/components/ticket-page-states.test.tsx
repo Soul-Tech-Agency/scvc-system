@@ -443,6 +443,14 @@ describe("TicketPage status block by situation", () => {
     expect(await findStatus("No estoque")).toHaveTextContent("Safra: escolhida pelo estoque");
   });
 
+  it("names no harvest for a product that isn't grain, which never has one", async () => {
+    show(aTicket({ product: aTicketProduct({ product_name: "Adubo", product_category: "fertilizer" }) }));
+
+    const block = await findStatus("No estoque");
+    expect(block).toHaveTextContent("de Adubo para João da Silva.");
+    expect(block).not.toHaveTextContent("Safra");
+  });
+
   it("hides the movement links from a member without movement:read", async () => {
     show(aTicket(), { membership: restrictedTo("ticket:read", "ticket:update") });
 

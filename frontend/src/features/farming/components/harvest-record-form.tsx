@@ -102,7 +102,8 @@ export const HARVEST_FORM_TEXTS = {
   stepPlace: "De onde e para onde",
   stepLoad: "A carga",
   ticket: "Código do ticket",
-  ticketHelp: "O número que está no ticket da cerealista.",
+  ticketHelp:
+    "O número que está no ticket da cerealista. Um ticket que ela digitou à mão tem número próprio, que começa com M, diferente do papel.",
   net: "Peso líquido",
   netHelp: "Antes dos descontos.",
   final: "Peso final",

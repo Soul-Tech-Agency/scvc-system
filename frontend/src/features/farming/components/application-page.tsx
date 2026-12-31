@@ -27,11 +27,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useCan, useCanAll, useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
-import { REGISTER_MOVEMENT } from "@/lib/permissions";
+import { REGISTER_APPLICATION, REGISTER_MOVEMENT } from "@/lib/permissions";
 import { formatArea, formatHundredths } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
@@ -223,7 +223,7 @@ function ApplicationStatus({
     const insufficient = resendError !== null || code === "insufficient_stock";
     return (
       <StatusBlock variant="destructive" icon={CircleX} title={APPLICATION_PAGE_TEXTS.rejectedTitle} headingRef={headingRef}>
-        <p>{resendError ?? rejectionText(code, application.rejected_product_name, application.started_on)}</p>
+        <p>{resendError ?? rejectionText(code, application.rejected_product_name, application.started_on, canCreate)}</p>
         {insufficient ? (
           <p>
             {!canCreate
@@ -408,10 +408,7 @@ function ApplicationView({
   onChanged: () => void;
 }) {
   const canDelete = useCan("field_application:delete");
-  const canCreate = useCan("field_application:create");
-  const canReadHarvests = useCan("harvest:read");
-  const canReadFields = useCan("field:read");
-  const canReadProducts = useCan("product:read");
+  const canApply = useCanAll(REGISTER_APPLICATION);
   const canSeeHistory = useCan("change_record:read");
   const resend = useResendApplication();
   const statusHeading = useRef<HTMLHeadingElement>(null);
@@ -422,7 +419,7 @@ function ApplicationView({
   const cancelable = status === "posted" || status === "rejected";
   const allowed: Allowed = {
     cancel: canDelete,
-    register: canCreate && canReadHarvests && canReadFields && canReadProducts,
+    register: canApply,
   };
   const pumps = pumpsText(application);
 

@@ -76,7 +76,7 @@ The default safra is the one in progress that started last (else the latest); th
 
 The order is the API's: by the propriedade's name (those without one first), then the talhão's. A figure the API gives as `null` is "—" with the hidden text "sem colheita" (colheita columns) or "não informado". The totals line is the API's, never the sum of the rows on the screen. A plantio of a removed talhão still appears, as history.
 
-Row actions: **Ver custos e aplicações** (goes to `/lavoura/plantios/{planting_id}`), **Registrar aplicação** (owner or `field_application:create`; `/lavoura/aplicacoes/nova?plantio={id}`), **Registrar colheita** (owner or `field_harvest:create`; `/lavoura/colheitas/nova?plantio={id}`), **Editar plantio** (owner or `field:update`; opens `PlantingDialog`).
+Row actions: **Ver custos e aplicações** (goes to `/lavoura/plantios/{planting_id}`), **Registrar aplicação** (owner or `field_application:create` with `harvest:read`, `field:read` and `product:read`; `/lavoura/aplicacoes/nova?plantio={id}`), **Registrar colheita** (owner or `field_harvest:create`; `/lavoura/colheitas/nova?plantio={id}`), **Editar plantio** (owner or `field:update`; opens `PlantingDialog`).
 
 ## Outside the talhões
 

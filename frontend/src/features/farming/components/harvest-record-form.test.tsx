@@ -95,6 +95,14 @@ describe("HarvestRecordCreatePage", () => {
     expect(router.push).toHaveBeenCalledWith(`/lavoura/plantios/${PLANTING_ID}`);
   });
 
+  it("says that a ticket the cerealista typed by hand has a number of its own, not the paper's", async () => {
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+
+    expect(await screen.findByRole("textbox", { name: "Código do ticket (opcional)" })).toHaveAccessibleDescription(
+      "O número que está no ticket da cerealista. Um ticket que ela digitou à mão tem número próprio, que começa com M, diferente do papel.",
+    );
+  });
+
   it("announces the discount line through one polite region, not the visible text", async () => {
     renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
     await screen.findByRole("heading", { name: "A carga" });

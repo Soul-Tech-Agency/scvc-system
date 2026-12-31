@@ -157,7 +157,9 @@ describe("MovementPage", () => {
       aMovement({ id: "m3", kind: "entry", origin: "ticket", origin_id: "t1", transfer_purpose: null, lines: [aMovementLine()] }),
     );
     renderPage(<MovementPage id="m3" />);
-    expect(await screen.findByText(/desfaça o lançamento no ticket/)).toBeInTheDocument();
+    expect(
+      await screen.findByText("Este movimento veio de um ticket. Para desfazer, desfaça o lançamento no ticket."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver o ticket" })).toHaveAttribute("href", "/balanca/tickets/t1");
   });
 

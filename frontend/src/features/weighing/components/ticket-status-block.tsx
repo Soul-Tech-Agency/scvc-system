@@ -30,6 +30,7 @@ import {
 import {
   SENT_BEFORE_RULE,
   discountsTotal,
+  isGrainTicket,
   linksComplete,
   missingLinks,
   participantOf,
@@ -326,7 +327,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
         <p>{`Peso lançado: ${kilos(stockWeightOf(ticket))} (peso final)`}</p>
       )}
       <ResidueText ticket={ticket} productText={productText} />
-      <p>{harvest}</p>
+      {isGrainTicket(ticket) ? <p>{harvest}</p> : null}
       <HeldChangeNotice ticket={ticket} />
       {canSeeMovements ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

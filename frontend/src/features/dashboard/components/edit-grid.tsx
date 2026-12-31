@@ -8,6 +8,7 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useLeaveGuard } from "@/lib/use-leave-guard";
 
 import { useCatalog } from "../api/dashboard";
 import type { ChartCard } from "../api/chart-types";
@@ -25,7 +26,6 @@ import { cardsUsing } from "../lib/references";
 import { CATALOG_FAILED, EDIT_GRID, EDITOR, ORDER, PANEL } from "../lib/texts";
 import type { ChartRead } from "../lib/use-chart-queue";
 import { useDraftValues } from "../lib/use-draft-values";
-import { useLeaveGuard } from "../lib/use-leave-guard";
 import { focusElement, useNextFocus } from "../lib/use-next-focus";
 import { useReadable } from "../lib/use-readable";
 import { useSameList } from "../lib/use-same-list";

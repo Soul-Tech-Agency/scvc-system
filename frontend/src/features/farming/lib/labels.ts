@@ -79,7 +79,12 @@ function closedMonthThenText(startedOn: string): string {
   return `O mês ${formatYearMonth(startedOn.slice(0, 7))} estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes.`;
 }
 
-export function rejectionText(code: string, productName: string | null, startedOn: string): string {
+export function rejectionText(
+  code: string,
+  productName: string | null,
+  startedOn: string,
+  canResend: boolean,
+): string {
   const product = productName ?? REMOVED_PRODUCT_LABEL;
   switch (code) {
     case "insufficient_stock":
@@ -91,7 +96,7 @@ export function rejectionText(code: string, productName: string | null, startedO
     case "harvest_not_found":
       return "A safra do plantio foi removida.";
     case "period_closed":
-      return `${closedMonthThenText(startedOn)} Depois, lance de novo.`;
+      return `${closedMonthThenText(startedOn)} Depois, ${canResend ? "lance" : "quem registra aplicações pode lançar"} de novo.`;
     case "invalid":
       return "O estoque recusou a quantidade.";
     default:

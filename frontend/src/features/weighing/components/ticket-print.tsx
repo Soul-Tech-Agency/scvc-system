@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { formatDateTime } from "@/lib/formatters";
+import { onlyWhileShown } from "@/lib/only-while-shown";
 import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 
 import type { Ticket } from "../api/tickets";
@@ -72,7 +73,7 @@ export function TicketPrint({ ticket }: { ticket: Ticket }) {
   const carrier = participantOf(ticket, "carrier");
   return (
     <section data-ticket-print="" className="hidden bg-background text-sm text-foreground print:block">
-      <style>{"@page { size: A4 portrait; margin: 12mm; }"}</style>
+      <style ref={onlyWhileShown}>{"@page { size: A4 portrait; margin: 12mm; }"}</style>
       <p>{companyName}</p>
       <h1 className="text-xl font-semibold">{`Ticket ${ticket.scale_code}`}</h1>
       {marks.map((mark) => (

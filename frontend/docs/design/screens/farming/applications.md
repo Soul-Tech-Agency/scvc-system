@@ -1,6 +1,6 @@
 # Aplicações
 
-**Route:** `/lavoura/aplicacoes` · **Layout:** App · **Users:** the farm manager (on the phone: registers what was used in each talhão and checks it reached the stock), the owner (when each application was made and what it cost), the office clerk · **Permission to open:** owner or `field_application:read`; the actions need `field_application:create` (register, lançar de novo) and `field_application:delete` (cancel) · **Company kind:** farm only
+**Route:** `/lavoura/aplicacoes` · **Layout:** App · **Users:** the farm manager (on the phone: registers what was used in each talhão and checks it reached the stock), the owner (when each application was made and what it cost), the office clerk · **Permission to open:** owner or `field_application:read`; the actions need `field_application:create` (lançar de novo; with `harvest:read`, `field:read` and `product:read`, register) and `field_application:delete` (cancel) · **Company kind:** farm only
 
 Rules: `backend/crates/farming/docs/applications.md` (The stock, Application, ApplicationItem, Usecases, Routes, Errors). Feature: `docs/product/features/fields.md` (slice 2: AC-10 to AC-19). Contract: `/field-applications` (`farming_application_list`, `_cancel`, `_resend`); confirmed against the API when the backend is built. Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.9, 6.12, 6.13, 6.16, 7.1, 8, 9.
 
@@ -116,7 +116,7 @@ The menu button is named "Ações da aplicação de {data} no {talhão}".
 
 | Action | What it does | Call |
 |---|---|---|
-| Registrar aplicação (`field_application:create`) | goes to `/lavoura/aplicacoes/nova` | none |
+| Registrar aplicação (`field_application:create`, `harvest:read`, `field:read` and `product:read`: its form asks for them) | goes to `/lavoura/aplicacoes/nova` | none |
 | Open the list; filter; page | changes the URL, then the query | `GET /field-applications?page=&per_page=&harvest_id=&field_id=&property_id=&product_id=&stock_status=&from=&to=` (`farming_application_list`) → `{ data: [{ id, planting_id, field_name, property_name, harvest_name, started_on, ended_on, applied_area_m2, operation, stock_status, stock_rejection, items: [{ product_name, product_unit, quantity, cost }], created_at }], meta }` |
 | Lançar de novo | the row's button is replaced by a `Spinner` for the call; on 200 the application is Aguardando again, toast "Aplicação enviada de novo ao estoque.", and the list reads again. A 422 `insufficient_stock` ("Saldo insuficiente de Disperse no estoque.") is a toast with the API's message and "Registre a entrada do produto e tente de novo." in the same toast's description; `application_not_resendable` is a toast and the list reads again | `POST /field-applications/{id}/resend` (`farming_application_resend`) |
 | Cancelar aplicação | the confirmation; on success the toast and the list reads again | `POST /field-applications/{id}/cancel` (`farming_application_cancel`) |
@@ -130,7 +130,7 @@ A list does not poll (6.13): it reads again when the window regains focus. An ap
 |---|---|
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone); the table waits for the strip's count, so nothing moves under the finger |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty, none yet | `Empty` with icon `SprayCan`, title "Nenhuma aplicação registrada", text "Registre o que foi aplicado em cada talhão. Os produtos saem do estoque da fazenda e o custo vai para o talhão.", button "Registrar aplicação" (only with `field_application:create`) |
+| Empty, none yet | `Empty` with icon `SprayCan`, title "Nenhuma aplicação registrada", text "Registre o que foi aplicado em cada talhão. Os produtos saem do estoque da fazenda e o custo vai para o talhão.", button "Registrar aplicação" (only with the permissions of the action) |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma aplicação corresponde aos filtros escolhidos. Confira a safra, o talhão e o período, ou limpe os filtros.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |

@@ -22,6 +22,24 @@ const PRODUCER_TITLE = "O saldo do produtor ficou negativo";
 const COMPANY_TITLE = "O estoque da companhia ficou negativo";
 const own = aTicketParticipant({ partner_id: null, partner_name: null, own_stock: true });
 const negative = { harvest_id: HARVEST_ID, harvest_name: "Milho 2026", quantity_kg: "-2540.5" };
+const moved = {
+  own_stock: false,
+  partner_id: "01960000-0000-7000-8000-000000000a91",
+  partner_name: "João da Silva",
+  product_id: "01960000-0000-7000-8000-0000000000d1",
+  product_name: "Milho",
+  product_category: "grain",
+};
+const linkedToday = {
+  participants: [
+    aTicketParticipant({ partner_id: "01960000-0000-7000-8000-000000000a92", partner_name: "Maria de Souza" }),
+  ],
+  product: aTicketProduct({
+    product_id: "01960000-0000-7000-8000-0000000000d2",
+    product_name: "Adubo",
+    product_category: "fertilizer",
+  }),
+};
 
 function load(overrides: Parameters<typeof aTicket>[0] = {}) {
   return aTicket({ direction: "outbound", stock_negative_balance: negative, ...overrides });
@@ -171,6 +189,58 @@ describe("the notice of a ticket that left a balance negative", () => {
     );
     await waitFor(() => expect(queries).toHaveLength(1));
     expect(queries[0]).not.toHaveProperty("without_harvest");
+  });
+
+  it("speaks of the balance the ticket moved, not of whom its codes are linked to today", async () => {
+    const queries = serveBalanceNow(-2_540_500);
+    show(load({ ...linkedToday, stock_negative_balance: { ...negative, of: moved } }));
+
+    const notice = await findNotice(PRODUCER_TITLE);
+    expect(notice).toHaveTextContent(
+      "Este ticket deixou o saldo de João da Silva em −2.540,5 kg (−42,34 sc) de Milho, na safra Milho 2026.",
+    );
+    expect(within(notice).getByRole("link", { name: "Ver saldo" })).toHaveAttribute(
+      "href",
+      `/estoque/saldos?produto=${moved.product_id}&dono=${moved.partner_id}&safra=${HARVEST_ID}`,
+    );
+    await waitFor(() =>
+      expect(queries).toEqual([
+        {
+          negative: "true",
+          product_id: moved.product_id,
+          owner_id: moved.partner_id,
+          harvest_id: HARVEST_ID,
+          per_page: "1",
+        },
+      ]),
+    );
+  });
+
+  it("speaks of the company's stock when the ticket moved it, though the code is a partner's today", async () => {
+    const queries = serveBalanceNow(-2_540_500);
+    const of = { ...moved, own_stock: true, partner_id: null, partner_name: null };
+    show(load({ ...linkedToday, stock_negative_balance: { ...negative, of } }));
+
+    expect(await findNotice(COMPANY_TITLE)).toHaveTextContent(
+      "Este ticket deixou o estoque da companhia em −2.540,5 kg (−42,34 sc) de Milho, na safra Milho 2026.",
+    );
+    await waitFor(() => expect(queries).toHaveLength(1));
+    expect(queries[0]).toMatchObject({ product_id: moved.product_id, company_stock: "true" });
+  });
+
+  it("says that the partner and the product were removed, never naming the ones linked today", async () => {
+    serveBalanceNow(-2_540_500);
+    const of = { ...moved, partner_name: null, product_name: null, product_category: null };
+    show(load({ ...linkedToday, stock_negative_balance: { ...negative, of } }));
+
+    const notice = await findNotice(PRODUCER_TITLE);
+    expect(notice).toHaveTextContent(
+      "Este ticket deixou o saldo de um parceiro removido em −2.540,5 kg de um produto removido, na safra Milho 2026.",
+    );
+    expect(within(notice).getByRole("link", { name: "Ver saldo" })).toHaveAttribute(
+      "href",
+      expect.stringContaining(`dono=${moved.partner_id}`),
+    );
   });
 
   it.each([

@@ -6,7 +6,7 @@ Feature: `docs/product/features/farm-grain-notice.md` (AC-1 to AC-12). Rules: `b
 
 ## Purpose
 
-The farm sees when its grain, kept at a linked cerealista, leaves from there: the day, the product, the weight and the ticket. It is only for checking: nothing is posted in the farm, and there is nothing to do here but change the period.
+The farm sees when its grain, kept at a linked cerealista, leaves from there: the day, the product, the weight and the ticket. It is only for checking: nothing is posted in the farm, and there is nothing to do here but change the period. What the cerealista bought left the farm's balance in the purchase, so its exits aren't here, and the page says so.
 
 ## How one gets here
 
@@ -17,7 +17,8 @@ The farm sees when its grain, kept at a linked cerealista, leaves from there: th
 
 ```
 | Saídas na cerealista                                               |
-| Só para conferência: nada foi lançado na fazenda.                  |
+| Só para conferência: nada foi lançado na fazenda. O que a          |
+| cerealista comprou não aparece aqui.                               |
 | [ Últimos 30 dias v ]                                              |
 |                                                                    |
 | Cerealista Exemplo                                                 |
