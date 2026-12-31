@@ -11,7 +11,7 @@ use super::owner_exit_repository::PgOwnerExitRepository;
 use super::testing::{action, migrate};
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::owner_exit_repository::{
-    OwnerExit, OwnerExitRepository,
+    OwnerExit, OwnerExitCount, OwnerExitRepository, OwnerExitTotal, OwnerExits,
 };
 use crate::application::usecases::fixtures::{harvest, soybean, soybean_residue};
 use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
@@ -20,6 +20,8 @@ use crate::enterprise::value_objects::crop::Crop;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 use crate::enterprise::value_objects::period::Period;
+use crate::enterprise::value_objects::product::category::ProductCategory;
+use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
 
 const SACK: i64 = 60_000;
 const DAY: &str = "2026-01-10T14:00:00-03:00";
@@ -127,22 +129,30 @@ impl World {
         }
     }
 
-    async fn exits_of(&self, owner_id: Uuid, period: &Period, limit: u8) -> Vec<OwnerExit> {
+    async fn read(&self, owner_id: Uuid, period: &Period, limit: u8) -> OwnerExits {
         PgOwnerExitRepository::new(self.pool.clone())
-            .list(self.soybean.company_id(), owner_id, period, limit)
+            .in_period(self.soybean.company_id(), owner_id, period, limit)
             .await
             .unwrap()
+    }
+
+    async fn exits_of(&self, owner_id: Uuid, period: &Period, limit: u8) -> Vec<OwnerExit> {
+        self.read(owner_id, period, limit).await.newest
     }
 
     async fn exits(&self) -> Vec<OwnerExit> {
         self.exits_of(self.farm, &Period::default(), 100).await
     }
 
-    async fn count_since(&self, since: DateTime<Utc>) -> i64 {
+    async fn counted(&self, since: DateTime<Utc>) -> OwnerExitCount {
         PgOwnerExitRepository::new(self.pool.clone())
-            .count_since(self.soybean.company_id(), self.farm, since)
+            .count(self.soybean.company_id(), self.farm, since)
             .await
             .unwrap()
+    }
+
+    async fn count_since(&self, since: DateTime<Utc>) -> i64 {
+        self.counted(since).await.recent
     }
 }
 
@@ -237,6 +247,60 @@ async fn the_count_takes_what_was_registered_lately_and_still_stands(pool: PgPoo
     assert_eq!(world.count_since(start).await, 3);
     assert_eq!(world.count_since(lately).await, 2);
     assert_eq!(world.exits().await.len(), 4);
+    assert_eq!(
+        world.counted(shared_kernel::now()).await,
+        OwnerExitCount {
+            recent: 0,
+            standing: 3
+        }
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_totals_are_of_the_whole_period_by_product_without_what_was_undone(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let corn = Product::new(
+        world.soybean.company_id(),
+        "Milho",
+        ProductCategory::Grain(Crop::Corn),
+        MeasurementUnit::Kilogram,
+    )
+    .unwrap();
+    stored(&pool, &[&corn]).await;
+    let of_corn = MovementDraft {
+        lines: vec![line(&corn, Some(world.farm), None, -10)],
+        ..world.draft(MovementKind::Exit, MovementOrigin::Manual, DAY)
+    };
+    world.save(Movement::new(of_corn).unwrap()).await;
+    world
+        .posted(Uuid::now_v7(), &[(None, 300), (None, 200)], DAY)
+        .await;
+    let undone = world.posted(Uuid::now_v7(), &[(None, 50)], DAY).await;
+    world.undo(&undone).await;
+    let next_day = "2026-01-11T08:00:00-03:00";
+    world
+        .moved(MovementKind::Exit, Some(world.farm), -100, next_day)
+        .await;
+    let total = |product_name: &str, sacks: i64| OwnerExitTotal {
+        product_name: product_name.to_string(),
+        quantity: sacks * SACK,
+    };
+    let that_day = Period::new(Some(moment(DAY)), Some(moment(DAY))).unwrap();
+
+    let all = world.read(world.farm, &Period::default(), 1).await;
+    let one_day = world.read(world.farm, &that_day, 100).await;
+
+    assert_eq!(all.newest, [exit(None, 100, next_day)]);
+    assert_eq!(all.totals, [total("Milho", 10), total("Soja", 600)]);
+    assert_eq!(one_day.newest.len(), 3);
+    assert_eq!(one_day.totals, [total("Milho", 10), total("Soja", 500)]);
+    assert!(
+        world
+            .read(Uuid::now_v7(), &Period::default(), 100)
+            .await
+            .totals
+            .is_empty()
+    );
 }
 
 #[sqlx::test(migrations = false)]

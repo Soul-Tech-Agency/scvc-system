@@ -451,6 +451,7 @@ pub fn grain_merchant_balances_router(
         movement::StockChangeListBody,
         movements_at_grain_merchants::GrainMerchantExitsStatusData,
         movements_at_grain_merchants::GrainMerchantExitData,
+        movements_at_grain_merchants::GrainMerchantExitTotalData,
         movements_at_grain_merchants::GrainMerchantExitsData,
         movements_at_grain_merchants::GrainMerchantExitsBody,
         entry_reversal::EntryReversalUseKindData,

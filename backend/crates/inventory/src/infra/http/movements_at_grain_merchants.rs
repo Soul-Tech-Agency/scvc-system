@@ -8,6 +8,7 @@ use shared_kernel::http::{ApiQuery, ErrorBody};
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 
+use crate::application::repositories::traits::owner_exit_repository::OwnerExitTotal;
 use crate::application::usecases::movement::at_grain_merchants::{
     ExitsAtGrainMerchantsRequest, ExitsAtGrainMerchantsUseCase, FarmExit, GrainMerchantExits,
     GrainMerchantLine,
@@ -48,48 +49,72 @@ impl From<FarmExit> for GrainMerchantExitData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct GrainMerchantExitTotalData {
+    #[schema(example = "Soja")]
+    product_name: String,
+    #[schema(example = 36_000_000)]
+    quantity: i64,
+}
+
+impl From<OwnerExitTotal> for GrainMerchantExitTotalData {
+    fn from(total: OwnerExitTotal) -> Self {
+        Self {
+            product_name: total.product_name,
+            quantity: total.quantity,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct GrainMerchantExitsData {
     #[schema(example = "Cerealista Central")]
     name: String,
     status: GrainMerchantExitsStatusData,
     #[schema(required = true, example = 1)]
     recent_count: Option<i64>,
+    #[schema(required = true, example = 30)]
+    standing_count: Option<i64>,
     lines: Vec<GrainMerchantExitData>,
     more: bool,
+    totals: Vec<GrainMerchantExitTotalData>,
 }
 
 impl From<GrainMerchantLine> for GrainMerchantExitsData {
     fn from(line: GrainMerchantLine) -> Self {
-        let (status, recent_count, lines, more) = match line.exits {
-            GrainMerchantExits::Forbidden => (
-                GrainMerchantExitsStatusData::Forbidden,
-                None,
-                Vec::new(),
-                false,
-            ),
-            GrainMerchantExits::PartnerRemoved => (
-                GrainMerchantExitsStatusData::PartnerRemoved,
-                None,
-                Vec::new(),
-                false,
-            ),
-            GrainMerchantExits::Found {
-                recent_count,
-                lines,
-                more,
-            } => (
-                GrainMerchantExitsStatusData::Ok,
-                Some(recent_count),
-                lines,
-                more,
-            ),
-        };
-        Self {
-            name: line.grain_merchant_name,
+        let without_exits = |name, status| Self {
+            name,
             status,
-            recent_count,
-            lines: lines.into_iter().map(GrainMerchantExitData::from).collect(),
-            more,
+            recent_count: None,
+            standing_count: None,
+            lines: Vec::new(),
+            more: false,
+            totals: Vec::new(),
+        };
+        let name = line.grain_merchant_name;
+        match line.exits {
+            GrainMerchantExits::Forbidden => {
+                without_exits(name, GrainMerchantExitsStatusData::Forbidden)
+            }
+            GrainMerchantExits::PartnerRemoved => {
+                without_exits(name, GrainMerchantExitsStatusData::PartnerRemoved)
+            }
+            GrainMerchantExits::Found {
+                count,
+                lines,
+                more,
+                totals,
+            } => Self {
+                name,
+                status: GrainMerchantExitsStatusData::Ok,
+                recent_count: Some(count.recent),
+                standing_count: Some(count.standing),
+                lines: lines.into_iter().map(GrainMerchantExitData::from).collect(),
+                more,
+                totals: totals
+                    .into_iter()
+                    .map(GrainMerchantExitTotalData::from)
+                    .collect(),
+            },
         }
     }
 }
@@ -116,7 +141,7 @@ pub struct GrainMerchantExitsQuery {
     security(("session" = [])),
     params(GrainMerchantExitsQuery),
     responses(
-        (status = 200, description = "The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period; `null` unless `ok`", body = GrainMerchantExitsBody),
+        (status = 200, description = "The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others, and `totals` sums the whole period by product, those others too and the undone ones out. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period, and `standing_count` how many of any day; both `null` unless `ok`", body = GrainMerchantExitsBody),
         (status = 400, description = "Malformed query, such as a time without its offset (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:read`, or not a user, such as an integration key (`forbidden`)", body = ErrorBody),

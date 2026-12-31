@@ -1,15 +1,17 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
 import type { CompanyKind } from "@/lib/navigation";
-import { forgetNoticeSounds } from "@/lib/notice-sound";
+import { GATHER_MS, forgetNoticeSounds } from "@/lib/notice-sound";
+import { forgetNoticeTones } from "@/lib/notice-tones";
 import { todayInBrasilia } from "@/lib/period";
 import type { Membership } from "@/lib/permissions";
 import { farmExitKeys, type GrainMerchantExits } from "@/lib/records/farm-exits";
 import { TASK_NOTICE_KEY } from "@/lib/records/task-notice";
+import { installAudio } from "@/test/audio";
 import { aCompany } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -20,8 +22,9 @@ import { NoticeBell } from "./notice-bell";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-function aMerchant(name: string, recent_count: number | null): GrainMerchantExits {
-  return { name, status: recent_count === null ? "forbidden" : "ok", recent_count, more: false, lines: [] };
+function aMerchant(name: string, recent_count: number | null, standing_count = recent_count): GrainMerchantExits {
+  const status = recent_count === null ? "forbidden" : "ok";
+  return { name, status, recent_count, standing_count, more: false, lines: [], totals: [] };
 }
 
 function serve(read: () => GrainMerchantExits[]) {
@@ -52,6 +55,8 @@ describe("the farm's grain that left the cerealista, in the bell", () => {
   afterEach(() => {
     act(() => void toast.dismiss());
     forgetNoticeSounds();
+    forgetNoticeTones();
+    vi.unstubAllGlobals();
   });
 
   it("shows one card for every cerealista the person can read, with the way to the page", async () => {
@@ -105,6 +110,43 @@ describe("the farm's grain that left the cerealista, in the bell", () => {
     await act(() => queryClient.invalidateQueries({ queryKey: farmExitKeys.recent() }));
 
     expect(await screen.findByText("Saídas de grão na cerealista.")).toBeInTheDocument();
+  });
+
+  it("tells of a load that arrives as another leaves the 7 days, and of none that only leaves", async () => {
+    const { tones } = installAudio();
+    let merchant = aMerchant("Cerealista Exemplo", 2, 30);
+    serve(() => [merchant]);
+    const { queryClient } = renderBell();
+    const read = async (next: GrainMerchantExits) => {
+      merchant = next;
+      await act(() => queryClient.invalidateQueries({ queryKey: farmExitKeys.recent() }));
+    };
+    await waitFor(() => expect(queryClient.getQueryData(farmExitKeys.recent())).toBeDefined());
+    fireEvent.click(document.body);
+
+    await read(aMerchant("Cerealista Exemplo", 1, 30));
+    await act(() => new Promise((resolve) => setTimeout(resolve, GATHER_MS + 200)));
+    expect(tones).toEqual([]);
+
+    await read(aMerchant("Cerealista Exemplo", 1, 31));
+
+    expect(await screen.findByText("Saídas de grão na cerealista.")).toBeInTheDocument();
+    await waitFor(() => expect(tones).toEqual(["notice"]));
+  });
+
+  it("stays silent when a cerealista with only old loads is linked", async () => {
+    const { tones } = installAudio();
+    let merchants: GrainMerchantExits[] = [];
+    serve(() => merchants);
+    const { queryClient } = renderBell();
+    await waitFor(() => expect(queryClient.getQueryData(farmExitKeys.recent())).toBeDefined());
+    fireEvent.click(document.body);
+
+    merchants = [aMerchant("Cerealista Exemplo", 0, 30)];
+    await act(() => queryClient.invalidateQueries({ queryKey: farmExitKeys.recent() }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, GATHER_MS + 200)));
+
+    expect(tones).toEqual([]);
   });
 
   it.each([

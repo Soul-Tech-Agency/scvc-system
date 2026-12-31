@@ -14590,6 +14590,15 @@ export interface components {
             ticket_code: string | null;
             undone: boolean;
         };
+        GrainMerchantExitTotalData: {
+            /** @example Soja */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 36000000
+             */
+            quantity: number;
+        };
         GrainMerchantExitsBody: {
             data: components["schemas"]["GrainMerchantExitsData"][];
         };
@@ -14603,7 +14612,13 @@ export interface components {
              * @example 1
              */
             recent_count: number | null;
+            /**
+             * Format: int64
+             * @example 30
+             */
+            standing_count: number | null;
             status: components["schemas"]["GrainMerchantExitsStatusData"];
+            totals: components["schemas"]["GrainMerchantExitTotalData"][];
         };
         /** @enum {string} */
         GrainMerchantExitsStatusData: "ok" | "forbidden" | "partner_removed";
@@ -56150,7 +56165,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period; `null` unless `ok` */
+            /** @description The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others, and `totals` sums the whole period by product, those others too and the undone ones out. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period, and `standing_count` how many of any day; both `null` unless `ok` */
             200: {
                 headers: {
                     [name: string]: unknown;

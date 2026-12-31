@@ -44,7 +44,7 @@ Newest first, as the API sends them, one per ticket. No link in a line: the tick
 | Ticket | `by_ticket`, `ticket_code` | "Ticket {code}"; "Por ticket" when there is one and the person can't see its code; "Retirada sem ticket" when it was typed by hand |
 | Peso | `quantity` (grams) | kilos and, in the same line, the sacks |
 
-An exit undone there (`undone`) keeps its line, with the badge "Desfeita" (`Undo2`, `secondary`) and the weight in `muted-foreground`, and leaves the total. "Total do período" has one weight per product, never soy with corn, and is left out when every line was undone.
+An exit undone there (`undone`) keeps its line, with the badge "Desfeita" (`Undo2`, `secondary`) and the weight in `muted-foreground`, and leaves the total. "Total do período" is the API's `totals`: one weight per product, never soy with corn, of the whole period even past the 100 lines. It is left out when every exit was undone.
 
 ## Period
 
@@ -60,7 +60,7 @@ An exit undone there (`undone`) keeps its line, with the badge "Desfeita" (`Undo
 | Nothing in the period | "Nenhuma saída neste período. Escolha um período maior para ver as anteriores.", inside the block |
 | No access there (`forbidden`) | "Para ver as saídas em {cerealista}, peça acesso ao dono.", with no figure and no hint of whether there are any |
 | Record removed there (`partner_removed`) | "O cadastro da fazenda na cerealista foi removido." |
-| More than 100 lines (`more`) | "Mostrando as 100 saídas mais recentes. Escolha um período menor para ver as outras e o total.", and no total |
+| More than 100 lines (`more`) | "Mostrando as 100 saídas mais recentes; o total é do período inteiro. Escolha um período menor para ver as outras.", and the total |
 | Failed | "Não foi possível carregar as saídas na cerealista." and "Tentar de novo"; never shown as empty |
 | 403, or without `movement:read` | `ForbiddenState`; without the permission nothing is asked |
 
@@ -75,7 +75,7 @@ A cerealista whose link was undone, or whose record no longer has the farm's doc
 
 ## Acceptance checks
 
-1. 30.000 kg and 6.000 kg of soy, 12.000 kg of soy undone and 600 kg of corn show "Soja 36.000 kg (600,00 sc) · Milho 600 kg (10,00 sc)".
+1. 30.000 kg and 6.000 kg of soy, 12.000 kg of soy undone and 600 kg of corn show "Milho 600 kg (10,00 sc) · Soja 36.000 kg (600,00 sc)", also with more than 100 lines.
 2. Each state above shows its text; a cerealista without access shows no figure, on the page or in the bell.
-3. A new load there moves the bell, with the sound and the toast "Saídas de grão na cerealista."; with none in the 7 days there is no card.
+3. A new load there moves the bell, with the sound and the toast "Saídas de grão na cerealista.", also when another leaves the 7 days in the same reading; with none in the 7 days there is no card.
 4. In a cerealista, or without `movement:read`, no call is made.

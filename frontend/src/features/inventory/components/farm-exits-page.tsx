@@ -31,7 +31,7 @@ const TEXTS = {
   whoLinks: 'Quem cria o vínculo é o dono da cerealista, em "Dados da companhia".',
   partnerRemoved: "O cadastro da fazenda na cerealista foi removido.",
   longerPeriod: "Escolha um período maior para ver as anteriores.",
-  more: "Mostrando as 100 saídas mais recentes. Escolha um período menor para ver as outras e o total.",
+  more: "Mostrando as 100 saídas mais recentes; o total é do período inteiro. Escolha um período menor para ver as outras.",
   error: "Não foi possível carregar as saídas na cerealista.",
 };
 
@@ -78,19 +78,15 @@ const COLUMNS = helper.columns([
   }),
 ]);
 
-function Total({ lines }: { lines: readonly GrainMerchantExitLine[] }) {
-  const totals = new Map<string, number>();
-  for (const { product_name, quantity, undone } of lines) {
-    if (!undone) totals.set(product_name, (totals.get(product_name) ?? 0) + quantity);
-  }
-  if (totals.size === 0) return null;
+function Total({ totals }: Pick<GrainMerchantExits, "totals">) {
+  if (totals.length === 0) return null;
   return (
     <p className="font-medium wrap-anywhere">
       {"Total do período: "}
-      {[...totals].map(([product, grams], position) => (
-        <Fragment key={product}>
+      {totals.map(({ product_name, quantity }, position) => (
+        <Fragment key={product_name}>
           {position > 0 ? " · " : null}
-          {product} <Weight grams={grams} />
+          {product_name} <Weight grams={quantity} />
         </Fragment>
       ))}
     </p>
@@ -99,7 +95,7 @@ function Total({ lines }: { lines: readonly GrainMerchantExitLine[] }) {
 
 function MerchantExits({ merchant, isFetching }: { merchant: GrainMerchantExits; isFetching: boolean }) {
   const headingId = useId();
-  const { name, status, lines, more } = merchant;
+  const { name, status, lines, more, totals } = merchant;
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2 id={headingId} className="text-lg font-semibold tracking-tight wrap-anywhere">
@@ -123,7 +119,8 @@ function MerchantExits({ merchant, isFetching }: { merchant: GrainMerchantExits;
               </div>
             )}
           />
-          {more ? <p className="text-sm text-muted-foreground">{TEXTS.more}</p> : <Total lines={lines} />}
+          {more ? <p className="text-sm text-muted-foreground">{TEXTS.more}</p> : null}
+          <Total totals={totals} />
         </>
       ) : (
         <p className="wrap-anywhere">
