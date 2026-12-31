@@ -24,10 +24,11 @@ pub struct RequestSlots {
 
 impl RequestSlots {
     /// A company runs three fifths of the pool, or what the system leaves of it but one connection
-    /// for the others; a person or a key, two thirds of a company: 12 and 8 of 20, 2 and 2 of 10.
+    /// for the others, and never fewer than 6; a person or a key, two thirds of a company: 12 and 8
+    /// of 20, 6 and 4 of 10.
     pub fn new(max_connections: u32) -> Self {
         let left = max_connections.saturating_sub(HELD_BY_THE_SYSTEM + 1);
-        let company = (max_connections / 5 * 3).min(left).max(1) as usize;
+        let company = (max_connections / 5 * 3).min(left).max(6) as usize;
         Self {
             callers: Slots::new((company * 2).div_ceil(3)),
             companies: Slots::new(company),
@@ -167,9 +168,9 @@ mod tests {
     }
 
     #[test]
-    fn the_counts_follow_the_pool_and_leave_what_the_system_holds() {
+    fn the_counts_follow_the_pool_and_are_never_below_four_and_six() {
         for (max_connections, caller, company) in
-            [(10, 2, 2), (15, 5, 7), (20, 8, 12), (40, 16, 24)]
+            [(10, 4, 6), (15, 5, 7), (20, 8, 12), (40, 16, 24)]
         {
             let slots = RequestSlots::new(max_connections);
             let counts = [&slots.callers, &slots.companies]
@@ -236,10 +237,10 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_abandoned_read_keeps_its_slot_until_it_ends_and_an_abandoned_write_frees_it() {
-        for (route, entered, ended) in [(READ, 0, 3), (WRITE, 1, 1)] {
+        for (route, entered, ended) in [(READ, 0, 5), (WRITE, 1, 1)] {
             let server = Server::new(10);
             let person = member(Uuid::now_v7(), Uuid::now_v7());
-            for _ in 0..2 {
+            for _ in 0..4 {
                 let request = server.send(route, Some(&person));
                 server.inside(1).await;
                 request.abort();
@@ -249,7 +250,7 @@ mod tests {
             let next = server.send(route, Some(&person));
             tokio::time::sleep(Duration::from_secs(5)).await;
             assert_eq!(server.entered.available_permits(), entered, "{route:?}");
-            server.release.add_permits(3);
+            server.release.add_permits(5);
 
             assert_eq!(next.await.unwrap().status(), StatusCode::OK);
             assert_eq!(server.ended.load(Ordering::SeqCst), ended, "{route:?}");
@@ -261,10 +262,10 @@ mod tests {
         let server = Server::new(10);
         let person = member(Uuid::now_v7(), Uuid::now_v7());
         let started = Instant::now();
-        for _ in 0..2 {
+        for _ in 0..4 {
             server.send(READ, Some(&person));
         }
-        server.inside(2).await;
+        server.inside(4).await;
 
         tokio::time::sleep(Duration::from_secs(295)).await;
         server.send(READ, Some(&person));
@@ -277,10 +278,10 @@ mod tests {
     async fn what_has_a_cap_of_its_own_and_who_has_no_account_take_no_slot() {
         let server = Server::new(10);
         let person = member(Uuid::now_v7(), Uuid::now_v7());
-        for _ in 0..2 {
+        for _ in 0..4 {
             server.send(READ, Some(&person));
         }
-        server.inside(2).await;
+        server.inside(4).await;
 
         let started = Instant::now();
         for route in [
@@ -313,10 +314,10 @@ mod tests {
         let _guard = tracing::subscriber::set_default(subscriber);
         let server = Server::new(10);
         let (person, company) = (Uuid::now_v7(), Uuid::now_v7());
-        for _ in 0..2 {
+        for person in [person; 4].into_iter().chain([Uuid::now_v7(); 2]) {
             server.send(READ, Some(&member(person, company)));
         }
-        server.inside(2).await;
+        server.inside(6).await;
 
         for (cap, person, company) in [
             ("caller", person, Uuid::now_v7()),
