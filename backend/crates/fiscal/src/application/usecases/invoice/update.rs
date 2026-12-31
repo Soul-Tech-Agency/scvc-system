@@ -143,15 +143,21 @@ impl UpdateInvoiceUseCase {
             let operation_id = request
                 .operation_id
                 .unwrap_or_else(|| current.map(|operation| operation.id()));
-            let linked = checked_operation(
-                self.finance.as_ref(),
-                actor.company_id(),
-                operation.as_deref(),
-                operation_id,
-            )
-            .await?;
-            link_changed = linked != invoice.operation();
-            invoice.link(linked)?;
+            let same_link = current.is_some_and(|current| {
+                operation.as_deref() == Some(current.kind().as_str())
+                    && operation_id == Some(current.id())
+            });
+            if !same_link {
+                let linked = checked_operation(
+                    self.finance.as_ref(),
+                    actor.company_id(),
+                    operation.as_deref(),
+                    operation_id,
+                )
+                .await?;
+                link_changed = linked != current;
+                invoice.link(linked)?;
+            }
         }
 
         if !request.fields.is_empty() {
@@ -473,6 +479,43 @@ mod tests {
             };
             assert_eq!(message.as_deref(), refused, "{linked:?} {expected:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_link_the_note_already_has_is_kept_and_another_one_is_checked() {
+        let company_id = Uuid::now_v7();
+        let undone = InvoiceOperation::InputPurchase(Uuid::now_v7());
+        let note = received(company_id, Some(undone));
+        let invoices = Arc::new(FakeInvoiceRepository::with(vec![note.clone()]));
+        let usecase =
+            UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(FakeFinanceDirectory::default()));
+        let edit = |purchase, number: &str| UpdateInvoiceRequest {
+            id: note.id(),
+            operation: Some(Some("input_purchase".to_string())),
+            operation_id: Some(Some(purchase)),
+            fields: TypedFields {
+                number: Some(number.to_string()),
+                ..TypedFields::default()
+            },
+            ..UpdateInvoiceRequest::default()
+        };
+
+        let edited = usecase
+            .handle(&actor(company_id), edit(undone.id(), "90"))
+            .await
+            .unwrap()
+            .data;
+        let refused = usecase
+            .handle(&actor(company_id), edit(Uuid::now_v7(), "91"))
+            .await;
+
+        assert_eq!(edited.operation(), Some(undone));
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::NotFound("input_purchase"))
+        ));
+        assert_eq!(invoices.stored(note.id()), Some(edited));
+        assert_eq!(invoices.actions().len(), 1);
     }
 
     #[tokio::test]
