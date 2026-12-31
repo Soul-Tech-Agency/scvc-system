@@ -129563,6 +129563,15 @@
               "$ref": "#/components/schemas/TicketPossibleDuplicateData"
             }
           },
+          "posted_harvest_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "While `posted`, the harvest the stock used, chosen by a person or picked by it; absent otherwise"
+          },
+          "posted_without_harvest": {
+            "type": "boolean",
+            "description": "`true` while an inbound ticket is `posted` \"Sem safra\"; absent otherwise. `posted` with neither this nor `posted_harvest_id`: not known"
+          },
           "product": {
             "oneOf": [
               {

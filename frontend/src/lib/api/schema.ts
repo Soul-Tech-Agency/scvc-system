@@ -24148,6 +24148,13 @@ export interface components {
             origin: components["schemas"]["TicketOriginData"];
             participants: components["schemas"]["TicketParticipantData"][];
             possible_duplicates?: components["schemas"]["TicketPossibleDuplicateData"][];
+            /**
+             * Format: uuid
+             * @description While `posted`, the harvest the stock used, chosen by a person or picked by it; absent otherwise
+             */
+            posted_harvest_id?: string;
+            /** @description `true` while an inbound ticket is `posted` "Sem safra"; absent otherwise. `posted` with neither this nor `posted_harvest_id`: not known */
+            posted_without_harvest?: boolean;
             product: components["schemas"]["TicketProductData"] | null;
             /** @description Why and by whom the ticket was removed; absent on a ticket that was not removed */
             removal?: components["schemas"]["TicketRemovalData"];

@@ -2025,6 +2025,105 @@ mod tests {
         assert_eq!(others["data"][0]["stock_negative_balance"], Value::Null);
     }
 
+    /// The ticket's detail once the stock answered with the harvest it used; `None` is an answer
+    /// from before the stock told it.
+    async fn posted_in(
+        api: &Api,
+        pool: &PgPool,
+        direction: &str,
+        harvest_id: Option<Option<Uuid>>,
+    ) -> Value {
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["direction"] = json!(direction);
+        let (_, sent) = api.send(&scale["id"], ticket).await;
+        api.link(&sent).await;
+        let months = crate::infra::database::testing::open_months;
+        crate::infra::jobs::request_ticket_stock(pool.clone(), months(), None)
+            .await
+            .unwrap();
+        let id: Uuid = sent["data"]["id"].as_str().unwrap().parse().unwrap();
+        let mut answer = EventEnvelope::new(
+            &Caller::system(None),
+            &TicketStockPosted {
+                residue: None,
+                residue_skipped: None,
+                ticket_id: id,
+                company_id: api.world.company_id,
+                movement_id: Uuid::now_v7(),
+                negative_balance: None,
+                harvest_id: harvest_id.flatten(),
+            },
+        );
+        if harvest_id.is_none() {
+            answer.payload.as_object_mut().unwrap().remove("harvest_id");
+        }
+        crate::infra::events::subscribers(pool.clone(), months())
+            .into_iter()
+            .find(|subscriber| subscriber.event_type() == answer.event_type)
+            .unwrap()
+            .handle(&answer)
+            .await
+            .unwrap();
+        let (_, read) = api
+            .owner(Method::GET, &format!("/tickets/{id}"), None)
+            .await;
+        assert_eq!(read["data"]["stock_status"], "posted", "{read}");
+        assert_eq!(read["data"]["harvest_id"], Value::Null);
+        read["data"].clone()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_posted_ticket_shows_the_harvest_the_stock_picked_until_it_is_undone(pool: PgPool) {
+        let api = api(&pool).await;
+
+        let posted = posted_in(&api, &pool, "inbound", Some(Some(api.world.harvest))).await;
+        let (status, undoing) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{}/revert", posted["id"].as_str().unwrap()),
+                Some(json!({ "reason": "Peso errado" })),
+            )
+            .await;
+
+        assert_eq!(posted["posted_harvest_id"], json!(api.world.harvest));
+        assert_eq!(posted.get("posted_without_harvest"), None);
+        assert_eq!(status, StatusCode::OK, "{undoing}");
+        assert_eq!(undoing["data"].get("posted_harvest_id"), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_inbound_ticket_posted_without_harvest_says_so(pool: PgPool) {
+        let api = api(&pool).await;
+
+        let posted = posted_in(&api, &pool, "inbound", Some(None)).await;
+
+        assert_eq!(posted["posted_without_harvest"], true);
+        assert_eq!(posted.get("posted_harvest_id"), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_ticket_posted_before_the_stock_told_the_harvest_shows_none(pool: PgPool) {
+        let api = api(&pool).await;
+
+        let posted = posted_in(&api, &pool, "inbound", None).await;
+
+        assert_eq!(posted.get("posted_harvest_id"), None);
+        assert_eq!(posted.get("posted_without_harvest"), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_exit_that_may_have_taken_from_several_harvests_is_never_said_to_be_sem_safra(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+
+        let posted = posted_in(&api, &pool, "outbound", Some(None)).await;
+
+        assert_eq!(posted.get("posted_harvest_id"), None);
+        assert_eq!(posted.get("posted_without_harvest"), None);
+    }
+
     #[sqlx::test(migrations = false)]
     async fn another_company_never_reaches_the_scale_its_tickets_or_codes(pool: PgPool) {
         let api = api(&pool).await;
