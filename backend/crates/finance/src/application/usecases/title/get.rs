@@ -423,7 +423,19 @@ impl GetTitleUseCase {
             .titles
             .by_origins(company_id, &origins)
             .await?;
-        Ok(Some(titles.iter().map(Title::open_amount).sum()))
+        let ids: Vec<Uuid> = titles.iter().map(Title::id).collect();
+        let undone = self
+            .repositories
+            .titles
+            .undone_bills(company_id, &ids)
+            .await?;
+        Ok(Some(
+            titles
+                .iter()
+                .filter(|title| !undone.contains(&title.id()))
+                .map(Title::open_amount)
+                .sum(),
+        ))
     }
 }
 

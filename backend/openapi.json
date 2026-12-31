@@ -141229,6 +141229,15 @@
                 ],
                 "format": "date"
               },
+              "no_longer_owed_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Only on the bill of an operation undone after a payment: what was left of it, which nobody owes any more; `open_amount` is then zero",
+                "example": 60000
+              },
               "not_charged_amount": {
                 "type": "integer",
                 "format": "int64",

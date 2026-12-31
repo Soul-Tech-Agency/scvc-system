@@ -297,6 +297,10 @@ pub struct TitleData {
     has_settlements: bool,
     #[schema(required = true)]
     next_due_on: Option<NaiveDate>,
+    /// Only on the bill of an operation undone after a payment: what was left of it, which nobody owes any more; `open_amount` is then zero
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 60_000)]
+    no_longer_owed_amount: Option<i64>,
     version: i64,
     installments: Vec<InstallmentData>,
     created_at: DateTime<Utc>,
@@ -319,6 +323,8 @@ impl TitleData {
         let not_charged = labels.not_charged_share(title.id(), None);
         let reversed = labels.reversed_share(title.id(), None);
         let status = title_status(title, not_charged, reversed);
+        let undone = labels.is_undone_bill(title.id());
+        let owed = |open: i64| if undone { 0 } else { open };
         Self {
             id: title.id(),
             kind: title.kind().as_str().to_string(),
@@ -363,12 +369,13 @@ impl TitleData {
             not_charged_amount: not_charged,
             encontro_amount: labels.encontro_share(title.id(), None),
             reversed_amount: reversed,
-            open_amount: title.open_amount(),
+            open_amount: owed(title.open_amount()),
             difference_amount: labels.guide(title.id()).map(|guide| guide.difference),
             status: status.to_string(),
-            overdue: title.is_overdue(today),
+            overdue: !undone && title.is_overdue(today),
             has_settlements: title.counts_settled(reversed),
-            next_due_on: title.next_due_on(),
+            next_due_on: title.next_due_on().filter(|_| !undone),
+            no_longer_owed_amount: undone.then(|| title.open_amount()),
             version: title.version(),
             installments: title
                 .installments()
@@ -386,9 +393,9 @@ impl TitleData {
                         not_charged,
                         encontro: labels.encontro_share(title.id(), Some(installment.number())),
                         reversed,
-                        open: installment.open(),
+                        open: owed(installment.open()),
                         status: installment_status(installment, reversed).to_string(),
-                        overdue: installment.is_overdue(today),
+                        overdue: !undone && installment.is_overdue(today),
                         reimbursement: installment.reimbursement().map(|owed| {
                             InstallmentReimbursementData {
                                 partner_id: owed.partner_id,
@@ -1505,6 +1512,44 @@ pub async fn purge(
     Ok(Json(RemovedTitleBody {
         data: TitleData::new(&response.data, &Labels::default()),
     }))
+}
+
+#[cfg(test)]
+mod undone_bill_tests {
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::load_labels;
+    use crate::application::usecases::title::label_ids;
+    use crate::application::usecases::undone_bill_tests::undone_bill;
+
+    #[tokio::test]
+    async fn the_bill_of_an_undone_operation_shows_what_was_paid_and_nothing_left_to_pay() {
+        let kit = Kit::new();
+        let bill = undone_bill(&kit);
+        let mut shown = Vec::new();
+        for undone_left_zero in [false, true] {
+            kit.store
+                .seed(|state| state.undone_left_zero = undone_left_zero);
+            let ids = label_ids(std::iter::once(&bill), &[]);
+            let labels = load_labels(&kit.repositories, &kit.ports, kit.company_id, ids)
+                .await
+                .unwrap();
+            shown.push(TitleData::new(&bill, &labels));
+        }
+
+        let [today, on] = shown.as_slice() else {
+            panic!("two answers");
+        };
+        assert_eq!(
+            (today.open_amount, today.no_longer_owed_amount),
+            (600, None)
+        );
+        assert!(today.overdue && today.next_due_on.is_some());
+        assert_eq!((on.open_amount, on.no_longer_owed_amount), (0, Some(600)));
+        assert_eq!((on.amount, on.settled_amount), (1_000, 400));
+        assert_eq!(on.installments[0].open, 0);
+        assert!(!on.overdue && !on.installments[0].overdue && on.next_due_on.is_none());
+    }
 }
 
 #[cfg(test)]

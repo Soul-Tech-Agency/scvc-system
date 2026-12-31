@@ -13,7 +13,8 @@ use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, entry_amount,
     is_advance_return, is_card_with_bills, is_charged, is_open, is_outside, is_own_category,
     is_past_due, is_payroll_title, manual_entries_by_category, open_amount,
-    open_titles_by_category, settled_amount, settlements_by_category, title_adjustments,
+    open_titles_by_category, owed_mark, settled_amount, settlements_by_category, still_owed,
+    title_adjustments,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -151,6 +152,7 @@ pub(super) const OPEN_BY_DUE: &str = concat!(
        FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
        WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
     is_open!(),
+    owed_mark!(),
     ")",
     company_bills!(),
     " SELECT i.kind,
@@ -297,6 +299,7 @@ pub(super) const OPEN_BY_PARTNER: &str = concat!(
     open_titles_by_category!(),
     " AND t.kind = $2 AND ",
     is_open!(),
+    owed_mark!(),
     " AND NOT ",
     is_payroll_title!(),
     "
@@ -311,6 +314,7 @@ pub(super) const PAYABLE_BY_CATEGORY: &str = concat!(
     open_titles_by_category!(),
     " AND t.kind = 'payable' AND ",
     is_open!(),
+    owed_mark!(),
     " AND NOT ",
     is_payroll_title!(),
     "
@@ -487,12 +491,13 @@ pub async fn find_open_by_due(
     today: NaiveDate,
     until: NaiveDate,
 ) -> Result<OpenByDue, RepositoryError> {
-    let rows: Vec<(String, String, Option<NaiveDate>, i32, i64)> = sqlx::query_as(OPEN_BY_DUE)
-        .bind(company_id)
-        .bind(today)
-        .bind(until)
-        .fetch_all(conn)
-        .await?;
+    let rows: Vec<(String, String, Option<NaiveDate>, i32, i64)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(still_owed(OPEN_BY_DUE)))
+            .bind(company_id)
+            .bind(today)
+            .bind(until)
+            .fetch_all(conn)
+            .await?;
     let mut open = OpenByDue::default();
     for (kind, part, month, days_late, amount) in rows {
         let schedule = match kind.parse::<TitleKind>().map_err(corrupt)? {
@@ -564,12 +569,13 @@ pub async fn find_open_by_partner(
     company_id: Uuid,
     kind: TitleKind,
 ) -> Result<Vec<PartnerAmount>, RepositoryError> {
-    let rows: Vec<(Option<Uuid>, i64)> = sqlx::query_as(OPEN_BY_PARTNER)
-        .persistent(false)
-        .bind(company_id)
-        .bind(kind.as_str())
-        .fetch_all(conn)
-        .await?;
+    let rows: Vec<(Option<Uuid>, i64)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(still_owed(OPEN_BY_PARTNER)))
+            .persistent(false)
+            .bind(company_id)
+            .bind(kind.as_str())
+            .fetch_all(conn)
+            .await?;
     Ok(partner_amounts(rows))
 }
 
@@ -578,11 +584,12 @@ pub async fn find_payable_by_category(
     conn: &mut PgConnection,
     company_id: Uuid,
 ) -> Result<Vec<CategoryOpen>, RepositoryError> {
-    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(PAYABLE_BY_CATEGORY)
-        .persistent(false)
-        .bind(company_id)
-        .fetch_all(conn)
-        .await?;
+    let rows: Vec<(Uuid, String, i64)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(still_owed(PAYABLE_BY_CATEGORY)))
+            .persistent(false)
+            .bind(company_id)
+            .fetch_all(conn)
+            .await?;
     Ok(rows
         .into_iter()
         .map(|(id, name, amount)| CategoryOpen { id, name, amount })

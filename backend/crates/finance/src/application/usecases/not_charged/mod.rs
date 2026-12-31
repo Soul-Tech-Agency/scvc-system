@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use crate::application::usecases::brokerage::bill_months;
 use crate::application::usecases::period_lock::{check_month, refuse_closed};
+use crate::application::usecases::reversal::{BILL_UNDONE, owes_nothing_more};
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::offset::{NotChargedDraft, Offset, PlannedOffset};
 use crate::enterprise::entities::title::{Title, title_has_reimbursement};
@@ -183,6 +184,9 @@ async fn excluded(
     }
     if title.is_reimbursed() {
         return Ok(Some(title_has_reimbursement().into()));
+    }
+    if owes_nothing_more(repositories, title).await? {
+        return Ok(Some(rule("not_charged_origin_excluded", BILL_UNDONE)));
     }
     let category = repositories
         .categories

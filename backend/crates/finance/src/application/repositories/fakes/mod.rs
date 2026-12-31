@@ -105,6 +105,8 @@ pub struct ContractMarks {
 
 #[derive(Default)]
 pub struct State {
+    /// As a release that has `UNDONE_LEFT_ZERO_ACTIVE` on.
+    pub undone_left_zero: bool,
     /// ADR 0045: the live account closes.
     pub period_closes: Vec<FakeClose>,
     /// ADR 0045 R9.3: the live month closes, (company, 1st of the month).

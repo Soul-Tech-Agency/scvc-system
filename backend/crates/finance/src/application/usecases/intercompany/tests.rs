@@ -12,6 +12,7 @@ use super::remove::{RemoveIntercompanyPaymentRequest, RemoveIntercompanyPaymentU
 use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
 use crate::application::repositories::fakes::FakeFinance;
 use crate::application::usecases::fixtures::repositories;
+use crate::application::usecases::reversal::BILL_UNDONE;
 use crate::application::usecases::sharing::Sharing;
 use crate::application::usecases::sharing::register_link::{
     RegisterSharingLinkRequest, RegisterSharingLinkUseCase,
@@ -22,6 +23,7 @@ use crate::application::usecases::sharing::register_offer::{
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::{Category, CategoryRecord};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
+use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::today;
@@ -224,6 +226,56 @@ async fn the_payment_writes_both_companies_and_audits_each_with_its_own_ids() {
         .map(|action| action.company_id)
         .collect();
     assert_eq!(copies, [Some(kit.grain), Some(kit.farm)]);
+}
+
+#[tokio::test]
+async fn the_bill_of_an_undone_operation_is_not_paid_with_another_companys_account() {
+    let kit = Kit::new().await;
+    let mut purchase = Purchase::new(PurchaseDraft {
+        company_id: kit.grain,
+        producer_id: Uuid::now_v7(),
+        product_id: Uuid::now_v7(),
+        quantity: 600_000,
+        purchased_on: date("2026-11-10"),
+        purchased_at: None,
+        harvest_id: None,
+    })
+    .unwrap();
+    purchase.undo(true, None);
+    let mut bill = Title::new(TitleDraft {
+        company_id: kit.grain,
+        kind: TitleKind::Payable,
+        partner_id: Some(purchase.producer_id()),
+        description: "Compra de soja",
+        category_id: kit.title(kit.grain, TitleKind::Payable).category_id(),
+        origin: TitleOrigin::Purchase(purchase.id()),
+        installments: vec![InstallmentDraft {
+            due_on: date("2026-11-20"),
+            amount: 1_000,
+        }],
+    })
+    .unwrap();
+    bill.settle(1, 400).unwrap();
+    kit.store.seed(|state| {
+        state.undone_left_zero = true;
+        state.purchases.push(purchase);
+        state.titles.push(bill.clone());
+    });
+    let request = RegisterIntercompanyPaymentRequest {
+        amount: 100,
+        ..kit.request(bill.id(), kit.card)
+    };
+
+    let refused = kit.register(&kit.owner_in(kit.grain), request).await;
+
+    assert_eq!(rule_code(&refused), "settlement_exceeds_installment");
+    match refused {
+        Err(UseCaseError::Domain(DomainError::Rule { message, .. })) => {
+            assert_eq!(message, BILL_UNDONE);
+        }
+        other => panic!("expected a rule, got {other:?}"),
+    }
+    assert!(kit.store.state().transactions.is_empty());
 }
 
 #[tokio::test]

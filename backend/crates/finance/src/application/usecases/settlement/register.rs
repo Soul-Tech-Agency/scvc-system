@@ -14,9 +14,10 @@ use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
 use crate::application::usecases::commercial::payment_month;
 use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::period_lock;
+use crate::application::usecases::reversal::{BILL_UNDONE, owes_nothing_more};
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, refuse_hidden_pay,
+    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, refuse_hidden_pay, rule,
 };
 use crate::enterprise::entities::commission::{CommissionMark, paid_shares, settled_of_live};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
@@ -155,6 +156,9 @@ impl RegisterSettlementUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
         check_version(&title, request.version)?;
+        if owes_nothing_more(&self.repositories, &title).await? {
+            return Err(rule("settlement_exceeds_installment", BILL_UNDONE));
+        }
         let account = self
             .repositories
             .accounts

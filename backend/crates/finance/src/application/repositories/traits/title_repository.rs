@@ -171,6 +171,15 @@ pub trait TitleRepository: Send + Sync {
         ids: &[Uuid],
     ) -> Result<HashSet<Uuid>, RepositoryError>;
 
+    /// Of these bills, the ones of an operation undone after a part of them was settled: what is
+    /// left of them nobody owes. A fixation's bill counts only when every load it priced was undone,
+    /// and one owed to who paid it never does. Empty until `UNDONE_LEFT_ZERO_ACTIVE`.
+    async fn undone_bills(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError>;
+
     async fn origin_statuses(
         &self,
         company_id: Uuid,

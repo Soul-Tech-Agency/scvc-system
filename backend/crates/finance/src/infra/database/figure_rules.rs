@@ -1,3 +1,5 @@
+use crate::application::usecases::reversal::UNDONE_LEFT_ZERO_ACTIVE;
+
 /// Without the credit cards' own accounts: what a card owes is in its bills (ADR 0053 D11).
 macro_rules! counted_accounts {
     () => {
@@ -39,6 +41,69 @@ macro_rules! is_open {
     () => {
         "i.settled < i.amount"
     };
+}
+
+/// The bills of the operations of the company undone after a part of them was settled, but the ones
+/// owed to who paid them: what is left of these nobody owes (user, FIN-P3). A fixation's bill counts
+/// only when every load it priced was undone.
+macro_rules! undone_bills {
+    () => {
+        "SELECT b.id FROM finance.titles b
+         WHERE b.company_id = $1 AND b.deleted_at IS NULL AND b.reversed_by_offset_id IS NULL
+           AND (b.origin, b.origin_id) IN (
+             SELECT 'purchase', p.id FROM finance.purchases p
+             WHERE p.company_id = $1 AND p.status = 'reverted'
+             UNION ALL
+             SELECT 'sale', s.id FROM finance.sales s
+             WHERE s.company_id = $1 AND s.status = 'reverted'
+             UNION ALL
+             SELECT 'sale_allocation', a.id FROM finance.sale_allocations a
+             JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+             WHERE a.company_id = $1 AND s.status = 'reverted'
+             UNION ALL
+             SELECT 'withdrawal', w.id FROM finance.withdrawals w
+             WHERE w.company_id = $1 AND w.status = 'reverted'
+             UNION ALL
+             SELECT 'input_purchase', n.id FROM finance.input_purchases n
+             WHERE n.company_id = $1 AND n.status = 'reverted'
+             UNION ALL
+             SELECT 'freight', n.freight_id FROM finance.input_purchases n
+             WHERE n.company_id = $1 AND n.status <> 'registered' AND n.freight_id IS NOT NULL
+             UNION ALL
+             SELECT 'fixation', l.fixation_id FROM finance.sale_items l
+             JOIN finance.sales s ON s.id = l.sale_id
+             WHERE s.company_id = $1 AND l.fixation_id IS NOT NULL
+             GROUP BY l.fixation_id
+             HAVING bool_or(s.status = 'reverted')
+                AND bool_and(s.status IN ('canceled', 'reverted')))
+           AND EXISTS (SELECT 1 FROM finance.installments d
+                       WHERE d.title_id = b.id AND d.settled > 0)
+           AND NOT EXISTS (SELECT 1 FROM finance.title_reimbursements m
+                           WHERE m.title_id = b.id AND m.undone_at IS NULL)"
+    };
+}
+
+/// Where a query over the bills `t` leaves out the ones of [`undone_bills`], once
+/// `UNDONE_LEFT_ZERO_ACTIVE`: until then it is only a comment.
+macro_rules! owed_mark {
+    () => {
+        " /* still owed */"
+    };
+}
+
+pub(super) fn still_owed(sql: &str) -> String {
+    if UNDONE_LEFT_ZERO_ACTIVE {
+        without_undone(sql)
+    } else {
+        sql.to_string()
+    }
+}
+
+pub(super) fn without_undone(sql: &str) -> String {
+    sql.replace(
+        owed_mark!(),
+        concat!(" AND NOT t.id IN (", undone_bills!(), ")"),
+    )
 }
 
 macro_rules! is_past_due {
@@ -256,6 +321,6 @@ pub(super) use {
     account_balance, counted_accounts, counted_purchases, counted_sales, encontro_shares,
     entry_amount, is_advance_return, is_card_with_bills, is_charged, is_open, is_outside,
     is_own_category, is_past_due, is_payroll_title, left_value, manual_entries_by_category,
-    open_amount, open_credits, open_titles_by_category, reversed_shares, settled_amount,
-    settlements_by_category, title_adjustments, withheld_pieces,
+    open_amount, open_credits, open_titles_by_category, owed_mark, reversed_shares, settled_amount,
+    settlements_by_category, title_adjustments, undone_bills, withheld_pieces,
 };

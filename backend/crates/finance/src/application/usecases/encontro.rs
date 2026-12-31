@@ -16,6 +16,7 @@ use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::not_charged::{issued_on, offset_summary, title_summary};
 use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::period_lock::{self, check_month};
+use crate::application::usecases::reversal::{BILL_UNDONE, owes_nothing_more};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::{
     Ports, Repositories, attempt_of, invalid, record_removed, refuse_hidden_pay, rule,
@@ -209,6 +210,9 @@ impl RegisterEncontroUseCase {
     async fn check_allowed(&self, actor: &Actor, title: &Title) -> Result<(), UseCaseError> {
         if title.origin().is_intercompany() {
             return Err(rule("offset_title_intercompany", PARTNER_MISMATCH));
+        }
+        if owes_nothing_more(&self.repositories, title).await? {
+            return Err(rule("encontro_title_excluded", BILL_UNDONE));
         }
         if self
             .repositories

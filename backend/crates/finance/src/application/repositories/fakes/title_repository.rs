@@ -11,6 +11,7 @@ use crate::application::repositories::traits::title_repository::{
     TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
 use crate::enterprise::entities::title::{Title, title_status};
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
@@ -337,6 +338,57 @@ impl TitleRepository for FakeFinance {
                     })
             })
             .map(|(id, _)| id)
+            .collect())
+    }
+
+    async fn undone_bills(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let titles: Vec<Title> = {
+            let state = self.state();
+            if !state.undone_left_zero {
+                return Ok(HashSet::new());
+            }
+            state
+                .titles
+                .iter()
+                .filter(|title| title.company_id() == company_id && ids.contains(&title.id()))
+                .filter(|title| !title.is_removed() && !title.is_reversed())
+                .filter(|title| title.settled() > 0 && !title.is_reimbursed())
+                .cloned()
+                .collect()
+        };
+        let origins: Vec<TitleOrigin> = titles.iter().map(Title::origin).collect();
+        let statuses = self.origin_statuses(company_id, &origins).await?;
+        let state = self.state();
+        Ok(titles
+            .iter()
+            .filter(|title| match title.origin() {
+                TitleOrigin::Freight(id) => state
+                    .input_purchases
+                    .iter()
+                    .any(|purchase| purchase.freight_id() == Some(id) && purchase.is_undone()),
+                TitleOrigin::Fixation(id) => {
+                    let mut loads = state
+                        .sales
+                        .iter()
+                        .filter(|sale| sale.status() != CommercialStatus::Canceled)
+                        .filter(|sale| {
+                            sale.fixation_items()
+                                .any(|item| item.fixation_id() == Some(id))
+                        })
+                        .peekable();
+                    loads.peek().is_some()
+                        && loads.all(|sale| sale.status() == CommercialStatus::Reverted)
+                }
+                origin => origin
+                    .id()
+                    .and_then(|id| statuses.get(&id))
+                    .is_some_and(|status| status == CommercialStatus::Reverted.as_str()),
+            })
+            .map(Title::id)
             .collect())
     }
 
