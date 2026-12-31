@@ -738,13 +738,19 @@ async fn confirm_debit(pg: &Pg) -> Title {
             .fetch_one(&pg.pool)
             .await
             .unwrap();
-    let category = pg.kit.income();
+    let category_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM finance.categories WHERE company_id = $1 AND name = 'Outras receitas'",
+    )
+    .bind(pg.kit.company_id)
+    .fetch_one(&pg.pool)
+    .await
+    .unwrap();
     let bill = Title::new(TitleDraft {
         company_id: pg.kit.company_id,
         kind: TitleKind::Receivable,
         partner_id: Some(pg.kit.broker),
         description: "Devolução de comissão",
-        category_id: category.id(),
+        category_id,
         origin: TitleOrigin::BrokerDebit(proposal_id),
         installments: vec![InstallmentDraft {
             due_on: date("2026-07-10"),
@@ -753,8 +759,7 @@ async fn confirm_debit(pg: &Pg) -> Title {
     })
     .unwrap();
     pg.save(bill.id(), |changes| {
-        changes.categories.push(Stored::New(category));
-        changes.titles.push(Stored::New(bill.clone()));
+        changes.titles.push(Stored::New(bill.clone()))
     })
     .await;
     sqlx::query(
