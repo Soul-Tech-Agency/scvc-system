@@ -901,6 +901,56 @@ async fn a_weight_a_person_refused_is_not_shown_again_with_another_date() {
 }
 
 #[tokio::test]
+async fn a_refused_weight_waits_again_after_the_scale_went_back_on_it() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let person = owner(bench.world.company_id);
+    bench
+        .decide(&person, &ticket, ScaleChangeDecision::Decline)
+        .await
+        .unwrap();
+    bench.send(bench.version("e-3", |_| {})).await.unwrap();
+
+    let refused = bench
+        .send(bench.version("e-4", |request| request.gross_weight_kg = 33_100))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    assert_eq!(bench.waiting(&ticket), ["gross_weight_kg"]);
+}
+
+#[tokio::test]
+async fn the_second_plate_a_person_typed_stays_when_the_scale_repeats_the_first() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    let typed = |plate: &str| UpdateTicketRequest {
+        tractor_plate: Some(Some(plate.to_string())),
+        ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+    };
+    let adopted = |request: &mut RegisterTicketRequest| {
+        request.tractor_plate = Some("XYZ9A87".to_string());
+    };
+    bench.correct(typed("XYZ9A87")).await;
+    bench.send(bench.version("e-2", adopted)).await.unwrap();
+    let corrected = bench.correct(typed("XYZ9A88")).await;
+
+    let refused = bench
+        .send(bench.version("e-3", |request| {
+            adopted(request);
+            request.gross_weight_kg = 33_100;
+        }))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    assert_eq!(bench.waiting(&ticket), ["gross_weight_kg"]);
+    assert_eq!(
+        bench.stored(&ticket).tractor_plate(),
+        corrected.tractor_plate()
+    );
+}
+
+#[tokio::test]
 async fn a_weight_waiting_over_a_corrected_one_still_waits_when_the_scale_sends_it_again() {
     let bench = Bench::new();
     let ticket = bench.world.ticket_in(StockStatus::Rejected).await;

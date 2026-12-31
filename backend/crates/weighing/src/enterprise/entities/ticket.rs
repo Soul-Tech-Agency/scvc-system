@@ -1254,9 +1254,10 @@ impl Ticket {
     }
 
     /// What the scale really changed. A field a person corrected, sent again as the scale had it,
-    /// stays as the person left it, and so does a whole change a person refused. Weights, times and
-    /// discounts that don't hold together without theirs come whole. When the scale goes back on a
-    /// change still waiting, what that version had filled in goes back too.
+    /// stays as the person left it, and so does a whole change a person refused, until the scale
+    /// agrees with the ticket. Weights, times and discounts that don't hold together without theirs
+    /// come whole. When the scale goes back on a change still waiting, what that version had filled
+    /// in goes back too.
     pub fn news_of(
         &self,
         sent: TicketChanges,
@@ -1270,7 +1271,8 @@ impl Ticket {
             .filter(|change| {
                 (only_transport && !change.is_driver_or_carrier())
                     || self.repeats_what_was_corrected(change, last_version)
-                    || self.repeats_what_was_refused(change, &changes)
+                    || (last_version != LastVersion::AsTheTicket
+                        && self.repeats_what_was_refused(change, &changes))
             })
             .map(|change| change.field.as_str())
             .collect();
@@ -1293,23 +1295,24 @@ impl Ticket {
     }
 
     fn repeats_what_was_corrected(&self, sent: &FieldChange, last_version: LastVersion) -> bool {
-        let first_since_the_scale = self
+        let mut since_the_scale = self
             .corrections
             .iter()
             .rev()
             .filter(|correction| correction.fields.contains(&sent.field))
-            .take_while(|correction| correction.source == CorrectionSource::User)
-            .last();
-        first_since_the_scale.is_some_and(|correction| match last_version {
-            LastVersion::AsSent => true,
+            .take_while(|correction| correction.source == CorrectionSource::User);
+        match last_version {
+            LastVersion::AsSent => since_the_scale.next().is_some(),
             LastVersion::AsTheTicket => false,
             LastVersion::Unknown => {
                 !self.already_waits(sent)
-                    && correction.changes.iter().flatten().any(|corrected| {
-                        corrected.field == sent.field && corrected.before.repeats(&sent.after)
-                    })
+                    && since_the_scale
+                        .flat_map(|correction| correction.changes.iter().flatten())
+                        .any(|corrected| {
+                            corrected.field == sent.field && corrected.before.repeats(&sent.after)
+                        })
             }
-        })
+        }
     }
 
     fn already_waits(&self, sent: &FieldChange) -> bool {
