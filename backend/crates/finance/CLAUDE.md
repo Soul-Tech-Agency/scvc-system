@@ -76,6 +76,7 @@ board_price:create  board_price:read  board_price:delete
 freight:create  freight:read  freight:update  freight:delete
 withdrawal:read  withdrawal:update
 input_purchase:create  input_purchase:read
+input_receipt:create
 category:create  category:read  category:update  category:delete
 finance_report:read
 withholding_tax:create  withholding_tax:read  withholding_tax:update  withholding_tax:delete

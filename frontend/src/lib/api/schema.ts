@@ -26307,6 +26307,12 @@ export interface components {
             series: string | null;
             /** @example authorized */
             status: string | null;
+            /**
+             * Format: int64
+             * @description The part of `title_settled_cents` deducted from a contract's advance, which goes back to it
+             *     when the posting is undone; absent when nothing is
+             */
+            title_advance_cents?: number | null;
             /** Format: int64 */
             title_amount_cents: number | null;
             /** Format: uuid */
@@ -88914,7 +88920,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read` */
+            /** @description What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null`, and `title_advance_cents` absent, without `title:read`, and the received note's `reference` (its number) without `invoice:read` */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -13,6 +13,7 @@ use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
 use crate::application::usecases::fixtures::{date, inbox, owner};
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::input_purchase::get::{
     GetInputPurchaseRequest, GetInputPurchaseResponse, GetInputPurchaseUseCase,
 };
@@ -332,6 +333,69 @@ async fn refuses_to_go_back(pool: &PgPool) -> bool {
         .execute(pool)
         .await
         .is_err_and(|error| error.to_string().contains("would lose them"))
+}
+
+/// Every reason of the purchase, the empty ones included.
+async fn reasons(pool: &PgPool, purchase: Uuid) -> Vec<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT v.reason FROM finance.input_purchases p
+         JOIN finance.input_receipts r ON r.input_purchase_id = p.id
+         JOIN finance.input_purchase_closings c ON c.input_purchase_id = p.id
+         CROSS JOIN LATERAL (VALUES (1, p.undo_reason), (2, r.excess_reason), (3, r.undo_reason),
+                                    (4, c.reason), (5, c.reopen_reason)) v (place, reason)
+         WHERE p.id = $1 ORDER BY v.place",
+    )
+    .bind(purchase)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_forgotten_supplier_loses_the_reasons_of_his_own_purchases_only(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (his, others) = (waiting(&docs).await, waiting(&docs).await);
+    for id in [his, others] {
+        receive(&docs, id, 1_100_000, 100_000, 333_333).await;
+        close(&docs, id, 500_000, 166_667).await;
+        run(
+            &pool,
+            "UPDATE finance.input_receipts SET excess_reason = 'Veio a mais'
+             WHERE input_purchase_id = $1",
+            id,
+        )
+        .await;
+        run(
+            &pool,
+            "UPDATE finance.input_purchases SET undone_at = now(), undo_reason = 'Em dobro'
+             WHERE id = $1",
+            id,
+        )
+        .await;
+    }
+    run(
+        &pool,
+        "UPDATE finance.input_purchases SET supplier_id = gen_random_uuid() WHERE id = $1",
+        others,
+    )
+    .await;
+    let kept = reasons(&pool, others).await;
+
+    ForgetEncontroReasonsUseCase::new(docs.repositories.clone())
+        .handle(
+            &docs.system(),
+            docs.kit.supplier,
+            inbox("finance.PartnerPurged"),
+        )
+        .await
+        .unwrap();
+
+    let gone = Some("Removido a pedido do titular".to_string());
+    assert_eq!(
+        reasons(&pool, his).await,
+        [gone.clone(), gone.clone(), None, gone, None]
+    );
+    assert_eq!(reasons(&pool, others).await, kept);
 }
 
 #[sqlx::test(migrations = false)]

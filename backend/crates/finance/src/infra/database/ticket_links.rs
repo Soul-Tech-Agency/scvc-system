@@ -27,6 +27,7 @@ struct OperationRow {
     title_id: Option<Uuid>,
     title_amount: Option<i64>,
     title_settled: Option<i64>,
+    title_advance: Option<i64>,
 }
 
 impl OperationRow {
@@ -40,6 +41,7 @@ impl OperationRow {
             role,
             amount_cents: self.title_amount.unwrap_or_default(),
             settled_cents: self.title_settled.unwrap_or_default(),
+            advance_cents: self.title_advance.unwrap_or_default(),
         })
     }
 
@@ -92,7 +94,11 @@ impl OperationRow {
 
 const TITLE_OF: &str = "LEFT JOIN LATERAL (
        SELECT t.id, COALESCE(SUM(i.amount), 0)::BIGINT AS amount,
-              COALESCE(SUM(i.settled), 0)::BIGINT AS settled
+              COALESCE(SUM(i.settled), 0)::BIGINT AS settled,
+              (SELECT COALESCE(SUM(s.amount), 0)::BIGINT FROM finance.settlements s
+               JOIN finance.offsets d ON d.id = s.offset_id AND d.company_id = s.company_id
+               WHERE s.company_id = $1 AND s.title_id = t.id AND s.deleted_at IS NULL
+                 AND d.deleted_at IS NULL AND d.purpose = 'contract_advance') AS advance
        FROM (SELECT $3::text AS origin, o.id AS origin_id
              UNION ALL
              SELECT 'sale_allocation', a.id FROM finance.sale_allocations a
@@ -115,7 +121,8 @@ async fn operations(
                 $3 = 'sale' AND EXISTS (SELECT 1 FROM finance.sale_allocations a
                                         WHERE a.company_id = $1 AND a.sale_id = o.id
                                           AND a.ended_at IS NULL) AS allocated,
-                t.id AS title_id, t.amount AS title_amount, t.settled AS title_settled
+                t.id AS title_id, t.amount AS title_amount, t.settled AS title_settled,
+                t.advance AS title_advance
          FROM ({from}) o
          {TITLE_OF}
          ORDER BY o.created_at, o.id"
@@ -698,6 +705,7 @@ mod tests {
                     role: TicketLinkTitleRole::SaleReceivable,
                     amount_cents: 150000,
                     settled_cents: 40000,
+                    advance_cents: 0,
                 }),
                 ..TicketCommercialLink::new(TicketCommercialLinkKind::Sale, sale_id)
             }]
@@ -804,6 +812,7 @@ mod tests {
                         role: TicketLinkTitleRole::WithdrawalFee,
                         amount_cents: 150000,
                         settled_cents: 0,
+                        advance_cents: 0,
                     }),
                     ..TicketCommercialLink::new(TicketCommercialLinkKind::Withdrawal, charged)
                 },
@@ -1040,6 +1049,49 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_title_tells_the_part_deducted_from_an_advance(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let sale_id = seed.sale(ticket_id, "priced", None, None).await;
+        let title_id = seed.title("receivable", "sale", sale_id, 90000).await;
+        for (purpose, amount, removed) in [
+            ("contract_advance", 40000, false),
+            ("contract_advance", 7000, true),
+            ("encontro", 50000, false),
+        ] {
+            sqlx::query(
+                "WITH deduction AS (
+                   INSERT INTO finance.offsets
+                     (id, company_id, amount, settled_on, created_at, purpose, reason, created_by,
+                      deleted_at, reversed_by, reversal_reason)
+                   VALUES (gen_random_uuid(), $1, $3, '2026-03-20', now(), $4, 'Combinado', $2,
+                           CASE WHEN $5 THEN now() END, CASE WHEN $5 THEN $2 END,
+                           CASE WHEN $5 THEN 'Desfeito' END)
+                   RETURNING id, deleted_at)
+                 INSERT INTO finance.settlements
+                   (id, company_id, title_id, installment_number, amount, interest, discount,
+                    settled_on, created_at, kind, offset_id, deleted_at)
+                 SELECT gen_random_uuid(), $1, $2, 1, $3, 0, 0, '2026-03-20', now(), 'offset', id,
+                        deleted_at
+                 FROM deduction",
+            )
+            .bind(seed.company_id)
+            .bind(title_id)
+            .bind(amount)
+            .bind(purpose)
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let title = seed.links(ticket_id).await[0].title.unwrap();
+
+        assert_eq!((title.settled_cents, title.advance_cents), (90000, 40000));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_removed_title_is_not_attached_to_a_live_sale(pool: PgPool) {
         migrate(&pool).await;
         let seed = Seed::new(&pool, Uuid::now_v7()).await;
@@ -1233,6 +1285,7 @@ mod tests {
                     role: TicketLinkTitleRole::WithdrawalFee,
                     amount_cents: 0,
                     settled_cents: 0,
+                    advance_cents: 0,
                 }),
                 ..TicketCommercialLink::new(TicketCommercialLinkKind::Withdrawal, withdrawal_id)
             }]

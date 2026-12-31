@@ -71,6 +71,21 @@ impl Deliveries {
         }
     }
 
+    #[cfg(test)]
+    pub fn forget_reasons(&mut self) {
+        let receipts = self.receipts.iter_mut().flat_map(|receipt| {
+            let undone = receipt.undone.as_mut().map(|undone| &mut undone.reason);
+            std::iter::once(&mut receipt.excess_reason).chain(undone)
+        });
+        let closings = self.closings.iter_mut().flat_map(|closing| {
+            let reopened = closing.reopened.as_mut().map(|undone| &mut undone.reason);
+            std::iter::once(&mut closing.reason).chain(reopened)
+        });
+        for reason in receipts.chain(closings).flatten() {
+            *reason = super::offset::FORGOTTEN_REASON.to_string();
+        }
+    }
+
     pub fn people(&self) -> impl Iterator<Item = Uuid> + '_ {
         let received = self.receipts.iter().flat_map(|receipt| {
             std::iter::once(receipt.received_by)

@@ -264,6 +264,17 @@ impl InputPurchase {
     }
 
     #[cfg(test)]
+    pub fn forget_undo_reason(&mut self) {
+        if let Some(reason) = self
+            .undone
+            .as_mut()
+            .and_then(|undone| undone.reason.as_mut())
+        {
+            *reason = super::offset::FORGOTTEN_REASON.to_string();
+        }
+    }
+
+    #[cfg(test)]
     pub fn is_live_expense_of(&self, company_id: Uuid, purchase_request_id: Uuid) -> bool {
         self.company_id == company_id
             && self.purchase_request_id == Some(purchase_request_id)

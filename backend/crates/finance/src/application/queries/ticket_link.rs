@@ -36,6 +36,8 @@ pub struct TicketLinkTitle {
     pub role: TicketLinkTitleRole,
     pub amount_cents: i64,
     pub settled_cents: i64,
+    /// The part of `settled_cents` deducted from a contract's advance, which undoing gives back.
+    pub advance_cents: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

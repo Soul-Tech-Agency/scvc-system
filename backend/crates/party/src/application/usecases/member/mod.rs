@@ -297,6 +297,25 @@ mod tests {
     }
 
     #[test]
+    fn receiving_inputs_is_not_given_by_who_only_buys_them() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["input_receipt:create"];
+        let receive = BTreeSet::from([Permission::new("input_receipt:create", &catalog).unwrap()]);
+        let owner = owner_of(&company, uuid::Uuid::now_v7());
+        let buyer = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["input_purchase:create", "member:update"],
+        );
+
+        assert!(ensure_can_grant(&owner, receive.iter()).is_ok());
+        assert!(matches!(
+            ensure_can_grant(&buyer, receive.iter()),
+            Err(UseCaseError::Forbidden("permission"))
+        ));
+    }
+
+    #[test]
     fn the_price_permission_is_given_by_an_owner_or_by_a_member_who_holds_it() {
         let company = company_owned_by(uuid::Uuid::now_v7());
         let catalog = ["price:negotiate"];

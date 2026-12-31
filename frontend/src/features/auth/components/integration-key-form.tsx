@@ -68,7 +68,15 @@ export const SEND_TICKETS_UNTICKED_NOTICE = '"Criar" em Tickets foi desmarcado.'
 
 const TRAIL = [{ label: INTEGRATION_KEYS_TITLE, href: INTEGRATION_KEYS_PATH }] as const;
 const SEND_TICKETS = "ticket:create";
-const EXCLUDED_RESOURCES = [KEY_RESOURCE, "camera", "manual_ticket", "linked_ticket", "printable_form", "printable_form_template"];
+const EXCLUDED_RESOURCES = [
+  KEY_RESOURCE,
+  "camera",
+  "manual_ticket",
+  "linked_ticket",
+  "printable_form",
+  "printable_form_template",
+  "input_receipt",
+];
 const CREATE_PROBLEMS = ["conflict", "forbidden"];
 const EDIT_PROBLEMS = ["conflict", "forbidden", "not_found"];
 const REFRESH_LABEL = "Atualizar";

@@ -3849,6 +3849,8 @@ impl PgUnitOfWork {
             .await?;
             super::partner_credits::forget_reasons(&mut tx, company_id, partner_id).await?;
             super::contract_advances::forget_texts(&mut tx, company_id, partner_id).await?;
+            super::input_purchase_repository::forget_reasons(&mut tx, company_id, partner_id)
+                .await?;
             super::company_withdrawal_repository::forget_reasons(&mut tx, company_id, partner_id)
                 .await?;
             sqlx::query(

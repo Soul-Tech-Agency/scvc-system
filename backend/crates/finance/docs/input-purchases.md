@@ -86,4 +86,4 @@ A purchase of supplies (see Input purchases).
 | `finance.input_receipt_items` | the items of each receipt, by the purchase's `line`; `excess` is between 0 and `quantity` |
 | `finance.input_purchase_closings` | what of a line will not come; when, who, and why it was reopened go together. Two may be in force on one line |
 
-The three are erased with their purchase (`ON DELETE CASCADE`).
+The three are erased with their purchase (`ON DELETE CASCADE`), and the company's purge deletes them before it. A forgotten supplier's purchases lose every reason typed in them (`docs/integration.md`, Events). The migration rewrites no row: its `ALTER` of `finance.input_purchases` and the foreign keys to it and to `finance.input_purchase_items` take a short lock on both, and with `lock_timeout` 5 s it fails instead of waiting.
