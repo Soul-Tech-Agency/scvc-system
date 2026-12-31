@@ -174,6 +174,7 @@ impl UpdateTicketUseCase {
     ) -> Result<(TicketChanges, Option<Option<SourceDocument>>), UseCaseError> {
         refuse_scale_fields(&request)?;
         ticket.ensure_not_held_by_scale_removal()?;
+        refuse_weights_under_discounts(ticket, &request)?;
         let tractor_plate = match &request.tractor_plate {
             None => None,
             Some(None) => Some(None),
@@ -505,6 +506,8 @@ impl UpdateTicketUseCase {
 
 const REGISTRY_CHOICES: &str = "Escolha o produto e os participantes do cadastro.";
 const MANUAL_ONLY: &str = "Este campo é só do ticket manual.";
+const DISCOUNTS_HOLD_THE_WEIGHTS: &str =
+    "Este ticket tem descontos. Por enquanto, o peso e o sentido dele não podem ser corrigidos.";
 
 fn invalid(field: &'static str, message: &str) -> UseCaseError {
     UseCaseError::Domain(DomainError::Invalid {
@@ -533,6 +536,42 @@ fn refuse_scale_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError
         return Err(invalid("discounts", REGISTRY_CHOICES));
     }
     Ok(())
+}
+
+/// The next version types discounts on a manual ticket and works their kilograms out again when a
+/// weight changes. This one can't, so the correction waits for it.
+fn refuse_weights_under_discounts(
+    ticket: &Ticket,
+    request: &UpdateTicketRequest,
+) -> Result<(), UseCaseError> {
+    if ticket.discounts().is_empty() {
+        return Ok(());
+    }
+    let fields = [
+        (
+            "gross_weight_kg",
+            request
+                .gross_weight_kg
+                .is_some_and(|gross| gross != ticket.gross_weight_kg()),
+        ),
+        (
+            "tare_weight_kg",
+            request
+                .tare_weight_kg
+                .is_some_and(|tare| tare != ticket.tare_weight_kg()),
+        ),
+        (
+            "direction",
+            request
+                .direction
+                .as_deref()
+                .is_some_and(|direction| direction != ticket.direction().as_str()),
+        ),
+    ];
+    match fields.into_iter().find(|(_, changed)| *changed) {
+        Some((field, _)) => Err(invalid(field, DISCOUNTS_HOLD_THE_WEIGHTS)),
+        None => Ok(()),
+    }
 }
 
 fn audited(ticket: &Ticket) -> Value {
@@ -2030,6 +2069,73 @@ mod manual_tests {
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_manual_ticket_with_the_next_versions_discounts_keeps_its_weights_and_direction() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        s.world.store.update_ticket(ticket.id(), |ticket| {
+            let moisture = Discount::new(
+                Some("Umidade"),
+                Uuid::now_v7(),
+                None,
+                Some(Decimal::from(4)),
+                DiscountWeight::from_grams(1_200_000).unwrap(),
+            )
+            .unwrap();
+            ticket
+                .correct(
+                    Uuid::now_v7(),
+                    Reason::new("Umidade digitada").unwrap(),
+                    TicketChanges {
+                        discounts: Some(vec![moisture]),
+                        ..TicketChanges::default()
+                    },
+                )
+                .unwrap();
+        });
+        s.world.store.forget_writes();
+        let request = || UpdateTicketRequest::new(ticket.id(), "Digitado errado");
+
+        for (refused, field) in [
+            (
+                UpdateTicketRequest {
+                    gross_weight_kg: Some(44_000),
+                    ..request()
+                },
+                "gross_weight_kg",
+            ),
+            (
+                UpdateTicketRequest {
+                    tare_weight_kg: Some(14_000),
+                    ..request()
+                },
+                "tare_weight_kg",
+            ),
+            (
+                UpdateTicketRequest {
+                    direction: Some("outbound".to_string()),
+                    ..request()
+                },
+                "direction",
+            ),
+        ] {
+            assert_eq!(invalid_field(s.correct(refused).await), field);
+        }
+        assert!(s.world.store.actions().is_empty());
+
+        let corrected = s
+            .correct(UpdateTicketRequest {
+                gross_weight_kg: Some(45_000),
+                tractor_plate: Some(None),
+                ..request()
+            })
+            .await
+            .unwrap();
+        assert!(corrected.tractor_plate().is_none());
+        assert_eq!(corrected.final_weight_grams(), 28_800_000);
     }
 
     #[tokio::test]

@@ -177,6 +177,16 @@ impl SettlementRepository for FakeFinance {
             .collect())
     }
 
+    async fn open_partner_credits(&self, company_id: Uuid) -> Result<i64, RepositoryError> {
+        Ok(self
+            .state()
+            .partner_credits
+            .iter()
+            .filter(|credit| credit.company_id == company_id)
+            .map(|credit| credit.amount)
+            .sum())
+    }
+
     async fn find(
         &self,
         company_id: Uuid,

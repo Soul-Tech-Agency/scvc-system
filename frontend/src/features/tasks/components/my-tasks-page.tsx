@@ -18,7 +18,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { cn } from "@/lib/utils";
 
 import { MY_TASKS_PAGE_SIZE, useMyTasks, type Task } from "../api/tasks";
-import { NEW_TASK_PATH, taskHref } from "../lib/labels";
+import { NEW_TASK_PATH, NO_AREA_LABEL, taskHref } from "../lib/labels";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { TaskStatusDialogs, type RenderPurchaseNotice, type StatusAction } from "./task-status-dialogs";
 import { WorkItemCard } from "./work-item-card";
@@ -59,7 +59,7 @@ export function groupTasks(tasks: readonly Task[]): { id: GroupId; title: string
 }
 
 function contextLine(task: Task): string {
-  return [`nº ${task.number}`, task.area.name, task.sector?.name].filter(Boolean).join(" · ");
+  return [`nº ${task.number}`, task.area?.name ?? NO_AREA_LABEL, task.sector?.name].filter(Boolean).join(" · ");
 }
 
 function nextStep(task: Task): "start" | "conclude" | null {

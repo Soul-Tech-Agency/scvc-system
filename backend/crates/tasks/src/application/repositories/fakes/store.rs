@@ -157,7 +157,7 @@ impl FakeStore {
                 .record_of()
                 .task_id()
                 .and_then(|task_id| self.task(task_id))
-                .map(|task| task.area_id()),
+                .and_then(|task| task.area_id()),
         }
     }
 
@@ -510,7 +510,7 @@ fn matches_task(task: &Task, filter: &TaskFilter) -> bool {
         && filter.situation.is_none_or(|situation| {
             task.reading(filter.today).map(|reading| reading.situation) == Some(situation)
         })
-        && filter.area_id.is_none_or(|id| task.area_id() == id)
+        && filter.area_id.is_none_or(|id| task.area_id() == Some(id))
         && filter
             .sector_id
             .is_none_or(|id| task.sector_id() == Some(id))
@@ -1028,7 +1028,7 @@ mod tests {
             title_text: "Fixar a escada",
             description: None,
             notes: None,
-            area_id: Uuid::now_v7(),
+            area_id: Some(Uuid::now_v7()),
             sector_id: None,
             requester_id: world.ana,
             rules: &RESPONSIBLES,

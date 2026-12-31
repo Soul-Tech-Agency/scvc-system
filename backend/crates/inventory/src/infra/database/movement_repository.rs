@@ -4619,6 +4619,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(indexes, before_indexes);
+        migrator.undo(&pool, 20261104100000).await.unwrap();
         let check: String = sqlx::query_scalar(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint
              WHERE conrelid = 'inventory.stock_balances'::regclass

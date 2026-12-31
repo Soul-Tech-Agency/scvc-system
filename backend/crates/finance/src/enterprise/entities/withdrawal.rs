@@ -100,6 +100,9 @@ pub struct Withdrawal {
     partner_contract: Option<PartnerContractLink>,
     waiver: WithdrawalWaiverAllocations,
     fee_exemption: Option<FeeExemption>,
+    /// EST-18, written only by the next version: the grams that were his; the rest pays no fee.
+    /// `None` means the whole quantity.
+    covered_quantity: Option<i64>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -132,6 +135,7 @@ pub struct WithdrawalRecord {
     pub waived_quantity: i64,
     pub waived_by_service_contract_id: Option<Uuid>,
     pub fee_exemption: Option<FeeExemption>,
+    pub covered_quantity: Option<i64>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -164,6 +168,7 @@ impl Withdrawal {
             partner_contract: None,
             waiver: WithdrawalWaiverAllocations::empty(),
             fee_exemption: None,
+            covered_quantity: None,
             version: 0,
             created_at: Utc::now(),
         })
@@ -171,8 +176,14 @@ impl Withdrawal {
 
     pub fn restore(record: WithdrawalRecord) -> Result<Self, DomainError> {
         check_quantity(record.quantity)?;
-        let waiver =
-            WithdrawalWaiverAllocations::restore(record.waiver_allocations, record.quantity)?;
+        let covered = record.covered_quantity.unwrap_or(record.quantity);
+        if !(0..=record.quantity).contains(&covered) {
+            return Err(DomainError::Invalid {
+                field: "covered_quantity",
+                message: "A quantidade coberta gravada não bate com a retirada.".to_string(),
+            });
+        }
+        let waiver = WithdrawalWaiverAllocations::restore(record.waiver_allocations, covered)?;
         let first = waiver.active().first().map(Allocation::target_id);
         let waived: i64 = waiver.active().iter().map(Allocation::quantity).sum();
         if waived != record.waived_quantity || first != record.waived_by_service_contract_id {
@@ -203,6 +214,7 @@ impl Withdrawal {
             partner_contract: record.partner_contract,
             waiver,
             fee_exemption: record.fee_exemption,
+            covered_quantity: record.covered_quantity,
             version: record.version,
             created_at: record.created_at,
         })
@@ -277,7 +289,7 @@ impl Withdrawal {
     }
 
     pub fn charged_quantity(&self) -> i64 {
-        self.quantity - self.waived_quantity()
+        self.covered_quantity.unwrap_or(self.quantity) - self.waived_quantity()
     }
 
     pub fn version(&self) -> i64 {
@@ -690,8 +702,31 @@ mod tests {
             waived_quantity: withdrawal.waived_quantity(),
             waived_by_service_contract_id: withdrawal.waived_by_service_contract_id(),
             fee_exemption: withdrawal.fee_exemption(),
+            covered_quantity: withdrawal.covered_quantity,
             version: 0,
             created_at: withdrawal.created_at(),
+        }
+    }
+
+    #[test]
+    fn the_covered_quantity_of_the_next_version_is_kept_and_the_fee_values_only_it() {
+        let covering = |covered: i64| {
+            let mut record = record_of(&withdrawal());
+            record.covered_quantity = Some(covered);
+            Withdrawal::restore(record)
+        };
+        let mut partly = covering(240 * SACK).unwrap();
+        let mut never_his = covering(0).unwrap();
+
+        partly.charge_fee(200).unwrap();
+        never_his.charge_fee(200).unwrap();
+
+        assert_eq!(partly.covered_quantity, Some(240 * SACK));
+        assert_eq!(partly.charged_quantity(), 240 * SACK);
+        assert_eq!(partly.charge().unwrap().value(), 240 * 200);
+        assert_eq!(never_his.charge().unwrap().value(), 0);
+        for wrong in [-1, 300 * SACK + 1] {
+            assert!(covering(wrong).is_err(), "{wrong}");
         }
     }
 

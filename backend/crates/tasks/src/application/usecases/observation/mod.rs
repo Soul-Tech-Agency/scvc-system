@@ -112,11 +112,11 @@ async fn open_task(
     opening: Opening<'_>,
 ) -> Result<TaskToNumber, UseCaseError> {
     let company_id = actor.company_id();
-    let area_id = opening
-        .sector
-        .map(Sector::area_id)
-        .or(opening.record_task.map(Task::area_id))
-        .ok_or_else(|| invalid("sector_id", "Escolha o setor."))?;
+    let area_id = match (opening.sector, opening.record_task) {
+        (Some(sector), _) => Some(sector.area_id()),
+        (None, Some(task)) => task.area_id(),
+        (None, None) => return Err(invalid("sector_id", "Escolha o setor.")),
+    };
     let today = today();
     let choice = responsibles::choice(
         opening.action.responsibles.clone(),

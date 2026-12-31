@@ -81,6 +81,16 @@ describe("TicketCorrectionPage of a manual ticket", () => {
     ]);
   });
 
+  it("corrects a ticket the next version left waiting for approval, without relaunching it", async () => {
+    serveTicket(aManualTicket({ stock_status: "rejected", stock_rejection: "awaiting_approval" }));
+    renderPage(<TicketCorrectionPage id={MANUAL_TICKET_ID} />);
+
+    expect(await screen.findByText(/^Este ticket manual espera a aprovação de um responsável\./)).toBeInTheDocument();
+    expect(screen.queryByText(/relance o ticket/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar correção" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /relançar/i })).not.toBeInTheDocument();
+  });
+
   it("refuses a source document above 60 characters", async () => {
     serveTicket(aManualTicket({ stock_status: "reverted" }));
     const bodies = capturePatch();
