@@ -113,7 +113,7 @@ pub struct SheetDayData {
     /// `minutes` less `expected_minutes`; `null` too while the day isn't over: today, a coming day, or an Entrada in progress
     #[schema(required = true)]
     difference_minutes: Option<i64>,
-    /// `missing`: hours expected and no punch, on a day already over; an absence comes before a holiday
+    /// `missing`: hours expected and no punch, on a day already over; an absence comes before a holiday, but `justified_absence` and `absence` skip a day that expects 0
     #[schema(required = true)]
     situation: Option<DaySituationData>,
     /// The absence that covers the day, one of `absences`
@@ -687,7 +687,7 @@ pub async fn notices(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The month is already closed (`month_already_closed`), or was closed or punched at the same time (`conflict`); close again", body = ErrorBody),
+        (status = 409, description = "The month is already closed (`month_already_closed`), or it was closed, or a punch, a schedule or an absence changed, at the same time (`conflict`); close again", body = ErrorBody),
         (status = 422, description = "The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check, confirmed or not (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

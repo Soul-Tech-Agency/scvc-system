@@ -32,6 +32,7 @@ An employee is a person who works for the company: registered (CLT), PJ (a contr
   - On `admitted_on`, with the rehire's message. Examples: an admission moved back into an earlier record's period, or a register for a partner whose terminated record ends on or after the new admission.
   - On `terminated_on`, "O desligamento não pode passar da admissão do vínculo seguinte desta pessoa.". Examples: a termination moved past the next record's admission, or a termination undone (`terminated_on: null`) while a later record exists.
   - A register while the partner has a record without `terminated_on` still answers `employee_exists`.
+- **A closed month keeps its sheet:** an admission, a termination (set, moved or undone) or a change of kind that would change what a closed month shows is refused (`month_closed`), and so is removing him with a closed month; see `docs/expected-hours.md`.
 - A removed member keeps his link: it gives nothing, because the access is the membership. A removed or purged partner leaves the employee with `partner_name` `null`.
 - **The link also makes him a task responsible** (ADR 0021, Delta 2 L1): the account linked to a partner's **current** employee record sees and moves the tasks that have that employee as a responsible, and has them in Minhas tarefas (`tasks`, through `find_employee_people` in `docs/integration.md`). Unlinking, a termination that has passed, or a removal takes that away. A link on a terminated, removed, or not yet admitted record gives nothing.
 
@@ -86,8 +87,8 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 | update | owner or `employee:update` | not `kind` (an unknown field, 400 `bad_request`); `job_title`, `admitted_on`, `notes`, `expected_to_punch` (`null` follows the kind again), `cost_center_id` (`null` leaves no sector), `user_id` (link another account, or `null` to unlink; a change needs `time_punch:update` too), and `terminated_on: null` (undo a termination); see Employee |
 | terminate | owner or `employee:update` | `TerminateEmployeeUseCase`: sets `terminated_on`; see Terminating; withdraws the salary months after the one that pays the termination month |
 | change_kind | owner or `employee:update` + `employee:create` | `ChangeEmployeeKindUseCase`; a new `Registrado` or `PJ` also needs `employee_payment:read` + `employee_payment:create`; see Changing the kind |
-| remove | owner or `employee:delete` | only while he has no punch (`DomainError::Rule` with code `employee_has_records`); for an employee registered by mistake; one who left is terminated, not removed; withdraws every unpaid salary month |
-| purge | owner only | same rule as `remove`; also works on a removed employee; refused while a salary month is pending, launched or being canceled (`employee_has_salary_launches`: remove him first) |
+| remove | owner or `employee:delete` | only while he has no punch and no closed month (`DomainError::Rule` with code `employee_has_records`); for an employee registered by mistake; one who left is terminated, not removed; withdraws every unpaid salary month |
+| purge | owner only | only while he has no punch, as `remove`, but a closed month doesn't hold it; also works on a removed employee; refused while a salary month is pending, launched or being canceled (`employee_has_salary_launches`: remove him first) |
 | salary preview, salary launches | see `docs/salary.md` | |
 
 ## Routes
@@ -110,6 +111,8 @@ The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `PO
 | `employee_already_ended` | 422 | Este funcionário já tem data de desligamento. Desfaça o desligamento para mudar o tipo. | `change_kind` of a record with `terminated_on` |
 | `invalid` (`starts_on`) | 422 | names the day or the month | `change_kind` with a date outside the rules of Changing the kind |
 | `employee_has_records` | 422 | O funcionário já tem marcações de ponto. Use Desligar. | `remove` or `purge` of an employee with punches |
+| `employee_has_records` | 422 | O ponto de {mm/aaaa} deste funcionário está fechado. Use Desligar, ou peça ao dono para reabrir o mês. | `remove` of an employee with a closed month; the last one |
+| `month_closed` | 422 | O ponto de {mm/aaaa} já está fechado, e esta alteração mudaria o que ele mostra. Escolha outra data ou peça ao dono para reabrir o mês. | `update`, `terminate` or `change_kind` with a date that would change a closed month; the last one |
 | `employee_has_salary_launches` | 422 | Remova o funcionário antes: isso cancela os salários lançados ainda não pagos. | `purge` while a salary month is `requested`, `launched` or `withdrawing` |
 | `category_kind_mismatch` | 422 | Escolha uma categoria de despesa. | a salary category of kind `income` |
 | `invalid` (`salary`, `pay_day`, `salary_category_id`) | 422 | see `docs/salary.md` | the salary fields |

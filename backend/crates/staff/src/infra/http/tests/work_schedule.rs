@@ -139,6 +139,63 @@ async fn refuses_with_a_code_what_cannot_be_saved(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_closed_month_refuses_the_dates_and_the_removal_that_would_change_its_sheet(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let month = last_month();
+    let (first_day, last_day) = (month.first_day(), month.last_day());
+    let (saved, _) = set(&api, As::Owner, jose, &first_day.to_string()).await;
+    let close = format!("/employees/{jose}/time-sheets/{}/close", month.label());
+    let signed = json!({ "signed_on": days_ago(0) });
+    let (closed, answer) = api.owner(Method::POST, &close, Some(signed)).await;
+    assert_eq!(
+        (saved, closed),
+        (StatusCode::OK, StatusCode::OK),
+        "{answer}"
+    );
+
+    let employee = format!("/employees/{jose}");
+    let terminate = format!("{employee}/terminate");
+    let change_kind = format!("{employee}/change-kind");
+    let named = first_day.format("%m/%Y").to_string();
+    for (method, uri, body, code) in [
+        (
+            Method::PATCH,
+            &employee,
+            Some(json!({ "admitted_on": first_day + Duration::days(1) })),
+            "month_closed",
+        ),
+        (
+            Method::POST,
+            &terminate,
+            Some(json!({ "terminated_on": last_day - Duration::days(1) })),
+            "month_closed",
+        ),
+        (
+            Method::POST,
+            &change_kind,
+            Some(json!({ "kind": "day_laborer", "starts_on": last_day })),
+            "month_closed",
+        ),
+        (Method::DELETE, &employee, None, "employee_has_records"),
+    ] {
+        let (status, answer) = api.owner(method, uri, body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], code, "{answer}");
+        let message = answer["error"]["message"].as_str().unwrap();
+        assert!(message.contains(&named), "{message}");
+    }
+
+    let on_the_last_day = json!({ "terminated_on": last_day });
+    let (status, answer) = api
+        .owner(Method::POST, &terminate, Some(on_the_last_day))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+#[sqlx::test(migrations = false)]
 async fn only_who_adjusts_the_punches_sets_and_removes_and_another_company_finds_nobody(
     pool: PgPool,
 ) {

@@ -33,7 +33,7 @@ Whole days in a row, with what a person says about them. **Nothing else is asked
 
 `ExpectedHours::of_month` answers, for each day:
 
-- nothing (`null`) without a schedule in force, before the admission, or after the termination;
+- nothing (`null`) without a schedule in force, before the admission, or after the termination. Out of the employment an absence doesn't count either: vacation from 19/10 to 30/10 with the last day on 23/10 is 5 days, while the month's `absences` keep the whole record;
 - 0 on a national holiday (`shared_kernel::calendar::national_holidays`: no Carnival, Corpus Christi, or city holiday), on vacation, and on a day off;
 - the weekday's minutes otherwise, "Falta" and "Falta justificada" included.
 
@@ -41,15 +41,19 @@ The sheet compares it with the punches (`SheetDay`, `TimeSheet::totals`):
 
 - **A day is over** when it is before Brasília's today and no Entrada of it is in progress. Before that it has no difference.
 - **Difference:** the day's worked minutes less the expected ones, with no rounding. An incomplete day counts its closed pairs, and a night shift counts on the day of its Entrada, as in the hours.
-- **Situation,** the first that applies: the kind of the absence that covers the day, coming days and days without a schedule included; `holiday`; `missing` ("Sem marcação"): a day over that expects hours and has no punch, a disregarded one apart.
-- **Totals:** until the last day before the first one not over, `null` when nothing was expected and no absence was registered until then. The hours sum only the days with expected hours, so the difference is always worked less expected, and are `null` when there are only absences; `total_minutes` stays the whole month's. The days of each situation are counted one by one, Sundays included.
+- **Situation,** the first that applies: the kind of the absence that covers the day, coming days and days without a schedule included, except "Falta" and "Falta justificada" on a day that expects 0 (a Sunday, a holiday); `holiday`; `missing` ("Sem marcação"): a day over that expects hours and has no punch, a disregarded one apart.
+- **Totals:** until the last day before the first one not over, `null` when nothing was expected and no absence was registered until then. The hours sum only the days with expected hours, so the difference is always worked less expected, and are `null` when there are only absences; `total_minutes` stays the whole month's. The days of each situation are counted one by one, so vacation and days off count their Sundays.
 
 ## A closed month keeps its numbers
 
 - **A schedule** is refused (`month_closed`), set or removed, when a day of a closed month would expect something else, and accepted when none would, whatever the first day. The message has the latest month that would change and the first day after every closed one.
 - **An absence** is refused (`month_closed`), registered or removed, with any day in a closed month.
+- **The employee's dates**, changed by an admission, a termination (set, moved or undone) or "Mudar tipo", are refused (`month_closed`) when a day of a closed month would expect something else or gain or lose an absence, and accepted when none would.
+- **Removing him** is refused with any closed month (`employee_has_records`): his signed sheet would no longer open.
 
-Every write locks the employee's row and compares his closed months, schedules and absences with the ones the check read: a difference is a 409 `conflict`.
+Both messages are in `docs/employees.md`. The check is `keep_closed_months`, under the lock of his row.
+
+Every write of a schedule or an absence locks the employee's row and compares his closed months, schedules and absences with the ones the check read: a difference is a 409 `conflict`. So does the closing with the punches, schedules and absences of the sheet it checked (`SheetRead`).
 
 ## Usecases and routes
 

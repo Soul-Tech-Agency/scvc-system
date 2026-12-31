@@ -1,15 +1,19 @@
 use async_trait::async_trait;
 use chrono::{NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{RepositoryError, outbox};
+use shared_kernel::{RepositoryError, UseCaseError, outbox};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::{absence_repository, check_closed_months, conflict, corrupt, lock_employee};
+use super::{
+    absence_repository, check_closed_months, closed_months, conflict, corrupt, lock_employee,
+};
 use crate::application::repositories::traits::work_schedule_repository::{
     ExpectedHoursRead, WorkScheduleRepository,
 };
+use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::work_schedule::WorkSchedule;
+use crate::enterprise::value_objects::expected_hours;
 
 pub struct PgWorkScheduleRepository {
     pool: PgPool,
@@ -21,7 +25,7 @@ impl PgWorkScheduleRepository {
     }
 }
 
-async fn of_employees(
+pub(super) async fn of_employees(
     executor: impl PgExecutor<'_>,
     company_id: Uuid,
     employee_ids: &[Uuid],
@@ -58,6 +62,20 @@ pub(super) async fn lock_and_check(
     if absence_repository::of_employees(&mut *conn, company_id, &ids).await? != read.absences {
         return Err(conflict("staff.absences"));
     }
+    Ok(())
+}
+
+/// For a change of his record, `before` read under the lock of his row.
+pub(super) async fn keep_closed_months(
+    conn: &mut PgConnection,
+    before: &Employee,
+    after: &Employee,
+) -> Result<(), UseCaseError> {
+    let (company_id, ids) = (after.company_id(), [after.id()]);
+    let closed = closed_months(conn, company_id, after.id()).await?;
+    let schedules = of_employees(&mut *conn, company_id, &ids).await?;
+    let absences = absence_repository::of_employees(&mut *conn, company_id, &ids).await?;
+    expected_hours::keep_closed_months(before, after, &schedules, &absences, &closed)?;
     Ok(())
 }
 
@@ -135,11 +153,8 @@ impl WorkScheduleRepository for PgWorkScheduleRepository {
 mod tests {
     use super::*;
     use crate::application::repositories::traits::employee_repository::EmployeeRepository;
-    use crate::application::repositories::traits::time_sheet_closing_repository::{
-        PunchesRead, TimeSheetClosingRepository,
-    };
+    use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
     use crate::application::usecases::fixtures::{FULL_WEEK, World};
-    use crate::enterprise::entities::employee::Employee;
     use crate::infra::database::employee_repository::PgEmployeeRepository;
     use crate::infra::database::testing::{action, actions, migrate};
     use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
@@ -270,15 +285,13 @@ mod tests {
         let open = pg.read(jose).await;
         pg.world.close_month(jose, "2026-10");
         let closing = pg.world.store.closings().remove(0);
-        PgTimeSheetClosingRepository::new(pool.clone())
-            .register(
-                &closing,
-                PunchesRead {
-                    count: 0,
-                    versions: 0,
-                },
-                &action(closing.id()),
-            )
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = closings
+            .sheet_read(pg.world.company_id, jose.id())
+            .await
+            .unwrap();
+        closings
+            .register(&closing, read, &action(closing.id()))
             .await
             .unwrap();
         assert!(!pg.save(&november, &open).await);

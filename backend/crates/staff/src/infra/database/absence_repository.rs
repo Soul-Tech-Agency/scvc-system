@@ -157,6 +157,7 @@ mod tests {
     use crate::enterprise::entities::employee::Employee;
     use crate::enterprise::value_objects::month::Month;
     use crate::infra::database::employee_repository::PgEmployeeRepository;
+    use crate::infra::database::lock_employee;
     use crate::infra::database::testing::{action, actions, migrate};
 
     struct Pg {
@@ -304,6 +305,50 @@ mod tests {
         assert!(!pg.remove(&vacation, &reopened_since).await);
         assert_eq!(pg.read(jose).await.absences, [vacation]);
         assert!(pg.remove(&vacation, &pg.read(jose).await).await);
+    }
+
+    async fn until_two_wait(pool: &PgPool) {
+        for _ in 0..200 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if waiting == 2 {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the two never waited for the employee's row");
+    }
+
+    /// Both were checked before either was saved: his row's lock puts one after the other.
+    #[sqlx::test(migrations = false)]
+    async fn two_absences_of_one_day_sent_at_once_save_one(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let world = &pg.world;
+        let jose = &world.jose;
+        let read = pg.read(jose).await;
+        let vacation = world.absence(jose, "vacation", "2026-10-19", "2026-10-30");
+        let day_off = world.absence(jose, "day_off", "2026-10-19", "2026-10-19");
+        let mut held = pool.begin().await.unwrap();
+        lock_employee(&mut held, world.company_id, jose.id())
+            .await
+            .unwrap();
+
+        let (first, second, ()) = tokio::join!(
+            pg.register(&vacation, &read),
+            pg.register(&day_off, &read),
+            async {
+                until_two_wait(&pool).await;
+                held.rollback().await.unwrap();
+            }
+        );
+
+        assert_ne!(first, second);
+        assert_eq!(pg.read(jose).await.absences.len(), 1);
     }
 
     #[sqlx::test(migrations = false)]

@@ -124,10 +124,15 @@ impl SheetDay {
         self.expected.absence.map(|(id, _)| id)
     }
 
-    /// An absence comes before a holiday: a person registered it.
+    /// An absence comes before a holiday: a person registered it. "Falta" and "Falta justificada"
+    /// are said only of a day the person would work.
     pub fn situation(&self) -> Option<DaySituation> {
         let expects = self.expected.minutes.is_some_and(|expected| expected > 0);
-        if let Some((_, kind)) = self.expected.absence {
+        let absence = self
+            .expected
+            .absence
+            .filter(|(_, kind)| kind.expects_nothing() || self.expected.minutes != Some(0));
+        if let Some((_, kind)) = absence {
             Some(kind.into())
         } else if self.expected.holiday {
             Some(DaySituation::Holiday)
@@ -459,6 +464,22 @@ mod tests {
             totals.situations,
             BTreeMap::from([(DaySituation::Absence, 2)])
         );
+    }
+
+    #[test]
+    fn a_falta_is_counted_only_on_the_days_that_expect_hours() {
+        for kind in [AbsenceKind::Absence, AbsenceKind::JustifiedAbsence] {
+            let absences = [absence(kind, 9, 12)];
+
+            let sheet = october_with(Some("2026-10-01"), &absences, &[], "2026-10-13T09:00:00");
+
+            let situations = sheet.totals().unwrap().situations;
+            assert_eq!(situations.get(&DaySituation::from(kind)), Some(&2));
+            assert_eq!(situations.get(&DaySituation::Holiday), Some(&1));
+            let sunday = day(&sheet, "2026-10-11");
+            assert_eq!(sunday.situation(), None);
+            assert_eq!(sunday.absence_id(), Some(absences[0].id()));
+        }
     }
 
     #[test]

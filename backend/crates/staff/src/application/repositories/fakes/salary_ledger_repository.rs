@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
-use shared_kernel::{Actor, Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::employee_repository::clashes;
@@ -12,6 +12,7 @@ use crate::application::repositories::traits::salary_ledger_repository::{
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
+use crate::enterprise::value_objects::expected_hours::keep_closed_months;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary_history::SalaryHistory;
 use crate::enterprise::value_objects::salary_stops::SalaryStops;
@@ -67,6 +68,24 @@ impl FakeStore {
                     && stored.partner_id() == employee.partner_id()
             })
             .collect()
+    }
+
+    fn check_closed_months(
+        &self,
+        stored: &Employee,
+        employee: &Employee,
+    ) -> Result<(), DomainError> {
+        let mut schedules = self.schedules();
+        schedules.retain(|schedule| schedule.employee_id() == employee.id());
+        let mut absences = self.absences();
+        absences.retain(|absence| absence.employee_id() == employee.id());
+        keep_closed_months(
+            stored,
+            employee,
+            &schedules,
+            &absences,
+            &self.open_months(employee.id()),
+        )
     }
 
     pub(super) fn run(
@@ -178,6 +197,7 @@ impl SalaryLedgerRepository for FakeStore {
             }) else {
                 return Err(conflict("staff.employees").into());
             };
+            self.check_closed_months(&employees[index], employee)?;
             let mut saved = employee.clone();
             saved.mark_saved();
             let previous = std::mem::replace(&mut employees[index], saved.clone());
@@ -217,6 +237,7 @@ impl SalaryLedgerRepository for FakeStore {
             }) else {
                 return Err(conflict("staff.employees").into());
             };
+            self.check_closed_months(stored, ended.employee)?;
             *stored = ended.employee.clone();
             stored.mark_saved();
             let saved = stored.clone();
