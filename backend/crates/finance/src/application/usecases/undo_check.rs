@@ -105,6 +105,22 @@ pub async fn check_undo(
     actor: &Actor,
     targets: &UndoTargets,
 ) -> Result<UndoAccounts, UseCaseError> {
+    let mut accounts = check_operations(repositories, actor, targets).await?;
+    for movement_id in &targets.movement_ids {
+        match of_movement(repositories, notes, actor, *movement_id).await? {
+            Ok(free) => accounts.titles.extend(free),
+            Err(title) => return Err(refusal(repositories, actor, &title).await),
+        }
+    }
+    Ok(accounts)
+}
+
+/// `check_undo` without the movements, which are the ones that ask for a fiscal note.
+pub async fn check_operations(
+    repositories: &Repositories,
+    actor: &Actor,
+    targets: &UndoTargets,
+) -> Result<UndoAccounts, UseCaseError> {
     let company_id = actor.company_id();
     let (input_purchase, bought) = check_input_purchase(repositories, actor, targets).await?;
     refuse_closed_competence(repositories, company_id, &targets.purchase_ids).await?;
@@ -140,12 +156,6 @@ pub async fn check_undo(
         give_back(repositories, actor, &mut titles).await?;
         if let Some(title) = titles.iter().find(|title| title.has_settlements()) {
             return Err(refusal(repositories, actor, title).await);
-        }
-    }
-    for movement_id in &targets.movement_ids {
-        match of_movement(repositories, notes, actor, *movement_id).await? {
-            Ok(free) => accounts.extend(free),
-            Err(title) => return Err(refusal(repositories, actor, &title).await),
         }
     }
     Ok(UndoAccounts {
@@ -230,7 +240,7 @@ async fn check_input_purchase(
     Ok((Some(hold), Some(purchase)))
 }
 
-async fn live_receipts(
+pub async fn live_receipts(
     repositories: &Repositories,
     purchase: &InputPurchase,
 ) -> Result<Vec<InputReceipt>, UseCaseError> {

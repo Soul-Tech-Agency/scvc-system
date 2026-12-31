@@ -32414,6 +32414,132 @@
         ]
       }
     },
+    "/input-purchases/{id}/undo": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_purchase_undo",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The input purchase's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoInputPurchaseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The purchase nothing came of, undone: its bills are reversed on today's date. One with goods in the stock is undone by one of its entries, in `POST /movements/{id}/reverse`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `movement:create` or `input_purchase:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such input purchase in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The purchase changed since `version`, or at the same time (`conflict`); the stock has its goods, or they are on their way (`input_purchase_awaiting_stock`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason`; already undone (`input_purchase_not_waiting`); the month of the purchase, or today's, is closed (`period_closed`); one of its bills has a payment (`title_has_settlements`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/integration-keys": {
       "get": {
         "tags": [
@@ -141644,6 +141770,29 @@
               "null"
             ],
             "example": "A venda digitada era de outra carga"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UndoInputPurchaseBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why, with line breaks if wanted",
+            "example": "Pedido registrado duas vezes",
+            "maxLength": 10000,
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The purchase's current `version`",
+            "example": 0
           }
         },
         "additionalProperties": false

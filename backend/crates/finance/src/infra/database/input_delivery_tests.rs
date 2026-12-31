@@ -18,11 +18,22 @@ use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasons
 use crate::application::usecases::input_purchase::get::{
     GetInputPurchaseRequest, GetInputPurchaseResponse, GetInputPurchaseUseCase,
 };
+use crate::application::usecases::input_purchase::reject_receipt::{
+    RejectInputReceiptRequest, RejectInputReceiptUseCase,
+};
+use crate::application::usecases::input_purchase::undo::{
+    UndoInputPurchaseRequest, UndoInputPurchaseUseCase,
+};
+use crate::application::usecases::settlement::register::{
+    RegisterSettlementRequest, RegisterSettlementUseCase,
+};
 use crate::application::usecases::undo_check::{
     UndoAccounts, UndoTargets, UndoneInputPurchase, check_undo,
 };
 use crate::enterprise::entities::input_delivery::{Delivered, Deliveries, InputDelivery};
 use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE: &str = "20270317100000";
 const DOWN: &str =
@@ -550,6 +561,112 @@ async fn a_forgotten_supplier_loses_the_reasons_of_his_own_purchases_only(pool: 
         [gone.clone(), gone.clone(), None, gone, None]
     );
     assert_eq!(reasons(&pool, others).await, kept);
+}
+
+async fn undo_by_id(docs: &Docs, id: Uuid) -> Result<GetInputPurchaseResponse, UseCaseError> {
+    UndoInputPurchaseUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+        .handle(
+            &docs.owner(),
+            UndoInputPurchaseRequest {
+                id,
+                version: 0,
+                reason: "Pedido repetido".to_string(),
+            },
+        )
+        .await
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_undos_of_a_purchase_nothing_came_of_one_is_refused(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+
+    let (first, second) = tokio::join!(
+        Box::pin(undo_by_id(&docs, id)),
+        Box::pin(undo_by_id(&docs, id))
+    );
+
+    assert_ne!(first.is_ok(), second.is_ok());
+    assert_eq!(undos_told(&pool, "finance.input_purchase.undo").await, 1);
+    let answer = got(&docs, &docs.owner(), id).await;
+    let undone = answer.data.undone().unwrap();
+    assert!(undone.by.is_some());
+    assert_eq!(undone.reason.as_deref(), Some("Pedido repetido"));
+    assert_eq!(answer.data.version(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_an_undo_and_a_payment_at_the_same_time_one_is_refused(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    let bill = docs
+        .title_with(
+            TitleKind::Payable,
+            &docs.expense,
+            TitleOrigin::InputPurchase(id),
+        )
+        .await;
+    let settle = RegisterSettlementUseCase::new(docs.repositories.clone(), docs.kit.ports.clone());
+    let owner = docs.owner();
+    let payment = settle.handle(
+        &owner,
+        RegisterSettlementRequest {
+            card_id: None,
+            installments: None,
+            retry: None,
+            title_id: bill.id(),
+            version: Some(bill.version()),
+            installment_number: 1,
+            account_id: docs.account.id(),
+            amount: 100_000,
+            interest: 0,
+            discount: 0,
+            settled_on: date("2026-10-12"),
+        },
+    );
+
+    let (undone, paid) = tokio::join!(Box::pin(undo_by_id(&docs, id)), Box::pin(payment));
+
+    assert_ne!(undone.is_ok(), paid.is_ok());
+    let answer = got(&docs, &docs.owner(), id).await;
+    assert_eq!(answer.data.is_undone(), undone.is_ok());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_receipt_the_stock_refused_is_missing_again(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    let receipt = receive(&docs, id, 1_000_000, 0, 333_333).await;
+    let usecase = RejectInputReceiptUseCase::new(docs.repositories.clone());
+
+    for _ in 0..2 {
+        usecase
+            .handle(
+                &docs.system(),
+                RejectInputReceiptRequest {
+                    input_purchase_id: id,
+                    input_receipt_id: receipt,
+                    code: "product_not_found".to_string(),
+                    inbox: inbox("finance.InputReceiptRejected"),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let answer = got(&docs, &docs.owner(), id).await;
+    let undone = answer.deliveries.receipts[0].undone.as_ref().unwrap();
+    assert_eq!(undone.by, None);
+    assert_eq!(
+        undone.reason.as_deref(),
+        Some("O estoque não pôde dar entrada neste recebimento.")
+    );
+    assert_eq!(answer.data.version(), 1);
+    assert_eq!(
+        Delivered::of(&answer.data, &answer.deliveries).delivery,
+        Some(InputDelivery::Awaiting)
+    );
+    assert_eq!(undos_told(&pool, "finance.input_receipt.reject").await, 1);
 }
 
 #[sqlx::test(migrations = false)]

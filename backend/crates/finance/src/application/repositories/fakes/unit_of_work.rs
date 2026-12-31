@@ -5,6 +5,7 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::idempotency::CLAIMED;
 use uuid::Uuid;
 
+use crate::enterprise::entities::input_delivery::InputUndo;
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 
 use super::contract_repository::{highest_sequence, people_of};
@@ -1096,6 +1097,20 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
         &changes.input_purchases,
         "input_purchases"
     );
+    for undone in &changes.undone_receipts {
+        let live = state
+            .input_deliveries
+            .get(&undone.input_purchase_id)
+            .is_some_and(|deliveries| {
+                deliveries
+                    .receipts
+                    .iter()
+                    .any(|receipt| receipt.id == undone.id && receipt.undone.is_none())
+            });
+        if !live {
+            return Err(conflict("input_receipts"));
+        }
+    }
     check_versions!(
         state.employee_payments,
         &changes.employee_payments,
@@ -1554,6 +1569,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.company_withdrawals.is_empty()
             || !changes.withdrawals.is_empty()
             || !changes.input_purchases.is_empty()
+            || !changes.undone_receipts.is_empty()
             || !changes.employee_payments.is_empty()
             || !changes.freights.is_empty()
             || !changes.brokerages.is_empty()
@@ -1628,6 +1644,7 @@ impl UnitOfWork for FakeFinance {
             unsettled_titles: _,
             withdrawals,
             input_purchases,
+            undone_receipts,
             employee_payments,
             freights,
             withholding_taxes,
@@ -2035,6 +2052,24 @@ impl UnitOfWork for FakeFinance {
         }
         apply_versioned!(state.withdrawals, withdrawals);
         apply_versioned!(state.input_purchases, input_purchases);
+        for undone in undone_receipts {
+            if let Some(receipt) = state
+                .input_deliveries
+                .get_mut(&undone.input_purchase_id)
+                .and_then(|deliveries| {
+                    deliveries
+                        .receipts
+                        .iter_mut()
+                        .find(|receipt| receipt.id == undone.id)
+                })
+            {
+                receipt.undone = Some(InputUndo {
+                    at: Utc::now(),
+                    by: None,
+                    reason: Some(undone.reason.to_string()),
+                });
+            }
+        }
         apply_versioned!(state.employee_payments, employee_payments);
         for (salary_id, parts) in advance_carry.into_iter().flat_map(|carry| carry.parts) {
             for payment in &mut state.employee_payments {

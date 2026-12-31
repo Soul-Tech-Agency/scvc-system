@@ -773,6 +773,7 @@ fn every_catalog_writer_commits_through_the_period_lock() {
         ("account/register.rs", "period_lock::commit_opening("),
         ("account/update.rs", "period_lock::commit_opening("),
         ("input_purchase/register.rs", "period_lock::commit("),
+        ("input_purchase/undo.rs", "period_lock::commit("),
         ("employee_payment/register.rs", "period_lock::commit("),
         ("intercompany/register.rs", "counterparties.check("),
         ("intercompany/remove.rs", "counterparties.check("),

@@ -16,12 +16,10 @@ use crate::application::usecases::commercial::{
 };
 use crate::application::usecases::company_withdrawal;
 use crate::application::usecases::contract_advance::undo_deduction::give_back_deductions;
-use crate::application::usecases::freight::freight_json;
-use crate::application::usecases::input_purchase::input_purchase_json;
+use crate::application::usecases::input_purchase::undo::undo_purchase;
 use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::purchase::purchase_json;
-use crate::application::usecases::purchase_request_expense::input_purchase_changed;
 use crate::application::usecases::reversal::{caused_by_event, retire_undone, reversals_json};
 use crate::application::usecases::sale::automatic::{LOAD_TO_CONTRACT_ACTIVE, into_only_contract};
 use crate::application::usecases::sale::sale_json;
@@ -31,7 +29,6 @@ use crate::application::usecases::withdrawal::{of_the_same_ticket, withdrawal_js
 use crate::application::usecases::{
     Ports, Repositories, product_name, require_system, rule, system_category, withholding,
 };
-use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
@@ -53,7 +50,6 @@ const ACTION_SALE: &str = "finance.sale.apply_movement";
 const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
 const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
 const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
-const ACTION_FREIGHT: &str = "finance.freight.apply_movement";
 const ACTION_COMPANY_WITHDRAWAL: &str = "finance.company_withdrawal.apply_movement";
 
 /// The price a person typed for a sale by transfer: the movement comes from no grain-debt action
@@ -984,12 +980,6 @@ impl ApplyMovementUseCase {
         if stored.is_undone() {
             return Ok(MovementOutcome::Ignored);
         }
-        let title = title_of(
-            &self.repositories,
-            actor.company_id(),
-            TitleOrigin::InputPurchase(stored.id()),
-        )
-        .await?;
         let cause = caused_by_event(
             &self.repositories,
             actor.company_id(),
@@ -997,80 +987,17 @@ impl ApplyMovementUseCase {
             stored.purchased_on(),
         )
         .await?;
-        let freight_kept = self
-            .undo_carrier_freight(actor, &stored, cause, changes)
-            .await?;
-        let kept = undo_title(title, cause, changes)?;
-        let mut purchase = stored.clone();
-        purchase.undo(kept);
-        changes.actions.push(
-            ActionPerformed::new(
-                actor,
-                ACTION_INPUT_PURCHASE,
-                "input_purchase",
-                purchase.id(),
-            )
-            .before(input_purchase_json(&stored))
-            .after(json!({
-                "input_purchase": input_purchase_json(&purchase),
-                "title_kept": kept,
-                "freight_kept": freight_kept,
-                "reversals": reversals_json(changes),
-            }))
-            .subject_ids([purchase.supplier_id()]),
-        );
-        if !kept {
-            changes
-                .events
-                .extend(input_purchase_changed(actor, &purchase, false));
-        }
-        changes.input_purchases.push(Stored::Changed(purchase));
-        Ok(MovementOutcome::InputPurchaseUndone(input_purchase_id))
-    }
-
-    /// Removes the freight a carrier was to be paid for, or tells that its payable has money and
-    /// both stay.
-    async fn undo_carrier_freight(
-        &self,
-        actor: &Actor,
-        purchase: &InputPurchase,
-        cause: ReversalCause,
-        changes: &mut Changes,
-    ) -> Result<bool, UseCaseError> {
-        let Some(freight_id) = purchase.freight_id() else {
-            return Ok(false);
-        };
-        let Some(stored) = self
-            .repositories
-            .freights
-            .find(actor.company_id(), freight_id)
-            .await?
-        else {
-            return Ok(false);
-        };
-        let title = title_of(
+        undo_purchase(
             &self.repositories,
-            actor.company_id(),
-            TitleOrigin::Freight(freight_id),
+            actor,
+            &stored,
+            cause,
+            ActionPerformed::new(actor, ACTION_INPUT_PURCHASE, "input_purchase", stored.id()),
+            "finance.freight.apply_movement",
+            changes,
         )
         .await?;
-        if undo_title(title, cause.because(ReversalReason::FreightUndone), changes)? {
-            return Ok(true);
-        }
-        let mut freight = stored.clone();
-        freight.remove();
-        changes.actions.push(
-            ActionPerformed::new(actor, ACTION_FREIGHT, "freight", freight_id)
-                .before(freight_json(&stored))
-                .after(json!({
-                    "freight": freight_json(&freight),
-                    "input_purchase_id": purchase.id(),
-                    "reversals": reversals_json(changes),
-                }))
-                .subject_ids([freight.carrier_id()]),
-        );
-        changes.freights.push(Stored::Changed(freight));
-        Ok(false)
+        Ok(MovementOutcome::InputPurchaseUndone(input_purchase_id))
     }
 }
 
@@ -1103,7 +1030,9 @@ mod tests {
         RemoveSettlementUseCase,
     };
     use crate::application::usecases::undo_check::{UndoTargets, check_undo};
-    use crate::enterprise::entities::input_purchase::{InputPurchaseDraft, InputPurchaseItem};
+    use crate::enterprise::entities::input_purchase::{
+        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
+    };
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;

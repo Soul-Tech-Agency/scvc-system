@@ -425,6 +425,7 @@ pub fn router(
         )
         .route("/input-purchases/alike", get(input_purchase::alike))
         .route("/input-purchases/{id}", get(input_purchase::get))
+        .route("/input-purchases/{id}/undo", post(input_purchase::undo))
         .route(
             "/employee-payments",
             post(employee_payment::register).get(employee_payment::list),
@@ -1194,6 +1195,7 @@ pub struct StatementsApiDoc;
         input_purchase::list,
         input_purchase::alike,
         input_purchase::get,
+        input_purchase::undo,
         contracts_totals::totals,
         harvest_position::position,
         harvest_closing::preview,
@@ -1559,6 +1561,7 @@ pub struct StatementsApiDoc;
         input_purchase::InputPurchaseItemBody,
         input_purchase::PaidFromBody,
         input_purchase::RegisterInputPurchaseBody,
+        input_purchase::UndoInputPurchaseBody,
         input_purchase::InputPurchaseItemData,
         input_purchase::InputUndoData,
         input_purchase::InputReceiptItemData,

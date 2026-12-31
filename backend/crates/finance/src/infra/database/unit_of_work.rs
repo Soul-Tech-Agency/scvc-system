@@ -39,6 +39,7 @@ use super::sharing_repository::{
 };
 use super::shortfall_charges;
 use super::title_repository::month_guides;
+use super::undo_hold::undo_receipts;
 use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
@@ -3768,6 +3769,16 @@ impl PgUnitOfWork {
         }
         for change in &changes.input_purchases {
             write_input_purchase(&mut tx, change).await?;
+        }
+        for undone in &changes.undone_receipts {
+            undo_receipts(
+                &mut tx,
+                (undone.company_id, undone.input_purchase_id),
+                &[undone.id],
+                None,
+                Some(undone.reason),
+            )
+            .await?;
         }
         for change in &changes.employee_payments {
             write_employee_payment(&mut tx, change).await?;

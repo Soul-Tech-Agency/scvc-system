@@ -257,6 +257,10 @@ impl InputPurchase {
         self.undone.as_ref()
     }
 
+    pub fn record_undo(&mut self, undone: InputUndo) {
+        self.undone = Some(undone);
+    }
+
     pub fn hide_undo_reason(&mut self) {
         if let Some(undone) = &mut self.undone {
             undone.reason = None;

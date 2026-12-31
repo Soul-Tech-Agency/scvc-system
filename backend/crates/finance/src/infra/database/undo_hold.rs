@@ -99,6 +99,32 @@ pub async fn hold_undo(
     Ok(())
 }
 
+/// `Conflict` when one of them was already undone.
+pub async fn undo_receipts(
+    conn: &mut PgConnection,
+    (company_id, input_purchase_id): (Uuid, Uuid),
+    ids: &[Uuid],
+    undone_by: Option<Uuid>,
+    reason: Option<&str>,
+) -> Result<(), RepositoryError> {
+    let undone = sqlx::query(
+        "UPDATE finance.input_receipts
+         SET undone_at = now(), undone_by = $4, undo_reason = $5
+         WHERE company_id = $1 AND input_purchase_id = $2 AND id = ANY($3) AND undone_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(input_purchase_id)
+    .bind(ids)
+    .bind(undone_by)
+    .bind(reason)
+    .execute(&mut *conn)
+    .await?;
+    if undone.rows_affected() != ids.len() as u64 {
+        return Err(conflict("input_receipts"));
+    }
+    Ok(())
+}
+
 /// A receipt undone with its whole purchase keeps no reason of its own: it is the purchase's.
 async fn record_input_undo(
     conn: &mut PgConnection,
@@ -122,22 +148,14 @@ async fn record_input_undo(
         CallerKind::User(id) => Some(id),
         _ => None,
     };
-    let undone: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE finance.input_receipts
-         SET undone_at = now(), undone_by = $4, undo_reason = $5
-         WHERE company_id = $1 AND input_purchase_id = $2 AND id = ANY($3) AND undone_at IS NULL
-         RETURNING id",
+    undo_receipts(
+        conn,
+        (company_id, hold.id),
+        &hold.receipt_ids,
+        undone_by,
+        hold.reason.as_deref().filter(|_| !hold.whole),
     )
-    .bind(company_id)
-    .bind(hold.id)
-    .bind(&hold.receipt_ids)
-    .bind(undone_by)
-    .bind(hold.reason.as_deref().filter(|_| !hold.whole))
-    .fetch_all(&mut *conn)
     .await?;
-    if undone.len() != hold.receipt_ids.len() {
-        return Err(conflict("input_receipts"));
-    }
     sqlx::query(
         "UPDATE finance.input_purchases
          SET version = version + 1,

@@ -1254,6 +1254,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     salary_deductions_exceed: "Os descontos passam do salário",
     title_has_settlements: "A conta já tem baixa",
     period_closed: "Mês fechado",
+    product_not_found: "Produto não encontrado",
     invalid: "Dados inválidos",
   },
   origin: {

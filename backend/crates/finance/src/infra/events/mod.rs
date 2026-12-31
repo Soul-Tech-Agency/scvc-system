@@ -2,6 +2,7 @@ mod company_purged;
 mod fiscal_note_changed;
 mod harvest_surplus_recorded;
 mod harvest_surplus_rejected;
+mod input_receipt_rejected;
 mod movement_registered;
 mod partner_purged;
 mod purchase_rejected;
@@ -33,6 +34,7 @@ use crate::application::usecases::employee_payment::scheduled_salary::{
 };
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::harvest_closing::apply_surplus_result::ApplyHarvestSurplusResultUseCase;
+use crate::application::usecases::input_purchase::reject_receipt::RejectInputReceiptUseCase;
 use crate::application::usecases::movement::apply::ApplyMovementUseCase;
 use crate::application::usecases::purchase::reject::RejectPurchaseUseCase;
 use crate::application::usecases::withholding_competence::refresh::RefreshCompetenceUseCase;
@@ -42,6 +44,7 @@ use company_purged::CompanyPurgedSubscriber;
 use fiscal_note_changed::FiscalNoteChangedSubscriber;
 use harvest_surplus_recorded::HarvestSurplusRecordedSubscriber;
 use harvest_surplus_rejected::HarvestSurplusRejectedSubscriber;
+use input_receipt_rejected::InputReceiptRejectedSubscriber;
 use movement_registered::MovementRegisteredSubscriber;
 use partner_purged::PartnerPurgedSubscriber;
 use purchase_rejected::PurchaseRejectedSubscriber;
@@ -82,6 +85,9 @@ pub fn subscribers(
         Arc::new(PurchaseRejectedSubscriber::new(RejectPurchaseUseCase::new(
             repositories.clone(),
         ))),
+        Arc::new(InputReceiptRejectedSubscriber::new(
+            RejectInputReceiptUseCase::new(repositories.clone()),
+        )),
         Arc::new(HarvestSurplusRecordedSubscriber::new(
             ApplyHarvestSurplusResultUseCase::new(repositories.clone()),
         )),
@@ -169,6 +175,7 @@ mod tests {
             [
                 ("finance.MovementRegistered", "MovementRegistered"),
                 ("finance.PurchaseRejected", "PurchaseRejected"),
+                ("finance.InputReceiptRejected", "InputReceiptRejected"),
                 ("finance.HarvestSurplusRecorded", "HarvestSurplusRecorded"),
                 ("finance.HarvestSurplusRejected", "HarvestSurplusRejected"),
                 (
