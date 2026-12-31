@@ -3,6 +3,9 @@ use uuid::Uuid;
 
 use super::figures::{ContractView, owe, view};
 use super::{detail_label_ids, find_even_removed};
+use crate::application::usecases::contract_advance::{
+    CONTRACT_ADVANCE_ACTIVE, balance, bills_to_deduct,
+};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 
 pub struct GetContractRequest {
@@ -17,6 +20,7 @@ pub struct GetContractResponse {
 pub struct GetContractUseCase {
     repositories: Repositories,
     ports: Ports,
+    advances: bool,
 }
 
 impl GetContractUseCase {
@@ -24,7 +28,15 @@ impl GetContractUseCase {
         Self {
             repositories,
             ports,
+            advances: CONTRACT_ADVANCE_ACTIVE,
         }
+    }
+
+    /// Answers the bills to deduct from while a release has the advances off.
+    #[cfg(test)]
+    pub fn allowing_advances(mut self) -> Self {
+        self.advances = true;
+        self
     }
 
     pub async fn handle(
@@ -38,6 +50,15 @@ impl GetContractUseCase {
             find_even_removed(&self.repositories, actor.company_id(), request.id).await?;
         let mut view = view(&self.repositories, actor.company_id(), contract).await?;
         owe(&self.repositories, actor, std::slice::from_mut(&mut view)).await?;
+        if self.advances
+            && let Some(lines) = &view.advances
+        {
+            view.open_bills = Some(if balance(lines) > 0 {
+                bills_to_deduct(&self.repositories, &view.contract).await?
+            } else {
+                Vec::new()
+            });
+        }
         let labels = load_labels(
             &self.repositories,
             &self.ports,

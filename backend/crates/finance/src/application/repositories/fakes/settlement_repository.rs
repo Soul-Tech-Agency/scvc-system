@@ -428,7 +428,7 @@ impl SettlementRepository for FakeFinance {
         title_ids: &[Uuid],
     ) -> Result<Vec<NotChargedShare>, RepositoryError> {
         let state = self.state();
-        let mut shares: std::collections::BTreeMap<(Uuid, i16), (i64, i64, i64)> =
+        let mut shares: std::collections::BTreeMap<(Uuid, i16), (i64, i64, i64, i64)> =
             Default::default();
         for settlement in state.settlements.iter().filter(|settlement| {
             settlement.company_id() == company_id
@@ -455,18 +455,24 @@ impl SettlementRepository for FakeFinance {
                 OffsetPurpose::Encontro => {
                     shares.entry(key).or_default().2 += settlement.amount();
                 }
+                OffsetPurpose::ContractAdvance => {
+                    shares.entry(key).or_default().3 += settlement.amount();
+                }
                 _ => {}
             }
         }
         Ok(shares
             .into_iter()
             .map(
-                |((title_id, installment_number), (amount, reversed, encontro))| NotChargedShare {
-                    title_id,
-                    installment_number,
-                    amount,
-                    reversed,
-                    encontro,
+                |((title_id, installment_number), (amount, reversed, encontro, advance))| {
+                    NotChargedShare {
+                        title_id,
+                        installment_number,
+                        amount,
+                        reversed,
+                        encontro,
+                        advance,
+                    }
                 },
             )
             .collect())

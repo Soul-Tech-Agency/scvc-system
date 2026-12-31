@@ -422,6 +422,7 @@ impl RegisterContractUseCase {
                 .remove(&contract.id()),
             attachments: Vec::new(),
             advances: None,
+            open_bills: None,
             removal: None,
             contract,
         };

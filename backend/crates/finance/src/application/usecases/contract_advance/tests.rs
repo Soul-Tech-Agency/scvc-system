@@ -26,6 +26,10 @@ use crate::application::usecases::not_charged::origin_guard::DEDUCTION_LIVE;
 use crate::application::usecases::not_charged::reverse::{
     ReverseOffsetRequest, ReverseOffsetUseCase,
 };
+use crate::application::usecases::purchase::ContractInput;
+use crate::application::usecases::purchase::register::{
+    RegisterPurchaseRequest, RegisterPurchaseUseCase,
+};
 use crate::application::usecases::purchase::reject::{
     RejectPurchaseRequest, RejectPurchaseUseCase,
 };
@@ -35,6 +39,9 @@ use crate::application::usecases::sale::set_allocations::{
     SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
 };
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+use crate::application::usecases::title::get::{
+    GetTitleRequest, GetTitleResponse, GetTitleUseCase,
+};
 use crate::application::usecases::transaction::get::{
     GetTransactionRequest, GetTransactionUseCase,
 };
@@ -61,6 +68,7 @@ use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
@@ -368,6 +376,10 @@ async fn a_wrong_day_amount_account_or_contract_saves_nothing() {
 }
 
 fn delivered(kit: &Kit, contract: &Contract, sacks_count: i64, open: i64) -> Title {
+    delivered_due(kit, contract, sacks_count, open, "2026-04-10")
+}
+
+fn delivered_due(kit: &Kit, contract: &Contract, sacks_count: i64, open: i64, due: &str) -> Title {
     let mut purchase = Purchase::new(PurchaseDraft {
         company_id: kit.company_id,
         producer_id: kit.producer,
@@ -389,7 +401,7 @@ fn delivered(kit: &Kit, contract: &Contract, sacks_count: i64, open: i64) -> Tit
         category_id: kit.expense().id(),
         origin: TitleOrigin::Purchase(purchase.id()),
         installments: vec![InstallmentDraft {
-            due_on: date("2026-04-10"),
+            due_on: date(due),
             amount: open,
         }],
     })
@@ -1534,8 +1546,15 @@ fn bill_of(kit: &Kit, sale: &Sale) -> Title {
 
 /// A sale of 100 sacas on a contract with an advance of 1.000,00, not deducted yet.
 async fn sold(kit: &Kit) -> (Contract, ContractAdvance, Sale, Title) {
+    sold_on(
+        kit,
+        contract_of(kit, ContractKind::Sale, Pricing::Fixed(12_000)),
+    )
+    .await
+}
+
+async fn sold_on(kit: &Kit, contract: Contract) -> (Contract, ContractAdvance, Sale, Title) {
     let account = kit.account("Banco Exemplo", 0);
-    let contract = contract_of(kit, ContractKind::Sale, Pricing::Fixed(12_000));
     let line = save(kit, &kit.owner(), request(&contract, &account, 100_000))
         .await
         .unwrap();
@@ -1768,4 +1787,287 @@ async fn a_price_does_not_end_the_part_of_a_sale_that_has_a_deduction() {
         ("sale_split_locked", DEDUCTION_LIVE.to_string())
     );
     assert_eq!(bill(&kit, title.id()).settled(), 100_000);
+}
+
+async fn opened(kit: &Kit, actor: &Actor, title: &Title) -> GetTitleResponse {
+    GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .allowing_advances()
+        .handle(actor, GetTitleRequest { id: title.id() })
+        .await
+        .unwrap()
+}
+
+async fn page(kit: &Kit, actor: &Actor, contract: &Contract) -> ContractView {
+    GetContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .allowing_advances()
+        .handle(actor, GetContractRequest { id: contract.id() })
+        .await
+        .unwrap()
+        .data
+}
+
+#[tokio::test]
+async fn the_bill_says_what_can_be_deducted_to_who_reads_contracts() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    for amount in [1_500, 500] {
+        save(&kit, &kit.owner(), request(&contract, &account, amount))
+            .await
+            .unwrap();
+    }
+    let title = delivered(&kit, &contract, 100, 1_800);
+    let reader = kit.member(&["title:read", "contract:read"]);
+
+    let shown = opened(&kit, &reader, &title)
+        .await
+        .contract_advance
+        .unwrap();
+
+    assert_eq!(shown.contract.id(), contract.id());
+    assert_eq!(shown.available, 1_800);
+    assert_eq!(shown.tax_withheld, 0);
+    let left: Vec<i64> = shown.lines.iter().map(|line| line.balance()).collect();
+    assert_eq!(left, [1_500, 500]);
+    let blind = kit.member(&["title:read"]);
+    assert_eq!(opened(&kit, &blind, &title).await.contract_advance, None);
+    let off = GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(&reader, GetTitleRequest { id: title.id() })
+        .await
+        .unwrap();
+    assert_eq!(off.contract_advance, None);
+
+    deduct(&kit, &kit.owner(), &title, 1_800).await.unwrap();
+
+    let closed = opened(&kit, &reader, &title).await;
+    assert_eq!(closed.contract_advance, None);
+    assert_eq!(closed.labels.advance_share(title.id()), 1_800);
+    assert_eq!(closed.labels.not_charged_share(title.id(), None), 0);
+}
+
+#[tokio::test]
+async fn the_contract_lists_the_bills_to_deduct_from_the_first_due_first() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    let later = delivered_due(&kit, &contract, 100, 5_000, "2026-05-10");
+    let sooner = delivered(&kit, &contract, 100, 1_000);
+    let paid = delivered(&kit, &contract, 100, 700);
+    kit.pay(&paid, 700);
+    delivered(&kit, &purchase(&kit), 100, 900);
+    let bills = async || page(&kit, &kit.owner(), &contract).await.open_bills;
+    assert_eq!(bills().await, Some(Vec::new()));
+    save(&kit, &kit.owner(), request(&contract, &account, 1_200))
+        .await
+        .unwrap();
+
+    let expected = |title: &Title, due: &str, open_amount: i64| BillToDeduct {
+        title_id: title.id(),
+        load_on: date("2026-02-10"),
+        due_on: date(due),
+        open_amount,
+    };
+    assert_eq!(
+        bills().await,
+        Some(vec![
+            expected(&sooner, "2026-04-10", 1_000),
+            expected(&later, "2026-05-10", 5_000),
+        ])
+    );
+    let blind = kit.member(&["contract:read"]);
+    assert_eq!(page(&kit, &blind, &contract).await.open_bills, None);
+    assert_eq!(read(&kit, &kit.owner(), &contract).await.open_bills, None);
+
+    deduct(&kit, &kit.owner(), &sooner, 1_000).await.unwrap();
+
+    let after = page(&kit, &kit.owner(), &contract).await;
+    assert_eq!(
+        after.open_bills,
+        Some(vec![expected(&later, "2026-05-10", 5_000)])
+    );
+    let advances = after.advances.unwrap();
+    let made = &advances[0].moves[0];
+    assert_eq!(made.title_id, Some(sooner.id()));
+    assert_eq!(made.load_on, Some(date("2026-02-10")));
+}
+
+#[tokio::test]
+async fn the_part_of_a_sale_is_listed_with_the_day_of_the_sale() {
+    let kit = Kit::new();
+    let (contract, _, sale, title) = sold(&kit).await;
+
+    let bills = page(&kit, &kit.owner(), &contract)
+        .await
+        .open_bills
+        .unwrap();
+
+    assert_eq!(bills.len(), 1);
+    assert_eq!(bills[0].title_id, title.id());
+    assert_eq!(bills[0].load_on, sale.sold_on());
+}
+
+#[tokio::test]
+async fn a_deduction_comes_off_the_net_and_never_changes_the_withheld_tax() {
+    let kit = Kit::new();
+    kit.withholding_tax("Funrural", 150, true);
+    kit.stock.set(
+        kit.company_id,
+        kit.soybean.id,
+        Some(kit.producer),
+        Some(kit.harvest.id),
+        sacks(100),
+    );
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 500_000))
+        .await
+        .unwrap();
+    let load = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RegisterPurchaseRequest {
+                farm: false,
+                retry: None,
+                producer_id: kit.producer,
+                product_id: kit.soybean.id,
+                harvest_id: Some(kit.harvest.id),
+                quantity: sacks(100),
+                purchased_on: date("2026-02-10"),
+                purchased_at: None,
+                spot_price: None,
+                contract: Some(ContractInput {
+                    contract_id: contract.id(),
+                    board_price_id: None,
+                }),
+                producer_note: Some(ProducerNote::WithNote),
+                withholding_tax_ids: None,
+                withholding_reason: None,
+                installments: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    let titles = kit.store.live_titles();
+    let its = TitleOrigin::Purchase(load.id());
+    let title = titles.iter().find(|title| title.origin() == its).unwrap();
+    let guides = || {
+        let mut titles = kit.store.live_titles();
+        titles.retain(|title| matches!(title.origin(), TitleOrigin::MonthlyWithholding(_)));
+        titles
+    };
+    let guide = guides();
+    assert_eq!(guide.len(), 1);
+    assert_eq!(guide[0].amount(), 18_000);
+    let offered = opened(&kit, &kit.owner(), title).await.contract_advance;
+    assert_eq!(offered.unwrap().tax_withheld, 18_000);
+
+    let saved = deduct(&kit, &kit.owner(), title, 500_000).await.unwrap();
+
+    assert_eq!(saved.open_amount, 682_000);
+    assert_eq!(guides(), guide);
+    let state = kit.store.state();
+    let stored = state
+        .purchases
+        .iter()
+        .find(|stored| stored.id() == load.id());
+    assert_eq!(stored.unwrap().withheld_value(), Some(18_000));
+}
+
+#[tokio::test]
+async fn deducting_and_undoing_never_change_the_brokers_commission_nor_his_bill() {
+    let kit = Kit::new();
+    let contract = contract_of(&kit, ContractKind::Sale, Pricing::Fixed(12_000));
+    let brokerage = kit.brokerage(
+        &contract,
+        CommissionRate::Percentage(50),
+        Some("2026-06-30"),
+    );
+    let (_, _, _, title) = sold_on(&kit, contract).await;
+    let earned = (kit.commissions(), kit.broker_payable(brokerage.id()));
+    assert_eq!(earned.0[0].value(), Some(6_000));
+    assert_eq!(earned.1.as_ref().unwrap().amount(), 6_000);
+
+    deduct(&kit, &kit.owner(), &title, 100_000).await.unwrap();
+    assert_eq!(
+        (kit.commissions(), kit.broker_payable(brokerage.id())),
+        earned
+    );
+
+    let (offset_id, _) = offsets(&kit)[0];
+    give_back(&kit, &kit.owner(), offset_id).await.unwrap();
+    assert_eq!(
+        (kit.commissions(), kit.broker_payable(brokerage.id())),
+        earned
+    );
+}
+
+#[tokio::test]
+async fn the_warning_on_paying_a_broker_counts_only_what_was_deducted_as_received() {
+    let kit = Kit::new();
+    let contract = contract_of(&kit, ContractKind::Sale, Pricing::Fixed(12_000));
+    let brokerage = kit.brokerage(
+        &contract,
+        CommissionRate::Percentage(50),
+        Some("2026-06-30"),
+    );
+    let (_, _, _, title) = sold_on(&kit, contract).await;
+    let payable = kit.broker_payable(brokerage.id()).unwrap();
+    let owed = async || {
+        opened(&kit, &kit.owner(), &payable)
+            .await
+            .contract_sales_open_amount
+    };
+
+    assert_eq!(owed().await, Some(1_200_000));
+    deduct(&kit, &kit.owner(), &title, 40_000).await.unwrap();
+    assert_eq!(owed().await, Some(1_160_000));
+}
+
+#[tokio::test]
+async fn removing_a_contract_says_how_each_kind_of_advance_leaves_it() {
+    for (registered, linked, expected) in [
+        (
+            true,
+            false,
+            "O contrato tem adiantamento e não pode ser removido. Estorne o adiantamento antes.",
+        ),
+        (
+            false,
+            true,
+            "O contrato tem um lançamento ligado como adiantamento e não pode ser removido. Desligue o lançamento do contrato antes.",
+        ),
+        (
+            true,
+            true,
+            "O contrato tem adiantamentos e não pode ser removido. Estorne os adiantamentos registrados e desligue do contrato os lançamentos ligados antes.",
+        ),
+    ] {
+        let kit = Kit::new();
+        let account = kit.account("Banco Exemplo", 0);
+        let contract = purchase(&kit);
+        if registered {
+            save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+                .await
+                .unwrap();
+        }
+        if linked {
+            let entry = kit.manual_transaction(&account, CashDirection::Out, 2_000, "2026-01-10");
+            link(&kit, &kit.owner(), &contract, entry.id())
+                .await
+                .unwrap();
+        }
+
+        let removed = RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RemoveContractRequest {
+                    id: contract.id(),
+                    reason: Some("Digitado duas vezes".to_string()),
+                },
+            )
+            .await;
+
+        assert_eq!(told(removed), ("contract_in_use", expected.to_string()));
+    }
 }

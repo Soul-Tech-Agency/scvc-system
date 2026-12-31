@@ -9,6 +9,7 @@ use super::company_data_repository::PgCompanyDataRepository;
 use super::document_tests::Docs;
 use super::export::export_company;
 use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
+use crate::application::repositories::traits::expense_report_repository::ExpenseRange;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
@@ -839,11 +840,7 @@ async fn nothing_is_deducted_from_an_advance_reversed_meanwhile(pool: PgPool) {
     assert_eq!(stored.settled(), 0);
 }
 
-#[sqlx::test(migrations = false)]
-async fn a_rejected_purchase_is_stored_with_its_deduction_given_back(pool: PgPool) {
-    let docs = Docs::new(&pool).await;
-    let contract = purchase(&docs).await;
-    let saved = advance(&docs, &contract, 100_000).await.unwrap();
+async fn loaded(docs: &Docs, contract: &Contract) -> Uuid {
     let mut load = Purchase::new(PurchaseDraft {
         company_id: docs.company_id(),
         producer_id: docs.kit.producer,
@@ -856,10 +853,23 @@ async fn a_rejected_purchase_is_stored_with_its_deduction_given_back(pool: PgPoo
     .unwrap();
     load.price_by_contract(contract.id(), 12_000, None).unwrap();
     let load_id = load.id();
-    let mut changes = test_changes(&docs);
+    let mut changes = test_changes(docs);
     changes.purchases.push(Stored::New(load));
+    docs.repositories
+        .unit_of_work
+        .commit(changes)
+        .await
+        .unwrap();
+    load_id
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_rejected_purchase_is_stored_with_its_deduction_given_back(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 100_000).await.unwrap();
+    let load_id = loaded(&docs, &contract).await;
     let work = &docs.repositories.unit_of_work;
-    work.commit(changes).await.unwrap();
     let (title, offset_id, changes) = deduction_of(&docs, &saved, 40_000, load_id).await;
     work.commit(changes).await.unwrap();
 
@@ -888,4 +898,60 @@ async fn a_rejected_purchase_is_stored_with_its_deduction_given_back(pool: PgPoo
     let entry = &lines[0].moves[0].entry;
     assert!(entry.takes(offset_id));
     assert_eq!(entry.reversed.as_ref().unwrap().by, Uuid::nil());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_deduction_is_read_with_the_day_of_its_load_and_apart_in_the_bill(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 100_000).await.unwrap();
+    let load_id = loaded(&docs, &contract).await;
+    let (title, _, changes) = deduction_of(&docs, &saved, 40_000, load_id).await;
+    docs.repositories
+        .unit_of_work
+        .commit(changes)
+        .await
+        .unwrap();
+
+    let lines = read(&docs, &contract).await;
+    let line = &lines[0].moves[0];
+    let settlements = &docs.repositories.settlements;
+    let shares = settlements
+        .not_charged_shares(docs.company_id(), &[title.id()])
+        .await
+        .unwrap();
+    let elsewhere = settlements
+        .not_charged_shares(Uuid::now_v7(), &[title.id()])
+        .await
+        .unwrap();
+
+    assert_eq!(line.title_id, Some(title.id()));
+    assert_eq!(line.load_on, Some(date("2026-02-10")));
+    assert_eq!(shares.len(), 1);
+    assert_eq!((shares[0].advance, shares[0].amount), (40_000, 0));
+    assert!(elsewhere.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_expense_report_counts_the_advance_on_its_day_and_never_the_deduction(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 100_000).await.unwrap();
+    let (_, _, changes) = deduction_of(&docs, &saved, 40_000, Uuid::now_v7()).await;
+    docs.repositories
+        .unit_of_work
+        .commit(changes)
+        .await
+        .unwrap();
+    let paid = async |from, to| {
+        let report = &docs.repositories.expense_report;
+        let lines = report
+            .sums(docs.company_id(), ExpenseRange { from, to }, false)
+            .await
+            .unwrap();
+        lines.iter().map(|line| line.paid).sum::<i64>()
+    };
+
+    assert_eq!(paid(date("2026-02-05"), date("2026-02-05")).await, 100_000);
+    assert_eq!(paid(today(), today()).await, 0);
 }

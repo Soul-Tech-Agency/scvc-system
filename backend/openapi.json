@@ -89216,6 +89216,35 @@
           }
         }
       },
+      "AdvanceOpenTitleData": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "load_on",
+          "due_on",
+          "open_amount"
+        ],
+        "properties": {
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The first open installment's"
+          },
+          "load_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day of the load"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "AdvanceReversalData": {
         "type": "object",
         "required": [
@@ -96604,9 +96633,25 @@
             "description": "`deduction` or `return`",
             "example": "deduction"
           },
+          "load_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day of the load that bill is of"
+          },
           "moved_on": {
             "type": "string",
             "format": "date"
+          },
+          "offset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Of a deduction, what `POST /offsets/{id}/reverse` undoes"
           },
           "reversal": {
             "oneOf": [
@@ -96657,6 +96702,16 @@
               "$ref": "#/components/schemas/ContractAdvanceData"
             },
             "description": "Oldest money first, reversed ones included"
+          },
+          "open_titles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AdvanceOpenTitleData"
+            },
+            "description": "The bills of the contract's loads the balance can be deducted from, the first due first, at\nmost 50; empty without a balance, absent while deducting is off"
           },
           "returned": {
             "type": "integer",
@@ -138412,6 +138467,68 @@
           }
         }
       },
+      "TitleContractAdvanceData": {
+        "type": "object",
+        "description": "What can be deducted from the bill",
+        "required": [
+          "contract_id",
+          "balance",
+          "available",
+          "tax_withheld",
+          "items"
+        ],
+        "properties": {
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The balance, up to what the bill still owes"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the contract has in advance"
+          },
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TitleContractAdvanceItemData"
+            },
+            "description": "The advances with something left, the oldest money first"
+          },
+          "tax_withheld": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The taxes withheld on the purchase, already out of the bill; 0 on a sale"
+          }
+        }
+      },
+      "TitleContractAdvanceItemData": {
+        "type": "object",
+        "required": [
+          "paid_on",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "TitleCustomerCreditData": {
         "type": "object",
         "description": "Money of a reversed payment the customer left as a credit",
@@ -139783,6 +139900,22 @@
           "title_has_settlements"
         ],
         "properties": {
+          "title_advance_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The part of `title_settled_amount` deducted from the contract's advance; absent at zero"
+          },
+          "title_advance_available": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What can be deducted now from the contract's advance; absent when nothing can, or without\n`contract:read`"
+          },
           "title_amount": {
             "type": [
               "integer",
@@ -139832,11 +139965,26 @@
             "type": "boolean",
             "description": "Closed with no money: everything settled on it came from an encontro de contas"
           },
+          "title_open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "title_overdue": {
             "type": [
               "boolean",
               "null"
             ]
+          },
+          "title_settled_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only on a purchase, a sale and a part of it, for who has `title:read`, as the next two: what\nwas paid or deducted from it, in cents"
           },
           "title_status": {
             "type": [
@@ -139979,6 +140127,14 @@
               "encontros"
             ],
             "properties": {
+              "advance_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero"
+              },
               "author": {
                 "oneOf": [
                   {
@@ -139993,6 +140149,17 @@
               "can_encontro": {
                 "type": "boolean",
                 "description": "Whether the caller may record an \"Encontro de contas\" from this title now; the server still\nchecks"
+              },
+              "contract_advance": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TitleContractAdvanceData",
+                    "description": "On the open bill of a contract's load, for who has `contract:read`, while the contract has a\nbalance in advance"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "contract_sales_open_amount": {
                 "type": [

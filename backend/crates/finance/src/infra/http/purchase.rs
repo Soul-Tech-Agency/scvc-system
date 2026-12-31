@@ -467,7 +467,11 @@ impl PurchaseData {
             gross_value: purchase.value(),
             withheld_value: purchase.withheld_value(),
             net_value: purchase.net_value(),
-            title: TitleSummaryData::from_labels(labels, purchase.id()),
+            title: TitleSummaryData::of_load(
+                labels,
+                purchase.id(),
+                purchase.contract_id().filter(|_| !purchase.is_undone()),
+            ),
             commission: DeliveryCommissionData::of(labels, purchase.id()),
             competence: purchase.competence().month(),
             competence_source: purchase.competence().source().as_str().to_string(),

@@ -9156,6 +9156,22 @@ export interface components {
             /** Format: uuid */
             salary_id: string;
         };
+        AdvanceOpenTitleData: {
+            /**
+             * Format: date
+             * @description The first open installment's
+             */
+            due_on: string;
+            /**
+             * Format: date
+             * @description The day of the load
+             */
+            load_on: string;
+            /** Format: int64 */
+            open_amount: number;
+            /** Format: uuid */
+            title_id: string;
+        };
         AdvanceReversalData: {
             /** Format: date-time */
             at: string;
@@ -11890,8 +11906,18 @@ export interface components {
              * @example deduction
              */
             kind: string;
+            /**
+             * Format: date
+             * @description The day of the load that bill is of
+             */
+            load_on?: string | null;
             /** Format: date */
             moved_on: string;
+            /**
+             * Format: uuid
+             * @description Of a deduction, what `POST /offsets/{id}/reverse` undoes
+             */
+            offset_id?: string | null;
             reversal?: components["schemas"]["AdvanceReversalData"] | null;
             /**
              * Format: uuid
@@ -11909,6 +11935,11 @@ export interface components {
             deducted: number;
             /** @description Oldest money first, reversed ones included */
             items: components["schemas"]["ContractAdvanceData"][];
+            /**
+             * @description The bills of the contract's loads the balance can be deducted from, the first due first, at
+             *     most 50; empty without a balance, absent while deducting is off
+             */
+            open_titles?: components["schemas"]["AdvanceOpenTitleData"][] | null;
             /** Format: int64 */
             returned: number;
         };
@@ -26421,6 +26452,35 @@ export interface components {
         TitleBody: {
             data: components["schemas"]["TitleDetailData"];
         };
+        /** @description What can be deducted from the bill */
+        TitleContractAdvanceData: {
+            /**
+             * Format: int64
+             * @description The balance, up to what the bill still owes
+             */
+            available: number;
+            /**
+             * Format: int64
+             * @description What the contract has in advance
+             */
+            balance: number;
+            /** Format: uuid */
+            contract_id: string;
+            contract_number?: string | null;
+            /** @description The advances with something left, the oldest money first */
+            items: components["schemas"]["TitleContractAdvanceItemData"][];
+            /**
+             * Format: int64
+             * @description The taxes withheld on the purchase, already out of the bill; 0 on a sale
+             */
+            tax_withheld: number;
+        };
+        TitleContractAdvanceItemData: {
+            /** Format: int64 */
+            balance: number;
+            /** Format: date */
+            paid_on: string;
+        };
         /** @description Money of a reversed payment the customer left as a credit */
         TitleCustomerCreditData: {
             /** Format: int64 */
@@ -26935,6 +26995,17 @@ export interface components {
             partner_name: string | null;
         };
         TitleSummaryData: {
+            /**
+             * Format: int64
+             * @description The part of `title_settled_amount` deducted from the contract's advance; absent at zero
+             */
+            title_advance_amount?: number | null;
+            /**
+             * Format: int64
+             * @description What can be deducted now from the contract's advance; absent when nothing can, or without
+             *     `contract:read`
+             */
+            title_advance_available?: number | null;
             /** Format: int64 */
             title_amount: number | null;
             title_description: string | null;
@@ -26951,7 +27022,15 @@ export interface components {
             title_next_due_on: string | null;
             /** @description Closed with no money: everything settled on it came from an encontro de contas */
             title_offset_only?: boolean;
+            /** Format: int64 */
+            title_open_amount?: number | null;
             title_overdue: boolean | null;
+            /**
+             * Format: int64
+             * @description Only on a purchase, a sale and a part of it, for who has `title:read`, as the next two: what
+             *     was paid or deducted from it, in cents
+             */
+            title_settled_amount?: number | null;
             /** @example open */
             title_status: string | null;
         };
@@ -27013,12 +27092,18 @@ export interface components {
             data: components["schemas"]["TitleWithPaymentAccountData"];
         };
         TitleWithPaymentAccountData: components["schemas"]["TitleDetailData"] & {
+            /**
+             * Format: int64
+             * @description The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero
+             */
+            advance_amount?: number | null;
             author?: components["schemas"]["TitleAuthor"] | null;
             /**
              * @description Whether the caller may record an "Encontro de contas" from this title now; the server still
              *     checks
              */
             can_encontro: boolean;
+            contract_advance?: components["schemas"]["TitleContractAdvanceData"] | null;
             /**
              * Format: int64
              * @description Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of

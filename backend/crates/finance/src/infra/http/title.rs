@@ -11,6 +11,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
+use super::contract_advance::TitleContractAdvanceData;
 use super::intercompany_both_sides::{Switch, payment_on};
 use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use super::settlement::SettlementData;
@@ -805,6 +806,13 @@ pub struct TitleWithPaymentAccountData {
     /// opens another payable; while `false`, it grows
     #[serde(skip_serializing_if = "Option::is_none")]
     second_guide_active: Option<bool>,
+    /// The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advance_amount: Option<i64>,
+    /// On the open bill of a contract's load, for who has `contract:read`, while the contract has a
+    /// balance in advance
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contract_advance: Option<TitleContractAdvanceData>,
 }
 
 /// A reversal of the title, or of a part of it: no payment
@@ -1317,6 +1325,12 @@ pub async fn get(
                 .with_can_not_charge_pair(can_not_charge_pair)
                 .with_can_settle_both_sides(can_settle_both_sides),
             contract_sales_open_amount: response.contract_sales_open_amount,
+            advance_amount: Some(response.labels.advance_share(response.data.title.id()))
+                .filter(|amount| *amount > 0),
+            contract_advance: response
+                .contract_advance
+                .as_ref()
+                .map(TitleContractAdvanceData::from),
             customer_credits: response
                 .customer_credits
                 .into_iter()
