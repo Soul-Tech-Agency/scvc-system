@@ -300,6 +300,7 @@ describe("RoutineCreatePage", () => {
     await press("Continuar");
     await screen.findByRole("button", { name: "Adicionar item" });
     await addItems("Ração");
+    await userEvent.tab();
     await press("Cadastrar e adicionar outra");
 
     await waitFor(() => expect(bodies).toHaveLength(1));
