@@ -921,7 +921,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   y: "Linha",
 };
 
-export export const NESTED_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+export const NESTED_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   address: {
     street: "Rua",
     number: "Número",
