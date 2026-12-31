@@ -93,6 +93,13 @@ describe("InputPurchaseCreateView", () => {
     expect(screen.queryByText(/^O pedido foi de/)).not.toBeInTheDocument();
   });
 
+  it("fills the packages of a seed from the kilos of the request", async () => {
+    setup({ quantity: "800", unit: "kilogram", item: "Semente" });
+    serveProducts([aProduct({ id: DIESEL_ID, name: "Semente Exemplo", category: "seed", subcategory: "soybean", package_grams: 20_000 })]);
+    expect(await screen.findByRole("textbox", { name: "Quantidade do item 1" })).toHaveValue("800");
+    expect(screen.getByRole("textbox", { name: /^Embalagens de 20\skg do item 1/ })).toHaveValue("40");
+  });
+
   it.each([
     ["the expense recorded by someone else", () => HttpResponse.json({ data: bought({ version: 9, pending_expense: false }) }), "Este pedido já tem despesa lançada"],
     ["no permission any more", () => HttpResponse.json(errorJson("forbidden", "Você não tem permissão para esta ação."), { status: 403 }), null],
