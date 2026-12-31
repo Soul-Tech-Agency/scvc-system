@@ -143,6 +143,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Pagar com a conta de outra companhia (picker, aviso, rótulos, estorno nos dois lados, permissão; #78) | none (changes the settlement dialog, the conta, the lists and the extrato) | `screens/finance/intercompany-payment.md` |
 | Pagar com o cartão de crédito de outra companhia, reembolsar e estornar (#146) | none (changes the settlement dialog, the conta, the card's bill and the extrato) | `screens/finance/intercompany-card.md` |
 | Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |
+| Receber uma compra de insumos, estornar um recebimento, e as telas sem valores de quem só recebe | none (changes `/financeiro/compras-de-insumos` and `/{id}`) | `screens/finance/input-purchase-receive.md` |
 | Previsão do caixa (FIN-S4) | `/financeiro/previsao` | `screens/finance/cash-forecast.md` |
 | Fechamento: lista dos meses (#129) | `/financeiro/fechamento` | `screens/finance/period-close-months.md` |
 | Fechamento de um mês (contas, trava, histórico) | `/financeiro/fechamento/{aaaa-mm}` | `screens/finance/period-close-month.md` |

@@ -10,6 +10,8 @@ Show one purchase of supplies as it was typed and say where it stands: whether t
 
 It follows the anatomy of 6.15.
 
+A purchase that waited for its goods also shows "Entrega", and who only receives sees the page without values: [input-purchase-receive.md](input-purchase-receive.md).
+
 ## Layout
 
 Desktop:
