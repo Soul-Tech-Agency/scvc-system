@@ -34,6 +34,15 @@ pub trait CompanyRepository: Send + Sync {
         purge_request_id: Uuid,
     ) -> Result<Option<Company>, RepositoryError>;
 
+    /// `false`, with nothing written, when who asks for the purge already asked for
+    /// `PURGE_REQUESTS_A_DAY` in the last 24 hours.
+    async fn save_purge_request(
+        &self,
+        company: &Company,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError>;
+
     async fn list_by_member(
         &self,
         user_id: Uuid,

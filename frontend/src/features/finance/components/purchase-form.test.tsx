@@ -158,7 +158,9 @@ describe("PurchaseFormPage", () => {
     await userEvent.clear(screen.getByRole("textbox", { name: "Preço por saca" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "12100");
     await waitFor(() => expect(plain(screen.getByText(/^\(lousa R\$ 120,00\)$/))).toBe("(lousa R$ 120,00)"));
-    expect(plain(screen.getByText(/^A conta a pagar vence em/))).toMatch(/^A conta a pagar vence em \d{2}\/\d{2}\/\d{4}\.$/);
+    expect(plain(screen.getByText(/^A conta a pagar vence em/, { selector: "span" }))).toMatch(
+      /^A conta a pagar vence em \d{2}\/\d{2}\/\d{4}\.$/,
+    );
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/comercial/compras/${PURCHASE_ID}`));

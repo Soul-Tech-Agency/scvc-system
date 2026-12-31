@@ -9,7 +9,9 @@ use super::{purge_request_json, purge_request_subjects, removed_company_owned_by
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
 use crate::enterprise::entities::company::Company;
-use crate::enterprise::entities::company_purge_request::CompanyPurgeRequest;
+use crate::enterprise::entities::company_purge_request::{
+    CompanyPurgeRequest, PURGE_REQUESTS_A_DAY,
+};
 
 pub struct RequestCompanyPurgeRequest {
     pub channel: Channel,
@@ -134,9 +136,18 @@ impl RequestCompanyPurgeUseCase {
                 destination: destination.to_string(),
             },
         );
-        self.company_repository
-            .save(&company, &action, &[event])
-            .await?;
+        if !self
+            .company_repository
+            .save_purge_request(&company, &action, &[event])
+            .await?
+        {
+            return Err(UseCaseError::RateLimited {
+                code: "company_purge_day_limit",
+                message: format!(
+                    "Cada pessoa pede para apagar companhias no máximo {PURGE_REQUESTS_A_DAY} vezes em 24 horas. Tente de novo amanhã."
+                ),
+            });
+        }
 
         Ok(RequestCompanyPurgeResponse {
             data: purge_request,
@@ -154,6 +165,9 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
     use crate::application::repositories::fakes::user_repository::FakeUserRepository;
+    use crate::application::usecases::company::cancel_purge::{
+        CancelCompanyPurgeRequest, CancelCompanyPurgeUseCase,
+    };
     use crate::application::usecases::fixtures::{
         ana, anonymous, bruno, company_owned_by, decode, jose, owner_of, restricted_in, user_caller,
     };
@@ -496,6 +510,40 @@ mod tests {
                 .id(),
             request_id
         );
+    }
+
+    #[tokio::test]
+    async fn the_fourth_purge_a_person_asks_for_in_24_hours_is_refused_and_writes_nothing() {
+        let owner = ana();
+        let (company, another) = (company_owned_by(owner.id()), company_owned_by(owner.id()));
+        let setup = setup(vec![owner.clone()], vec![company.clone(), another.clone()]);
+        let actor = owner_of(&company, owner.id());
+        for _ in 0..3 {
+            setup.usecase.handle(&actor, email()).await.unwrap();
+            CancelCompanyPurgeUseCase::new(setup.companies.clone())
+                .handle(&actor, CancelCompanyPurgeRequest)
+                .await
+                .unwrap();
+        }
+
+        let result = setup
+            .usecase
+            .handle(&owner_of(&another, owner.id()), email())
+            .await;
+
+        match result {
+            Err(UseCaseError::RateLimited { code, message }) => {
+                assert_eq!(code, "company_purge_day_limit");
+                assert_eq!(
+                    message,
+                    "Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo amanhã."
+                );
+            }
+            other => panic!("expected company_purge_day_limit, got {:?}", other.err()),
+        }
+        assert_eq!(setup.companies.stored(another.id()), Some(another));
+        assert_eq!(setup.companies.events().len(), 3);
+        assert_eq!(setup.companies.actions().len(), 6);
     }
 
     #[tokio::test]

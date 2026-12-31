@@ -94,4 +94,4 @@ All tables live in the `farming` schema (see Migrations in `backend/docs/databas
 
 ## Pending (do not implement until defined)
 
-Nothing for now. Later items are in the backlog (`docs/product/backlog.md`, at the repository root): adding one plantio to several talhões at once, the colheita read from the cerealista's tickets, one expense split among several talhões, and a share of the farm's general expenses in the cost per saca.
+Nothing for now. Later items are in the backlog (`docs/product/backlog.md`, at the repository root): adding one plantio to several talhões at once, one expense split among several talhões, and a share of the farm's general expenses in the cost per saca.

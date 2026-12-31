@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ALREADY_SAVED_MESSAGE, LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
+import { setViewportWidth } from "@/test/match-media";
 import { failTheReread } from "@/test/reread";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 
@@ -286,6 +287,93 @@ describe("DocumentIssuePage", () => {
   it("is forbidden without printable_form:issue", () => {
     renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: member(["printable_form:read"]) });
     expect(screen.queryByRole("button", { name: "Emitir" })).not.toBeInTheDocument();
+  });
+});
+
+describe("DocumentIssuePage, when the server asks to wait", () => {
+  it.each([
+    [429, "too_many_requests", "Cada pessoa emite no máximo 60 documentos em 10 minutos. Espere alguns minutos e tente de novo."],
+    [503, "render_busy", "O sistema está ocupado. Tente de novo em instantes."],
+  ])("says so with the focus on it, also from the phone's Prévia, and keeps what was typed (%i %s)", async (status, code, message) => {
+    setViewportWidth(360);
+    setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
+    serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: TWO_FIELDS } }));
+    servePreview();
+    server.use(http.post(url("/printable-forms/issued"), () => HttpResponse.json(errorJson(code, message), { status })));
+    renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
+    await userEvent.type(await screen.findByRole("textbox", { name: /Local de entrega/ }), "Armazém 3");
+    await userEvent.click(screen.getByRole("tab", { name: "Prévia" }));
+    await userEvent.click(screen.getByRole("button", { name: "Emitir" }));
+
+    const alert = (await screen.findByText(message)).closest('[role="alert"]');
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(alert?.closest('[role="tabpanel"]')).toBeNull();
+    expect(screen.queryByText(/^Corrija \d/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Emitir" })).toBeEnabled();
+    expect(router.push).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Dados" }));
+    expect(screen.getByRole("textbox", { name: /Local de entrega/ })).toHaveValue("Armazém 3");
+  });
+});
+
+describe("DocumentIssuePage, refused from the phone's Prévia", () => {
+  const dataTab = () => screen.getByRole("tab", { name: "Dados" });
+  const place = () => screen.findByRole("textbox", { name: /Local de entrega/ });
+
+  async function issueFromThePreview(location: string) {
+    setViewportWidth(360);
+    setLocation("/formularios/modelos/x/emitir", location);
+    serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: TWO_FIELDS } }));
+    servePreview();
+    renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
+    return async (typed: string | null) => {
+      if (typed) await userEvent.type(await place(), typed);
+      await userEvent.click(await screen.findByRole("tab", { name: "Prévia" }));
+      expect(dataTab()).toHaveAttribute("aria-selected", "false");
+      await userEvent.click(screen.getByRole("button", { name: "Emitir" }));
+    };
+  }
+
+  it.each([
+    ["the contract is gone", 422, errorJson("record_unavailable", "Este contrato não está mais disponível. Escolha outro."), "Este contrato não está mais disponível. Escolha outro."],
+    ["the template was updated", 409, errorJson("template_version_changed", "Mudou."), "O modelo foi atualizado. Confira a prévia e emita de novo."],
+    ["the document is too long", 422, errorJson("document_too_long", "O documento passa de 10 páginas."), "O documento passa de 10 páginas."],
+    [
+      "a field is refused",
+      422,
+      errorJson("invalid", "Corrija os campos marcados.", { details: [{ path: "free_values.f_localent", message: "Use só letras e números." }] }),
+      "Corrija os campos marcados.",
+    ],
+  ])("opens Dados with the focus on the notice when %s", async (_why, status, body, message) => {
+    server.use(http.post(url("/printable-forms/issued"), () => HttpResponse.json(body, { status })));
+    const issue = await issueFromThePreview(`contrato=${CONTRACT_ID}`);
+    await issue("Armazém 3");
+
+    const notice = (await screen.findByText(message)).closest('[role="alert"]');
+    await waitFor(() => expect(notice).toHaveFocus());
+    expect(dataTab()).toHaveAttribute("aria-selected", "true");
+    expect(notice?.closest('[role="tabpanel"]')).toHaveAttribute("data-state", "active");
+    expect(await place()).toHaveValue("Armazém 3");
+  });
+
+  it("opens Dados on the field left empty, without sending", async () => {
+    const issue = await issueFromThePreview(`contrato=${CONTRACT_ID}`);
+    await issue(null);
+
+    expect(await screen.findByText("Preencha Local de entrega.")).toBeInTheDocument();
+    expect(dataTab()).toHaveAttribute("aria-selected", "true");
+    const field = await place();
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  it("opens Dados when no contract was chosen, without sending", async () => {
+    const issue = await issueFromThePreview("");
+    await issue("Armazém 3");
+
+    expect(await screen.findByText("Escolha o contrato.")).toBeInTheDocument();
+    expect(dataTab()).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleDescription("Escolha o contrato."));
   });
 });
 

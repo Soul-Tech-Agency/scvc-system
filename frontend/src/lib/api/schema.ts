@@ -35711,7 +35711,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes` */
+            /** @description Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -36806,7 +36806,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes` */
+            /** @description Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`) */
             429: {
                 headers: {
                     [name: string]: unknown;

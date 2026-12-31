@@ -101,13 +101,15 @@ const ROLE_LABELS: Record<PartnerRole, string> = { seller: "Vendedor", buyer: "C
 
 const NOT_SENT = new Error("not sent");
 
-const ISSUE_FORM_ERRORS = { codes: { invalid: "none" as const, ...REGISTER_KEY_ERRORS }, fallback: "none" as const };
+const SHOWN_AT_THE_TOP = { ...REGISTER_KEY_ERRORS, render_busy: "alert", too_many_requests: "alert" } as const;
+
+const ISSUE_FORM_ERRORS = { codes: { invalid: "none" as const, ...SHOWN_AT_THE_TOP }, fallback: "none" as const };
 
 function isDocument(value: unknown): value is DocumentDefinition {
   return typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "document";
 }
 
-type Banner = { variant: "destructive" | "warning"; title: string; text?: string } | null;
+type Banner = { variant: "destructive" | "warning"; title: string; text?: string; focused?: boolean } | null;
 
 function LeaveDialog({ open, onCancel, onLeave }: { open: boolean; onCancel: () => void; onLeave: () => void }) {
   return (
@@ -146,6 +148,10 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const [recordLabel, setRecordLabel] = useState<string | null>(null);
   const [fields, setFields] = useState<FreeField[]>(definition.free_fields);
   const [banner, setBanner] = useState<Banner>(null);
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (banner?.focused) notice.current?.focus();
+  }, [banner]);
   const [currentVersion, setCurrentVersion] = useState(version);
   if (version !== currentVersion) {
     setCurrentVersion(version);
@@ -240,7 +246,8 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const byValue = useIsContractByValue(recordId, { enabled: isContract && template.uses_quantity === true });
   const missing = preview.data?.missing ?? [];
   const tooLong = preview.data?.too_long ?? false;
-  const errorCount = Object.keys(form.formState.errors).length + (recordError ? 1 : 0);
+  const wrongFields = Object.keys(form.formState.errors).filter((key) => key !== "root").length;
+  const errorCount = wrongFields + (recordError ? 1 : 0);
   const blanksLinks = [
     ...(source === "partner" && recordId && canPartners ? [{ href: partnerHref(recordId), label: "Abrir o parceiro" }] : []),
     ...(isContract && recordId && canContracts ? [{ href: contractHref(recordId), label: "Abrir o contrato" }] : []),
@@ -248,13 +255,20 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
 
   const chooseError = isContract ? ISSUE_PAGE_TEXTS.chooseContractError : ISSUE_PAGE_TEXTS.chooseRoleError(roleLabel);
 
+  const refuse = (refusal: NonNullable<Banner>) => {
+    setTab("data");
+    setBanner({ ...refusal, focused: true });
+    return NOT_SENT;
+  };
+
   const submit = async (values: FieldValues) => {
     setAttempted(true);
     setBanner(null);
     if (needsRecord && recordId === null) {
       setRecordError(chooseError);
       setStatusText(ISSUE_PAGE_TEXTS.fix(1));
-      pickerRef.current?.focus();
+      setTab("data");
+      window.setTimeout(() => pickerRef.current?.focus(), 0);
       throw NOT_SENT;
     }
     if (tooLong) {
@@ -273,11 +287,8 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (outcome.refusedAfterLeaving(error)) throw NOT_SENT;
-      if (isApiError(error) && error.code in REGISTER_KEY_ERRORS) throw error;
-      if (!isApiError(error)) {
-        setBanner({ variant: "warning", title: errorMessage(error) });
-        throw NOT_SENT;
-      }
+      if (isApiError(error) && error.code in SHOWN_AT_THE_TOP) throw error;
+      if (!isApiError(error)) throw refuse({ variant: "warning", title: errorMessage(error) });
       if (error.status === 403) {
         setForbidden(true);
         throw NOT_SENT;
@@ -285,37 +296,26 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
       if (error.code === "record_unavailable") {
         setRecordId(null);
         setRecordLabel(null);
-        setBanner({ variant: "destructive", title: error.message });
-        window.setTimeout(() => pickerRef.current?.focus(), 0);
-        throw NOT_SENT;
+        throw refuse({ variant: "destructive", title: error.message });
       }
       if (error.code === "document_too_long") {
-        setBanner({ variant: "destructive", title: error.message || ISSUE_PAGE_TEXTS.tooLong });
-        throw NOT_SENT;
+        throw refuse({ variant: "destructive", title: error.message || ISSUE_PAGE_TEXTS.tooLong });
       }
       if (error.code === "template_version_changed") {
-        setBanner({ variant: "warning", title: ISSUE_PAGE_TEXTS.versionChanged });
         void queryClient.invalidateQueries({ queryKey: formsKeys.template(template.id) });
-        throw NOT_SENT;
+        throw refuse({ variant: "warning", title: ISSUE_PAGE_TEXTS.versionChanged });
       }
       if (error.status === 422 && error.code === "invalid") {
         const details = detailsOf(error);
-        let first = true;
         for (const detail of details) {
           const match = /^free_values\.(f_[a-z2-7]{8})$/.exec(detail.path);
-          if (match) {
-            form.setError(match[1], { type: "server", message: detail.message }, { shouldFocus: first });
-            first = false;
-          } else if (detail.path === "record_id") {
-            setRecordError(detail.message);
-          }
+          if (match) form.setError(match[1], { type: "server", message: detail.message });
+          else if (detail.path === "record_id") setRecordError(detail.message);
         }
         const register = details.find((detail) => detail.path.startsWith("variables."));
-        setBanner({ variant: "destructive", title: register ? register.message : error.message || ISSUE_PAGE_TEXTS.invalid });
-        throw NOT_SENT;
+        throw refuse({ variant: "destructive", title: register ? register.message : error.message || ISSUE_PAGE_TEXTS.invalid });
       }
-      setBanner({ variant: "warning", title: error.message });
-      throw NOT_SENT;
+      throw refuse({ variant: "warning", title: error.message });
     }
   };
 
@@ -323,12 +323,12 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const [seenSubmits, setSeenSubmits] = useState(0);
   if (submitCount !== seenSubmits) {
     setSeenSubmits(submitCount);
-    const fieldErrors = Object.keys(form.formState.errors).length;
-    if (fieldErrors > 0) {
+    if (wrongFields > 0) {
       setAttempted(true);
+      setTab("data");
       const missingRecord = needsRecord && recordId === null;
       if (missingRecord) setRecordError(chooseError);
-      setStatusText(ISSUE_PAGE_TEXTS.fix(fieldErrors + (missingRecord ? 1 : 0)));
+      setStatusText(ISSUE_PAGE_TEXTS.fix(wrongFields + (missingRecord ? 1 : 0)));
     }
   }
 
@@ -466,7 +466,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const formContent = (
     <div className="flex max-w-xl flex-col gap-6">
       {banner ? (
-        <Alert variant={banner.variant} role="alert">
+        <Alert ref={notice} variant={banner.variant} role="alert" tabIndex={-1}>
           {banner.variant === "destructive" ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
           <AlertTitle>{banner.title}</AlertTitle>
           {banner.text ? <AlertDescription>{banner.text}</AlertDescription> : null}

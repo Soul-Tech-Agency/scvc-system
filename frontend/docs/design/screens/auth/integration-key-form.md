@@ -108,6 +108,7 @@ The result dialog does not close with Esc or a click outside; it closes only thr
 | Submitting | "Criando chave…" or "Salvando…"; the form disabled |
 | 422 `invalid` | the API's message under the field in `field` |
 | 409 `integration_key_name_in_use` (create and edit; the 409 has no `field`) | under the name, with the focus on it: the API's message, "Já existe uma chave de integração com este nome nesta companhia." Only keys not revoked count |
+| 422 `integration_key_limit` (create: the company already has 50 active keys) | `Alert` destructive at the top, with the focus on it: the API's message, "Esta companhia já tem 50 chaves de integração, o máximo. Revogue uma que não usa mais para criar outra." The name and what was ticked stay |
 | 409 `conflict` (edit: the key was changed after the form opened; create: two requests at once) | `Alert` destructive at the top with the API's message; on edit it adds the button "Atualizar", which loads the key again into the form, on create "Tentar de novo" |
 | 404 `not_found` on save (edit: the key was revoked) | `Alert` destructive at the top with the API's message and the link "Voltar para chaves" |
 | 403 `forbidden` (missing the permission, or a permission of the key the member does not hold) | `Alert` destructive with the API's message; the matrix is refreshed from the server |

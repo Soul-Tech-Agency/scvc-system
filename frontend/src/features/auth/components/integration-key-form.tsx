@@ -76,6 +76,7 @@ const REFRESH_LABEL = "Atualizar";
 const CREATE_ERRORS: ApiErrorOptions<IntegrationKeyFormInput> = {
   codes: {
     integration_key_name_in_use: "name",
+    integration_key_limit: "alert",
     conflict: "none",
     forbidden: "none",
   },

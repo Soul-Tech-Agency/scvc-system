@@ -61,6 +61,7 @@ import {
   hasSettledFixation,
   hasSettledPart,
   kgAndSacks,
+  keptDueDate,
   keptPrice,
   kgText,
   lineDueDate,
@@ -407,7 +408,10 @@ function SplitEditor({
   const sum = splitSum(lines);
   const rest = sale.quantity - sum;
   const remainderPrice = remainderPriceOf({ lines, remainder }, sale);
-  const billDue = sale.contract_id === null ? sale.title_next_due_on : null;
+  const billDue = keptDueDate(
+    sale,
+    lines.map((line) => line.contract),
+  );
   const standardDue = useDueDate({
     word: "receber",
     date: rest > 0 && remainderPrice > 0 && billDue === null ? sale.sold_on : null,

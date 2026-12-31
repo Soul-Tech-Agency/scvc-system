@@ -8,6 +8,7 @@ import {
   PAGES,
   REFUSED,
   company,
+  errorBlock,
   recordPage,
   records,
   watch,
@@ -30,10 +31,9 @@ const CHANGES = new RegExp(
   "u",
 );
 
-// What any person may do with their own account, whatever the company lets them do.
 const OWN_ACCOUNT = ["/perfil", "/perfil/sessoes", "/companhias", "/companhias/nova", "/inicio", "/meu-ponto"];
+const OWN_DASHBOARD = ["/", "/painel", "/painel/novo"];
 
-// Records that belong to the owner as a person, not to the company.
 const NOT_THE_MEMBERS: Record<string, string> = {
   "/painel/[card_id]": "each person has their own dashboard",
   "/companhias/removidas/[id]/apagar": "only who owned the removed company sees it",
@@ -70,7 +70,6 @@ async function visit(page: Page, seen: string[], route: string, path: string, ro
     await waitForHydration(page);
     const heading = page.getByRole("heading", { level: 1 }).first();
     await heading.waitFor({ timeout: 15_000 });
-    // A page that keeps asking the server never goes idle.
     await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
     await expect(page.locator('main [aria-busy="true"]').filter({ visible: true }), "still loading").toHaveCount(0);
     const title = (await heading.innerText()).trim();
@@ -78,18 +77,16 @@ async function visit(page: Page, seen: string[], route: string, path: string, ro
     if (/não encontrad|Não foi possível/i.test(title) && !(route in NOT_THE_MEMBERS)) {
       found.push(`heading "${title}"`);
     }
-    const failed = page.getByText(/Não foi possível carregar/).filter({ visible: true });
-    const retry = page.getByRole("button", { name: "Tentar de novo" });
-    if ((await failed.count()) + (await retry.count()) > 0) {
-      found.push(`error block: ${(await page.getByRole("main").innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
-    }
+    const block = await errorBlock(page);
+    if (block) found.push(`error block: ${block}`);
     const mainActions = page
       .locator('main [data-slot="page-header-primary"] :is(a, button), main [data-slot="button"][data-variant="default"]')
       .filter({ visible: true });
     for (const action of await mainActions.all()) {
       if (!(await action.isEnabled())) continue;
       const label = (await action.innerText()).trim();
-      if (CHANGES.test(label) && !OWN_ACCOUNT.includes(route) && !role.may(route, label)) {
+      const ownCard = OWN_DASHBOARD.includes(route) && /\bcard\b/i.test(label);
+      if (CHANGES.test(label) && !OWN_ACCOUNT.includes(route) && !ownCard && !role.may(route, label)) {
         const problem = `offers "${label}" as a main action`;
         if (!found.includes(problem)) found.push(problem);
       }
@@ -100,7 +97,6 @@ async function visit(page: Page, seen: string[], route: string, path: string, ro
   } catch (error) {
     found.push(String(error).split("\n").slice(0, 3).join(" "));
   }
-  // A page that says no may have asked the server and been told no.
   const answers = seen.filter((line) => opened || !/^\S+ 403 /.test(line));
   return [...found, ...answers]
     .map((problem) => `${path}: ${problem}`)

@@ -204,7 +204,7 @@ export function SuggestionLine({ props }: { props: RowViewProps }) {
   }
   if (linkState?.conflict) {
     return (
-      <ErrorNotice message={linkState.conflict}>
+      <ErrorNotice message={linkState.conflict} className="whitespace-normal lg:min-w-64">
         <AlertButton onClick={() => handlers.onRefreshLink?.(row)}>{REFRESH_LABEL}</AlertButton>
       </ErrorNotice>
     );

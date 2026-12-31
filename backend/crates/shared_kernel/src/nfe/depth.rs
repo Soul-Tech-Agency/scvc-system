@@ -2,8 +2,7 @@ pub const MAX_DEPTH: usize = 64;
 pub const MAX_ATTRIBUTES: usize = 64;
 pub const MAX_NAMESPACES_PER_ELEMENT: usize = 4;
 pub const MAX_NAMESPACES: usize = 16;
-/// The bytes of all the tags that declare a namespace: a parser compares its URI once for each pair
-/// of attributes that use it.
+/// The bytes of all the tags that declare a namespace.
 pub const MAX_NAMESPACE_TAG_BYTES: usize = 4 * 1024;
 pub const MAX_ELEMENTS: usize = 100_000;
 

@@ -19,6 +19,7 @@ import {
   canSplitSale,
   excessOf,
   isSplitLocked,
+  keptDueDate,
   kgAndSacks,
   overContractTexts,
   partContractsText,
@@ -105,6 +106,33 @@ describe("the arithmetic of a split", () => {
     });
     expect(startingLines(partly, suggestion, SPLIT_CONTRACT_A).focus).toBe(0);
     expect(startingLines(sale, { candidates: [], lines: [] }, null).lines).toEqual([{ contract: null, quantity: null }]);
+  });
+});
+
+describe("the due date the part without contract keeps", () => {
+  const due = (part: typeof partA, title_next_due_on: string | null) => ({ ...part, title_next_due_on });
+
+  it("is its own bill's, whatever leaves the sale", () => {
+    const sale = aTicketToSplit({ title_next_due_on: "2026-03-31", allocations: [due(partA, "2026-04-04")] });
+    expect(keptDueDate(sale, [SPLIT_CONTRACT_A])).toBe("2026-03-31");
+    expect(keptDueDate(sale, [])).toBe("2026-03-31");
+  });
+
+  it("is, without a bill of its own, the only date among the contracts that leave whole", () => {
+    const whole = aTicketToSplit({
+      contract_id: SPLIT_CONTRACT_A,
+      title_next_due_on: "2026-04-04",
+      allocations: [due(partA, "2026-04-04")],
+    });
+    expect(keptDueDate(whole, [SPLIT_CONTRACT_A])).toBeNull();
+    expect(keptDueDate(whole, [SPLIT_CONTRACT_B, null])).toBe("2026-04-04");
+
+    const split = (other: string | null) =>
+      aTicketToSplit({ allocations: [due(partA, "2026-04-04"), due(partB, other)] });
+    expect(keptDueDate(split("2026-04-10"), [SPLIT_CONTRACT_A])).toBe("2026-04-10");
+    expect(keptDueDate(split("2026-04-04"), [])).toBe("2026-04-04");
+    expect(keptDueDate(split("2026-04-10"), [])).toBeNull();
+    expect(keptDueDate(split(null), [SPLIT_CONTRACT_A])).toBeNull();
   });
 });
 
@@ -349,11 +377,19 @@ describe("a sale with settlements", () => {
 });
 
 describe("the price dialog's values of a split sale", () => {
-  const split = { buyer_id: "b", price_per_sack: 11_000, contract_id: null, allocations: [partA] };
+  const soldOn = "2026-03-05";
+  const split = { buyer_id: "b", price_per_sack: 11_000, contract_id: null, sold_on: soldOn, allocations: [partA] };
   const whole = { ...split, allocations: [] };
 
   it("keeps the split by default, and any price ends it, even the remainder's own", () => {
-    expect(salePriceDefaults(split)).toEqual({ buyer: "b", mode: "keep", price: null, contract: null });
+    expect(salePriceDefaults(split)).toEqual({
+      buyer: "b",
+      mode: "keep",
+      price: null,
+      contract: null,
+      due: null,
+      soldOn,
+    });
     expect(changedSaleBody({ buyer_id: "b" }, split)).toBeNull();
     expect(changedSaleBody({ buyer_id: "c" }, split)).toEqual({ buyer_id: "c" });
     expect(changedSaleBody({ buyer_id: "b", price_per_sack: 11_000 }, split)).toEqual({ price_per_sack: 11_000 });
@@ -362,11 +398,14 @@ describe("the price dialog's values of a split sale", () => {
 
   it("follows a sale that became split, or stopped being it, while the dialog was open", () => {
     expect(rereadSaleValues(salePriceDefaults(whole), whole, split).mode).toBe("keep");
-    expect(rereadSaleValues({ ...salePriceDefaults(split), buyer: "c" }, split, whole)).toEqual({
+    const typed = { ...salePriceDefaults(split), buyer: "c", due: "2026-03-20" };
+    expect(rereadSaleValues(typed, split, whole)).toEqual({
       buyer: "c",
       mode: "typed",
       price: 11_000,
       contract: null,
+      due: "2026-03-20",
+      soldOn,
     });
   });
 });
