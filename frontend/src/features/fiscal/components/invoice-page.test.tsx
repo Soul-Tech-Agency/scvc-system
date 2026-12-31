@@ -232,10 +232,33 @@ describe("InvoicePage", () => {
 
     const status = await screen.findByRole("region", { name: "Situação: Rejeitada" });
     expect(await within(status).findByText("Para: Filial Sul · 11.222.333/0004-24")).toBeInTheDocument();
+    expect(within(status).queryByText(/O reenvio vai para outro CNPJ/)).not.toBeInTheDocument();
 
     await userEvent.click(within(status).getByRole("button", { name: "Reenviar nota" }));
     expect(await within(status).findByText(removed)).toBeInTheDocument();
     await waitFor(() => expect(within(status).queryByText(/^Para: /)).not.toBeInTheDocument());
+  });
+
+  it("says that the note goes to another CNPJ when its branch was removed and only one is left", async () => {
+    serveRecipients(1);
+    serveInvoice({ ...rejected, recipient_document: "11222333000262", recipient_unit_name: "Filial Norte" });
+    server.use(
+      http.post("/invoices/{id}/retry/preview", ({ response }) =>
+        response(200).json({
+          data: anInvoicePreview({
+            operation: "retry",
+            recipient_document: { id: "s", unit_name: "Filial Sul", document: "11222333000424" },
+          }),
+        }),
+      ),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    const status = await screen.findByRole("region", { name: "Situação: Rejeitada" });
+    expect(await within(status).findByText("Para: Filial Sul · 11.222.333/0004-24")).toBeInTheDocument();
+    expect(
+      within(status).getByText("A nota rejeitada era para Filial Norte. O reenvio vai para outro CNPJ do cliente."),
+    ).toBeInTheDocument();
   });
 
   it.each([
@@ -244,7 +267,7 @@ describe("InvoicePage", () => {
   ])("asks nothing about the CNPJ of a rejected note to a buyer %s", async (_case, recipient_unit_name) => {
     let previews = 0;
     serveRecipients(1);
-    serveInvoice({ ...rejected, recipient_unit_name });
+    serveInvoice({ ...rejected, recipient_document: "11222333000424", recipient_unit_name });
     server.use(
       http.post("/invoices/{id}/retry/preview", ({ response }) => {
         previews += 1;

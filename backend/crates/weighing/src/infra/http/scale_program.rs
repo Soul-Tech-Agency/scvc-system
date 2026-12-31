@@ -29,7 +29,7 @@ pub struct ScaleProgramData {
     file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(
-        example = "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+        example = "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
     )]
     url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

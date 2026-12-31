@@ -41116,7 +41116,7 @@
             }
           },
           "422": {
-            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `input_receipt_reversal_unavailable` for `scope` `receipt` while the financeiro keeps no receipts (nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
+            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `input_receipt_reversal_unavailable` for `scope` `receipt` while the financeiro keeps no receipts (nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `sale_invoiced` while the sale it undoes has an NF-e of the system authorized or in processing (cancel it first), with `invoice_id` and `invoice_number` in `error.details` for who has `invoice:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
             "content": {
               "application/json": {
                 "schema": {
@@ -88684,7 +88684,7 @@
           "quantity": {
             "type": "integer",
             "format": "int64",
-            "example": 19819800
+            "example": 19219800
           }
         },
         "additionalProperties": false
@@ -105422,7 +105422,7 @@
             "type": "integer",
             "format": "int64",
             "description": "The debt, positive",
-            "example": 170779800
+            "example": 194059800
           },
           "reference_price": {
             "oneOf": [
@@ -105441,7 +105441,7 @@
             ],
             "format": "int64",
             "description": "quantity_grams × price_per_sack / 60000, half up",
-            "example": 17077980
+            "example": 19405980
           }
         }
       },
@@ -117452,7 +117452,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "example": -6077980
+            "example": -8405980
           },
           "grain_value_missing": {
             "type": "boolean"
@@ -129675,7 +129675,7 @@
               "string",
               "null"
             ],
-            "example": "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+            "example": "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
           },
           "version": {
             "type": [
@@ -132278,7 +132278,7 @@
             "type": "integer",
             "format": "int64",
             "description": "> 0 a favor do sócio; < 0 a favor da empresa; 0 zerado",
-            "example": -6077980
+            "example": -8405980
           },
           "partner_id": {
             "type": "string",
@@ -132294,7 +132294,7 @@
           "shareholder_owes_total": {
             "type": "integer",
             "format": "int64",
-            "example": 21077980
+            "example": 23405980
           }
         }
       },
@@ -132658,7 +132658,7 @@
               "string",
               "null"
             ],
-            "example": "Carlos"
+            "example": "Cassio"
           },
           "operator_user_id": {
             "type": "string",

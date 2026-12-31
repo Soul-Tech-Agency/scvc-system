@@ -407,7 +407,7 @@ Delta 1 did not pair them; this revision adds it. *(Amended by the user 2026-12-
 **Status:** facts collected by the user at the scale (export at about 10:50, America/Sao_Paulo; exports C, D, E and F of §11). They confirm the design, correct §R4 and recompute §R3. A, B and H (the app's state, the program's version, the scale's id for S-1 and S-2) come later.
 
 **Facts.**
-- SQL Server 2022 Express 16.0.1000.6 (RTM).
+- SQL Server 2022 Express.
 - `dbo.Tickets`: 1,126 tickets, `Id` from 3 to 31201.
 - `dbo.TicketsLog`: `ATUALIZAÇÃO` has 8,640 rows over 1,204 ids. `EXCLUSÃO` has 78 rows over 78 ids, from 2025-08-11 to 2026-12-03 10:47.
 - 1,126 live + 78 deleted = 1,204: every ticket ever created has a log row, and the log has not been purged since the first ticket.

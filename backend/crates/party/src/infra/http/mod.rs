@@ -4694,7 +4694,7 @@ mod tests {
             "bank_account": {
                 "bank_code": "341", "branch": "5566-4", "number": "55443-2", "kind": "savings"
             },
-            "holder": { "name": "Carlos Souza", "document": "11.222.333/0001-81" },
+            "holder": { "name": "Cassio Souza", "document": "11.222.333/0001-81" },
             "notes": "conta da empresa"
         });
         let (_, pix_created) = send(&pool, who(), Method::POST, &accounts, Some(pix)).await;
@@ -4749,7 +4749,7 @@ mod tests {
             "341",
             "5566-4",
             "55443-2",
-            "Carlos Souza",
+            "Cassio Souza",
             "11222333000181",
             "conta da empresa",
             "observação nova do pix",

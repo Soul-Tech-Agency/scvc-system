@@ -108,7 +108,7 @@ test.describe("Posição do sócio with the keyboard only", () => {
     await waitForAnimations(page);
     expect(await wcagViolations(page)).toEqual([]);
     await page.keyboard.type("6000");
-    await expect(dialog.getByRole("status")).toContainText("Valor de referência: R$ 170.779,80");
+    await expect(dialog.getByRole("status")).toContainText("Valor de referência: R$ 194.059,80");
     await page.keyboard.press("Enter");
     await expect(page.getByText("Preço de referência salvo.")).toBeVisible();
     await expect(dialog).toHaveCount(0);

@@ -27,7 +27,7 @@ P-016 (the Maestro's provisional rule of 2026-10-26, "employees' personal data s
 | Slice 4 (HR and the time clock, US-3, US-4, AC-16 to AC-23) | **on hold**: not built until the user, after the lawyer, decides again |
 | R-1 | no longer needed while the rule holds (no employees' data leaves); it comes back only with a new decision |
 | Consent texts (P-023, backlog #111) | decided 2026-12-03: A (read-only notice) and C (owner's enable dialog) approved as they are; B (full access) gets the line "Dados de funcionários e o ponto ficam de fora: o assistente não lê nem altera, e nada deles é enviado ao provedor de IA." in place of the employees line, and "funcionários e ponto" in its "Fica de fora" line (AC-31). **Proposed on 2026-12-31, waits for the user:** in the three texts, the sentence about employees becomes the one in AC-31, because a part of an employee's name typed in a text, or another spelling of the name of one who is also a member, can still go to the provider, and so do the reports' totals of whole months, salaries included (AC-8c) |
-| Priority | the fix that runs the employee filter in every scope goes ahead of #121 part 2 and the 045/036 reclassification (user, 2026-12-03) |
+| Priority | the fix that runs the employee filter in every scope goes ahead of #121 part 2 and the reclassification of the partner sales (ADR 0038) (user, 2026-12-03) |
 
 ## Decisions (user, 2026-10-28): full access
 

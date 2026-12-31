@@ -22,7 +22,7 @@ const REVERSED = anEntry({
   reason: "Item pago pela Cerealista, acordado.",
   settled_on: "2026-12-10",
   created_at: "2026-12-10T12:00:00Z",
-  reversed: { by_name: "Carlos Lima", at: "2026-12-11T15:00:00Z", reason: "Foi lançado na conta errada." },
+  reversed: { by_name: "Cassio Lima", at: "2026-12-11T15:00:00Z", reason: "Foi lançado na conta errada." },
 });
 
 function waived(entries: NotChargedEntry[] = [REVERSED, anEntry()], overrides: Partial<ReturnType<typeof aTitle>> = {}) {
@@ -64,7 +64,7 @@ describe("the Não cobrado section", () => {
     const items = within(section).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent(`Não cobrado: R$ 1.240,00 · ${REASON} · Ana Souza, 14/12/2026`);
     expect(items[1]).toHaveTextContent("Não cobrado: R$ 118,00 · Item pago pela Cerealista, acordado. · Ana Souza, 10/12/2026");
-    expect(items[1]).toHaveTextContent("Estornado por Carlos Lima em 11/12/2026: Foi lançado na conta errada.");
+    expect(items[1]).toHaveTextContent("Estornado por Cassio Lima em 11/12/2026: Foi lançado na conta errada.");
     expect(within(items[1] as HTMLElement).getByText("Estornado")).toBeInTheDocument();
     expect(within(section).getAllByRole("button", { name: /Estornar o Não cobrado/ })).toHaveLength(1);
     expect(screen.getByText("Nenhuma baixa nesta conta.")).toBeInTheDocument();

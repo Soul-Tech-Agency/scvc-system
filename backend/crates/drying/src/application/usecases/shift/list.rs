@@ -122,10 +122,10 @@ mod tests {
     async fn lists_by_date_descending_night_before_day_then_dryer_and_filters() {
         let world = World::new();
         let (first, second) = (world.dryer("Secador 1"), world.dryer("Secador 2"));
-        let carlos = Uuid::now_v7();
-        world.add_member(carlos, "Carlos");
-        let old = add(&world, first, "2026-03-14", ShiftPeriod::Night, carlos);
-        let day_second = add(&world, second, "2026-03-15", ShiftPeriod::Day, carlos);
+        let cassio = Uuid::now_v7();
+        world.add_member(cassio, "Cassio");
+        let old = add(&world, first, "2026-03-14", ShiftPeriod::Night, cassio);
+        let day_second = add(&world, second, "2026-03-15", ShiftPeriod::Day, cassio);
         let day_first = add(
             &world,
             first,
@@ -133,7 +133,7 @@ mod tests {
             ShiftPeriod::Day,
             Uuid::now_v7(),
         );
-        let night = add(&world, second, "2026-03-15", ShiftPeriod::Night, carlos);
+        let night = add(&world, second, "2026-03-15", ShiftPeriod::Night, cassio);
         let usecase = ListShiftsUseCase::new(world.sources());
         let actor = member(world.company_id, &["drying_shift:read"]);
         let ids = |response: &ListShiftsResponse| -> Vec<Uuid> {
@@ -142,7 +142,7 @@ mod tests {
 
         let all = usecase.handle(&actor, request()).await.unwrap();
         assert_eq!(ids(&all), [night, day_first, day_second, old]);
-        assert_eq!(all.labels.operator_name(carlos), Some("Carlos"));
+        assert_eq!(all.labels.operator_name(cassio), Some("Cassio"));
         assert_eq!(all.labels.dryer(second).unwrap().name(), "Secador 2");
         assert_eq!(all.labels.product_name(world.soja), Some("Soja"));
 
@@ -164,7 +164,7 @@ mod tests {
                     from: Some(date("2026-03-15")),
                     to: Some(date("2026-03-15")),
                     period: Some("day".to_string()),
-                    operator_user_id: Some(carlos),
+                    operator_user_id: Some(cassio),
                     product_id: Some(world.soja),
                     ..request()
                 },

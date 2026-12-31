@@ -55,7 +55,7 @@ function fullPosition(): ShareholderPosition {
     shareholder_owes: {
       ...base.shareholder_owes,
       grain_debts: {
-        total_value: 17077980,
+        total_value: 19405980,
         truncated: true,
         items: [
           aGrainLine(),
@@ -70,7 +70,7 @@ function fullPosition(): ShareholderPosition {
         ],
       },
     },
-    net: { amount: -6077980, grain_value_missing: true },
+    net: { amount: -8405980, grain_value_missing: true },
     not_charged: [
       {
         kind: "grain_debt",
@@ -167,8 +167,8 @@ describe("Posição do sócio: states and texts", () => {
     await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
 
     expect(screen.getByText(/^Grão devido: Soja \(sem safra\): /)).toBeInTheDocument();
-    expect(screen.getByText("Grão devido: Milho safrinha 2026: 2.846,33 sc")).toBeInTheDocument();
-    expect(screen.getAllByText("170.779,8 kg").length).toBeGreaterThan(0);
+    expect(screen.getByText("Grão devido: Milho safrinha 2026: 3.234,33 sc")).toBeInTheDocument();
+    expect(screen.getAllByText("194.059,8 kg").length).toBeGreaterThan(0);
     const running = screen.getAllByText(/Posição de Magno Antônio Moreira Lemos em 11\/12\/2026 · /);
     expect(running.length).toBeGreaterThan(0);
     expect(screen.getAllByText("Posição para conferência: nada foi lançado.")).toHaveLength(2);
@@ -317,7 +317,7 @@ describe("Posição do sócio: the price dialog", () => {
     const field = within(dialog).getByRole("textbox", { name: "Preço de referência" });
     await userEvent.clear(field);
     await userEvent.type(field, "6000");
-    expect(await within(dialog).findByText("Milho safrinha 2026: 2.846,33 sc → R$ 170.779,80")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Milho safrinha 2026: 3.234,33 sc → R$ 194.059,80")).toBeInTheDocument();
     expect(within(dialog).getByText("Milho verão 2026: 1.000,00 sc → R$ 60.000,00")).toBeInTheDocument();
   });
 
@@ -519,8 +519,8 @@ describe("Posição do sócio: accessibility", () => {
     serve(() => aPosition());
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
     const net = await screen.findByRole("region", { name: "Saldo após o encontro" });
-    expect(plain(net)).toContain("A favor da Cerealista: R$ 60.779,80");
-    expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 210.779,80");
+    expect(plain(net)).toContain("A favor da Cerealista: R$ 84.059,80");
+    expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 234.059,80");
   });
 });
 
@@ -602,8 +602,8 @@ describe("the position CSV: escaping and time zone", () => {
   it("keeps the amount cells numeric: a plain comma decimal, no R$, no thousands dot", () => {
     const csv = positionCsv(aPosition());
     expect(csv).toContain(";150000,00");
-    expect(csv).toContain(";170779,80");
-    expect(csv).toContain(";2846,33;");
+    expect(csv).toContain(";194059,80");
+    expect(csv).toContain(";3234,33;");
     expect(csv).not.toMatch(/;R\$/);
   });
 });

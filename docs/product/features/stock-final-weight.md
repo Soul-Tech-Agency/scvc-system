@@ -6,9 +6,9 @@ Rules: [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#stock), 
 
 ## Problem
 
-Today the stock takes each ticket's net weight (gross minus tare, the sheet's "líquido sem desconto"), and the ticket screens say "O estoque usa o peso líquido. Os descontos não mudam o estoque." The cerealista credits the producer with the weight after the moisture and impurity discounts, the sheet's "líquido total": ticket 250 is 33.442,5 kg there, not 34.300 kg. So every producer's balance in the system also holds the water and dirt the discounts take out: a purchase from that balance pays for them, the third parties' sacas of the receiving-capacity panel (#31) are higher than the sheet's, and the sobra técnica (#32), defined against the ledger after the discounts, can never appear.
+Today the stock takes each ticket's net weight (gross minus tare), and the ticket screens say "O estoque usa o peso líquido. Os descontos não mudam o estoque." The cerealista credits the producer with the weight after the moisture and impurity discounts: a ticket of 34.300 kg net is 33.442,5 kg after them. So every producer's balance in the system also holds the water and dirt the discounts take out: a purchase from that balance pays for them, the third parties' sacas of the receiving-capacity panel (#31) are higher than what was credited, and the sobra técnica (#32), defined against the ledger after the discounts, can never appear.
 
-On top of that, discount weights are whole kilograms in the system. The scale (Balanças Jundiaí BJ-850) weighs in steps of 20 kg, so the gross and tare are whole, but a discount is a percentage of the net weight: 2,5% of 34.300 kg is 857,5 kg. Rounded to a whole kilogram, the final weight would be 33.442 or 33.443 kg, not the sheet's 33.442,5 kg.
+On top of that, discount weights are whole kilograms in the system. The scale (Balanças Jundiaí BJ-850) weighs in steps of 20 kg, so the gross and tare are whole, but a discount is a percentage of the net weight: 2,5% of 34.300 kg is 857,5 kg. Rounded to a whole kilogram, the final weight would be 33.442 or 33.443 kg, not the exact 33.442,5 kg.
 
 The user: "Líquido com desconto"; "não quero nenhuma diferença"; "na saída não existe desconto".
 

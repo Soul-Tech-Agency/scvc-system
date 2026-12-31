@@ -37,22 +37,22 @@ async fn inbox_entries(pg: &Pg, event_id: Uuid) -> i64 {
         .unwrap()
 }
 
-/// Carlos with November and December registered by finance.
-async fn carlos_registered(pg: &Pg) -> (Employee, SalaryLaunch, SalaryLaunch) {
-    let carlos = pg.carlos().await;
+/// Cassio with November and December registered by finance.
+async fn cassio_registered(pg: &Pg) -> (Employee, SalaryLaunch, SalaryLaunch) {
+    let cassio = pg.cassio().await;
     for month in ["2026-11", "2026-12"] {
-        let launch = pg.launch(&carlos, month).await;
+        let launch = pg.launch(&cassio, month).await;
         pg.deliver(&pg.registered(&launch)).await;
     }
-    let november = pg.launch(&carlos, "2026-11").await;
-    let december = pg.launch(&carlos, "2026-12").await;
-    (carlos, november, december)
+    let november = pg.launch(&cassio, "2026-11").await;
+    let december = pg.launch(&cassio, "2026-12").await;
+    (cassio, november, december)
 }
 
 fn paid(pg: &Pg, reference: &str) -> FakeFinanceDirectory {
     pg.world.finance().salary_paid(
         pg.world.company_id,
-        pg.world.carlos_partner,
+        pg.world.cassio_partner,
         date(reference),
     )
 }
@@ -73,7 +73,7 @@ fn job(pg: &Pg, finance: FakeFinanceDirectory, day: &str) -> LaunchSalariesUseCa
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_the_replaced_consumer_ignores_a_forged_actor_and_another_company(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let (carlos, november, _) = carlos_registered(&pg).await;
+    let (cassio, november, _) = cassio_registered(&pg).await;
     let subscriber = replaced_subscriber(&pg, pg.world.companies());
     let claimed = |company_id: Uuid| {
         let mut event = replaced(&pg, &november);
@@ -85,7 +85,7 @@ async fn qa_s1b_the_replaced_consumer_ignores_a_forged_actor_and_another_company
 
     subscriber.handle(&claimed(Uuid::now_v7())).await.unwrap();
     assert_eq!(
-        pg.launch(&carlos, "2026-11").await.status(),
+        pg.launch(&cassio, "2026-11").await.status(),
         SalaryLaunchStatus::Launched,
         "another company: nothing"
     );
@@ -100,7 +100,7 @@ async fn qa_s1b_the_replaced_consumer_ignores_a_forged_actor_and_another_company
         .await
         .unwrap();
     assert_eq!(
-        pg.launch(&carlos, "2026-11").await.status(),
+        pg.launch(&cassio, "2026-11").await.status(),
         SalaryLaunchStatus::Withdrawn
     );
     let audits = actions(&pool, "staff.employee.salary_launch_cancel").await;
@@ -113,7 +113,7 @@ async fn qa_s1b_the_replaced_consumer_ignores_a_forged_actor_and_another_company
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_the_replaced_event_of_a_removed_company_writes_nothing(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let (carlos, november, _) = carlos_registered(&pg).await;
+    let (cassio, november, _) = cassio_registered(&pg).await;
     let envelope = EventEnvelope::new(&Caller::system(None), &replaced(&pg, &november));
 
     replaced_subscriber(&pg, FakeCompanyDirectory::default())
@@ -121,7 +121,7 @@ async fn qa_s1b_the_replaced_event_of_a_removed_company_writes_nothing(pool: PgP
         .await
         .unwrap();
 
-    let row = pg.launch(&carlos, "2026-11").await;
+    let row = pg.launch(&cassio, "2026-11").await;
     assert_eq!(row.status(), SalaryLaunchStatus::Launched);
     assert_eq!(row.version(), november.version());
     assert_eq!(inbox_entries(&pg, envelope.id).await, 0);
@@ -137,7 +137,7 @@ async fn qa_s1b_the_replaced_event_of_a_removed_company_writes_nothing(pool: PgP
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_the_replaced_event_is_applied_once(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let (carlos, november, _) = carlos_registered(&pg).await;
+    let (cassio, november, _) = cassio_registered(&pg).await;
     let subscriber = replaced_subscriber(&pg, pg.world.companies());
     let first = EventEnvelope::new(&Caller::system(None), &replaced(&pg, &november));
     let second = EventEnvelope::new(&Caller::system(None), &replaced(&pg, &november));
@@ -146,7 +146,7 @@ async fn qa_s1b_the_replaced_event_is_applied_once(pool: PgPool) {
         subscriber.handle(envelope).await.unwrap();
     }
 
-    let row = pg.launch(&carlos, "2026-11").await;
+    let row = pg.launch(&cassio, "2026-11").await;
     assert_eq!(row.status(), SalaryLaunchStatus::Withdrawn);
     assert_eq!(row.version(), november.version() + 1);
     assert_eq!(
@@ -163,15 +163,15 @@ async fn qa_s1b_the_replaced_event_is_applied_once(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_a_replacement_before_the_registered_answer_stays_withdrawn(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
     assert_eq!(november.status(), SalaryLaunchStatus::Requested);
 
     pg.deliver(&replaced(&pg, &november)).await;
-    let withdrawn = pg.launch(&carlos, "2026-11").await;
+    let withdrawn = pg.launch(&cassio, "2026-11").await;
     pg.deliver(&pg.registered(&november)).await;
 
-    let after = pg.launch(&carlos, "2026-11").await;
+    let after = pg.launch(&cassio, "2026-11").await;
     assert_eq!(after.status(), SalaryLaunchStatus::Withdrawn);
     assert_eq!(after.cancel_reason(), Some("replaced_by_manual"));
     assert_eq!(
@@ -188,7 +188,7 @@ async fn qa_s1b_a_replacement_before_the_registered_answer_stays_withdrawn(pool:
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_the_ensure_skips_a_replaced_month_and_launches_the_next(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let (carlos, november, december) = carlos_registered(&pg).await;
+    let (cassio, november, december) = cassio_registered(&pg).await;
     pg.deliver(&replaced(&pg, &december)).await;
     let settlement = LaunchOnSettlementUseCase::new(
         Arc::new(pg.ledger()),
@@ -201,7 +201,7 @@ async fn qa_s1b_the_ensure_skips_a_replaced_month_and_launches_the_next(pool: Pg
     pg.settled(&settlement, &november, entry()).await;
 
     assert_eq!(
-        pg.statuses(&carlos).await,
+        pg.statuses(&cassio).await,
         [
             ("2026-11".to_string(), SalaryLaunchStatus::Launched),
             ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
@@ -215,7 +215,7 @@ async fn qa_s1b_the_ensure_skips_a_replaced_month_and_launches_the_next(pool: Pg
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_the_job_skips_a_replaced_month_while_paid_by_hand(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let (carlos, november, december) = carlos_registered(&pg).await;
+    let (cassio, november, december) = cassio_registered(&pg).await;
     pg.deliver(&replaced(&pg, &december)).await;
     let settled = |finance: FakeFinanceDirectory| {
         finance.payment(
@@ -249,7 +249,7 @@ async fn qa_s1b_the_job_skips_a_replaced_month_while_paid_by_hand(pool: PgPool) 
         "{still_paid:?}"
     );
     assert_eq!(
-        pg.statuses(&carlos).await,
+        pg.statuses(&cassio).await,
         [
             ("2026-11".to_string(), SalaryLaunchStatus::Launched),
             ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
@@ -265,7 +265,7 @@ async fn qa_s1b_the_job_skips_a_replaced_month_while_paid_by_hand(pool: PgPool) 
 
     assert_eq!(canceled.launched, 1, "{canceled:?}");
     let decembers: Vec<SalaryLaunchStatus> = pg
-        .statuses(&carlos)
+        .statuses(&cassio)
         .await
         .into_iter()
         .filter(|(month, _)| month == "2026-12")
@@ -285,9 +285,9 @@ async fn qa_s1b_the_job_skips_a_replaced_month_while_paid_by_hand(pool: PgPool) 
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_a_paid_by_hand_refusal_is_never_retried_by_the_job(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
-    let december = pg.launch(&carlos, "2026-12").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
+    let december = pg.launch(&cassio, "2026-12").await;
     pg.deliver(&pg.registered(&december)).await;
     pg.deliver(&ScheduledSalaryRejected {
         company_id: pg.world.company_id,
@@ -304,7 +304,7 @@ async fn qa_s1b_a_paid_by_hand_refusal_is_never_retried_by_the_job(pool: PgPool)
         .data;
 
     assert_eq!((counts.retried, counts.launched), (0, 0), "{counts:?}");
-    let row = pg.launch(&carlos, "2026-11").await;
+    let row = pg.launch(&cassio, "2026-11").await;
     assert_eq!(row.status(), SalaryLaunchStatus::Withdrawn);
     assert_eq!(row.attempts(), november.attempts());
     assert!(row.withdrawal_requested_at().is_none());
@@ -319,13 +319,13 @@ async fn qa_s1b_a_paid_by_hand_refusal_is_never_retried_by_the_job(pool: PgPool)
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_the_list_reads_the_cancel_reason_of_each_month(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let (carlos, november, _) = carlos_registered(&pg).await;
+    let (cassio, november, _) = cassio_registered(&pg).await;
     pg.deliver(&replaced(&pg, &november)).await;
     pg.terminate_usecase("2026-11-05")
         .handle(
             &owner(pg.world.company_id),
             TerminateEmployeeRequest {
-                id: carlos.id(),
+                id: cassio.id(),
                 terminated_on: Some(date("2026-10-31")),
             },
         )
@@ -336,7 +336,7 @@ async fn qa_s1b_the_list_reads_the_cancel_reason_of_each_month(pool: PgPool) {
         .ledger()
         .launches(
             pg.world.company_id,
-            carlos.id(),
+            cassio.id(),
             &PageRequest::new(None, None).unwrap(),
         )
         .await
@@ -378,12 +378,12 @@ async fn qa_s1b_the_list_reads_the_cancel_reason_of_each_month(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_a_kept_row_is_replaced_by_a_manual_payment(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let (carlos, _, december) = carlos_registered(&pg).await;
+    let (cassio, _, december) = cassio_registered(&pg).await;
     pg.terminate_usecase("2026-11-05")
         .handle(
             &owner(pg.world.company_id),
             TerminateEmployeeRequest {
-                id: carlos.id(),
+                id: cassio.id(),
                 terminated_on: Some(date("2026-10-31")),
             },
         )
@@ -395,12 +395,12 @@ async fn qa_s1b_a_kept_row_is_replaced_by_a_manual_payment(pool: PgPool) {
         code: "title_has_settlements".to_string(),
     })
     .await;
-    let kept = pg.launch(&carlos, "2026-12").await;
+    let kept = pg.launch(&cassio, "2026-12").await;
     assert_eq!(kept.status(), SalaryLaunchStatus::Kept);
 
     pg.deliver(&replaced(&pg, &kept)).await;
 
-    let row = pg.launch(&carlos, "2026-12").await;
+    let row = pg.launch(&cassio, "2026-12").await;
     assert_eq!(row.status(), SalaryLaunchStatus::Withdrawn);
     assert!(row.withdrawal_requested_at().is_none());
     assert_eq!(row.cancel_reason(), Some("replaced_by_manual"));
@@ -422,12 +422,12 @@ async fn qa_s1b_a_replaced_kept_month_is_relaunched_after_the_manual_payment_is_
     pool: PgPool,
 ) {
     let pg = Pg::new(&pool).await;
-    let (carlos, _, december) = carlos_registered(&pg).await;
+    let (cassio, _, december) = cassio_registered(&pg).await;
     pg.terminate_usecase("2026-11-05")
         .handle(
             &owner(pg.world.company_id),
             TerminateEmployeeRequest {
-                id: carlos.id(),
+                id: cassio.id(),
                 terminated_on: Some(date("2026-10-31")),
             },
         )
@@ -439,11 +439,11 @@ async fn qa_s1b_a_replaced_kept_month_is_relaunched_after_the_manual_payment_is_
         code: "title_has_settlements".to_string(),
     })
     .await;
-    let kept = pg.launch(&carlos, "2026-12").await;
+    let kept = pg.launch(&cassio, "2026-12").await;
     assert_eq!(kept.status(), SalaryLaunchStatus::Kept);
     pg.deliver(&replaced(&pg, &kept)).await;
     assert_eq!(
-        pg.launch(&carlos, "2026-12").await.status(),
+        pg.launch(&cassio, "2026-12").await.status(),
         SalaryLaunchStatus::Withdrawn
     );
 
@@ -462,14 +462,14 @@ async fn qa_s1b_a_replaced_kept_month_is_relaunched_after_the_manual_payment_is_
         &owner(pg.world.company_id),
         UpdateEmployeeRequest {
             terminated_on: Some(None),
-            ..UpdateEmployeeRequest::new(carlos.id())
+            ..UpdateEmployeeRequest::new(cassio.id())
         },
     )
     .await
     .unwrap();
 
     assert_eq!(
-        pg.statuses(&carlos).await,
+        pg.statuses(&cassio).await,
         [
             ("2026-11".to_string(), SalaryLaunchStatus::Launched),
             ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
@@ -485,7 +485,7 @@ async fn qa_s1b_a_replaced_kept_month_is_relaunched_after_the_manual_payment_is_
 
     assert_eq!(canceled.launched, 1, "{canceled:?}");
     let decembers: Vec<SalaryLaunchStatus> = pg
-        .statuses(&carlos)
+        .statuses(&cassio)
         .await
         .into_iter()
         .filter(|(month, _)| month == "2026-12")

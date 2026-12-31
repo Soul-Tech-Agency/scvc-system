@@ -640,9 +640,14 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
               </div>
             ) : null}
             {retryRecipient && refusal?.code !== "recipient_document_removed" ? (
-              <p>
-                {`Para: ${[retryRecipient.unit_name, formatDocument(retryRecipient.document)].filter(Boolean).join(" · ")}`}
-              </p>
+              <>
+                {retryRecipient.unit_name === invoice.recipient_unit_name ? null : (
+                  <p>{`A nota rejeitada era para ${invoice.recipient_unit_name}. O reenvio vai para outro CNPJ do cliente.`}</p>
+                )}
+                <p>
+                  {`Para: ${[retryRecipient.unit_name, formatDocument(retryRecipient.document)].filter(Boolean).join(" · ")}`}
+                </p>
+              </>
             ) : null}
             {canCreate ? retryButton(wide) : null}
           </StatusBlock>

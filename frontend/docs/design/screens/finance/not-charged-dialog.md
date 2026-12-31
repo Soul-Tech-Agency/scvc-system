@@ -171,14 +171,14 @@ Não cobrado
 +--------------------------------------------------------------------------+
 | Não cobrado: R$ 118,00 · Item pago pela Cerealista, acordado. ·           |
 | Ana Souza, 10/12/2026                                     [Estornado]     |
-| Estornado por Carlos Lima em 11/12/2026: Foi lançado na conta errada.     |
+| Estornado por Cassio Lima em 11/12/2026: Foi lançado na conta errada.     |
 +--------------------------------------------------------------------------+
 Ver o histórico desta conta
 ```
 
 - One `NotChargedLine` per entry of `not_charged[]` (`patterns-not-charged.md` section 4). The API sends them **oldest first**; the screen shows them newest first by reading the array backwards (no new sort). Fields: `offset_id`, `purpose`, `amount`, `reason`, `created_by_name`, `settled_on` (the date shown is the typed date; `created_at` is the audit's), `reversed` (`null` when live) with `reversed.by_name`, `reversed.at`, `reversed.reason`.
 - **A name that came `null`** (`created_by_name` or `reversed.by_name`: the member is no longer found) never leaves a hole: the name is replaced by the mark "(não é mais membro)" (proposed, P-100 style; rule in `patterns-not-charged.md` section 4). Live: "Não cobrado: R$ 1.240,00 · Combinado com o dono. · (não é mais membro), 14/12/2026". Reversed, second line: "Estornado por (não é mais membro) em 15/12/2026: Foi lançado na conta errada." The same text is the accessible name's part, so the button "Estornar o Não cobrado de 14/12/2026, R$ 1.240,00" does not change.
-- `reversed.at` is a date and time (`DateTime`); the line shows its date only. `reversed.reason` can be `null`: the line then ends after the date ("Estornado por Carlos Lima em 15/12/2026.").
+- `reversed.at` is a date and time (`DateTime`); the line shows its date only. `reversed.reason` can be `null`: the line then ends after the date ("Estornado por Cassio Lima em 15/12/2026.").
 - **Which lines** the screen leaves to other specs: a `purpose` of `intercompany_not_charged` (the pair, `not-charged-pair.md`).
 - "Estornar" (`outline`, `sm`; owner only; live lines only) opens the estorno dialog (`patterns-not-charged.md` section 6, which holds its title, description, field, button and toast, receivable and payable; `POST /offsets/{offset_id}/reverse`). A payable's button reads "Estornar a dívida perdoada de {data}, {R$}" as its accessible name.
 - A line whose `purpose` is `intercompany_not_charged` goes to the pair estorno (`not-charged-pair.md`). A payable's line (`creditor_forgave`) reads "Perdoado pelo credor: …".

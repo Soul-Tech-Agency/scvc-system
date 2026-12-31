@@ -464,7 +464,12 @@ for (const dataset of DATASETS) {
         { id: id(61), unit_name: "Filial Norte", document: "11222333000262", missing: [] },
         { id: id(62), unit_name: "Filial Sul", document: "11222333000343", missing: [] },
       ];
-      const rejected = anInvoice({ id: id(50), operation_id: id(22), issue: anIssue({ status: "rejected" }) });
+      const rejected = anInvoice({
+        id: id(50),
+        operation_id: id(22),
+        recipient_document: "11222333000343",
+        issue: anIssue({ status: "rejected" }),
+      });
       await open(page, `/comercial/vendas/${id(22)}`, dataset, {
         "GET /invoices": () => ({ status: 200, body: pageOf([rejected]) }),
         "GET /invoices/issue/recipients": () => ({ status: 200, body: { data: { documents } } }),
@@ -474,7 +479,11 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
       await opener.click();
       const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
-      await expect(dialog.getByRole("radio", { name: "Filial Norte" })).not.toBeChecked();
+      const north = dialog.getByRole("radio", { name: "Filial Norte" });
+      await expect(north).toBeFocused();
+      await expect(north).not.toBeChecked();
+      await expect(dialog.getByText("11.222.333/0003-43 · CNPJ da nota rejeitada")).toBeVisible();
+      expect(await wcagViolations(page)).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(opener).toBeFocused();

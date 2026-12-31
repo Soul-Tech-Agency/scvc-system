@@ -36,10 +36,10 @@ pub struct PositionSummaryData {
     partner_name: Option<String>,
     #[schema(example = 15_000_000)]
     company_owes_total: i64,
-    #[schema(example = 21_077_980)]
+    #[schema(example = 23_405_980)]
     shareholder_owes_total: i64,
     /// > 0 a favor do sócio; < 0 a favor da empresa; 0 zerado
-    #[schema(example = -6_077_980)]
+    #[schema(example = -8_405_980)]
     net: i64,
     grain_value_missing: bool,
 }
@@ -198,12 +198,12 @@ pub struct GrainDebtLineData {
     #[schema(required = true, example = "Milho safrinha 2026")]
     harvest_name: Option<String>,
     /// The debt, positive
-    #[schema(example = 170_779_800)]
+    #[schema(example = 194_059_800)]
     quantity_grams: i64,
     #[schema(required = true)]
     reference_price: Option<GrainReferencePriceData>,
     /// quantity_grams × price_per_sack / 60000, half up
-    #[schema(required = true, example = 17_077_980)]
+    #[schema(required = true, example = 19_405_980)]
     reference_value: Option<i64>,
 }
 
@@ -298,7 +298,7 @@ pub struct ShareholderOwesData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PositionNetData {
-    #[schema(example = -6_077_980)]
+    #[schema(example = -8_405_980)]
     amount: i64,
     grain_value_missing: bool,
 }

@@ -80,7 +80,7 @@ Depois de preencher, emitimos notas de teste no ambiente de **homologação** da
 
 - **V1 (contador). Uma NF-e por carga dividida:** quando uma carga é dividida entre dois contratos de venda do mesmo comprador, hoje sai uma só nota para a carga. Está certo, ou deve sair uma nota por contrato?
 - **V2 (contador). Venda direta ou venda à ordem:** quando a empresa compra a carga de um produtor e a vende ao comprador do contrato dela, qual nota e qual modalidade?
-- **V3 (contador). Acerto Nutrimel / Magno Filho:** o contrato 036 foi vendido em nome do Magno Filho com dinheiro da empresa; registramos como um título ligado à venda do produtor. Qual o documento por trás disso e o tratamento tributário?
+- **V3 (contador). Acerto de uma venda no nome de um sócio:** o contrato saiu no nome do sócio e o resultado é da empresa; registramos como um título ligado à venda do produtor. Qual o documento por trás disso e o tratamento tributário?
 
 **Novas perguntas da emissão de NF-e**
 

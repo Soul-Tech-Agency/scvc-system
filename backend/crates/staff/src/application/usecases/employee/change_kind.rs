@@ -380,13 +380,13 @@ mod tests {
         }
     }
 
-    /// Carlos, Registrado since 2024 with a salary set on 04/11/2026: November and December
+    /// Cassio, Registrado since 2024 with a salary set on 04/11/2026: November and December
     /// requested.
-    async fn carlos(world: &World) -> Employee {
-        carlos_of(world, None).await
+    async fn cassio(world: &World) -> Employee {
+        cassio_of(world, None).await
     }
 
-    async fn carlos_of(world: &World, sector: Option<Uuid>) -> Employee {
+    async fn cassio_of(world: &World, sector: Option<Uuid>) -> Employee {
         RegisterEmployeeUseCase::new(
             world.store.clone(),
             Arc::new(world.partners()),
@@ -402,7 +402,7 @@ mod tests {
         .handle(
             &owner(world.company_id),
             RegisterEmployeeRequest {
-                partner_id: world.carlos_partner,
+                partner_id: world.cassio_partner,
                 kind: Some("registered".to_string()),
                 user_id: None,
                 job_title: Some("Operador".to_string()),
@@ -469,11 +469,11 @@ mod tests {
         let sector = Some(Uuid::now_v7());
         for (day_laborer, expected) in [(false, sector), (true, None)] {
             let world = World::new();
-            let carlos = carlos_of(&world, sector).await;
+            let cassio = cassio_of(&world, sector).await;
             let request = if day_laborer {
-                to_day_laborer(carlos.id(), "2026-12-01")
+                to_day_laborer(cassio.id(), "2026-12-01")
             } else {
-                to_contractor(&world, carlos.id(), "2026-12-01")
+                to_contractor(&world, cassio.id(), "2026-12-01")
             };
 
             let response = usecase(&world, "2026-12-05", world.finance())
@@ -558,16 +558,16 @@ mod tests {
     #[tokio::test]
     async fn a_registered_with_a_salary_becomes_a_contractor_at_the_turn_of_the_month() {
         let world = World::new();
-        let carlos = carlos(&world).await;
+        let cassio = cassio(&world).await;
         let finance =
             world
                 .finance()
-                .salary_paid(world.company_id, world.carlos_partner, date("2026-11-01"));
+                .salary_paid(world.company_id, world.cassio_partner, date("2026-11-01"));
 
         let response = usecase(&world, "2026-11-20", finance)
             .handle(
                 &owner(world.company_id),
-                to_contractor(&world, carlos.id(), "2026-12-01"),
+                to_contractor(&world, cassio.id(), "2026-12-01"),
             )
             .await
             .unwrap();
@@ -582,23 +582,23 @@ mod tests {
                 .map(|launch| launch.reference_month().label())
                 .collect()
         };
-        assert_eq!(of(carlos.id()), ["2026-10", "2026-11"]);
+        assert_eq!(of(cassio.id()), ["2026-10", "2026-11"]);
         assert_eq!(of(response.data.id()), ["2026-12"]);
     }
 
     #[tokio::test]
     async fn the_months_launched_in_the_old_kind_are_withdrawn_and_launched_in_the_new_one() {
         let world = World::new();
-        let carlos = carlos(&world).await;
+        let cassio = cassio(&world).await;
         let finance =
             world
                 .finance()
-                .salary_paid(world.company_id, world.carlos_partner, date("2026-11-01"));
+                .salary_paid(world.company_id, world.cassio_partner, date("2026-11-01"));
 
         let response = usecase(&world, "2026-11-20", finance)
             .handle(
                 &owner(world.company_id),
-                to_contractor(&world, carlos.id(), "2026-11-01"),
+                to_contractor(&world, cassio.id(), "2026-11-01"),
             )
             .await
             .unwrap();
@@ -610,13 +610,13 @@ mod tests {
             .filter(|launch| launch.reference_month().label() == "2026-11")
             .map(|launch| (launch.employee_id(), launch.awaits_withdrawal()))
             .collect();
-        assert_eq!(november, [(carlos.id(), true), (response.data.id(), false)]);
+        assert_eq!(november, [(cassio.id(), true), (response.data.id(), false)]);
     }
 
     #[tokio::test]
     async fn a_month_waiting_for_a_reopen_stays_with_the_old_record_and_is_launched_once() {
         let world = World::new();
-        let carlos = carlos(&world).await;
+        let cassio = cassio(&world).await;
         let waiting = world
             .store
             .launches()
@@ -641,16 +641,16 @@ mod tests {
         let contractor = usecase(&world, "2026-12-05", world.finance())
             .handle(
                 &owner(world.company_id),
-                to_contractor(&world, carlos.id(), "2026-12-01"),
+                to_contractor(&world, cassio.id(), "2026-12-01"),
             )
             .await
             .unwrap()
             .data;
 
-        assert_eq!(owners("2026-11"), [(carlos.id(), Rejected)]);
+        assert_eq!(owners("2026-11"), [(cassio.id(), Rejected)]);
         assert_eq!(owners("2026-12"), [(contractor.id(), Requested)]);
 
-        for employee_id in [carlos.id(), contractor.id()] {
+        for employee_id in [cassio.id(), contractor.id()] {
             world
                 .store
                 .apply(
@@ -668,17 +668,17 @@ mod tests {
                 .unwrap();
         }
 
-        assert_eq!(owners("2026-11"), [(carlos.id(), Requested)]);
+        assert_eq!(owners("2026-11"), [(cassio.id(), Requested)]);
         assert_eq!(owners("2026-12"), [(contractor.id(), Requested)]);
     }
 
     #[tokio::test]
     async fn a_month_already_paid_in_the_old_kind_refuses_the_change() {
         let world = World::new();
-        let carlos = carlos(&world).await;
+        let cassio = cassio(&world).await;
         let finance = world.finance().salary_payment(
             world.company_id,
-            world.carlos_partner,
+            world.cassio_partner,
             DirectoryPaidSalary {
                 reference_month: date("2026-11-01"),
                 origin: "scheduled_salary".to_string(),
@@ -690,7 +690,7 @@ mod tests {
         let result = usecase(&world, "2026-11-20", finance)
             .handle(
                 &owner(world.company_id),
-                to_day_laborer(carlos.id(), "2026-11-01"),
+                to_day_laborer(cassio.id(), "2026-11-01"),
             )
             .await;
 
@@ -699,7 +699,7 @@ mod tests {
             "O salário de 11/2026 já tem pagamento. Escolha um mês depois dele, ou estorne o pagamento antes."
         );
         assert_eq!(
-            world.store.employee(carlos.id()).unwrap().terminated_on(),
+            world.store.employee(cassio.id()).unwrap().terminated_on(),
             None
         );
     }
@@ -707,13 +707,13 @@ mod tests {
     #[tokio::test]
     async fn who_has_a_salary_changes_only_on_the_first_day_of_a_month_not_past() {
         let world = World::new();
-        let carlos = carlos(&world).await;
+        let cassio = cassio(&world).await;
 
         for starts_on in ["2026-11-15", "2026-10-01", "2026-12-02"] {
             let result = usecase(&world, "2026-11-20", world.finance())
                 .handle(
                     &owner(world.company_id),
-                    to_day_laborer(carlos.id(), starts_on),
+                    to_day_laborer(cassio.id(), starts_on),
                 )
                 .await;
 

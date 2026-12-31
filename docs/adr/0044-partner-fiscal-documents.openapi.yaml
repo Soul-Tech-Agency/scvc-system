@@ -29,7 +29,7 @@ paths:
                 properties: { data: { type: array, items: { $ref: '#/components/schemas/PartnerDocument' } } }
               example:
                 data:
-                  - { id: "0e000000-0000-4000-8000-000000000001", partner_id: "0e000000-0000-4000-8000-000000000100", unit_name: "Unidade Norte", document: "11222333000181", kind: cnpj, state_registration: "9012345678", address: { street: "Rod. PR-092", number: "s/n", complement: null, district: "Zona rural", city: "Cidade A", city_code: "4104402", state: "PR", zip: "86390000" }, fiscal_missing_fields: [], removed_at: null, version: 0 }
+                  - { id: "0e000000-0000-4000-8000-000000000001", partner_id: "0e000000-0000-4000-8000-000000000100", unit_name: "Unidade Norte", document: "11222333000181", kind: cnpj, state_registration: "9012345678", address: { street: "Rod. PR-999", number: "s/n", complement: null, district: "Zona rural", city: "Cidade A", city_code: "4104402", state: "PR", zip: "86999000" }, fiscal_missing_fields: [], removed_at: null, version: 0 }
                   - { id: "0e000000-0000-4000-8000-000000000002", partner_id: "0e000000-0000-4000-8000-000000000100", unit_name: "Unidade Sul", document: "11222333000262", kind: cnpj, state_registration: "9087654321", address: null, fiscal_missing_fields: [address], removed_at: null, version: 0 }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }

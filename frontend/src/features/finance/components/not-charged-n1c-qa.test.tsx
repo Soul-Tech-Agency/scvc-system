@@ -116,7 +116,7 @@ describe("title.md: the parcelas and the figures (N1c)", () => {
   });
 
   it("does not draw the column or the footnote when every line is reversed", async () => {
-    const reversed = anEntry({ amount: 100_000, reversed: { by_name: "Carlos Lima", at: "2026-12-11T15:00:00Z", reason: "Foi lançado na conta errada." } });
+    const reversed = anEntry({ amount: 100_000, reversed: { by_name: "Cassio Lima", at: "2026-12-11T15:00:00Z", reason: "Foi lançado na conta errada." } });
     serveTitle(() => splitTitle("receivable", [reversed]));
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
     const table = await screen.findByRole("table", { name: /parcelas/i });

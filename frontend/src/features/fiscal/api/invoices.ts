@@ -59,7 +59,9 @@ export async function retryInvoice(id: string, secondNote: boolean): Promise<Inv
 }
 
 export function useRetryRecipient(
-  invoice: Pick<Invoice, "id" | "issue" | "operation_id" | "recipient_unit_name"> | undefined,
+  invoice:
+    | Pick<Invoice, "id" | "issue" | "operation_id" | "recipient_document" | "recipient_unit_name">
+    | undefined,
 ) {
   const canCreate = useCan("invoice:create");
   const toBranch = invoice?.recipient_unit_name && issueStatusOf(invoice) === "rejected";
@@ -68,7 +70,7 @@ export function useRetryRecipient(
     queryFn: async ({ signal }) => {
       if (!invoice?.operation_id) return null;
       const documents = await fetchIssueRecipients(invoice.operation_id, signal);
-      if (documents.length < 2) return null;
+      if (documents.every(({ document }) => document === invoice.recipient_document)) return null;
       const path = { id: invoice.id };
       return dataOf(await api.POST("/invoices/{id}/retry/preview", { params: { path }, signal })).data
         .recipient_document;

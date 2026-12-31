@@ -17,7 +17,7 @@ describe("the position CSV (AC-29a)", () => {
     expect(csvMoney(15248550)).toBe("152485,50");
     expect(csvMoney(5)).toBe("0,05");
     expect(csvMoney(null)).toBe("");
-    expect(csvSacks(170779800)).toBe("2846,33");
+    expect(csvSacks(194059800)).toBe("3234,33");
   });
 
   it("protects text cells against formula injection and quotes separators", () => {
@@ -45,10 +45,10 @@ describe("the position CSV (AC-29a)", () => {
     expect(lines[5]).toBe("A Cerealista deve ao sócio;Compra de milho 23/09/2026;Líquido;23/09/2026;;150000,00");
     expect(lines[6]).toBe("Contas pagas pela Cerealista em nome do sócio;Energia fazenda;Copel;10/08/2026;;40000,00");
     expect(lines[7]).toContain("Grão devido;Milho safrinha 2026;Valor de referência (R$");
-    expect(lines[7]).toMatch(/;2846,33;170779,80$/);
+    expect(lines[7]).toMatch(/;3234,33;194059,80$/);
     expect(lines[8]).toBe("A Cerealista deve ao sócio;Total;;;;150000,00");
-    expect(lines[9]).toBe("O sócio deve à Cerealista;Total;;;;210779,80");
-    expect(lines[10]).toBe("Saldo após o encontro;A favor da Cerealista;;;;60779,80");
+    expect(lines[9]).toBe("O sócio deve à Cerealista;Total;;;;234059,80");
+    expect(lines[10]).toBe("Saldo após o encontro;A favor da Cerealista;;;;84059,80");
     expect(lines[11]).toBe("Posição para conferência: nada foi lançado.;;;;;");
   });
 
@@ -79,12 +79,12 @@ describe("the position CSV (AC-29a)", () => {
             items: [aGrainLine({ reference_price: null, reference_value: null })],
           },
         },
-        net: { amount: 6077980, grain_value_missing: true },
+        net: { amount: 8405980, grain_value_missing: true },
       }),
     );
-    expect(text).toContain("Grão devido;Milho safrinha 2026;Sem preço de referência;;2846,33;");
+    expect(text).toContain("Grão devido;Milho safrinha 2026;Sem preço de referência;;3234,33;");
     expect(text).toContain('A Cerealista deve ao sócio;"Lista cortada em 500 linhas; os totais contam todas."');
-    expect(text).toContain("Saldo sem o valor do grão;A favor de Magno Antônio Moreira Lemos;;;;60779,80");
+    expect(text).toContain("Saldo sem o valor do grão;A favor de Magno Antônio Moreira Lemos;;;;84059,80");
   });
 
   it("names the file after the sócio and the date", () => {
