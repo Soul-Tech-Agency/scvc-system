@@ -115,9 +115,12 @@ pub trait PartnerRepository: Send + Sync {
 
     async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 
+    /// `read_document` is his `document` when he was read. A conflict when it isn't the stored one
+    /// anymore: his fiscal documents changed meanwhile, and this write would undo that change.
     async fn save(
         &self,
         partner: &Partner,
+        read_document: Option<&Document>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 

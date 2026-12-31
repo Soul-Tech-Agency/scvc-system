@@ -7,6 +7,7 @@ use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
+use super::partner_document_repository::display_order;
 use super::partner_repository::{AddressRow, partner_types};
 use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
@@ -15,7 +16,8 @@ use crate::application::queries::member::{
     MemberContact, MemberName, MemberPerson, MembershipSummary,
 };
 use crate::application::queries::partner::{
-    EmployeePartner, PartnerDetails, PartnerDocument, PartnerPrint, PartnerRef, PartnerSummary,
+    EmployeePartner, FiscalDocument, PartnerDetails, PartnerDocument, PartnerPrint, PartnerRef,
+    PartnerSummary,
 };
 use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
@@ -114,9 +116,22 @@ pub async fn find_partners_by_document(
            FROM party.partners
            WHERE company_id = $1 AND document = ANY($2) AND deleted_at IS NULL
            UNION ALL
+           SELECT p.id, p.name, d.document, false, 0, NULL
+           FROM party.partner_documents d
+           JOIN party.partners p ON p.company_id = d.company_id AND p.id = d.partner_id
+           WHERE d.company_id = $1 AND d.document = ANY($2) AND length(d.document) = 14
+             AND d.removed_at IS NULL AND p.document IS NULL AND p.deleted_at IS NULL
+           UNION ALL
            SELECT id, name, document, true, 1, deleted_at
            FROM party.partners
            WHERE company_id = $1 AND document = ANY($2) AND deleted_at IS NOT NULL
+           UNION ALL
+           SELECT p.id, p.name, d.document, true, 1, p.deleted_at
+           FROM party.partners p
+           JOIN party.partner_documents d ON d.company_id = p.company_id AND d.partner_id = p.id
+             AND d.removed_at = p.deleted_at
+           WHERE p.company_id = $1 AND p.document IS NULL AND p.deleted_at IS NOT NULL
+             AND d.document = ANY($2)
          ) found
          ORDER BY document, bucket, deleted_at DESC, id",
     )
@@ -143,9 +158,13 @@ pub async fn find_employee_partners(
     former_ids: &[Uuid],
 ) -> Result<Vec<EmployeePartner>, RepositoryError> {
     let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, name, document FROM party.partners
-         WHERE company_id = $1 AND ('employee' = ANY(types) OR id = ANY($2))
-         ORDER BY id",
+        "SELECT p.id, p.name, COALESCE(p.document, d.document)
+         FROM party.partners p
+         LEFT JOIN party.partner_documents d ON p.document IS NULL
+           AND d.company_id = p.company_id AND d.partner_id = p.id
+           AND d.removed_at IS NOT DISTINCT FROM p.deleted_at
+         WHERE p.company_id = $1 AND ('employee' = ANY(p.types) OR p.id = ANY($2))
+         ORDER BY p.id, d.document",
     )
     .bind(company_id)
     .bind(former_ids)
@@ -249,6 +268,68 @@ pub async fn find_partner_documents(
         .collect())
 }
 
+#[derive(sqlx::FromRow)]
+struct FiscalDocumentRow {
+    id: Uuid,
+    partner_id: Uuid,
+    unit_name: Option<String>,
+    document: String,
+    state_registration: Option<String>,
+    removed: bool,
+    #[sqlx(flatten)]
+    address: AddressRow,
+}
+
+/// The partner keeps the address of a removed document, so a document without one of its own
+/// takes the partner's only when he never had another.
+pub async fn find_fiscal_documents(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+) -> Result<Vec<FiscalDocument>, RepositoryError> {
+    if partner_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<FiscalDocumentRow> = sqlx::query_as(concat!(
+        "SELECT d.id, d.partner_id, d.unit_name, d.document, d.state_registration,
+                d.removed_at IS NOT NULL AS removed,
+                COALESCE(a.street, p.street) AS street, COALESCE(a.number, p.number) AS number,
+                COALESCE(a.complement, p.complement) AS complement,
+                COALESCE(a.district, p.district) AS district, COALESCE(a.city, p.city) AS city,
+                COALESCE(a.city_code, p.city_code) AS city_code,
+                COALESCE(a.state, p.state) AS state, COALESCE(a.zip, p.zip) AS zip
+         FROM party.partner_documents d
+         LEFT JOIN party.partner_document_addresses a
+           ON a.document_id = d.id AND a.company_id = d.company_id
+         LEFT JOIN party.partner_addresses p
+           ON a.document_id IS NULL AND p.partner_id = d.partner_id
+          AND NOT EXISTS (
+            SELECT 1 FROM party.partner_documents other
+            WHERE other.company_id = d.company_id AND other.partner_id = d.partner_id
+              AND other.id <> d.id)
+         WHERE d.company_id = $1 AND d.partner_id = ANY($2)",
+        display_order!()
+    ))
+    .bind(company_id)
+    .bind(partner_ids)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            Ok(FiscalDocument {
+                id: row.id,
+                partner_id: row.partner_id,
+                unit_name: row.unit_name,
+                document: Document::new(&row.document).map_err(corrupt)?,
+                state_registration: row.state_registration,
+                address: row.address.into_address()?,
+                removed: row.removed,
+            })
+        })
+        .collect()
+}
+
 pub async fn find_partner_details(
     pool: &PgPool,
     company_id: Uuid,
@@ -314,6 +395,14 @@ pub async fn find_partners_for_print(
                 a.street, a.number, a.complement, a.district, a.city, a.city_code, a.state, a.zip
          FROM party.partners p
          LEFT JOIN party.partner_addresses a ON a.partner_id = p.id
+           AND NOT EXISTS (
+             SELECT 1 FROM party.partner_documents d
+             JOIN party.partner_documents other ON other.company_id = d.company_id
+               AND other.partner_id = d.partner_id AND other.id <> d.id
+             WHERE d.company_id = p.company_id AND d.partner_id = p.id AND d.removed_at IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM party.partner_document_addresses own
+                 WHERE own.document_id = d.id))
          WHERE p.company_id = $1 AND p.id = ANY($2)
          ORDER BY p.id",
     )
@@ -712,7 +801,7 @@ pub async fn count_owners(pool: &PgPool, company_id: Uuid) -> Result<u32, Reposi
 #[cfg(test)]
 mod tests {
     use shared_kernel::events::ActionPerformed;
-    use shared_kernel::value_objects::{Email, PartnerType};
+    use shared_kernel::value_objects::{Address, Email, PartnerType};
 
     use super::*;
     use crate::application::repositories::traits::company_repository::CompanyRepository;
@@ -1238,7 +1327,7 @@ mod tests {
                 .unwrap();
             partner.remove();
             repository
-                .save(partner, &action(partner.id()))
+                .save(partner, partner.document(), &action(partner.id()))
                 .await
                 .unwrap();
             sqlx::query("UPDATE party.partners SET deleted_at = $2 WHERE id = $1")
@@ -1277,7 +1366,10 @@ mod tests {
             .await
             .unwrap();
         gone.remove();
-        repository.save(&gone, &action(gone.id())).await.unwrap();
+        repository
+            .save(&gone, gone.document(), &action(gone.id()))
+            .await
+            .unwrap();
 
         let found = find_partners_by_document(
             &pool,
@@ -1290,6 +1382,313 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, gone.id());
         assert!(found[0].removed);
+    }
+
+    /// A customer with two CNPJs, as the fiscal documents' API leaves him.
+    async fn with_two_cnpjs(
+        pool: &PgPool,
+        company_id: Uuid,
+        name: &str,
+        [first, second]: [&str; 2],
+    ) -> Uuid {
+        let id = registered(pool, company_id, name, first).await;
+        fiscal_document(pool, company_id, id, second).await;
+        sqlx::query("UPDATE party.partners SET document = NULL WHERE id = $1")
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+        id
+    }
+
+    async fn remove_document(pool: &PgPool, partner_id: Uuid, document: &str) {
+        sqlx::query(
+            "UPDATE party.partner_documents SET removed_at = now()
+             WHERE partner_id = $1 AND document = $2",
+        )
+        .bind(partner_id)
+        .bind(document)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn document_address(pool: &PgPool, partner_id: Uuid, document: &str) {
+        sqlx::query(
+            "INSERT INTO party.partner_document_addresses
+               (document_id, company_id, street, number, district, city, city_code, state, zip)
+             SELECT id, company_id, 'Rua A', '10', 'Centro', 'Bauru', '3506003', 'SP', '17010000'
+             FROM party.partner_documents WHERE partner_id = $1 AND document = $2",
+        )
+        .bind(partner_id)
+        .bind(document)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn cnpjs(documents: &[&str]) -> Vec<Document> {
+        documents
+            .iter()
+            .map(|document| Document::new(document).unwrap())
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partners_by_document_finds_a_customer_by_any_of_his_active_cnpjs(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let other = Company::new(
+            "Outra",
+            Document::new("11222333000262").unwrap(),
+            CompanyKind::GrainMerchant,
+            f.ana.id(),
+        )
+        .unwrap();
+        PgCompanyRepository::new(pool.clone())
+            .register(&other, &action(other.id()))
+            .await
+            .unwrap();
+        let company = f.company.id();
+        let customer = with_two_cnpjs(
+            &pool,
+            company,
+            "Cerealista Exemplo",
+            ["11444777000161", "11444777000242"],
+        )
+        .await;
+        fiscal_document(&pool, company, customer, "11444777000323").await;
+        remove_document(&pool, customer, "11444777000323").await;
+        let elsewhere = registered(&pool, other.id(), "De fora", "11444777000242").await;
+        let wanted = cnpjs(&["11444777000161", "11444777000242", "11444777000323"]);
+
+        let found = find_partners_by_document(&pool, company, &wanted)
+            .await
+            .unwrap();
+        let foreign = find_partners_by_document(&pool, other.id(), &wanted)
+            .await
+            .unwrap();
+
+        let of = |document: &Document| PartnerRef {
+            id: customer,
+            name: "Cerealista Exemplo".to_string(),
+            document: document.clone(),
+            removed: false,
+        };
+        assert_eq!(found, [of(&wanted[0]), of(&wanted[1])]);
+        assert_eq!(foreign.len(), 1);
+        assert_eq!(foreign[0].id, elsewhere);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partners_by_document_finds_a_removed_customer_by_the_cnpjs_he_left_with(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let company = f.company.id();
+        let gone = with_two_cnpjs(
+            &pool,
+            company,
+            "Cerealista Exemplo",
+            ["11444777000161", "11444777000242"],
+        )
+        .await;
+        fiscal_document(&pool, company, gone, "11444777000323").await;
+        remove_document(&pool, gone, "11444777000323").await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut removed = repository.find_by_id(company, gone).await.unwrap().unwrap();
+        removed.remove();
+        repository
+            .save(&removed, removed.document(), &action(gone))
+            .await
+            .unwrap();
+        let live = registered(&pool, company, "Atual", "11444777000161").await;
+
+        let found = find_partners_by_document(
+            &pool,
+            company,
+            &cnpjs(&["11444777000161", "11444777000242", "11444777000323"]),
+        )
+        .await
+        .unwrap();
+
+        let order: Vec<(Uuid, &str, bool)> = found
+            .iter()
+            .map(|p| (p.id, p.document.as_str(), p.removed))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                (live, "11444777000161", false),
+                (gone, "11444777000161", true),
+                (gone, "11444777000242", true),
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_employee_partners_gives_every_cnpj_of_who_has_several(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let company = f.company.id();
+        let several =
+            with_two_cnpjs(&pool, company, "João", ["11444777000161", "11444777000242"]).await;
+        fiscal_document(&pool, company, several, "11444777000323").await;
+        remove_document(&pool, several, "11444777000323").await;
+        let expected = ["11444777000161", "11444777000242"].map(|document| EmployeePartner {
+            id: several,
+            name: "João".to_string(),
+            document: Some(document.to_string()),
+        });
+
+        let current = find_employee_partners(&pool, company, &[several])
+            .await
+            .unwrap();
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut removed = repository
+            .find_by_id(company, several)
+            .await
+            .unwrap()
+            .unwrap();
+        removed.remove();
+        repository
+            .save(&removed, removed.document(), &action(several))
+            .await
+            .unwrap();
+        let after = find_employee_partners(&pool, company, &[several])
+            .await
+            .unwrap();
+
+        assert_eq!(current, expected);
+        assert_eq!(after, expected);
+    }
+
+    fn seen(documents: &[FiscalDocument]) -> Vec<(Uuid, &str, Option<&str>, bool)> {
+        documents
+            .iter()
+            .map(|found| {
+                (
+                    found.partner_id,
+                    found.document.as_str(),
+                    found.address.as_ref().map(Address::city),
+                    found.removed,
+                )
+            })
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_fiscal_documents_gives_each_document_with_its_own_address(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let company = f.company.id();
+        let customer = with_two_cnpjs(
+            &pool,
+            company,
+            "Cerealista Exemplo",
+            ["11444777000161", "11444777000242"],
+        )
+        .await;
+        address_row(&pool, customer, "75901000", "GO").await;
+        document_address(&pool, customer, "11444777000161").await;
+        let single = registered(&pool, company, "João", "52998224725").await;
+        let ids = [customer, single];
+
+        let before = find_fiscal_documents(&pool, company, &ids).await.unwrap();
+        remove_document(&pool, customer, "11444777000161").await;
+        let after = find_fiscal_documents(&pool, company, &ids).await.unwrap();
+
+        assert_eq!(
+            seen(&before),
+            [
+                (customer, "11444777000161", Some("Bauru"), false),
+                (customer, "11444777000242", None, false),
+                (single, "52998224725", None, false),
+            ]
+        );
+        assert_eq!(
+            seen(&after),
+            [
+                (customer, "11444777000161", Some("Bauru"), true),
+                (customer, "11444777000242", None, false),
+                (single, "52998224725", None, false),
+            ]
+        );
+        for (company, ids) in [(Uuid::now_v7(), &ids[..]), (company, &ids[..0])] {
+            assert!(
+                find_fiscal_documents(&pool, company, ids)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_document_takes_the_customers_address_only_when_he_never_had_another(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let company = f.company.id();
+        let id = registered(&pool, company, "Cerealista Exemplo", "11444777000161").await;
+        address_row(&pool, id, "75901000", "GO").await;
+
+        let only = find_fiscal_documents(&pool, company, &[id]).await.unwrap();
+        fiscal_document(&pool, company, id, "11444777000242").await;
+        remove_document(&pool, id, "11444777000242").await;
+        let one_left = find_fiscal_documents(&pool, company, &[id]).await.unwrap();
+
+        assert_eq!(
+            seen(&only),
+            [(id, "11444777000161", Some("Rio Verde"), false)]
+        );
+        assert_eq!(
+            seen(&one_left),
+            [
+                (id, "11444777000161", None, false),
+                (id, "11444777000242", None, true),
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_customer_left_with_one_cnpj_never_prints_the_address_of_a_removed_one(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let company = f.company.id();
+        let left = with_two_cnpjs(
+            &pool,
+            company,
+            "Cerealista Exemplo",
+            ["11444777000161", "11444777000242"],
+        )
+        .await;
+        address_row(&pool, left, "75901000", "GO").await;
+        remove_document(&pool, left, "11444777000161").await;
+        sqlx::query("UPDATE party.partners SET document = '11444777000242' WHERE id = $1")
+            .bind(left)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let only = registered(&pool, company, "João", "52998224725").await;
+        address_row(&pool, only, "75901000", "GO").await;
+
+        let found = find_partners_for_print(&pool, company, &[left, only])
+            .await
+            .unwrap();
+        document_address(&pool, left, "11444777000242").await;
+        let with_its_own = find_partners_for_print(&pool, company, &[left])
+            .await
+            .unwrap();
+
+        let of = |id: Uuid| found.iter().find(|partner| partner.id == id).unwrap();
+        assert_eq!(
+            of(left).document.as_ref().unwrap().as_str(),
+            "11444777000242"
+        );
+        assert_eq!(of(left).address, None);
+        assert!(of(only).address.is_some());
+        assert!(with_its_own[0].address.is_some());
     }
 
     #[sqlx::test(migrations = false)]
@@ -1315,7 +1714,7 @@ mod tests {
         }
         removed.remove();
         repository
-            .save(&removed, &action(removed.id()))
+            .save(&removed, removed.document(), &action(removed.id()))
             .await
             .unwrap();
 
@@ -1372,7 +1771,7 @@ mod tests {
         }
         removed.remove();
         repository
-            .save(&removed, &action(removed.id()))
+            .save(&removed, removed.document(), &action(removed.id()))
             .await
             .unwrap();
 
@@ -1407,7 +1806,7 @@ mod tests {
         }
         removed.remove();
         repository
-            .save(&removed, &action(removed.id()))
+            .save(&removed, removed.document(), &action(removed.id()))
             .await
             .unwrap();
         let ids = [active.id(), removed.id()];
@@ -1983,7 +2382,7 @@ mod tests {
         register_partners(&pool, &[&live, &gone, &other]).await;
         gone.remove();
         PgPartnerRepository::new(pool.clone())
-            .save(&gone, &action(gone.id()))
+            .save(&gone, gone.document(), &action(gone.id()))
             .await
             .unwrap();
 
@@ -2374,7 +2773,7 @@ mod tests {
         let id = registered(&pool, f.company.id(), "Maria", "12345678909").await;
         address_row(&pool, id, "75901000", "GO").await;
         fiscal_document(&pool, f.company.id(), id, "11444777000161").await;
-        sqlx::query("UPDATE party.partner_documents SET removed_at = now() WHERE partner_id = $1 AND document = '11444777000161'")
+        sqlx::query("UPDATE party.partner_documents SET removed_at = now() WHERE partner_id = $1")
             .bind(id)
             .execute(&pool)
             .await

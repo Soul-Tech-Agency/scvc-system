@@ -308,7 +308,8 @@ mod tests {
 
     use super::*;
     use crate::adapters::testing::{
-        company_of, partner_of, partner_without_document_of, payment_account_of, sign_up,
+        company_of, partner_of, partner_without_document_of, payment_account_of, second_cnpj_of,
+        sign_up,
     };
 
     #[sqlx::test]
@@ -585,6 +586,37 @@ mod tests {
         assert_eq!(names.len(), 1);
         assert_eq!(names[&agency], "Receita Fictícia");
         assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn payroll_finds_a_payee_by_any_of_its_cnpjs(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let agency = partner_of(&pool, ana, company_id, "Receita Fictícia", "11444777000161").await;
+        second_cnpj_of(&pool, company_id, agency, "11444777000242").await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let found = payroll::PartnerDirectory::find_by_documents(
+            &directory,
+            company_id,
+            &["11444777000242".to_string()],
+        )
+        .await
+        .unwrap();
+        let names = payroll::PartnerDirectory::company_names(&directory, company_id, &[agency])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            [payroll::DirectoryPartner {
+                id: agency,
+                document: "11444777000242".to_string(),
+                name: "Receita Fictícia".to_string(),
+            }]
+        );
+        assert_eq!(names[&agency], "Receita Fictícia");
     }
 
     #[sqlx::test]

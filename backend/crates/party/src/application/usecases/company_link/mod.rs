@@ -91,7 +91,7 @@ fn view(
         "52998224725",
     );
     crate::application::repositories::traits::company_link_repository::CompanyLinkView {
-        link: CompanyLink::new(&sides.farm, &sides.merchant, &record, sides.user_id).unwrap(),
+        link: CompanyLink::new(&sides.farm, &sides.merchant, &record, &[], sides.user_id).unwrap(),
         farm_name: sides.farm.name().to_string(),
         grain_merchant_name: sides.merchant.name().to_string(),
         partner_name: record.name().to_string(),

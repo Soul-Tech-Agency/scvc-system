@@ -42,14 +42,12 @@ impl inventory::CompanyLinkDirectory for PartyCompanyLinkDirectory {
         let Some(farm) = party::find_company_document(&self.pool, farm_company_id).await? else {
             return Ok(false);
         };
-        Ok(party::find_partner_documents(
-            &self.pool,
-            link.grain_merchant_company_id,
-            &[link.partner_id],
+        Ok(
+            party::find_partners_by_document(&self.pool, link.grain_merchant_company_id, &[farm])
+                .await?
+                .into_iter()
+                .any(|partner| partner.id == link.partner_id && !partner.removed),
         )
-        .await?
-        .into_iter()
-        .any(|partner| partner.document.as_ref() == Some(&farm)))
     }
 }
 
@@ -58,7 +56,7 @@ mod tests {
     use inventory::CompanyLinkDirectory;
 
     use super::*;
-    use crate::adapters::testing::{company_of, partner_of, sign_up};
+    use crate::adapters::testing::{company_of, partner_of, second_cnpj_of, sign_up};
 
     #[sqlx::test]
     async fn gives_the_farms_links_and_compares_the_documents_as_they_are_now(pool: PgPool) {
@@ -108,21 +106,38 @@ mod tests {
                 .await
                 .unwrap()
         );
-        for document in [Some("11144477735"), None] {
-            sqlx::query(
-                "UPDATE party.partners SET document = $2, person_kind = 'company' WHERE id = $1",
-            )
+        sqlx::query("UPDATE party.partners SET document = '11144477735' WHERE id = $1")
             .bind(partner_id)
-            .bind(document)
             .execute(&pool)
             .await
             .unwrap();
-            assert!(
-                !directory
-                    .partner_is_the_farm(farm, &links[0])
-                    .await
-                    .unwrap()
-            );
-        }
+        assert!(
+            !directory
+                .partner_is_the_farm(farm, &links[0])
+                .await
+                .unwrap()
+        );
+        second_cnpj_of(&pool, merchant, partner_id, "11444777000242").await;
+        assert!(
+            directory
+                .partner_is_the_farm(farm, &links[0])
+                .await
+                .unwrap(),
+            "one of the partner's CNPJs is the farm's"
+        );
+        sqlx::query(
+            "UPDATE party.partner_documents SET removed_at = now()
+             WHERE partner_id = $1 AND document = '11444777000161'",
+        )
+        .bind(partner_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            !directory
+                .partner_is_the_farm(farm, &links[0])
+                .await
+                .unwrap()
+        );
     }
 }
