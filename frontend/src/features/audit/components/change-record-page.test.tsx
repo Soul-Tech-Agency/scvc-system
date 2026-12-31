@@ -307,7 +307,7 @@ describe("ChangeRecordPage", () => {
     renderPage(<ChangeRecordPage id="cr1" />);
 
     const table = await screen.findByRole("table", { name: "Dados cadastrados" });
-    expect(table).toHaveTextContent("at2026-02-30T10:00:00Z");
+    expect(table).toHaveTextContent("Quando2026-02-30T10:00:00Z");
     expect(table).toHaveTextContent("on2026-13-45");
   });
 

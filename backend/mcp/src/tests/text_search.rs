@@ -223,7 +223,7 @@ fn every_list_with_a_search_names_the_fields_it_looks_into() {
 fn many(description: &str, count: usize) -> Vec<Value> {
     (0..count)
         .map(|at| {
-            json!({ "id": format!("0190a8a8-7b1c-7c3e-8f00-{at:012}"), "origin": "manual",
+            json!({ "id": format!("0190a8a8-7b1c-7c3e-8f01-{at:012}"), "origin": "manual",
                 "description": description, "partner_id": "p1", "partner_name": "Produtor" })
         })
         .collect()

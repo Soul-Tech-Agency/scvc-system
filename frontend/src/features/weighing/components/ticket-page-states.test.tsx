@@ -380,12 +380,13 @@ describe("TicketPage status block by situation", () => {
     );
     exit.unmount();
 
-    show(
-      aTicket({
-        participants: [aTicketParticipant({ own_stock: true, partner_id: null, partner_name: null })],
-      }),
-    );
+    const participants = [aTicketParticipant({ own_stock: true, partner_id: null, partner_name: null })];
+    const ownEntry = show(aTicket({ participants }));
     expect(await findStatus("No estoque")).toHaveTextContent("para o estoque da companhia.");
+    ownEntry.unmount();
+
+    show(aTicket({ direction: "outbound", participants }));
+    expect(await findStatus("No estoque")).toHaveTextContent("de 17.460 kg de Milho do estoque da companhia.");
   });
 
   it("says how much residue the load made, or why it made none", async () => {

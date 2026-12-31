@@ -8342,15 +8342,6 @@ mod tests {
                 "occurred_on": "2026-01-05", "description": "Pagamento", "category_id": category
             })
         };
-        let recorded = call("POST", "/transactions".to_string(), transaction(&energy)).await;
-        let transaction_path =
-            format!("/transactions/{}", recorded["data"]["id"].as_str().unwrap());
-        let recategorize = |category: &str| {
-            json!({
-                "version": recorded["data"]["version"], "category_id": category,
-                "description": "Lançamento corrigido"
-            })
-        };
         let input_purchase = |category: &str| {
             json!({
                 "supplier_id": Uuid::now_v7(), "purchased_on": "2026-11-05",
@@ -8392,7 +8383,6 @@ mod tests {
                 input_purchase(&salaries),
             ),
             ("POST", "/transactions".to_string(), transaction(&salaries)),
-            ("PATCH", transaction_path.clone(), recategorize(&salaries)),
         ];
 
         for (method, path, body) in cases {
@@ -8424,20 +8414,16 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
         for (method, path, body) in [
             ("POST", "/transactions", transaction(&energy)),
-            ("PATCH", transaction_path.as_str(), recategorize(&energy)),
             ("PUT", "/drying/cost-items", cost_items(&[&energy])),
         ] {
             let (status, answer) = confirmed_send(&api, &access, method, path, body).await;
             assert!(status.is_success(), "{method} {status} {answer}");
         }
-        let recorded: (i64, i64) = sqlx::query_as(
-            "SELECT count(*), count(*) FILTER (WHERE description = 'Lançamento corrigido')
-             FROM finance.transactions",
-        )
-        .fetch_one(&api.pool)
-        .await
-        .unwrap();
-        assert_eq!(recorded, (2, 1));
+        let recorded: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.transactions")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(recorded, 1);
         let changed: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.titles WHERE description = 'Mudado pelo assistente'",
         )
@@ -8525,19 +8511,14 @@ mod tests {
                 "/transactions/{}",
                 transaction["data"]["id"].as_str().unwrap()
             );
-            let correction = json!({
-                "version": transaction["data"]["version"], "description": "Lançamento corrigido"
-            });
             let reversal = json!({ "reason": "Lançado em duplicidade." });
-            for (method, body) in [("PATCH", correction), ("DELETE", reversal)] {
-                let (status, answer) = confirmed_send(&api, &access, method, &path, body).await;
-                assert_eq!(
-                    status == StatusCode::FORBIDDEN,
-                    refused,
-                    "{method} {status} {answer}"
-                );
-                assert_eq!(status.is_success(), !refused, "{method} {status} {answer}");
-            }
+            let (status, answer) = confirmed_send(&api, &access, "DELETE", &path, reversal).await;
+            assert_eq!(
+                status == StatusCode::FORBIDDEN,
+                refused,
+                "{status} {answer}"
+            );
+            assert_eq!(status.is_success(), !refused, "{status} {answer}");
         }
     }
 

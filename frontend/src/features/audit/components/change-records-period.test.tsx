@@ -282,11 +282,11 @@ describe("ChangeRecordsPage period and paging", () => {
 
     await screen.findByRole("table", { name: TABLE });
     await userEvent.click(screen.getByRole("combobox", { name: "Registro: Todos" }));
-    await userEvent.type(await screen.findByRole("combobox", { name: "Buscar registro" }), "conta");
+    await userEvent.type(await screen.findByRole("combobox", { name: "Buscar registro" }), "conta para");
 
     await waitFor(() => {
       const labels = screen.getAllByRole("option").map((option) => option.textContent);
-      expect(labels).toEqual(["Conta para pagamento do parceiro", "Conta bancária ou caixa", "Conta a pagar ou a receber", "Conta de acesso"]);
+      expect(labels).toEqual(["Conta para pagamento do parceiro"]);
     });
   });
 
