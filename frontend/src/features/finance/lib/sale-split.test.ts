@@ -197,6 +197,7 @@ describe("what a split sends and says", () => {
 
   it("says that a bill in parcelas comes back as one", () => {
     const lost = "Estava em 3 parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.";
+    const ended = "Estava em 3 parcelas, que deixam de existir.";
     const inParcels = (count: number) =>
       aTicketToSplit({
         allocations: [{ ...partA, title_installments_count: count }],
@@ -206,8 +207,8 @@ describe("what a split sends and says", () => {
         title_amount: 11_456_040,
         title_installments_count: count,
       });
-    const texts = (count: number, lines: Parameters<typeof splitChanges>[0]["lines"]) =>
-      splitChanges({ lines, remainder: 12_000 }, inParcels(count), [aSplitCandidate()]).map(plain);
+    const texts = (count: number, lines: Parameters<typeof splitChanges>[0]["lines"], remainder: number | null = 12_000) =>
+      splitChanges({ lines, remainder }, inParcels(count), [aSplitCandidate()]).map(plain);
     const more = [{ contract: SPLIT_CONTRACT_A, quantity: 20_000_000 }];
     expect(texts(3, more)).toEqual([
       "1 conta a receber, com o preço e o vencimento do contrato.",
@@ -215,14 +216,29 @@ describe("what a split sends and says", () => {
       `A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 113.000,00. ${lost}`,
     ]);
     expect(texts(3, [])).toEqual([
-      `A conta do contrato 037/2026 é estornada. ${lost}`,
+      `A conta do contrato 037/2026 é estornada. ${ended}`,
       `A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 153.000,00. ${lost}`,
     ]);
+    for (const without of [more, [{ contract: SPLIT_CONTRACT_A, quantity: TICKET }]]) {
+      expect(texts(3, without, null)).toContain(
+        `A conta da parte sem contrato, de R$ 114.560,40, é estornada. ${ended}`,
+      );
+    }
     expect(texts(1, more).join()).not.toContain("parcelas");
     const buyer = splitEndingQuestion(inParcels(3), { buyer: "Empresa C", seesCommissions: true });
     expect(buyer.lines.slice(1, 3).map(plain)).toEqual([
       `Conta de R$ 38.439,60 do contrato 037/2026: estornada e feita de novo para Empresa C. ${lost}`,
       `Conta de R$ 114.560,40 da parte sem contrato: estornada e feita de novo para Empresa C. ${lost}`,
+    ]);
+    const sale = inParcels(3);
+    const commission = { id: "c1", value: 5_000, status: "earned" };
+    const undone = splitEndingQuestion(
+      { ...sale, allocations: sale.allocations.map((part) => ({ ...part, commission })) },
+      { buyer: "Empresa B", seesCommissions: true, price: 12_000 },
+    );
+    expect(undone.lines.slice(0, 2).map(plain)).toEqual([
+      `Contrato 037/2026, 19.219,8 kg (320,33 sc); a comissão do corretor é estornada; a conta de R$ 38.439,60 é estornada. ${ended}`,
+      `Parte sem contrato, 57.280,2 kg (954,67 sc); a conta de R$ 114.560,40 é estornada. ${ended}`,
     ]);
   });
 

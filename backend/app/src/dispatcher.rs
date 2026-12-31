@@ -111,7 +111,7 @@ impl Dispatcher {
             let wake = tokio::select! {
                 _ = shutdown.cancelled() => Wake::Shutdown,
                 _ = tokio::time::sleep(POLL_INTERVAL) => Wake::Timer,
-                received = next_notification(&mut listener) => {
+                received = self.next_notification(&mut listener) => {
                     if received { Wake::Notification } else { Wake::ListenerLost }
                 }
             };
@@ -139,6 +139,28 @@ impl Dispatcher {
             Err(error) => {
                 tracing::warn!(error = %error, "could not listen to the outbox channel; polling only");
                 None
+            }
+        }
+    }
+
+    /// Waits for a notice of an event this dispatcher delivers, or for one without a type, which
+    /// is for every dispatcher.
+    async fn next_notification(&self, listener: &mut Option<PgListener>) -> bool {
+        let Some(listener) = listener else {
+            return std::future::pending().await;
+        };
+        loop {
+            match listener.recv().await {
+                Ok(notice) => {
+                    let event_type = notice.payload();
+                    if event_type.is_empty() || self.subscribers.contains_key(event_type) {
+                        return true;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(error = %error, "lost the outbox channel");
+                    return false;
+                }
             }
         }
     }
@@ -229,19 +251,6 @@ impl Dispatcher {
         }
 
         failures
-    }
-}
-
-async fn next_notification(listener: &mut Option<PgListener>) -> bool {
-    match listener {
-        Some(listener) => match listener.recv().await {
-            Ok(_) => true,
-            Err(error) => {
-                tracing::warn!(error = %error, "lost the outbox channel");
-                false
-            }
-        },
-        None => std::future::pending().await,
     }
 }
 
@@ -582,6 +591,37 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    async fn woken_within(
+        dispatcher: &Dispatcher,
+        listener: &mut Option<PgListener>,
+        wait: Duration,
+    ) -> bool {
+        tokio::time::timeout(wait, dispatcher.next_notification(listener))
+            .await
+            .unwrap_or(false)
+    }
+
+    #[sqlx::test]
+    async fn a_dispatcher_wakes_for_its_own_events_and_for_a_notice_without_a_type(pool: PgPool) {
+        let codes = Recorder::new(
+            "notification.LoginCodeRequested",
+            "LoginCodeRequested",
+            Behavior::Succeed,
+        );
+        let codes = dispatcher(&pool, &[codes]);
+        let mut listener = codes.listen().await;
+        let (short, long) = (Duration::from_millis(300), Duration::from_secs(3));
+
+        publish(&pool, user_purged()).await;
+        assert!(!woken_within(&codes, &mut listener, short).await);
+        publish(&pool, login_code_requested()).await;
+        assert!(woken_within(&codes, &mut listener, long).await);
+        requeue_failed(&pool, Some(Uuid::now_v7()), None)
+            .await
+            .unwrap();
+        assert!(woken_within(&codes, &mut listener, long).await);
     }
 
     async fn first_received_by(subscriber: &Recorder) -> Vec<Uuid> {

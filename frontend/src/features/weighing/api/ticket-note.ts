@@ -12,6 +12,20 @@ export function useTicketNote(ticketId: string, enabled: boolean) {
   });
 }
 
+export type PurchaseOfNote = (note: Invoice) => { id: string | null } | null | undefined;
+
+export function useTiedNote(ticketId: string, enabled: boolean) {
+  const list = useTicketNote(ticketId, enabled);
+  const tied = list.data?.meta.total === 1 ? list.data.data.at(0) : undefined;
+  const id = tied?.id ?? "";
+  const note = useQuery({
+    queryKey: invoiceKeys.detail(id),
+    queryFn: async ({ signal }) => dataOf(await api.GET("/invoices/{id}", { params: { path: { id } }, signal })).data,
+    enabled: enabled && tied !== undefined,
+  });
+  return { note: note.data, isReading: enabled && (list.isLoading || note.isLoading) };
+}
+
 const PER_PAGE = 100;
 
 function stillCounts(note: Invoice): boolean {

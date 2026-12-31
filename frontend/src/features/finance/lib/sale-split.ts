@@ -285,15 +285,18 @@ function capitalized(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
-function instalmentsLost({ title_installments_count: count }: Pick<Sale, "title_installments_count">): string {
-  return count !== null && count > 1
-    ? ` Estava em ${formatCount(count)} parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.`
-    : "";
+function instalmentsLost(
+  { title_installments_count: count }: Pick<Sale, "title_installments_count">,
+  remade = true,
+): string {
+  if (count === null || count < 2) return "";
+  const after = remade ? ": a nova vem em uma só e pode ser dividida de novo na página da conta" : ", que deixam de existir";
+  return ` Estava em ${formatCount(count)} parcelas${after}.`;
 }
 
 function removedText(part: SaleAllocation): string {
   const name = contractNamed(partName(part));
-  if (part.title_id) return `A conta do ${name} é estornada.${instalmentsLost(part)}`;
+  if (part.title_id) return `A conta do ${name} é estornada.${instalmentsLost(part, false)}`;
   if (part.contract_pricing === "to_be_fixed" && (part.value ?? 0) > 0) {
     return `${capitalized(name)} sai da divisão: ${formatMoney(part.value)} saem das contas das fixações.`;
   }
@@ -319,7 +322,7 @@ function remainderChange(draft: SplitDraft, sale: Sale): string[] {
   if (titled) {
     const before = `A conta da parte sem contrato, de ${formatMoney(sale.title_amount)}, é estornada`;
     const after = next === null ? "" : ` e feita de novo, de ${next}`;
-    return [`${before}${after}.${instalmentsLost(sale)}`, ...lost];
+    return [`${before}${after}.${instalmentsLost(sale, next !== null)}`, ...lost];
   }
   return next === null ? lost : [`1 conta a receber da parte sem contrato, de ${next}.`];
 }
@@ -403,18 +406,18 @@ export type SplitEnding = {
 
 function undoneText(part: SaleAllocation): string {
   const texts = [`${capitalized(contractNamed(partName(part)))}, ${kgAndSacks(part.quantity)}`];
-  if (part.title_id) texts.push(`a conta de ${formatMoney(part.title_amount)} é estornada`);
   if (part.commission) texts.push("a comissão do corretor é estornada");
+  if (part.title_id) texts.push(`a conta de ${formatMoney(part.title_amount)} é estornada`);
   if (part.contract_pricing === "to_be_fixed" && (part.value ?? 0) > 0) {
     texts.push(`${formatMoney(part.value)} saem das contas das fixações`);
   }
-  return `${texts.join("; ")}.`;
+  return `${texts.join("; ")}.${instalmentsLost(part, false)}`;
 }
 
 function remainderUndoneText(sale: Sale): string[] {
   if (!sale.title_id || !isSplitSale(sale)) return [];
   return [
-    `Parte sem contrato, ${kgAndSacks(sale.unallocated_quantity)}; a conta de ${formatMoney(sale.title_amount)} é estornada.`,
+    `Parte sem contrato, ${kgAndSacks(sale.unallocated_quantity)}; a conta de ${formatMoney(sale.title_amount)} é estornada.${instalmentsLost(sale, false)}`,
   ];
 }
 

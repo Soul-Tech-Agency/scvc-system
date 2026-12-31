@@ -7,7 +7,7 @@ use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
 use super::{Outgoing, deliver, require_system};
-use crate::application::gateways::message_gateway::MessageGateway;
+use crate::application::gateways::message_gateway::{MessageGateway, SendFailure};
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::enterprise::entities::delivery::Delivery;
 use crate::enterprise::value_objects::delivery::code::Code;
@@ -68,7 +68,7 @@ impl SendCodeUseCase {
             content: Content::code(request.purpose, Code::new(&request.code)?),
         };
 
-        let deliveries = deliver(
+        let sent = deliver(
             caller,
             self.delivery_repository.as_ref(),
             self.message_gateway.as_ref(),
@@ -76,9 +76,17 @@ impl SendCodeUseCase {
             &request.inbox,
             vec![outgoing],
         )
-        .await?;
+        .await;
+        if let Err(error) = &sent
+            && SendFailure::of(error) == Some(SendFailure::Refused)
+        {
+            self.delivery_repository
+                .record_inbox(&request.inbox)
+                .await?;
+            return Ok(SendCodeResponse { data: Vec::new() });
+        }
 
-        Ok(SendCodeResponse { data: deliveries })
+        Ok(SendCodeResponse { data: sent? })
     }
 }
 
@@ -309,6 +317,29 @@ mod tests {
         assert!(matches!(result, Err(UseCaseError::Gateway { .. })));
         assert!(repository.all().is_empty());
         assert!(!repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn a_refused_address_ends_the_event_and_a_send_that_times_out_is_tried_again() {
+        for (failure, ended) in [(SendFailure::Refused, true), (SendFailure::TimedOut, false)] {
+            let repository = Arc::new(FakeDeliveryRepository::default());
+            let usecase = SendCodeUseCase::new(
+                repository.clone(),
+                Arc::new(FakeMessageGateway::failing_with(
+                    failure,
+                    &["ana@example.com"],
+                )),
+                APP_NAME.to_string(),
+            );
+            let request = request(LoginCodePurpose::Login, Channel::Email, "ana@example.com");
+            let entry = request.inbox;
+
+            let result = usecase.handle(&Caller::system(None), request).await;
+
+            assert_eq!(result.is_ok(), ended, "{failure}");
+            assert_eq!(repository.inbox_has(&entry), ended, "{failure}");
+            assert!(repository.all().is_empty());
+        }
     }
 
     #[tokio::test]

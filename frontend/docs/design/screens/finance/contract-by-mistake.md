@@ -51,7 +51,8 @@ From the list, one link "Abrir o contrato" takes the place of the ways inside th
 | What can go wrong | Shown |
 |---|---|
 | `contract_number_in_use` | in the window: API's message and "Ver o outro contrato" (the list by that number, Situação Todos) |
-| Partner removed (`partner_name` null) | warning in the window: "O parceiro deste contrato foi removido. O contrato volta mostrando «Parceiro removido». Confira o cadastro em Parceiros." |
+| The partner, or another buyer, was removed (`partner_name`, or the `name` of one in `buyers`, is null) | the window opens refused, with only "Fechar": "O cadastro de um parceiro deste contrato foi removido, por isso o contrato não pode voltar. Cadastre o parceiro de novo, se precisar, e digite o contrato outra vez." |
+| `contract_partner_removed` (the list sends no `buyers`, or it was removed after the page was read) | the API's message in the window, where only "Fechar" is left |
 | `conflict`, 404 | the window closes, the API's message in a toast, and the contract is read again |
 
 ## Accessibility and phone

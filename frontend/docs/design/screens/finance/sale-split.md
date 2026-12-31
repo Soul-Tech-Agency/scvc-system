@@ -186,7 +186,7 @@ A short list, worked out on the screen by comparing the form with the sale as lo
 - "A conta da linha do contrato {número} é refeita." (a kept contract whose quantity changed: it ends and starts again, D6)
 - "A conta do contrato {número} é estornada." (a removed line with a receivable and no baixa)
 - "A conta da parte sem contrato, de {valor}, é estornada e feita de novo, de {valor}." (its price or its weight changed; only the first half when no conta takes its place)
-- After any of the three sentences above, when that conta was divided (`title_installments_count` above 1): "Estava em {n} parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta." The API makes every conta again as a single parcela. The question "Trocar o comprador?" says the same.
+- After any of the three sentences above, when that conta was divided (`title_installments_count` above 1): "Estava em {n} parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.", or, when no conta takes its place (a removed line, a part left without weight or price), "Estava em {n} parcelas, que deixam de existir." The API makes every conta again as a single parcela. The question "Trocar o comprador?" says the first; "Desfazer a divisão desta venda?", the second, after each conta it reverses.
 - "A comissão do corretor segue cada parte." (any contract with a brokerage; shown to everyone, it names no value; the values are on the sale page for `commission:read`)
 - "A compensação na troca do contrato {número} segue só a parte dele." (a contract with a troca)
 - Nothing changed: the list says "Nada mudou." and **Salvar divisão** sends nothing (toast "Alterações salvas.", as the other forms).
