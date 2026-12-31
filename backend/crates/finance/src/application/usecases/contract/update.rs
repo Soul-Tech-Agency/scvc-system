@@ -1798,10 +1798,11 @@ mod tests {
         };
         use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
         use crate::enterprise::entities::brokerage::Brokerage;
-        use crate::enterprise::entities::commission::Commission;
+        use crate::enterprise::entities::commission::{Commission, CommissionRecord};
         use crate::enterprise::entities::contract::Contract;
         use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
         use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
 
         fn per_sack(cents: i64) -> Option<RateInput> {
             Some(RateInput {
@@ -2738,6 +2739,97 @@ mod tests {
                 }
                 other => panic!("expected commission_below_paid, got {:?}", other.err()),
             }
+        }
+
+        /// A broker of a fixed R$ 300,00 who also has R$ 40,00 the previous one passed on, which the
+        /// seventh release stores as another fixed commission of his.
+        fn with_an_amount_passed_on(kit: &Kit) -> (Contract, Brokerage) {
+            let contract = kit.contract(
+                ContractKind::Sale,
+                2_000,
+                Pricing::Fixed(13_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::Fixed(30_000), Some("2026-06-30"));
+            let passed_on = Commission::restore(CommissionRecord {
+                id: Uuid::now_v7(),
+                company_id: kit.company_id,
+                brokerage_id: brokerage.id(),
+                origin: CommissionOrigin::Fixed,
+                earned_on: brokerage.started_on(),
+                rate: CommissionRate::Fixed(4_000),
+                value: Some(4_000),
+                status: CommissionStatus::Earned,
+                created_at: chrono::Utc::now(),
+            })
+            .unwrap();
+            kit.store.seed(|state| state.commissions.push(passed_on));
+            (contract, brokerage)
+        }
+
+        #[tokio::test]
+        async fn what_was_passed_on_to_the_new_broker_survives_every_later_rate() {
+            let kit = Kit::new();
+            let (contract, brokerage) = with_an_amount_passed_on(&kit);
+            deliver(&kit, &contract, "2026-03-10T15:00:00Z").await;
+
+            for (rate, wanted) in [
+                (fixed(40_000), 44_000),
+                (per_sack(10), 9_000),
+                (per_sack(12), 10_000),
+                (fixed(4_000), 8_000),
+                (fixed(30_000), 34_000),
+            ] {
+                change(
+                    &kit,
+                    &contract,
+                    set(BrokerageInput {
+                        rate,
+                        ..BrokerageInput::default()
+                    }),
+                )
+                .await
+                .unwrap();
+
+                let payable = kit.broker_payable(brokerage.id()).unwrap();
+                assert_eq!(payable.amount(), wanted);
+            }
+        }
+
+        #[tokio::test]
+        async fn after_a_payment_a_new_fixed_amount_counts_what_was_passed_on() {
+            let kit = Kit::new();
+            let (contract, brokerage) = with_an_amount_passed_on(&kit);
+            let change_to = async |cents: i64| {
+                change(
+                    &kit,
+                    &contract,
+                    set(BrokerageInput {
+                        rate: fixed(cents),
+                        ..BrokerageInput::default()
+                    }),
+                )
+                .await
+            };
+            let payable = || kit.broker_payable(brokerage.id()).unwrap();
+            change_to(20_000).await.unwrap();
+            assert_eq!(payable().amount(), 24_000);
+            kit.pay(&payable(), 10_000);
+
+            change_to(6_000).await.unwrap();
+            assert_eq!(payable().amount(), 10_000);
+
+            assert!(matches!(
+                change_to(5_000).await,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "commission_below_paid",
+                    ..
+                }))
+            ));
+            assert_eq!(payable().amount(), 10_000);
         }
 
         #[tokio::test]

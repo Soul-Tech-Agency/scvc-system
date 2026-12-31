@@ -9,6 +9,8 @@ pub enum OffsetPurpose {
     PaidByOther,
     /// ADR 0053 D10: what a refund took off the debt between two companies.
     IntercompanyRefund,
+    /// FIN-S3: a customer's credit used on a bill of his. Written by the next version.
+    CreditUse,
     /// ADR 0042 D9.R: what undoes a title, final once written.
     Reversal,
 }
@@ -21,6 +23,7 @@ text_enum!(OffsetPurpose, "purpose", "Finalidade da compensação inválida.", {
     IntercompanyNotCharged => "intercompany_not_charged",
     PaidByOther => "paid_by_other",
     IntercompanyRefund => "intercompany_refund",
+    CreditUse => "credit_use",
     Reversal => "reversal",
 });
 

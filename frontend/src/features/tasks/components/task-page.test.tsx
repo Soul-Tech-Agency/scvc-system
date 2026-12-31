@@ -104,6 +104,14 @@ describe("TaskPage", () => {
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
+  it("shows a task without an area", async () => {
+    serveMe();
+    serveTask(aTask({ area: null }));
+    renderPage(<TaskPage id={TASK_ID} />);
+
+    expect(await screen.findByText("Sem área")).toBeInTheDocument();
+  });
+
   it("answers 403 with the forbidden state, also for an id that does not exist", async () => {
     serveMe();
     server.use(

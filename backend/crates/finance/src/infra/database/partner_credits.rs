@@ -65,7 +65,8 @@ pub(super) async fn insert(
     Ok(())
 }
 
-/// The partner was forgotten: the reasons of the payments reversed into his credits go with him.
+/// The partner was forgotten: the reasons of the payments reversed into his credits, and
+/// of what was undone in them, go with him.
 pub(super) async fn forget_reasons(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -80,24 +81,49 @@ pub(super) async fn forget_reasons(
     .bind(company_id)
     .bind(partner_id)
     .bind(FORGOTTEN_REASON)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "WITH undone AS (
+           UPDATE finance.partner_credit_moves m SET reversal_reason = $3
+           FROM finance.partner_credits c
+           WHERE c.id = m.partner_credit_id AND c.company_id = m.company_id
+             AND c.company_id = $1 AND c.partner_id = $2 AND m.reversed_at IS NOT NULL
+           RETURNING m.offset_id
+         ), offsets AS (
+           UPDATE finance.offsets o SET reversal_reason = $3
+           FROM undone WHERE o.id = undone.offset_id AND o.company_id = $1
+         )
+         UPDATE finance.settlements s SET reversal_reason = $3
+         FROM undone WHERE s.offset_id = undone.offset_id AND s.company_id = $1",
+    )
+    .bind(company_id)
+    .bind(partner_id)
+    .bind(FORGOTTEN_REASON)
     .execute(conn)
     .await?;
     Ok(())
 }
 
+/// Each credit with what is left of it: the next version uses and gives back parts of one.
 pub(super) async fn of_partner(
     pool: &PgPool,
     company_id: Uuid,
     partner_id: Uuid,
 ) -> Result<Vec<PartnerCreditLine>, RepositoryError> {
     Ok(sqlx::query_as::<_, LineRow>(
-        "SELECT c.id, c.company_id, c.partner_id, c.settlement_id, c.amount, c.created_by,
+        "SELECT c.id, c.company_id, c.partner_id, c.settlement_id, rest.amount, c.created_by,
                 c.created_at, s.title_id, t.description AS title_description, s.settled_on,
                 s.reversal_reason AS reason
          FROM finance.partner_credits c
          JOIN finance.settlements s ON s.id = c.settlement_id AND s.company_id = c.company_id
          JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
-         WHERE c.company_id = $1 AND c.partner_id = $2
+         CROSS JOIN LATERAL (
+           SELECT (c.amount - COALESCE(SUM(m.amount), 0))::bigint AS amount
+           FROM finance.partner_credit_moves m
+           WHERE m.partner_credit_id = c.id AND m.company_id = c.company_id
+             AND m.reversed_at IS NULL) rest
+         WHERE c.company_id = $1 AND c.partner_id = $2 AND rest.amount > 0
          ORDER BY c.created_at, c.id",
     )
     .bind(company_id)

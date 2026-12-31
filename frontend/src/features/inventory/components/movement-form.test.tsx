@@ -35,7 +35,7 @@ configure({ asyncUtilTimeout: 8_000 });
 const diesel = aProduct({ id: "d1", name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });
 const soja = aProduct({ id: "p1" });
 const oldHarvest = aHarvest({ id: "h1" });
-const newHarvest = aHarvest({ id: "h2", name: "Soja 2026/27", starts_on: "2026-09-01", ends_on: "2027-04-30" });
+const newHarvest = aHarvest({ id: "h2", name: "Soja 2026/27", starts_on: "2026-09-01", ends_on: "2099-04-30" });
 const joao = aPartner({ id: "pj" });
 const dieselBalance = aStockBalance({
   product_id: "d1",
