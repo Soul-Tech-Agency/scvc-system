@@ -82,6 +82,8 @@ const PROFILE_UPDATE: &str = "fiscal_profile_update";
 const WITHDRAWAL_UPDATE: &str = "finance_withdrawal_update";
 const CONTRACT_REGISTER: &str = "finance_contract_register";
 const CONTRACT_UPDATE: &str = "finance_contract_update";
+const CONTRACT_REMOVE: &str = "finance_contract_remove";
+pub const CONTRACT_REMOVED: &str = "O contrato sai das listas e dos totais e fica em Contratos, na situação Removidos, de onde pode voltar pela tela. As ligações com outros contratos, a troca e o corretor saem com ele e não voltam.";
 const PROFILE_SERIES: &str = "Série";
 const PROFILE_NEXT_IN: &str = "Próximo número em";
 const PROFILE_EMPTY: &str = "vazio";
@@ -418,10 +420,18 @@ pub fn reads_before(operation_id: &str) -> bool {
     operation_id != INVOICE_ISSUE && operation_id != crate::attach::DOCUMENT_LINK
 }
 
-/// Whether the generic line of a soft removal is shown: a canceled note and a
-/// reversed entry stay on the screens, so theirs never shows it.
+/// Whether the generic line of a soft removal is shown: a canceled note, a
+/// reversed entry and a removed contract stay on the screens, so theirs never shows it.
 pub fn shows_soft_removal(operation_id: &str) -> bool {
-    operation_id != INVOICE_CANCEL && operation_id != TRANSACTION_REMOVE
+    ![INVOICE_CANCEL, TRANSACTION_REMOVE, CONTRACT_REMOVE].contains(&operation_id)
+}
+
+/// The API still answers a removed contract (#162), but takes no write on it: a preview finds none.
+pub(crate) fn refuse_removed_contract(path: &str, record: &Value) -> Result<(), ToolFailure> {
+    if path.starts_with("/contracts/") && !record["deleted_at"].is_null() {
+        return Err(ToolFailure::new("Registro não encontrado."));
+    }
+    Ok(())
 }
 
 pub fn hint(code: &str) -> Option<&'static str> {
@@ -1153,7 +1163,7 @@ fn explained_lines(reason: &str) -> Result<Vec<String>, ToolFailure> {
     let lines = reason_lines(reason)?;
     if reason.trim().chars().count() < 10 {
         return Err(ToolFailure::new(
-            "Escreva o motivo do estorno (pelo menos 10 caracteres).",
+            "Escreva o motivo (pelo menos 10 caracteres).",
         ));
     }
     Ok(lines)
@@ -1199,11 +1209,11 @@ fn reason_lines(reason: &str) -> Result<Vec<String>, ToolFailure> {
         .collect::<Vec<_>>()
         .join(" / ");
     if text.is_empty() {
-        return Err(ToolFailure::new("Informe o motivo do estorno."));
+        return Err(ToolFailure::new("Informe o motivo."));
     }
     if text.len() > MAX_REASON_BYTES {
         return Err(ToolFailure::new(
-            "O motivo é longo demais para a aprovação na tela. Faça este estorno pela tela.",
+            "O motivo é longo demais para a aprovação aqui. Faça isso pela tela do sistema.",
         ));
     }
     let characters: Vec<char> = text.chars().collect();
@@ -1271,6 +1281,7 @@ impl Assistant {
             .get_json(identity, path)
             .await
             .map_err(|failure| failure.masked(employees))?;
+        refuse_removed_contract(path, &body["data"])?;
         if employees.referenced_in(&body["data"])
             || employees.names_payroll(&body["data"])
             || privacy::is_payroll_record(&body["data"])
@@ -1305,6 +1316,16 @@ impl Assistant {
             }
             TRANSACTION_REMOVE => {
                 let mut lines = vec![ENTRY_REVERSED.to_owned()];
+                lines.extend(explained_lines(
+                    body["reason"].as_str().unwrap_or_default(),
+                )?);
+                Ok(Enriched {
+                    lines,
+                    ..Enriched::default()
+                })
+            }
+            CONTRACT_REMOVE => {
+                let mut lines = vec![CONTRACT_REMOVED.to_owned()];
                 lines.extend(explained_lines(
                     body["reason"].as_str().unwrap_or_default(),
                 )?);

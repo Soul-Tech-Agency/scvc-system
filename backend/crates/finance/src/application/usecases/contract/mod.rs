@@ -7,6 +7,7 @@ pub mod notices;
 pub mod register;
 pub mod remove;
 pub mod reopen;
+pub mod restore;
 pub mod tolerate;
 pub mod update;
 
@@ -89,6 +90,20 @@ pub async fn ensure_number_free(
         return Err(number_in_use(kind, number));
     }
     Ok(())
+}
+
+/// The contract even when it was removed: only its page, its signed copies and its way back read it.
+pub async fn find_even_removed(
+    repositories: &Repositories,
+    company_id: Uuid,
+    id: Uuid,
+) -> Result<Contract, UseCaseError> {
+    repositories
+        .contracts
+        .find_many(company_id, &[id])
+        .await?
+        .pop()
+        .ok_or(UseCaseError::NotFound("contract"))
 }
 
 /// Whether a contract by value (#149) can be registered and updated; switched off, one that exists
@@ -174,6 +189,8 @@ pub fn label_ids<'a>(views: impl Iterator<Item = &'a ContractView>) -> LabelIds 
                 .map(|brokerage| brokerage.broker_id()),
         );
         ids.members.extend(view.tolerated.map(|stamp| stamp.by));
+        ids.members
+            .extend(view.removal.as_ref().and_then(|removal| removal.by));
         for attachment in &view.attachments {
             ids.members.push(attachment.uploaded_by());
             ids.members

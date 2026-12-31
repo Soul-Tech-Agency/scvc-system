@@ -102,7 +102,7 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 | Only reversed ones | the empty line and the checkbox, no figure |
 | Reading again, after an action or by itself | old figures at `opacity-60`, `aria-busy` |
 
-**Also on the contract page** (header menu and notices): with a live advance, "Remover" in "Mais ações" is disabled with the second line "Tem adiantamento." (AC-34); a `contract_in_use` from the API shows in the dialog.
+**Also on the contract page** (header menu and notices): with a live advance, "Remover" in "Mais ações" says to undo it first, with "Ir para Adiantamentos" (AC-34; `contract-by-mistake.md`).
 
 ## 2. Dialog "Registrar adiantamento" (slice 3)
 
@@ -301,7 +301,7 @@ Under the partner and number, one line with tabular money, only with `contract:r
 
 Same line in the phone item. No new column. Above the list, the attention strip (6.16) "Contratos encerrados com saldo de adiantamento: N", with a button that filters them. **Not built:** `GET /contracts` has no filter for it (proposal: `advance_balance=true`; the count is its `meta.total` with `status=closed`).
 
-"Remover" in the row's menu is disabled as in section 1, with "Tem adiantamento.", while `advance_balance` is above 0. An advance deducted to the last cent is not told by the list: there the API's `contract_in_use` shows in the dialog.
+"Remover" in the row's menu says to undo the advance first while `advance_balance` is above 0 (`contract-by-mistake.md`). An advance deducted to the last cent is not told by the list: there the API's `contract_in_use` leads to the same window.
 
 ## 10. Lançamentos (slice 3)
 

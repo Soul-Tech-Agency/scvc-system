@@ -437,7 +437,7 @@ impl UpdateContractUseCase {
                 .unit_of_work
                 .commit(changes)
                 .await
-                .map_err(linked_refusal)?;
+                .map_err(linked_refusal("contract_in_use"))?;
             let saved = self
                 .repositories
                 .contracts

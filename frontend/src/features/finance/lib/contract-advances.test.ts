@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { REVERSAL, advancesOf, anAdvance } from "../test/contract-advances";
+import { REVERSAL, anAdvance } from "../test/contract-advances";
 import { aContract, aContractByValue, aSaleContract, aTransaction, sacks } from "../test/factories";
 import {
   advanceBalanceText,
   advanceOfEntry,
   advanceReversalText,
-  contractRemovalHint,
   hasSacksWithoutPrice,
   registeredByText,
   reverseAdvanceDescription,
@@ -32,22 +31,6 @@ describe("advanceBalanceText", () => {
     expect(advanceBalanceText(aContract())).toBeNull();
     expect(advanceBalanceText(aContract({ advance_balance: null }))).toBeNull();
     expect(advanceBalanceText(aContract({ advance_balance: 0 }))).toBeNull();
-  });
-});
-
-describe("contractRemovalHint", () => {
-  it("names the deliveries first, then a live advance", () => {
-    const advances = advancesOf(anAdvance());
-    expect(contractRemovalHint(aContract({ delivered: sacks(1), advances }))).toBe("Tem entregas ou fixações.");
-    expect(contractRemovalHint(aContract({ fixed: sacks(1) }))).toBe("Tem entregas ou fixações.");
-    expect(contractRemovalHint(aContract({ advances }))).toBe("Tem adiantamento.");
-    expect(contractRemovalHint(aContract({ advance_balance: 100 }))).toBe("Tem adiantamento.");
-  });
-
-  it("keeps an advance used up to the last cent, and lets go of a reversed one", () => {
-    expect(contractRemovalHint(aContract({ advances: advancesOf(anAdvance({ balance: 0 })) }))).toBe("Tem adiantamento.");
-    expect(contractRemovalHint(aContract({ advances: advancesOf(anAdvance({ reversal: REVERSAL })) }))).toBeNull();
-    expect(contractRemovalHint(aContract())).toBeNull();
   });
 });
 

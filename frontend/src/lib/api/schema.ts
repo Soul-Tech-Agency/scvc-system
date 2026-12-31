@@ -1488,6 +1488,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contracts/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contracts/{id}/tolerance": {
         parameters: {
             query?: never;
@@ -11782,6 +11798,18 @@ export interface components {
             quality_items: components["schemas"]["QualityItemData"][];
             /** Format: int64 */
             quantity: number | null;
+            /**
+             * @description Why it was removed; absent while it isn't removed, and in one removed before the reason was
+             *     asked
+             * @example Digitado duas vezes
+             */
+            removal_reason?: string | null;
+            /**
+             * @description Who removed it, `Integração` for an integration key; absent while it isn't removed, and when
+             *     that user is gone
+             * @example Maria
+             */
+            removed_by_name?: string | null;
             shortfall: components["schemas"]["ContractShortfallData"] | null;
             signed: boolean;
             /** @example open */
@@ -11796,6 +11824,12 @@ export interface components {
             uncovered: number | null;
             /** Format: int64 */
             unpriced_delivered: number | null;
+            /**
+             * Format: int64
+             * @description What `restore` takes; absent while it isn't removed
+             * @example 1
+             */
+            version?: number;
             /** @description Only when something is missing and it fits in `tolerance_percent`. */
             within_tolerance?: boolean;
         };
@@ -11873,6 +11907,8 @@ export interface components {
              * @description Grams above the contract or outside its period; absent for a removal.
              */
             quantity?: number | null;
+            /** @description Only of a removal; absent in one from before the reason was asked. */
+            removal_reason?: string | null;
             removed_by_name?: string | null;
         };
         ContractNoticeListBody: {
@@ -21565,6 +21601,13 @@ export interface components {
             /** Format: uuid */
             user_id: string;
         };
+        RemoveContractBody: {
+            /**
+             * @description Why it is removed, trimmed, 10 to 10,000 characters
+             * @example Digitado duas vezes
+             */
+            reason: string;
+        };
         RemoveFixationBody: {
             reason: string;
         };
@@ -22111,6 +22154,13 @@ export interface components {
             user_id: string | null;
         };
         RestoreAccountBody: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            version: number;
+        };
+        RestoreContractBody: {
             /**
              * Format: int64
              * @example 1
@@ -37449,7 +37499,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` ("Contrato completo") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`) */
+            /** @description The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open`, `closed`, or `removed`, which answers only the removed ones, the latest removal first, with `deleted_at`, `removed_by_name`, and `removal_reason`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` ("Contrato completo") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -37756,7 +37806,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description With its `quality_items` (a sale contract's classification standard) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`; `document` is `null` without `partner:read` or when not valid, and `name` and `document` for a partner removed since). A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium` */
+            /** @description With its `quality_items` (a sale contract's classification standard) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`; `document` is `null` without `partner:read` or when not valid, and `name` and `document` for a partner removed since). A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`. A removed contract is answered too, with `deleted_at`, `removed_by_name`, and `removal_reason` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -37792,7 +37842,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such contract in the company, or it was removed (`not_found`) */
+            /** @description No such contract in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -37826,9 +37876,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Why it is removed, kept with the contract and in the history */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveContractBody"];
+            };
+        };
         responses: {
-            /** @description The contract, removed, with its links, its brokerages, their commissions, and their payables deleted */
+            /** @description The contract, removed, with its links, its brokerages, their commissions, and their payables deleted; its signed copies are kept with it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -37837,7 +37892,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContractBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id or body, or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -37882,7 +37937,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It has purchases, sales, or fixations, a live charge of its difference, or a commission kept in the history of an old sale (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it); a commission or the broker's bill in a closed month (`period_closed`) */
+            /** @description A reason out of 10 to 10,000 characters (`invalid`, `reason`), or it has purchases, sales, or fixations, or a live charge of its difference (`contract_in_use`), or a commission kept in the history of an old sale (`contract_has_commission_history`), or a broker's payable of it has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it); a commission or the broker's bill in a closed month (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -38285,7 +38340,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such contract or attachment in the company, the contract or the attachment was removed, or the attachment is another contract's (`not_found`) */
+            /** @description No such contract or attachment in the company (a removed contract still answers), the attachment was removed, or it is another contract's (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -38447,7 +38502,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such contract or attachment, removed, another contract's, or a PDF, which has no preview (`not_found`) */
+            /** @description No such contract or attachment (a removed contract still answers), the attachment was removed, another contract's, or a PDF, which has no preview (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -38732,6 +38787,91 @@ export interface operations {
             };
             /** @description A reason out of 10 to 200 characters (`invalid`, `reason`), or the account of the difference has a payment or a write-off (`contract_shortfall_paid`); the account of the difference is due in a closed month (`period_closed`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_restore: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The removed contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreContractBody"];
+            };
+        };
+        responses: {
+            /** @description The contract, back in the list, open or closed as it was, with its signed copies and without its links, its barter, and its broker */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `contract:delete`, or an assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract in the company, or it isn't removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another contract of the same kind has this number (`contract_number_in_use`), or the contract changed since `version` (`conflict`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

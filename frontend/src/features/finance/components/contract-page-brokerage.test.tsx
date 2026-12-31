@@ -330,6 +330,7 @@ describe("ContractPage, the broker", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Digitado duas vezes.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(
       await within(dialog).findByText(
@@ -352,7 +353,8 @@ describe("ContractPage, the broker", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Remover o contrato de venda 004/2026 com Empresa B?",
     });
-    expect(plain(dialog)).toContain("O corretor, as comissões e a conta a pagar dele também saem.");
+    expect(plain(dialog)).toContain("O corretor, as comissões e a conta a pagar dele também saem e não voltam.");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Digitado duas vezes.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(
       await within(dialog).findByText(

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setViewportWidth } from "@/test/match-media";
 import { resetNavigation } from "@/test/navigation";
 
-import { aContract, aSaleContract } from "../test/factories";
+import { CONTRACT_ID, aContract, aSaleContract } from "../test/factories";
 import { renderPage, serveContracts } from "../test/helpers";
 import { ContractsPage } from "./contracts-page";
 
@@ -40,12 +40,16 @@ describe("Contracts list, the mark of an advance", () => {
     expect(await text("Produtor sem adiantamento")).not.toMatch(/Adiantamento|Saldo do/);
   });
 
-  it("stops Remover and says why", async () => {
+  it("asks to undo the advance before removing, on the contract's page", async () => {
     serveContracts(() => [aContract({ advance_balance: 2_000_000 })]);
     renderPage(<ContractsPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Ações do contrato com Produtor A" }));
-    const remove = within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Remover/ });
-    expect(remove).toHaveAttribute("aria-disabled", "true");
-    expect(remove).toHaveAccessibleDescription("Tem adiantamento.");
+    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Remover" }));
+    const steps = await screen.findByRole("alertdialog", { name: "Ainda não dá para remover" });
+    expect(within(steps).getAllByRole("listitem")[1]).toHaveTextContent("Estorne o adiantamento.");
+    expect(within(steps).getByRole("link", { name: "Abrir o contrato" })).toHaveAttribute(
+      "href",
+      `/comercial/contratos/${CONTRACT_ID}`,
+    );
   });
 });

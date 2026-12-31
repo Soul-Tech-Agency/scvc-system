@@ -1450,7 +1450,6 @@ impl UnitOfWork for FakeFinance {
             || !changes.deleted_board_prices.is_empty()
             || changes.settings.is_some()
             || !changes.contracts.is_empty()
-            || !changes.removed_attachments.is_empty()
             || !changes.removed_partner_attachments.is_empty()
             || !changes.fixations.is_empty()
             || !changes.deleted_fixations.is_empty()
@@ -1520,7 +1519,6 @@ impl UnitOfWork for FakeFinance {
             tolerance_percents,
             suggested_numbers: _,
             touched_contracts,
-            removed_attachments,
             removed_partner_attachments,
             fixations,
             deleted_fixations,
@@ -1798,6 +1796,15 @@ impl UnitOfWork for FakeFinance {
                 .retain(|stored| stored.company_id() != company_id);
             state.settings.push(current);
         }
+        for change in contracts
+            .iter()
+            .filter(|change| !change.entity().is_removed())
+        {
+            if let Some(marks) = state.contract_marks.get_mut(&change.entity().id()) {
+                marks.removal = None;
+                marks.removal_seen = false;
+            }
+        }
         apply_versioned!(state.contracts, contracts);
         for change in tolerance_percents {
             match change.hundredths {
@@ -1806,10 +1813,16 @@ impl UnitOfWork for FakeFinance {
             };
         }
         for change in contract_marks {
+            use crate::application::repositories::traits::contract_repository::RemovalNote;
             use crate::application::repositories::traits::unit_of_work::ContractMark;
             let marks = state.contract_marks.entry(change.contract_id).or_default();
             match change.mark {
-                ContractMark::RemovedBy(by) => marks.removed_by = Some(by),
+                ContractMark::Removed { by, reason } => {
+                    marks.removal = Some(RemovalNote {
+                        by,
+                        reason: Some(reason),
+                    });
+                }
                 ContractMark::RemovalSeen => marks.removal_seen = true,
                 ContractMark::OverSeen(grams) => marks.over_seen = grams,
                 ContractMark::OutsideSeen(grams) => marks.outside_seen = grams,
@@ -1914,15 +1927,6 @@ impl UnitOfWork for FakeFinance {
         for removed in removed_partner_attachments {
             if let Some(stored) = state
                 .partner_contract_attachments
-                .iter_mut()
-                .find(|stored| stored.id() == removed.id())
-            {
-                *stored = removed;
-            }
-        }
-        for removed in removed_attachments {
-            if let Some(stored) = state
-                .contract_attachments
                 .iter_mut()
                 .find(|stored| stored.id() == removed.id())
             {

@@ -12,17 +12,21 @@ The contract's own page: what was agreed, how far it went, and the three things 
 - **Fixações:** the moments a price was closed. In a purchase contract a fixação is a purchase at the lousa of that moment plus the adicional, so the page sends the person to the purchase form. In a sale contract a fixação is typed here, with the buyer's price (`fixation-dialog.md`).
 - **Ligações:** which purchase contracts cover this sale contract (or the other way around), for how much, and the margin that gives (`contract-link-dialog.md`).
 
-The page also closes the contract, and removes it while nothing happened to it. Nothing here moves stock or money by itself: the movements are the deliveries', and a link never touches stock, purchases, sales, or contas (AC-16).
+The page also closes the contract, and removes it while nothing in force is tied to it; a removed one has a page of its own, read only (`contract-by-mistake.md`). Nothing here moves stock or money by itself: the movements are the deliveries', and a link never touches stock, purchases, sales, or contas (AC-16).
 
 ```mermaid
 stateDiagram-v2
     direction LR
     state "Aberto" as Open
     state "Encerrado" as Closed
+    state "Removido" as Removed
     [*] --> Open: Cadastrar contrato
     Open --> Open: entregas, fixações, ligações
     Open --> Closed: Encerrar contrato
-    Open --> [*]: Remover (sem entregas nem fixações)
+    Open --> Removed: Remover (nada em vigor)
+    Closed --> Removed: Remover (nada em vigor)
+    Removed --> Open: Trazer de volta
+    Removed --> Closed: Trazer de volta
     Closed --> Closed: só leitura
 ```
 
@@ -140,7 +144,7 @@ Phone (360 px): the pairs stack; the title area is two lines (the kind and the p
 | Primary button (one at most) | a sale contract a fixar, open: "Registrar fixação" (owner or `fixation:create`) · a purchase contract, open: "Registrar compra" (a contract a fixar: "Registrar fixação"; owner or `purchase:create`), which goes to `/comercial/compras/nova?contrato={id}` · any other open contract: "Ligar a contrato de {venda\|compra}" (owner or `contract_link:create`) |
 | Button "Editar" | `outline`; owner or `contract:update`; goes to `/comercial/contratos/{id}/editar` |
 | Button "Imprimir contrato" | `outline`, `Printer`, **after "Editar"**; owner or (`contract:read` and `printable_form:issue`), and only when the company has a published, not archived document template for this contract's kind; one template goes to its issue with this contract chosen, several ask "Qual modelo?"; **also on a closed contract**. Specified in `contract-print.md` (#87 v6, AC-65) |
-| Menu "Mais ações" | "Ligar a contrato de …" (when it is not already the primary); "Encerrar contrato" (owner or `contract:update`; open); "Ver as compras (vendas) deste contrato" (goes to `/comercial/compras?contrato={id}&periodo=todos`, or vendas; with `purchase:read` or `sale:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `contract:delete`, `text-destructive`; disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero, or "Tem adiantamento." while an advance is not reversed) |
+| Menu "Mais ações" | "Ligar a contrato de …" (when it is not already the primary); "Encerrar contrato" (owner or `contract:update`; open); "Ver as compras (vendas) deste contrato" (goes to `/comercial/compras?contrato={id}&periodo=todos`, or vendas; with `purchase:read` or `sale:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `contract:delete`, `text-destructive`; never disabled) |
 
 On a closed contract there is no primary button, no "Editar", no "Registrar", no "Ligar", and no "Encerrar". It keeps "Imprimir contrato" (a closed contract can be printed, M-13 of #87 v6) and the broker's payment date ("Definir a data de pagamento" in the section "Corretor e comissão", Q120, decided), because a broker may be paid after the contract is closed. It keeps a second one, the contract's number (`contract-number-dialog.md`), which is changed at any time, also on a closed contract.
 
@@ -304,7 +308,7 @@ Under the table: "A ligação é só de planejamento: não muda estoque, compras
 | Remover a fixação | the confirmation above | `DELETE /fixations/{id}` (finance, fixation remove) |
 | Registrar adiantamento, Estornar (an advance) | opens the dialog | see `contract-advances.md` |
 | Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md`, with "Cobrar a diferença" on a purchase contract closed short (pending "Encerrando…"); success: toast "Contrato encerrado." or "Contrato encerrado. Cobrança de {valor} criada." ("Contrato encerrado. Já há uma cobrança de {valor}." when another person charged it first) and the page reloads as closed | `POST /contracts/{id}/close` |
-| Remover | `simple` `ConfirmDialog` as in `contracts.md`; success: toast "Contrato removido." and back to the list. When the contract has a broker, the text adds "O corretor, as comissões e a conta a pagar dele também saem." If the API refuses with `title_has_settlements` (the broker's conta already has a baixa, AC-13), its message shows in an `Alert` inside the dialog, with the line "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato." and the link "Ver a conta a pagar" | `DELETE /contracts/{id}` |
+| Remover | the windows of `contract-by-mistake.md`; success: toast "Contrato removido." and back to the list. When the contract has a broker, the text adds "O corretor, as comissões e a conta a pagar dele também saem e não voltam." If the API refuses with `title_has_settlements` (the broker's conta already has a baixa, AC-13), its message shows in an `Alert` inside the dialog, with the line "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato." and the link "Ver a conta a pagar" | `DELETE /contracts/{id}` |
 | Definir ou mudar a data de pagamento ao corretor | opens the dialog | see `broker-due-date-dialog.md` |
 | Ver as comissões deste contrato | navigates | none |
 | Imprimir contrato | one template: goes to `/formularios/modelos/{template_id}/emitir?contrato={id}`; several: opens "Qual modelo?" (`contract-print.md`) | `GET /printable-forms/templates?...` to know whether and which |
@@ -339,6 +343,7 @@ As built (flat names; Q34 and Q42 answered):
 | The broker's conta without `title:read` | the conta is plain text (a member who holds `commission:read` still has the figures); the rest of "Corretor e comissão" shows |
 | Without `commission:read` (the commissions' total and the conta's fields are `null`, Q121) | "Comissões e conta a pagar": "Você não tem permissão para ver as comissões do corretor."; no link "Ver as comissões deste contrato"; the broker, the rate, the date, and the margin after the commission show as always |
 | A contract with no broker, or a purchase contract | "Corretor e comissão" is not drawn (and "Padrão de classificação" is not drawn for a purchase contract) |
+| Removed | who removed it, when and why, the terms and the signed copies, and "Trazer de volta" (`contract-by-mistake.md`) |
 | Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para contratos" |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
@@ -401,7 +406,7 @@ Stories: "As an owner, I want to link purchase contracts to sale contracts, so t
 ## Open points
 
 - Answered by the API as built: the figures `effective_price` and `unpriced_delivered` (Q42) and the filter `contract_id` on the delivery lists (Q36) exist. Still open in `design-system.md`, 14.2: reopening a contract (Q44). The API refuses a fixation above the contract (`fixation_exceeds_contract`); a purchase above it is saved after a confirmation (Q45; `purchase-form.md`), so the warning "As entregas passam do que o contrato prevê" stays.
-- A sale fixation removal that the API refuses (money received) is shown as above; `contract_in_use` on removing the contract is in `contracts.md`.
+- A sale fixation removal that the API refuses (money received) is shown as above; `contract_in_use` on removing the contract is in `contract-by-mistake.md`.
 ## On a farm
 
 Decided by the user, 2026-10-26 (AC-4). For a farm the page works for a **sale contract** only.

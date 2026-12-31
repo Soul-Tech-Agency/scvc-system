@@ -11,6 +11,7 @@ export type AppNotice = {
   isSoon?: boolean;
   title: string;
   detail: string;
+  isLong?: boolean;
   count?: number;
   href: string;
   shortcut?: { label: string; href: string };

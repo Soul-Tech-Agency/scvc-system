@@ -4,7 +4,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::contract_repository::{
-    ContractAdvanceLine, ContractTotals,
+    ContractAdvanceLine, ContractTotals, RemovalNote,
 };
 use crate::application::usecases::Repositories;
 use crate::application::usecases::barter::{BarterView, barter_views};
@@ -76,31 +76,11 @@ pub struct ContractView {
     pub attachments: Vec<ContractAttachment>,
     /// Only for who reads contracts and titles.
     pub advances: Option<Vec<ContractAdvanceLine>>,
+    /// Only of a removed contract.
+    pub removal: Option<RemovalNote>,
 }
 
 impl ContractView {
-    pub fn plain(
-        contract: Contract,
-        figures: ContractFigures,
-        quality_items: QualityItems,
-        attachments: Vec<ContractAttachment>,
-    ) -> Self {
-        Self {
-            contract,
-            figures,
-            brokerage: None,
-            owed: None,
-            shortfall_title_id: None,
-            tolerated: None,
-            tolerance_percent: None,
-            within_tolerance: false,
-            quality_items,
-            barter: None,
-            attachments,
-            advances: None,
-        }
-    }
-
     pub fn signed(&self) -> bool {
         self.attachments
             .iter()
@@ -340,6 +320,19 @@ pub async fn views(
         .contracts
         .tolerance_percents(company_id, &ids)
         .await?;
+    let removed: Vec<Uuid> = contracts
+        .iter()
+        .filter(|contract| contract.is_removed())
+        .map(Contract::id)
+        .collect();
+    let mut removals = if removed.is_empty() {
+        HashMap::new()
+    } else {
+        repositories
+            .contracts
+            .removal_notes(company_id, &removed)
+            .await?
+    };
     let mut barters = barter_views(repositories, &contracts).await?;
     let mut attachments: HashMap<Uuid, Vec<ContractAttachment>> = HashMap::new();
     for attachment in repositories
@@ -381,6 +374,7 @@ pub async fn views(
                 brokerage: brokerages.get(&contract.id()).cloned(),
                 barter: barters.remove(&contract.id()),
                 attachments: attachments.remove(&contract.id()).unwrap_or_default(),
+                removal: removals.remove(&contract.id()),
                 advances: None,
                 owed: None,
                 shortfall_title_id: None,

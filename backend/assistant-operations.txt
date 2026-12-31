@@ -184,6 +184,7 @@ finance_contract_notice_seen               closed     -        -
 finance_contract_register                  write      -        Cadastrar contrato
 finance_contract_remove                    write      soft     Remover contrato
 finance_contract_reopen                    closed     -        -
+finance_contract_restore                   closed     -        -
 finance_contract_tolerance                 write      -        Tolerar diferença do contrato
 finance_contract_tolerance_percent         write      -        Definir a tolerância do contrato em percentual
 finance_contract_update                    write      -        Atualizar contrato

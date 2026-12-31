@@ -283,14 +283,16 @@ async fn a_contract_is_never_removed_with_an_advance_that_came_at_the_same_time(
     let docs = Docs::new(&pool).await;
     let contract = purchase(&docs).await;
     let remove = async || {
-        RemoveContractUseCase::new(
-            docs.repositories.clone(),
-            docs.kit.ports.clone(),
-            docs.kit.storage.clone(),
-        )
-        .handle(&docs.owner(), RemoveContractRequest { id: contract.id() })
-        .await
-        .map(|_| ())
+        RemoveContractUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+            .handle(
+                &docs.owner(),
+                RemoveContractRequest {
+                    id: contract.id(),
+                    reason: Some("Digitado duas vezes".to_string()),
+                },
+            )
+            .await
+            .map(|_| ())
     };
 
     let (saved, removed) = tokio::join!(advance(&docs, &contract, 1_000), remove());

@@ -92,6 +92,13 @@ describe("ContractEditPage", () => {
     );
   });
 
+  it("leads who opens the address of a removed contract to its page", async () => {
+    editSetup(aContract({ deleted_at: "2027-01-10T15:00:00Z", removed_by_name: "Maria" }));
+    renderPage(<ContractEditPage id={CONTRACT_ID} />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/comercial/contratos/${CONTRACT_ID}`));
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
   it("asks the paper's number of a contract that has none, and sends nothing when left empty", async () => {
     const patches = editSetup(aContract());
     renderPage(<ContractEditPage id={CONTRACT_ID} />);

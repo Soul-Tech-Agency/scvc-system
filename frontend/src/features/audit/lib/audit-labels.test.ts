@@ -87,6 +87,7 @@ describe("audit labels", () => {
       "finance.contract.update",
       "finance.contract.close",
       "finance.contract.remove",
+      "finance.contract.restore",
       "finance.contract_advance.register",
       "finance.contract_advance.reverse",
     ]);

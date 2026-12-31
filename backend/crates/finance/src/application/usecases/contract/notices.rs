@@ -6,6 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::contract_json;
+use crate::application::repositories::traits::contract_repository::RemovalNote;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, ContractMark, ContractNoticeMark,
 };
@@ -41,7 +42,7 @@ pub struct ContractNotice {
     pub partner_id: Uuid,
     pub quantity: Option<i64>,
     pub on: Option<NaiveDate>,
-    pub removed_by: Option<Uuid>,
+    pub removal: Option<RemovalNote>,
 }
 
 pub struct ContractNoticesResponse {
@@ -67,7 +68,10 @@ impl ContractNoticesUseCase {
         let data = self.notices(actor.company_id()).await?;
         let ids = LabelIds {
             partners: data.iter().map(|notice| notice.partner_id).collect(),
-            members: data.iter().filter_map(|notice| notice.removed_by).collect(),
+            members: data
+                .iter()
+                .filter_map(|notice| notice.removal.as_ref()?.by)
+                .collect(),
             ..LabelIds::default()
         };
         let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
@@ -168,7 +172,7 @@ impl ContractNoticesUseCase {
                         partner_id: contract.partner_id(),
                         quantity: Some(grams),
                         on: entry.last_load,
-                        removed_by: None,
+                        removal: None,
                     });
                 }
             }
@@ -183,7 +187,7 @@ impl ContractNoticesUseCase {
                 partner_id: removal.partner_id,
                 quantity: None,
                 on: Some(date_of(removal.removed_at)),
-                removed_by: Some(removal.removed_by),
+                removal: Some(removal.note),
             });
         }
         Ok(notices)
@@ -195,6 +199,9 @@ mod tests {
     use super::*;
     use crate::application::usecases::contract::remove::{
         RemoveContractRequest, RemoveContractUseCase,
+    };
+    use crate::application::usecases::contract::restore::{
+        RestoreContractRequest, RestoreContractUseCase,
     };
     use crate::application::usecases::fixtures::{Kit, owner, sacks};
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
@@ -326,14 +333,16 @@ mod tests {
         );
         for actor in [kit.owner(), key] {
             let contract = contract(&kit);
-            RemoveContractUseCase::new(
-                kit.repositories.clone(),
-                kit.ports.clone(),
-                kit.storage.clone(),
-            )
-            .handle(&actor, RemoveContractRequest { id: contract.id() })
-            .await
-            .unwrap();
+            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &actor,
+                    RemoveContractRequest {
+                        id: contract.id(),
+                        reason: Some("Digitado duas vezes".to_string()),
+                    },
+                )
+                .await
+                .unwrap();
             assert_eq!(
                 listed(&kit, &kit.owner()).await,
                 [(NoticeKind::Removed, None)]
@@ -345,6 +354,60 @@ mod tests {
                 .unwrap();
             assert_eq!(listed(&kit, &kit.owner()).await, []);
         }
+    }
+
+    #[tokio::test]
+    async fn the_notice_tells_who_and_why_and_leaves_when_the_contract_comes_back() {
+        let kit = Kit::new();
+        let owner = kit.owner();
+        let contract = contract(&kit);
+        let remove = async || {
+            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &owner,
+                    RemoveContractRequest {
+                        id: contract.id(),
+                        reason: Some("Digitado duas vezes".to_string()),
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+                .contract
+        };
+
+        let removed = remove().await;
+        let notices = usecase(&kit).list(&owner).await.unwrap().data;
+        usecase(&kit)
+            .seen(&owner, contract.id(), "removed", None)
+            .await
+            .unwrap();
+        RestoreContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &owner,
+                RestoreContractRequest {
+                    id: removed.id(),
+                    version: removed.version(),
+                },
+            )
+            .await
+            .unwrap();
+        let back = listed(&kit, &owner).await;
+        remove().await;
+
+        assert_eq!(
+            notices[0].removal,
+            Some(RemovalNote {
+                by: owner.user_id(),
+                reason: Some("Digitado duas vezes".to_string()),
+            })
+        );
+        assert_eq!(back, []);
+        assert_eq!(
+            listed(&kit, &owner).await,
+            [(NoticeKind::Removed, None)],
+            "a second removal is news again"
+        );
     }
 
     #[tokio::test]
