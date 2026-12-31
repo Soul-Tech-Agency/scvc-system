@@ -198,6 +198,58 @@ describe("InputPurchasePage, what came", () => {
   });
 });
 
+describe("InputPurchasePage, what will not come", () => {
+  const closing = {
+    id: "closing-1",
+    line: 1,
+    quantity: 2_000_000,
+    cost: 800_000,
+    reason: "O fornecedor não tem mais.",
+    closed_by_name: "Maria",
+    closed_at: "2027-04-10T13:00:00Z",
+  };
+  const closed = (overrides: Partial<InputPurchase> = {}) =>
+    waiting({
+      delivery: "received_with_difference",
+      items: [{ ...waiting().items[0], missing_quantity: 0, closed_quantity: 2_000_000 }],
+      closings: [closing],
+      ...overrides,
+    });
+
+  it("shows how much, who closed it, when, and why, with the value for who sees prices", async () => {
+    serveInputPurchase(() => closed());
+    const { unmount } = renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    const list = await screen.findByRole("list", { name: "O que não veio de Adubo Exemplo" });
+    expect(list).toHaveTextContent("Não veio: 2.000 kg, R$ 8.000,00");
+    expect(list).toHaveTextContent("Encerrado por Maria em 10/04/2027: O fornecedor não tem mais.");
+    unmount();
+
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, { membership: RECEIVER });
+    expect(await screen.findByRole("list", { name: "O que não veio de Adubo Exemplo" })).toHaveTextContent(
+      "Não veio: 2.000 kg",
+    );
+    expect(document.body).not.toHaveTextContent("R$");
+  });
+
+  it("keeps a reopened closing in the list", async () => {
+    const reopened = { at: "2027-04-11T13:00:00Z", by_name: "João", reason: "Chegou depois." };
+    serveInputPurchase(() => waiting({ closings: [{ ...closing, reopened }] }));
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    const section = await delivery();
+    expect(section).toHaveTextContent("Encerrado por Maria em 10/04/2027");
+    expect(section).toHaveTextContent("Estornado por João em 11/04/2027: Chegou depois.");
+    expect(section).toHaveTextContent("Falta receber: 2.000 kg");
+  });
+
+  it("doesn't wait for the stock when nothing will come", async () => {
+    serveMovements(() => []);
+    serveInputPurchase(() => closed({ delivery: "not_received", receipts: [] }));
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(await screen.findByText("Não recebida.")).toBeInTheDocument();
+    expect(screen.queryByText(/Aguardando o estoque/)).not.toBeInTheDocument();
+  });
+});
+
 describe("InputPurchasePage, undo one receipt", () => {
   it("sends the reason for that receipt only, and goes back to the status", async () => {
     let undone = false;

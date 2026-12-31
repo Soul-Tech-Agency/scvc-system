@@ -16,12 +16,13 @@ Rules: `docs/product/features/farm-input-receipt.md` (AC-8, AC-11, AC-12, AC-14 
 After "Itens", only for a purchase that waited for its goods (`awaits_delivery`).
 
 - Per item: "Comprado {quantidade} · Recebido {quantidade}" and, while something is missing, "Falta receber: {quantidade}". Two lines of the same product read "{produto}, item 2".
+- What was closed as not coming: "Não veio: {quantidade}, {valor}" (no value for who sees no price) and "Encerrado por {nome} em {data}: {motivo}". A reopened one stays, with "Estornado por {nome} em {data}: {motivo}". A purchase of which nothing came and all was closed reads "Não recebida." in the status block, and doesn't wait for the stock.
 - **"Recebimentos"** (`receipts[]`, in the order of the server): the date and who received it; each item's quantity; with excess, "A mais: {quantidade}. Motivo: {texto}". No cost in this list, for anybody. None: "Nada foi recebido ainda."
 - Undone: "Estornado por {nome} em {data}: {motivo}", with no button. One undone with its purchase shows the purchase's reason. One the stock refused reads "Estornado em {data}: O estoque não pôde dar entrada neste recebimento."
 - "Aguardando o estoque", with no button, while the receipt has no entry in the stock; the page reads again every 3 seconds and, after 40 tries, offers "Atualizar". It is said only when the whole list of entries came (up to 100). Past 100 entries in one purchase, "Estornar recebimento" is on the movement's page.
 - "Estornar recebimento" (its name says the date) opens the shared dialog "Estornar o recebimento de {data}?", with the required "Motivo do estorno". Afterwards the focus goes to the status heading.
 
-"Encerrar o que falta" and "Reabrir o que falta" (part 8b) aren't built.
+The acts "Encerrar o que falta" and "Reabrir o que falta" (part 8b) wait for the server's part 6.
 
 ## Who sees no price
 

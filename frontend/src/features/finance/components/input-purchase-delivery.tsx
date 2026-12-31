@@ -2,7 +2,8 @@
 
 import { Button } from "@/components/ui/button";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
-import { formatDate } from "@/lib/formatters";
+import { useCan } from "@/lib/account/active-company-context";
+import { formatDate, formatMoney } from "@/lib/formatters";
 import type { Movement } from "@/lib/records/movements";
 
 import type { InputPurchase } from "../api/input-purchases";
@@ -10,12 +11,14 @@ import type { MovementPage } from "../api/stock";
 import {
   awaitsAnyReceipt,
   awaitsStock,
+  closedSentence,
   itemNames,
   lineOf,
   quantityText,
   receiptEntry,
   undoneOf,
   undoneSentence,
+  type InputClosing,
   type InputReceipt,
 } from "../lib/input-delivery";
 import { INPUT_DELIVERY_LABELS } from "../lib/labels";
@@ -41,6 +44,19 @@ function excessText(receipt: InputReceipt, lineOfItem: (line: number) => Line, s
     });
   if (parts.length === 0) return null;
   return `A mais: ${parts.join("; ")}.${receipt.excess_reason ? ` Motivo: ${receipt.excess_reason}` : ""}`;
+}
+
+function Closing({ closing, unit }: { closing: InputClosing; unit: string | null }) {
+  const priced = useCan("input_purchase:read");
+  return (
+    <li>
+      <p>{`Não veio: ${quantityText(closing.quantity, unit)}${priced ? `, ${formatMoney(closing.cost)}` : ""}`}</p>
+      <p className="whitespace-pre-line">{closedSentence(closing)}</p>
+      {closing.reopened ? (
+        <p className="whitespace-pre-line">{undoneSentence("Estornado", closing.reopened)}</p>
+      ) : null}
+    </li>
+  );
 }
 
 function Receipt({
@@ -102,6 +118,7 @@ export function DeliverySection({
 }) {
   const names = itemNames(purchase.items);
   const receipts = purchase.receipts ?? [];
+  const closingsOf = (line: number) => (purchase.closings ?? []).filter((closing) => closing.line === line);
   const lineOfItem = (line: number): Line => {
     const at = purchase.items.findIndex((item, index) => lineOf(item, index) === line);
     return { name: names[at] ?? `Item ${line}`, unit: purchase.items[at]?.product_unit ?? null };
@@ -120,6 +137,13 @@ export function DeliverySection({
             </p>
             {(item.missing_quantity ?? 0) > 0 ? (
               <p>{`${INPUT_DELIVERY_LABELS.awaiting}: ${quantityText(item.missing_quantity ?? 0, item.product_unit)}`}</p>
+            ) : null}
+            {closingsOf(lineOf(item, index)).length > 0 ? (
+              <ul aria-label={`O que não veio de ${names[index]}`} className="flex flex-col gap-2">
+                {closingsOf(lineOf(item, index)).map((closing) => (
+                  <Closing key={closing.id} closing={closing} unit={item.product_unit} />
+                ))}
+              </ul>
             ) : null}
           </li>
         ))}
