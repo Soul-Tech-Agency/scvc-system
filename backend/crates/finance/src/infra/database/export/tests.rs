@@ -2030,7 +2030,7 @@ const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fecha
 const MONTH_MARKS_HEADER: &str =
     "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
 
-fn headers() -> [(&'static str, &'static str); 81] {
+fn headers() -> [(&'static str, &'static str); 82] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
