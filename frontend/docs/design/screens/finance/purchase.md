@@ -215,6 +215,8 @@ When `competence_pending` equals `competence` the purchase was undone, checked b
 
 The server keeps the reason until the owner applies the change: reopening a month or undoing a payment does not erase it. So whether a month is closed is read now, from `GET /period-closes/months?year={aaaa}` (one read per year, only when a purchase on the screen has `held_period_closed`), and the payment is told in the past ("já tinha pagamento"): the simulation says what holds today.
 
+**A tax on more than one guide of the month** (#155) has its own notice under this one: `guides-history.md`, section 3.
+
 **Correcting the month** (#172, slice 2). While the mark shows, the owner has "Simular a mudança" (`outline`) under the sentence; anyone else reads "Só o dono pode corrigir o mês do imposto.", with no button. It is the simulation of "Funrural deste mês" (`period-close-month.md`) for this purchase alone: one call, nothing saved. Under the alert, `role="status"`:
 
 - "Guias que mudam" (Guia, Antes, Depois, Diferença) and "Guias que não serão alteradas" (Guia, Hoje, Pelo recálculo, Diferença, Motivo), with the texts of that page; a closed month says "Há um mês fechado nesta mudança. Reabra-o e simule de novo." (*proposed*). Below 768 px each guide is a list item with its values as pairs.
