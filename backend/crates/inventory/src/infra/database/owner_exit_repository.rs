@@ -40,11 +40,11 @@ macro_rules! exits_in_period {
 }
 
 pub(super) const COUNT: &str = concat!(
-    "SELECT count(DISTINCT (coalesce(m.origin_id, m.id), m.created_at))
-              FILTER (WHERE m.created_at >= $3),
-            count(DISTINCT (coalesce(m.origin_id, m.id), m.created_at))",
+    "SELECT count(*) FILTER (WHERE created_at >= $3), count(*)
+     FROM (SELECT m.created_at",
     exits_of_owner!(),
-    " AND r.id IS NULL"
+    " AND r.id IS NULL
+      GROUP BY coalesce(m.origin_id, m.id), m.created_at) exits"
 );
 
 #[derive(sqlx::FromRow)]

@@ -143,6 +143,7 @@ pub struct MovementRecord {
     pub created_at: DateTime<Utc>,
     pub lines: Vec<MovementLine>,
     pub reversed_by_id: Option<Uuid>,
+    pub input_receipt_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +160,8 @@ pub struct Movement {
     created_at: DateTime<Utc>,
     lines: Vec<MovementLine>,
     reversed_by_id: Option<Uuid>,
+    /// The receipt that brought an entry of an input purchase, and whose entry a reversal undoes.
+    input_receipt_id: Option<Uuid>,
     negative_balance_confirmed: bool,
     /// A reversal of a manual exit, loss or adjustment (ADR 0032 D4: its
     /// partner lines may go below zero on confirmation). Known only while the
@@ -211,6 +214,7 @@ impl Movement {
             created_at: shared_kernel::now(),
             lines: draft.lines,
             reversed_by_id: None,
+            input_receipt_id: None,
             negative_balance_confirmed: false,
             reverses_manual: false,
             reversed_origin: None,
@@ -243,6 +247,7 @@ impl Movement {
             created_at: record.created_at,
             lines: record.lines,
             reversed_by_id: record.reversed_by_id,
+            input_receipt_id: record.input_receipt_id,
             negative_balance_confirmed: false,
             reverses_manual: false,
             reversed_origin: None,
@@ -286,6 +291,7 @@ impl Movement {
             lines,
         })
         .map(|reversal| Self {
+            input_receipt_id: original.input_receipt_id,
             reverses_manual: original.is_manual_stock_change(),
             reversed_origin: Some(original.origin.kind()),
             ..reversal
@@ -300,6 +306,15 @@ impl Movement {
             reason: REASON.optional(reason)?,
             ..self
         })
+    }
+
+    pub fn with_input_receipt(mut self, input_receipt_id: Option<Uuid>) -> Self {
+        self.input_receipt_id = input_receipt_id;
+        self
+    }
+
+    pub fn input_receipt_id(&self) -> Option<Uuid> {
+        self.input_receipt_id
     }
 
     pub fn reverses_manual(&self) -> bool {
@@ -1627,6 +1642,7 @@ mod tests {
             created_at: exit.created_at(),
             lines,
             reversed_by_id: None,
+            input_receipt_id: None,
         };
 
         assert!(Movement::restore(record(exit.lines().to_vec())).is_err());
@@ -1855,6 +1871,18 @@ mod tests {
     }
 
     #[test]
+    fn the_reversal_of_what_a_receipt_brought_keeps_the_receipt() {
+        let receipt = Uuid::now_v7();
+        let typed = entry(Uuid::now_v7(), Uuid::now_v7(), 1_000, 100);
+        let brought = typed.clone().with_input_receipt(Some(receipt));
+
+        let undone = |entry| Movement::reversal(entry, Utc::now()).unwrap();
+
+        assert_eq!(undone(&brought).input_receipt_id(), Some(receipt));
+        assert_eq!(undone(&typed).input_receipt_id(), None);
+    }
+
+    #[test]
     fn the_reversal_stores_its_reason_trimmed_and_refuses_one_too_long_or_with_a_line_break() {
         let exit = manual(MovementKind::Exit, -10, None);
         let reversal = || Movement::reversal(&exit, Utc::now()).unwrap();
@@ -1921,6 +1949,7 @@ mod tests {
             created_at: saved.created_at,
             lines: saved.lines.clone(),
             reversed_by_id: saved.reversed_by_id,
+            input_receipt_id: saved.input_receipt_id,
         })
         .unwrap();
 

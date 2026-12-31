@@ -24,10 +24,18 @@ impl inventory::UndoCheck for FinanceUndoGuard {
     ) -> Result<inventory::UndoAccounts, UseCaseError> {
         let targets = finance::UndoTargets {
             purchase_ids: operations.purchase_ids.clone(),
-            input_purchase_ids: operations.input_purchase_ids.clone(),
+            input_purchase_ids: operations
+                .input_purchase
+                .iter()
+                .filter(|purchase| purchase.whole)
+                .map(|purchase| purchase.id)
+                .collect(),
             movement_ids: operations.movement_ids.clone(),
         };
-        finance::check_undo(&self.pool, actor, &targets).await
+        Ok(inventory::UndoAccounts {
+            titles: finance::check_undo(&self.pool, actor, &targets).await?,
+            input_purchase: None,
+        })
     }
 
     /// The message is read before the sale: finance saves the sale before the message leaves the
@@ -69,6 +77,6 @@ impl inventory::UndoGuard for FinanceUndoGuard {
         company_id: Uuid,
         accounts: &inventory::UndoAccounts,
     ) -> Result<(), RepositoryError> {
-        finance::hold_undo(conn, company_id, accounts).await
+        finance::hold_undo(conn, company_id, &accounts.titles).await
     }
 }

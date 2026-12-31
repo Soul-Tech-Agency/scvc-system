@@ -323,6 +323,33 @@ async fn a_paid_input_purchase_is_undone_only_after_its_payment_is_reversed(pool
     assert_eq!(status, "canceled");
 }
 
+/// The receipt is marked by hand: finance registers none yet.
+#[sqlx::test]
+async fn one_receipt_of_a_paid_input_purchase_goes_back_and_the_purchase_stays(pool: PgPool) {
+    let world = World::start(pool).await;
+    let (_, title, entry) = world.input_purchase().await;
+    sqlx::query("UPDATE inventory.movements SET input_receipt_id = $1 WHERE id = $2")
+        .bind(Uuid::now_v7())
+        .bind(entry)
+        .execute(&world.api.pool)
+        .await
+        .unwrap();
+    world.pay(&title, 25_000).await;
+    let reverse = format!("/movements/{entry}/reverse");
+    let undo = |scope: &str| Some(json!({ "scope": scope, "reason": "Nota trocada" }));
+
+    let (_, whole) = world.call("POST", &reverse, undo("purchase")).await;
+    let one = world.ok("POST", &reverse, undo("receipt")).await;
+
+    assert_eq!(whole["error"]["code"], "title_has_settlements");
+    assert!(one["reversed_by_id"].is_string(), "{one}");
+    let status: String = world
+        .api
+        .after_delivery("SELECT status FROM finance.input_purchases")
+        .await;
+    assert_eq!(status, "registered");
+}
+
 #[sqlx::test]
 async fn a_purchase_redone_after_it_was_read_refuses_the_expense_of_the_old_value(pool: PgPool) {
     let world = World::start(pool).await;

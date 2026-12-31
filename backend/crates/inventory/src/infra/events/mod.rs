@@ -248,10 +248,10 @@ mod tests {
     mod delivered {
         use chrono::Utc;
         use shared_kernel::events::{
-            EventEnvelope, InputPurchaseItem, InputPurchaseRegistered, MovementRegistered,
-            PurchaseRegistered, PurchaseRejected, TicketStockPosted, TicketStockRejected,
-            TicketStockRequested, TicketStockReversalRejected, TicketStockReversalRequested,
-            TicketStockReversed,
+            EventEnvelope, InputPurchaseItem, InputPurchaseRegistered, InputReceiptRejected,
+            MovementRegistered, PurchaseRegistered, PurchaseRejected, TicketStockPosted,
+            TicketStockRejected, TicketStockRequested, TicketStockReversalRejected,
+            TicketStockReversalRequested, TicketStockReversed,
         };
         use shared_kernel::value_objects::{MovementKind, TicketStockKind, TransferPurpose};
         use shared_kernel::{Caller, Page, PageRequest};
@@ -1074,6 +1074,79 @@ mod tests {
                     .iter()
                     .all(|event| event.input_purchase_id == Some(purchase.input_purchase_id))
             );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_receipt_enters_once_with_its_id_and_an_older_message_without_one(pool: PgPool) {
+            let world = world(pool).await;
+            let receipt = InputPurchaseRegistered {
+                input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: Some(Uuid::now_v7()),
+                company_id: world.company_id,
+                occurred_at: Utc::now(),
+                items: vec![InputPurchaseItem {
+                    product_id: world.diesel.id(),
+                    quantity: 2_000,
+                    cost: 1_200,
+                }],
+            };
+            let mut older = EventEnvelope::new(&Caller::system(None), &receipt);
+            let payload = older.payload.as_object_mut().unwrap();
+            payload.remove("input_receipt_id").unwrap();
+
+            world.deliver(&receipt).await;
+            world.deliver_envelope(&older).await;
+
+            assert_eq!(world.balance(&world.diesel, None).await, (4_000, 2_400));
+            let mut receipts: Vec<Option<Uuid>> = world
+                .movements()
+                .await
+                .items
+                .iter()
+                .map(Movement::input_receipt_id)
+                .collect();
+            receipts.sort();
+            assert_eq!(receipts, [None, receipt.input_receipt_id]);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_receipt_with_a_product_deleted_for_good_is_refused_once_and_never_enters(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            PgProductRepository::new(world.pool.clone())
+                .purge(&world.diesel, &action(world.diesel.id()), &[])
+                .await
+                .unwrap();
+            let (input_purchase_id, input_receipt_id) = (Uuid::now_v7(), Uuid::now_v7());
+            let item = |product: &Product| InputPurchaseItem {
+                product_id: product.id(),
+                quantity: 5,
+                cost: 0,
+            };
+
+            world
+                .deliver(&InputPurchaseRegistered {
+                    input_purchase_id,
+                    input_receipt_id: Some(input_receipt_id),
+                    company_id: world.company_id,
+                    occurred_at: Utc::now(),
+                    items: vec![item(&world.soybean), item(&world.diesel)],
+                })
+                .await;
+
+            assert_eq!(
+                world.published::<InputReceiptRejected>().await,
+                [InputReceiptRejected {
+                    company_id: world.company_id,
+                    input_purchase_id,
+                    input_receipt_id,
+                    code: "product_not_found".to_string(),
+                }]
+            );
+            assert_eq!(world.movements().await.total, 0);
+            assert!(world.published::<MovementRegistered>().await.is_empty());
+            assert_eq!(inbox_entries(&world).await, 1);
         }
 
         #[sqlx::test(migrations = false)]

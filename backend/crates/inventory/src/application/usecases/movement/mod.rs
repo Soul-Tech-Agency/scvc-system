@@ -111,22 +111,20 @@ fn place_of(entry: &Movement, moves: &[Movement]) -> BalanceKey {
         .balance_key()
 }
 
-/// The purchase of a transfer or of the entries of an input purchase goes by its own id: finance
-/// finds only the sales and the withdrawals by the movement.
+/// The purchase of a transfer goes by its own id: finance finds only the sales and the withdrawals
+/// by the movement. An input purchase is added by `reverse`, the only one that undoes it.
 fn undone_operations(originals: &[Movement]) -> UndoneOperations {
-    let mut operations = UndoneOperations {
+    UndoneOperations {
+        purchase_ids: originals
+            .iter()
+            .filter_map(|original| match original.origin() {
+                MovementOrigin::Purchase(id) => Some(id),
+                _ => None,
+            })
+            .collect(),
         movement_ids: originals.iter().map(Movement::id).collect(),
         ..UndoneOperations::default()
-    };
-    for original in originals {
-        match original.origin() {
-            MovementOrigin::Purchase(id) => operations.purchase_ids.push(id),
-            MovementOrigin::InputPurchase(id) => operations.input_purchase_ids.push(id),
-            _ => {}
-        }
     }
-    operations.input_purchase_ids.dedup();
-    operations
 }
 
 pub(super) fn movement_json(movement: &Movement) -> serde_json::Value {
@@ -201,6 +199,9 @@ fn movement_batch_action(
     }
     if movement.is_without_charge() {
         after["without_charge"] = json!(true);
+    }
+    if let Some(receipt_id) = movement.input_receipt_id() {
+        after["input_receipt_id"] = json!(receipt_id);
     }
     after["negative_balances"] = negative_balances_json(&own);
     ActionPerformed::new(
