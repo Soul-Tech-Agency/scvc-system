@@ -204,15 +204,23 @@ describe("commercial mutations", () => {
     expect(client.getQueryData(contractKeys.detail(CONTRACT_ID))).toMatchObject({ id: CONTRACT_ID });
     await result.current.update.mutateAsync({ notes: "Nº 15" });
     expect(client.getQueryData(contractKeys.detail(CONTRACT_ID))).toMatchObject({ notes: "Nº 15" });
-    expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.lists(), contractLinkKeys.all]));
+    expect(invalidatedKeys(spy)).toEqual(
+      expect.arrayContaining([contractKeys.lists(), contractLinkKeys.all, CONTRACT_NOTICES_KEY]),
+    );
     spy.mockClear();
     await result.current.close.mutateAsync({ id: CONTRACT_ID });
     await waitFor(() =>
-      expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.all, contractLinkKeys.all, titleKeys.all])),
+      expect(invalidatedKeys(spy)).toEqual(
+        expect.arrayContaining([contractKeys.all, contractLinkKeys.all, titleKeys.all, CONTRACT_NOTICES_KEY]),
+      ),
     );
     spy.mockClear();
     await result.current.remove.mutateAsync({ id: CONTRACT_ID, reason: "Digitado duas vezes." });
-    await waitFor(() => expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.all, contractLinkKeys.all])));
+    await waitFor(() =>
+      expect(invalidatedKeys(spy)).toEqual(
+        expect.arrayContaining([contractKeys.all, contractLinkKeys.all, CONTRACT_NOTICES_KEY]),
+      ),
+    );
     expect(bodies).toHaveLength(2);
   });
 

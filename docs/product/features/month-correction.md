@@ -1,6 +1,6 @@
 # Correcting the month of a purchase's withheld tax (backlog #172)
 
-**Status:** specified (2026-12-30); slices 1 and 2 can start; slices 3 to 5 wait for the guides (#155); no new question for the owner · **Track:** Full (money) · **Modules:** frontend (`finance`), then `finance` · **Company kinds:** grain merchant (a farm withholds nothing) · **Input:** user, 2026-12-29 (FIS-14, FIS-15, FIS-P4) · **Known as:** F7 in the guides' spec, which leaves it out ([What F7 will need](withholding-guides-history.md#what-f7-will-need)) · **Rules:** [Moves, Recompute](../../../backend/crates/finance/docs/withholdings.md#moves)
+**Status:** slices 1 and 2 built (2026-12-30), for the big release; slices 3 to 5 wait for the guides (#155); no new question for the owner · **Track:** Full (money) · **Modules:** frontend (`finance`), then `finance` · **Company kinds:** grain merchant (a farm withholds nothing) · **Input:** user, 2026-12-29 (FIS-14, FIS-15, FIS-P4) · **Known as:** F7 in the guides' spec, which leaves it out ([What F7 will need](withholding-guides-history.md#what-f7-will-need)) · **Rules:** [Moves, Recompute](../../../backend/crates/finance/docs/withholdings.md#moves)
 
 All names and figures here are invented. The Funrural is 1,63%.
 
@@ -22,25 +22,27 @@ João's purchase of 28/11/2026 withheld R$ 163,00 in 11/2026. His note is of 02/
 
 **Readings taken:** the "tela" is the simulation that exists, "Simular" and then "Aplicar", put where the problem is seen (the purchase) and in every month that isn't closed. The month always comes from the note, so nobody types it: when the note has the wrong date, the note is what gets corrected. "Permitir" keeps the forced correction for the owner, with a reason, and FIS-15's limit still holds.
 
-## What can be built now and what waits
+## What was built first and what waits
 
 | Piece | When | Why |
 |---|---|---|
-| Why the amount stayed, on the purchase and on the list | now | the API already answers `competence_pending_reason` in both; the list uses it only for a purchase undone, and the purchase never |
-| Simulate and apply, in an open month and from the purchase | now | the route exists and, without `force`, never touches a paid guide |
+| Why the amount stayed, on the purchase and on the list | built | the API already answered `competence_pending_reason` in both |
+| Simulate and apply, in an open month and from the purchase | built | the route exists and, without `force`, never touches a paid guide |
 | "Corrigir mesmo com guia paga" | after parts 4, 5, 8 and 10 of [#155](withholding-guides-history.md), with `GUIDE_REVERSAL_ACTIVE` and `SECOND_GUIDE_ACTIVE` on | today's forced mode rewrites the paid guide in place, which #155 ends (G-3, G-4); a screen now would offer what is about to change. Until then `force` stays as it is: owner, API only |
 
 ## What the purchase and the list say
 
 | Reason in the API | Mark | Sentence |
 |---|---|---|
-| `held_leaving_settled`, `emptying_settled_month` | Mantida no mês já pago | "O imposto desta compra continua em 11/2026, porque a guia desse mês já tem pagamento. Pela nota, o mês seria 12/2026." |
-| `held_entering_settled` | Não mudou de mês | "O imposto desta compra continua em 12/2026, porque a guia de 11/2026 já tem pagamento. Pela nota, o mês seria 11/2026." |
+| `held_leaving_settled`, `emptying_settled_month` | Mantida no mês já pago | "O imposto desta compra continua em 11/2026, porque a guia desse mês já tinha pagamento. Pela nota, o mês seria 12/2026." |
+| `held_entering_settled` | Não mudou de mês | "O imposto desta compra continua em 12/2026, porque a guia de 11/2026 já tinha pagamento. Pela nota, o mês seria 11/2026." |
 | `held_installments` | Não mudou de mês | "O imposto desta compra continua em 11/2026, porque as parcelas da guia desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo." |
 | `held_period_closed` | Mês fechado | "O imposto desta compra continua em 11/2026, porque um dos dois meses, 11/2026 ou 12/2026, está fechado. O dono precisa reabrir o mês e simular a mudança." |
 | `awaiting_recompute` | Passa para 12/2026 | "Pela nota, o mês é 12/2026. Falta o dono confirmar a mudança." |
 | any other | Passa para 12/2026 | today's text |
 | a purchase undone, guide paid | Compra desfeita | "Esta compra foi desfeita, mas a guia de 11/2026 já foi paga, então o valor continua no mês. Confira com o contador." It no longer names a "recálculo forçado" that no screen has |
+
+Built with every sentence, the reopened month and who can't read the months included, in the table of [purchase.md](../../../frontend/docs/design/screens/finance/purchase.md) ("Why the tax stayed in a month").
 
 ## User stories
 

@@ -113,22 +113,44 @@ pub async fn requeue(
 }
 
 /// Deletes the events of a purged company that nobody will deliver: the ones that failed for good
-/// and the ones of a type outside `delivered_types`, the types that have a subscriber.
+/// and the ones of a type outside `delivered_types`, the types that have a subscriber. The failed
+/// ones of `kept_types` go back to the queue instead. Answers how many it deleted of each type.
 pub async fn purge_company(
     conn: &mut PgConnection,
     company_id: Uuid,
     delivered_types: &[String],
-) -> Result<u64, RepositoryError> {
-    let result = sqlx::query(
-        "DELETE FROM outbox.events
+    kept_types: &[&str],
+) -> Result<Vec<(String, i64)>, RepositoryError> {
+    let requeued = sqlx::query(
+        "UPDATE outbox.events SET
+           attempts        = 0,
+           last_error      = NULL,
+           failed_at       = NULL,
+           next_attempt_at = now()
          WHERE payload -> 'payload' ->> 'company_id' = $1::text
-           AND (failed_at IS NOT NULL OR event_type <> ALL($2))",
+           AND failed_at IS NOT NULL AND event_type = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(kept_types)
+    .execute(&mut *conn)
+    .await?;
+    let deleted = sqlx::query_as(
+        "WITH deleted AS (
+           DELETE FROM outbox.events
+           WHERE payload -> 'payload' ->> 'company_id' = $1::text
+             AND (failed_at IS NOT NULL OR event_type <> ALL($2))
+           RETURNING event_type
+         )
+         SELECT event_type, count(*) FROM deleted GROUP BY event_type ORDER BY event_type",
     )
     .bind(company_id)
     .bind(delivered_types)
-    .execute(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
-    Ok(result.rows_affected())
+    if requeued.rows_affected() > 0 {
+        notify(conn, &[""]).await?;
+    }
+    Ok(deleted)
 }
 
 async fn insert<'a>(
@@ -931,20 +953,54 @@ mod tests {
 
         let mut conn = pool.acquire().await.unwrap();
         let delivered = types(&["PartnerPurged"]);
-        let first = purge_company(&mut conn, company_id, &delivered)
+        let first = purge_company(&mut conn, company_id, &delivered, &[])
             .await
             .unwrap();
-        let again = purge_company(&mut conn, company_id, &delivered)
+        let again = purge_company(&mut conn, company_id, &delivered, &[])
             .await
             .unwrap();
 
-        assert_eq!((first, again), (2, 0));
+        let one_of_each = ["PartnerPurged", "Retired"].map(|name| (name.to_string(), 1));
+        assert_eq!(first, one_of_each);
+        assert!(again.is_empty());
         for event in &gone {
             assert!(row(&pool, event.id).await.is_none(), "{event:?}");
         }
         for event in others.iter().chain([&waiting]) {
             assert!(row(&pool, event.id).await.is_some(), "{event:?}");
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_company_puts_the_failed_events_of_the_kept_types_back_in_the_queue(
+        pool: PgPool,
+    ) {
+        create_outbox(&pool).await;
+        let company_id = Uuid::now_v7();
+        let [own, other] = [company_id, Uuid::now_v7()].map(|company_id| EventEnvelope {
+            event_type: "Kept".to_string(),
+            ..EventEnvelope::new(
+                &Caller::system(None),
+                &PartnerPurged {
+                    partner_id: Uuid::now_v7(),
+                    company_id,
+                },
+            )
+        });
+        store(&pool, &[own.clone(), other.clone()]).await;
+        fail(&pool, own.id).await;
+        fail(&pool, other.id).await;
+
+        let mut conn = pool.acquire().await.unwrap();
+        let deleted = purge_company(&mut conn, company_id, &types(&["Kept"]), &["Kept"])
+            .await
+            .unwrap();
+
+        assert!(deleted.is_empty());
+        let own = row(&pool, own.id).await.unwrap();
+        assert_eq!((own.failed, own.attempts, own.last_error), (false, 0, None));
+        assert!(own.delay_seconds <= 0.0);
+        assert!(row(&pool, other.id).await.unwrap().failed);
     }
 
     #[sqlx::test(migrations = false)]
