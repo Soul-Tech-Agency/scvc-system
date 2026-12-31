@@ -239,7 +239,7 @@ impl World {
     }
 
     /// A purchase of inputs of `note_xml`'s total, straight in finance's tables.
-    async fn input_purchase(&self, company_id: Uuid, supplier_id: Uuid) -> Uuid {
+    pub(super) async fn input_purchase(&self, company_id: Uuid, supplier_id: Uuid) -> Uuid {
         let (id, category_id) = (Uuid::now_v7(), Uuid::now_v7());
         sqlx::query(
             "INSERT INTO finance.categories (id, company_id, name, kind, created_at)

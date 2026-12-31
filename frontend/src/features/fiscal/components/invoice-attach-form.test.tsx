@@ -336,9 +336,10 @@ describe("InvoiceEditPage", () => {
     ]);
     expect(screen.queryByText(/Etapa \d de \d/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Continuar" })).toBeNull();
-    expect(
-      screen.getByText("Os arquivos não mudam. Para trocar um arquivo, remova a nota e anexe de novo."),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/^Os arquivos não mudam\./)).toHaveTextContent(
+      "Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa.",
+    );
+    expect(screen.getByRole("link", { name: "Importar notas" })).toHaveAttribute("href", "/fiscal/importar");
     expect(screen.queryByRole("textbox", { name: "Número" })).toBeNull();
     await userEvent.click(screen.getByRole("combobox", { name: "A que a nota se refere (opcional)" }));
     await userEvent.click(await screen.findByRole("option", { name: "Sem vínculo" }));

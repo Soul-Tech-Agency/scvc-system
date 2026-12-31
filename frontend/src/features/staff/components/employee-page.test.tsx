@@ -63,7 +63,7 @@ describe("EmployeePage", () => {
     renderPage(<EmployeePage id={anEmployee().id} />);
     expect(await screen.findByRole("link", { name: "Adicionar celular" }, { timeout: 20_000 })).toHaveAttribute(
       "href",
-      `/parceiros/${PARTNER_ID}/editar`,
+      `/parceiros/${PARTNER_ID}`,
     );
   });
 

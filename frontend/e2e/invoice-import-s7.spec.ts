@@ -141,7 +141,13 @@ test.describe("Invoice import S7: notes", () => {
   });
 
   test("a free note offers its purchase, which then takes the place of the offer", { tag: "@visual" }, async ({ page }) => {
-    const read = { source: "xml", signature: "valid", duplicatas: { state: "read", count: 2, total: 2_100_000 } };
+    const read = {
+      source: "xml",
+      signature: "valid",
+      duplicatas: { state: "read", count: 2, total: 2_100_000 },
+      retained_until: "2031-12-31",
+      retention_ended: false,
+    };
     const registered = { id: OP, purchased_on: "2026-10-28", status: "pending", opened_from_note: true };
     let now: object = { purchase: null };
     await open(page, `/fiscal/notas/${ID}`, read, {
@@ -169,6 +175,7 @@ test.describe("Invoice import S7: notes", () => {
     await page.getByRole("button", { name: "Remover nota" }).click();
     const question = page.getByRole("alertdialog", { name: "Remover a nota 4821?" });
     await expect(question.getByText(/^A compra desta nota continua valendo/)).toBeVisible();
+    await expect(question.getByText(/^Ela sai da lista\. Os arquivos ficam guardados até 31\/12\/2031\./)).toBeVisible();
     expect(await dialogOverflow(question)).toBeLessThanOrEqual(0);
     await expectAccessible(page);
     await question.getByRole("button", { name: "Cancelar" }).click();

@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::InvoiceLabels;
 use super::detail::purchase_of;
 use super::file_content::file_bytes;
+use super::future_delivery::sale_note_kind;
 use super::payroll::ensure_visible;
 use super::ticket::ticket_of;
 use super::update::{HAS_TITLE, has_purchase};
@@ -225,23 +226,28 @@ impl PurchaseDraftUseCase {
         company_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<XmlFacts, UseCaseError> {
-        let Some(stored) = self
-            .deps
-            .invoices
+        let invoices = self.deps.invoices.as_ref();
+        let storage = self.deps.storage.as_ref();
+        let Some(stored) = invoices
             .file(company_id, invoice_id, FileKind::ReceivedXml)
             .await?
         else {
             return Ok(XmlFacts::missing(NoteItems::None));
         };
-        let bytes = match file_bytes(self.deps.storage.as_ref(), invoice_id, stored).await {
+        let bytes = match file_bytes(storage, invoice_id, stored).await {
             Ok(file) => file.bytes,
             Err(UseCaseError::Repository(_)) => {
                 return Ok(XmlFacts::missing(NoteItems::Unreadable));
             }
             Err(error) => return Err(error),
         };
-        Ok(match read_note(self.deps.reader.clone(), bytes).await? {
-            Ok((data, _)) => data.into(),
+        let read = read_note(self.deps.reader.clone(), bytes.clone()).await?;
+        Ok(match read {
+            Ok((data, _)) => XmlFacts {
+                future_delivery: sale_note_kind(invoices, storage, company_id, &data, bytes)
+                    .await?,
+                ..XmlFacts::from(data)
+            },
             Err(_) => XmlFacts::missing(NoteItems::Unreadable),
         })
     }
@@ -459,6 +465,40 @@ mod tests {
             assert_eq!(draft.xml.items, NoteItems::Unreadable);
             assert_eq!(draft.xml.issued_at.is_some(), has_hour);
         }
+    }
+
+    #[tokio::test]
+    async fn a_note_that_names_the_invoice_note_of_its_sale_is_one_of_its_trips() {
+        let trip = note(None);
+        let key = nfe_key(SUPPLIER_CNPJ, 6);
+        let sale = Invoice::received(
+            trip.company_id(),
+            ReceivedData {
+                access_key: Some(key.clone()),
+                ..data()
+            },
+            None,
+        )
+        .unwrap();
+        let named = format!("<NFref><refNFe>{}</refNFe></NFref></ide>", key.as_str());
+        let named = String::from_utf8(note_xml(CORN))
+            .unwrap()
+            .replace("</ide>", &named);
+        let mut world = World::new(trip.clone(), b"");
+        world.deps.invoices = Arc::new(
+            FakeInvoiceRepository::with(vec![trip.clone(), sale.clone()])
+                .with_file(trip.id(), FileKind::ReceivedXml, named.as_bytes())
+                .with_file(
+                    sale.id(),
+                    FileKind::ReceivedXml,
+                    &note_xml(&CORN.replace("5101", "5922")),
+                ),
+        );
+
+        let draft = world.open().await.unwrap();
+
+        assert_eq!(draft.xml.future_delivery, Some(FutureDelivery::Trip));
+        assert_eq!(draft.quantity_grams, Some(30_000_000));
     }
 
     #[tokio::test]

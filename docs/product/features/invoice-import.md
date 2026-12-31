@@ -101,6 +101,8 @@ Q-1..Q-9 were **answered by the user on 2026-11-05** and are in AC-23 to AC-33 b
 - **AC-36 (removal and retention, user decision 1a).** [PO wording, 2026-11-06] Given a received note, then "Remover" asks "Remover a nota {número}?" with "Cancelar" and "Remover", and the text follows the note's retention end ({data}, AC-22):
   - **Period still running:** "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo."
   - **Period already over** (an old note): "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita."
+  - **Period already over while the automatic deletion is off** (ADR 0018; frontend, 2026-12-31): "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}; os arquivos continuam guardados."
+  - **With a purchase that isn't canceled** (frontend, 2026-12-31): the text starts with only "Ela sai da lista.", and the first one ends "…com os arquivos que já tinha, ligada à compra, se a compra ainda valer."
 
   Given a removed note restored, then its link does not come back, except the one to a purchase not canceled ([note-to-purchase](note-to-purchase.md), AC-47); the member links it again. Given a purge by the owner within the period, then the answer is `invoice_retained`: "Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas." The words "prazo legal" are not used while the accountant has not confirmed the period (U-1).
 - **AC-37 (a note the system issued).** [PO wording, 2026-11-06] Given an XML whose key belongs to a note the system issued, then the row shows the badge "Já cadastrada" (not "Já importada": it was never imported), the text "Esta nota foi emitida pelo sistema." and "Ver a nota"; nothing is created.
@@ -116,7 +118,7 @@ Q-1..Q-9 were **answered by the user on 2026-11-05** and are in AC-23 to AC-33 b
   - A file added: "O PDF enviado foi adicionado à nota." · "O XML enviado foi adicionado à nota, e os dados agora vêm dele."
   - An XML with the same content: "O XML enviado tem o mesmo conteúdo do que a nota já tinha."
   - A PDF not used, since the note has one: "O PDF enviado não foi usado: a nota continua com o PDF que já tinha."
-  - Typed fields not used: on a note without XML, "Os dados digitados não foram usados. Para mudá-los, use Editar."; on a note with XML, "Os dados digitados não foram usados: os dados desta nota vêm do XML."
+  - Typed fields not used: on a note without XML, "Os dados digitados não foram usados. Para mudá-los, use Editar."; on a note with XML, "Os dados digitados não foram usados: os dados desta nota vêm do XML."; when the member can't read the note, only "Os dados digitados não foram usados."
   - No link chosen in the form, and no purchase that still stands: "Ela voltou sem vínculo." (true whether or not the note ever had one)
   - A different XML, which restores nothing: "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada."
   - A signature that does not verify: the text of AC-35, the confirmation of AC-29, and the help "Só anexe se você conhece quem enviou o arquivo."

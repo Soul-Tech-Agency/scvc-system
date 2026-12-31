@@ -183,6 +183,43 @@ pub async fn find_employee_partners(
         .collect())
 }
 
+/// The documents removed from `partner_ids`, but the company's own and those that a partner has now:
+/// one that another partner took is his. Those that a removed partner had on leaving are in
+/// `find_employee_partners`.
+pub async fn find_removed_employee_documents(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+) -> Result<Vec<EmployeePartner>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT DISTINCT p.id, p.name, d.document
+         FROM party.partner_documents d
+         JOIN party.partners p ON p.company_id = d.company_id AND p.id = d.partner_id
+         WHERE d.company_id = $1 AND d.partner_id = ANY($2)
+           AND d.removed_at IS DISTINCT FROM p.deleted_at
+           AND NOT EXISTS (
+             SELECT 1 FROM party.partner_documents held
+             WHERE held.company_id = d.company_id AND held.document = d.document
+               AND held.removed_at IS NULL)
+           AND NOT EXISTS (
+             SELECT 1 FROM party.companies c WHERE c.id = d.company_id AND c.document = d.document)
+         ORDER BY p.id, d.document",
+    )
+    .bind(company_id)
+    .bind(partner_ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, document)| EmployeePartner {
+            id,
+            name,
+            document: Some(document),
+        })
+        .collect())
+}
+
 /// The names of the company's other live partners that hold, as whole words, the full name of one
 /// of `partner_ids`. At most 2 searches run at a time: one that waits more than 2 seconds for its
 /// turn, or takes more than 2, gives none.
@@ -1593,6 +1630,51 @@ mod tests {
 
         assert_eq!(current, expected);
         assert_eq!(after, expected);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_removed_employee_documents_leaves_out_what_a_partner_or_the_company_has(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let company = f.company.id();
+        let jose =
+            with_two_cnpjs(&pool, company, "José", ["11444777000161", "11444777000242"]).await;
+        let own = f.company.document().as_str();
+        for document in ["11444777000323", own] {
+            fiscal_document(&pool, company, jose, document).await;
+        }
+        for document in ["11444777000161", "11444777000323", own] {
+            remove_document(&pool, jose, document).await;
+        }
+        registered(&pool, company, "Loja Exemplo", "11444777000323").await;
+
+        let found = find_removed_employee_documents(&pool, company, &[jose])
+            .await
+            .unwrap();
+        let elsewhere = find_removed_employee_documents(&pool, Uuid::now_v7(), &[jose])
+            .await
+            .unwrap();
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut removed = repository.find_by_id(company, jose).await.unwrap().unwrap();
+        removed.remove();
+        repository
+            .save(&removed, removed.document(), &action(jose))
+            .await
+            .unwrap();
+        let after_he_left = find_removed_employee_documents(&pool, company, &[jose])
+            .await
+            .unwrap();
+
+        let expected = [EmployeePartner {
+            id: jose,
+            name: "José".to_string(),
+            document: Some("11444777000161".to_string()),
+        }];
+        assert_eq!(found, expected);
+        assert!(elsewhere.is_empty());
+        assert_eq!(after_he_left, expected);
     }
 
     fn seen(documents: &[FiscalDocument]) -> Vec<(Uuid, &str, Option<&str>, bool)> {

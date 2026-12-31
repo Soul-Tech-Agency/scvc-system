@@ -66,7 +66,8 @@ export const BOARD_PRICE_TEXTS = {
   cleared: "Lousa lançada. Formulário limpo.",
   none: "Ainda não há lousa deste produto.",
   past: "Este preço vale a partir de um horário que já passou. As compras e vendas já feitas continuam com o preço que usaram.",
-  waiting: "Só as vendas a produtores sem preço feitas a partir do momento desta lousa passam a ter preço.",
+  waiting:
+    "As vendas sem preço feitas a partir do momento desta lousa passam a ter preço: as feitas a produtores e as de contrato pela lousa do dia. As outras não mudam.",
   changeTime: "Mude a hora.",
 };
 

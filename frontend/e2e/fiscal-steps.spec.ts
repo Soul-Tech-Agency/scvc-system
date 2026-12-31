@@ -65,7 +65,8 @@ test.describe("Anexar nota recebida, step by step", () => {
     await open(page, "/fiscal/notas/anexar", {
       "POST /invoices": (request) => {
         body = request.postData() ?? "";
-        return { status: 201, body: { data: anInvoice({ id: "n9", direction: "received", issue: null }) } };
+        const data = anInvoice({ id: "n9", direction: "received", issue: null });
+        return { status: 201, body: { data, ignored: [], restored: false } };
       },
       "GET /invoices/*": () => ({ status: 200, body: { data: withPdf } }),
     });

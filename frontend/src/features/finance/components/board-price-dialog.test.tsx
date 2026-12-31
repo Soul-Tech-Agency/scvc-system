@@ -74,7 +74,11 @@ describe("BoardPriceDialog", () => {
         /^Agora vale R\$ 120,00 desde as 00:00\. A mudança é de \+R\$ 1,50\.$/,
       ),
     );
-    expect(within(dialog).getByText("Só as vendas a produtores sem preço feitas a partir do momento desta lousa passam a ter preço.")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "As vendas sem preço feitas a partir do momento desta lousa passam a ter preço: as feitas a produtores e as de contrato pela lousa do dia. As outras não mudam.",
+      ),
+    ).toBeInTheDocument();
     await userEvent.keyboard("{Enter}");
 
     await waitFor(() => expect(bodies).toHaveLength(1));

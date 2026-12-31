@@ -312,7 +312,7 @@ describe("InvoiceAttachPage answers", () => {
     const hold = gate();
     serveAttach(async () => {
       await hold.promise;
-      return Response.json({ data: attached }, { status: 201 });
+      return Response.json({ data: attached, ignored: [], restored: false }, { status: 201 });
     });
     renderPage(<InvoiceAttachPage />);
 
@@ -609,7 +609,7 @@ describe("InvoiceEditPage states", () => {
       Response.json(
         errorBody(
           "invoice_read_from_xml",
-          "Os dados desta nota vieram do XML e não mudam. Para trocar, remova a nota e anexe de novo.",
+          "Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa.",
         ),
         { status: 422 },
       ),
@@ -621,7 +621,7 @@ describe("InvoiceEditPage states", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Os dados desta nota vieram do XML e não mudam. Para trocar, remova a nota e anexe de novo.",
+      "Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa.",
     );
   });
 

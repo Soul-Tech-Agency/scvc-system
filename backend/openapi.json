@@ -36521,6 +36521,112 @@
         ]
       }
     },
+    "/invoices/{id}/future-delivery": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_future_delivery",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sale for future delivery a received note belongs to, read from its XML; all empty for any other note, or without a readable XML",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FutureDeliveryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "finance or the file storage could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/invoices/{id}/partner-draft": {
       "get": {
         "tags": [
@@ -104788,6 +104894,100 @@
           "value": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "FutureDeliveryBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FutureDeliveryData"
+          }
+        }
+      },
+      "FutureDeliveryData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "invoice_note",
+          "link_suggestion",
+          "another_input_purchase"
+        ],
+        "properties": {
+          "another_input_purchase": {
+            "type": "boolean",
+            "description": "The two notes are in different purchases of inputs"
+          },
+          "invoice_note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FutureDeliveryInvoiceNoteData",
+                "description": "The invoice note that a trip note names"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`invoice` (sold now, delivered later), `trip` (one of its deliveries), or `null` (neither)"
+          },
+          "link_suggestion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FutureDeliveryLinkData",
+                "description": "The purchase the invoice note is in, for who may link this note, still in none"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "FutureDeliveryInvoiceNoteData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` when the company doesn't have it"
+          },
+          "number": {
+            "type": "string",
+            "example": "1234"
+          }
+        }
+      },
+      "FutureDeliveryLinkData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`purchase` or `input_purchase`",
+            "example": "input_purchase"
           }
         }
       },

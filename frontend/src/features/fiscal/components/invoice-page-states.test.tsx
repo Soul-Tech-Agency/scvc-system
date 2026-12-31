@@ -981,8 +981,21 @@ describe("InvoicePage downloads", () => {
     expect(screen.queryByRole("button", { name: "Remover nota" })).toBeNull();
     expect(
       screen.getByText(
-        "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam: para trocar um arquivo, remova a nota e anexe de novo.",
+        "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Se é a nota errada, remova-a e anexe a certa.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it.each(["invoice:create", "invoice_import:create"])("leads who has %s to the import of an XML", async (permission) => {
+    serveInvoice(
+      anInvoice({ id: ID, direction: "received", number: "4821", issue: null, operation: null, operation_id: null }),
+    );
+    renderPage(<InvoicePage id={ID} />, { membership: restrictedTo("invoice:read", permission) });
+
+    const link = await screen.findByRole("link", { name: "Importar notas" });
+    expect(link).toHaveAttribute("href", "/fiscal/importar");
+    expect(link.parentElement).toHaveTextContent(
+      "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa.",
+    );
   });
 });
