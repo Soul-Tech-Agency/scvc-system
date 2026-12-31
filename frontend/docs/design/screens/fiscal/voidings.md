@@ -17,7 +17,7 @@ Rules: `backend/crates/fiscal/docs/issuing.md` (Voiding unused numbers), spec `d
 | Enviada | "{dd/mm/aaaa HH:mm} por {nome}" | `sent_at`, `sent_by_name` |
 | (Ações) | "Baixar XML" on a registered one; its accessible name says "do número {n}" or "dos números {de} a {até}", and the series | `GET /number-voidings/{id}/xml` |
 
-On phones each row is a list item with the same content, in this order. **Empty:** "Nenhuma inutilização ainda" and "Quando um número de nota ficar sem uso, inutilize-o aqui para a SEFAZ saber."
+On phones each row is a list item with the same content, in this order. **Empty:** "Nenhuma inutilização ainda" and "Quando um número de nota ficar sem uso, inutilize-o aqui para a SEFAZ saber." A company with a CPF sees only the title: SEFAZ refuses its voidings, so nothing invites to void.
 
 ## The dialog: Inutilizar números
 

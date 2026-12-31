@@ -154,6 +154,7 @@ describe("NumberVoidingsPage", () => {
     serve();
     const { unmount } = renderPage(<NumberVoidingsPage />, { membership: restrictedTo("invoice:read") });
     expect(await screen.findByText(VOIDINGS_TEXTS.emptyTitle)).toBeInTheDocument();
+    expect(screen.getByText(VOIDINGS_TEXTS.emptyText)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: VOID_TEXTS.title })).not.toBeInTheDocument();
     unmount();
 
@@ -173,6 +174,14 @@ describe("NumberVoidingsPage", () => {
     expect(await screen.findByText(VOIDINGS_TEXTS.emptyTitle)).toBeInTheDocument();
     expect(screen.queryByText(VOID_TEXTS.needsCnpj)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: VOID_TEXTS.title })).not.toBeInTheDocument();
+  });
+
+  it("doesn't invite a company with a CPF to void", async () => {
+    serve();
+    renderPage(<NumberVoidingsPage />, { company: aCompany({ document: "52998224725" }) });
+
+    expect(await screen.findByText(VOIDINGS_TEXTS.emptyTitle)).toBeInTheDocument();
+    expect(screen.queryByText(VOIDINGS_TEXTS.emptyText)).not.toBeInTheDocument();
   });
 
   it("shows what will be voided before sending and sends exactly that", async () => {

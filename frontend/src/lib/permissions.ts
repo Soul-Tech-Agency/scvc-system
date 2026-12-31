@@ -327,7 +327,7 @@ export function permissionLabel(code: string): string {
 }
 
 export function impliedLockText(code: string): string {
-  return `Incluído em «${permissionLabel(code)}».`;
+  return `Incluído em “${permissionLabel(code)}”.`;
 }
 
 export function resourceHint(

@@ -259,7 +259,7 @@ function PrintView({ id, month }: { id: string; month: string }) {
       <PageHeader
         title={title}
         breadcrumb={<PageBreadcrumb trail={trail} current="Folha" />}
-        description="Na janela de impressão, escolha papel A4 e desmarque «Cabeçalhos e rodapés»."
+        description="Na janela de impressão, escolha papel A4 e desmarque “Cabeçalhos e rodapés”."
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             {sheet.error ? null : (

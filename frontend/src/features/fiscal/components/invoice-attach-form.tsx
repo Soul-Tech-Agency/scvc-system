@@ -152,7 +152,7 @@ function duplicateOf(
   if (!note) {
     return {
       message: access.edit
-        ? `Esta nota já está no sistema. Abra a nota na lista e use «Editar» para ligar ${target}.`
+        ? `Esta nota já está no sistema. Abra a nota na lista e use “Editar” para ligar ${target}.`
         : `Esta nota já está no sistema. ${askEditor}`,
       link: access.read ? { href: LIST_PATH, label: ATTACH_TEXTS.searchList } : null,
     };

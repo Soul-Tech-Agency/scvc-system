@@ -131,7 +131,7 @@ test.describe("Printable forms screens", () => {
       "GET /printable-forms/templates/*": () => ({ status: 200, body: { data: aPublishedTemplate({ uses_quantity: true }) } }),
       "GET /contracts/*": () => ({ status: 200, body: { data: aContractByValue({ id: CONTRACT_ID }) } }),
     });
-    await expect(page.getByText("Este contrato é por valor. A quantidade de sacas vai sair como «—».")).toBeInViewport();
+    await expect(page.getByText("Este contrato é por valor. A quantidade de sacas vai sair como “—”.")).toBeInViewport();
     await expect(page.getByRole("button", { name: "Emitir" })).toBeEnabled();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

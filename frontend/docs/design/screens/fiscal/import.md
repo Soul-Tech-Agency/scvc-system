@@ -83,7 +83,7 @@ Each file is checked before it is queued, in this order. A refused file becomes 
 | Extension is `.xml`, `.pdf` or `.zip` | "Envie arquivos XML, PDF ou .zip." |
 | Empty | "O arquivo está vazio." |
 | Size: XML 1 MB, PDF 5 MB, zip 50 MB | "O XML passa de 1 MB." · "O PDF passa de 5 MB." · "O .zip passa de 50 MB." |
-| The batch's 100 files (loose files plus what is already in it) | the first files that fit are kept and an `Alert` (`warning`) says "Só cabem 100 arquivos em um lote. {n} ficaram de fora: envie em outro lote." with the names in a `Collapsible` |
+| The batch's 100 files (loose files plus what is already in it) | the first files that fit are kept and an `Alert` (`warning`) says "Só cabem 100 arquivos em um lote. {n} ficaram de fora: envie em outro lote." (for 1, "1 ficou de fora") with the names in a `Collapsible` |
 | The same bytes twice | not checked here: the API answers 200 with the existing row; a polite status says "{nome} já estava no lote." and no second row is drawn (AC-4). A file taken out of the batch can be sent again |
 
 Local rows, and a file the API refuses **before storing it** (422 `invalid` on `file`, or `invoice_import_limit`), do not exist on the server, so they are **not in the CSV**; the result says so (section 8). A file stored and then refused by the analysis is a `refused` row and is in the CSV (A6).
@@ -185,7 +185,7 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 
 ### 4.4 Progress
 
-- **`Progress` with words:** "{analisados} de {total} arquivos analisados" from `progress`, plus "Enviando {n} arquivos…" while the queue is running. It disappears when all is read, leaving the counts.
+- **`Progress` with words:** "{analisados} de {total} arquivos analisados" from `progress`, plus "Enviando {n} arquivos…" while the queue is running (for 1, "1 de 1 arquivo analisado" and "Enviando 1 arquivo…"). It disappears when all is read, leaving the counts.
 - **Queue:** at most **2 uploads at a time** (the server allows 2 per caller), one request per file with its own `Idempotency-Key`. Percent is written at most every 10 %, in the row only.
 - **Zip:** the answer is 202 with `expanding`. The page asks `GET /invoice-imports/{id}` every 3 seconds while a row is `expanding` (6.13), paused while the tab is hidden. After 2 minutes: "O .zip está demorando mais que o normal." and "Atualizar". Entries appear under their zip, whose line becomes "Expandido: {n} arquivos".
 - **Announced politely,** never per file: "{n} de {total} arquivos analisados." at each quarter, then "Análise concluída: {n} novas, {m} precisam de você, {k} recusados."
@@ -473,7 +473,7 @@ Two equal notes come with the same suggestion, and the API accepts both. So the 
 - **"Baixar resumo (CSV)":** `GET /invoice-imports/{id}/summary.csv` (6.18, first case; "Baixando…", "Arquivo baixado."). The line under it, when there were local rows: "{n} arquivos não foram enviados e não aparecem no CSV." Available while the batch exists (it is deleted 7 days after confirmation; then the page is Not found).
 - **"Ver notas sem operação":** `/fiscal/notas?operacao=none&periodo=todos`. Shown with `invoice:read`.
 - **"Importar mais notas":** `/fiscal/importar`.
-- Polite status on arrival: "Importação concluída: {n} importadas, {m} recusadas."
+- Polite status on arrival: "Importação concluída: {n} importadas, {m} recusadas." (for 1, "1 importada" and "1 recusada")
 
 ### 8.4 Expired
 

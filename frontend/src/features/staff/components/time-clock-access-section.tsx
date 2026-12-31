@@ -26,7 +26,7 @@ import { InfoLine, ProblemAlert, problemOf, type Problem } from "./dialog-parts"
 import { TimeClockInviteDialog } from "./time-clock-invite-dialog";
 
 const REFERENCE_MS = 10 * 60_000;
-const NAME_EXPIRED = "O tempo para confirmar acabou. Toque em «Liberar o ponto» de novo.";
+const NAME_EXPIRED = "O tempo para confirmar acabou. Toque em “Liberar o ponto” de novo.";
 
 const BUTTON = "max-sm:w-full";
 

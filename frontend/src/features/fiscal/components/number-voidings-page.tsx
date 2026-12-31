@@ -153,7 +153,11 @@ function NumberVoidingsList() {
         error={voidings.error}
         onRetry={() => void voidings.refetch()}
         empty={
-          <EmptyState icon={CircleSlash} title={VOIDINGS_TEXTS.emptyTitle} description={VOIDINGS_TEXTS.emptyText} />
+          <EmptyState
+            icon={CircleSlash}
+            title={VOIDINGS_TEXTS.emptyTitle}
+            description={hasCpf ? null : VOIDINGS_TEXTS.emptyText}
+          />
         }
         pagination={{
           page: pagination.page,

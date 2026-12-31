@@ -1,6 +1,6 @@
 import { configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
+import { HttpResponse, delay, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -220,6 +220,63 @@ describe("ImportBatchPage", () => {
     await pressImport("Importar 2 notas");
     await screen.findByRole("heading", { name: /Importação concluída/ });
     expect(body.analysis_sha256).toBe("b".repeat(64));
+  });
+
+  describe("one file or many", () => {
+    const imported = { status: "imported", result_code: "imported", invoice_id: "inv-1" } as const;
+    const second = aRow({ id: "f-2", original_name: "nf-2.xml" });
+    const refused = aRow({ ...second, status: "refused", result_code: "homologation" });
+    const rowsOf = (count: number) =>
+      Array.from({ length: count }, (_, index) => aRow({ id: `f-${index}`, original_name: `nf-${index}.xml` }));
+    const xmls = (count: number) =>
+      Array.from({ length: count }, (_, index) => new File(["<nfe/>"], `more-${index}.xml`, { type: "text/xml" }));
+
+    it.each([
+      ["Importação concluída: 1 importada, 1 recusada.", "Importar 1 nota", refused, refused],
+      ["Importação concluída: 2 importadas, 0 recusadas.", "Importar 2 notas", second, aRow({ ...second, ...imported })],
+    ])("announces %s", async (announced, button, file, result) => {
+      server.use(
+        http.get(`${base}/${BATCH_ID}`, () => page(aBatch({ files: [aRow(), file] }))),
+        http.post(`${base}/${BATCH_ID}/confirm`, () =>
+          HttpResponse.json({ data: { summary: [aRow(imported), result] } }),
+        ),
+      );
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />);
+      await pressImport(button);
+      expect(await screen.findByText(announced)).toBeInTheDocument();
+    });
+
+    it.each([
+      [1, "1 de 1 arquivo analisado · Enviando 1 arquivo…"],
+      [2, "2 de 2 arquivos analisados · Enviando 2 arquivos…"],
+    ])("shows the progress of %i", async (count, progress) => {
+      const id = `01960000-0000-7000-8000-00000000b10${count}`;
+      server.use(
+        http.get(`${base}/${id}`, () => page(aBatch({ id, files: rowsOf(count) }))),
+        http.all(`${base}/${id}/files`, async () => {
+          await delay("infinite");
+          return new HttpResponse(null);
+        }),
+      );
+      renderPage(<ImportBatchPage batchId={id} />);
+      await userEvent.upload(await screen.findByLabelText("Escolher arquivos"), xmls(count));
+      expect(await screen.findByText(progress)).toBeInTheDocument();
+    });
+
+    it("says how many didn't fit in the batch", async () => {
+      const id = "01960000-0000-7000-8000-00000000b100";
+      server.use(http.get(`${base}/${id}`, () => page(aBatch({ id, files: rowsOf(100) }))));
+      renderPage(<ImportBatchPage batchId={id} />);
+      const input = await screen.findByLabelText("Escolher arquivos");
+      await userEvent.upload(input, xmls(1));
+      expect(
+        await screen.findByText("Só cabem 100 arquivos em um lote. 1 ficou de fora: envie em outro lote."),
+      ).toBeInTheDocument();
+      await userEvent.upload(input, xmls(2));
+      expect(
+        await screen.findByText("Só cabem 100 arquivos em um lote. 2 ficaram de fora: envie em outro lote."),
+      ).toBeInTheDocument();
+    });
   });
 
   describe("the partner form and back", () => {
