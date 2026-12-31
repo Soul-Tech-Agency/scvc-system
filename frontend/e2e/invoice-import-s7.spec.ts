@@ -298,7 +298,7 @@ test.describe("Invoice import S7: notes", () => {
       final_weight_kg: "29700",
       participants: [aTicketParticipant({ partner_type: "producer", partner_name: "João Exemplo" })],
     });
-    const tied = { id: entry.id, code: "48213", day: "2026-10-28", weight_kg: "29700", removed: false };
+    const tied = { id: entry.id, code: "48213", day: "2026-10-28", weight_kg: "29700", inbound: true, removed: false };
     const producers = { source: "xml", signature: "valid", operation: "purchase", operation_id: OP };
     let ticket: typeof tied | null = null;
     await open(page, `/fiscal/notas/${ID}`, producers, {

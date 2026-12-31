@@ -109407,6 +109407,7 @@
           "code",
           "day",
           "weight_kg",
+          "inbound",
           "removed"
         ],
         "properties": {
@@ -109424,6 +109425,13 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "inbound": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`false` when the ticket was corrected to an exit after the tie; null when it was removed"
           },
           "removed": {
             "type": "boolean"

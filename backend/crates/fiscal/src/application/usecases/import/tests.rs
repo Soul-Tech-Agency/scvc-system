@@ -20,7 +20,7 @@ use super::confirm::{ConfirmImportUseCase, ConfirmItem, ConfirmRequest};
 use super::create::CreateImportUseCase;
 use super::discard::DiscardImportUseCase;
 use super::get::{GetImportRequest, GetImportUseCase};
-use super::jobs::{MAX_EXPAND_ATTEMPTS, expand_zips, expire_imports};
+use super::jobs::{expand_zips, expire_imports};
 use super::patch::{PatchImportFileRequest, PatchImportFileUseCase, PdfFieldsInput};
 use super::upload::{UploadAnswer, UploadImportFileUseCase, UploadRequest};
 use crate::application::gateways::fakes::note_reader::FakeNoteReader;
@@ -39,7 +39,9 @@ use crate::application::usecases::invoice::attach::{
 use crate::application::usecases::invoice::hand_restore::AttachRefusal;
 use crate::application::usecases::invoice::remove::{RemoveInvoiceRequest, RemoveInvoiceUseCase};
 use crate::enterprise::entities::invoice_import::{Decision, ImportBatch};
-use crate::enterprise::value_objects::import::signature_message;
+use crate::enterprise::value_objects::import::{
+    EXPAND_AGAIN_AFTER, ZIP_NOT_OPENED, signature_message,
+};
 use crate::enterprise::value_objects::invoice::{InvoiceOperation, OperationKind};
 use crate::infra::database::import_repository::PgImportRepository;
 use crate::infra::database::invoice_repository::PgInvoiceRepository;
@@ -1489,12 +1491,26 @@ async fn a_failing_zip_leaves_no_object_and_never_blocks_another_companys_zip(po
         "the stuck zip and the other zip's entry only: nothing of the failed run is left"
     );
 
-    for _ in 1..MAX_EXPAND_ATTEMPTS {
+    for minutes in EXPAND_AGAIN_AFTER {
+        for (minutes, waiting) in [(minutes - 1, 0), (minutes, 1)] {
+            sqlx::query(
+                "UPDATE fiscal.invoice_import_files
+                 SET created_at = now() - make_interval(mins => $1)
+                 WHERE status = 'expanding'",
+            )
+            .bind(minutes)
+            .execute(&pool)
+            .await
+            .unwrap();
+            let due = deps.imports.expanding(10).await.unwrap().len();
+            assert_eq!(due, waiting, "{minutes} minutes after the upload");
+        }
         assert_eq!(expand_zips(&deps).await.unwrap(), 0);
     }
     let refused = zip_of_batch(stuck.get(stuck_id).await);
     assert_eq!(refused["id"], stuck_zip["id"]);
     assert_eq!(refused["result_code"], "zip_invalid");
+    assert_eq!(refused["message"], ZIP_NOT_OPENED);
     assert_eq!(storage.keys().len(), 1);
     assert_eq!(
         stuck

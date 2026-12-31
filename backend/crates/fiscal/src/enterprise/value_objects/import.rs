@@ -13,6 +13,10 @@ pub const MAX_PDF_BYTES: u64 = 5 * 1024 * 1024;
 pub const MAX_ZIP_BYTES: u64 = 50 * 1024 * 1024;
 pub const UPLOAD_BODY_LIMIT: usize = 51 * 1024 * 1024;
 pub const PAGE_SIZE: usize = 100;
+/// After this many failed expansions the zip is refused.
+pub const MAX_EXPAND_ATTEMPTS: i16 = 5;
+/// Minutes after the upload when a zip that failed once, twice, … is tried again.
+pub const EXPAND_AGAIN_AFTER: [i32; MAX_EXPAND_ATTEMPTS as usize - 1] = [1, 3, 8, 15];
 
 pub fn open_for() -> TimeDelta {
     TimeDelta::hours(24)
@@ -212,6 +216,7 @@ impl Creator {
 
 pub const ISSUED_BY_SYSTEM: &str = "Esta nota foi emitida pelo sistema.";
 pub const SECOND_UPGRADE: &str = "Esta nota já foi atualizada por um XML e não aceita outra troca.";
+pub const ZIP_NOT_OPENED: &str = "Não conseguimos abrir este .zip por um problema nosso, não do seu arquivo. Tire-o do lote e envie de novo.";
 pub const CHECK_PDF: &str = "Confira os dados do PDF.";
 pub const ATTACHED_HIDDEN: &str = "Já é anexo de uma conta.";
 pub const IMPORTED_ATTACHED_HIDDEN: &str = "Importada; já era anexo de uma conta.";

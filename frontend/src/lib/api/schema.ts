@@ -16434,6 +16434,8 @@ export interface components {
             day: string | null;
             /** Format: uuid */
             id: string;
+            /** @description `false` when the ticket was corrected to an exit after the tie; null when it was removed */
+            inbound: boolean | null;
             removed: boolean;
             /** @example 29700 */
             weight_kg: string | null;
