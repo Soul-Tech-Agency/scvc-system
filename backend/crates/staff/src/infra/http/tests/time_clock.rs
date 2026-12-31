@@ -657,7 +657,12 @@ async fn the_audit_hides_the_phone_and_leaves_the_name_out(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_phone_other_than_the_registers_is_told_in_the_state_and_in_the_audit(pool: PgPool) {
     let s = setup(&pool).await;
-    for (phone, differs) in [(PHONE, false), (OTHER_PHONE, true)] {
+    let before_the_ninth_digit = "+551466665555";
+    for (phone, differs) in [
+        (PHONE, false),
+        (before_the_ninth_digit, false),
+        (OTHER_PHONE, true),
+    ] {
         let (_, invited) = s.invite(phone).await;
         assert_eq!(invited["data"]["differs_from_register"], differs, "{phone}");
         assert_eq!(s.state().await["differs_from_register"], differs, "{phone}");
@@ -682,7 +687,7 @@ async fn a_phone_other_than_the_registers_is_told_in_the_state_and_in_the_audit(
         .iter()
         .map(|record| record["after"]["differs_from_register"].clone())
         .collect();
-    assert_eq!(told, [json!(false), json!(true), Value::Null]);
+    assert_eq!(told, [json!(false), json!(false), json!(true), Value::Null]);
 }
 
 #[sqlx::test(migrations = false)]
