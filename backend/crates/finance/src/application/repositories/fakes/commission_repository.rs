@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -12,7 +13,7 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::{
     Commission, CommissionMark, paid_shares, settled_of_live,
 };
-use crate::enterprise::entities::commission_reversal::CommissionReversal;
+use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
@@ -241,6 +242,35 @@ impl CommissionRepository for FakeFinance {
             total: page.total,
             totals,
         })
+    }
+
+    async fn last_undone_at(
+        &self,
+        company_id: Uuid,
+        brokerage_id: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
+        let state = self.state();
+        let proposed = state
+            .broker_debit_proposals
+            .iter()
+            .filter(|proposal| {
+                proposal.company_id() == company_id && proposal.brokerage_id() == brokerage_id
+            })
+            .map(BrokerDebitProposal::created_at)
+            .max();
+        let reversed = state
+            .commission_reversals
+            .iter()
+            .filter(|reversal| {
+                reversal.company_id() == company_id
+                    && state.commissions.iter().any(|commission| {
+                        commission.id() == reversal.commission_id()
+                            && commission.brokerage_id() == brokerage_id
+                    })
+            })
+            .map(CommissionReversal::created_at)
+            .max();
+        Ok(proposed.or(reversed))
     }
 
     async fn paid_marks(

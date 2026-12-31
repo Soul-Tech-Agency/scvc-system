@@ -327,6 +327,7 @@ async fn reverse(
                 "reversal_reason": reason,
             }))
             .personal_fields(["/reversal_reason"])
+            .read_permission("title:read")
             .subject_ids(partner_ids),
     );
     changes.offsets.push(Stored::Changed(offset));
@@ -1203,6 +1204,7 @@ mod tests {
         assert!(!after["offset"]["deleted_at"].is_null());
         assert_eq!(after["reversal_reason"], "Lançada em duplicidade.");
         assert_eq!(action.personal_fields, ["/reversal_reason"]);
+        assert_eq!(action.read_permission.as_deref(), Some("title:read"));
         assert!(
             state
                 .settlements

@@ -686,6 +686,24 @@ async fn a_paid_commission_of_a_released_part_is_only_proposed_as_the_brokers_de
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_brokers_payment_undone_after_the_part_takes_his_bill_with_it(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let split = brokered_split(&pg).await;
+    let received = pay(&pg, &split.parts[0], &[1_000]).await;
+    let paid = pay(&pg, &split.broker_bills[0], &[2_000, 4_000]).await;
+    reverse_ticket(&pg, split.sale.clone()).await;
+    reverse_payment(&pg, &received[0]).await;
+    let origin = split.broker_bills[0].origin();
+
+    reverse_payment(&pg, &paid[1]).await;
+    let kept = pg.receivable(origin).await.unwrap();
+    assert_eq!((kept.amount(), kept.settled()), (2_000, 2_000));
+    reverse_payment(&pg, &paid[0]).await;
+
+    assert_eq!(pg.receivable(origin).await, None);
+}
+
+#[sqlx::test(migrations = false)]
 async fn two_people_reversing_the_payments_of_two_parts_at_once_release_both(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let split = brokered_split(&pg).await;

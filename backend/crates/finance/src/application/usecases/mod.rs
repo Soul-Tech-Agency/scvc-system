@@ -5,6 +5,8 @@ pub mod barter;
 pub mod board_price;
 #[cfg(test)]
 mod broker_bill_month_tests;
+#[cfg(test)]
+mod broker_payment_undone_tests;
 pub mod brokerage;
 pub mod card;
 pub mod card_label;

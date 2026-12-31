@@ -305,7 +305,7 @@ pub fn paid_shares<'a>(
 }
 
 /// What a broker's bill keeps above his live commissions: the settled part of reversed ones, which
-/// it can never go below (ADR 0037 R2 12.3).
+/// it can never go below (ADR 0037 R2 12.3). A part no longer settled isn't kept.
 pub fn carried<'a>(bill: &Title, commissions: impl IntoIterator<Item = &'a Commission>) -> i64 {
     let (mut live, mut reversed) = (0, false);
     for commission in commissions {
@@ -313,7 +313,7 @@ pub fn carried<'a>(bill: &Title, commissions: impl IntoIterator<Item = &'a Commi
         reversed |= commission.status == CommissionStatus::Reversed;
     }
     if reversed {
-        (bill.amount() - live).max(0)
+        (bill.amount() - live).clamp(0, bill.held())
     } else {
         0
     }
@@ -566,6 +566,12 @@ mod tests {
         assert_eq!(live(&paid), 0);
         assert_eq!(live(&bill(&[(1, 5_000), (2, 1_000)])), 1_000);
         assert_eq!(live(&bill(&[])), 0);
+        assert_eq!(carried(&bill(&[(1, 2_000)]), [&first, &later]), 2_000);
+        assert_eq!(carried(&bill(&[]), [&first, &later]), 0);
+        let mut owed = bill(&[]);
+        owed.reimburse(1, Uuid::now_v7(), date("2026-04-01"))
+            .unwrap();
+        assert_eq!(carried(&owed, [&first, &later]), 5_000);
     }
 
     #[test]

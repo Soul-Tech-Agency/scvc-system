@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -65,6 +66,14 @@ pub trait CommissionRepository: Send + Sync {
         filter: &CommissionFilter,
         page: &PageRequest,
     ) -> Result<CommissionPage, RepositoryError>;
+
+    /// When a load of the brokerage was last undone with something settled on its commission: the
+    /// last debit proposed to the broker or, with none (he forgave all of it), the last reversal.
+    async fn last_undone_at(
+        &self,
+        company_id: Uuid,
+        brokerage_id: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError>;
 
     /// The marks of the live payments on these brokerages' commissions.
     async fn paid_marks(

@@ -217,7 +217,7 @@ impl ReverseOffsetUseCase {
         let title = self
             .repositories
             .titles
-            .find(company_id, title_id)
+            .find_any(company_id, title_id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
         let settlements = self

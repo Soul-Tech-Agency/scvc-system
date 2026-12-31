@@ -585,6 +585,12 @@ mod tests {
         use crate::application::usecases::purchase::register::{
             RegisterPurchaseRequest, RegisterPurchaseUseCase,
         };
+        use crate::application::usecases::settlement::register::{
+            RegisterSettlementRequest, RegisterSettlementUseCase,
+        };
+        use crate::application::usecases::settlement::remove::{
+            RemoveSettlementRequest, RemoveSettlementUseCase,
+        };
         use crate::enterprise::entities::brokerage::Brokerage;
         use crate::enterprise::value_objects::commission_rate::CommissionRate;
         use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -691,6 +697,56 @@ mod tests {
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
             let action = kit.store.actions().last().unwrap().clone();
             assert!(action.subject_ids.contains(&kit.broker));
+        }
+
+        #[tokio::test]
+        async fn a_broker_s_payment_undone_after_the_purchase_takes_its_commission_with_it() {
+            let kit = Kit::new();
+            let (purchase, brokerage) = brokered_purchase(&kit).await;
+            let account = kit.account("Caixa", 0);
+            let mut payments = Vec::new();
+            for amount in [3_000, 2_000] {
+                payments.push(
+                    RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                        .handle(
+                            &kit.owner(),
+                            RegisterSettlementRequest {
+                                card_id: None,
+                                installments: None,
+                                retry: None,
+                                title_id: kit.broker_payable(brokerage.id()).unwrap().id(),
+                                version: None,
+                                installment_number: 1,
+                                account_id: account.id(),
+                                amount,
+                                interest: 0,
+                                discount: 0,
+                                settled_on: date("2026-04-10"),
+                            },
+                        )
+                        .await
+                        .unwrap()
+                        .data,
+                );
+            }
+            reject(&kit, &purchase).await;
+
+            for (payment, left) in payments.iter().zip([Some((2_000, 0)), None]) {
+                RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        RemoveSettlementRequest {
+                            id: payment.id(),
+                            reason: "Paguei a pessoa errada.".to_string(),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                let bill = kit.broker_payable(brokerage.id());
+                assert_eq!(bill.map(|bill| (bill.amount(), bill.open_amount())), left);
+            }
+
+            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Canceled);
         }
     }
 }

@@ -98,6 +98,7 @@ impl UndoCreditMoveUseCase {
             "balance_after": line.balance() + entry.amount,
         }))
         .personal_fields(["/reversal_reason"])
+        .read_permission("title:read")
         .subject_ids([line.credit.partner_id]);
         changes.actions.push(action);
         changes

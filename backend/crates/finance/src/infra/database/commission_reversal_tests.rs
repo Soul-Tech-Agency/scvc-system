@@ -18,7 +18,7 @@ use crate::application::usecases::commission::views;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
-use crate::application::usecases::fixtures::{Kit, inbox};
+use crate::application::usecases::fixtures::{Kit, inbox, moment};
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
@@ -411,6 +411,43 @@ async fn the_reads_know_a_reversed_commission_and_a_broker_debit(pool: PgPool) {
     assert_eq!(titles.len(), 1);
     assert_eq!(titles[0].origin(), origin);
     assert_eq!(titles[0].open_amount(), 3_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_load_was_last_undone_with_its_debit_or_with_the_reversal_that_proposed_none(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let repositories = pg_repositories(&pool);
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    Broker::new(&pool, broker.company)
+        .await
+        .reverse(&pool)
+        .await;
+    let last = async |company_id| {
+        repositories
+            .commissions
+            .last_undone_at(company_id, broker.brokerage)
+            .await
+            .unwrap()
+    };
+    assert_eq!(last(broker.company).await, None);
+    let (reversed, proposed) = ("2026-04-02T12:00:00Z", "2026-04-02T11:00:00Z");
+    let at = |sql: String, when: &str| sql.replace("now()", &format!("'{when}'"));
+    let reversal = Uuid::now_v7();
+
+    let sql = [
+        at(broker.reversal(reversal, broker.company), reversed),
+        broker.mark(),
+    ]
+    .concat();
+    run(&pool, sql).await.unwrap();
+    assert_eq!(last(broker.company).await, Some(moment(reversed)));
+
+    let proposal = broker.proposal(Uuid::now_v7(), reversal, broker.broker);
+    run(&pool, at(proposal, proposed)).await.unwrap();
+    assert_eq!(last(broker.company).await, Some(moment(proposed)));
+    assert_eq!(last(Uuid::now_v7()).await, None);
 }
 
 /// Of the 5,000 settled, an encontro paid 3,000, proposed as a debit; the broker forgave the rest.

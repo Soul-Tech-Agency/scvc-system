@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -16,6 +16,7 @@ use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, Comm
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::{Sale, SaleAllocation};
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{
     Installment, InstallmentDraft, Title, title_has_settlements,
 };
@@ -310,6 +311,8 @@ pub struct Book {
     deleted: Vec<Commission>,
     payable: Option<Title>,
     payable_before: Option<Title>,
+    /// The bill as the rest of the commit changed it, before this book took it.
+    found: Option<Title>,
     removed_payable: Option<Title>,
     /// What the payable keeps above its live commissions: the settled part of reversed ones, which
     /// it can never go below (ADR 0037 R2 12.3).
@@ -337,6 +340,7 @@ impl Book {
             deleted: Vec::new(),
             payable: None,
             payable_before: None,
+            found: None,
             removed_payable: None,
             carried: 0,
             overpaid: Vec::new(),
@@ -381,6 +385,7 @@ impl Book {
             deleted: Vec::new(),
             payable_before: payable.clone(),
             payable,
+            found: None,
             removed_payable: None,
             carried,
             overpaid: Vec::new(),
@@ -405,8 +410,109 @@ impl Book {
             .iter()
             .position(|stored| stored.entity().id() == bill_id)
         {
-            self.payable = Some(changes.titles.remove(index).entity().clone());
+            let bill = changes.titles.remove(index).entity().clone();
+            self.carried = carried(&bill, &self.commissions);
+            self.found = Some(bill.clone());
+            self.payable = Some(bill);
         }
+    }
+
+    /// How much of the payments of the bill undone in `changes` was for loads undone before them:
+    /// all of it but what they marked on commissions that stand, and nothing of a payment made
+    /// after the last of those loads was undone.
+    pub async fn undone_payments(
+        &self,
+        repositories: &Repositories,
+        changes: &Changes,
+    ) -> Result<i64, UseCaseError> {
+        let keeps = self.carried > 0
+            || self
+                .commissions
+                .iter()
+                .any(|commission| commission.status() == CommissionStatus::Reverted);
+        let Some(bill) = self.payable.as_ref().filter(|_| keeps) else {
+            return Ok(0);
+        };
+        let (company_id, id) = (self.contract.company_id(), self.brokerage.id());
+        let last = repositories
+            .commissions
+            .last_undone_at(company_id, id)
+            .await?;
+        let in_time = |made_at: DateTime<Utc>| last.is_none_or(|last| made_at <= last);
+        let marks = repositories
+            .commissions
+            .paid_marks(company_id, &[id])
+            .await?;
+        let of_standing = |settlement: &Settlement| -> i64 {
+            marks
+                .iter()
+                .filter(|mark| mark.settlement_id == settlement.id())
+                .filter(|mark| {
+                    self.commissions.iter().any(|commission| {
+                        commission.id() == mark.commission_id
+                            && commission.status() == CommissionStatus::Earned
+                    })
+                })
+                .map(|mark| mark.amount)
+                .sum()
+        };
+        let paid: i64 = changes
+            .settlements
+            .iter()
+            .map(Stored::entity)
+            .filter(|settlement| {
+                settlement.title_id() == bill.id()
+                    && settlement.is_removed()
+                    && in_time(settlement.created_at())
+            })
+            .map(|settlement| settlement.amount() - of_standing(settlement))
+            .sum();
+        let changed = changes
+            .titles
+            .iter()
+            .map(Stored::entity)
+            .find(|title| title.id() == bill.id());
+        let paid_by_other: i64 = bill
+            .installments()
+            .iter()
+            .filter(|installment| {
+                installment
+                    .reimbursement()
+                    .is_some_and(|mark| in_time(mark.created_at))
+                    && changed
+                        .is_some_and(|title| title.reimbursement_of(installment.number()).is_none())
+            })
+            .map(Installment::open)
+            .sum();
+        Ok(paid + paid_by_other)
+    }
+
+    /// Takes the bill a payment undone in `changes` left, and off it what was kept only because of
+    /// that payment: `undone`, of loads undone before. The commission of an undone purchase stays
+    /// only as far as what is still settled needs it.
+    pub fn unpay(&mut self, undone: i64, changes: &mut Changes) {
+        let kept = self.carried - undone;
+        self.take_changed_bill(changes);
+        let needed = (self.held() - self.total()).max(0);
+        self.carried = self.carried.min(kept).max(needed);
+        let mut open = self.agreed() - self.held();
+        for commission in self.commissions.iter_mut().rev() {
+            let less = commission.counted().min(open);
+            if commission.status() == CommissionStatus::Reverted
+                && less > 0
+                && commission.keep(commission.counted() - less)
+            {
+                open -= less;
+                self.changed.insert(commission.id());
+            }
+        }
+    }
+
+    /// The bill as the rest of the commit left it and as this book leaves it, when they differ.
+    pub fn bill_change(&self) -> Option<(&Title, &Title)> {
+        let after = self.payable.as_ref().or(self.removed_payable.as_ref())?;
+        let found = self.found.as_ref().filter(|found| *found != after)?;
+        Some((found, after))
     }
 
     pub fn broker_id(&self) -> Uuid {
@@ -554,15 +660,8 @@ impl Book {
         }
     }
 
-    /// What the payable can't go below: its settled part, or all of it when it is owed to who paid.
     fn held(&self) -> i64 {
-        self.payable.as_ref().map_or(0, |payable| {
-            if payable.is_reimbursed() {
-                payable.amount()
-            } else {
-                payable.settled()
-            }
-        })
+        self.payable.as_ref().map_or(0, Title::held)
     }
 
     /// Takes back a delivery's commission (ADR 0037 R2 12.2, 12.3). The payable loses its value
@@ -962,8 +1061,10 @@ impl Book {
                     && new.amount() >= old.amount()
             })
         };
-        self.payable_before
-            .iter()
+        self.found
+            .as_ref()
+            .or(self.payable_before.as_ref())
+            .into_iter()
             .flat_map(Title::installments)
             .filter(|old| old.settled() == 0 && !stays(old))
             .map(|old| PeriodTouch::month(self.contract.company_id(), old.due_on()))
@@ -1379,9 +1480,17 @@ pub async fn books_of_deliveries(
     if brokerage_ids.is_empty() {
         return Ok(Vec::new());
     }
+    books_of(repositories, company_id, &brokerage_ids).await
+}
+
+pub async fn books_of(
+    repositories: &Repositories,
+    company_id: Uuid,
+    brokerage_ids: &[Uuid],
+) -> Result<Vec<Book>, UseCaseError> {
     let brokerages = repositories
         .brokerages
-        .find_many(company_id, &brokerage_ids)
+        .find_many(company_id, brokerage_ids)
         .await?;
     let mut contract_ids: Vec<Uuid> = brokerages.iter().map(Brokerage::contract_id).collect();
     contract_ids.sort();
