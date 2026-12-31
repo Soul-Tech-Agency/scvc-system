@@ -43,6 +43,9 @@ export const handlers = [
   http.get("/finance/reports/contracts-totals", ({ response }) =>
     response(200).json({ company_kind: "grain_merchant", groups: [] }),
   ),
+  http.get("/purchase-withholdings/guides", ({ response }) =>
+    response(200).json({ data: [], meta: { in_force: 0, paid: 0, open: 0, count: 0, reversed_count: 0 } }),
+  ),
   http.get("/harvest-closings", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 25, total: 0 } }),
   ),

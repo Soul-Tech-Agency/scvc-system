@@ -12,6 +12,7 @@ import {
   TITLE_ID,
   aTax,
   anInactiveTax,
+  anInstallment,
   expectAccessible,
   openWithholdings,
   pricedWithTax,
@@ -366,6 +367,90 @@ test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
       "href",
       "/financeiro/impostos-retidos",
     );
+    await expectAccessible(page);
+  });
+
+  test("leads from the guides of the period to what left one of them (#155)", { tag: "@visual" }, async ({ page }) => {
+    const reduced = {
+      title_id: TITLE_ID,
+      description: "Funrural retido em 03/2026 (guia 2)",
+      tax_name: "Funrural",
+      competence: "2026-03-01",
+      number: 2,
+      due_on: "2026-04-20",
+      original: 29_340,
+      reversed: 9_780,
+      paid: 0,
+      open: 19_560,
+      difference: 0,
+      status: "open",
+      overdue: false,
+    };
+    const paid = {
+      ...reduced,
+      title_id: "01960000-0000-7000-8000-0000000004b9",
+      description: "Funrural retido em 03/2026",
+      number: 1,
+      original: 48_900,
+      reversed: 0,
+      paid: 48_900,
+      open: 0,
+      difference: 16_300,
+      status: "settled",
+    };
+    await openWithholdings(page, "/financeiro/impostos-retidos", {
+      "GET /purchase-withholdings/guides": () => ({
+        status: 200,
+        body: {
+          data: [paid, reduced],
+          meta: { in_force: 68_460, paid: 48_900, open: 19_560, count: 2, reversed_count: 0 },
+        },
+      }),
+      "GET /titles/*": () => ({
+        status: 200,
+        body: {
+          data: {
+            ...MONTHLY,
+            description: reduced.description,
+            amount: reduced.original,
+            reversed_amount: reduced.reversed,
+            open_amount: reduced.open,
+            installments: [
+              anInstallment({ amount: 29_340, settled: 9_780, reversed: 9_780, open: 19_560, due_on: "2026-04-20" }),
+            ],
+            guide_reversal_active: true,
+            second_guide_active: true,
+            reversals: [
+              {
+                on: "2026-04-02",
+                amount: 9_780,
+                reason: "Retenção saiu do mês: compra desfeita",
+                by_name: "Maria",
+                purchase_id: PURCHASE_ID,
+                product_name: "Soja",
+                purchased_on: "2026-03-10",
+              },
+            ],
+          },
+        },
+      }),
+    });
+
+    const guides = page.getByRole("region", { name: "Guias do período" });
+    await expect(guides.getByText("R$ 163,00 a mais")).toBeVisible();
+    await expect(guides.getByText("Em vigor no mês: R$ 684,60")).toBeVisible();
+    await expect(guides.getByText("2 guias")).toBeVisible();
+    await expectAccessible(page);
+    await guides.getByRole("link", { name: reduced.description }).click();
+
+    const reversals = page.getByRole("region", { name: "Estornos" });
+    await expect(reversals.getByText("Retenção saiu do mês: compra desfeita")).toBeVisible();
+    await expect(reversals.getByRole("link", { name: "Soja, 10/03/2026" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/${PURCHASE_ID}`,
+    );
+    await expect(page.getByText("Nenhuma baixa nesta conta.")).toBeVisible();
+    await expect(page.getByText(/uma compra nova do mês abre outra guia\.$/)).toBeVisible();
     await expectAccessible(page);
   });
 

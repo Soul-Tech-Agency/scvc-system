@@ -76,9 +76,11 @@ The two marks of a ticket are `outline` neutral badges that sit beside the situa
 | Em aberto | `outline` neutral | `CircleDashed` | nothing settled yet |
 | Parcial | `info` | `CircleDotDashed` | part of it settled |
 | Paga (a pagar) or Recebida (a receber) | `success` | `CheckCircle2` | every parcela settled |
-| Estornada | `secondary` | `Undo2` | closed only by its reversal: its operation was undone |
+| Estornada | `secondary` | `Undo2` | closed only by reversals: its operation was undone, or every purchase left the month's guide |
 
 The mark **Vencida** (`destructive`, `CalendarX2`) sits beside the situation when a parcela that is not settled has a due date before today (Brasília time). It never replaces the situation, the same way "Corrigido" never replaces a ticket's. The API gives it as `overdue` (on the conta and on each parcela). A conta whose operation was undone but which kept a baixa (`origin_status` is `reverted`) carries the badge **Desfeita** (`secondary`, `Undo2`) beside its situation in the lists of contas, as the operations do.
+
+The mark **R$ 163,00 a mais** (`outline`, `TriangleAlert`) sits beside the situation of a month's guide that kept, already paid, the tax of a purchase that left it (`difference_amount` above 0; `screens/finance/guides-history.md`).
 
 **Não cobrado** (#140, `patterns-not-charged.md` section 5): (W-8 (a), decided) a conta closed only by "Não cobrar" shows the situation **Não cobrado** (`secondary`, `CircleSlash`) in place of Paga or Recebida; in every other case the **selo** "Não cobrado: {R$}" (a payable: "Perdoado pelo credor: {R$}"; `secondary`, `CircleSlash`) sits beside the situation, and the line of a reversed one carries **Estornado** (`secondary`, `Undo2`). It is not a baixa and never uses `success`.
 

@@ -45,6 +45,7 @@ import { cardBillPath, historyPath, newTitlePath, titleEditPath, titleHref, titl
 import { peopleToReimburse } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
 import { useSettlementAdvice } from "../lib/settlement-advice";
+import { GUIDES_TEXTS, isEmptiedGuide } from "../lib/withholding-guides";
 import { TitleDocumentMarkers } from "../documents/components/document-indicators";
 import { DOCUMENT_FILTER_TEXTS, documentFilterChips, documentFilterEmpty, documentFilterParams } from "../documents/lib/filters";
 import { documentInfoOf } from "../documents/lib/info";
@@ -232,6 +233,15 @@ function DueCell({ title }: { title: Title }) {
   );
 }
 
+function ReversedAmount({ title, className }: { title: Title | null; className?: string }) {
+  if (!title?.reversed_amount) return null;
+  return (
+    <span className={cn("text-sm text-muted-foreground tabular-nums", className)}>
+      {`${GUIDES_TEXTS.reversed} ${formatMoney(title.reversed_amount)}`}
+    </span>
+  );
+}
+
 function useTitleActions(kind: TitleKind) {
   const canSettle = useCan("settlement:create");
   const canUpdate = useCan("title:update");
@@ -277,7 +287,9 @@ function useTitleActions(kind: TitleKind) {
             },
           ]
         : []),
-      ...(canUpdate ? [{ kind: "link" as const, label: "Editar", href: titleEditPath(title.id, kind) }] : []),
+      ...(canUpdate && !isEmptiedGuide(title)
+        ? [{ kind: "link" as const, label: "Editar", href: titleEditPath(title.id, kind) }]
+        : []),
       ...(origin && canReadOrigin[title.origin] ? [{ kind: "link" as const, label: "Ver origem", href: origin }] : []),
       ...(canSeeHistory
         ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
@@ -470,7 +482,12 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
       id: "amount",
       header: "Total",
       meta: { align: "right", className: "max-[90rem]:hidden" },
-      cell: (info) => <Money value={totalOf(info.row.original)} />,
+      cell: ({ row: { original } }) => (
+        <span className="flex flex-col items-end">
+          <Money value={totalOf(original)} />
+          <ReversedAmount title={original.title} />
+        </span>
+      ),
     }),
     helper.display({
       id: "open",
@@ -488,6 +505,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 <Money value={total} />
               </span>
             )}
+            <ReversedAmount title={original.title} className="min-[90rem]:hidden" />
           </span>
         );
       },
@@ -526,6 +544,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
               kind={kind}
               status={title.status}
               overdue={title.overdue}
+              difference={title.difference_amount}
               reverted={title.origin_status === "reverted"}
               notChargedAmount={listNotChargedAmount(title)}
               offsetOnly={title.encontro_amount === title.settled_amount}
@@ -872,10 +891,12 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 {"de "}
                 <Money value={title.amount} />
               </span>
+              <ReversedAmount title={title} />
               <TitleBadges
                 kind={kind}
                 status={title.status}
                 overdue={title.overdue}
+                difference={title.difference_amount}
                 reverted={title.origin_status === "reverted"}
                 notChargedAmount={listNotChargedAmount(title)}
                 offsetOnly={title.encontro_amount === title.settled_amount}
