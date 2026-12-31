@@ -62,7 +62,7 @@ describe("the mechanisms of the permissions matrix (6.10)", () => {
     expect(resourceHint("finance_report")).toBe(
       "Inclui o fechamento de safra e os cards do dashboard que usam esses números. Pelo assistente, inclui também os totais das categorias da folha (salários e encargos). Quem vê Contas a pagar vê ali o salário de cada funcionário.",
     );
-    expect(Object.keys(RESOURCE_HINTS)).toEqual(["movement", "stock_entry_exit", "purchase_request", "quote", "purchase_approval", "field_application", "routine", "payroll_summary", "camera", "printable_form", "finance_report"]);
+    expect(Object.keys(RESOURCE_HINTS)).toEqual(["movement", "stock_entry_exit", "input_receipt", "purchase_request", "quote", "purchase_approval", "field_application", "routine", "payroll_summary", "camera", "printable_form", "finance_report"]);
   });
 
   it("names the third action Cancelar for the payments to employees", () => {
