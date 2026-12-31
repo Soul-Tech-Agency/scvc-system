@@ -9,7 +9,7 @@ import { anInvoice } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
-import { createTestQueryClient } from "@/test/render";
+import { createTestQueryClient, restrictedTo } from "@/test/render";
 
 import { noteMarks } from "../lib/note-import-fields";
 import { renderPage } from "../test/helpers";
@@ -336,23 +336,39 @@ describe("InvoicePage: duplicatas (11.3)", () => {
   });
 
   it.each([
-    ["payable", true],
-    ["receivable", false],
-  ] as const)("sends what enters the stock to Compras de insumos only on a %s bill", async (kind, said) => {
+    {
+      who: "sends who registers purchases to Compras de insumos on a bill to pay",
+      kind: "payable",
+      permissions: ["input_purchase:create"],
+      ending:
+        "O estoque não muda. Se o item entra no estoque, registre antes em Compras de insumos e ligue a nota; não crie a conta aqui.",
+    },
+    {
+      who: "tells who doesn't register purchases to ask for it on a bill to pay",
+      kind: "payable",
+      permissions: [],
+      ending:
+        "O estoque não muda. Se o item entra no estoque, não crie a conta aqui: peça a quem pode registrar em Compras de insumos e ligar a nota.",
+    },
+    {
+      who: "says nothing of the stock's purchase on a bill to receive",
+      kind: "receivable",
+      permissions: ["input_purchase:create"],
+      ending: "O estoque não muda.",
+    },
+  ])("$who", async ({ kind, permissions, ending }) => {
     serve(
       received({ source: "xml", signature: "valid", duplicatas: { state: "read", count: 2, total: 2100000 }, title: null }),
     );
     server.use(rawHttp.get("*/fiscal-notes/:id/title-draft", () => HttpResponse.json({ data: { ...DRAFT, kind } })));
-    renderPage(<InvoicePage id={ID} renderCategory={() => null} />);
+    renderPage(<InvoicePage id={ID} renderCategory={() => null} />, {
+      membership: restrictedTo("invoice:read", "title:create", ...permissions),
+    });
 
     await userEvent.click(await screen.findByRole("button", { name: /a partir das duplicatas$/ }));
-    const note = await screen.findByText(/^Cria só a conta, com estas parcelas\. O estoque não muda\./);
 
-    expect(
-      note.textContent?.endsWith(
-        "Se o item entra no estoque, registre antes em Compras de insumos e ligue a nota; não crie a conta aqui.",
-      ),
-    ).toBe(said);
+    const note = await screen.findByText(/^Cria só a conta, com estas parcelas\./);
+    expect(note.textContent).toBe(`Cria só a conta, com estas parcelas. ${ending}`);
   });
 
   it.each(["possible_duplicate_title", "fiscal_note_unread"])(

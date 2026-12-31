@@ -106,9 +106,10 @@ function GuideForm({
 }) {
   const save = useSaveGuide();
   const canSeeTitles = useCan("title:read");
+  const canCreateTitle = useCan("title:create");
   const canReadPayroll = useCan(PAYROLL_READ);
   const getsEveryBill = canSeeTitles && canReadPayroll;
-  const noTitles = getsEveryBill ? GUIDE_DIALOG_TEXTS.noTitles : GUIDE_DIALOG_TEXTS.noTitlesAsk;
+  const noTitles = getsEveryBill && canCreateTitle ? GUIDE_DIALOG_TEXTS.noTitles : GUIDE_DIALOG_TEXTS.noTitlesAsk;
   const id = useId();
   const [conflict, setConflict] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);

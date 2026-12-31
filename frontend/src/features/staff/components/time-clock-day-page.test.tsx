@@ -105,7 +105,7 @@ describe("TimeClockDayPage", () => {
     await waitFor(() => expect(dates.at(-1)).toBe("2026-10-13"));
   });
 
-  it("says who is on vacation or on a day off in place of a missing punch, and doesn't count them as one", async () => {
+  it("says a registered absence in place of a missing punch, and doesn't count it as one", async () => {
     const away = (employee_id: string, employee_name: string, situation: Day["employees"][number]["situation"]) =>
       aDayEmployee({ employee_id, employee_name, situation, pairs: [] });
     serveDay({
@@ -114,6 +114,7 @@ describe("TimeClockDayPage", () => {
         away("e2", "Maria Souza", "day_off"),
         away("e3", "Ana Souza", "holiday"),
         away("e4", "Rui Alves", "justified_absence"),
+        away("e5", "Caio Reis", "absence"),
         aDayEmployee({ situation: "vacation" }),
       ],
     });
@@ -125,6 +126,8 @@ describe("TimeClockDayPage", () => {
     for (const [name, word] of [
       ["João Lima", "Férias"],
       ["Maria Souza", "Folga"],
+      ["Rui Alves", "Falta justificada"],
+      ["Caio Reis", "Falta"],
     ]) {
       const row = within(table).getByRole("row", { name: new RegExp(name) });
       expect(row).toHaveTextContent(word);
@@ -133,13 +136,11 @@ describe("TimeClockDayPage", () => {
       expect(item).toHaveTextContent(word);
       expect(item).not.toHaveTextContent(/sem marcação/i);
     }
-    for (const name of ["Ana Souza", "Rui Alves"]) {
-      expect(within(table).getByRole("row", { name: new RegExp(name) })).toHaveTextContent("Sem marcação ainda");
-    }
+    expect(within(table).getByRole("row", { name: /Ana Souza/ })).toHaveTextContent("Sem marcação ainda");
     const worked = within(table).getByRole("row", { name: /José da Silva/ });
     expect(worked).toHaveTextContent("8h04");
     expect(worked).not.toHaveTextContent("Férias");
-    expect(screen.getByText("5 funcionários · 0 em andamento · 2 sem marcação")).toBeInTheDocument();
+    expect(screen.getByText("6 funcionários · 0 em andamento · 1 sem marcação")).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 

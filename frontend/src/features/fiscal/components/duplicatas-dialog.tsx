@@ -63,6 +63,8 @@ export const DUPLICATAS_TEXTS = {
   note: "Cria só a conta, com estas parcelas. O estoque não muda.",
   stockItem:
     "Se o item entra no estoque, registre antes em Compras de insumos e ligue a nota; não crie a conta aqui.",
+  stockItemAsk:
+    "Se o item entra no estoque, não crie a conta aqui: peça a quem pode registrar em Compras de insumos e ligar a nota.",
   cancel: "Cancelar",
   creating: "Criando…",
   created: "Conta criada.",
@@ -195,6 +197,7 @@ export function DuplicatasDialog({
 }) {
   const isOwner = useIsOwner();
   const canCreatePartner = useCan("partner:create");
+  const stockItem = useCan("input_purchase:create") ? DUPLICATAS_TEXTS.stockItem : DUPLICATAS_TEXTS.stockItemAsk;
   const queryClient = useQueryClient();
   const created = useRef(false);
   const returnFocus = useReturnFocus((event) => {
@@ -417,7 +420,7 @@ export function DuplicatasDialog({
         />
         <p className="text-muted-foreground">
           {DUPLICATAS_TEXTS.note}
-          {draft.kind === "payable" ? ` ${DUPLICATAS_TEXTS.stockItem}` : null}
+          {draft.kind === "payable" ? ` ${stockItem}` : null}
         </p>
         <DialogFooter>
           <Button

@@ -111,8 +111,13 @@ describe("the guides of the month", () => {
       "Nenhuma conta a pagar para vincular. Peça a quem lança contas que ponha a guia em Contas a pagar, numa categoria de folha, com um favorecido que tenha CNPJ.",
     ],
     [
-      "whoever gets every bill is sent to record it",
+      "whoever gets every bill but can't record one is told to ask too",
       restrictedTo("payroll_guide:manage", "title:read", "payroll:read"),
+      "Nenhuma conta a pagar para vincular. Peça a quem lança contas que ponha a guia em Contas a pagar, numa categoria de folha, com um favorecido que tenha CNPJ.",
+    ],
+    [
+      "whoever gets every bill and records them is sent to do it",
+      restrictedTo("payroll_guide:manage", "title:read", "title:create", "payroll:read"),
       "Nenhuma conta a pagar para vincular. Lance a guia em Contas a pagar, numa categoria de folha, e volte aqui.",
     ],
   ])("without a bill to link, %s", async (_, membership, text) => {

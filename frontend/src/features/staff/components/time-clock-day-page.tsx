@@ -23,7 +23,8 @@ import { usePageError } from "@/lib/page-hold";
 import { isCalendarDate } from "@/lib/validators";
 
 import { EMPLOYEES_PAGE_SIZE, useEmployees, type Employee } from "../api/employees";
-import { useTimeSheetDay, type DayEmployee, type DayToCheck } from "../api/time-clock";
+import { useTimeSheetDay, type AbsenceKind, type DayEmployee, type DayToCheck } from "../api/time-clock";
+import { ABSENCE_KINDS } from "../lib/expected-hours";
 import { NEW_EMPLOYEE_PATH, REMOVED_PERSON, employeeCountText, employeeHref, employeeTimeHref, nameOf } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { TO_CHECK_MARKS, addDays, marksOf, pairText, spokenPair, todayIn, weekdayLong } from "../lib/time";
@@ -57,12 +58,12 @@ export function checkText(item: DayToCheck): { first: string; second: string | n
   };
 }
 
-function awayOf({ pairs, situation }: DayEmployee): "vacation" | "day_off" | null {
-  return pairs.length === 0 && (situation === "vacation" || situation === "day_off") ? situation : null;
+function awayOf({ pairs, situation }: DayEmployee): AbsenceKind | undefined {
+  return pairs.length === 0 ? ABSENCE_KINDS.find((kind) => kind === situation) : undefined;
 }
 
 function isMissing(row: DayEmployee): boolean {
-  return row.pairs.length === 0 && row.disregarded.length === 0 && awayOf(row) === null;
+  return row.pairs.length === 0 && row.disregarded.length === 0 && !awayOf(row);
 }
 
 export function summaryText(rows: readonly DayEmployee[], isToday: boolean): string {
