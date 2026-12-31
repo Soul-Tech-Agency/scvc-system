@@ -22558,11 +22558,15 @@ export interface components {
         };
         RetryInvoiceBody: {
             additional_info?: string | null;
+            /** @description `true`: the person saw the notes of `sale_has_outside_note` and wants another one */
+            confirm_second_note?: boolean;
             /** @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
             document_sha256?: string | null;
         };
         RetryPreviewBody: {
             additional_info?: string | null;
+            /** @description `true`: the person saw the notes of `sale_has_outside_note` and wants another one */
+            confirm_second_note?: boolean;
         };
         ReturnCustomerCreditBody: {
             /**
@@ -55859,7 +55863,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55954,7 +55958,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

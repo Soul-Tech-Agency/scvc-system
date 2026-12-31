@@ -28,6 +28,7 @@ pub enum PreviewInvoiceRequest {
     Retry {
         id: Uuid,
         additional_info: Option<String>,
+        confirm_second_note: bool,
     },
 }
 
@@ -103,7 +104,11 @@ impl PreviewInvoiceUseCase {
             PreviewInvoiceRequest::Retry {
                 id,
                 additional_info,
-            } => self.retry(actor, id, additional_info).await?,
+                confirm_second_note,
+            } => {
+                self.retry(actor, id, additional_info, confirm_second_note)
+                    .await?
+            }
         };
         let Previewed {
             operation,
@@ -225,6 +230,7 @@ impl PreviewInvoiceUseCase {
         actor: &Actor,
         id: Uuid,
         additional_info: Option<String>,
+        confirm_second_note: bool,
     ) -> Result<Previewed, UseCaseError> {
         let user_info = ADDITIONAL_INFO.optional(additional_info.as_deref())?;
         let deps = self.deps.as_ref();
@@ -244,6 +250,7 @@ impl PreviewInvoiceUseCase {
         let profile = ready_profile(deps, company_id, now).await?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
+        second_note_confirmed(deps, company_id, sale_id, confirm_second_note).await?;
         let vehicles = VehicleSource::Stored(stored_vehicles(&invoice));
         let prepared = prepare(
             deps,
@@ -332,6 +339,7 @@ mod tests {
                 PreviewInvoiceRequest::Retry {
                     id,
                     additional_info: None,
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -362,6 +370,7 @@ mod tests {
                     id,
                     additional_info: None,
                     document_sha256: hash,
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -701,6 +710,18 @@ mod tests {
 
         assert!(previewed.starts_with("sale_has_outside_note: "));
         assert_eq!(previewed, failure(issue(&world, None).await));
+    }
+
+    #[tokio::test]
+    async fn a_second_note_not_confirmed_is_refused_by_the_retry_s_preview_like_by_the_retry() {
+        let world = world(ids(), |_| rejecting());
+        let rejected = issue(&world, None).await.unwrap();
+        world.link_outside_note("1203").await;
+
+        let previewed = failure(preview_retry(&world, rejected.id()).await);
+
+        assert!(previewed.starts_with("sale_has_outside_note: "));
+        assert_eq!(previewed, failure(retry(&world, rejected.id(), None).await));
     }
 
     #[tokio::test]

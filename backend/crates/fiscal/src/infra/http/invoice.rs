@@ -128,6 +128,9 @@ pub struct RetryInvoiceBody {
         example = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
     )]
     document_sha256: Option<String>,
+    /// `true`: the person saw the notes of `sale_has_outside_note` and wants another one
+    #[serde(default)]
+    confirm_second_note: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -146,6 +149,9 @@ pub struct IssuePreviewBody {
 #[serde(deny_unknown_fields)]
 pub struct RetryPreviewBody {
     additional_info: Option<String>,
+    /// `true`: the person saw the notes of `sale_has_outside_note` and wants another one
+    #[serde(default)]
+    confirm_second_note: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -990,7 +996,7 @@ pub async fn issue_preview(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1015,6 +1021,7 @@ pub async fn retry_preview(
             PreviewInvoiceRequest::Retry {
                 id,
                 additional_info: body.additional_info,
+                confirm_second_note: body.confirm_second_note,
             },
         )
         .await
@@ -1207,7 +1214,7 @@ pub async fn remove(
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also a retry without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), the note changed after its preview (`invoice_preview_changed`; nothing is sent), or the sale changed while its note was built (`sale_changed`; nothing is sent; a change just before the sending answers 200 with the note still `rejected`, its last answer `sale_changed`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read, or the note could not be signed (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1233,6 +1240,7 @@ pub async fn retry(
                 id,
                 additional_info: body.additional_info,
                 document_sha256: body.document_sha256,
+                confirm_second_note: body.confirm_second_note,
             },
         )
         .await

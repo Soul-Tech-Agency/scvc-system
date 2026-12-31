@@ -27,6 +27,22 @@ pub fn not_applied(failed: usize) -> String {
     format!("Não aplicado: o lote foi desfeito porque o item {failed} falhou.")
 }
 
+/// "safra Soja 2025/26", the name alone when it already starts with the word ("Safra 25/26"), or
+/// "sem safra".
+fn harvest_text(harvest: Option<&str>) -> String {
+    let Some(name) = harvest else {
+        return "sem safra".to_owned();
+    };
+    let first = name
+        .split(|character: char| !character.is_alphanumeric())
+        .next();
+    if first.is_some_and(|word| word.eq_ignore_ascii_case("safra")) {
+        name.to_owned()
+    } else {
+        format!("safra {name}")
+    }
+}
+
 /// AC-22: a partner's balance the movement leaves below zero.
 pub fn negative_line(
     partner: &str,
@@ -36,10 +52,7 @@ pub fn negative_line(
     resulting: i64,
     unit: &str,
 ) -> String {
-    let harvest = match harvest {
-        Some(harvest) => format!("safra {harvest}"),
-        None => "sem safra".to_owned(),
-    };
+    let harvest = harvest_text(harvest);
     format!(
         "Saldo negativo: este lançamento deixa o saldo de {partner} em {product}, {harvest}, em {} (hoje: {}). Ao confirmar, ele é lançado mesmo assim.",
         quantity(resulting, unit),
@@ -61,10 +74,7 @@ pub fn balance_line(
         Some(name) => format!("Saldo de {name}"),
         None => "Saldo da companhia".to_owned(),
     };
-    let harvest = match harvest {
-        Some(harvest) => format!("safra {harvest}"),
-        None => "sem safra".to_owned(),
-    };
+    let harvest = harvest_text(harvest);
     format!(
         "{owner} em {product}, {harvest}: {} → {}.",
         quantity(current, unit),
@@ -258,6 +268,27 @@ mod tests {
             quantity(i64::MIN, "kilogram"),
             "-9.223.372.036.854.775,81 kg"
         );
+    }
+
+    #[test]
+    fn a_harvest_named_safra_is_not_called_safra_twice() {
+        for (harvest, text) in [
+            (Some("Soja 2025/26"), "safra Soja 2025/26"),
+            (Some("Safra 25/26"), "Safra 25/26"),
+            (Some("SAFRA-2026"), "SAFRA-2026"),
+            (Some("Safrinha 2026"), "safra Safrinha 2026"),
+            (None, "sem safra"),
+        ] {
+            let negative = negative_line("João", "Milho", harvest, 0, -1_000, "kilogram");
+            assert!(
+                negative.contains(&format!("em Milho, {text}, em -1,00 kg")),
+                "{negative}"
+            );
+            assert_eq!(
+                balance_line(None, "Milho", harvest, 2_000, 1_000, "kilogram"),
+                format!("Saldo da companhia em Milho, {text}: 2,00 kg → 1,00 kg.")
+            );
+        }
     }
 
     #[test]

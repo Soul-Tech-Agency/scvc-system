@@ -106,6 +106,7 @@ export const INVOICE_TEXTS = {
   more: "Mais ações",
   retry: "Reenviar nota",
   retrying: "Reenviando…",
+  another: "Emitir outra nota",
   danfe: "Baixar DANFE (PDF)",
   xml: "Baixar XML",
   pdf: "Baixar PDF",
@@ -213,7 +214,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const { query, timedOut, restartWait } = useInvoice(id);
   const queryError = usePageError(query);
   const invoice = query.data;
-  const retry = useRetryInvoice();
+  const retry = useRetryInvoice(id);
   const operationTarget = useOperationTarget();
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -324,13 +325,13 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     document.getElementById(LINK_VALUE_ID)?.focus();
   };
 
-  const runRetry = async () => {
+  const runRetry = async (secondNote = false) => {
     if (retry.isPending) return;
     setRefusal(null);
     setUnknown(false);
     setConflict(null);
     try {
-      const next = await retry.mutateAsync(invoice.id);
+      const next = await retry.mutateAsync(secondNote);
       restartWait();
       const nextStatus = issueStatusOf(next);
       if (nextStatus === "authorized") notify.success(INVOICE_TEXTS.authorizedToast);
@@ -575,6 +576,15 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     <ErrorNotice message={<RefusalMessage code={refusal.code} message={refusal.message} />} className="text-left">
       {refusal.code === "invoice_not_rejected" ? (
         <AlertButton onClick={refresh}>{REFRESH_LABEL}</AlertButton>
+      ) : refusal.code === "sale_has_outside_note" ? (
+        <AlertButton
+          onClick={() => {
+            statusHeading.current?.focus();
+            void runRetry(true);
+          }}
+        >
+          {INVOICE_TEXTS.another}
+        </AlertButton>
       ) : (
         fixFor(refusal.code, refusal.message)
       )}
