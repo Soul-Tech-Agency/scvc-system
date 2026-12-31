@@ -7,7 +7,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { aHarvest, aPartner, aProduct, aStockBalance, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation } from "@/test/navigation";
+import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import type { Ticket } from "../api/stock";
@@ -207,6 +207,8 @@ describe("Registrar compra opened from a ticket", () => {
       quantity: sacks(300),
     });
     expect(JSON.stringify(bodies[0])).not.toContain(TICKET_ID);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/comercial\/compras\//)));
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("stops saying that it was filled by the ticket once the form is cleared for the next purchase", async () => {

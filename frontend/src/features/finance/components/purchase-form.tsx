@@ -874,7 +874,9 @@ function PurchaseForm({
       return;
     }
     if (!again) {
-      router.push(canReadPurchases ? purchasePath(id) : leavePath);
+      const next = canReadPurchases ? purchasePath(id) : leavePath;
+      if (prefill.ticket) router.replace(next);
+      else router.push(next);
       return;
     }
     const current = form.getValues();
