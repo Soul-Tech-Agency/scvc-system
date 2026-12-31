@@ -53,7 +53,7 @@ const ATTACH_THERE: Readonly<Record<InvoiceOperation, string>> = {
   purchase: " Abra a compra e anexe a nota por lá.",
   input_purchase: " Abra a compra e anexe a nota por lá.",
   freight: " Abra o frete e anexe a nota por lá.",
-  sale: "",
+  sale: " Abra a venda e anexe a nota por lá.",
 };
 
 const NONE_VALUE = "__sem_vinculo__";

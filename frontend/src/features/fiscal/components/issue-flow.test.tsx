@@ -476,7 +476,7 @@ describe("the block of a sale", () => {
 
     const button = await screen.findByRole("button", { name: "Emitir nota fiscal" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription("Só uma venda precificada recebe nota fiscal.");
+    expect(button).toHaveAccessibleDescription("A nota só é emitida para uma venda precificada.");
   });
 
   it("says the notes still wait for SEFAZ after the window and reads them again on Atualizar", async () => {

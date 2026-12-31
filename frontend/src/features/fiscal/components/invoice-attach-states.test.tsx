@@ -286,7 +286,7 @@ describe("InvoiceAttachPage typed fields", () => {
   it.each([
     ["Compra de grão", " Abra a compra e anexe a nota por lá."],
     ["Frete", " Abra o frete e anexe a nota por lá."],
-    ["Venda", ""],
+    ["Venda", " Abra a venda e anexe a nota por lá."],
   ])("says nothing was found among the newest ones of %s, and where else to attach", async (kind, elsewhere) => {
     server.use(
       http.get("/purchases", ({ response }) => response(200).json(pageOf([], 50))),
