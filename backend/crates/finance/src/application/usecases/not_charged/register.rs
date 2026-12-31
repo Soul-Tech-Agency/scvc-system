@@ -5,7 +5,7 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::commission::{confirmed_debits, forgiven_marks};
+use super::commission::{ConfirmedDebit, confirmed_debits, forgiven_marks};
 use super::token::PreviewKey;
 use super::{
     NotChargedInput, READ_PERMISSION, check, claims, offset_summary, preview_stale,
@@ -14,9 +14,7 @@ use super::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::broker_debit::BROKER_DEBIT_ACTIVE;
 use crate::application::usecases::broker_debit::charge::{Charge, charge};
-use crate::application::usecases::brokerage::{
-    Book, bill_months, books_json, brokers, write_books,
-};
+use crate::application::usecases::brokerage::{bill_months, books_json, brokers, write_books};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::settlement::marked_json;
 use crate::application::usecases::title::{TitleView, label_ids};
@@ -98,16 +96,18 @@ impl RegisterNotChargedUseCase {
     ) -> Result<(), UseCaseError> {
         let input = &request.input;
         let checked = check(&self.repositories, actor, user_id, input).await?;
+        let books = &checked.commission.books;
+        let confirmed =
+            confirmed_debits(&self.ports, actor.company_id(), books, self.confirms_debits).await?;
         if !self.key.verify(
             &request.preview_token,
-            &claims(actor, user_id, &checked, input),
+            &claims(actor, user_id, &checked, input, &confirmed),
             Utc::now(),
         ) {
             return Err(preview_stale());
         }
 
         let offset = &checked.planned.offset;
-        let books = &checked.commission.books;
         let marks = forgiven_marks(
             &self.repositories,
             &checked.title,
@@ -116,7 +116,7 @@ impl RegisterNotChargedUseCase {
         .await?;
         let mut changes = Changes::default();
         let charged = self
-            .charge_brokers(actor, user_id, books, &mut changes)
+            .charge_brokers(actor, user_id, &confirmed, &mut changes)
             .await?;
         let mut after = json!({
             "title": title_summary(&checked.title),
@@ -171,14 +171,11 @@ impl RegisterNotChargedUseCase {
         &self,
         actor: &Actor,
         by: Uuid,
-        books: &[Book],
+        confirmed: &[ConfirmedDebit<'_>],
         changes: &mut Changes,
     ) -> Result<Vec<serde_json::Value>, UseCaseError> {
         let mut charged = Vec::new();
-        if !self.confirms_debits {
-            return Ok(charged);
-        }
-        for (book, proposal) in confirmed_debits(&self.ports, actor.company_id(), books).await? {
+        for (book, proposal) in confirmed {
             let mut debit = BrokerDebit::proposed(proposal);
             let charge_of = Charge {
                 broker_id: proposal.broker_id(),

@@ -48,6 +48,8 @@ pub struct PreviewClaims {
     pub commissions: Vec<CommissionBinding>,
     /// The broker's bill of each commission, with its version.
     pub broker_payables: Vec<(Uuid, i64)>,
+    /// The brokers whose debits it confirms.
+    pub charged_brokers: Vec<Uuid>,
 }
 
 fn put_text(message: &mut Vec<u8>, text: &str) {
@@ -88,6 +90,14 @@ fn canonical(claims: &PreviewClaims, expires_at: i64) -> Vec<u8> {
     for (id, version) in &broker_payables {
         message.extend_from_slice(id.as_bytes());
         message.extend_from_slice(&version.to_be_bytes());
+    }
+    if !claims.charged_brokers.is_empty() {
+        let mut brokers = claims.charged_brokers.clone();
+        brokers.sort_unstable();
+        message.extend_from_slice(&(brokers.len() as u64).to_be_bytes());
+        for id in &brokers {
+            message.extend_from_slice(id.as_bytes());
+        }
     }
     message.extend_from_slice(&expires_at.to_be_bytes());
     message
@@ -240,6 +250,7 @@ mod tests {
                 value: Some(5_000),
             }],
             broker_payables: vec![(Uuid::now_v7(), 2)],
+            charged_brokers: vec![Uuid::now_v7()],
         }
     }
 
@@ -326,7 +337,7 @@ mod tests {
         let now = Utc::now();
         let claims = claims();
         let token = key().sign_now(&claims, now);
-        let changes: [fn(&mut PreviewClaims); 15] = [
+        let changes: [fn(&mut PreviewClaims); 16] = [
             |c| c.amount -= 1,
             |c| c.actor_id = Uuid::now_v7(),
             |c| c.company_id = Uuid::now_v7(),
@@ -341,6 +352,7 @@ mod tests {
             |c| c.commissions[0].value = Some(4_999),
             |c| c.broker_payables.clear(),
             |c| c.broker_payables[0].1 += 1,
+            |c| c.charged_brokers.clear(),
             |c| c.titles[0].id = Uuid::now_v7(),
         ];
 

@@ -76,12 +76,20 @@ impl PreviewNotChargedUseCase {
     ) -> Result<PreviewNotChargedResponse, UseCaseError> {
         let user_id = require_owner(actor)?;
         let checked = check(&self.repositories, actor, user_id, &request).await?;
+        let confirmed = confirmed_debits(
+            &self.ports,
+            actor.company_id(),
+            &checked.commission.books,
+            self.confirms_debits,
+        )
+        .await?;
+        let broker_debit_confirms = !confirmed.is_empty();
         let preview_token = match actor.caller().assistant_connection_id() {
             Some(_) => None,
-            None => Some(
-                self.key
-                    .sign_now(&claims(actor, user_id, &checked, &request), Utc::now()),
-            ),
+            None => Some(self.key.sign_now(
+                &claims(actor, user_id, &checked, &request, &confirmed),
+                Utc::now(),
+            )),
         };
         let installments = checked
             .planned
@@ -127,10 +135,6 @@ impl PreviewNotChargedUseCase {
             .title
             .partner_id()
             .and_then(|id| names.get(&id).cloned());
-        let broker_debit_confirms = self.confirms_debits
-            && !confirmed_debits(&self.ports, actor.company_id(), &checked.commission.books)
-                .await?
-                .is_empty();
         let commission = PreviewedCommission {
             commissions: checked
                 .commission

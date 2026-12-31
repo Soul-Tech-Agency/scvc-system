@@ -231,6 +231,7 @@ impl Scene {
         let (repositories, ports) = (&self.repositories, &self.kit.ports);
         let owner = self.kit.owner();
         let previewed = PreviewNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+            .confirming_debits()
             .handle(&owner, input())
             .await?;
         RegisterNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
