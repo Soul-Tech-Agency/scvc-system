@@ -97,7 +97,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Compras de grão (the first tab of Compras, with the tab "Pedidos de compra") | `/comercial/compras` | `screens/finance/purchases.md` |
 | Registrar compra (also a fixação of a purchase contract) | `/comercial/compras/nova` | `screens/finance/purchase-form.md` |
 | Uma compra (with "Definir preço") | `/comercial/compras/{id}` | `screens/finance/purchase.md` |
-| Prazo padrão da compra e da venda sem contrato (the field "Vencimento" of the purchase form and of the two price dialogs, the split page, and the section "Prazos de pagamento"; FIN-02) | the routes of those screens | `screens/finance/default-term.md` |
+| Prazo padrão da compra e da venda sem contrato (the field "Vencimento" of the purchase form and of the two price dialogs, the split page, a "Venda" in the stock's movement form, and the section "Prazos de pagamento"; FIN-02) | the routes of those screens | `screens/finance/default-term.md` |
 | Vendas | `/comercial/vendas` | `screens/finance/sales.md` |
 | Uma venda (with "Definir comprador e preço" and "Cancelar venda") | `/comercial/vendas/{id}` | `screens/finance/sale.md` |
 | Retiradas da companhia (the second tab of Vendas: company grain that left without a sale, its reason and its cost; #156 slice 2) | `/comercial/vendas/retiradas` | `screens/finance/company-withdrawals.md` |

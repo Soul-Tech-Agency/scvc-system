@@ -1,6 +1,6 @@
 # Piece of screen: the default term of a purchase or sale without a contract (FIN-02)
 
-**Where:** the purchase form, the two price dialogs (purchase "Definir preço", sale "Definir comprador e preço"), "Dividir entre contratos", and "Configurações do financeiro", section "Prazos de pagamento" · **Users:** purchasing and sales clerks; only an owner of a companhia changes the terms · **Rules:** Default term in `backend/crates/finance/docs/stock-and-pricing.md` · **Status:** built.
+**Where:** the purchase form, the two price dialogs (purchase "Definir preço", sale "Definir comprador e preço"), "Dividir entre contratos", a "Venda" of the stock's "Registrar movimento" (the date only), and "Configurações do financeiro", section "Prazos de pagamento" · **Users:** purchasing and sales clerks; only an owner of a companhia changes the terms · **Rules:** Default term in `backend/crates/finance/docs/stock-and-pricing.md` · **Status:** built.
 
 The screen never works a due date out (it can't count holidays): it shows what `GET /finance/default-due?on={date}` answers.
 
@@ -11,6 +11,7 @@ The screen never works a due date out (it can't count holidays): it shows what `
 | Sale without a contract | the buyer's term, from the day of the sale |
 | Purchase without a contract | the producer's term, from the day of the purchase |
 | Price given on another day (both dialogs, and the part without contract of a split) | the term from the later of the two days: the screen asks with `on` = today |
+| "Venda" to a producer in the stock's "Registrar movimento" | no field, only the line: the buyer's term from the day of the sale, also for a backdated one |
 | Term empty or 0 (`null`) | the day of the operation |
 | A typed price for a sale already split ("Definir comprador e preço") | the date of the conta it replaces, as the server keeps it: the part without contract's, else the only date among the contracts'; with different dates, or none, the term from today |
 | With a contract, parcelas, fixação, retirada, frete | unchanged; no field, no mention of the setting |
@@ -29,7 +30,7 @@ Bills that exist never change.
 | Mudar o prazo padrão                                              |
 ```
 
-- `DateInput` "Vencimento" (`components/due-date-field.tsx`), only without a contract, with a price and for a single conta: under "Como pagar" in the purchase form, under the price in the dialogs.
+- `DateInput` "Vencimento" (`components/due-date-field.tsx`; the reading and the sentences are in `components/shared/due-date.ts`, because the stock's form uses them too), only without a contract, with a price and for a single conta: under "Como pagar" in the purchase form, under the price in the dialogs.
 - Errors: "Informe uma data." · "Data inválida. Use dd/mm/aaaa." · "O vencimento não pode ser antes da data da compra." (da venda) · from the API: `invalid` on `due_on`.
 - While nobody typed, it follows the day of the operation. Once typed, it stays, also through "Parcelar" and back.
 - **The date shown goes with the price, always** (`due_on`), typed or not, so what is saved is what the person saw. While the default is loading or could not be read and nothing was typed, nothing is sent and the server works out the same date.
@@ -53,6 +54,7 @@ Under the line, for an owner of a companhia while the default is in use: "Mudar 
 
 - **A sale that already had its price and gains its buyer:** the date is only shown; `due_on` goes only with a price.
 - **"Dividir entre contratos", the part without contract:** the due date of the conta that part already has; without one, the date of the contract that leaves the sale whole; otherwise the default (`sale-split.md`). No date when that conta has nothing left to fall due (received, compensada, não cobrada).
+- **A "Venda" of the stock's "Registrar movimento"** (`../inventory/movement-form.md`): under "Preço por saca", the line of the default or of no term, and the warning of a date that has passed. The movement carries no due date, so there is nothing to type: it is changed on the conta, after. Nothing shows where the price isn't typed, because the sale may stay without one, nor when the date can't be read.
 - **"Desfazer a divisão desta venda?"** (a typed price over a split): "…com o preço digitado para o ticket todo, vencendo em {data}."
 
 ## The settings section
@@ -93,4 +95,3 @@ At 360 px the field is full width with 44 px, the line wraps, and the link and t
 - The link opens another tab and is only for an owner of a companhia.
 - The origin of the date is shown while registering, not stored on the conta.
 - Retiradas keep the day of the retirada (FIN-03).
-- A sale to a producer posted in the stock has no field here, and the movement's form doesn't say when its conta is due: the date shows on the sale.

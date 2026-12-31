@@ -1,5 +1,7 @@
 export const FINANCE_SCOPE = "finance";
 
+export const defaultDueKey = [FINANCE_SCOPE, "settings", "default-due"] as const;
+
 export const harvestClosingKeys = {
   all: [FINANCE_SCOPE, "harvest-closings"] as const,
   inForce: () => [FINANCE_SCOPE, "harvest-closings", "in-force"] as const,

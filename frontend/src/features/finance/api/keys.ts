@@ -1,5 +1,5 @@
 import type { operations } from "@/lib/api/schema";
-import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
+import { FINANCE_SCOPE, defaultDueKey } from "@/lib/records/finance-keys";
 
 import type { DocumentListParams } from "../documents/api/types";
 
@@ -139,7 +139,7 @@ export const producerWithholdingKeys = {
 export const financeSettingsKeys = {
   all: [FINANCE_SCOPE, "settings"] as const,
   detail: () => [FINANCE_SCOPE, "settings", "detail"] as const,
-  defaultDue: () => [FINANCE_SCOPE, "settings", "default-due"] as const,
+  defaultDue: () => defaultDueKey,
 };
 
 export const financeTicketKeys = {
