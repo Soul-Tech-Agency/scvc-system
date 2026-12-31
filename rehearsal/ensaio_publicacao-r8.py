@@ -136,11 +136,19 @@ class Estado(r7.Estado):
             erros.append(f"saldo {self.saldo_do(produtor)}, mostrado {mostrado}")
         self.confere(ACEITE, erros + self.mudou_dinheiro(usada), f"saldo {mostrado} g, o mostrado; dinheiro igual")
 
-    def funcionario(self, nome):
+    def funcionario(self, nome, despesa):
+        """So o registrado tem horario previsto, e dele o codigo exige salario e categoria."""
         parceiro = self.pessoa_nova(nome, "employee", self.fazenda)
-        return self.api("POST", "/employees", {
-            "partner_id": parceiro, "kind": "registered", "job_title": "Auxiliar",
-            "admitted_on": self.primeiro.isoformat()}, empresa=self.fazenda)["id"]
+        quem = self.api("POST", "/employees", {
+            "partner_id": parceiro, "kind": "registered", "job_title": "Auxiliar", "salary": 200_000,
+            "salary_category_id": despesa, "admitted_on": self.primeiro.isoformat()}, empresa=self.fazenda)["id"]
+        self.espera_salarios(quem, "launched")
+        return quem
+
+    def espera_salarios(self, quem, situacao):
+        """A conta do salario nasce e some pela fila: sem esperar, os totais mudariam no meio de outra prova."""
+        self.espera(120, f"os salários em {situacao}", lambda: self.sql(
+            f"SELECT DISTINCT status FROM staff.salary_launches WHERE employee_id = '{quem}'") == [[situacao]])
 
     def folha(self, funcionario):
         return self.api("GET", f"/employees/{funcionario}/time-sheets/{self.hoje:%Y-%m}", empresa=self.fazenda)
@@ -149,7 +157,9 @@ class Estado(r7.Estado):
         return self.api("GET", f"/employees/{funcionario}/work-schedules", empresa=self.fazenda)
 
     def grava_horario(self):
-        self.fica, self.sai = (self.funcionario(f"Funcionário Exemplo {n}") for n in ("Fica", "Sai"))
+        despesa = self.api("POST", "/categories", {"name": "Salários inventados", "kind": "expense"},
+                           empresa=self.fazenda)["id"]
+        self.fica, self.sai = (self.funcionario(f"Funcionário Exemplo {n}", despesa) for n in ("Fica", "Sai"))
         for quem in (self.fica, self.sai):
             self.pede_ok(self.fazenda, "PUT", f"/employees/{quem}/work-schedules/{self.primeiro.isoformat()}",
                          {"minutes": SEMANA})
@@ -206,13 +216,14 @@ class Estado(r7.Estado):
     def volta_horario(self):
         antes = self.folha(self.fica)["days_with_punches"]
         self.pede_ok(self.fazenda, "POST", f"/employees/{self.fica}/time-punches", {
-            "punched_at": (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)).isoformat(),
-            "reason": "Batida inventada na volta"})
+            "punched_at": f"{self.primeiro}T00:01:00-03:00", "reason": "Batida inventada na volta"})
         depois = self.folha(self.fica)["days_with_punches"]
         codigo = self.pede(self.fazenda, "DELETE", f"/employees/{self.sai}")[0]
         erros = [] if depois == antes + 1 else [f"dias com batida {antes} -> {depois}"]
-        if codigo not in (200, 204):
+        if codigo != 200:
             erros.append(f"excluir respondeu {codigo}")
+        else:
+            self.espera_salarios(self.sai, "withdrawn")
         self.confere(V_HORARIO, erros, f"batida aceita e na folha; excluir {codigo}")
 
     def compra_acima(self):
@@ -262,7 +273,7 @@ def mais_escritas():
     rotas = r7.rotas
     r7.ESCRITAS["antiga"] += rotas("post", "/accounts", "/settlements", "/board-prices", "/manual-tickets")
     r7.ESCRITAS["nova"] += (rotas("post", "/tickets/{id}/revert", "/movements/{id}/reversal-acceptance",
-                                  "/partners/{id}/purge", "/employees/{id}/time-punches")
+                                  "/partners/{id}/purge", "/categories")
                             + rotas("delete", "/partners/{id}")
                             + rotas("put", "/employees/{id}/work-schedules/{starts_on}"))
     r7.ESCRITAS["volta"] += rotas("post", "/tickets/{id}/revert", "/purchases", "/employees/{id}/time-punches")

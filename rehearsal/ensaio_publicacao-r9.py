@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+"""Ensaio 9: o 8 mais o que as chaves ligadas na versao grande gravam, e a fixacao usada excluida. SO NA NUVEM.
+
+  python3 ensaio_publicacao-r9.py --antiga A --nova N --volta V --pasta PASTA_NOVA
+  python3 ensaio_publicacao-r9.py --autoteste
+
+Cada grupo de chave so roda se ela estiver ligada na nova. Ver LEIA-r9.md.
+"""
+import datetime as dt
+import importlib.util
+import re
+import sys
+import uuid
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_spec = importlib.util.spec_from_file_location("r8", Path(__file__).resolve().parent / "ensaio_publicacao-r8.py")
+r8 = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(r8)
+r7, r1 = r8.r7, r8.r7.r1
+Parada, T, MOTIVO = r8.Parada, r8.T, r8.MOTIVO
+
+r7.NOVA = "1b176d7466ade51c27b49bad7c8c12f1b83e64f8"
+r7.VOLTA = "8e34914ea781b24310b6370bb6026a36434caf85"
+
+FASES = ("nova", "volta", "ida")
+GRUPOS = {
+    "COMPANY_NEGATIVE_ACTIVE": ("negativo", (
+        "nova: cargas da companhia recusadas antes são relançadas, e o estoque dela fica abaixo de zero",
+        "volta: lê o estoque da companhia abaixo de zero, uma entrada soma, e saída e carga novas são recusadas",
+        "ida de novo: mesmo saldo; a carga recusada na volta é relançada, e a saída à mão pede confirmação")),
+    "MANUAL_APPROVAL_ACTIVE": ("aprovacao", (
+        "nova: ticket digitado espera; o aprovado entra no estoque, o que espera e o recusado não",
+        "volta: \"Relançar\" é recusado no que espera e no recusado, e corrigir não os põe no estoque",
+        "ida de novo: o que esperava é aprovado, com a correção da volta, e entra uma vez; o recusado fica fora")),
+    "CONTRACTS_BY_VALUE_OPEN": ("valor", (
+        "nova: contrato por valor cadastrado, e a carga ligada a ele soma em reais",
+        "volta: lê o contrato por valor igual, soma outra carga, e não cadastra nem altera um",
+        "ida de novo: o contrato por valor traz a carga da volta e volta a ser alterado")),
+    "QUANTITY_OR_VALUE_OPEN": ("formulario", (
+        "nova: formulário com \"Quantidade ou valor\" imprime o contrato por valor",
+        "volta: o mesmo formulário imprime o contrato por valor")),
+    "REVERSAL_REASON_REQUIRED": ("motivo", (
+        "nova: lançamento do extrato só é desfeito com motivo",
+        "volta: o extrato mostra só o que vale, e um lançamento é desfeito sem motivo, como hoje",
+        "ida de novo: o motivo continua lá, e o desfeito na volta aparece sem motivo")),
+    "CUSTOMER_CREDIT_ACTIVE": ("credito", (
+        "nova: um crédito do cliente é usado em outra conta e outro é devolvido em parte",
+        "volta: mostra o que resta de cada crédito, e lá o uso e a devolução não se desfazem",
+        "ida de novo: o uso e a devolução são desfeitos, e os créditos voltam inteiros")),
+}
+FIXACAO = (
+    "nova: com corretor por percentual, a fixação usada é excluída, a carga espera preço e é fixada de novo",
+    "volta: lê a comissão estornada, e também exclui a fixação usada e fixa a carga de novo",
+    "ida de novo: vale a fixação da volta, e as duas comissões estornadas dizem que foi pela fixação")
+V_PAGINAS = "volta: as páginas e listas do que as chaves gravaram abrem"
+VALOR, SACA_FIXA = 5_000_000, 13_000  # centavos: contrato de R$ 50.000,00 a R$ 130,00 a saca
+A_FIXAR, SACAS = 18 * T, 300  # a carga do contrato a fixar; a comissao e de 1%
+FORMULARIO = {
+    "format": 1, "kind": "document", "data_source": "sale_contract", "partner_role": "buyer", "free_fields": [],
+    "body": [{"type": "paragraph", "align": "left", "content": [
+        {"type": "text", "text": "Combinado: "}, {"type": "variable", "key": "contract.quantity_or_value"}]}],
+    "signatures": None,
+}
+
+DEFINICAO = re.compile(rf"const ({'|'.join(GRUPOS)})\s*:\s*bool\s*=\s*(true|false);")
+ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def ligadas(texto):
+    """{chave: "ligado" | "desligado"}. A que saiu do codigo ficou ligada para sempre."""
+    return {chave: "ligado" for chave in GRUPOS} | {
+        chave: "ligado" if valor == "true" else "desligado" for chave, valor in DEFINICAO.findall(texto)}
+
+
+class Estado(r8.Estado):
+    def prepara(self):
+        super().prepara()
+        self.grupos = [("fixacao", FIXACAO)]
+        for chave, (nome, itens) in GRUPOS.items():
+            if self.ligada(chave) and (nome != "formulario" or self.ligada("CONTRACTS_BY_VALUE_OPEN")):
+                self.grupos.append((nome, itens))
+                self.nota(f"interruptor {chave} na nova: ligado: provado no ensaio 9")
+            else:
+                self.nota(f"interruptor {chave} na nova: {self.chaves[chave]}: parte pulada")
+        for item in [item for _, itens in self.grupos for item in itens] + [V_PAGINAS]:
+            self.planeja(self.item(item))
+        self.escreve()
+
+    def ligada(self, chave):
+        return self.chaves[chave] == "ligado"
+
+    def nota(self, texto):
+        if not (texto.endswith("nenhuma prova escrita") and texto.split()[1] in GRUPOS):
+            super().nota(texto)
+
+    def fase(self, n):
+        """Um erro na nova derruba o grupo inteiro; na volta e na ida de novo, so o item dele."""
+        for nome, itens in self.grupos:
+            if n < len(itens) and itens[n] not in self.recusadas:
+                self.tenta(itens if n == 0 else itens[n:n + 1], getattr(self, f"{FASES[n]}_{nome}"))
+
+    # ---------- o que as chaves mudam nos ensaios de antes ----------
+
+    def manual(self, placa, bruto, aprova=True, **mais):
+        """Com a aprovacao ligada o ticket digitado espera; quem so o quer no estoque o aprova aqui."""
+        ticket = super().manual(placa, bruto, **mais)
+        if aprova and self.aprovacao(ticket).get("status") == "waiting":
+            self.decide(ticket, "approve")
+        return ticket
+
+    def espera_estoque(self, qual, situacao):
+        """A carga de soja que o ensaio 7 ve recusada entra, com a companhia podendo ficar abaixo de zero."""
+        if qual == getattr(self, "soja", None) and self.ligada("COMPANY_NEGATIVE_ACTIVE"):
+            situacao = "posted"
+        return super().espera_estoque(qual, situacao)
+
+    # ---------- a ordem ----------
+
+    def cria_dados(self):
+        mes = super().cria_dados()
+        for nomes, passo in ((("negativo",), self.prepara_cevada),
+                             (("fixacao", "aprovacao", "valor", "formulario"), self.prepara_sorgo)):
+            itens = [item for nome, itens in self.grupos if nome in nomes for item in itens]
+            if itens:
+                self.tenta(itens, passo)
+        return mes
+
+    def grava_na_nova(self):
+        super().grava_na_nova()
+        self.fase(0)
+        self.tenta([V_PAGINAS], self.guarda_paginas)
+
+    def confere_volta(self):
+        if V_PAGINAS not in self.recusadas:
+            self.tenta([V_PAGINAS], self.volta_paginas)  # antes de a volta gravar qualquer coisa
+        super().confere_volta()
+        self.fase(1)
+
+    def prova_recusa(self):
+        self.fase(2)
+        super().prova_recusa()  # por ultimo: ela poe a antiga pura no lugar
+
+    # ---------- na antiga ----------
+
+    def grao(self, nome, cultura):
+        self.produtos[cultura] = self.api("POST", "/products", {
+            "name": nome, "category": "grain", "subcategory": cultura, "unit": "kilogram"}, empresa=self.f)["id"]
+        return self.produtos[cultura]
+
+    def prepara_cevada(self):
+        """Sem estoque nenhum: a antiga recusa as duas cargas, de 10 e de 6 toneladas."""
+        cevada = self.grao("Cevada inventada", "barley")
+        self.sql("INSERT INTO weighing.product_aliases (id, company_id, scale_id, external_id, name, normalized_name, "
+                 f"product_id, created_at) VALUES ('{uuid.uuid4()}', '{self.f}', '{self.balanca}', 'barley', 'barley', "
+                 f"'barley', '{cevada}', now())")
+        self.presas = [self.balanca_manda("barley", "outbound", bruto) for bruto in (25_000, 21_000)]
+        for carga in self.presas:
+            self.espera_estoque(carga, "rejected")
+
+    def prepara_sorgo(self):
+        sorgo, dias = self.grao("Sorgo inventado", "sorghum"), dt.timedelta(days=60)
+        self.safras["sorghum"] = self.api("POST", "/harvests", {
+            "name": "Sorgo em aberto", "crop": "sorghum", "starts_on": (self.hoje - dias).isoformat(),
+            "ends_on": (self.hoje + dias).isoformat()}, empresa=self.f)["id"]
+        self.movimento("adjustment", 100 * T, safra=self.safras["sorghum"], produto=sorgo, direction="increase",
+                       reason="Contagem inventada de sorgo")
+
+    # ---------- estoque da companhia abaixo de zero ----------
+
+    def confere_casa(self, certo):
+        """O saldo da companhia em cevada, na lista do produto e na dos negativos."""
+        cevada = self.produtos["barley"]
+        do_produto = self.api("GET", f"/stock-balances?product_id={cevada}&company_stock=true", empresa=self.f)
+        negativos = self.api("GET", "/stock-balances?negative=true&per_page=100", empresa=self.f)
+        veio = [linha["quantity"] for linha in do_produto], [
+            linha["quantity"] for linha in negativos if linha["product_id"] == cevada and linha["owner_id"] is None]
+        return [] if veio == ([certo], [certo]) else [f"cevada da companhia: {veio}, e não {certo} g nas duas listas"]
+
+    def relanca(self, carga):
+        """Como "Relançar", e como "Relançar várias", que a tela faz uma por uma."""
+        self.pede_ok(self.f, "POST", f"/tickets/{carga}/repost", {})
+        self.espera_estoque(carga, "posted")
+
+    def saida_de_cevada(self, **mais):
+        return self.pede(self.f, "POST", "/movements", {
+            "kind": "exit", "counterparty_id": self.cliente,
+            "lines": [{"product_id": self.produtos["barley"], "quantity": T}], **mais})
+
+    def nova_negativo(self):
+        lista = {linha["ticket"]["id"]: linha["can_repost"] for linha in self.api(
+            "GET", "/tickets/refused?per_page=100", empresa=self.f)}
+        veio = [lista.get(carga) for carga in self.presas]
+        erros = [] if veio == [True, True] else [f"em Cargas recusadas, com \"Relançar\": {veio}"]
+        for carga in self.presas:
+            self.relanca(carga)
+        self.confere(GRUPOS["COMPANY_NEGATIVE_ACTIVE"][1][0], erros + self.confere_casa(-16 * T),
+                     f"duas relançadas; saldo {-16 * T} g, também em \"só negativos\"")
+
+    def volta_negativo(self):
+        erros = self.confere_casa(-16 * T)
+        self.movimento("adjustment", 3 * T, produto=self.produtos["barley"], direction="increase",
+                       reason="Contagem inventada de cevada")
+        erros += self.recusado("saída", "insufficient_stock",
+                               lambda: self.saida_de_cevada(confirm_negative_balance=True))
+        self.presa_na_volta = self.balanca_manda("barley", "outbound", 17_000)
+        self.espera_estoque(self.presa_na_volta, "rejected")
+        self.confere(GRUPOS["COMPANY_NEGATIVE_ACTIVE"][1][1], erros + self.confere_casa(-13 * T),
+                     f"{-16 * T} g; com 3 t de entrada, {-13 * T} g; saída e carga com insufficient_stock")
+
+    def ida_negativo(self):
+        erros = self.confere_casa(-13 * T)
+        self.relanca(self.presa_na_volta)
+        erros += self.confere_casa(-15 * T)
+        erros += self.recusado("saída sem confirmar", "negative_balance_unconfirmed", self.saida_de_cevada)
+        codigo = self.saida_de_cevada(confirm_negative_balance=True)[0]
+        if codigo not in (200, 201):
+            erros.append(f"a saída confirmada respondeu {codigo}")
+        self.confere(GRUPOS["COMPANY_NEGATIVE_ACTIVE"][1][2], erros + self.confere_casa(-16 * T),
+                     f"{-13 * T} g; carga da volta lançada; 422 sem confirmar; confirmada, {-16 * T} g")
+
+    # ---------- aprovacao do ticket digitado ----------
+
+    def aprovacao(self, ticket):
+        return (self.ticket(ticket).get("manual") or {}).get("approval") or {}
+
+    def decide(self, ticket, como, **mais):
+        self.pede_ok(self.f, "POST", f"/manual-tickets/{ticket}/{como}",
+                     {"version": self.aprovacao(ticket)["version"], **mais})
+
+    def confere_fora(self):
+        """O que espera e o recusado: fora do estoque, cada um com o seu motivo, e sem "Relançar"."""
+        erros = []
+        for ticket, motivo, codigo in ((self.esperando, "awaiting_approval", "manual_ticket_awaiting_approval"),
+                                       (self.negado, "approval_refused", "manual_ticket_refused")):
+            t = self.ticket(ticket)
+            if (t["stock_status"], t["stock_rejection"]) != ("rejected", motivo):
+                erros.append(f"{motivo}: está {t['stock_status']} {t['stock_rejection']}")
+            erros += self.recusado(f"\"Relançar\" ({motivo})", codigo,
+                                   lambda: self.pede(self.f, "POST", f"/tickets/{ticket}/repost", {}))
+        return erros
+
+    def nova_aprovacao(self):
+        saldo, sorgo = self.saldo("sorghum"), self.produtos["sorghum"]
+        aprovado, self.esperando, self.negado = (
+            self.manual(f"MNO{n}P34", 24_000 + 1_000 * n, aprova=n == 1, product_id=sorgo) for n in (1, 2, 3))
+        self.espera_estoque(aprovado, "posted")
+        self.decide(self.negado, "refuse", reason=MOTIVO)
+        erros = self.confere_fora()
+        for filtro, certo in (("waiting", self.esperando), ("refused", self.negado)):
+            veio = [t["id"] for t in self.api("GET", f"/tickets?manual_approval={filtro}&per_page=100", empresa=self.f)]
+            if veio != [certo]:
+                erros.append(f"{len(veio)} ticket(s) no filtro {filtro}, e não só o do ensaio")
+        if self.saldo("sorghum") != saldo + 10 * T:
+            erros.append(f"saldo {saldo} -> {self.saldo('sorghum')}")
+        self.confere(GRUPOS["MANUAL_APPROVAL_ACTIVE"][1][0], erros, "só as 10 t do aprovado entraram")
+
+    def volta_aprovacao(self):
+        saldo = self.saldo("sorghum")
+        codigo = self.pede(self.f, "PATCH", f"/tickets/{self.esperando}",
+                           {"gross_weight_kg": 26_600, "reason": MOTIVO})[0]
+        erros = [] if codigo == 200 else [f"corrigir o peso respondeu {codigo}"]
+        erros += self.confere_fora()
+        lista = {t["id"] for t in self.api("GET", "/tickets?stock_status=rejected&per_page=100", empresa=self.f)}
+        if not {self.esperando, self.negado} <= lista:
+            erros.append("fora da lista de recusados pelo estoque")
+        if self.saldo("sorghum") != saldo:
+            erros.append(f"o saldo mudou: {saldo} -> {self.saldo('sorghum')}")
+        self.confere(GRUPOS["MANUAL_APPROVAL_ACTIVE"][1][1], erros, "422 com o motivo de cada um; saldo igual")
+
+    def ida_aprovacao(self):
+        saldo, erros = self.saldo("sorghum"), self.confere_fora()
+        self.decide(self.esperando, "approve")
+        self.espera_estoque(self.esperando, "posted")
+        vezes = self.um_efeito(f"inventory.movements WHERE origin = 'ticket' AND origin_id = '{self.esperando}'")
+        entrou = self.saldo("sorghum") - saldo
+        if (vezes, entrou) != (1, 11_600_000):
+            erros.append(f"entrou {vezes} vez(es), {entrou} g, e não 11.600.000 g uma vez")
+        self.confere(GRUPOS["MANUAL_APPROVAL_ACTIVE"][1][2], erros, "11.600 kg, o peso corrigido na volta")
+
+    # ---------- fixacao usada, em contrato com corretor por percentual ----------
+
+    def venda_de_sorgo(self, **mais):
+        return {"kind": "sale", "partner_id": self.cliente, "product_id": self.produtos["sorghum"],
+                "harvest_id": self.safras["sorghum"], "delivery_from": self.hoje.isoformat(),
+                "delivery_until": (self.hoje + dt.timedelta(days=30)).isoformat(), **mais}
+
+    def fixa(self, preco):
+        self.fixacao = self.api("POST", "/fixations", {
+            "contract_id": self.a_fixar, "quantity": A_FIXAR, "price_per_sack": preco,
+            "fixed_on": self.hoje.isoformat()}, empresa=self.f)["id"]
+
+    def exclui_fixacao(self):
+        self.pede_ok(self.f, "DELETE", f"/fixations/{self.fixacao}", {"reason": MOTIVO})
+
+    def confere_fixacao(self, preco, *estornadas):
+        """O valor da carga, a comissao que vale e as estornadas; sem preco, a carga e a comissao esperam."""
+        carga = self.api("GET", f"/sales/{self.carga_a_fixar}", empresa=self.f)["value"]
+        comissoes = self.api("GET", f"/commissions?contract_id={self.a_fixar}&per_page=100", empresa=self.f)
+        veio = carga, sorted((c["status"], c["value"] or 0) for c in comissoes)
+        vale = ("earned", preco * SACAS // 100) if preco else ("pending", 0)
+        certo = preco and preco * SACAS, sorted([vale, *(("reversed", p * SACAS // 100) for p in estornadas)])
+        return [] if veio == certo else [f"(valor da carga, comissões): {veio}, e não {certo}"]
+
+    def nova_fixacao(self):
+        contrato = self.venda_de_sorgo(
+            quantity=30 * T, pricing="to_be_fixed", payment_modality="on_fixation", payment_term_days=0)
+        contrato["brokerage"] = {"broker_id": self.pessoa_nova("Corretor Exemplo Percentual", "broker", self.f),
+                                 "rate": {"kind": "percentage", "value": "1.00"}, "due_on": contrato["delivery_until"]}
+        self.a_fixar = self.api("POST", "/contracts", contrato, empresa=self.f)["id"]
+        self.carga_a_fixar = self.carga_do_contrato("MNO6P34", 33_000, self.a_fixar)
+        erros = self.confere_fixacao(None)
+        self.fixa(10_000)
+        erros += self.confere_fixacao(10_000)
+        self.exclui_fixacao()
+        erros += self.confere_fixacao(None, 10_000)
+        self.fixa(11_000)
+        self.confere(FIXACAO[0], erros + self.confere_fixacao(11_000, 10_000),
+                     "300 sacas: R$ 100,00, esperando, R$ 110,00; comissão de R$ 300,00 estornada, vale R$ 330,00")
+
+    def volta_fixacao(self):
+        erros = self.confere_fixacao(11_000, 10_000)
+        self.exclui_fixacao()
+        erros += self.confere_fixacao(None, 10_000, 11_000)
+        self.fixa(12_000)
+        self.confere(FIXACAO[1], erros + self.confere_fixacao(12_000, 10_000, 11_000),
+                     "mesmos números; excluída e fixada a R$ 120,00: vale R$ 360,00, com duas estornadas")
+
+    def ida_fixacao(self):
+        erros = self.confere_fixacao(12_000, 10_000, 11_000)
+        motivos = self.sql("SELECT r.reason_code, r.amount FROM finance.commission_reversals r "
+                           "JOIN finance.commissions c ON c.id = r.commission_id "
+                           "JOIN finance.brokerages b ON b.id = c.brokerage_id "
+                           f"WHERE b.contract_id = '{self.a_fixar}' ORDER BY r.amount")
+        if motivos != [["fixation_released", "30000"], ["fixation_released", "33000"]]:
+            erros.append(f"motivos dos estornos: {motivos}")
+        self.confere(FIXACAO[2], erros, "R$ 360,00; as duas com fixation_released, R$ 300,00 e R$ 330,00")
+
+    # ---------- contrato por valor ----------
+
+    def carga_do_contrato(self, placa, bruto, contrato):
+        ticket = self.manual(placa, bruto, direction="outbound", product_id=self.produtos["sorghum"],
+                             harvest_id=self.safras["sorghum"], partners={"customer": self.cliente})
+        self.espera_estoque(ticket, "posted")
+        venda = self.espera(120, "a venda da carga", lambda: self.api(
+            "GET", f"/sales?ticket_id={ticket}", empresa=self.f))[0]["id"]
+        self.pede_ok(self.f, "PATCH", f"/sales/{venda}", {"contract_id": contrato})
+        return venda
+
+    def confere_valor(self, entregue, valor=VALOR):
+        c = self.api("GET", f"/contracts/{self.contrato_valor}", empresa=self.f)
+        veio = c["quantity"], c["agreed_value"], c["delivered_value"], c["missing_value"]
+        certo = None, valor, entregue, valor - entregue
+        return [] if veio == certo else [f"(sacas, valor, entregue, falta): {veio}, e não {certo}"]
+
+    def nova_valor(self):
+        self.por_valor = self.venda_de_sorgo(
+            pricing="fixed", price_per_sack=SACA_FIXA, payment_modality="on_delivery", agreed_value=VALOR)
+        self.contrato_valor = self.api("POST", "/contracts", self.por_valor, empresa=self.f)["id"]
+        self.carga_do_contrato("MNO4P34", 27_000, self.contrato_valor)
+        self.confere(GRUPOS["CONTRACTS_BY_VALUE_OPEN"][1][0], self.confere_valor(200 * SACA_FIXA),
+                     "12 t: 200 sacas, R$ 26.000,00 de R$ 50.000,00")
+
+    def volta_valor(self):
+        erros, caminho = self.confere_valor(200 * SACA_FIXA), f"/contracts/{self.contrato_valor}"
+        erros += self.recusado("cadastro", "contract_by_value_unavailable",
+                               lambda: self.pede(self.f, "POST", "/contracts", self.por_valor))
+        erros += self.recusado("alteração", "contract_by_value_unavailable",
+                               lambda: self.pede(self.f, "PATCH", caminho, {"notes": "Observação inventada"}))
+        self.carga_do_contrato("MNO5P34", 21_000, self.contrato_valor)
+        self.confere(GRUPOS["CONTRACTS_BY_VALUE_OPEN"][1][1], erros + self.confere_valor(300 * SACA_FIXA),
+                     "mesmos números; com mais 6 t, R$ 39.000,00; cadastro e alteração recusados")
+
+    def ida_valor(self):
+        erros, novo = self.confere_valor(300 * SACA_FIXA), VALOR + 100_000
+        self.pede_ok(self.f, "PATCH", f"/contracts/{self.contrato_valor}", {"agreed_value": novo})
+        self.confere(GRUPOS["CONTRACTS_BY_VALUE_OPEN"][1][2], erros + self.confere_valor(300 * SACA_FIXA, novo),
+                     "R$ 39.000,00 entregues; valor alterado para R$ 51.000,00")
+
+    # ---------- "Quantidade ou valor" no formulario ----------
+
+    def imprime(self):
+        veio = self.pede_ok(self.f, "POST", f"/printable-forms/templates/{self.formulario}/issue-preview", {
+            "template_version": 1, "record_id": self.contrato_valor, "free_values": {}})["data"]
+        certo = veio["page_count"] == 1 and not (veio["missing"] or veio["invalid"] or veio["too_long"])
+        return [] if certo else [f"páginas {veio['page_count']}, falta {veio['missing']}, inválido {veio['invalid']}"]
+
+    def nova_formulario(self):
+        f, caminho = self.f, "/printable-forms/templates"
+        self.formulario = self.api("POST", caminho, {"kind": "document", "name": "Contrato por valor inventado"},
+                                   empresa=f)["id"]
+        caminho += f"/{self.formulario}"
+
+        def versao():
+            return self.api("GET", caminho, empresa=f)["draft"]["row_version"]
+
+        self.pede_ok(f, "PUT", caminho + "/draft", {"definition": FORMULARIO, "row_version": versao()})
+        self.pede_ok(f, "POST", caminho + "/publish", {"row_version": versao()})
+        self.confere(GRUPOS["QUANTITY_OR_VALUE_OPEN"][1][0], self.imprime(), "uma página, sem nada faltando")
+
+    def volta_formulario(self):
+        self.confere(GRUPOS["QUANTITY_OR_VALUE_OPEN"][1][1], self.imprime(), "uma página, sem nada faltando")
+
+    # ---------- motivo ao desfazer um lancamento ----------
+
+    def caixa(self):
+        return self.conta_de(self.f, "Caixa inventado")
+
+    def extrato(self, mais=""):
+        return {t["id"]: t for t in self.api(
+            "GET", f"/transactions?account_id={self.caixa()}&per_page=100{mais}", empresa=self.f)}
+
+    def nova_motivo(self):
+        tarifa = self.api("POST", "/categories", {"name": "Tarifa inventada", "kind": "expense"}, empresa=self.f)["id"]
+        self.com_motivo, self.sem_motivo = (self.api("POST", "/transactions", {
+            "account_id": self.caixa(), "category_id": tarifa, "direction": "out", "amount": 10_000 * n,
+            "occurred_on": self.hoje.isoformat(), "description": f"Tarifa inventada {n}"}, empresa=self.f)["id"]
+            for n in (1, 2))
+        caminho = f"/transactions/{self.com_motivo}"
+        erros = self.recusado("desfazer sem motivo", '"field": "reason"',
+                              lambda: self.pede(self.f, "DELETE", caminho, {}))
+        self.pede_ok(self.f, "DELETE", caminho, {"reason": MOTIVO})
+        if self.extrato("&include_reversed=true")[self.com_motivo].get("reversal_reason") != MOTIVO:
+            erros.append("o motivo não ficou com o lançamento")
+        self.confere(GRUPOS["REVERSAL_REASON_REQUIRED"][1][0], erros, "422 em reason; com motivo, desfeito e guardado")
+
+    def volta_motivo(self):
+        extrato = self.extrato()
+        vivos = self.sem_motivo in extrato, self.com_motivo in extrato
+        erros = [] if vivos == (True, False) else [f"no extrato (o vivo, o desfeito): {vivos}"]
+        codigo = self.pede(self.f, "DELETE", f"/transactions/{self.sem_motivo}")[0]
+        if codigo != 200 or self.sem_motivo in self.extrato():
+            erros.append(f"desfazer sem motivo respondeu {codigo}")
+        self.confere(GRUPOS["REVERSAL_REASON_REQUIRED"][1][1], erros, "o desfeito não aparece; desfazer responde 200")
+
+    def ida_motivo(self):
+        extrato = self.extrato("&include_reversed=true")
+        veio = [extrato[i].get("reversal_reason") for i in (self.com_motivo, self.sem_motivo)]
+        self.confere(GRUPOS["REVERSAL_REASON_REQUIRED"][1][2],
+                     [] if veio == [MOTIVO, None] else [f"tem motivo: {[v is not None for v in veio]}"],
+                     "o motivo da nova; o da volta vazio")
+
+    # ---------- credito do cliente ----------
+
+    def creditos(self, campo):
+        """{credito: valor}. Na nova, `balance` e o que resta; na volta, `amount` ja e o que resta."""
+        return {c["id"]: c[campo] for c in self.api(
+            "GET", f"/titles/{self.com_credito}", empresa=self.f).get("customer_credits", [])}
+
+    def confere_restam(self, campo):
+        veio, certo = self.creditos(campo), self.restam
+        return [] if veio == certo else [f"restam {sorted(veio.values())}, e não {sorted(certo.values())}"]
+
+    def versao_da_conta(self, conta):
+        return self.api("GET", f"/titles/{conta}", empresa=self.f)["version"]
+
+    def comprovante(self, baixa, valor):
+        """O da devolucao, por SQL: no ensaio o endereco dos arquivos nao existe, e o envio nao funciona."""
+        documento, f, quem = uuid.uuid4(), self.f, self.pessoa
+        self.sql(
+            "BEGIN; INSERT INTO finance.documents (id, company_id, doc_type, created_by, created_at, updated_at, "
+            f"refund) VALUES ('{documento}', '{f}', 'comprovante', '{quem}', now(), now(), true); "
+            "INSERT INTO finance.document_versions (id, company_id, document_id, number, media, content_type, "
+            f"size_bytes, sha256, uploaded_by, uploaded_at) VALUES ('{uuid.uuid4()}', '{f}', '{documento}', 1, 'pdf', "
+            f"'application/pdf', 1, '{'0' * 64}', '{quem}', now()); "
+            "INSERT INTO finance.document_payment_proofs (document_id, company_id, doc_type, source, amount) "
+            f"VALUES ('{documento}', '{f}', 'comprovante', 'manual', {valor}); "
+            "INSERT INTO finance.document_links (id, company_id, document_id, doc_type, target, settlement_id, "
+            f"linked_by, linked_at) VALUES ('{uuid.uuid4()}', '{f}', '{documento}', 'comprovante', 'settlement', "
+            f"'{baixa}', '{quem}', now()); COMMIT;")
+        return str(documento)
+
+    def nova_credito(self):
+        f, hoje, caixa = self.f, self.hoje.isoformat(), self.caixa()
+        saida = self.movimento("exit", 3 * T, counterparty_id=self.cliente)
+        venda = self.espera(120, "a venda do crédito", lambda: self.api(
+            "GET", f"/sales?movement_id={saida}", empresa=f))[0]["id"]
+        self.pede_ok(f, "PATCH", f"/sales/{venda}", {"price_per_sack": 12_000})
+        self.vendida = self.api("GET", f"/sales/{venda}", empresa=f)["title_id"]
+        receita = next(c["id"] for c in self.api("GET", "/categories?kind=income&per_page=100", empresa=f)
+                       if c["name"] == "Receita inventada")
+        self.com_credito = self.api("POST", "/titles", {
+            "kind": "receivable", "partner_id": self.cliente, "category_id": receita, "confirm_duplicate": True,
+            "description": "Conta paga com crédito", "installments": [{"amount": 80_000, "due_on": hoje}]},
+            empresa=f)["id"]
+        baixas = []
+        for valor in (100_000, 60_000):
+            baixas.append(self.api("POST", "/settlements", {
+                "title_id": self.vendida, "version": self.versao_da_conta(self.vendida), "installment_number": 1,
+                "account_id": caixa, "amount": valor, "settled_on": hoje}, empresa=f)["id"])
+            self.pede_ok(f, "DELETE", f"/settlements/{baixas[-1]}",
+                         {"reason": MOTIVO, "to_correct": False, "keep_as_credit": True})
+        inteiros = self.creditos("balance")
+        erros = [] if sorted(inteiros.values()) == [60_000, 100_000] else [f"créditos: {sorted(inteiros.values())}"]
+        usado, devolvido = sorted(inteiros, key=inteiros.get, reverse=True)
+        self.movidos = []
+        for credito, como, corpo in (
+                (usado, "use", {"title_id": self.com_credito, "version": self.versao_da_conta(self.com_credito),
+                                "amount": 50_000}),
+                (devolvido, "return", {"account_id": caixa, "amount": 25_000, "returned_on": hoje,
+                                       "refund_document_id": self.comprovante(baixas[1], 25_000)})):
+            feito = self.pede_ok(f, "POST", f"/partner-credits/{credito}/{como}", corpo)["data"]
+            self.movidos.append((credito, feito["id"]))
+        self.restam = {usado: 50_000, devolvido: 35_000}
+        self.usos = [s["id"] for s in self.api("GET", f"/titles/{self.com_credito}", empresa=f)["settlements"]
+                     if s["offset_purpose"] == "credit_use"]
+        self.devolucoes = [i for i, t in self.extrato().items() if t["origin"] == "credit_return"]
+        erros += self.confere_restam("balance")
+        if (len(self.usos), len(self.devolucoes)) != (1, 1):
+            erros.append(f"{len(self.usos)} uso(s) na conta e {len(self.devolucoes)} devolução(ões) no extrato")
+        self.confere(GRUPOS["CUSTOMER_CREDIT_ACTIVE"][1][0], erros, "restam R$ 500,00 e R$ 350,00")
+
+    def volta_credito(self):
+        erros = self.confere_restam("amount")
+        erros += self.recusado("desfazer o uso", "settlement_of_customer_credit", lambda: self.pede(
+            self.f, "DELETE", f"/settlements/{self.usos[0]}", {"reason": MOTIVO, "to_correct": False}))
+        erros += self.recusado("desfazer a devolução", "transaction_of_customer_credit", lambda: self.pede(
+            self.f, "DELETE", f"/transactions/{self.devolucoes[0]}"))
+        self.confere(GRUPOS["CUSTOMER_CREDIT_ACTIVE"][1][1], erros, "R$ 500,00 e R$ 350,00; as duas com 422")
+
+    def ida_credito(self):
+        erros = self.confere_restam("balance")
+        for credito, movido in self.movidos:
+            self.pede_ok(self.f, "DELETE", f"/partner-credits/{credito}/moves/{movido}", {"reason": MOTIVO})
+        inteiros = sorted(self.creditos("balance").values())
+        if inteiros != [60_000, 100_000]:
+            erros.append(f"depois de desfazer: {inteiros}")
+        self.confere(GRUPOS["CUSTOMER_CREDIT_ACTIVE"][1][2], erros, "de volta a R$ 1.000,00 e R$ 600,00")
+
+    # ---------- paginas e listas ----------
+
+    def onde_aparece(self):
+        nomes = {nome for nome, _ in self.grupos}
+        listas = ["/tickets", "/tickets?stock_status=rejected", "/stock-balances",
+                  "/stock-balances?negative=true&exclude_closed_harvests=true", "/movements", "/sales", "/contracts",
+                  "/titles", "/settlements", "/fixations", "/commissions"]
+        caminhos = [c + ("&" if "?" in c else "?") + "per_page=100" for c in listas] + ["/accounts", "/dashboard"]
+        if nomes & {"motivo", "credito"}:
+            caminhos.append(f"/transactions?account_id={self.caixa()}&per_page=100")
+        if "sorghum" in self.safras:
+            caminhos += [f"/finance/reports/{relatorio}?harvest_id={self.safras['sorghum']}"
+                         for relatorio in ("harvest-position", "contracts-totals")]
+        return caminhos + [f"/{rota}/{getattr(self, atributo)}" for rota, atributo in (
+            ("contracts", "a_fixar"), ("sales", "carga_a_fixar"), ("tickets", "esperando"), ("tickets", "negado"),
+            ("contracts", "contrato_valor"), ("printable-forms/templates", "formulario"), ("titles", "vendida"),
+            ("titles", "com_credito"))
+            if hasattr(self, atributo)]
+
+    def guarda_paginas(self):
+        self.paginas = {}
+        for caminho in self.onde_aparece():
+            codigo, self.paginas[caminho] = self.pede(self.f, "GET", caminho)
+            if codigo != 200:
+                raise Parada(f"{ID.sub('{id}', caminho)} respondeu {codigo} já na nova")
+
+    def volta_paginas(self):
+        erros = []
+        for caminho, na_nova in self.paginas.items():
+            codigo, corpo = self.pede(self.f, "GET", caminho)
+            rota = ID.sub("{id}", caminho)
+            if codigo != 200:
+                erros.append(f"{rota}: {codigo}")
+            elif campos := sorted(set(self.diferencas(corpo, na_nova))):
+                self.nota(f"na volta, {rota} difere da nova em: {'; '.join(campos[:12])}")
+        self.confere(V_PAGINAS, erros, f"{len(self.paginas)} endereços responderam 200")
+
+
+def mais_escritas():
+    rotas, modelo = r7.rotas, "/printable-forms/templates"
+    r7.ESCRITAS["nova"] += (
+        rotas("post", "/tickets/{id}/repost", "/manual-tickets/{id}/approve", "/manual-tickets/{id}/refuse",
+              "/contracts", "/fixations", "/titles", "/settlements", "/transactions", "/partner-credits/{id}/use",
+              "/partner-credits/{id}/return", modelo, modelo + "/{id}/publish", modelo + "/{id}/issue-preview")
+        + rotas("put", modelo + "/{id}/draft") + rotas("patch", "/contracts/{id}")
+        + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}",
+                "/partner-credits/{id}/moves/{move_id}"))
+    r7.ESCRITAS["volta"] += (
+        rotas("post", "/tickets", "/tickets/{id}/repost", "/manual-tickets", "/movements", "/contracts", "/fixations",
+              modelo + "/{id}/issue-preview")
+        + rotas("patch", "/contracts/{id}", "/sales/{id}")
+        + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}"))
+
+
+def instala_chaves():
+    """O ensaio 7 so le as chaves _ACTIVE, _OPEN e _OFFERED; estas sao lidas aqui, do servidor da nova."""
+    de_antes = r7.interruptores
+
+    def todas(linhas):
+        no_servidor = r7.git("grep", "-hE", f"const ({'|'.join(GRUPOS)})", r1.NOVA, "--", "backend").stdout
+        return de_antes(linhas) | ligadas(no_servidor)
+
+    r7.interruptores = todas
+
+
+def autoteste():
+    r8.autoteste()
+    grupos = [("fixacao", FIXACAO), *GRUPOS.values()]
+    nomes = [item for _, itens in grupos for item in itens] + [V_PAGINAS]
+    assert len(set(nomes)) == len(nomes) == 21
+    assert not set(nomes) & {*r7.ESPERAS, *r7.NOVOS, *r8.ITENS}
+    for nome, itens in grupos:
+        for fase, _ in zip(FASES, itens):
+            assert callable(getattr(Estado, f"{fase}_{nome}", None)), (fase, nome)
+    lidas = ligadas("pub const COMPANY_NEGATIVE_ACTIVE: bool = true;\nconst QUANTITY_OR_VALUE_OPEN: bool = false;\n"
+                    "pub const CUSTOMER_CREDIT_ACTIVE : bool = false;\n")
+    assert [c for c in GRUPOS if lidas[c] == "desligado"] == ["QUANTITY_OR_VALUE_OPEN", "CUSTOMER_CREDIT_ACTIVE"]
+    assert ID.sub("{id}", f"/titles/{uuid.uuid4()}?x=1") == "/titles/{id}?x=1"
+    mais_escritas()
+    assert ("post", "/tickets/{id}/repost") in r7.ESCRITAS["volta"]
+    print("autoteste 9: certo")
+
+
+if __name__ == "__main__":
+    if "--autoteste" in sys.argv:
+        autoteste()
+        sys.exit(0)
+    r8.mais_escritas()
+    mais_escritas()
+    instala_chaves()
+    r7.Estado = Estado
+    sys.exit(r7.principal())
