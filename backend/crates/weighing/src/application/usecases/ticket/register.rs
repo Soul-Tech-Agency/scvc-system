@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::events::{ActionPerformed, ScaleReviewKind};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError, root_cause};
 use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, alert_request, system_clock};
@@ -981,7 +981,7 @@ impl RegisterTicketUseCase {
             Err(error) => {
                 tracing::warn!(
                     ticket_id = %ticket.id(),
-                    %error,
+                    error = %root_cause(&error),
                     "the harvest of the new weighing date could not be read; the change is reviewed"
                 );
                 None

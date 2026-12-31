@@ -7,7 +7,7 @@ use shared_kernel::events::{
     ActionPerformed, AwaitingSummaryReason, EventEnvelope, MissingProduct,
     TicketAwaitingLinkDetected, TicketsAwaitingLinkSummarized,
 };
-use shared_kernel::{Actor, Caller, UseCaseError};
+use shared_kernel::{Actor, Caller, UseCaseError, root_cause};
 use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, system_clock};
@@ -69,7 +69,7 @@ impl DispatchAwaitingAlertsUseCase {
                     let scale_id = tried[before..].last();
                     tracing::error!(
                         ?scale_id,
-                        %error,
+                        error = %root_cause(&error),
                         "the scale's awaiting alerts could not be sent; the other scales go on"
                     );
                     failures.push(error);

@@ -4,7 +4,7 @@ use chrono::{DateTime, Days, NaiveDate, TimeZone, Utc};
 use chrono_tz::America::Sao_Paulo;
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
-use shared_kernel::{Actor, Caller, UseCaseError};
+use shared_kernel::{Actor, Caller, UseCaseError, root_cause};
 
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::application::usecases::require_system_caller;
@@ -107,7 +107,7 @@ impl SummarizeAutoReversalsUseCase {
                     tracing::error!(
                         scale_id = %digest.scale_id,
                         company_id = %digest.company_id,
-                        %error,
+                        error = %root_cause(&error),
                         "the scale's daily summary could not be recorded; the other scales go on"
                     );
                     failures.push(error.into());

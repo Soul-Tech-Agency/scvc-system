@@ -32,7 +32,7 @@ pub use clock::now;
 pub use error::{
     Detailed, DetailedStatus, DomainError, ErrorDuplicateTitle, ErrorOpenAccount,
     ErrorOverContract, PathMessage, PeriodScope, RepositoryError, RunFailures, StockShortfall,
-    UseCaseError,
+    UseCaseError, root_cause,
 };
 pub use pagination::{Page, PageMeta, PageRequest};
 #[cfg(feature = "postgres")]
