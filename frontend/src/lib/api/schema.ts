@@ -9336,7 +9336,7 @@ export interface components {
             upload_id?: string | null;
         };
         AttachInvoiceBody: {
-            data: components["schemas"]["InvoiceData"];
+            data: components["schemas"]["AttachedInvoiceData"];
             /**
              * @example [
              *       "fields"
@@ -9433,6 +9433,10 @@ export interface components {
              * @description The file sent in parts with the purpose `tasks_task_file`.
              */
             upload_id: string;
+        };
+        AttachedInvoiceData: components["schemas"]["InvoiceData"] | {
+            /** Format: uuid */
+            id: string;
         };
         AttachmentBody: {
             data: components["schemas"]["AttachmentData"];
@@ -54263,7 +54267,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved */
+            /** @description A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`), and `data` has only the `id` for a caller without `invoice:read`, unless the note is as he sent it. Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved */
             200: {
                 headers: {
                     [name: string]: unknown;

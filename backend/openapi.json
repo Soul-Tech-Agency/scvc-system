@@ -35012,7 +35012,7 @@
         },
         "responses": {
           "200": {
-            "description": "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved",
+            "description": "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`), and `data` has only the `id` for a caller without `invoice:read`, unless the note is as he sent it. Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved",
             "content": {
               "application/json": {
                 "schema": {
@@ -89029,7 +89029,7 @@
         ],
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/InvoiceData"
+            "$ref": "#/components/schemas/AttachedInvoiceData"
           },
           "ignored": {
             "type": "array",
@@ -89313,6 +89313,25 @@
           }
         },
         "additionalProperties": false
+      },
+      "AttachedInvoiceData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InvoiceData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ]
       },
       "AttachmentBody": {
         "type": "object",
