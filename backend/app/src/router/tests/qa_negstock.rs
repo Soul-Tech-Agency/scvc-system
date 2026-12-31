@@ -1905,10 +1905,6 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
             json!({ "name": "Quirera", "category": "other", "unit": "kilogram" }),
         )
         .await;
-    sqlx::query("UPDATE party.companies SET kind = 'farm'")
-        .execute(&api.pool)
-        .await
-        .unwrap();
     let urea = world
         .created(
             "/products",
@@ -1926,10 +1922,6 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
             .posted(json!({ "kind": "entry", "lines": [line] }))
             .await;
     }
-    sqlx::query("UPDATE party.companies SET kind = 'grain_merchant'")
-        .execute(&api.pool)
-        .await
-        .unwrap();
     let beyond = world
         .refused_before_the_rule("9701", 25_000, ("15", "João", &joao))
         .await;
@@ -1985,7 +1977,7 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
         line(&own[0])["can_repost"],
         inventory::grain_ticket_may_go_negative(None)
     );
-    assert_eq!(line(&own[2])["repost_blocker"], "application_required");
+    assert_eq!(line(&own[2])["can_repost"], true);
 
     for (ticket, product, owner) in [
         (&beyond, &world.soy, Some(&joao)),
