@@ -265,7 +265,7 @@ function HowToFix({ movement }: { movement: Movement }) {
     movement.origin === "grain_debt" &&
     (movement.transfer_purpose === "correction" || movement.transfer_purpose === "debt_waived")
   ) {
-    const what = movement.transfer_purpose === "correction" ? "este abatimento" : "este «Não cobrar»";
+    const what = movement.transfer_purpose === "correction" ? "este abatimento" : "este «Não cobrado»";
     text = `Só o dono estorna ${what}, em Dívidas de grão, na aba Histórico.`;
     actions = [{ label: "Ver o histórico das dívidas", href: "/estoque/dividas-de-grao?aba=historico" }];
   } else if (movement.kind === "transfer" && movement.transfer_purpose === "correction") {

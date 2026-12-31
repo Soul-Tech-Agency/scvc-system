@@ -130,11 +130,11 @@ test("does not charge a grain debt, undoes it, and hides the negative balance no
   await expect(waived).toContainText("50,00");
   await checkAccessible(page);
   await picture(page, "07-divida-historico");
-  await page.getByRole("button", { name: /^Estornar o «Não cobrar»/ }).click();
-  const undo = page.getByRole("alertdialog", { name: "Estornar o «Não cobrar»" });
+  await page.getByRole("button", { name: /^Estornar o «Não cobrado»/ }).click();
+  const undo = page.getByRole("alertdialog", { name: "Estornar o «Não cobrado»" });
   await undo.getByRole("textbox", { name: "Motivo" }).fill("Lançado no produtor errado");
   await undo.getByRole("button", { name: "Estornar", exact: true }).click();
-  await expect(page.getByText("«Não cobrar» estornado. O produto voltou ao estoque da companhia.")).toBeVisible();
+  await expect(page.getByText("«Não cobrado» estornado. O produto voltou ao estoque da companhia.")).toBeVisible();
   await expect(page.getByText(/^Estornado por /).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("tab", { name: "Em aberto, 1" })).toBeVisible();
   await picture(page, "08-divida-estornada");

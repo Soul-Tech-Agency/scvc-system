@@ -209,7 +209,7 @@ describe("GrainDebtsPage: open debts", () => {
     );
     const user = userEvent.setup();
     renderPage(<GrainDebtsPage />);
-    expect(await screen.findByText("Não foi possível ver os totais.")).toBeInTheDocument();
+    expect(await screen.findByText("Não foi possível carregar os totais.")).toBeInTheDocument();
     expect(await openTable()).toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
@@ -545,8 +545,8 @@ describe("GrainDebtsPage: Não cobrar", () => {
     const reasons = serveWaiverReversal();
     renderPage(<GrainDebtsPage />, { searchParams: "?aba=historico" });
     const table = await screen.findByRole("table", { name: "Histórico das dívidas de grão" });
-    await userEvent.click(within(table).getByRole("button", { name: /^Estornar o «Não cobrar»: P1/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Estornar o «Não cobrar»" });
+    await userEvent.click(within(table).getByRole("button", { name: /^Estornar o «Não cobrado»: P1/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar o «Não cobrado»" });
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Lançado na dívida errada");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     await waitFor(() =>

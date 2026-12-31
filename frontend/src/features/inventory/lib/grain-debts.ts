@@ -25,7 +25,7 @@ export const GRAIN_DEBT_TEXTS = {
   summaryCaption: "Total por produto",
   openCaption: "Dívidas de grão em aberto",
   historyCaption: "Histórico das dívidas de grão",
-  summaryError: "Não foi possível ver os totais.",
+  summaryError: "Não foi possível carregar os totais.",
   retry: "Tentar de novo",
   openBadge: "Em aberto",
   reversedBadge: "Estornado",
@@ -79,9 +79,9 @@ export const WAIVE_TEXTS = {
   reasonRequired: "Escreva o motivo para não cobrar (pelo menos 10 caracteres).",
   pending: "Registrando...",
   undo: "Estornar",
-  undoTitle: "Estornar o «Não cobrar»",
+  undoTitle: "Estornar o «Não cobrado»",
   undoReasonRequired: "Escreva o motivo do estorno (pelo menos 10 caracteres).",
-  undoDone: "«Não cobrar» estornado. O produto voltou ao estoque da companhia.",
+  undoDone: "«Não cobrado» estornado. O produto voltou ao estoque da companhia.",
 };
 
 export const CHARGE_UNDO_TEXTS = {

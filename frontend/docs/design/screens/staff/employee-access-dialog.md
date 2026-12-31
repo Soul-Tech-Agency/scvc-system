@@ -100,7 +100,7 @@ The field takes a celular, not "e-mail ou celular": every account has a phone, a
 
 **When the member already exists** (409 `member_already_exists`, typical after a try that added the member and failed to link): the dialog finds the member by the celular in `GET /members?per_page=100` (needs `member:read`) and sends only the link. Without `member:read` the account's id is not known, so the API's message "Esta pessoa já é membro da companhia." shows under the field with the line "Peça a quem vê Membros para ligar a conta a este funcionário.", and nothing is linked.
 
-**The message of WhatsApp** (the text of the link): "Olá, {primeiro nome}! Para usar o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este celular. O código chega por WhatsApp." The employee's celular is in the link: it goes to WhatsApp, where he already is, from the manager's own device. Flagged for `security-qa` (open points).
+**The message of WhatsApp** (the text of the link): "Olá, {primeiro nome}! Para usar o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este celular. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim." The employee's celular is in the link: it goes to WhatsApp, where he already is, from the manager's own device. Flagged for `security-qa` (open points).
 
 ## States and texts
 

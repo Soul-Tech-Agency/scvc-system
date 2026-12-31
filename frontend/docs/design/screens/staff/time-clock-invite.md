@@ -20,18 +20,18 @@ Shown for an employee who still works (`status` `active`) and whose person wasn'
 - Loading: a `Skeleton`. A failed read: `ErrorAlert` with the retry, and "Dar acesso".
 - The state says the employee is linked and the employee read before says otherwise (another manager released first): the employee is read again, with a `Skeleton` meanwhile. If it fails, `ErrorAlert` with the retry.
 - The sentence of the state sits in a `role="status"` region that never leaves the page (`empty:sr-only`), so the change after an invitation is announced, the window still open included. It also describes the button "Convidar de novo": WhatsApp opens over the page, and who comes back to that button hears the state.
-- The phone never breaks across lines: its space is a non-breaking one, here and in "Liberar o ponto".
+- The phone never breaks across lines: its space is a non-breaking one, here, in "Liberar o ponto", and in the hint of the invitation.
 - After a release the member is added some moments later: the section already shows "Pronto" and reads the employee every 2 seconds, at most 10 times, instead of warning that the account left the company.
 
 ## Convidar {nome} para bater o ponto
 
 `Dialog`, `sm:max-w-lg`. Text: "Abrimos o seu WhatsApp com a mensagem pronta. É você quem envia."
 
-- Field "Celular do funcionário" (`PhoneInput`, autofocus), filled with the phone of the last invitation or, without one, the partner's (needs `partner:read`). Validation as in "Dar acesso".
+- Field "Celular do funcionário" (`PhoneInput`, autofocus), filled with the partner's phone (needs `partner:read`) or, without it, the one of the last invitation. When the two differ, the hint under the field says "O último convite foi para o celular {celular}, diferente do que está no cadastro." (**proposed**), until that phone is the typed one: the register is what people correct after a wrong invitation, and the API doesn't say when it changed. Validation as in "Dar acesso".
 - A phone different from the register: `Alert` `warning`, "Este celular é diferente do que está no cadastro de {nome}. Confira antes de enviar. O cadastro não muda." It doesn't block. Without `partner:read` the register's phone isn't known, so there is no warning.
 - "Abrir o WhatsApp": an empty tab opens on the tap, the invitation is saved, and the tab goes to `https://wa.me/55{número}?text=…` without an `opener`. If saving fails, the tab closes, the API's message shows in the dialog, and the focus goes back to the button. If the browser blocks the tab, the button becomes a link with the same text, with the focus, and an `Alert` `warning` above it: "O navegador bloqueou o WhatsApp. Toque no botão para abrir." The field keeps the phone, read-only, and "Cancelar" becomes "Fechar": the invitation is already saved.
 - Saving stops waiting after 15 seconds, with the timeout message, and the tab closes. While it saves, the dialog doesn't close.
-- The message: "Olá, {primeiro nome}! Para bater o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este número. O código chega por WhatsApp. Quando terminar, me avise."
+- The message: "Olá, {primeiro nome}! Para bater o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este número. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim. Quando terminar, me avise."
 
 ## Liberar o ponto para {nome}?
 

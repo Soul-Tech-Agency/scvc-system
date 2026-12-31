@@ -8,7 +8,7 @@ import { PendingButton } from "@/components/shared/pending-button";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
-import { formatCalendarDate, formatDate, formatPhone } from "@/lib/formatters";
+import { formatCalendarDate, formatDate } from "@/lib/formatters";
 
 import type { Employee } from "../api/employees";
 import {
@@ -21,7 +21,7 @@ import {
   type ShownAccount,
   type TimeClockAccess,
 } from "../api/time-clock-access";
-import { nameOf } from "../lib/labels";
+import { nameOf, phoneText } from "../lib/labels";
 import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 import { TimeClockInviteDialog } from "./time-clock-invite-dialog";
 
@@ -29,10 +29,6 @@ const REFERENCE_MS = 10 * 60_000;
 const NAME_EXPIRED = "O tempo para confirmar acabou. Toque em «Liberar o ponto» de novo.";
 
 const BUTTON = "max-sm:w-full";
-
-function phoneText(phone: string | null | undefined): string {
-  return formatPhone(phone).replaceAll(" ", "\u00a0");
-}
 
 export function readyText(phone: string | null | undefined, readyFrom: string | null): string {
   const start = readyFrom ? `Pronto a partir de ${formatCalendarDate(readyFrom)}` : "Pronto para bater ponto";

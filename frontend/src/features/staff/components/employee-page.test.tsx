@@ -465,7 +465,7 @@ describe("whatsAppHref", () => {
     const href = whatsAppHref("+5514999999999", "José da Silva", "Cerealista Boa Safra", "https://app.example/cadastro");
     expect(href.startsWith("https://wa.me/5514999999999?text=")).toBe(true);
     expect(decodeURIComponent(href.split("text=")[1] ?? "")).toBe(
-      "Olá, José! Para usar o ponto da Cerealista Boa Safra no celular, abra https://app.example/cadastro, toque em «Criar conta» e use este celular. O código chega por WhatsApp.",
+      "Olá, José! Para usar o ponto da Cerealista Boa Safra no celular, abra https://app.example/cadastro, toque em «Criar conta» e use este celular. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim.",
     );
   });
 });
