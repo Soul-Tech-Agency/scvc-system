@@ -34905,7 +34905,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `"[restricted]"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `"[restricted]"` for every reader */
+            /** @description The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `"[restricted]"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34977,7 +34977,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `"[restricted]"` for every reader */
+            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -50969,7 +50969,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `integration_key:create`, or a permission the member does not hold; or `ticket:create` given by who does not have `manual_ticket:manage`, whose `message` says why: a ticket sent by a key never waits for approval (`forbidden`) */
+            /** @description Missing `integration_key:create`, or a permission the member does not hold; or `ticket:create` given by who does not have `manual_ticket:manage`, whose `message` says why: a ticket sent by a key never waits for approval; or permissions that show each person's pay, given by who does not see it, whose `message` says why too (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -51217,7 +51217,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `integration_key:update`, or a permission of the key the member does not hold; or `ticket:create` added by who does not have `manual_ticket:manage`, with the `message` of the creation: a key that already had it can still be renamed and narrowed (`forbidden`) */
+            /** @description Missing `integration_key:update`, or a permission of the key the member does not hold; or `ticket:create` added by who does not have `manual_ticket:manage`, with the `message` of the creation: a key that already had it can still be renamed and narrowed; or permissions that start to show each person's pay, left by who does not see it, whose `message` says why too (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56283,7 +56283,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `member:create`, granting a permission the caller lacks, or adding an owner without being one (`forbidden`) */
+            /** @description Missing `member:create`, granting a permission the caller lacks, or adding an owner without being one; or permissions that show each person's pay, given by who does not see it, whose `message` says why (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56549,7 +56549,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `member:update`, granting a permission the caller lacks, or changing or making an owner without being one (`forbidden`) */
+            /** @description Missing `member:update`, granting a permission the caller lacks, or changing or making an owner without being one; or permissions that start to show each person's pay, left by who does not see it, the member included, whose `message` says why (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -85438,7 +85438,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What is linked to the ticket now: its NF-e, sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read` */
+            /** @description What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read` */
             200: {
                 headers: {
                     [name: string]: unknown;

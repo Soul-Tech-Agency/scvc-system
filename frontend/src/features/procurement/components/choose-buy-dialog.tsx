@@ -34,10 +34,11 @@ import {
   fetchStoreNames,
   useBuy,
   useChooseStore,
+  type Bought,
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
-import { launchHref, suggestedKind } from "../lib/expense";
+import { boughtText, launchHref, suggestedKind } from "../lib/expense";
 import { approvalFromLine } from "../lib/status-block";
 import { cheaperText, cheapestQuotes, joinNames, perUnit, requestSummary, LONG_TEXT_MAX, TEXT_MAX } from "../lib/labels";
 import { useFrozenRequest } from "../lib/use-frozen-request";
@@ -125,8 +126,14 @@ const BILL_FAILURES = {
   missing: "a conta não foi criada",
   unknown: "não foi possível saber se a conta foi criada",
 };
+const ALREADY_LAUNCHED = "Compra marcada. O pedido já tem despesa lançada, e nenhuma conta nova foi criada.";
 const SEND_LABEL = "Enviar para aprovação";
 const FREE_TITLE = "Compra sem cotação";
+
+function otherPurchaseText(request: PurchaseRequest): string {
+  const reason = "A conta não foi criada, porque a compra marcada no pedido é outra";
+  return `${[reason, boughtText(request)].filter(Boolean).join(": ")}.`;
+}
 
 export function buyTitle(request: PurchaseRequest, quote: Quote | null, face: BuyFace): string {
   if (face === "buy-free") return "Marcar compra sem cotação";
@@ -203,7 +210,7 @@ function BuyForm({
   approvalFrom: number | null;
   defaultBuyer: string;
   renderCategory: RenderCategory | undefined;
-  onDone: (saved: PurchaseRequest) => void;
+  onDone: (saved: PurchaseRequest, bill: Bought["bill"]) => void;
   onClose: () => void;
   onRefresh: () => void;
 }) {
@@ -240,6 +247,7 @@ function BuyForm({
   });
   const face = faceFor(openedFace, approvalFrom, typedAmount);
   const value = isFree(face) ? (typeof typedAmount === "number" ? typedAmount : null) : amountOf(request, quote, face);
+  const store = isFree(face) ? typedStore.trim() : storeOf(request, quote, face);
 
   useEffect(() => {
     if (reason) form.setFocus("reason");
@@ -264,21 +272,27 @@ function BuyForm({
           ...(values.bought_on !== today ? { bought_on: values.bought_on } : {}),
           bought_by: values.bought_by.trim(),
           version: request.version,
-          bill: billable && value !== null && partner_id !== "" ? { partner_id, category_id, due_on, amount: value } : null,
+          bill:
+            billable && value !== null && partner_id !== ""
+              ? { partner_id, category_id, due_on, amount: value, store_name: store }
+              : null,
         });
+        const launch = { action: { label: "Lançar despesa", onClick: () => router.push(launchHref("title", request.id)) } };
         if (bought.bill === "missing" || bought.bill === "unknown") {
-          notify.error(`A compra foi marcada, mas ${BILL_FAILURES[bought.bill]}: ${errorMessage(bought.refusal)}`, {
-            action: { label: "Lançar despesa", onClick: () => router.push(launchHref("title", request.id)) },
-          });
+          notify.error(`A compra foi marcada, mas ${BILL_FAILURES[bought.bill]}: ${errorMessage(bought.refusal)}`, launch);
+        } else if (bought.bill === "other_purchase") {
+          notify.error(otherPurchaseText(bought.request), bought.request.pending_expense ? launch : {});
+        } else if (bought.bill === "launched") {
+          notify.info(ALREADY_LAUNCHED);
         } else {
           notify.success(bought.bill ? "Compra marcada e conta criada." : "Compra marcada.");
         }
-        onDone(bought.request);
+        onDone(bought.request, bought.bill);
         return;
       }
       const saved = await choose.mutateAsync({ ...target, ...why, version: request.version });
       notify.success(request.task ? "Enviado para aprovação." : `Loja escolhida. ${noticeSentence(canApprove)}`);
-      onDone(saved);
+      onDone(saved, null);
     });
   };
 
@@ -389,7 +403,7 @@ function BuyForm({
         </div>
       ) : null}
       {renderCategory && billable && isBuy(face) ? (
-        <BillFields storeName={isFree(face) ? typedStore.trim() : storeOf(request, quote, face)} renderCategory={renderCategory} />
+        <BillFields storeName={store} renderCategory={renderCategory} />
       ) : null}
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         {isFree(face) && isBuy(face) ? <p>Sem cotação: não há preço de outras lojas para comparar.</p> : null}
@@ -428,7 +442,7 @@ export function ChooseBuyDialog({
   open: boolean;
   renderCategory?: RenderCategory;
   onOpenChange: (open: boolean) => void;
-  onDone?: (saved: PurchaseRequest) => void;
+  onDone?: (saved: PurchaseRequest, bill: Bought["bill"]) => void;
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
@@ -461,9 +475,9 @@ export function ChooseBuyDialog({
               close();
               onRefresh();
             }}
-            onDone={(saved) => {
+            onDone={(saved, bill) => {
               close();
-              onDone?.(saved);
+              onDone?.(saved, bill);
             }}
           />
         ) : null}

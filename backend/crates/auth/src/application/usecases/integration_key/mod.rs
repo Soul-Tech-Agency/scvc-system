@@ -44,7 +44,7 @@ fn permissions_from(
 /// The member holds every permission of the key and everything they imply (#158). Sending tickets
 /// asks for more, because a key's ticket never waits for approval: only who approves gives it.
 /// `previous` is the key before the change, so a key that already sends them can still be renamed
-/// or narrowed by who doesn't.
+/// or narrowed by who doesn't, and one that already showed the pay by who doesn't see it.
 fn require_held(
     actor: &Actor,
     previous: Option<&IntegrationKey>,
@@ -57,6 +57,7 @@ fn require_held(
     {
         return Err(UseCaseError::Forbidden("integration_key:permissions"));
     }
+    actor.require_pay_to_open(previous.map(IntegrationKey::permissions), key.permissions())?;
     if sends_tickets(key) && !previous.is_some_and(sends_tickets) && !actor.has(APPROVE_TICKETS) {
         return Err(UseCaseError::ForbiddenBecause {
             permission: APPROVE_TICKETS,

@@ -311,7 +311,7 @@ impl Assistant {
                 "kind": company["data"]["kind"],
             },
             "connection": { "id": identity.connection_id, "scope": identity.scope },
-            "permissions": company["data"]["membership"]["permissions"],
+            "permissions": company["data"]["membership"]["effective_permissions"],
         }))
     }
 

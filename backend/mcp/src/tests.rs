@@ -514,7 +514,7 @@ async fn list_read_operations_follows_the_permissions_and_company_kind() {
 }
 
 #[tokio::test]
-async fn the_lists_follow_what_a_permission_brings_too() {
+async fn the_lists_and_whoami_follow_what_a_permission_brings_too() {
     let server = server_with(|resource| {
         Router::new()
             .route(
@@ -536,6 +536,17 @@ async fn the_lists_follow_what_a_permission_brings_too() {
     assert!(!is_error, "{text}");
     assert!(text.contains("\"finance_title_list\""), "{text}");
     assert!(!text.contains("\"party_partner_list\""), "{text}");
+
+    let (is_error, text) = server
+        .call("whoami", json!({ "company_id": COMPANY }))
+        .await;
+
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        body["permissions"],
+        json!(["title:read", "title_without_salary:read"])
+    );
 }
 
 #[tokio::test]

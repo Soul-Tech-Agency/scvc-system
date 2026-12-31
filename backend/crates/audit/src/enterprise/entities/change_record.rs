@@ -213,6 +213,12 @@ impl ChangeRecord {
         self.replace_personal_values(RESTRICTED);
     }
 
+    pub fn restrict_values(&mut self, paths: &[&str]) {
+        for path in paths {
+            replace_value([&mut self.before, &mut self.after], path, RESTRICTED);
+        }
+    }
+
     pub fn restrict_other_companies_lines(&mut self) {
         for state in [&mut self.before, &mut self.after].into_iter().flatten() {
             restrict_other_companies(state, self.company_id);
@@ -221,11 +227,7 @@ impl ChangeRecord {
 
     fn replace_personal_values(&mut self, marker: &str) {
         for path in &self.personal_fields {
-            for state in [&mut self.before, &mut self.after].into_iter().flatten() {
-                if let Some(value) = state.pointer_mut(path).filter(|value| !value.is_null()) {
-                    *value = Value::String(marker.to_string());
-                }
-            }
+            replace_value([&mut self.before, &mut self.after], path, marker);
         }
     }
 
@@ -236,6 +238,14 @@ impl ChangeRecord {
         self.before = None;
         self.after = None;
         true
+    }
+}
+
+fn replace_value(states: [&mut Option<Value>; 2], path: &str, marker: &str) {
+    for state in states.into_iter().flatten() {
+        if let Some(value) = state.pointer_mut(path).filter(|value| !value.is_null()) {
+            *value = Value::String(marker.to_string());
+        }
     }
 }
 

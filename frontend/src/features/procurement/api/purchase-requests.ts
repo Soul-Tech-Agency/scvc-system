@@ -26,8 +26,12 @@ export type MarkBody = components["schemas"]["MarkBody"];
 export type BuyBody = components["schemas"]["BuyBody"];
 export type DecisionBody = components["schemas"]["DecisionBody"];
 
-export type PurchaseBill = { partner_id: string; category_id: string; due_on: string; amount: number };
-export type Bought = { request: PurchaseRequest; bill: "created" | "missing" | "unknown" | null; refusal?: unknown };
+export type PurchaseBill = { partner_id: string; category_id: string; due_on: string; amount: number; store_name: string };
+export type Bought = {
+  request: PurchaseRequest;
+  bill: "created" | "launched" | "missing" | "other_purchase" | "unknown" | null;
+  refusal?: unknown;
+};
 
 export type ProcurementSettings = components["schemas"]["ProcurementSettingsData"];
 
@@ -250,22 +254,29 @@ export function useChooseStore(id: string) {
 
 const EXPENSE_READS = 12;
 const EXPENSE_READ_INTERVAL_MS = 500;
+const REREAD_LIMIT_MS = 3_000;
+
+const reread = (id: string) => fetchPurchaseRequest(id, AbortSignal.timeout(REREAD_LIMIT_MS));
 
 async function readUntilExpense(id: string): Promise<PurchaseRequest | null> {
   let request: PurchaseRequest | null = null;
   for (let read = 0; read < EXPENSE_READS; read += 1) {
     if (read > 0) await new Promise((resolve) => setTimeout(resolve, EXPENSE_READ_INTERVAL_MS));
-    request = await fetchPurchaseRequest(id).catch(() => request);
+    request = await reread(id).catch(() => request);
     if (request?.pending_expense === false) return request;
   }
   return request;
 }
 
-async function registerBill(request: PurchaseRequest, { due_on, amount, ...bill }: PurchaseBill): Promise<void> {
+async function registerBill(
+  request: PurchaseRequest,
+  { partner_id, category_id, due_on, amount }: PurchaseBill,
+): Promise<void> {
   await api.POST("/titles", {
     body: {
-      ...bill,
       kind: "payable",
+      partner_id,
+      category_id,
       description: expenseDescription(request),
       installments: [{ due_on, amount: request.choice?.amount ?? amount }],
       purchase_request_id: request.id,
@@ -288,31 +299,46 @@ async function createBill(request: PurchaseRequest, bill: PurchaseBill): Promise
   return { request: (await readUntilExpense(request.id)) ?? request, bill: "created" };
 }
 
-function isBoughtAsSent({ status, bought, choice }: PurchaseRequest, sent: BuyBody): boolean {
+function isBoughtAsSent({ status, bought }: PurchaseRequest, sent: BuyBody): boolean {
   return (
     status === "bought" &&
     bought?.bought_by === sent.bought_by &&
-    bought?.bought_on === (sent.bought_on ?? todayInBrasilia()) &&
-    (!sent.quote_id || choice?.quote_id === sent.quote_id) &&
-    (!sent.store_name || (choice?.store_name === sent.store_name && choice.amount === sent.amount))
+    bought?.bought_on === (sent.bought_on ?? todayInBrasilia())
   );
+}
+
+function isBoughtAsShown({ choice }: PurchaseRequest, { quote_id }: BuyBody, shown: PurchaseBill): boolean {
+  return (
+    choice?.store_name === shown.store_name &&
+    choice.amount === shown.amount &&
+    (!quote_id || choice.quote_id === quote_id)
+  );
+}
+
+async function buy(id: string, body: BuyBody): Promise<PurchaseRequest> {
+  return dataOf(await api.POST("/purchase-requests/{id}/buy", { params: { path: { id } }, body })).data;
+}
+
+async function buyWithBill(id: string, body: BuyBody, bill: PurchaseBill): Promise<Bought> {
+  let request: PurchaseRequest;
+  try {
+    request = await buy(id, body);
+  } catch (error) {
+    const current = await reread(id).catch(() => null);
+    if (!current?.choice || !isBoughtAsSent(current, body)) throw error;
+    if (!isBoughtAsShown(current, body, bill)) return { request: current, bill: "other_purchase" };
+    if (!current.pending_expense) return { request: current, bill: "launched" };
+    request = current;
+  }
+  return createBill(request, bill);
 }
 
 export function useBuy(id: string) {
   const queryClient = useQueryClient();
   const save = useSaveRequest();
   return useMutation({
-    mutationFn: async ({ bill, ...body }: BuyBody & { bill: PurchaseBill | null }): Promise<Bought> => {
-      const request = await api.POST("/purchase-requests/{id}/buy", { params: { path: { id } }, body }).then(
-        (result) => dataOf(result).data,
-        async (error: unknown) => {
-          const current = bill ? await fetchPurchaseRequest(id).catch(() => null) : null;
-          if (!current || !isBoughtAsSent(current, body)) throw error;
-          return current;
-        },
-      );
-      return bill ? createBill(request, bill) : { request, bill: null };
-    },
+    mutationFn: async ({ bill, ...body }: BuyBody & { bill: PurchaseBill | null }): Promise<Bought> =>
+      bill ? buyWithBill(id, body, bill) : { request: await buy(id, body), bill: null },
     onSuccess: ({ request, bill, refusal }) => {
       const saved = save(request);
       if (bill) {

@@ -24,8 +24,11 @@ The page decides the face from the request's status, whether it has quotes, and 
 - **Who:** `title:create`, with `purchase_request:read`, `partner:read` and `category:read` (the fields and the reread need them). Without one of them the window is the one above, without the block.
 - **What:** the group "Conta a pagar (opcional)", after the other fields, with "Fornecedor", "Categoria" and "Vencimento" empty. The three are optional together: all or none. Nothing is guessed from the store, which is a name typed by hand; "Fornecedor" only opens searching it. The block is the one exception to the four fields of a dialog (6.4).
 - **It creates** one conta a pagar of one installment, of the value bought, with the description of "Lançar despesa" (`expense-from-request.md`). Several installments, card, or already paid: "Lançar despesa".
+- **It says what this bill doesn't do**, with the words of the request's page and of the bill's form: an item typed by hand doesn't enter the stock, and, on a farm, the bill has no talhão. Both are for "Lançar despesa", after marking.
 - **The purchase never waits for the bill.** They are two calls, `buy` and then `POST /titles`; a refused bill leaves the request Comprado, in "Falta lançar".
-- **A connection that falls is never read as a refusal.** In `buy`, with the three filled, the window reads the request again and goes on to the bill when it is bought exactly as sent (store, value, date and who bought). In the bill, it reads the request until the expense is there (12 times, half a second apart) before saying that the bill is missing. The same reading follows a bill that was saved, so the page already shows the expense.
+- **A connection that falls is never read as a refusal.** In `buy`, with the three filled, the window reads the request again and goes on to the bill when it is bought as sent (date and who bought) and as the window shows (store, value and quote). In the bill, it reads the request until the expense is there (12 times, half a second apart) before saying that the bill is missing. The same reading follows a bill that was saved, so the page already shows the expense. Each of these readings is given up after 3 seconds.
+- **An old window never makes the bill of another purchase.** The same person may have undone the purchase and marked another one the same day, on another device: with another store, value or quote, no bill is sent. A request that already has its expense gets no second bill either.
+- **When finance is slow** and the readings end before the expense is there, the request's page waits for it (`purchase-request.md`, "Just launched"), instead of saying that the expense is missing. The list and the task show it at their next reading.
 - The lists are read again only after the bill, so the bell doesn't announce "Falta lançar" for a bill that is being created.
 
 ```
@@ -34,7 +37,9 @@ The page decides the face from the request's status, whether it has quotes, and 
 |                                                              |
 | Conta a pagar (opcional)                                     |
 | Com os três preenchidos, a conta é criada junto. Sem eles, o |
-| financeiro é avisado para lançar.                            |
+| financeiro é avisado para lançar. Se o item entra no         |
+| estoque, deixe os três em branco e, depois de marcar, use    |
+| “Lançar despesa”.                                            |
 | Fornecedor                                                   |
 | [ Loja Exemplo Ltda                                     v ]  |
 | Categoria                      Vencimento                    |
@@ -44,6 +49,8 @@ The page decides the face from the request's status, whether it has quotes, and 
 | Ao marcar, o pedido passa para Comprado e a conta a pagar de |
 | R$ 410,00 é criada junto.                                    |
 ```
+
+On a farm: "Se o item entra no estoque, ou a despesa é só de um talhão, deixe os três em branco e, depois de marcar, use “Lançar despesa”."
 
 The last sentence is the one of today until the three are filled with a valid date and the value is known. "Deixar os três em branco" is there while one of them is filled: a chosen category can't be emptied in its own field.
 
@@ -187,6 +194,8 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 | One or two of the bill's fields filled | "Preencha, ou deixe os três em branco." under each empty one; nothing is saved, the purchase included |
 | The bill refused (closed month, a payroll category, an equal bill, another person's expense saved meanwhile, no permission) or not saved because the connection fell | the dialog closes and the request is Comprado, in "Falta lançar"; error toast "A compra foi marcada, mas a conta não foi criada: {API's message}" with the button "Lançar despesa" (`/financeiro/contas-a-pagar/nova?pedido={id}`), where an equal bill is confirmed |
 | The connection fell and the request can't be read again either | the same, with "A compra foi marcada, mas não foi possível saber se a conta foi criada: {message}" |
+| The purchase wasn't saved now, because the same person had already marked it on the same day, in another store, for another value or by another quote | the dialog closes and the page shows the purchase that is there; no bill is sent; error toast "A conta não foi criada, porque a compra marcada no pedido é outra: Loja Dois, cotação de R$ 380,00." ("Loja Dois, R$ 380,00, sem cotação" for a typed one) with "Lançar despesa", or without it when that purchase already has its expense |
+| The same purchase was already marked and already has its expense (another tab) | the dialog closes; no bill is sent; toast "Compra marcada. O pedido já tem despesa lançada, e nenhuma conta nova foi criada." |
 | Success | the toasts above |
 
 ## Responsive
@@ -216,7 +225,7 @@ As under Layout. The footer stacks below 640 px (6.4). The date field opens the 
 | AC-8c (approval on, no quotes: Aguardando aprovação; approved; another store or value: `choice_not_approved`; "Desfazer escolha" back to Aguardando) | "Escolher loja sem cotação"; "loja aprovada" |
 | AC-11a (the notice to the approvers, except whoever chose) | the notice sentence |
 | #181 AC-1 to AC-5 (the three fields, empty; all or none; not for who can't create bills) | "The bill in the same window"; Fields |
-| #181 AC-6, AC-7 (a refused bill leaves the purchase; the connection falls; pressed twice) | the bill's states; the rereads |
+| #181 AC-6, AC-7 (a refused bill leaves the purchase; the connection falls; pressed twice; never the bill of another purchase) | the bill's states; the rereads |
 | #181 AC-8 (undoing a purchase with a bill) | as today: `cancel-and-undo-dialogs.md` |
 | #181 AC-9 (the list, the request's page and a task; never when only choosing) | "Where" |
 
