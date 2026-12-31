@@ -432,7 +432,7 @@ function LaunchedNotice({ form, movedFrom }: { form: PaymentForm; movedFrom: str
   });
   const lines: string[] = [];
   if (kind === "advance" && split.data) {
-    if (!split.isPlaceholderData) lines.push(advanceSplitNotice(split.data));
+    if (!split.isPlaceholderData && !split.isFetching) lines.push(advanceSplitNotice(split.data));
   } else if (kind === "advance") {
     if (launched.data === "canceled") lines.push(advanceDeductedNotice(month));
     if (launched.data === "warning") lines.push(advanceByHandNotice(month, typeof amount === "number" ? amount : null));
