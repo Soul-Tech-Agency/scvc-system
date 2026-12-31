@@ -580,6 +580,28 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
       },
     );
 
+    it("asks nothing of who reads bills but not commissions, and sends the change without a choice", async () => {
+      const patches = editSetup(paid({ rate: { kind: "per_sack", value: 10 } }));
+      renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />, {
+        membership: restrictedTo(
+          "contract:read",
+          "contract:update",
+          "harvest:read",
+          "product:read",
+          "partner:read",
+          "title:read",
+        ),
+      });
+      expect(await screen.findByText(/^Você não vê as comissões nem os pagamentos do corretor\./)).toBeInTheDocument();
+      await replaceWithMarcos();
+
+      await waitFor(() =>
+        expect(patches).toEqual([
+          { brokerage: { broker_id: MARCOS_ID, rate: { kind: "per_sack", value: 10 }, due_on: "2026-06-30" } },
+        ]),
+      );
+    });
+
     it.each([
       ["keeps", "O corretor fica com no mínimo o que já recebeu e no máximo o valor combinado."],
       ["passes", "Só dá para passar ao novo corretor o que o atual deixa de receber."],

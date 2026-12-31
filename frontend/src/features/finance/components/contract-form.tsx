@@ -1503,7 +1503,8 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
       rateKind: valid.brokerage?.rate.kind ?? "per_sack",
     });
     const body = contractChanges(current, valid, locks, { dateLocked });
-    const paid = current.brokerage?.title_has_settlements && current.brokerage.title_id && canReadTitles;
+    const mayChoose = canReadTitles && canReadCommissions;
+    const paid = current.brokerage?.title_has_settlements && current.brokerage.title_id && mayChoose;
     const replacing = Boolean(body.brokerage?.broker_id && body.brokerage.broker_id !== current.brokerage?.broker_id);
     const choice = body.brokerage && current.brokerage ? brokerChoice(current.brokerage, body.brokerage) : null;
     if (body.brokerage && choice) {
@@ -1530,7 +1531,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
         await update.mutateAsync(body);
       } catch (failure) {
         const newDueOn = replacing && body.brokerage?.applies_to !== "unpaid" ? body.brokerage?.due_on : null;
-        const error = brokerRefusal(failure, { mayChoose: canReadTitles && canReadCommissions, newDueOn });
+        const error = brokerRefusal(failure, { mayChoose, newDueOn });
         if (needsPickerRefresh(error)) refreshPickers();
         if (body.barter) refreshBarter();
         if (isApiError(error) && BLOCKING_CODES.includes(error.code)) setBlocking(error.message);

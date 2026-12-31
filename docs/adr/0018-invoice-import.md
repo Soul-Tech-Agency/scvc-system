@@ -2074,3 +2074,13 @@ This section rules over G-7's table shape.
   - the job test also covers an `invoice:create`-only key, whose open batch stays `open`;
   - Torno's assertion `without_right = ["invoice:create"] -> false` is inverted.
 - Nothing changes in routes, OpenAPI, the catalogue, the frontend or the migrations.
+
+## Note 4 (2026-12-31): the link suggestion is on (backlog #182)
+
+Decision 7 was built except for its adapter, which answered no match. The adapter now reads `finance::find_matching_operations`, and [note-operation-suggestion](../product/features/note-operation-suggestion.md) settles the rule. What changes here:
+
+- **No bills (changes Decision 7).** A note can't be linked to one: `operation_ids(title)` is not integrated. So `fiscal` asks for none, and a bill is neither suggested nor counted.
+- **30 days (replaces L12's window for the suggestion).** Only what is up to 30 days before or after the note's date counts, as in the warning of an equal bill. `fiscal` drops the rest; the query has no window yet.
+- **The permission comes after counting (changes M3).** Each kind asks for its own: `purchase:read`, `input_purchase:read`, `freight:read`, `sale:read`. Filtering first would turn two matches into one, and suggest it as if it were the only one. When the only match can't be read there is no suggestion, with no generic text and no count.
+- **A full answer suggests nothing.** With `MAX_MATCHES` (20) operations that near, `finance` may have left others out.
+- **None once the note made an account** from its duplicatas: the link would answer 422 `invoice_has_title`. A page of the import still makes one search (Amendment 3, A4), plus one read of the account per suggested row that already has a note, at most 100, until `finance` answers for many notes at once.

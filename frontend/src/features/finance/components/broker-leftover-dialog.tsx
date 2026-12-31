@@ -6,12 +6,12 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { errorMessage } from "@/lib/api/api-error";
+import { ApiError, errorMessage } from "@/lib/api/api-error";
 import { formatMoney } from "@/lib/formatters";
 
 import { useCommissions } from "../api/commissions";
 import type { ContractBrokerage } from "../api/contracts";
-import { titleQueryOptions } from "../api/titles";
+import { titleQueryOptions, type TitleWithPaymentAccount } from "../api/titles";
 import { LEFTOVER_BY_RATE_OFFERED } from "../lib/brokerage";
 
 export const LEFTOVER_TEXTS = {
@@ -26,6 +26,7 @@ export const LEFTOVER_TEXTS = {
   nextLoads: "O corretor novo recebe a comissão dele nas cargas com data a partir de hoje.",
   reason: "Motivo",
   reasonRequired: "Informe o motivo.",
+  changed: "O valor que falta mudou enquanto você escolhia. Confira e continue.",
   confirm: "Continuar",
 };
 
@@ -49,6 +50,10 @@ export function choosesLeftover(brokerage: ContractBrokerage): boolean {
 
 export type Leftover = { keeps: number; reason: string; passes: number | null } | "keep" | null;
 
+function openOf(bill: TitleWithPaymentAccount): number {
+  return bill.installments.reduce((sum, installment) => sum + installment.open, 0);
+}
+
 export function BrokerLeftoverDialog({
   brokerage,
   name,
@@ -67,7 +72,7 @@ export function BrokerLeftoverDialog({
   );
   const [choice, setChoice] = useState("pay");
   const bill = title.isSuccess && title.isFetchedAfterMount && !waiting.isLoading ? title.data : null;
-  const open = bill ? bill.installments.reduce((sum, installment) => sum + installment.open, 0) : null;
+  const open = bill ? openOf(bill) : null;
   const fixed = brokerage.rate.kind === "fixed";
   const replacing = newCommission !== null;
   const options = [
@@ -120,9 +125,14 @@ export function BrokerLeftoverDialog({
           </div>
         ) : null
       }
-      onConfirm={(reason) => {
-        if (!bill || !open || !asks) return onAnswer("keep");
+      codes={["conflict"]}
+      onConfirm={async (reason) => {
+        if (!bill || !open || !asks || (!fixed && !reduces)) return onAnswer("keep");
         if (!reduces) return onAnswer({ keeps: bill.amount, reason: LEFTOVER_TEXTS.pay, passes: null });
+        const { data: now = bill } = await title.refetch();
+        if (now.amount !== bill.amount || openOf(now) !== open) {
+          throw new ApiError({ status: 409, code: "conflict", message: LEFTOVER_TEXTS.changed });
+        }
         onAnswer({ keeps: bill.amount - open, reason, passes: choice === "pass" ? open : null });
       }}
     />

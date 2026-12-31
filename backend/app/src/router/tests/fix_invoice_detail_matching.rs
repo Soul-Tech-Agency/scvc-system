@@ -1,5 +1,5 @@
 //! The received-note detail and the import views through the real router and the real
-//! finance adapter: no link suggestion, the title made from the note when finance holds one,
+//! finance adapter: the link suggestion, the title made from the note when finance holds one,
 //! and a port that is not integrated answering 500 `internal`.
 #![allow(clippy::unwrap_used)]
 
@@ -216,7 +216,7 @@ impl World {
         id
     }
 
-    pub(super) async fn supplier(&self) {
+    pub(super) async fn supplier(&self) -> Uuid {
         let (status, body) = self
             .call(
                 "POST",
@@ -230,6 +230,55 @@ impl World {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"]["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// A purchase of inputs of `note_xml`'s total, straight in finance's tables.
+    async fn input_purchase(&self, company_id: Uuid, supplier_id: Uuid) -> Uuid {
+        let (id, category_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ($1, $2, $3, 'expense', now())",
+        )
+        .bind(category_id)
+        .bind(company_id)
+        .bind(format!("Insumos {category_id}"))
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.input_purchases
+               (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+             VALUES ($1, $2, $3, DATE '2026-10-12', $4, 'registered', now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(supplier_id)
+        .bind(category_id)
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.input_purchase_items
+               (input_purchase_id, line, product_id, quantity, cost)
+             VALUES ($1, 1, $2, 10, 150000)",
+        )
+        .bind(id)
+        .bind(Uuid::now_v7())
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn only_batch(&self) -> Value {
+        let (_, batches) = self.call("GET", "/invoice-imports", None).await;
+        let batch = batches["data"][0]["id"].as_str().unwrap();
+        let (status, view) = self
+            .call("GET", &format!("/invoice-imports/{batch}"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        view
     }
 
     /// Imports one XML as the owner (unsigned kept) and answers the received note's id.
@@ -304,6 +353,64 @@ async fn the_detail_of_a_received_note_of_a_registered_supplier_answers_without_
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["id"], id.as_str());
     assert!(body["data"]["link_suggestion"].is_null(), "{body}");
+}
+
+#[sqlx::test]
+async fn the_only_purchase_a_note_matches_is_suggested_until_a_person_links_it(pool: PgPool) {
+    let world = World::start(pool).await;
+    let supplier = world.supplier().await;
+    let note = access_key(78);
+    let id = world.import(&note, &note_xml(&note, true)).await;
+    let purchase = world.input_purchase(world.company_id(), supplier).await;
+    world.input_purchase(Uuid::now_v7(), supplier).await;
+    let page = format!("/invoices/{id}");
+
+    let (status, suggested) = world.call("GET", &page, None).await;
+    let row = world.only_batch().await["data"]["files"][0].clone();
+    let link = json!({ "operation": "input_purchase", "operation_id": purchase });
+    let (link_status, linked) = world.call("PATCH", &page, Some(link)).await;
+    let (_, after) = world.call("GET", &page, None).await;
+    let row_after = world.only_batch().await["data"]["files"][0].clone();
+
+    let expected = json!({
+        "kind": "input_purchase",
+        "id": purchase,
+        "label": "Compra de insumos",
+        "date": "2026-10-12",
+    });
+    assert_eq!(status, StatusCode::OK, "{suggested}");
+    assert_eq!(suggested["data"]["link_suggestion"], expected);
+    assert!(suggested["data"]["operation"].is_null(), "{suggested}");
+    assert_eq!(row["link_suggestion"], expected, "{row}");
+    assert_eq!(link_status, StatusCode::OK, "{linked}");
+    assert_eq!(after["data"]["operation_id"], purchase.to_string());
+    assert!(after["data"]["link_suggestion"].is_null(), "{after}");
+    assert!(row_after["link_suggestion"].is_null(), "{row_after}");
+}
+
+#[sqlx::test]
+async fn a_key_gets_the_suggestion_only_with_the_permission_to_read_that_purchase(pool: PgPool) {
+    let world = World::start(pool).await;
+    let supplier = world.supplier().await;
+    let note = access_key(79);
+    let id = world.import(&note, &note_xml(&note, false)).await;
+    let purchase = world.input_purchase(world.company_id(), supplier).await;
+    let linker = world.key(&["invoice:read", "invoice:update"]).await;
+    let reader = world
+        .key(&["invoice:read", "invoice:update", "input_purchase:read"])
+        .await;
+    let page = format!("/invoices/{id}");
+
+    let (status, hidden) = world.call_with_key(&linker, "GET", &page).await;
+    let (_, shown) = world.call_with_key(&reader, "GET", &page).await;
+
+    assert_eq!(status, StatusCode::OK, "{hidden}");
+    assert!(hidden["data"]["link_suggestion"].is_null(), "{hidden}");
+    assert_eq!(
+        shown["data"]["link_suggestion"]["id"],
+        purchase.to_string(),
+        "{shown}"
+    );
 }
 
 #[sqlx::test]

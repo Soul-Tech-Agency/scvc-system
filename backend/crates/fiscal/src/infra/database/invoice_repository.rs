@@ -977,6 +977,22 @@ impl InvoiceRepository for PgInvoiceRepository {
             .collect()
     }
 
+    async fn unlinked(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(sqlx::query_scalar(
+            "SELECT i.id FROM fiscal.invoices i
+             WHERE i.company_id = $1 AND i.id = ANY($2) AND i.deleted_at IS NULL
+               AND NOT EXISTS (
+                     SELECT 1 FROM fiscal.invoice_operations o WHERE o.invoice_id = i.id)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     async fn corrections(
         &self,
         company_id: Uuid,

@@ -15,7 +15,7 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::invoice_repository::{
     InvoiceRepository, ReceivedDetails,
 };
-use crate::application::usecases::import::view::visibility;
+use crate::application::usecases::link_suggestion::link_suggestions;
 use crate::application::usecases::unique;
 use crate::enterprise::entities::correction::{InvoiceCorrection, in_force};
 use crate::enterprise::entities::invoice::Invoice;
@@ -137,33 +137,8 @@ async fn link_suggestion(
         role,
         issued_on: invoice.issued_on(),
     };
-    let found: Vec<OperationRef> = sources
-        .finance
-        .matching_operations(company_id, std::slice::from_ref(&query), visibility(actor))
-        .await?
-        .into_iter()
-        .filter(|matched| matched.query == 0)
-        .map(|matched| matched.operation)
-        .collect();
-    if found.is_empty() {
-        return Ok(None);
-    }
-    let pairs: Vec<_> = found
-        .iter()
-        .map(|operation| (operation.kind, operation.id))
-        .collect();
-    let linked = sources
-        .invoices
-        .linked_operations(company_id, &pairs)
-        .await?;
-    let open: Vec<OperationRef> = found
-        .into_iter()
-        .filter(|operation| !linked.contains(&(operation.kind, operation.id)))
-        .collect();
-    Ok(match <[OperationRef; 1]>::try_from(open) {
-        Ok([only]) => Some(only),
-        Err(_) => None,
-    })
+    let mut found = link_suggestions(sources.finance, sources.invoices, actor, &[query]).await?;
+    Ok(found.remove(&0))
 }
 
 async fn corrections(
@@ -224,6 +199,11 @@ pub async fn load_detail(
     } else {
         None
     };
+    let suggestion = if title.is_none() {
+        link_suggestion(sources, actor, invoice, details).await?
+    } else {
+        None
+    };
     let retention_ended =
         shared_kernel::retention::retained_until(invoice.issued_on()) < today_brasilia();
     Ok(InvoiceDetail {
@@ -240,7 +220,7 @@ pub async fn load_detail(
         }),
         duplicatas: Some(duplicatas),
         title,
-        link_suggestion: link_suggestion(sources, actor, invoice, details).await?,
+        link_suggestion: suggestion,
         purge_on_removal: retention_ended && sources.retention_purge,
     })
 }
