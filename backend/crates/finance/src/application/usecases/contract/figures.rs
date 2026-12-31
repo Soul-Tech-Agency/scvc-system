@@ -396,6 +396,7 @@ pub async fn views(
         .collect())
 }
 
+/// What was typed in the advances is for a person on the screen.
 async fn find_advances(
     repositories: &Repositories,
     actor: &Actor,
@@ -404,13 +405,17 @@ async fn find_advances(
     if !sees_advances(actor) {
         return Ok(());
     }
+    let on_screen = actor.user_id().is_some() && actor.caller().assistant_connection_id().is_none();
     let ids: Vec<Uuid> = views.iter().map(|view| view.contract.id()).collect();
     let mut advances: HashMap<Uuid, Vec<ContractAdvanceLine>> = HashMap::new();
-    for line in repositories
+    for mut line in repositories
         .contracts
         .advances(actor.company_id(), &ids)
         .await?
     {
+        if !on_screen {
+            line.hide_texts();
+        }
         advances
             .entry(line.advance.contract_id)
             .or_default()

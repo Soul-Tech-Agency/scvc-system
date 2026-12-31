@@ -654,6 +654,45 @@ async fn only_a_person_with_the_payments_permissions_registers_and_reverses() {
 }
 
 #[tokio::test]
+async fn what_was_typed_in_an_advance_is_for_a_person_on_the_screen() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    let saved = save(
+        &kit,
+        &kit.owner(),
+        RegisterAdvanceRequest {
+            notes: Some("Sinal combinado com João".to_string()),
+            ..request(&contract, &account, 1_000)
+        },
+    )
+    .await
+    .unwrap();
+    let action = kit.store.actions().pop().unwrap();
+    assert_eq!(action.read_permission.as_deref(), Some("title:read"));
+    undo(&kit, &kit.owner(), &saved.advance).await.unwrap();
+    let reads = ["contract:read", "title:read"];
+    let key = Actor::integration(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        kit.company_id,
+        reads.map(str::to_string).into(),
+    );
+    let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+
+    for (actor, notes, reason) in [
+        (kit.member(&reads), Some("Sinal combinado com João"), REASON),
+        (key, None, ""),
+        (assistant, None, ""),
+    ] {
+        let shown = read(&kit, &actor, &contract).await.advances.unwrap();
+        let advance = &shown[0].advance;
+        assert_eq!(advance.notes.as_deref(), notes);
+        assert_eq!(advance.reversed.as_ref().unwrap().reason, reason);
+    }
+}
+
+#[tokio::test]
 async fn only_who_reads_contracts_and_titles_sees_the_advances() {
     let kit = Kit::new();
     let account = kit.account("Banco Exemplo", 0);

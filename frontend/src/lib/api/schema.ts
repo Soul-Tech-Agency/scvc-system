@@ -9277,6 +9277,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             by_name?: string | null;
+            /** @description Empty for an integration key and the assistant */
             reason: string;
         };
         AdvanceSplitBody: {
@@ -12005,6 +12006,7 @@ export interface components {
             /** @description The entry already existed: undoing leaves it in the account */
             linked: boolean;
             moves: components["schemas"]["ContractAdvanceMoveData"][];
+            /** @description Absent for an integration key and the assistant */
             notes?: string | null;
             /** Format: date */
             paid_on: string;

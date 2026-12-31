@@ -90082,7 +90082,8 @@
             ]
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "description": "Empty for an integration key and the assistant"
           }
         }
       },
@@ -97437,7 +97438,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Absent for an integration key and the assistant"
           },
           "paid_on": {
             "type": "string",
