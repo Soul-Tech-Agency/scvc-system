@@ -27,6 +27,7 @@ pub trait ContractPrintSource: Send + Sync {
 pub struct ContractPick {
     pub id: Uuid,
     pub number: Option<String>,
+    pub partner_id: Option<Uuid>,
     pub partner_name: Option<String>,
     pub product_name: Option<String>,
     pub harvest_name: Option<String>,

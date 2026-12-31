@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
-use shared_kernel::value_objects::Document;
+use shared_kernel::value_objects::{Document, PartnerType};
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -140,6 +140,12 @@ impl PartnerRepository for FakePartnerRepository {
                 filter
                     .incomplete
                     .is_none_or(|incomplete| partner.incomplete() == incomplete)
+            })
+            .filter(|partner| {
+                filter.without_employees.as_ref().is_none_or(|former| {
+                    !partner.types().contains(&PartnerType::Employee)
+                        && !former.contains(&partner.id())
+                })
             })
             .collect();
         partners.sort_by_key(|partner| std::cmp::Reverse((partner.created_at(), partner.id())));

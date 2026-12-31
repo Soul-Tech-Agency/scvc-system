@@ -66,6 +66,8 @@ A partner's fiscal document: a CPF or CNPJ (`document`), an optional `state_regi
 
 **Reads:** `GET /partners/{id}` answers `documents[]` (active, in order); `GET /partners` answers `documents_count` and, when `search` matched the start of an active document, `matched_document` (`id`, `unit_name`, `masked`: a CNPJ `11.222.***/0001-**`, a CPF `529.***.***-25`); `search` also finds a partner by any active document. The data export has `companhia/documentos_fiscais.csv` (id, partner id, unit name, document, IE, the address, created at, removed at; removed ones included).
 
+Through an assistant connection, `GET /partners` leaves out the partners of type `employee` and those the `EmployeeHistory` port names, in `data` and in `meta.total`.
+
 ## Retries of a register
 
 `POST /partners` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `party.write_idempotency` for 7 days. The same key and body again answers 200 with the partner it saved, with or without a document, and saves nothing: no other partner or action. A caller with `partner:read` gets the partner as it is now. Without it, the partner is shown only while it still has exactly the data of the request, so the answer never tells anything the caller didn't send; one changed since answers 422 `idempotency_key_reused`. A partner removed since answers 422 `idempotency_record_removed`. The table keeps the SHA-256 of the request and the partner's id, never the request. The purge of a partner overwrites that SHA-256 with zeros and keeps the key, so a late retry answers `idempotency_key_reused` and doesn't register the person again.

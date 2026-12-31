@@ -17,6 +17,8 @@ mod corrections;
 mod default_due;
 mod discount_mark;
 mod do_not_post;
+mod document_links;
+mod employee_list;
 mod generic;
 mod harvest_record;
 mod hidden_names;
@@ -40,6 +42,8 @@ mod salary_settlements;
 mod salary_settlements_qa;
 mod sale_over_contract;
 mod service_contracts;
+mod text_mask;
+mod text_search;
 mod ticket_weight;
 mod writes;
 
@@ -314,6 +318,13 @@ async fn server() -> Server {
 }
 
 async fn server_with(fake: impl FnOnce(String) -> Router) -> Server {
+    server_over(fake, |_| ()).await
+}
+
+async fn server_over(
+    fake: impl FnOnce(String) -> Router,
+    offer: impl FnOnce(&mut crate::tools::State),
+) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let public_url = format!("http://127.0.0.1:{}/mcp", address.port());
@@ -329,7 +340,8 @@ async fn server_with(fake: impl FnOnce(String) -> Router) -> Server {
         })
     })
     .unwrap();
-    let state = crate::state(&config).unwrap();
+    let mut state = crate::state(&config).unwrap();
+    offer(&mut state);
     let router = crate::http::router(config, state, CancellationToken::new());
     tokio::spawn(async move {
         axum::serve(

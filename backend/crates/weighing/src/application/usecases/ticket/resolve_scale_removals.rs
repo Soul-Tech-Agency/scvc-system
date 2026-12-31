@@ -151,7 +151,7 @@ impl ResolveScaleRemovalsUseCase {
                 tracing::warn!(
                     ticket_id = %key.id,
                     company_id = %key.company_id,
-                    %error,
+                    error = %root_cause(&error),
                     "the ticket's links could not be read; the episode waits for the next run"
                 );
                 return Ok(None);

@@ -167,6 +167,7 @@ pub struct InvoicePreviewData {
     series: i32,
     #[schema(example = 12)]
     expected_number: i64,
+    buyer_id: Uuid,
     #[schema(example = "João da Silva")]
     buyer_name: String,
     tax_rule: InvoicePreviewTaxRule,
@@ -193,6 +194,7 @@ impl InvoicePreviewBody {
                 environment: preview.environment.as_str().to_string(),
                 series: preview.series,
                 expected_number: preview.expected_number,
+                buyer_id: preview.buyer_id,
                 buyer_name: preview.buyer_name,
                 tax_rule: InvoicePreviewTaxRule {
                     id: preview.tax_rule_id,
@@ -310,6 +312,8 @@ pub struct InvoiceData {
     issuer_name: String,
     #[schema(required = true)]
     recipient_document: Option<String>,
+    /// The partner `recipient_name` names.
+    recipient_id: Option<Uuid>,
     #[schema(required = true, example = "João da Silva")]
     recipient_name: Option<String>,
     issued_on: NaiveDate,
@@ -354,6 +358,7 @@ impl InvoiceData {
             recipient_document: invoice
                 .recipient_document()
                 .map(|document| document.as_str().to_string()),
+            recipient_id: labels.recipient_id(invoice),
             recipient_name: labels.recipient(invoice).map(str::to_string),
             issued_on: invoice.issued_on(),
             total: invoice.total(),

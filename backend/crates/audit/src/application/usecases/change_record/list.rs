@@ -63,6 +63,7 @@ impl ListChangeRecordsUseCase {
             entity_id: request.entity_id,
             request_id: request.request_id,
             assistant_connection_id: request.assistant_connection_id,
+            without_documents: actor.caller().assistant_connection_id().is_some(),
         };
 
         let records = self
