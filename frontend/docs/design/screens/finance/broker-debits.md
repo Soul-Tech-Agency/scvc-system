@@ -8,7 +8,7 @@ A load was undone after its commission had been paid. The system only proposes w
 
 ## Entry
 
-- "Comissões" (`commissions.md`): only with `title:read` (without it nothing is asked of the server). The button "Devoluções" in the header, once the company has at least one return (`meta.total` of `per_page=1`); then the notices "2 devoluções de corretor para decidir. Ver" and "1 devolução de corretor a conferir. Ver" (`?situacao=to_check`), each while there is one.
+- "Comissões" (`commissions.md`): only with `title:read` (without it nothing is asked of the server). The button "Devoluções" in the header, once the company has at least one return (`meta.total` of `per_page=1`); then the notices "2 devoluções de corretor para decidir. Ver" (`?situacao=waiting`, so the filters of the last visit don't come back) and "1 devolução de corretor a conferir. Ver" (`?situacao=to_check`), each while there is one.
 - **Hidden** while the server's `BROKER_DEBIT_ACTIVE` is off: its list answers empty, so neither the button nor the notices show. By its address the page is empty.
 - The broker's receivable (`title.md`): "Ver a devolução de comissão" and "Origem" open this page with `?situacao=confirmed&proposta={id}`, which opens the history of that one.
 
@@ -68,7 +68,7 @@ A window with the same lines of the row and, under them, each event, oldest firs
 | Empty, filtered | "Nada encontrado", "Nenhuma devolução corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", "Limpar filtros" |
 | Loading, error, no permission | as on "Comissões" |
 
-**Screen reader:** the table is "Lista de devoluções de corretor"; the button is "Histórico da devolução de…"; each badge is a word with an icon.
+**Screen reader:** the table is "Lista de devoluções de corretor"; the button is "Histórico da devolução de R$ 30,00 de João, venda de 12/03/2026"; each badge is a word with an icon.
 
 ## Not drawn
 

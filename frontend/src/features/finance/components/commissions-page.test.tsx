@@ -220,7 +220,7 @@ describe("CommissionsPage", () => {
     expect(await screen.findByText("2 devoluções de corretor para decidir.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver as devoluções de corretor" })).toHaveAttribute(
       "href",
-      "/financeiro/comissoes/devolucoes",
+      "/financeiro/comissoes/devolucoes?situacao=waiting",
     );
     expect(await screen.findByText("1 devolução de corretor a conferir.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver as devoluções a conferir" })).toHaveAttribute(
