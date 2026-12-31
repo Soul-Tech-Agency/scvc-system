@@ -70,6 +70,7 @@ export const DETAIL_TEXTS = {
   linkTicket: "Ligar a um ticket",
   ticket: "Ticket",
   ticketRemoved: "Removido",
+  ticketNowExit: "Agora é de saída",
   noFinalWeight: "sem peso final",
   authorizedXml: "XML da nota autorizada",
   danfe: "DANFE",
@@ -171,9 +172,14 @@ function TicketText({ ticket }: { ticket: NonNullable<DetailedInvoice["ticket"]>
   }
   const weight = ticket.weight_kg === null ? DETAIL_TEXTS.noFinalWeight : formatWeightKg(ticket.weight_kg);
   return (
-    <TextLink href={`${TICKETS_PATH}/${ticket.id}`} className="tabular-nums">
-      {`${name} · ${formatCalendarDate(ticket.day)} · ${weight}`}
-    </TextLink>
+    <span className="flex flex-wrap items-center gap-2">
+      <TextLink href={`${TICKETS_PATH}/${ticket.id}`} className="tabular-nums">
+        {`${name} · ${formatCalendarDate(ticket.day)} · ${weight}`}
+      </TextLink>
+      {ticket.inbound === false ? (
+        <StatusBadge variant="warning" icon={TriangleAlert} label={DETAIL_TEXTS.ticketNowExit} />
+      ) : null}
+    </span>
   );
 }
 
