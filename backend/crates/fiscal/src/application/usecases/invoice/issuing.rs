@@ -149,8 +149,8 @@ pub enum RecipientSource {
     /// The one a rejected note went to, with its number of now when it was corrected; none when more
     /// than one of the buyer's had that number.
     Retried(Option<Document>),
-    /// The one of a note whose answer was lost, with its number of now when it was corrected, even
-    /// when it is of a branch removed since.
+    /// The one of a note whose answer was lost: the one in use with that number, else the corrected
+    /// one that had it, else that of a branch removed since.
     Stored(Option<Document>),
 }
 
@@ -203,7 +203,8 @@ fn recipient_of(
                 .and_then(in_use)
                 .or(only)
         }
-        RecipientSource::Stored(sent) => document_sent_to(documents, buyer.id, sent.as_ref())
+        RecipientSource::Stored(sent) => documents_sent_to(documents, buyer.id, sent.as_ref())
+            .min_by_key(|document| (document.removed, in_use(document.id).is_none()))
             .and_then(|document| {
                 in_use(document.id).or(document.unit_name.is_some().then_some(document))
             })
@@ -225,7 +226,7 @@ fn recipient_of(
         .on_field("recipient_document_id"),
         RecipientSource::Retried(_) | RecipientSource::Stored(_) => rule(
             "recipient_document_removed",
-            "O CNPJ desta nota não está mais no cadastro do cliente. Emita uma nota nova e escolha o CNPJ.",
+            "O CNPJ desta nota mudou no cadastro do cliente. Emita uma nota nova e escolha o CNPJ.",
         ),
     })
 }
