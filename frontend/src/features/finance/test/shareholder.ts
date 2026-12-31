@@ -117,6 +117,32 @@ export function failure(status: number, code: string, message: string, field?: s
   return Response.json({ error: { code, message, ...(field ? { field } : {}) } }, { status });
 }
 
+export function aPositionWithReturns(): ShareholderPosition {
+  const base = aPosition();
+  const line = { last_settled_on: "2026-11-20" };
+  return aPosition({
+    company_owes: {
+      ...base.company_owes,
+      total: 15040000,
+      to_return: {
+        total: 40000,
+        truncated: false,
+        items: [{ ...line, title_id: "0c000000-0000-4000-8000-000000000051", description: "Venda de milho", amount: 40000 }],
+      },
+    },
+    shareholder_owes: {
+      ...base.shareholder_owes,
+      total: 23465980,
+      to_return: {
+        total: 60000,
+        truncated: false,
+        items: [{ ...line, title_id: "0c000000-0000-4000-8000-000000000052", description: "Compra de soja", amount: 60000 }],
+      },
+    },
+    net: { amount: -8425980, grain_value_missing: false },
+  });
+}
+
 export function aPositionWithAdvances(contracts = true): ShareholderPosition {
   const base = aPosition();
   const contract = (id: string, number: string) =>

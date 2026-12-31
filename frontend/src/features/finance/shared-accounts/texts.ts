@@ -265,7 +265,7 @@ export function accountPaymentLine(description: string, company: string, account
 export const BOTH_SIDES_TEXTS = {
   action: "Baixar nas duas companhias",
   useBoth:
-    "Esta conta também existe na outra companhia. Use “Baixar nas duas companhias” para as duas ficarem iguais. “Dar baixa” serve só com juros, multa, desconto ou cartão de crédito.",
+    "Esta conta também existe na outra companhia. Use “Baixar nas duas companhias” para as duas ficarem iguais. “Dar baixa” serve só com juros, multa, desconto ou cartão de crédito, ou quando a data é anterior à abertura das contas de uma das duas.",
   alone: "Esta baixa vale só nesta companhia. O lado da outra não muda.",
   submit: "Baixar nas duas",
   pending: "Registrando…",

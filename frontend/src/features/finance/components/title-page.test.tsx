@@ -248,6 +248,16 @@ describe("TitlePage", () => {
     ).toBeInTheDocument();
   });
 
+  it("lets who can only pay attach a document to a bill nobody owes any more", async () => {
+    serveTitle(() => undone);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "settlement:read", "settlement:create"),
+    });
+    expect(await screen.findByText(/não são mais devidos/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Dar baixa/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Anexar documento" })).toBeEnabled();
+  });
+
   it("keeps every offer while the API doesn't send what is no longer owed", async () => {
     serveTitle(() => ({ ...purchase, origin_status: "reverted", can_not_charge: true, can_encontro: true }));
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
