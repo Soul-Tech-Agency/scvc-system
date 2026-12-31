@@ -13,6 +13,8 @@ type ScaleRemovalData = components["schemas"]["ScaleRemovalData"];
 type DoNotPostData = components["schemas"]["TicketDoNotPostData"];
 type CoveringExitData = components["schemas"]["CoveringExitData"];
 type TicketCorrectionData = components["schemas"]["TicketCorrectionData"];
+type EntryReversalData = components["schemas"]["EntryReversalPreviewData"];
+type EntryReversalUseData = components["schemas"]["EntryReversalUseData"];
 
 export type CorrectionFixture = Omit<TicketCorrectionData, "source" | "changes" | "scale_change_id"> &
   Partial<Pick<TicketCorrectionData, "source" | "changes" | "scale_change_id">>;
@@ -147,6 +149,41 @@ export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}):
     origin: "scale",
     manual: null,
     do_not_post: null,
+    ...overrides,
+  };
+}
+
+export function anEntryUse(overrides: Partial<EntryReversalUseData> = {}): EntryReversalUseData {
+  return {
+    kind: "purchase",
+    movement_id: "01960000-0000-7000-8000-000000000f11",
+    purchase_id: "01960000-0000-7000-8000-0000000000c1",
+    occurred_at: "2026-10-12T15:00:00Z",
+    quantity: 27_000_000,
+    description: "Compra de Milho, Ana",
+    ...overrides,
+  };
+}
+
+export function anEntryReversal(overrides: Partial<EntryReversalData> = {}): EntryReversalData {
+  return {
+    used: true,
+    owner_name: "Ana",
+    own_stock: false,
+    product_name: "Milho",
+    category: "grain",
+    unit: "kilogram",
+    harvest_name: "Milho 2026",
+    entry_quantity: 30_000_000,
+    balance_now: 3_000_000,
+    balance_after: -27_000_000,
+    purchased_quantity: 27_000_000,
+    uses: [anEntryUse()],
+    uses_total: 1,
+    blockers: [],
+    can_accept: true,
+    who_can: ["ticket:update", "movement:create", "stock_balance:read"],
+    preview_token: "token-1",
     ...overrides,
   };
 }

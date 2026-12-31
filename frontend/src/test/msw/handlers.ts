@@ -58,6 +58,9 @@ export const handlers = [
   http.get("/period-closes/reopened", ({ response }) => response(200).json({ data: [] })),
   http.get("/period-closes/changed", ({ response }) => response(200).json({ data: [] })),
   http.get("/movements/changes", ({ response }) => response(200).json({ data: [], total: 0 })),
+  http.get("/movements/{id}/reversal-preview", ({ response }) =>
+    response(404).json({ error: { code: "not_found", message: "Registro não encontrado.", field: null } }),
+  ),
   http.get("/payment-account-changes", ({ response }) => response(200).json({ data: [], total: 0 })),
   http.get("/payment-account-changes/companies", ({ response }) => response(200).json({ data: [] })),
   http.get("/withholding-notices", ({ response }) => response(200).json({ data: [] })),

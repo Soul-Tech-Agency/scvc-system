@@ -17,6 +17,7 @@ import { repostWarning, waitsForMonth } from "../lib/closed-month";
 import { isManualTicket, manualOf } from "../lib/manual-ticket";
 import type { Ticket } from "../api/tickets";
 import { canBeCovered, duplicateLines, exitKindAndQuantity, exitWhenAndWho } from "../lib/do-not-post";
+import { SEE_UNDO_LABEL, undoEntryHref } from "../lib/entry-reversal";
 import {
   EX_MEMBER,
   SITUATION_LABELS,
@@ -280,6 +281,7 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
 
 function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
   const canRevert = useCanTouchStock();
+  const held = useContext(HeldContext);
   const canSeeMovements = useCan("movement:read");
   const producer = participantOf(ticket, "producer");
   const product = ticket.product;
@@ -301,6 +303,8 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
         ? "Safra: não encontrada (escolhida)"
         : `Safra: ${ticket.harvest_name} (escolhida)`;
   const refusal = ticket.stock_rejection ? reversalRejection(ticket.stock_rejection) : null;
+  const canSeeUndo =
+    !held && ticket.direction === "inbound" && ticket.stock_rejection === "insufficient_stock";
   return (
     <>
       <p>
@@ -346,6 +350,15 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
             <p>{refusal.text}</p>
             <RefusedBill id={ticket.stock_rejection_title_id} />
             {refusal.code ? <p className="text-muted-foreground">{`Código: ${refusal.code}`}</p> : null}
+            {canSeeUndo ? (
+              <Button
+                asChild
+                variant="outline"
+                className={cn(OUTLINE, "mt-2 max-md:h-auto max-md:min-h-12 max-md:whitespace-normal")}
+              >
+                <Link href={undoEntryHref(ticket.id)}>{SEE_UNDO_LABEL}</Link>
+              </Button>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}

@@ -46,6 +46,7 @@ export const ticketKeys = {
   details: () => [...ticketKeys.all, "detail"] as const,
   detail: (id: string) => [...ticketKeys.details(), id] as const,
   links: (id: string) => [...ticketKeys.all, "links", id] as const,
+  entryReversal: (movementId: string) => [...ticketKeys.all, "entry-reversal", movementId] as const,
   coveringExits: (id: string) => [...ticketKeys.all, "covering-exits", id] as const,
 };
 
