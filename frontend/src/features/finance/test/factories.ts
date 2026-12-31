@@ -422,6 +422,8 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     has_settlements: false,
     planting_id: null,
     planting_name: null,
+    machine_id: null,
+    machine_name: null,
     next_due_on: "2026-11-02",
     version: 3,
     installments: [anInstallment()],

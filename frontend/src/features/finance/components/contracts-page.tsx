@@ -541,7 +541,8 @@ function ContractsList() {
                 quantity={info.row.original.quantity}
                 kind={kindOfContract(info.row.original.kind)}
               />
-              <span className="xl:hidden">
+              <span className="flex flex-col items-end xl:hidden">
+                <span className="text-sm text-muted-foreground">{MARGIN_TEXTS.label}</span>
                 <MarginCell contract={info.row.original} />
               </span>
             </span>

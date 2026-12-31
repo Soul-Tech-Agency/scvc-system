@@ -1,6 +1,6 @@
 # Bug: what was typed is lost when a lavoura form remounts (backlog #116)
 
-**Status:** built in code, not verified (slices 1 and 2; tests written, not run) · **Track:** Normal · **Modules:** frontend (`farming` screens; `components/shared/planting-dialog.tsx` is a shared file) · **Company kinds:** `Farm` · **Rule:** what a person typed is never erased by a load that ends later (user, 2026-11-27, row P-083)
+**Status:** slices 1 and 2 built (on `main`; read against every criterion on 2026-12-31, nothing missing) · **Track:** Normal · **Modules:** frontend (`farming` screens; `components/shared/planting-dialog.tsx` is a shared file) · **Company kinds:** `Farm` · **Rule:** what a person typed is never erased by a load that ends later (user, 2026-11-27, row P-083)
 
 As a farm's member, I want what I typed to stay on the form while the page finishes loading, so that I don't type it again or save the wrong thing.
 

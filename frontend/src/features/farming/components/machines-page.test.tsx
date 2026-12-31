@@ -101,6 +101,24 @@ describe("MachinesPage", () => {
     expect(bodies).toEqual([{ active: false }]);
   });
 
+  it("leads who sees the contas to the ones of the machine, in any situation", async () => {
+    serveMachines();
+    const openMenu = async () =>
+      userEvent.click(await screen.findByRole("button", { name: "Ações da máquina Trator azul" }));
+    const { unmount } = renderPage(<MachinesPage />);
+    await openMenu();
+    expect(await screen.findByRole("menuitem", { name: "Ver contas desta máquina" })).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-pagar?maquina=${aMachine().id}&situacao=todas`,
+    );
+    unmount();
+
+    renderPage(<MachinesPage />, { membership: restrictedTo("field:read", "change_record:read") });
+    await openMenu();
+    expect(await screen.findByRole("menuitem", { name: "Ver histórico" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Ver contas desta máquina" })).not.toBeInTheDocument();
+  });
+
   it("shows a reader the list without any action", async () => {
     serveMachines();
     renderPage(<MachinesPage />, { membership: restrictedTo("field:read") });

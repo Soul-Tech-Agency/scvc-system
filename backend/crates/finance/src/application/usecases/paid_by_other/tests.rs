@@ -115,6 +115,7 @@ async fn a_bill_to_pay_back_to_someone_is_not_a_repeated_bill_of_that_person() {
                     amount: 9_000,
                 }],
                 planting_id: None,
+                machine_id: None,
                 retry: None,
                 purchase_request_id: None,
                 purchase_request_version: None,

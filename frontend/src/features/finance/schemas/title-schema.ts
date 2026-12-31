@@ -23,6 +23,7 @@ export type TitleFormInput = {
   total: NumberFieldValue;
   installments: InstallmentInput[];
   planting: string | null;
+  machine: string | null;
 };
 
 export type TitleFormValues = {
@@ -32,6 +33,7 @@ export type TitleFormValues = {
   total: number | null;
   installments: InstallmentValue[] | null;
   planting: string | null;
+  machine: string | null;
 };
 
 export type TitleSchemaOptions = {
@@ -51,6 +53,7 @@ export function titleFormSchema({ requirePartner, withInstallments, fixedTotal }
       total: z.custom<NumberFieldValue>(),
       installments: z.array(z.custom<InstallmentInput>()),
       planting: z.string().nullable(),
+      machine: z.string().nullable(),
     })
     .transform((values, context): TitleFormValues => {
       let failed = false;
@@ -81,6 +84,7 @@ export function titleFormSchema({ requirePartner, withInstallments, fixedTotal }
         total,
         installments: withInstallments ? installmentValues(values.installments) : null,
         planting: values.planting,
+        machine: values.machine,
       };
     });
 }

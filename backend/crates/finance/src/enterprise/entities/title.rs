@@ -107,6 +107,7 @@ pub struct Title {
     category_id: Uuid,
     origin: TitleOrigin,
     planting_id: Option<Uuid>,
+    machine_id: Option<Uuid>,
     purchase_request_id: Option<Uuid>,
     fiscal_invoice_id: Option<Uuid>,
     installments: Vec<Installment>,
@@ -137,6 +138,7 @@ pub struct TitleRecord {
     pub category_id: Uuid,
     pub origin: TitleOrigin,
     pub planting_id: Option<Uuid>,
+    pub machine_id: Option<Uuid>,
     pub purchase_request_id: Option<Uuid>,
     pub fiscal_invoice_id: Option<Uuid>,
     pub installments: Vec<Installment>,
@@ -295,6 +297,13 @@ pub fn planting_not_allowed() -> DomainError {
     }
 }
 
+fn machine_not_allowed() -> DomainError {
+    DomainError::Invalid {
+        field: "machine_id",
+        message: "Só uma conta a pagar lançada à mão pode ter uma máquina.".to_string(),
+    }
+}
+
 pub fn purchase_request_not_allowed() -> DomainError {
     DomainError::Invalid {
         field: "purchase_request_id",
@@ -317,6 +326,7 @@ impl Title {
             category_id: draft.category_id,
             origin: draft.origin,
             planting_id: None,
+            machine_id: None,
             purchase_request_id: None,
             fiscal_invoice_id: None,
             installments: number(draft.installments)?,
@@ -347,6 +357,7 @@ impl Title {
             category_id: record.category_id,
             origin: record.origin,
             planting_id: record.planting_id,
+            machine_id: record.machine_id,
             purchase_request_id: record.purchase_request_id,
             fiscal_invoice_id: record.fiscal_invoice_id,
             installments: record.installments,
@@ -396,6 +407,19 @@ impl Title {
             return Err(planting_not_allowed());
         }
         self.planting_id = planting_id;
+        Ok(())
+    }
+
+    pub fn machine_id(&self) -> Option<Uuid> {
+        self.machine_id
+    }
+
+    /// Only names the machine a bill is of: it changes no cost.
+    pub fn name_machine(&mut self, machine_id: Option<Uuid>) -> Result<(), DomainError> {
+        if machine_id.is_some() && (self.kind != TitleKind::Payable || self.is_generated()) {
+            return Err(machine_not_allowed());
+        }
+        self.machine_id = machine_id;
         Ok(())
     }
 
@@ -1123,6 +1147,7 @@ mod tests {
             category_id: Uuid::now_v7(),
             origin: TitleOrigin::EmployeePayment(Uuid::now_v7()),
             planting_id: None,
+            machine_id: None,
             purchase_request_id: None,
             fiscal_invoice_id: None,
             installments: vec![
@@ -1596,6 +1621,40 @@ mod tests {
             ));
             assert_eq!(title.planting_id(), None);
             title.plant(None).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_a_manual_payable_takes_a_machine_and_any_title_clears_it() {
+        let machine = Some(Uuid::now_v7());
+        let mut manual = title(TitleOrigin::Manual, vec![installment("2026-04-10", 100)]);
+        manual.name_machine(machine).unwrap();
+        assert_eq!(manual.machine_id(), machine);
+        manual.name_machine(None).unwrap();
+        assert_eq!(manual.machine_id(), None);
+
+        let mut generated = title(
+            TitleOrigin::InputPurchase(Uuid::now_v7()),
+            vec![installment("2026-04-10", 100)],
+        );
+        let mut receivable = Title::new(TitleDraft {
+            company_id: Uuid::now_v7(),
+            kind: TitleKind::Receivable,
+            partner_id: Some(Uuid::now_v7()),
+            description: "Aluguel do trator",
+            category_id: Uuid::now_v7(),
+            origin: TitleOrigin::Manual,
+            installments: vec![installment("2026-04-10", 100)],
+        })
+        .unwrap();
+        for title in [&mut generated, &mut receivable] {
+            assert!(matches!(
+                title.name_machine(machine),
+                Err(DomainError::Invalid { field: "machine_id", ref message })
+                    if message == "Só uma conta a pagar lançada à mão pode ter uma máquina."
+            ));
+            assert_eq!(title.machine_id(), None);
+            title.name_machine(None).unwrap();
         }
     }
 
@@ -2205,6 +2264,7 @@ mod tests {
             category_id: saved.category_id,
             origin: saved.origin,
             planting_id: saved.planting_id,
+            machine_id: saved.machine_id,
             purchase_request_id: saved.purchase_request_id,
             fiscal_invoice_id: saved.fiscal_invoice_id,
             installments: saved.installments.clone(),

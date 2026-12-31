@@ -26,7 +26,7 @@ import { usePageError } from "@/lib/page-hold";
 
 import { useMachines, useUpdateMachine, type Machine } from "../api/machines";
 import { MACHINE_KIND_LABELS } from "../lib/labels";
-import { historyPath } from "../lib/paths";
+import { historyPath, machinePayablesPath } from "../lib/paths";
 import { MachineDialog } from "./machine-dialog";
 
 export const MACHINES_TEXTS = {
@@ -70,6 +70,7 @@ function MachineBadge({ active }: { active: boolean }) {
 function MachinesList() {
   const canCreate = useCan("field:create");
   const canUpdate = useCan("field:update");
+  const canSeeTitles = useCan("title:read");
   const canSeeHistory = useCan("change_record:read");
   const { filters, setFilters, clearFilters, isFiltered } = useListFilters(machineFilters);
   const pagination = usePaginationParams();
@@ -95,6 +96,9 @@ function MachinesList() {
             onSelect: () => setToggling(machine),
           },
         ]
+      : []),
+    ...(canSeeTitles
+      ? [{ kind: "link" as const, label: "Ver contas desta máquina", href: machinePayablesPath(machine.id) }]
       : []),
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("machine", machine.id) }]

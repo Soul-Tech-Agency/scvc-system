@@ -29,7 +29,7 @@ The drying module is being removed (ADR 0007, `build/remove-drying-fe`): its scr
 | 6 | Fretes `/financeiro/fretes` · `freights-page.tsx` | 3: Período, Transportadora, Quem paga | all 3 | none | none |
 | 7 | Compras de insumos `/financeiro/compras-de-insumos` · `input-purchases-page.tsx` | 4: Período, Fornecedor, Produto, Situação | all 4 | none | none |
 | 8 | Lousa `/comercial/lousa` · `board-prices-page.tsx` | 2: Produto, Período | both | none | none |
-| 10 | Contas a pagar `/financeiro/contas-a-pagar` · `titles-page.tsx` | 5, 7 on a farm: Vencimento, Situação, Parceiro, Categoria, Origem, (Safra, Plantio) (+ chip Origem) | **Vencimento, Situação, Parceiro** | Categoria, Origem, (Safra, Plantio) | none |
+| 10 | Contas a pagar `/financeiro/contas-a-pagar` · `titles-page.tsx` | 5, 8 on a farm: Vencimento, Situação, Parceiro, Categoria, Origem, (Safra, Plantio, Máquina) (+ chip Origem) | **Vencimento, Situação, Parceiro** | Categoria, Origem, (Safra, Plantio, Máquina) | none |
 | 11 | Contas a receber `/financeiro/contas-a-receber` · same | same as 10 | same as 10 | same | none |
 | 12 | Lançamentos `/financeiro/lancamentos` · `transactions-page.tsx` | 4, 6 on a farm: Período, Sentido, Conta, Categoria, (Safra, Plantio) | **Período, Sentido, Conta, Categoria** (4) | (Safra, Plantio) on a farm only | none |
 | 13 | Categorias `/financeiro/categorias` · `categories-page.tsx` | 1: Tipo | it | none | it |

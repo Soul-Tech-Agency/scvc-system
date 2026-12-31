@@ -2,6 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { aMachine, serveMachines } from "@/features/farming/test/helpers";
 import { notify } from "@/lib/notify";
 import { aHarvest, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
@@ -346,5 +347,65 @@ describe("TitlesPage talhão", () => {
     renderPage(<TitlesPage kind="receivable" />, { company: farmCompany });
     await screen.findByRole("table", { name: "Lista de contas a receber" });
     expect(screen.queryByRole("combobox", { name: /^Talhão/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("TitlesPage máquina", () => {
+  const tractor = aMachine();
+  const truck = aMachine({ id: "01960000-0000-7000-8000-000000000b32", name: "Caminhão velho", active: false });
+
+  it("filters a farm's contas a pagar by a machine, a turned off one too", async () => {
+    const titles = setup();
+    const machines = serveMachines([truck, tractor]);
+    renderPage(<TitlesPage kind="payable" />, { company: farmCompany });
+    await screen.findByRole("table", { name: "Lista de contas a pagar" });
+    expect(machines.queries).toEqual([]);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
+    await userEvent.click(await screen.findByRole("combobox", { name: "Máquina: Todas" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Caminhão velho" }));
+    await waitFor(() => expect(titles.queries.map((query) => query.get("machine_id"))).toContain(truck.id));
+    expect(
+      await screen.findByRole("button", { name: "Máquina: Caminhão velho (remover filtro)" }),
+    ).toBeInTheDocument();
+    expect(machines.queries.every((query) => query.get("active") === null)).toBe(true);
+  });
+
+  it("opened from the machine, lists its contas in any situation, with a chip that takes the filter away", async () => {
+    const titles = setup();
+    serveMachines([tractor]);
+    renderPage(<TitlesPage kind="payable" />, {
+      company: farmCompany,
+      searchParams: `?maquina=${tractor.id}&situacao=todas`,
+    });
+    const ofTractor = () => titles.queries.find((query) => query.get("machine_id") === tractor.id);
+    await waitFor(() => expect(ofTractor()).toBeDefined());
+    expect(ofTractor()?.get("status")).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Máquina: Trator azul (remover filtro)" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Máquina: / })).not.toBeInTheDocument());
+    await waitFor(() => expect(lastQuery(titles).get("machine_id")).toBeNull());
+  });
+
+  it("ignores ?maquina= for a grain merchant and on contas a receber", async () => {
+    const titles = setup();
+    const machines = serveMachines([tractor]);
+    const searchParams = `?maquina=${tractor.id}`;
+    const { unmount } = renderPage(<TitlesPage kind="payable" />, { searchParams });
+    await screen.findByRole("table", { name: "Lista de contas a pagar" });
+    unmount();
+    renderPage(<TitlesPage kind="receivable" />, { company: farmCompany, searchParams });
+    await screen.findByRole("table", { name: "Lista de contas a receber" });
+    expect(machines.queries).toEqual([]);
+    expect(titles.queries.filter((query) => query.get("machine_id") !== null)).toEqual([]);
+  });
+
+  it("offers no machine filter while the farm has none", async () => {
+    setup();
+    const machines = serveMachines([]);
+    renderPage(<TitlesPage kind="payable" />, { company: farmCompany });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
+    await waitFor(() => expect(machines.queries).toHaveLength(1));
+    expect(await screen.findByRole("combobox", { name: "Origem: Todas" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Máquina/ })).not.toBeInTheDocument();
   });
 });

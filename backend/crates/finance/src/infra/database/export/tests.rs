@@ -92,6 +92,7 @@ struct Ids {
     reversed: Uuid,
     light: Uuid,
     planting: Uuid,
+    machine: Uuid,
     purchase_request: Uuid,
     transfer_out: Uuid,
     transfer_in: Uuid,
@@ -181,6 +182,7 @@ impl Ids {
             reversed: id(),
             light: id(),
             planting: id(),
+            machine: id(),
             purchase_request: id(),
             transfer_out: id(),
             transfer_in: id(),
@@ -247,6 +249,7 @@ impl Ids {
             self.reversed,
             self.light,
             self.planting,
+            self.machine,
             self.purchase_request,
             self.transfer_out,
             self.transfer_in,
@@ -652,9 +655,12 @@ async fn transactions(pool: &PgPool, s: &Ids) {
     }
     exec(
         pool,
-        sqlx::query("UPDATE finance.titles SET purchase_request_id = $1 WHERE id = $2")
-            .bind(s.purchase_request)
-            .bind(s.manual),
+        sqlx::query(
+            "UPDATE finance.titles SET purchase_request_id = $1, machine_id = $3 WHERE id = $2",
+        )
+        .bind(s.purchase_request)
+        .bind(s.manual)
+        .bind(s.machine),
     )
     .await;
     exec(
@@ -1839,7 +1845,7 @@ const TRANSACTIONS_HEADER: &str = "Id;Id da conta;Sentido;Valor;Data;Descrição
 const CATEGORIES_HEADER: &str = "Id;Nome;Tipo;Categoria do sistema;Criada em;Removida em";
 const TITLES_HEADER: &str = "Id;Tipo;Id do parceiro;Descrição;Id da categoria;Origem;\
                              Id da origem;Id do plantio;Id do pedido de compra;\
-                             Criado em;Removido em;Companhia";
+                             Criado em;Removido em;Companhia;Id da máquina";
 const INSTALLMENTS_HEADER: &str =
     "Id do título;Número;Vencimento;Valor;Valor baixado;Valor estornado";
 const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
@@ -2319,16 +2325,16 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};A pagar;{};Compra de grão em 05/03/2026;{};Compra de grão;{};;;05/03/2026 09:00;;",
+                "{};A pagar;{};Compra de grão em 05/03/2026;{};Compra de grão;{};;;05/03/2026 09:00;;;",
                 s.payable, s.producer, s.grain_purchase, s.spot_purchase
             ),
             format!(
                 "{};A pagar;{};Energia de março;{};Manual;;{};{};06/03/2026 09:00;\
-                 06/03/2026 10:00;",
-                s.manual, s.supplier, s.energy, s.planting, s.purchase_request
+                 06/03/2026 10:00;;{}",
+                s.manual, s.supplier, s.energy, s.planting, s.purchase_request, s.machine
             ),
             format!(
-                "{};A receber;{};Taxa de secagem e limpeza;{};Retirada;{};;;14/03/2026 09:00;;",
+                "{};A receber;{};Taxa de secagem e limpeza;{};Retirada;{};;;14/03/2026 09:00;;;",
                 s.receivable, s.producer, s.fee, s.charged
             ),
         ],

@@ -906,9 +906,9 @@ pub(super) async fn write_title(
                 "INSERT INTO finance.titles
                    (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
                     version, created_at, deleted_at, planting_id, fiscal_invoice_id,
-                    purchase_request_id, origin_seq, created_by_kind, created_by)
+                    purchase_request_id, origin_seq, created_by_kind, created_by, machine_id)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17)",
+                         $17, $18)",
             )
             .bind(title.id())
             .bind(title.company_id())
@@ -927,6 +927,7 @@ pub(super) async fn write_title(
             .bind(title.origin_seq())
             .bind(title_author(action).0)
             .bind(title_author(action).1)
+            .bind(title.machine_id())
             .execute(&mut *conn)
             .await?;
             insert_installments(conn, title).await
@@ -954,7 +955,8 @@ pub(super) async fn write_title(
             let updated = sqlx::query(
                 "UPDATE finance.titles
                  SET description = $4, category_id = $5, partner_id = $6, deleted_at = $7,
-                     planting_id = $8, reversed_by_offset_id = $9, version = version + 1
+                     planting_id = $8, reversed_by_offset_id = $9, machine_id = $10,
+                     version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(title.id())
@@ -966,6 +968,7 @@ pub(super) async fn write_title(
             .bind(title.deleted_at())
             .bind(title.planting_id())
             .bind(title.reversed_by_offset_id())
+            .bind(title.machine_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1997,7 +2000,7 @@ pub(super) async fn apply_months(
         let withheld = withheld_total(conn, company_id, month.tax_id(), month.month()).await?;
         let rows = sqlx::query_as::<_, TitleRow>(
             "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.planting_id, t.purchase_request_id,
+                    t.origin, t.origin_id, t.planting_id, t.machine_id, t.purchase_request_id,
                     t.fiscal_invoice_id, t.version, t.created_at, t.deleted_at,
                     t.origin_seq, t.reversed_by_offset_id
              FROM finance.titles t

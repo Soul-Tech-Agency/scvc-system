@@ -274,3 +274,19 @@ describe("TitlePage talhão", () => {
     expect(screen.queryByText("Talhão")).not.toBeInTheDocument();
   });
 });
+
+describe("TitlePage máquina", () => {
+  it("names the machine of the conta, and nothing when it has none", async () => {
+    resetNavigation();
+    serveTitle(() => aTitle({ machine_id: "m1", machine_name: "Trator azul" }));
+    const { unmount } = renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { company: farmCompany });
+    expect(await screen.findByText("Trator azul")).toBeInTheDocument();
+    expect(screen.getByText("Máquina")).toBeInTheDocument();
+    unmount();
+
+    serveTitle(() => aTitle());
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { company: farmCompany });
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText("Máquina")).not.toBeInTheDocument();
+  });
+});

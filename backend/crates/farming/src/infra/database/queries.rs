@@ -2,6 +2,7 @@ use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::application::queries::machine::MachineSummary;
 use crate::application::queries::planting::PlantingSummary;
 
 pub async fn find_plantings(
@@ -33,5 +34,24 @@ pub async fn find_plantings(
                 removed,
             },
         )
+        .collect())
+}
+
+pub async fn find_machines(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<MachineSummary>, RepositoryError> {
+    let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        "SELECT id, name, active FROM farming.machines WHERE company_id = $1 AND id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, active)| MachineSummary { id, name, active })
         .collect())
 }

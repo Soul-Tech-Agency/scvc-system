@@ -8372,6 +8372,82 @@ async fn a_payable_and_an_out_name_a_planting_filter_by_it_and_a_patch_clears_it
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_payable_names_a_machine_filters_by_it_and_a_patch_clears_it(pool: PgPool) {
+    use crate::application::ports::planting_directory::MachineInfo;
+
+    let api = api(&pool).await;
+    let (tractor, truck, elsewhere) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    for (company_id, id, name, active) in [
+        (api.company_id, tractor, "Trator azul", true),
+        (api.company_id, truck, "Caminhão", false),
+        (Uuid::now_v7(), elsewhere, "Trator azul", true),
+    ] {
+        api.plantings.set_machine(
+            company_id,
+            MachineInfo {
+                id,
+                name: name.to_string(),
+                active,
+            },
+        );
+    }
+    let fuel = api.category("Combustível").await;
+    let bill = |amount: i64, machine: Option<Uuid>| {
+        json!({
+            "kind": "payable", "partner_id": api.supplier, "description": "Óleo do motor",
+            "category_id": fuel, "machine_id": machine,
+            "installments": [{ "due_on": "2026-04-10", "amount": amount }]
+        })
+    };
+
+    let title = api.created("/titles", bill(35_000, Some(tractor))).await;
+    api.created("/titles", bill(20_000, None)).await;
+    let inactive = api
+        .error(Method::POST, "/titles", Some(bill(100, Some(truck))))
+        .await;
+    let foreign = api
+        .error(Method::POST, "/titles", Some(bill(100, Some(elsewhere))))
+        .await;
+
+    assert_eq!(title["machine_id"], json!(tractor));
+    assert_eq!(title["machine_name"], "Trator azul");
+    assert_eq!(
+        inactive,
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid".to_string())
+    );
+    assert_eq!(foreign, (StatusCode::NOT_FOUND, "not_found".to_string()));
+    let titles = api
+        .ok(Method::GET, &format!("/titles?machine_id={tractor}"), None)
+        .await;
+    let payables = api
+        .ok(
+            Method::GET,
+            &format!("/payables?machine_id={tractor}"),
+            None,
+        )
+        .await;
+    assert_eq!(titles["meta"]["total"], 1);
+    assert_eq!(titles["data"][0]["machine_name"], "Trator azul");
+    assert_eq!(payables["meta"]["total"], 1);
+    assert_eq!(payables["data"][0]["title"]["id"], title["id"]);
+
+    let path = format!("/titles/{}", id(&title));
+    let kept = api
+        .ok(
+            Method::PATCH,
+            &path,
+            Some(json!({ "description": "Óleo e filtro" })),
+        )
+        .await;
+    assert_eq!(kept["data"]["machine_id"], json!(tractor));
+    let cleared = api
+        .ok(Method::PATCH, &path, Some(json!({ "machine_id": null })))
+        .await;
+    assert_eq!(cleared["data"]["machine_id"], Value::Null);
+    assert_eq!(cleared["data"]["machine_name"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_estorno_of_an_offset_answers_its_offset_and_of_a_payment_answers_none(pool: PgPool) {
     let api = api(&pool).await;
     let cash = api

@@ -1,6 +1,6 @@
 # Machines
 
-The farm's machines (user, 2026-12-29, FAZ-32: "Quero que haja sim o cadastro de máquinas"). An application may name the machine that did it, chosen when it is registered (`docs/applications.md`). No expense or cost center points to a machine yet, and no figure changes because of one.
+The farm's machines (user, 2026-12-29, FAZ-32: "Quero que haja sim o cadastro de máquinas"). An application may name the machine that did it, chosen when it is registered (`docs/applications.md`). A bill to pay typed by hand may name one too (`finance`, user, 2026-12-30). No cost center points to a machine yet, and no figure changes because of one.
 
 ## Entity
 

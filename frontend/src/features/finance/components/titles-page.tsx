@@ -38,7 +38,7 @@ import {
   titleOriginLabel,
   type TitleKind,
 } from "../lib/labels";
-import { useCategoryChipName, usePartnerChipName, usePlantingChipName } from "../lib/filter-names";
+import { useCategoryChipName, useMachineChipName, usePartnerChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { cardBillPath, historyPath, newTitlePath, titleEditPath, titleHref, titleOriginPath } from "../lib/paths";
@@ -53,6 +53,7 @@ import { CategorySelect } from "./category-select";
 import { CardBillStateBadge } from "./card-bill-parts";
 import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
+import { MACHINE_TEXTS, MachineFilter } from "./machine-field";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { NotChargedDialog } from "./not-charged-dialog";
@@ -145,6 +146,7 @@ const titleFilters = {
   origem: parseAsString,
   origem_id: parseAsString,
   plantio: parseAsString,
+  maquina: parseAsString,
   comprovante: parseAsStringLiteral(["sem", "com"] as const),
   nota: parseAsStringLiteral(["sem", "com"] as const),
   divergencia: parseAsStringLiteral(["com"] as const),
@@ -160,6 +162,7 @@ type FilterValues = {
   categoria: string | null;
   origem: string | null;
   plantio: string | null;
+  maquina: string | null;
   comprovante: "sem" | "com" | null;
   nota: "sem" | "com" | null;
   divergencia: "com" | null;
@@ -361,7 +364,10 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
   const withPlanting = useShowsPlanting() && kind === "payable";
   const [linkedPlanting] = useState(() => filters.plantio !== null);
   const plantingFilter = withPlanting ? filters.plantio : null;
-  const activeKeys = listedKeys.filter((key) => key !== "plantio" || plantingFilter !== null);
+  const machineFilter = withPlanting ? filters.maquina : null;
+  const activeKeys = listedKeys.filter(
+    (key) => (key !== "plantio" || plantingFilter !== null) && (key !== "maquina" || machineFilter !== null),
+  );
   const originOnly = filters.origem !== null && filters.origem_id !== null;
   const notChargedOnly = filters["nao-cobrado"] === "sim";
   const shownStatus: StatusFilter | null = filters.situacao ?? (originOnly || notChargedOnly ? "todas" : null);
@@ -376,6 +382,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
     ...(filters.origem ? { origin: filters.origem } : {}),
     ...(filters.origem && filters.origem_id ? { origin_id: filters.origem_id } : {}),
     ...(plantingFilter ? { planting_id: plantingFilter } : {}),
+    ...(machineFilter ? { machine_id: machineFilter } : {}),
     ...documentFilterParams(filters),
     ...(notChargedOnly ? { not_charged: true } : {}),
   };
@@ -392,6 +399,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
   const partnerChipName = usePartnerChipName(filters.parceiro);
   const categoryChipName = useCategoryChipName(filters.categoria);
   const plantingChipName = usePlantingChipName(plantingFilter);
+  const machineChipName = useMachineChipName(machineFilter);
   const actionsFor = useTitleActions(kind);
   const [removing, setRemoving] = useState<Title | null>(null);
   const [notCharging, setNotCharging] = useState<string | null>(null);
@@ -618,6 +626,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
     categoria: filters.categoria,
     origem: filters.origem,
     plantio: plantingFilter,
+    maquina: machineFilter,
     comprovante: filters.comprovante,
     nota: filters.nota,
     divergencia: filters.divergencia,
@@ -696,6 +705,12 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
         value: linkedPlanting ? null : plantingChipName,
         onRemove: () => setFilters({ plantio: null }),
       },
+      {
+        key: "maquina",
+        label: MACHINE_TEXTS.label,
+        value: machineChipName,
+        onRemove: () => setFilters({ maquina: null }),
+      },
     ]),
     ...documentFilterChips(filters, setFilters),
     ...(notChargedOnly
@@ -703,7 +718,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
       : []),
   ];
   const moreActiveCount =
-    (filters.categoria ? 1 : 0) + (filters.origem ? 1 : 0) + (plantingFilter ? 1 : 0) +
+    (filters.categoria ? 1 : 0) + (filters.origem ? 1 : 0) + (plantingFilter ? 1 : 0) + (machineFilter ? 1 : 0) +
     (filters.comprovante ? 1 : 0) + (filters.nota ? 1 : 0) + (filters.divergencia ? 1 : 0) +
     (notChargedOnly ? 1 : 0);
 
@@ -772,6 +787,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
               <PlantingFilter value={draft.plantio} onChange={(plantio) => change({ plantio })} />
             </FilterField>
           ) : null}
+          {withPlanting ? <MachineFilter value={draft.maquina} onChange={(maquina) => change({ maquina })} /> : null}
           <FilterField kind="select">
             <FilterSelect
               label={DOCUMENT_FILTER_TEXTS.receipt.label}
@@ -812,7 +828,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
       )}
       moreActiveCount={moreActiveCount}
       chips={[...linkChips, ...filterChips]}
-      filterCount={9 + (withPlanting ? 1 : 0)}
+      filterCount={9 + (withPlanting ? 2 : 0)}
       activeCount={activeKeys.filter((key) => key !== "origem_id").length + (periodChanged ? 1 : 0)}
       isFiltered={isFiltered}
       onClear={clearAll}

@@ -1,6 +1,6 @@
 # The sobra of a harvest closing is never worth 0 (backlog #113)
 
-**Status:** slices 1 and 2 built in code, not verified; slice 3 is #97's · **Track:** Full (money) · **Modules:** `finance`, frontend (`/comercial/fechamentos-de-safra`, the closing form) · **Company kinds:** `GrainMerchant` (only it has a sobra) · **Rules:** [finance, The sobra técnica](../../../backend/crates/finance/docs/harvest-position.md#the-sobra-técnica), [Routes](../../../backend/crates/finance/docs/harvest-position.md#routes); parent spec: [harvest-close](harvest-close.md)
+**Status:** slices 1 and 2 built (on `main`; the screen read against AC-8 to AC-10 on 2026-12-31, nothing missing); slice 3 is #97's · **Track:** Full (money) · **Modules:** `finance`, frontend (`/comercial/fechamentos-de-safra`, the closing form) · **Company kinds:** `GrainMerchant` (only it has a sobra) · **Rules:** [finance, The sobra técnica](../../../backend/crates/finance/docs/harvest-position.md#the-sobra-técnica), [Routes](../../../backend/crates/finance/docs/harvest-position.md#routes); parent spec: [harvest-close](harvest-close.md)
 
 **Changed on 2026-12-30:** the preview no longer assumes a sobra: the person says at the closing whether the grain beyond the stock is one ([harvest-close](harvest-close.md), AC-24 to AC-31). So AC-1, AC-2 and AC-4 below read: `surplus_quantity` is 0 and the total is `null` while a product has grain beyond the stock. The rule stays: a sobra is never worth 0 and an incomplete total is never shown.
 
