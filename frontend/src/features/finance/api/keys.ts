@@ -114,6 +114,11 @@ export const commissionKeys = resourceKeys<CommissionListParams>("commissions");
 export const encontroKeys = resourceKeys<EncontroListParams>("encontros");
 export const employeePaymentKeys = resourceKeys<EmployeePaymentListParams>("employee-payments");
 
+export const advanceSplitKeys = {
+  split: (employeeId: string | null, month: string | null, amount: number | null) =>
+    [FINANCE_SCOPE, "advance-split", employeeId, month, amount] as const,
+};
+
 export const employeePaymentSummaryKeys = {
   all: [FINANCE_SCOPE, "employee-payment-summary"] as const,
   summary: (params: EmployeePaymentSummaryParams) => [FINANCE_SCOPE, "employee-payment-summary", params] as const,

@@ -13,6 +13,7 @@ import type { components } from "@/lib/api/schema";
 import { isYearMonth } from "@/lib/month";
 
 import {
+  advanceSplitKeys,
   cardBillKeys,
   cardKeys,
   employeePaymentKeys,
@@ -241,7 +242,7 @@ export function useAdvanceSplit(
   { enabled }: { enabled: boolean },
 ) {
   return useQuery({
-    queryKey: [...employeePaymentKeys.all, "advance-split", employeeId, month, amount] as const,
+    queryKey: advanceSplitKeys.split(employeeId, month, amount),
     queryFn: async ({ signal }) => {
       await new Promise((resolve) => setTimeout(resolve, TYPING_PAUSE_MS));
       signal.throwIfAborted();
