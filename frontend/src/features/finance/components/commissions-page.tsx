@@ -583,7 +583,7 @@ function CommissionsList() {
           <DebitsNotice
             status="waiting"
             text={waitingDebitsText}
-            href={BROKER_DEBITS_PATH}
+            href={`${BROKER_DEBITS_PATH}?situacao=waiting`}
             which="as devoluções de corretor"
           />
           <DebitsNotice

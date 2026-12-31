@@ -147,7 +147,7 @@ function HistoryButton({ debit, onClick }: { debit: BrokerDebit; onClick: () => 
       variant="outline"
       size="sm"
       className="max-md:h-11"
-      aria-label={`Histórico da devolução de ${formatMoney(debit.amount)} de ${brokerOf(debit)}`}
+      aria-label={`Histórico da devolução de ${formatMoney(debit.amount)} de ${brokerOf(debit)}, venda de ${formatCalendarDate(debit.sold_on)}`}
       onClick={onClick}
     >
       {BROKER_DEBIT_TEXTS.history}

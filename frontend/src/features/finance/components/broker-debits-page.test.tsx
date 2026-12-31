@@ -191,6 +191,15 @@ describe("BrokerDebitsPage", () => {
     await waitFor(() => expect(lastQuery(served).has("status")).toBe(false));
   });
 
+  it("takes the address of what waits as the default, not as a filter", async () => {
+    const served = serveBrokerDebits(() => []);
+    renderPage(<BrokerDebitsPage />, { searchParams: "?situacao=waiting" });
+    expect(await screen.findByRole("heading", { name: "Nenhuma devolução para decidir" })).toBeInTheDocument();
+    expect(lastQuery(served).get("status")).toBe("waiting");
+    expect(screen.getByRole("combobox", { name: "Situação: Para decidir" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Limpar filtros" })).not.toBeInTheDocument();
+  });
+
   it("tells apart nothing to decide and a filter that finds nothing", async () => {
     serveBrokerDebits(() => []);
     renderPage(<BrokerDebitsPage />, { searchParams: "?situacao=canceled" });
@@ -249,7 +258,7 @@ describe("the history of a return", () => {
       onUrlUpdate: (event) => updates.push(event.searchParams),
     });
     const opener = within(await firstRow()).getByRole("button", {
-      name: /^Histórico da devolução de R\$\s30,00 de João$/,
+      name: /^Histórico da devolução de R\$\s30,00 de João, venda de 12\/03\/2026$/,
     });
     await userEvent.click(opener);
 
@@ -294,6 +303,19 @@ describe("the history of a return", () => {
 });
 
 describe("on the phone and for a screen reader", () => {
+  it("names apart two returns of the same broker and amount, by the sale's date", async () => {
+    serveBrokerDebits(() => [aBrokerDebit(), aBrokerDebit({ id: "d2", sold_on: "2026-03-15" })]);
+    renderPage(<BrokerDebitsPage />);
+    await firstRow();
+    for (const day of ["12", "15"]) {
+      expect(
+        screen.getByRole("button", {
+          name: new RegExp(`^Histórico da devolução de R\\$\\s40,00 de João, venda de ${day}/03/2026$`),
+        }),
+      ).toBeInTheDocument();
+    }
+  });
+
   it("says the same in a card, with the same buttons", async () => {
     setViewportWidth(320);
     serveBrokerDebits(() => [
