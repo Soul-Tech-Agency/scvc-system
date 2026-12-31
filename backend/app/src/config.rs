@@ -295,7 +295,7 @@ fn database_max_connections(lookup: &impl Fn(&str) -> Option<String>) -> Result<
                 .ok_or_else(|| {
                     invalid(
                         "DATABASE_MAX_CONNECTIONS",
-                        "expected at least 10 connections, such as 20: the dispatcher's LISTEN and the jobs' advisory locks each hold one, and the requests need the rest",
+                        "expected at least 10 connections, such as 20: the two dispatchers' LISTEN and the jobs' advisory locks each hold one, and the requests need the rest",
                     )
                 })
         },

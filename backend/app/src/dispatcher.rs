@@ -3,7 +3,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use shared_kernel::RepositoryError;
-use shared_kernel::events::{EventEnvelope, EventSubscriber};
+use shared_kernel::events::{
+    CompanyPurgeRequested, ContactChangeRequested, Event, EventEnvelope, EventSubscriber,
+    LoginCodeRequested, UserRegistered,
+};
 use shared_kernel::outbox;
 use sqlx::postgres::PgListener;
 use sqlx::{PgConnection, PgPool};
@@ -14,6 +17,13 @@ const BATCH_SIZE: i64 = 20;
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const CHANNEL: &str = "outbox";
 const SUBSCRIBER_TIMEOUT: Duration = Duration::from_secs(30);
+/// The events that send a code to a person, or that lead to one.
+const CODE_EVENTS: [&str; 4] = [
+    LoginCodeRequested::TYPE,
+    UserRegistered::TYPE,
+    ContactChangeRequested::TYPE,
+    CompanyPurgeRequested::TYPE,
+];
 
 pub struct Dispatcher {
     pool: PgPool,
@@ -30,6 +40,19 @@ enum Wake {
 }
 
 impl Dispatcher {
+    /// The dispatcher of the codes, which so don't wait behind the other messages, and the one of
+    /// everything else. All the subscribers of an event type stay in the same one, because an event
+    /// leaves the outbox when those of the dispatcher that took it succeed.
+    pub fn codes_and_others(
+        pool: &PgPool,
+        subscribers: Vec<Arc<dyn EventSubscriber>>,
+    ) -> [Self; 2] {
+        let (codes, others): (Vec<_>, Vec<_>) = subscribers
+            .into_iter()
+            .partition(|subscriber| CODE_EVENTS.contains(&subscriber.event_type()));
+        [codes, others].map(|subscribers| Self::new(pool.clone(), subscribers))
+    }
+
     pub fn new(pool: PgPool, subscribers: Vec<Arc<dyn EventSubscriber>>) -> Self {
         let mut by_type: HashMap<&'static str, Vec<Arc<dyn EventSubscriber>>> = HashMap::new();
         for subscriber in subscribers {
@@ -247,7 +270,7 @@ mod tests {
 
     use async_trait::async_trait;
     use shared_kernel::Caller;
-    use shared_kernel::events::{LoginCodeRequested, PartnerPurged, UserPurged};
+    use shared_kernel::events::{PartnerPurged, UserPurged};
 
     use super::*;
 
@@ -359,6 +382,19 @@ mod tests {
                 company_id: Uuid::now_v7(),
             },
         )
+    }
+
+    fn login_code_requested() -> EventEnvelope {
+        let login_code: LoginCodeRequested = serde_json::from_value(serde_json::json!({
+            "user_id": Uuid::now_v7(),
+            "purpose": "login",
+            "channel": "email",
+            "destination": "maria@example.com",
+            "code": "123456",
+            "expires_at": "2026-10-14T19:00:00Z",
+        }))
+        .unwrap();
+        EventEnvelope::new(&Caller::system(None), &login_code)
     }
 
     fn dispatcher(pool: &PgPool, subscribers: &[Arc<Recorder>]) -> Dispatcher {
@@ -546,6 +582,43 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    async fn first_received_by(subscriber: &Recorder) -> Vec<Uuid> {
+        let _ = tokio::time::timeout(Duration::from_secs(3), async {
+            while subscriber.received().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        subscriber.received()
+    }
+
+    #[sqlx::test]
+    async fn a_code_does_not_wait_behind_the_other_messages(pool: PgPool) {
+        let stuck = Recorder::new("notification.UserPurged", "UserPurged", Behavior::Hang);
+        let codes = Recorder::new(
+            "notification.LoginCodeRequested",
+            "LoginCodeRequested",
+            Behavior::Succeed,
+        );
+        let running = Dispatcher::codes_and_others(
+            &pool,
+            vec![
+                Arc::clone(&stuck) as Arc<dyn EventSubscriber>,
+                Arc::clone(&codes) as Arc<dyn EventSubscriber>,
+            ],
+        )
+        .map(|dispatcher| tokio::spawn(dispatcher.run(CancellationToken::new())));
+
+        let other = publish(&pool, user_purged()).await;
+        assert_eq!(first_received_by(&stuck).await, vec![other]);
+        let code = publish(&pool, login_code_requested()).await;
+
+        assert_eq!(first_received_by(&codes).await, vec![code]);
+        for dispatcher in running {
+            dispatcher.abort();
+        }
     }
 
     struct Flaky {
@@ -744,17 +817,7 @@ mod tests {
             "LoginCodeRequested",
             Behavior::Fail,
         );
-        let login_code: LoginCodeRequested = serde_json::from_value(serde_json::json!({
-            "user_id": Uuid::now_v7(),
-            "purpose": "login",
-            "channel": "email",
-            "destination": "maria@example.com",
-            "code": "123456",
-            "expires_at": "2026-10-14T19:00:00Z",
-        }))
-        .unwrap();
-        let event = EventEnvelope::new(&Caller::system(None), &login_code);
-        let id = publish(&pool, event).await;
+        let id = publish(&pool, login_code_requested()).await;
         sqlx::query("UPDATE outbox.events SET attempts = 9 WHERE id = $1")
             .bind(id)
             .execute(&pool)
