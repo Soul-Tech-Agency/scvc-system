@@ -576,6 +576,14 @@ fn many_namespaces_on_one_element(valid: &str) -> Vec<u8> {
         .into_bytes()
 }
 
+fn long_namespace(valid: &str) -> Vec<u8> {
+    let declaration = format!(
+        "<NFe xmlns:p=\"{}\">",
+        "u".repeat(depth::MAX_NAMESPACE_TAG_BYTES)
+    );
+    valid.replace("<NFe>", &declaration).into_bytes()
+}
+
 fn wide_element() -> Vec<u8> {
     let attributes: String = (0..60_000)
         .map(|index| format!(" a{index}=\"1\""))
@@ -651,6 +659,7 @@ pub(super) fn hostile_set(valid: &str) -> Vec<(&'static str, Vec<u8>)> {
             "namespaces on one element",
             many_namespaces_on_one_element(valid),
         ),
+        ("a long namespace", long_namespace(valid)),
         ("1 MB of attributes", wide_element()),
         ("1 MB of siblings", siblings()),
         ("elements over the cap", elements_over_the_cap(valid)),

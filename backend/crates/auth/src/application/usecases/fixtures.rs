@@ -75,6 +75,22 @@ pub fn sent_hours_ago(user_id: Uuid, hours: i64) -> LoginCode {
     .unwrap()
 }
 
+pub fn sign_up_codes_sent(count: usize) -> Vec<LoginCode> {
+    (0..count)
+        .map(|number| {
+            LoginCode::new(
+                Uuid::now_v7(),
+                LoginCodePurpose::SignUp,
+                None,
+                Channel::Email,
+                &format!("p{number}@example.com"),
+                "hash".to_string(),
+            )
+            .unwrap()
+        })
+        .collect()
+}
+
 pub fn secret(byte: u8) -> Secret {
     Secret::generate(|bytes| {
         bytes.fill(byte);

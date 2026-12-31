@@ -22,4 +22,4 @@ How long a request may take once its headers arrived is the Timeout layer's (see
 
 Run with a command (`requeue-failed`, see `app/docs/outbox-dispatcher.md`; `export-openapi`, see `app/docs/openapi.md`), the binary runs it and exits instead of serving.
 
-Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works; it sits outside the middleware, so health checks are never audited.
+Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works, and repeats its last answer, a failure included, for 1 second before it asks the database again; it sits outside the middleware, so health checks are never audited.
