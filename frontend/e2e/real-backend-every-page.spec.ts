@@ -37,6 +37,8 @@ const PAGES = readdirSync(APP, { recursive: true, encoding: "utf8" })
   .sort();
 
 const EXCLUDED: Record<string, string> = {
+  "/cameras/[id]": "no camera server in the job, so no camera can be made",
+  "/cameras/[id]/configuracao": "no camera server in the job, so no camera can be made",
   "/entrar": "login",
   "/cadastro": "sign up",
   "/confirmar": "needs the state of a login or sign up",
@@ -55,7 +57,8 @@ const ONLY: Record<Kind, RegExp> = {
   grain_merchant: new RegExp(
     "^/(balanca|estoque/residuo-da-limpeza|estoque/safras/saidas-antigas|financeiro/configuracoes|" +
       "financeiro/impostos-retidos|financeiro/posicao-de-socios|comercial/lousa|comercial/fechamentos-de-safra|" +
-      "comercial/contratos-de-socios|comercial/contratos/servico|comercial/compras(?!/pedidos))(/|$)",
+      "comercial/contratos-de-socios|comercial/contratos/servico|comercial/compras(?!/pedidos)|" +
+      "parceiros/[^/]+/(posicao|impostos-retidos))(/|$)",
   ),
   farm: /^\/(lavoura|estoque\/saidas-na-cerealista)(\/|$)/,
 };
@@ -65,7 +68,6 @@ const RECORDS: [string, string][] = [
   ["/auditoria/requisicoes/", "request"],
   ["/balanca/balancas/", "scale"],
   ["/balanca/tickets/", "ticket"],
-  ["/cameras/", "camera"],
   ["/chaves-de-integracao/", "integrationKey"],
   ["/comercial/compras/pedidos/", "purchaseRequest"],
   ["/comercial/compras/", "purchase"],
@@ -131,6 +133,24 @@ const PICTURED = new Set([
 const EXPECTED = [/ 404 \/fiscal-profile$/, / 404 \/employees\/me$/];
 
 const REFUSED = "Esta área não existe para a sua companhia";
+const NOT_FOUND_PAGE = 'heading "Página não encontrada"';
+
+// Problems that are not defects, each with its reason.
+const ACCEPTED: Record<string, RegExp[]> = {
+  // The job's API has no camera server, so the cameras don't exist in it.
+  "/cameras": [new RegExp(NOT_FOUND_PAGE)],
+  "/cameras/nova": [new RegExp(NOT_FOUND_PAGE)],
+  // The assistant is off in the job's API: the list of connections answers 404 and the page says it failed.
+  "/assistentes": [/ 404 \/assistant-connections$/, /: error block: /],
+  // A farm is refused by the form, after the contract was already asked for.
+  "/comercial/contratos-de-socios/[id]/editar": [/ 404 \/partner-contracts\/[^/]+$/],
+};
+
+// Records that only some pages of their kind need.
+const OWN_RECORD: Record<string, string> = {
+  "/balanca/tickets/[id]/desfazer": "entryTicket",
+  "/parceiros/[id]/posicao": "shareholder",
+};
 
 function note(issuer: string, recipient: string) {
   const day = dayInBrasilia(-1);
@@ -210,6 +230,7 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
   await made("account", () =>
     create("/accounts", {
       kind: "bank",
+      bank: { bank_code: "001", branch: "1", number: "10" },
       name: "Banco E2E",
       opening_balance: 1_000_000,
       opening_on: `${monthsAgo(2)}-01`,
@@ -257,6 +278,7 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
       category_id: category("Energia"),
       purchased_on: dayInBrasilia(),
       items: [{ product_id: diesel, quantity: 1_000_000, cost: 600_000 }],
+      installments: [{ due_on: dayInBrasilia(20), amount: 600_000 }],
     });
   });
   await made("employee", async () => {
@@ -301,7 +323,6 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
     await member.page.context().close();
     return member.memberId;
   });
-  await made("camera", () => create("/cameras", { name: "Portaria E2E" }));
   await made("card_of_dashboard", async () => {
     const { version } = await api<{ version: number }>(world, "get", "/dashboard");
     const id = randomUUID();
@@ -315,10 +336,10 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
   await made("invoiceImport", () => create("/invoice-imports"));
   await made("task", async () => {
     const area = await create("/areas", { name: "Área E2E" });
-    await made("sector", () => create("/sectors", { area_id: area, name: "Setor E2E" }));
-    return create("/tasks", { title: "Tarefa E2E", area_id: area });
+    await made("sector", () => create("/sectors", { area_id: area, name: "Setor E2E", frequency_days: 7 }));
+    return create("/tasks", { title: "Tarefa E2E", area_id: area, responsible_ids: [world.userId] });
   });
-  await made("observation", () => create("/observations", { text: "Observação E2E" }));
+  await made("observation", () => create("/observations", { text: "Observação E2E", situation: "ok" }));
   await made("taxRule", async () => {
     const profile = await create("/tax-profiles", { name: "Atacadista E2E" });
     return create("/tax-rules", {
@@ -328,7 +349,7 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
       destination: "in_state",
       nature: "Venda de produção do estabelecimento",
       cfop: "5101",
-      taxes: {},
+      taxes: { icms: { cst: "41", origin: "0" }, pis: { cst: "07" }, cofins: { cst: "07" } },
     });
   });
   await made("removedCompany", async () => {
@@ -352,33 +373,38 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
         due_day: 20,
       }),
     );
-    await made("freight", () => create("/freights", { terms: "cif" }));
-    await made("ticket", async () => {
-      await create("/movements", { kind: "entry", lines: [{ ...line, owner_id: producer, quantity: sacks(1000) }] });
-      let first = "";
-      for (const partners of [{ customer }, { producer }]) {
-        const id = await create("/manual-tickets", {
-          direction: "outbound",
-          product_id: soy.productId,
-          own_stock: "customer" in partners,
-          partners,
-          gross_weight_kg: 30_000,
-          tare_weight_kg: 10_000,
-          second_weighing_at: new Date(Date.now() - 60_000).toISOString(),
-          tractor_plate: "ABC1D23",
-        });
-        const { manual } = await api<{ manual?: { approval?: { status: string; version: number } | null } | null }>(
+    await made("freight", () => create("/freights", { terms: "cif", company_pays: false }));
+    const posted = async (direction: "inbound" | "outbound", partners: Record<string, string>) => {
+      const id = await create("/manual-tickets", {
+        direction,
+        product_id: soy.productId,
+        own_stock: "customer" in partners,
+        partners,
+        gross_weight_kg: 30_000,
+        tare_weight_kg: 10_000,
+        second_weighing_at: new Date(Date.now() - 60_000).toISOString(),
+        tractor_plate: "ABC1D23",
+      });
+      const ticket = () =>
+        api<{ stock_status: string; manual?: { approval?: { status: string; version: number } | null } | null }>(
           world,
           "get",
           `/tickets/${id}`,
         );
-        if (manual?.approval?.status === "waiting") {
-          await api(world, "post", `/manual-tickets/${id}/approve`, { version: manual.approval.version }, 200);
-        }
-        first ||= id;
+      const { manual } = await ticket();
+      if (manual?.approval?.status === "waiting") {
+        await api(world, "post", `/manual-tickets/${id}/approve`, { version: manual.approval.version }, 200);
       }
+      await expect.poll(async () => (await ticket()).stock_status, { timeout: 30_000 }).toBe("posted");
+      return id;
+    };
+    await made("ticket", async () => {
+      await create("/movements", { kind: "entry", lines: [{ ...line, owner_id: producer, quantity: sacks(1000) }] });
+      const first = await posted("outbound", { customer });
+      await posted("outbound", { producer });
       return first;
     });
+    await made("entryTicket", () => posted("inbound", { producer }));
     await made("sale", () => firstOf("/sales?per_page=1"));
     await made("withdrawal", () => firstOf("/withdrawals?per_page=1"));
     await made("purchase", async () => {
@@ -388,6 +414,7 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
         producer_id: producer,
         quantity: sacks(200),
         purchased_on: dayInBrasilia(),
+        producer_note: "without_note",
         spot_price: {},
       });
     });
@@ -403,6 +430,7 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
     });
     await made("partnerContract", async () => {
       await api(world, "patch", "/finance/settings", { shareholder_ids: [customer] });
+      ids.shareholder = customer;
       return create("/partner-contracts", {
         seller_id: customer,
         buyer_id: supplier,
@@ -492,6 +520,46 @@ function watch(page: Page) {
   return seen;
 }
 
+const WIDTHS = [1280, 390];
+
+async function resize(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 844 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  // The phone's menu asks the server again when it mounts, and has no items until the answer.
+  const bar = page.locator('[data-slot="bottom-bar"]').filter({ visible: true });
+  if ((await bar.count()) > 0) {
+    await expect(bar.getByRole("listitem"), "bottom menu without items").not.toHaveCount(0);
+  }
+}
+
+function measure(page: Page, width: number): Promise<string[]> {
+  return page.evaluate((width) => {
+    const found: string[] = [];
+    const shown = (element: Element) =>
+      element.checkVisibility({ visibilityProperty: true }) && !element.closest('[aria-hidden="true"], .sr-only');
+    for (const alert of document.querySelectorAll('[data-slot="alert"]')) {
+      const text = alert.textContent?.trim() ?? "";
+      const wide = alert.getBoundingClientRect().width;
+      if (shown(alert) && text && wide < 160) {
+        found.push(`at ${width} px, a notice ${Math.round(wide)} px wide: "${text.slice(0, 60)}"`);
+      }
+    }
+    for (const input of document.querySelectorAll("input")) {
+      if (!["text", "search", "tel", "email", "url", "number"].includes(input.type)) continue;
+      if (!input.value || !shown(input) || getComputedStyle(input).textOverflow === "ellipsis") continue;
+      if (input.scrollWidth > input.clientWidth) {
+        const name = input.labels?.[0]?.textContent ?? input.getAttribute("aria-label") ?? input.name;
+        found.push(`at ${width} px, the field "${name}" cuts "${input.value}"`);
+      }
+    }
+    const root = document.documentElement;
+    if (width === 390 && root.scrollWidth > root.clientWidth) {
+      found.push(`at 390 px, the page is ${root.scrollWidth} px wide`);
+    }
+    return found;
+  }, width);
+}
+
 async function visit(page: Page, seen: string[], route: string, path: string, refused: boolean): Promise<string[]> {
   const found: string[] = [];
   seen.length = 0;
@@ -502,7 +570,8 @@ async function visit(page: Page, seen: string[], route: string, path: string, re
     await heading.waitFor({ timeout: 15_000 });
     // A page that keeps asking the server never goes idle.
     await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
-    await expect(page.locator('main [aria-busy="true"]'), "still loading").toHaveCount(0);
+    // A page that redirects stays hidden in the document, with its skeleton.
+    await expect(page.locator('main [aria-busy="true"]').filter({ visible: true }), "still loading").toHaveCount(0);
     const title = (await heading.innerText()).trim();
     if (refused && title !== REFUSED) found.push(`expected the refusal of the company's kind, got "${title}"`);
     if (!refused && (title === REFUSED || /não encontrad|Não foi possível|Sem permissão/i.test(title))) {
@@ -513,19 +582,27 @@ async function visit(page: Page, seen: string[], route: string, path: string, re
     if ((await failed.count()) + (await retry.count()) > 0) {
       found.push(`error block: ${(await page.getByRole("main").innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
     }
-    if (PICTURED.has(route) && !refused) {
+    const size = page.viewportSize()!;
+    const layout: string[] = [];
+    for (const width of WIDTHS) {
+      await resize(page, width);
+      layout.push(...(await measure(page, width)));
+    }
+    found.push(...layout);
+    if ((PICTURED.has(route) && !refused) || layout.length > 0) {
       const name = `volta-${route.slice(1).replace(/\//g, "-").replace(/[[\]]/g, "")}`;
-      const size = page.viewportSize()!;
-      for (const width of [1280, 390]) {
-        await page.setViewportSize({ width, height: 844 });
+      for (const width of WIDTHS) {
+        await resize(page, width);
         await picture(page, `${name}-${width}`);
       }
-      await page.setViewportSize(size);
     }
+    await page.setViewportSize(size);
   } catch (error) {
     found.push(String(error).split("\n").slice(0, 3).join(" "));
   }
-  return [...found, ...seen].map((problem) => `${path}: ${problem}`);
+  return [...found, ...seen]
+    .map((problem) => `${path}: ${problem}`)
+    .filter((problem) => !ACCEPTED[route]?.some((accepted) => accepted.test(problem)));
 }
 
 for (const kind of ["grain_merchant", "farm"] as const) {
@@ -553,7 +630,7 @@ for (const kind of ["grain_merchant", "farm"] as const) {
     const seen = watch(page);
     for (const route of PAGES.filter((each) => each.includes("[") && !(each in EXCLUDED))) {
       const refused = ONLY[other].test(route);
-      const record = RECORDS.find(([prefix]) => route.startsWith(prefix))?.[1];
+      const record = OWN_RECORD[route] ?? RECORDS.find(([prefix]) => route.startsWith(prefix))?.[1];
       if (!refused && !record) problems.push(`${route}: a new page with no record in this tour`);
       const id = refused ? randomUUID() : ids[record ?? ""];
       if (!id) continue;
