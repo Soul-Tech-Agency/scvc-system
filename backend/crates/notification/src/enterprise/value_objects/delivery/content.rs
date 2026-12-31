@@ -116,6 +116,7 @@ pub enum Content {
         primary: bool,
     },
     WithholdingTaxPaymentChanged {
+        company_name: Option<String>,
         tax_name: String,
         changed_by_name: String,
         previous_payee_name: Option<String>,
@@ -467,6 +468,7 @@ impl Content {
             ),
             (
                 Content::WithholdingTaxPaymentChanged {
+                    company_name,
                     tax_name,
                     changed_by_name,
                     previous_payee_name,
@@ -487,10 +489,14 @@ impl Content {
                     }
                     _ => ("", ""),
                 };
+                let at_company = company_name
+                    .as_ref()
+                    .map(|name| format!(" na companhia {name}"))
+                    .unwrap_or_default();
                 (
                     format!("Pagamento do imposto {tax_name} alterado"),
                     format!(
-                        "{changed_by_name} alterou o pagamento do imposto {tax_name}. Antes, ele era pago a {}, com vencimento no dia {}{previous_adjustment}. Agora, é pago a {}, com vencimento no dia {}{adjustment}. Se você não reconhece essa alteração, confira no {app_name} antes de pagar esse imposto.",
+                        "{changed_by_name} alterou o pagamento do imposto {tax_name}{at_company}. Antes, ele era pago a {}, com vencimento no dia {}{previous_adjustment}. Agora, é pago a {}, com vencimento no dia {}{adjustment}. Se você não reconhece essa alteração, confira no {app_name} antes de pagar esse imposto.",
                         payee(previous_payee_name.as_deref()),
                         checked_due_day(*previous_due_day)?,
                         payee(payee_name.as_deref()),
@@ -1836,6 +1842,7 @@ mod tests {
         due_day: i16,
     ) -> Content {
         Content::WithholdingTaxPaymentChanged {
+            company_name: Some("Cerealista Boa Safra".to_string()),
             tax_name: "Funrural".to_string(),
             changed_by_name: "Ana".to_string(),
             previous_payee_name: previous_payee_name.map(String::from),
@@ -1850,6 +1857,7 @@ mod tests {
     #[test]
     fn a_due_day_adjustment_change_names_the_old_and_the_new_rule() {
         let content = Content::WithholdingTaxPaymentChanged {
+            company_name: None,
             tax_name: "Funrural".to_string(),
             changed_by_name: "Ana".to_string(),
             previous_payee_name: Some("Receita Federal".to_string()),
@@ -1868,6 +1876,7 @@ mod tests {
     #[test]
     fn rejects_an_unknown_due_day_adjustment() {
         let content = Content::WithholdingTaxPaymentChanged {
+            company_name: None,
             tax_name: "Funrural".to_string(),
             changed_by_name: "Ana".to_string(),
             previous_payee_name: Some("A".to_string()),
@@ -1891,7 +1900,7 @@ mod tests {
     fn renders_the_withholding_tax_payment_notice_with_the_old_and_new_payee_and_day() {
         let content =
             withholding_tax_payment(Some("Receita Federal"), Some("Posto Estrada"), 20, 25);
-        let expected_body = "Ana alterou o pagamento do imposto Funrural. Antes, ele era pago a Receita Federal, com vencimento no dia 20. Agora, é pago a Posto Estrada, com vencimento no dia 25. Se você não reconhece essa alteração, confira no Safra antes de pagar esse imposto.";
+        let expected_body = "Ana alterou o pagamento do imposto Funrural na companhia Cerealista Boa Safra. Antes, ele era pago a Receita Federal, com vencimento no dia 20. Agora, é pago a Posto Estrada, com vencimento no dia 25. Se você não reconhece essa alteração, confira no Safra antes de pagar esse imposto.";
 
         assert_eq!(content.template(), Template::WithholdingTaxPaymentChanged);
         assert_eq!(

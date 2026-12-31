@@ -2406,7 +2406,8 @@ mod tests {
         channels.sort();
         assert_eq!(channels, ["email", "whatsapp"]);
         assert!(sent.iter().all(|message| {
-            message.body.contains("Antes, ele era pago a João da Silva")
+            message.body.contains("na companhia Cerealista Boa Safra.")
+                && message.body.contains("Antes, ele era pago a João da Silva")
                 && message.body.contains("Agora, é pago a Maria Lima")
                 && !message.body.contains("390.533.447-05")
                 && !message.body.contains("39053344705")

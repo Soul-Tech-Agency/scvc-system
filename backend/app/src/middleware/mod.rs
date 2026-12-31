@@ -112,6 +112,7 @@ fn apply_with(
                     .assistant
                     .as_ref()
                     .map(|settings| settings.introspection_secret.as_str()),
+                config.environment,
             ),
             rate_limit::limit,
         ))
