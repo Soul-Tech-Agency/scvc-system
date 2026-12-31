@@ -149,7 +149,7 @@ test("withholds the tax from a purchase with the producer's note and takes it ou
   await open(page, `/comercial/compras/${first.id}`);
   await expect(page.getByText("Tem nota", { exact: true })).toBeVisible();
 
-  await bought(world, { ...line, quantity: sacks(200) });
+  await bought(world, { ...line, quantity: sacks(200), spot_price: {} });
   const guide = async () =>
     (await titles(world, `kind=payable&partner_id=${government}`)).map((row) => row.amount);
   await expect.poll(guide, { timeout: 30_000 }).toEqual([78_240]);
