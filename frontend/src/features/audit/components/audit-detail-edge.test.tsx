@@ -87,7 +87,7 @@ describe("ChangeRecordPage diff", () => {
       "ValorR$ 50,00",
       "PreçoR$ 0,99",
       "Quantidade12000000",
-      "Preço unitário250",
+      "Preço unitárioR$ 2,50",
       "ValorR$ 10,00",
     ]);
   });
