@@ -564,12 +564,12 @@ describe("leaving a new observation", () => {
     userEvent.type(await screen.findByLabelText("O que você viu ou fez"), "Tudo em ordem");
 
   it("asks before a link throws away the chosen files and the text, and keeps both for who stays", async () => {
-    render(<a href="/tarefas/hoje">Hoje</a>);
+    render(<a href="/contratos">Contratos</a>);
     await openFiles();
     await choose(photo());
     await rowOf("Foto 1");
 
-    await userEvent.click(screen.getByRole("link", { name: "Hoje" }));
+    await userEvent.click(screen.getByRole("link", { name: "Contratos" }));
     const question = within(await screen.findByRole("alertdialog", QUESTION));
     expect(
       question.getByText("O que você digitou e as fotos e os vídeos que você escolheu serão perdidos."),
@@ -579,9 +579,9 @@ describe("leaving a new observation", () => {
     expect(router.push).not.toHaveBeenCalled();
     expect(screen.getByText("Foto 1")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("link", { name: "Hoje" }));
+    await userEvent.click(screen.getByRole("link", { name: "Contratos" }));
     await userEvent.click(await screen.findByRole("button", LEAVE));
-    expect(router.push).toHaveBeenCalledExactlyOnceWith("/tarefas/hoje");
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/contratos");
   });
 
   it("asks for a text alone only in the form that keeps no draft of it", async () => {
