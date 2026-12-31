@@ -67,6 +67,7 @@ mod staff_company_data;
 mod staff_employee_directory;
 mod staff_employee_links;
 mod staff_payroll_employee_directory;
+mod staff_salary_launch_directory;
 mod tasks_company_data;
 mod tasks_task_directory;
 #[cfg(test)]
@@ -149,6 +150,7 @@ pub use staff_company_data::StaffCompanyData;
 pub use staff_employee_directory::StaffEmployeeDirectory;
 pub use staff_employee_links::StaffEmployeeLinks;
 pub use staff_payroll_employee_directory::StaffPayrollEmployeeDirectory;
+pub use staff_salary_launch_directory::StaffSalaryLaunchDirectory;
 pub use tasks_company_data::TasksCompanyData;
 pub use tasks_task_directory::TasksTaskDirectory;
 pub use weighing_company_data::WeighingCompanyData;

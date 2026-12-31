@@ -117,7 +117,10 @@ impl AdvanceSplitUseCase {
         if !self.carry_advances || history.first_launched.is_some_and(|first| month < first) {
             return Ok(AdvanceSplitResponse { data: None });
         }
-        if history.first_launched.is_none() && !self.will_launch(&advance).await? {
+        let typed = history.registered.iter().any(|payment| {
+            payment.kind() == EmployeePaymentKind::Salary && payment.reference_month() == month
+        });
+        if history.first_launched.is_none() && (typed || !self.will_launch(&advance).await?) {
             return Ok(AdvanceSplitResponse { data: None });
         }
 

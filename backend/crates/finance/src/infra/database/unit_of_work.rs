@@ -2997,8 +2997,9 @@ async fn write_input_purchase(
             sqlx::query(
                 "INSERT INTO finance.input_purchases
                    (id, company_id, supplier_id, invoice_number, purchased_on, category_id, status,
-                    version, created_at, purchase_request_id, freight_value, freight_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    version, created_at, purchase_request_id, freight_value, freight_id,
+                    awaits_delivery)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
@@ -3012,6 +3013,7 @@ async fn write_input_purchase(
             .bind(purchase.purchase_request_id())
             .bind(purchase.freight_value())
             .bind(purchase.freight_id())
+            .bind(purchase.awaits_delivery())
             .execute(&mut *conn)
             .await?;
             let items = purchase.items();
@@ -3039,13 +3041,22 @@ async fn write_input_purchase(
         }
         Stored::Changed(purchase) => {
             let updated = sqlx::query(
-                "UPDATE finance.input_purchases SET status = $4, version = version + 1
+                "UPDATE finance.input_purchases
+                 SET status = $4, version = version + 1, undone_at = COALESCE(undone_at, $5),
+                     undone_by = COALESCE(undone_by, $6), undo_reason = COALESCE(undo_reason, $7)
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
             .bind(purchase.version())
             .bind(purchase.status().as_str())
+            .bind(purchase.undone().map(|undone| undone.at))
+            .bind(purchase.undone().and_then(|undone| undone.by))
+            .bind(
+                purchase
+                    .undone()
+                    .and_then(|undone| undone.reason.as_deref()),
+            )
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "input_purchases")?;

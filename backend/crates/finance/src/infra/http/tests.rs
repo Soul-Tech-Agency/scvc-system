@@ -2960,11 +2960,59 @@ async fn a_bought_seed_answers_with_the_package_of_its_own_purchase(pool: PgPool
         assert_eq!(answer["items"][0]["package_grams"], 20_000);
         assert_eq!(answer["items"][0]["quantity"], 800_000);
         assert_eq!(answer["items"][1].get("package_grams"), Some(&Value::Null));
+        assert_eq!(answer["delivery"], "received");
+        assert_eq!(answer["items"][1]["line"], 2);
+        assert_eq!(answer["items"][1]["received_quantity"], 1_000);
+        assert_eq!(answer["items"][1]["missing_quantity"], 0);
+        assert_eq!(answer["receipts"], json!([]));
     }
     assert_eq!(
         bought_in_other_bags["data"]["items"][0]["package_grams"],
         25_000
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_list_shows_what_is_still_to_come_of_an_input_purchase(pool: PgPool) {
+    let api = api(&pool).await;
+    let inputs = api.category("Outras despesas").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.supplier, "purchased_on": "2026-03-10", "category_id": inputs,
+                "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 600 }],
+                "installments": [{ "due_on": "2026-04-10", "amount": 600 }]
+            }),
+        )
+        .await;
+    let list = "/input-purchases?pending_delivery=true";
+    assert_eq!(api.ok(Method::GET, list, None).await["data"], json!([]));
+    sqlx::query(
+        "WITH receipt AS (
+           INSERT INTO finance.input_receipts
+             (id, company_id, input_purchase_id, received_on, received_by, created_at)
+           SELECT gen_random_uuid(), company_id, id, '2026-03-12', gen_random_uuid(), now()
+           FROM finance.input_purchases
+           RETURNING id, input_purchase_id),
+         item AS (
+           INSERT INTO finance.input_receipt_items
+             (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+           SELECT id, input_purchase_id, 1, 400, 0, 240 FROM receipt)
+         UPDATE finance.input_purchases SET awaits_delivery = true",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let found = &api.ok(Method::GET, list, None).await["data"][0];
+
+    assert_eq!(found["id"], purchase["id"]);
+    assert_eq!(found["delivery"], "partial");
+    assert_eq!(found["items"][0]["missing_quantity"], 600);
+    assert_eq!(found["items"][0]["missing_cost"], 360);
+    assert_eq!(found["receipts"][0]["received_on"], "2026-03-12");
+    assert_eq!(found["receipts"][0]["items"][0]["quantity"], 400);
 }
 
 #[sqlx::test(migrations = false)]

@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 use crate::enterprise::value_objects::period::DatePeriod;
@@ -15,6 +16,8 @@ pub struct InputPurchaseFilter {
     pub status: Option<InputPurchaseStatus>,
     pub period: DatePeriod,
     pub in_barter: Option<bool>,
+    /// Whether something of the purchase is still to come.
+    pub pending_delivery: Option<bool>,
     /// With `alike_category_id`: of this supplier or of that category, either one.
     pub alike_supplier_id: Option<Uuid>,
     pub alike_category_id: Option<Uuid>,
@@ -60,4 +63,11 @@ pub trait InputPurchaseRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Uuid>, RepositoryError>;
+
+    /// What came of each purchase that has a receipt or a closing, undone and reopened included.
+    async fn deliveries(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Deliveries>, RepositoryError>;
 }

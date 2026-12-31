@@ -31,9 +31,9 @@ use crate::adapters::{
     PartyCompanyLinkDirectory, PartyEmployeeHistory, PartyMemberDirectory,
     PartyMembershipDirectory, PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory,
     PartyUserDirectory, PayrollCostCenterDirectory, ProcurementPurchaseRequestDirectory,
-    StaffEmployeeDirectory, StaffPayrollEmployeeDirectory, TasksTaskDirectory,
-    WeighingCoveredTickets, WeighingTicketDirectory, WeighingTicketUndo, connections_apart,
-    fiscal_ports_with, partner_purge_guard, printable_forms_ports,
+    StaffEmployeeDirectory, StaffPayrollEmployeeDirectory, StaffSalaryLaunchDirectory,
+    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, WeighingTicketUndo,
+    connections_apart, fiscal_ports_with, partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -505,24 +505,27 @@ fn api_routes(
         ))
         .merge(company_kind::serving(
             finance::with_staged_uploads(
-                finance::with_owner_directory(
-                    finance::with_fiscal_notes(
-                        finance::router(
-                            pool.clone(),
-                            partners.clone(),
-                            products.clone(),
-                            harvests.clone(),
-                            Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                            Arc::new(InventoryStockDirectory::new(pool.clone())),
-                            Arc::new(PartyMemberDirectory::new(pool.clone())),
-                            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                            Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
-                            gateways.file_storage.clone(),
+                finance::with_salary_launches(
+                    finance::with_owner_directory(
+                        finance::with_fiscal_notes(
+                            finance::router(
+                                pool.clone(),
+                                partners.clone(),
+                                products.clone(),
+                                harvests.clone(),
+                                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                                Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+                                gateways.file_storage.clone(),
+                            ),
+                            Arc::new(FiscalNoteDirectory::new(pool.clone())),
+                            note_reader.clone(),
                         ),
-                        Arc::new(FiscalNoteDirectory::new(pool.clone())),
-                        note_reader.clone(),
+                        Arc::new(PartyOwnerDirectory::new(pool.clone())),
                     ),
-                    Arc::new(PartyOwnerDirectory::new(pool.clone())),
+                    Arc::new(StaffSalaryLaunchDirectory::new(pool.clone())),
                 ),
                 staged.clone(),
             ),

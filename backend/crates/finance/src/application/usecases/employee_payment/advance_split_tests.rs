@@ -172,6 +172,13 @@ async fn nobody_without_a_salary_to_come_is_told_that_the_advance_goes_on() {
         assert_eq!(found.data, None);
     }
     assert_eq!(split(&kit, ana, "2027-01", 50_000).await, None);
+
+    recorded(&kit, ana, "salary", "2027-01", 300_000).await;
+    let typed = usecase
+        .handle(&kit.member(&WRITER), request(ana, "2027-01", 50_000))
+        .await
+        .unwrap();
+    assert_eq!(typed.data, None);
 }
 
 #[tokio::test]

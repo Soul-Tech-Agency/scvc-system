@@ -32000,6 +32000,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "pending_delivery",
+            "in": "query",
+            "description": "`true`: only with something still to come; `false`: only without",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -108673,6 +108682,67 @@
           }
         }
       },
+      "InputPurchaseClosingData": {
+        "type": "object",
+        "required": [
+          "id",
+          "line",
+          "quantity",
+          "cost",
+          "reason",
+          "closed_by_name",
+          "closed_at"
+        ],
+        "properties": {
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Maria Souza"
+          },
+          "cost": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The item's `line`",
+            "example": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when an integration key or the assistant asks"
+          },
+          "reopened": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InputUndoData",
+                "description": "Not `null`: it doesn't count"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "InputPurchaseData": {
         "allOf": [
           {
@@ -108699,6 +108769,10 @@
               "created_at"
             ],
             "properties": {
+              "awaits_delivery": {
+                "type": "boolean",
+                "description": "The goods enter the stock at each receipt; `false` when they entered at the register"
+              },
               "barter_contract_id": {
                 "type": [
                   "string",
@@ -108717,9 +108791,24 @@
                 ],
                 "example": "Combustível"
               },
+              "closings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InputPurchaseClosingData"
+                },
+                "description": "What will not come, the reopened ones included, by `closed_at`"
+              },
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "delivery": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`awaiting`, `partial`, `received`, `received_with_difference`, or `not_received`; `null` when canceled, reversed, or undone",
+                "example": "received"
               },
               "freight_id": {
                 "type": [
@@ -108773,6 +108862,13 @@
                 "type": "string",
                 "format": "date"
               },
+              "receipts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InputReceiptData"
+                },
+                "description": "The undone ones included, by `received_on`"
+              },
               "status": {
                 "type": "string",
                 "example": "registered"
@@ -108792,6 +108888,20 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "What the supplier is paid: the items and the freight of the same nota"
+              },
+              "undone": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InputUndoData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64"
               }
             }
           }
@@ -108866,9 +108976,35 @@
           "package_grams"
         ],
         "properties": {
+          "closed_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What was closed as not coming"
+          },
           "cost": {
             "type": "integer",
             "format": "int64"
+          },
+          "excess_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What came beyond what was bought"
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The item's place in the purchase, from 1",
+            "example": 1
+          },
+          "missing_cost": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `stock_cost` still to come"
+          },
+          "missing_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What is still to come"
           },
           "package_grams": {
             "type": [
@@ -108915,6 +109051,11 @@
             "type": "integer",
             "format": "int64"
           },
+          "received_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What came, the `excess_quantity` included; the whole `quantity` when `awaits_delivery` is `false`"
+          },
           "stock_cost": {
             "type": "integer",
             "format": "int64",
@@ -108937,6 +109078,122 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "InputReceiptData": {
+        "type": "object",
+        "required": [
+          "id",
+          "received_on",
+          "received_by_name",
+          "created_at",
+          "excess_reason",
+          "items"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "excess_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InputReceiptItemData"
+            }
+          },
+          "received_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João Souza"
+          },
+          "received_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "undone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InputUndoData",
+                "description": "Not `null`: it doesn't count"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "InputReceiptItemData": {
+        "type": "object",
+        "required": [
+          "line",
+          "quantity",
+          "excess",
+          "cost"
+        ],
+        "properties": {
+          "cost": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What it entered the stock with"
+          },
+          "excess": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What came beyond what was bought"
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The item's `line`",
+            "example": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What came, the `excess` included"
+          }
+        }
+      },
+      "InputUndoData": {
+        "type": "object",
+        "description": "`null` for the names and the texts typed when an integration key or the assistant asks",
+        "required": [
+          "at",
+          "by_name",
+          "reason"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` also when an integration key did it",
+            "example": "Maria Souza"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

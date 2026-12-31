@@ -1845,6 +1845,7 @@ async fn the_input_purchases_of_each_month_equal_the_list(pool: PgPool) {
                     from: Some(month),
                     to: Some(next_month(month) - Days::new(1)),
                     in_barter: None,
+                    pending_delivery: None,
                 },
             )
             .await

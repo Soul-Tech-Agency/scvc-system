@@ -16010,15 +16010,45 @@ export interface components {
         InputPurchaseBody: {
             data: components["schemas"]["InputPurchaseData"];
         };
+        InputPurchaseClosingData: {
+            /** Format: date-time */
+            closed_at: string;
+            /** @example Maria Souza */
+            closed_by_name: string | null;
+            /** Format: int64 */
+            cost: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @description The item's `line`
+             * @example 1
+             */
+            line: number;
+            /** Format: int64 */
+            quantity: number;
+            /** @description `null` when an integration key or the assistant asks */
+            reason: string | null;
+            reopened?: components["schemas"]["InputUndoData"] | null;
+        };
         InputPurchaseData: components["schemas"]["TitleSummaryData"] & {
+            /** @description The goods enter the stock at each receipt; `false` when they entered at the register */
+            awaits_delivery?: boolean;
             /** Format: uuid */
             barter_contract_id: string | null;
             /** Format: uuid */
             category_id: string;
             /** @example Combustível */
             category_name: string | null;
+            /** @description What will not come, the reopened ones included, by `closed_at` */
+            closings?: components["schemas"]["InputPurchaseClosingData"][];
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description `awaiting`, `partial`, `received`, `received_with_difference`, or `not_received`; `null` when canceled, reversed, or undone
+             * @example received
+             */
+            delivery?: string | null;
             /**
              * Format: uuid
              * @description The freight paid to a carrier, `null` when it is in the supplier's nota
@@ -16043,6 +16073,8 @@ export interface components {
             purchase_request_number: string | null;
             /** Format: date */
             purchased_on: string;
+            /** @description The undone ones included, by `received_on` */
+            receipts?: components["schemas"]["InputReceiptData"][];
             /** @example registered */
             status: string;
             /** Format: uuid */
@@ -16054,6 +16086,9 @@ export interface components {
              * @description What the supplier is paid: the items and the freight of the same nota
              */
             total: number;
+            undone?: components["schemas"]["InputUndoData"] | null;
+            /** Format: int64 */
+            version?: number;
         };
         InputPurchaseFreightBody: {
             /**
@@ -16088,8 +16123,34 @@ export interface components {
             quantity: number;
         };
         InputPurchaseItemData: {
+            /**
+             * Format: int64
+             * @description What was closed as not coming
+             */
+            closed_quantity?: number;
             /** Format: int64 */
             cost: number;
+            /**
+             * Format: int64
+             * @description What came beyond what was bought
+             */
+            excess_quantity?: number;
+            /**
+             * Format: int32
+             * @description The item's place in the purchase, from 1
+             * @example 1
+             */
+            line?: number;
+            /**
+             * Format: int64
+             * @description The part of `stock_cost` still to come
+             */
+            missing_cost?: number;
+            /**
+             * Format: int64
+             * @description What is still to come
+             */
+            missing_quantity?: number;
             /**
              * Format: int64
              * @description Seeds in kg: grams per package, as they were when it was bought
@@ -16110,6 +16171,11 @@ export interface components {
             quantity: number;
             /**
              * Format: int64
+             * @description What came, the `excess_quantity` included; the whole `quantity` when `awaits_delivery` is `false`
+             */
+            received_quantity?: number;
+            /**
+             * Format: int64
              * @description What the item enters the stock with: its cost and its share of the freight
              */
             stock_cost: number;
@@ -16117,6 +16183,53 @@ export interface components {
         InputPurchaseListBody: {
             data: components["schemas"]["InputPurchaseData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        InputReceiptData: {
+            /** Format: date-time */
+            created_at: string;
+            excess_reason: string | null;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["InputReceiptItemData"][];
+            /** @example João Souza */
+            received_by_name: string | null;
+            /** Format: date */
+            received_on: string;
+            undone?: components["schemas"]["InputUndoData"] | null;
+        };
+        InputReceiptItemData: {
+            /**
+             * Format: int64
+             * @description What it entered the stock with
+             */
+            cost: number;
+            /**
+             * Format: int64
+             * @description What came beyond what was bought
+             */
+            excess: number;
+            /**
+             * Format: int32
+             * @description The item's `line`
+             * @example 1
+             */
+            line: number;
+            /**
+             * Format: int64
+             * @description What came, the `excess` included
+             */
+            quantity: number;
+        };
+        /** @description `null` for the names and the texts typed when an integration key or the assistant asks */
+        InputUndoData: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description `null` also when an integration key did it
+             * @example Maria Souza
+             */
+            by_name: string | null;
+            reason: string | null;
         };
         InstallmentBody: {
             /**
@@ -52730,6 +52843,8 @@ export interface operations {
                 /** @example 2026-03-31 */
                 to?: string;
                 in_barter?: boolean;
+                /** @description `true`: only with something still to come; `false`: only without */
+                pending_delivery?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
