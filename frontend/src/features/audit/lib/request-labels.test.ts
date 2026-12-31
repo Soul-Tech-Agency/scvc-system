@@ -15,14 +15,17 @@ describe("request labels", () => {
   it("names the methods and keeps other verbs as they came", () => {
     expect(methodWord("GET")).toBe("Consulta");
     expect(methodWord("post")).toBe("Envio");
-    expect(methodWord("PUT")).toBe("PUT");
+    expect(methodWord("PUT")).toBe("Substituição");
+    expect(methodWord("HEAD")).toBe("HEAD");
     expect(methodType("PATCH")).toBe("Alteração (PATCH)");
+    expect(methodType("put")).toBe("Substituição (PUT)");
     expect(methodType("DELETE")).toBe("Remoção (DELETE)");
     expect(requestTitle("GET", "/partners")).toBe("Consulta de /partners");
     expect(METHOD_OPTIONS.map((option) => option.label)).toEqual([
       "Consulta (GET)",
       "Envio (POST)",
       "Alteração (PATCH)",
+      "Substituição (PUT)",
       "Remoção (DELETE)",
     ]);
   });

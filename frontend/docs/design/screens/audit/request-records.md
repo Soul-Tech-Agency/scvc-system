@@ -49,7 +49,7 @@ The default view is today, newest first (`occurred_at DESC, id DESC`), 20 per pa
 |---|---|---|---|---|
 | Período | "Período: Hoje" | the presets of 6.2; default Hoje | `periodo`, `de`, `ate` | `from`, `to` (ISO 8601 with offset, both optional, both included; 6.2) |
 | Quem fez | "Quem fez: Todos" | as in `change-records.md` | `quem` | `actor_id` |
-| Tipo | "Tipo: Todos" | Todos; Consulta (`GET`); Envio (`POST`); Alteração (`PATCH`); Remoção (`DELETE`) | `metodo` (the HTTP verb) | `method` |
+| Tipo | "Tipo: Todos" | Todos; Consulta (`GET`); Envio (`POST`); Alteração (`PATCH`); Substituição (`PUT`, a whole thing stored over the old one, as a dashboard or the lines of a salary); Remoção (`DELETE`) | `metodo` (the HTTP verb) | `method` |
 | Resultado | "Resultado: Todos" | Todos; the common results, each as "{palavra} ({código})": Concluída (200), Criada (201), Aceita (202), Pedido inválido (400), Sem login (401), Sem permissão (403), Não encontrada (404), Conflito (409), Dados recusados (422), Muitas tentativas (429), Erro interno (500), Serviço externo (502). Searchable ("Buscar resultado"; its small texts, "Nada encontrado." and "12 opções", are the ones of `change-records.md`) | `resultado` (the code) | `status` |
 | Assistente | "Assistente: Todos" | Todos; the assistant connections the viewer can see, each as "{membro} · {assistente}" with the hint "conectado em {data}" . Searchable ("Buscar assistente"; small texts as in `change-records.md`). Source: `GET /assistant-connections?view=company` for the owner, `view=own` for anyone else, `per_page=100` (`auth_assistant_connection_list`); the member's name comes from `GET /members` matched by `user_id`, as in `assistant-connections.md`. A viewer who is not the owner sees only his own connections | `assistente` (the connection's id) | `assistant_connection_id` (uuid, optional; `openapi.json`) |
 | Rota | label "Rota"; placeholder "Ex.: /partners/{id}" | free text, 300 ms debounce | `rota` | `route` |
@@ -59,7 +59,7 @@ A change in a filter goes back to page 1. The route is compared as the API store
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| O que foi pedido | the type in words as a link to `/auditoria/requisicoes/{id}` ("Consulta", "Envio", "Alteração", "Remoção"; another verb as it came), and below it, in `text-muted-foreground`, the route | left | `method`, `route` |
+| O que foi pedido | the type in words as a link to `/auditoria/requisicoes/{id}` ("Consulta", "Envio", "Alteração", "Substituição", "Remoção"; another verb as it came), and below it, in `text-muted-foreground`, the route | left | `method`, `route` |
 | Quem fez | as in `change-records.md`: `actor_name`, "Você", "Chave de integração" without a name, "Conta removida"; "Sem login" for `anonymous` (not expected in a company's records) | left | `actor_kind`, `actor_id`, `actor_name` |
 | Resultado | `StatusBadge` "{palavra} {código}": 2xx "Concluída" (`success`, `CheckCircle2`), 4xx "Recusada" (`warning`, `TriangleAlert`), 5xx "Com erro" (`destructive`, `XCircle`), another code "Código {código}" (neutral, `Info`) | left | `status` |
 | Duração | "42 ms" | right, `tabular-nums` | `duration_ms` |

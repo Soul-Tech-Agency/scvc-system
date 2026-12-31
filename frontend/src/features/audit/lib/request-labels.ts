@@ -6,7 +6,7 @@ import { EMPTY_VALUE } from "@/lib/formatters";
 import { ANONYMIZED_VALUE } from "./audit-fields";
 import type { LabelOption } from "./audit-labels";
 
-export const METHODS = ["GET", "POST", "PATCH", "DELETE"] as const;
+export const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 export type Method = (typeof METHODS)[number];
 
@@ -14,6 +14,7 @@ export const METHOD_WORDS: Readonly<Record<Method, string>> = {
   GET: "Consulta",
   POST: "Envio",
   PATCH: "Alteração",
+  PUT: "Substituição",
   DELETE: "Remoção",
 };
 
