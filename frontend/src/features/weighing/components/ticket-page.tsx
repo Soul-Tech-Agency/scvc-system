@@ -31,6 +31,7 @@ import {
   type Situation,
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
+import { isGrainTicket, participantOf } from "../lib/ticket-view";
 import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { LinkAliasDialog, type LinkCode } from "./link-alias-dialog";
@@ -65,6 +66,7 @@ import { ScaleRemovalMarks } from "./scale-removal-parts";
 import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: "Tickets", href: TICKETS_PATH }] as const;
+const REGISTER_PURCHASE = "Registrar compra";
 
 export function ticketTitle(ticket: Pick<Ticket, "scale_code">): string {
   return `Ticket ${ticket.scale_code}`;
@@ -73,11 +75,17 @@ export function ticketTitle(ticket: Pick<Ticket, "scale_code">): string {
 function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): MenuEntry[] {
   const canUpdate = useCan("ticket:update");
   const canDelete = useCan("ticket:delete");
+  const canRegisterPurchase = useCan("purchase:create");
   const canRegisterFreight = useCan("freight:create");
   const canSeeFreights = useCan("freight:read");
   const canSeeHistory = useCan("change_record:read");
   const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
   const held = isHeldAtScale(ticket) ? KEEP_FIRST : null;
+  const partnersGrain =
+    ticket.direction === "inbound" &&
+    !ticket.third_party &&
+    isGrainTicket(ticket) &&
+    !participantOf(ticket, "producer")?.own_stock;
   return [
     ...(canUpdate && !isManualTicket(ticket) && !ticket.do_not_post
       ? [
@@ -87,6 +95,18 @@ function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): M
             onSelect: () => open("third-party"),
             disabledReason: held ?? inStock,
           },
+        ]
+      : []),
+    ...(canRegisterPurchase && partnersGrain
+      ? [
+          ticket.stock_status === "posted"
+            ? { kind: "link" as const, label: REGISTER_PURCHASE, href: `/comercial/compras/nova?ticket=${ticket.id}` }
+            : {
+                kind: "action" as const,
+                label: REGISTER_PURCHASE,
+                onSelect: () => undefined,
+                disabledReason: "Disponível quando o ticket estiver no estoque.",
+              },
         ]
       : []),
     ...(canRegisterFreight

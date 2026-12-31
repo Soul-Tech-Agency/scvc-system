@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::Repositories;
 use super::brokerage::{
-    bill_months, books_json, books_of_deliveries, brokers, take_back, write_books,
+    bill_months, books_json, books_of, books_of_deliveries, brokers, take_back, write_books,
 };
 use super::commercial::{add_reversals, allocation_commission_origins};
 use super::freight::freight_json;
@@ -140,12 +140,14 @@ pub async fn waits_only_for_its_payments(
 /// that reverses that payment retires the bill in the same commit, removes the freight an undone
 /// input purchase had kept, takes a part of a split sale out of its contract, and undoes the
 /// commission of the load. In a fixation's bill, shared by loads, `load` says whose payment it was.
+/// A broker's bill whose payment is undone loses what it kept only because of it.
 pub async fn retire_undone(
     repositories: &Repositories,
     actor: &Actor,
     load: PaidLoad,
     changes: &mut Changes,
 ) -> Result<(), UseCaseError> {
+    lower_broker_bills(repositories, actor, changes).await?;
     let mut undone: BTreeMap<Uuid, UndoneShares> = BTreeMap::new();
     let mut fixations: Vec<(Uuid, Uuid, Uuid)> = Vec::new();
     for change in std::mem::take(&mut changes.titles) {
@@ -222,6 +224,56 @@ pub async fn retire_undone(
     }
     for (company_id, shares) in undone {
         release_parts(repositories, actor, company_id, &shares, changes).await?;
+    }
+    Ok(())
+}
+
+/// The payments of brokers' bills undone in `changes` take with them what each bill kept only
+/// because it was paid: nobody is owed for a load undone before, and one that comes back is owed
+/// once.
+async fn lower_broker_bills(
+    repositories: &Repositories,
+    actor: &Actor,
+    changes: &mut Changes,
+) -> Result<(), UseCaseError> {
+    let bills: Vec<(Uuid, Uuid)> = changes
+        .titles
+        .iter()
+        .filter(|change| matches!(change, Stored::Changed(_)))
+        .map(Stored::entity)
+        .filter_map(|title| match title.origin() {
+            TitleOrigin::Brokerage(id) if !title.is_removed() => Some((title.company_id(), id)),
+            _ => None,
+        })
+        .collect();
+    for (company_id, brokerage_id) in bills {
+        let mut books = books_of(repositories, company_id, &[brokerage_id]).await?;
+        for book in &mut books {
+            let undone = book.undone_payments(repositories, changes).await?;
+            if undone == 0 {
+                continue;
+            }
+            book.unpay(undone, changes);
+            book.reconcile()?;
+            if let Some((before, after)) = book.bill_change() {
+                let name = if after.is_removed() {
+                    "finance.title.remove"
+                } else {
+                    "finance.title.update"
+                };
+                let mut lowered = title_json(after);
+                lowered["commissions"] = json!([book.json()]);
+                let mut action = ActionPerformed::new(actor, name, "title", after.id())
+                    .before(title_json(before))
+                    .after(lowered)
+                    .personal_fields(["/description"])
+                    .subject_ids(after.partner_id());
+                action.company_id = Some(company_id);
+                changes.actions.push(action);
+            }
+        }
+        changes.periods.extend(bill_months(&books));
+        write_books(&books, changes);
     }
     Ok(())
 }

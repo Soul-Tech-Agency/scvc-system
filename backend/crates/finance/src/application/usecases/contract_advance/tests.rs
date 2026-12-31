@@ -366,6 +366,8 @@ async fn reversing_takes_the_entry_out_of_the_account_and_keeps_the_history() {
 
     assert_eq!(reversed.balance(), 0);
     assert_eq!(reversed.advance.reversed.unwrap().reason, REASON);
+    let action = kit.store.actions().pop().unwrap();
+    assert_eq!(action.read_permission.as_deref(), Some("title:read"));
     assert!(kit.store.state().transactions[0].is_removed());
     let shown = read(&kit, &kit.owner(), &contract).await.advances.unwrap();
     assert_eq!(shown.len(), 1);

@@ -1,5 +1,6 @@
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -12,7 +13,9 @@ use crate::application::usecases::commercial::payment_month;
 use crate::application::usecases::contract_advance::settlement_of_advance;
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
-use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
+use crate::application::usecases::paid_by_other::{
+    check_reversal, is_payroll, settlement_paid_by_other,
+};
 use crate::application::usecases::partner_credit::{
     CUSTOMER_CREDIT_ACTIVE, require_keeper, settlement_of_credit, unavailable,
 };
@@ -26,8 +29,10 @@ use crate::application::usecases::{Labels, Ports, Repositories, invalid, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
 use crate::enterprise::entities::partner_credit::{PartnerCredit, not_allowed};
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub const OFFSET_REASON_REQUIRED: &str =
     "Esta baixa é um Não cobrado: estorne pela conta, com o motivo do estorno.";
@@ -35,6 +40,8 @@ pub const OFFSET_REASON_REQUIRED: &str =
 pub const CORRECTION_OF_UNDONE: &str = "A operação desta conta foi desfeita, então a baixa não pode ser corrigida: depois do estorno a conta não aceitaria outra. Nada foi estornado.";
 
 pub const CORRECTION_OF_UNDONE_LOAD: &str = "Uma carga desta conta foi desfeita e só sai da conta quando uma baixa for estornada. Use Estornar, escolha a carga se for perguntado, e depois registre a baixa certa. Se a carga também estiver em outra conta a receber, estorne nas duas antes de registrar de novo. Nada foi estornado.";
+
+pub const CORRECTION_OF_BROKER_PAYMENT: &str = "O corretor já recebeu a comissão de uma carga que foi desfeita. Sem esta baixa, a conta dele diminui e não aceita o mesmo valor de novo. Se a carga vai ser lançada de novo, lance antes e corrija depois. Se não, use Estornar e registre só o que ainda falta pagar. Nada foi estornado.";
 
 pub const RELOAD_TO_REVERSE: &str = "A operação desta conta foi desfeita. Recarregue a página e estorne a baixa de novo. Nada foi estornado.";
 
@@ -317,6 +324,11 @@ impl RemoveSettlementUseCase {
         .before(settlement_json(&stored))
         .after(after)
         .personal_fields(["/reversal_reason"])
+        .read_permission(if is_payroll(&self.repositories, actor, &title).await? {
+            PAYROLL_READ
+        } else {
+            "title:read"
+        })
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes
@@ -345,6 +357,12 @@ impl RemoveSettlementUseCase {
             changes.credit.entries.push(Stored::Changed(entry));
         }
         retire_undone(&self.repositories, actor, self.paid_load(), &mut changes).await?;
+        if self.to_correct == Some(true) && broker_bill_shrank(&changes, &stored) {
+            return Err(rule(
+                "correction_of_undone_operation",
+                CORRECTION_OF_BROKER_PAYMENT,
+            ));
+        }
         if let Some(proof) = proof {
             period_lock::check(&self.repositories, &changes).await?;
             let files =
@@ -362,6 +380,23 @@ impl RemoveSettlementUseCase {
             labels: Labels::default(),
         })
     }
+}
+
+/// Whether the reversal leaves a broker's bill that doesn't accept the same payment again.
+fn broker_bill_shrank(changes: &Changes, settlement: &Settlement) -> bool {
+    let accepts = |title: &Title| {
+        !title.is_removed()
+            && title.installments().iter().any(|installment| {
+                installment.number() == settlement.installment_number()
+                    && installment.open() >= settlement.amount()
+            })
+    };
+    changes
+        .titles
+        .iter()
+        .map(Stored::entity)
+        .filter(|title| title.id() == settlement.title_id())
+        .any(|title| matches!(title.origin(), TitleOrigin::Brokerage(_)) && !accepts(title))
 }
 
 #[cfg(test)]
@@ -386,15 +421,16 @@ mod tests {
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
+    use crate::enterprise::entities::category::{Category, CategoryRecord};
     use crate::enterprise::entities::input_purchase::{
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
-    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::category_kind::CategoryKind;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
     use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use crate::enterprise::value_objects::title_kind::TitleKind;
-    use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     fn asks_to_reload(result: Result<(), UseCaseError>) {
         match result {
@@ -713,6 +749,69 @@ mod tests {
         );
         assert_eq!(action.subject_ids, [kit.buyer]);
         assert_text_is_absent(action, &["Conta manual"]);
+    }
+
+    #[tokio::test]
+    async fn the_reason_of_the_estorno_is_read_by_who_reads_the_bill() {
+        for (is_payroll, readers) in [(false, "title:read"), (true, "payroll:read")] {
+            let kit = Kit::new();
+            let account = kit.account("Caixa", 0);
+            let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+            kit.store.seed(|state| {
+                state
+                    .categories
+                    .retain(|category| category.id() != title.category_id());
+                state.categories.push(
+                    Category::restore(CategoryRecord {
+                        id: title.category_id(),
+                        company_id: kit.company_id,
+                        name: "Categoria Exemplo".to_string(),
+                        kind: CategoryKind::Expense,
+                        system_key: None,
+                        is_payroll,
+                        created_at: title.created_at(),
+                        deleted_at: None,
+                    })
+                    .unwrap(),
+                );
+            });
+            let settlement =
+                RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        RegisterSettlementRequest {
+                            card_id: None,
+                            installments: None,
+                            retry: None,
+                            title_id: title.id(),
+                            version: None,
+                            installment_number: 1,
+                            account_id: account.id(),
+                            amount: 1_000,
+                            interest: 0,
+                            discount: 0,
+                            settled_on: date("2026-04-10"),
+                        },
+                    )
+                    .await
+                    .unwrap()
+                    .data;
+
+            RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RemoveSettlementRequest {
+                        id: settlement.id(),
+                        reason: "Lançada em duplicidade.".to_string(),
+                    },
+                )
+                .await
+                .unwrap();
+
+            let action = kit.store.actions().pop().unwrap();
+            assert_eq!(action.action, "finance.settlement.remove");
+            assert_eq!(action.read_permission.as_deref(), Some(readers));
+        }
     }
 
     #[tokio::test]

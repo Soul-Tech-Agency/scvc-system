@@ -35,7 +35,7 @@ function otherBalancesText(balances: readonly StockBalance[]): string {
   return `Ele também tem ${list}. Faça uma compra para cada saldo.`;
 }
 
-function OtherTabLink({ href, children }: { href: string; children: ReactNode }) {
+export function OtherTabLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <TextLink href={href} target="_blank" rel="noopener" className="inline-flex min-h-6 items-center max-md:min-h-11">
       {children} <span className="sr-only">{TEXTS.newTab}</span>

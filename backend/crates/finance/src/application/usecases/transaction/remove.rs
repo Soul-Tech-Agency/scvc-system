@@ -120,17 +120,19 @@ impl RemoveTransactionUseCase {
                 after["reversal_reason"] = json!(reason);
                 personal.push("/reversal_reason");
             }
-            changes.actions.push(
-                ActionPerformed::new(
-                    actor,
-                    "finance.transaction.remove",
-                    "transaction",
-                    side.id(),
-                )
-                .before(before)
-                .after(after)
-                .personal_fields(personal),
-            );
+            let mut action = ActionPerformed::new(
+                actor,
+                "finance.transaction.remove",
+                "transaction",
+                side.id(),
+            )
+            .before(before)
+            .after(after)
+            .personal_fields(personal);
+            if reason.is_some() {
+                action = action.read_permission("transaction:read");
+            }
+            changes.actions.push(action);
             if side.id() == transaction.id() {
                 data = side.clone();
             }
@@ -271,6 +273,10 @@ mod tests {
             REASON
         );
         assert_typed_text_is_personal(&actions[0], &["Lançamento", REASON]);
+        assert_eq!(
+            actions[0].read_permission.as_deref(),
+            Some("transaction:read")
+        );
         assert!(matches!(
             reversed(&kit, entry.id(), Some(REASON), true).await,
             Err(UseCaseError::NotFound("transaction"))
@@ -473,5 +479,16 @@ mod tests {
         assert!(state.transactions.iter().all(|side| {
             side.is_removed() && side.reversal_reason() == Some("Transferi para a conta errada.")
         }));
+        let removals: Vec<_> = state
+            .actions
+            .iter()
+            .filter(|action| action.action == "finance.transaction.remove")
+            .collect();
+        assert_eq!(removals.len(), 2);
+        assert!(
+            removals
+                .iter()
+                .all(|action| action.read_permission.as_deref() == Some("transaction:read"))
+        );
     }
 }

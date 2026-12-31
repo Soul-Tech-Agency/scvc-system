@@ -564,6 +564,9 @@ async fn a_use_undone_opens_the_bill_and_gives_the_credit_back() {
 
     undo_move(&kit, &kit.owner(), &entry).await.unwrap();
 
+    let action = kit.store.actions().pop().unwrap();
+    assert_eq!(action.action, "finance.partner_credit.undo");
+    assert_eq!(action.read_permission.as_deref(), Some("title:read"));
     assert_eq!(open(&kit, &next), 5_000);
     let line = kit
         .repositories

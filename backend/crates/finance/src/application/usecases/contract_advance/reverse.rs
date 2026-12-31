@@ -78,6 +78,7 @@ impl ReverseAdvanceUseCase {
             "reversal_reason": reason.as_str(),
         }))
         .personal_fields(["/reversal_reason"])
+        .read_permission("title:read")
         .subject_ids([contract.partner_id()]);
         let mut changes = Changes::audited(action);
         changes

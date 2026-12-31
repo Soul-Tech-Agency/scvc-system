@@ -316,7 +316,7 @@ describe("TicketPage", () => {
     });
     expect(dialog).toHaveTextContent("O estoque desfaz a saída de 17.460 kg");
     expect(dialog).toHaveTextContent(
-      "O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada é removida.",
+      "O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada também continua, como Estornada.",
     );
     await confirmUndo(dialog);
 

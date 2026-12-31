@@ -521,6 +521,15 @@ impl Title {
             .any(|installment| installment.reimbursement.is_some())
     }
 
+    /// What the title can't go below: its settled part, or all of it when it is owed to who paid.
+    pub fn held(&self) -> i64 {
+        if self.is_reimbursed() {
+            self.amount()
+        } else {
+            self.settled()
+        }
+    }
+
     /// Why a title that [`has_settlements`](Self::has_settlements) can't change.
     pub fn settled_refusal(&self) -> DomainError {
         if self.settled() > 0 {

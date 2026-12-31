@@ -12,6 +12,7 @@ import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import type { Ticket } from "../api/tickets";
+import { STOCK_STATUSES } from "../lib/labels";
 import {
   TICKET_ID,
   aTicket,
@@ -150,6 +151,75 @@ describe("TicketPage header", () => {
     const remove = await screen.findByRole("menuitem", { name: /Remover/ });
     expect(remove).toHaveAttribute("aria-disabled", "true");
     expect(remove).toHaveTextContent("Desfaça o lançamento antes.");
+  });
+});
+
+describe("TicketPage 'Registrar compra'", () => {
+  async function openMenu() {
+    await screen.findByRole("heading", { level: 1, name: "Ticket 48213" });
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    return screen.findByRole("menu");
+  }
+
+  it("leads to the purchase form with the ticket, before the freight", async () => {
+    show(aTicket());
+
+    const menu = await openMenu();
+    expect(within(menu).getByRole("menuitem", { name: "Registrar compra" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/nova?ticket=${TICKET_ID}`,
+    );
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent)
+        .slice(1, 3),
+    ).toEqual(["Registrar compra", "Registrar frete"]);
+  });
+
+  it.each(STOCK_STATUSES.filter((status) => status !== "posted"))(
+    "is off, with the reason, while the ticket is '%s'",
+    async (stock_status) => {
+      show(aTicket({ stock_status }));
+
+      const purchase = within(await openMenu()).getByRole("menuitem", { name: /^Registrar compra/ });
+      expect(purchase).toHaveAttribute("aria-disabled", "true");
+      expect(purchase).toHaveTextContent("Disponível quando o ticket estiver no estoque.");
+      expect(purchase).not.toHaveAttribute("href");
+    },
+  );
+
+  it.each<[string, Parameters<typeof aTicket>[0]]>([
+    ["an exit", { direction: "outbound" }],
+    [
+      "the company's own grain",
+      { participants: [aTicketParticipant({ partner_id: null, partner_name: null, own_stock: true })] },
+    ],
+    ["a pesagem avulsa", { third_party: true, stock_status: "skipped" }],
+    ["a seed", { product: aTicketProduct({ product_category: "seed" }) }],
+    [
+      "a product not linked yet",
+      {
+        stock_status: "awaiting_links",
+        product: aTicketProduct({ product_id: null, product_name: null, product_category: null }),
+      },
+    ],
+  ])("is absent on %s", async (_case, ticket) => {
+    show(aTicket(ticket));
+
+    const menu = await openMenu();
+    expect(within(menu).getByRole("menuitem", { name: "Registrar frete" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: /^Registrar compra/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["purchase:create", ["Registrar compra"]],
+    ["freight:create", ["Registrar frete"]],
+  ])("follows the permission '%s'", async (permission, items) => {
+    show(aTicket(), { membership: restrictedTo("ticket:read", permission) });
+
+    const menu = await openMenu();
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(items);
   });
 });
 
