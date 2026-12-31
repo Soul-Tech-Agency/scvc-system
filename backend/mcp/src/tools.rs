@@ -525,9 +525,18 @@ impl Assistant {
         {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
-        let mut answer = self.state.api.post(identity, &path, body).await?.json()?;
+        let mut answer = self
+            .state
+            .api
+            .post(identity, &path, body)
+            .await?
+            .json()
+            .map_err(|failure| ToolFailure {
+                message: employees.masked(&failure.message),
+                ..failure
+            })?;
         without_preview_tokens(&mut answer);
-        privacy::check_preview(&answer, &employees).map_err(ToolFailure::new)?;
+        privacy::check_preview(&mut answer, &employees).map_err(ToolFailure::new)?;
         privacy::apply_full(&operation.id, &mut answer).map_err(ToolFailure::new)?;
         Ok(answer)
     }
@@ -593,6 +602,9 @@ impl Assistant {
         let mut employees = Employees::default();
         employees.add(found);
         employees.add_payroll(records, categories);
+        if let Some(names) = body["namesakes"].as_array() {
+            employees.add_namesakes(names);
+        }
         Ok(employees)
     }
 }

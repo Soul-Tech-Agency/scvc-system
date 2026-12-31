@@ -9163,6 +9163,11 @@ export interface components {
         };
         AssistantEmployeesBody: {
             data: components["schemas"]["AssistantEmployee"][];
+            /**
+             * @description The names of the company's other partners that hold the full name of one in `data`, so a
+             *     homonym is not taken for the employee
+             */
+            namesakes: string[];
             /** @description The company's payroll categories, removed ones included (#111, AC-8c) */
             payroll_category_ids: string[];
             /**

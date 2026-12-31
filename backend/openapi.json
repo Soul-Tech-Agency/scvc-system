@@ -87437,6 +87437,7 @@
         "type": "object",
         "required": [
           "data",
+          "namesakes",
           "payroll_record_ids",
           "payroll_category_ids"
         ],
@@ -87446,6 +87447,13 @@
             "items": {
               "$ref": "#/components/schemas/AssistantEmployee"
             }
+          },
+          "namesakes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the company's other partners that hold the full name of one in `data`, so a\nhomonym is not taken for the employee"
           },
           "payroll_category_ids": {
             "type": "array",

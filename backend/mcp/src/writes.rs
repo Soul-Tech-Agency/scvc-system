@@ -307,6 +307,9 @@ impl Assistant {
             {
                 return Err(at(privacy::UNAVAILABLE));
             }
+            if privacy::carries_mark(body) {
+                return Err(at(privacy::MARKED));
+            }
             match item["action"].as_str() {
                 Some("create") => {
                     let (method, path, _) =
@@ -346,6 +349,9 @@ impl Assistant {
                         .current(identity, tool, id, body, &employees)
                         .await
                         .map_err(|failure| at(&failure.message))?;
+                    if privacy::replaces_mark(&body, &current) {
+                        return Err(at(privacy::MARKED));
+                    }
                     let before: Map<String, Value> = body
                         .as_object()
                         .into_iter()
@@ -383,8 +389,9 @@ impl Assistant {
             }
         }
         let mut shown = json!({ "items": shown });
+        privacy::check_preview(&mut shown, &employees).map_err(ToolFailure::new)?;
         let unchanged = shown.clone();
-        if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
+        if privacy::minimize("", &mut shown).is_err() || shown != unchanged {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
         let issued = self
@@ -584,7 +591,7 @@ impl Assistant {
             ));
         }
         let error: Value = serde_json::from_slice(&response.body).unwrap_or_default();
-        let (code, message) = refusal(&response);
+        let (code, message) = refusal(&response, employees);
         let results = match (status, code.as_deref()) {
             (StatusCode::UNAUTHORIZED, _) => {
                 return Err(ToolFailure::new(
@@ -747,7 +754,7 @@ impl Assistant {
                 results.push(done);
                 continue;
             }
-            let (code, message) = refusal(&response);
+            let (code, message) = refusal(&response, &employees);
             let url = response.error_field("url");
             match (status, code.as_deref()) {
                 (StatusCode::UNAUTHORIZED, _) => {
@@ -887,7 +894,7 @@ fn written(response: &ApiResponse) -> Option<Value> {
     serde_json::from_slice(&response.body).ok()
 }
 
-fn refusal(response: &ApiResponse) -> (Option<String>, String) {
+fn refusal(response: &ApiResponse, employees: &Employees) -> (Option<String>, String) {
     let (code, message) = response.error();
     let message = match message {
         Some(message) if response.status == StatusCode::FORBIDDEN => {
@@ -896,7 +903,7 @@ fn refusal(response: &ApiResponse) -> (Option<String>, String) {
         Some(message) => message,
         None => UNCONFIRMED.to_owned(),
     };
-    (code, message)
+    (code, employees.masked(&message))
 }
 
 /// ADR 0032 D6: `POST /movements/{id}/reverse`.

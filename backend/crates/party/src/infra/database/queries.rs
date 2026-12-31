@@ -158,6 +158,28 @@ pub async fn find_employee_partners(
         .collect())
 }
 
+/// The names of the company's other live partners that hold, as whole words, the full name of one
+/// of `partner_ids`.
+pub async fn find_partner_namesakes(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+) -> Result<Vec<String>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT other.name
+         FROM party.partners named
+         JOIN party.partners other ON other.company_id = named.company_id
+           AND strpos(' ' || other.normalized_name || ' ', ' ' || named.normalized_name || ' ') > 0
+         WHERE named.company_id = $1 AND named.id = ANY($2)
+           AND NOT (other.id = ANY($2)) AND other.deleted_at IS NULL
+         ORDER BY other.name",
+    )
+    .bind(company_id)
+    .bind(partner_ids)
+    .fetch_all(pool)
+    .await?)
+}
+
 pub async fn find_primary_payment_accounts(
     pool: &PgPool,
     company_id: Uuid,
@@ -1329,6 +1351,44 @@ mod tests {
                 .iter()
                 .any(|partner| partner.id == producer.id())
         );
+        assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partner_namesakes_gives_live_homonyms_and_longer_names(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let employee = partner(f.company.id(), "José da Silva", "52998224725");
+        let homonym = partner(f.company.id(), "JOSE  DA SILVA", "11144477735");
+        let longer = partner(f.company.id(), "José da Silva Filho", "39053344705");
+        let another = partner(f.company.id(), "Maria José da Silveira", "12345678909");
+        let mut removed = partner(f.company.id(), "José da Silva Neto", "98765432100");
+        for partner in [&employee, &homonym, &longer, &another, &removed] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+        removed.remove();
+        repository
+            .save(&removed, &action(removed.id()))
+            .await
+            .unwrap();
+
+        let found = find_partner_namesakes(&pool, f.company.id(), &[employee.id()])
+            .await
+            .unwrap();
+        let elsewhere = find_partner_namesakes(&pool, Uuid::now_v7(), &[employee.id()])
+            .await
+            .unwrap();
+
+        let mut found: Vec<String> = found
+            .iter()
+            .map(|name| normalize_for_search(name))
+            .collect();
+        found.sort();
+        assert_eq!(found, ["jose da silva", "jose da silva filho"]);
         assert!(elsewhere.is_empty());
     }
 

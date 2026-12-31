@@ -18,6 +18,7 @@ mod discount_mark;
 mod do_not_post;
 mod generic;
 mod harvest_record;
+mod hidden_names;
 mod int84_flags;
 mod invoices;
 mod manual_reversal;

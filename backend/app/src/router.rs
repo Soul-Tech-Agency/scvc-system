@@ -134,6 +134,9 @@ pub async fn permissions(
 #[derive(Serialize, ToSchema)]
 pub struct AssistantEmployeesBody {
     data: Vec<AssistantEmployee>,
+    /// The names of the company's other partners that hold the full name of one in `data`, so a
+    /// homonym is not taken for the employee
+    namesakes: Vec<String>,
     /// The company's payroll titles (an employee's pay or a payroll category) and their
     /// settlements, removed ones included (#111, AC-8c)
     payroll_record_ids: Vec<uuid::Uuid>,
@@ -171,9 +174,11 @@ pub async fn assistant_employees(
         return Err(UseCaseError::NotFound("route"));
     }
     let company_id = actor.company_id();
+    let employees = middleware::employee_partner_ids(&pool, company_id).await?;
+    let ids: Vec<uuid::Uuid> = employees.iter().map(|partner| partner.id).collect();
     Ok(Json(AssistantEmployeesBody {
-        data: middleware::employee_partner_ids(&pool, company_id)
-            .await?
+        namesakes: party::find_partner_namesakes(&pool, company_id, &ids).await?,
+        data: employees
             .into_iter()
             .map(|partner| AssistantEmployee {
                 id: partner.id,
@@ -11854,6 +11859,21 @@ mod tests {
             )
             .await;
         assert!(status.is_success(), "{status}");
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "name": "José da Silva Filho",
+                    "document": "529.982.247-25",
+                    "phone": "(14) 95555-5555",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
 
         let (status, employees) = mcp_get(
             &api.router,
@@ -11867,6 +11887,7 @@ mod tests {
             employees["data"],
             json!([{ "id": id, "name": "José da Silva", "document": "11144477735" }])
         );
+        assert_eq!(employees["namesakes"], json!(["José da Silva Filho"]));
         assert_eq!(employees["payroll_record_ids"], json!([]));
         let (status, _, _) = api
             .call(
