@@ -99,6 +99,7 @@ impl weighing::TicketLinkDirectory for FinanceTicketLinkDirectory {
                     status: Some(invoice.status.as_str().to_string()),
                     ..TicketLinkDetail::default()
                 }),
+                allocated: false,
             })
             .collect();
         links.extend(commercial.iter().map(|link| {
@@ -111,6 +112,7 @@ impl weighing::TicketLinkDirectory for FinanceTicketLinkDirectory {
                 reference,
                 record_id: Some(link.record_id),
                 detail: detail(link),
+                allocated: link.allocated,
             }
         }));
         Ok(links)
@@ -127,6 +129,7 @@ impl weighing::TicketLinkDirectory for FinanceTicketLinkDirectory {
             reference: Some(number),
             record_id: Some(id),
             detail: None,
+            allocated: false,
         }))
     }
 }
@@ -260,6 +263,54 @@ mod tests {
                 reference: Some("Soja 2025/26".to_string()),
                 record_id: Some(closing_id),
                 detail: None,
+                allocated: false,
+            }]
+        );
+    }
+
+    #[sqlx::test]
+    async fn a_sale_split_between_contracts_restricts_the_undo_and_shows_no_contract(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        finance::migrate(&pool).await.unwrap();
+        fiscal::migrate(&pool).await.unwrap();
+        let (company_id, ticket_id, sale_id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO finance.contracts
+               (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
+                payment_modality, delivery_from, delivery_until, created_at, number)
+             VALUES ('{first}', '{company_id}', 'sale', '{first}', '{first}', '{first}', 60000,
+                     'to_be_fixed', 'on_delivery', '2026-01-01', '2026-12-31', now(), 'CT-7'),
+                    ('{second}', '{company_id}', 'sale', '{second}', '{first}', '{first}', 60000,
+                     'to_be_fixed', 'on_delivery', '2026-01-01', '2026-12-31', now(), 'CT-8');
+             INSERT INTO finance.sales
+               (id, company_id, movement_id, movement_kind, ticket_id, product_id, quantity,
+                sold_on, occurred_at, status, created_at)
+             VALUES ('{sale_id}', '{company_id}', '{sale_id}', 'exit', '{ticket_id}', '{first}',
+                     60000, '2026-03-04', now(), 'pending', now());
+             INSERT INTO finance.sale_allocations
+               (id, company_id, sale_id, contract_id, quantity, position, created_at)
+             VALUES ('{first}', '{company_id}', '{sale_id}', '{first}', 40000, 1, now()),
+                    ('{second}', '{company_id}', '{sale_id}', '{second}', 20000, 2, now());"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let links = FinanceTicketLinkDirectory::new(pool)
+            .links(company_id, ticket_id)
+            .await
+            .unwrap();
+
+        assert!(links[0].restricts_undo());
+        assert_eq!(
+            links,
+            vec![TicketLink {
+                kind: TicketLinkKind::Sale,
+                reference: None,
+                record_id: Some(sale_id),
+                detail: None,
+                allocated: true,
             }]
         );
     }

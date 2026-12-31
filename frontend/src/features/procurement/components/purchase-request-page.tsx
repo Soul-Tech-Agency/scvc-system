@@ -692,7 +692,7 @@ function RequestView({
         renderCategory={renderCategory}
         onOpenChange={changeOpen}
         onDone={(saved, bill) => {
-          if (bill === "created" && saved.pending_expense) onLaunched();
+          if ((bill === "created" || bill === "launched") && saved.pending_expense) onLaunched();
           afterAction();
         }}
         onRefresh={refreshAll}

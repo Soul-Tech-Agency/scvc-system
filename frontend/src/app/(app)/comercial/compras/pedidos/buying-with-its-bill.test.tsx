@@ -601,6 +601,25 @@ describe("marking a purchase with its bill", () => {
     expect(notify.error).not.toHaveBeenCalled();
   });
 
+  it("waits on the page too while another person's expense isn't on the order yet", async () => {
+    hurryTheRereads();
+    const info = vi.spyOn(notify, "info").mockImplementation(() => 1);
+    const world = serveOrder(gloves(), {
+      bill: () => refuse(422, "purchase_request_has_expense", "O pedido 012/2026 já tem despesa lançada."),
+    });
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    await mark(dialog);
+    expect(await screen.findByText("Estamos atualizando o pedido.")).toBeInTheDocument();
+    expect(info).toHaveBeenCalledWith("Compra marcada. O pedido já tem despesa lançada, e nenhuma conta nova foi criada.");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "Lançar despesa" })).not.toBeInTheDocument();
+
+    world.order = launched(world.order);
+    expect(await screen.findByText("Despesa lançada: R$ 410,00.")).toHaveAttribute("role", "status");
+  });
+
   it.each(PLACES)("works the same from %s, rereading the lists after the bill (AC-9)", async (_name, ui, order, open, purchase) => {
     const world = serveOrder(order);
     renderPage(ui, { membership: ANA });

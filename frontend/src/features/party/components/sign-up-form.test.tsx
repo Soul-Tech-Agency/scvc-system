@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { Activity, useState } from "react";
@@ -57,6 +57,9 @@ async function leaveAndComeBack(meanwhile?: () => Promise<void>) {
   await meanwhile?.();
   await userEvent.click(screen.getByRole("button", { name: "Outra página" }));
 }
+
+const showTabAgain = () => act(() => void document.dispatchEvent(new Event("visibilitychange")));
+const bringPageBack = () => act(() => void window.dispatchEvent(new Event("pageshow")));
 
 const field = (name: string) => screen.getByRole("textbox", { name });
 const EMAIL = "E-mail (opcional)";
@@ -400,6 +403,58 @@ describe("SignUpForm", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
 
     await leaveAndComeBack();
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+  });
+
+  it.each([
+    ["the tab left open is shown again", showTabAgain],
+    ["the browser brings the page back", bringPageBack],
+  ])("forgets what was typed and never sent also when %s", async (_case, show) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderForm();
+    await userEvent.type(field("Nome completo"), "Maria");
+
+    vi.setSystemTime(now + 29 * 60_000);
+    show();
+    expect(field("Nome completo")).toHaveValue("Maria");
+
+    vi.setSystemTime(now + 30 * 60_000);
+    show();
+    expectEmpty();
+  });
+
+  it("doesn't empty, on a change of tab, a form in use 30 minutes after the code", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderForm(null, { ...BEFORE, codeRequestedAt: now - 29 * 60_000 });
+    await userEvent.type(field("Nome completo"), " Lima");
+
+    vi.setSystemTime(now + 29 * 60_000);
+    showTabAgain();
+    expect(field("Nome completo")).toHaveValue("Ana Souza Lima");
+
+    vi.setSystemTime(now + 30 * 60_000);
+    showTabAgain();
+    expectEmpty();
+  });
+
+  it("keeps on a change of tab the form just sent, and its refusal, however long ago it was typed", async () => {
+    server.use(
+      http.post("/users", ({ response }) =>
+        response(429).json(errorBody("too_many_requests", "Muitas tentativas. Aguarde um minuto.")),
+      ),
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderForm();
+    await fillValid();
+    vi.setSystemTime(now + 40 * 60_000);
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Muitas tentativas. Aguarde um minuto.");
+
+    showTabAgain();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(field("Nome completo")).toHaveValue("Ana Souza");
   });
 

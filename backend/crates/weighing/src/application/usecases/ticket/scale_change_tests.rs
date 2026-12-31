@@ -1115,6 +1115,7 @@ fn freight(ticket: &Ticket, bench: &Bench) {
             reference: None,
             record_id: Some(Uuid::now_v7()),
             detail: None,
+            allocated: false,
         },
     );
 }
@@ -1689,6 +1690,7 @@ async fn a_linked_ticket_keeps_its_change_in_review_with_the_links() {
             reference: None,
             record_id: Some(Uuid::now_v7()),
             detail: None,
+            allocated: false,
         },
     );
 
@@ -2443,6 +2445,7 @@ async fn transport_fields_only_update_the_ticket_even_with_everything_linked() {
                 reference: None,
                 record_id: Some(Uuid::now_v7()),
                 detail: None,
+                allocated: false,
             },
         );
     }
@@ -2882,6 +2885,7 @@ async fn the_links_are_shown_beside_the_closed_month() {
             reference: None,
             record_id: Some(Uuid::now_v7()),
             detail: None,
+            allocated: false,
         },
     );
     bench.close(october());

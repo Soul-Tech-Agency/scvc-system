@@ -785,7 +785,8 @@ describe("EmployeePage, Salário lançado", () => {
   it("stops launching from a month on, listing what leaves Contas a pagar", async () => {
     serveEmployee(anEmployee({ salary: 250000 }));
     serveSalaryLaunches([
-      aLaunch({ id: "open", due_month: "2026-11", reference_month: "2026-10" }),
+      aLaunch({ id: "not-launched", due_month: "2026-12", reference_month: "2026-11", status: "pending", open_amount: null }),
+      aLaunch({ id: "open", due_month: "2026-11", reference_month: "2026-10", open_amount: 200000 }),
       aLaunch({ id: "partial", title_status: "partial", open_amount: 100000 }),
     ]);
     const bodies: unknown[] = [];
@@ -809,7 +810,8 @@ describe("EmployeePage, Salário lançado", () => {
     const month = within(dialog).getByLabelText("Mês do salário");
     await user.clear(month);
     await user.type(month, "092026");
-    expect(await within(dialog).findByText(/^10\/2026:/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/^10\/2026:/)).toHaveTextContent("10/2026: R$ 2.000,00");
+    expect(within(dialog).getByText(/^11\/2026:/)).toHaveTextContent("11/2026: R$ 2.500,00");
     expect(within(dialog).queryByText(/^09\/2026:/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Parar de lançar" }));
     expect(await within(dialog).findByText("Informe o motivo da parada.")).toBeInTheDocument();
