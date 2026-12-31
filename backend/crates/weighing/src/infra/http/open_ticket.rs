@@ -145,7 +145,7 @@ pub struct OpenTicketListBody {
         (status = 204, description = "The scale's list was replaced. Nothing here reaches the tickets, the stock, a total or an export"),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `ticket:create`, or, for a person, `manual_ticket:manage` too, as in `POST /tickets` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The scale does not exist, belongs to another company, or was removed (`not_found`)", body = ErrorBody),
         (status = 422, description = "An invalid value, a repeated ticket or more than 200 (`invalid`, with `field`): the last list stays", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),

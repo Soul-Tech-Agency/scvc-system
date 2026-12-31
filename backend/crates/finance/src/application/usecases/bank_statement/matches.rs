@@ -253,7 +253,7 @@ impl CreateMatchUseCase {
         }
         let data = self
             .reader
-            .read_after_write(actor, &scope.found, scope.month)
+            .read_after_write(actor.company_id(), &scope.found, scope.month)
             .await;
         Ok(CreateMatchResponse { data })
     }
@@ -358,7 +358,7 @@ impl RemoveMatchUseCase {
         }
         let data = self
             .reader
-            .read_after_write(actor, &scope.found, scope.month)
+            .read_after_write(actor.company_id(), &scope.found, scope.month)
             .await;
         Ok(RemoveMatchResponse { data })
     }

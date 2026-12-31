@@ -7,7 +7,6 @@ mod figures;
 mod guide;
 mod import;
 mod provision_opening;
-mod report;
 mod revenue_code;
 mod rubric;
 mod run;
@@ -68,7 +67,6 @@ use crate::application::usecases::cost_center::list::ListCostCentersUseCase;
 use crate::application::usecases::cost_center::register::RegisterCostCenterUseCase;
 use crate::application::usecases::cost_center::remove::RemoveCostCenterUseCase;
 use crate::application::usecases::cost_center::update::UpdateCostCenterUseCase;
-use crate::application::usecases::costs::{CostSources, EmployerCostsUseCase};
 use crate::application::usecases::defaults::ensure::{
     EnsurePayrollDefaultsRequest, EnsurePayrollDefaultsUseCase,
 };
@@ -174,7 +172,6 @@ pub(crate) struct UseCases {
     pub set_allocation: SetAllocationUseCase,
     pub clear_allocation: ClearMonthAllocationUseCase,
     pub charges: GetChargesUseCase,
-    pub costs: EmployerCostsUseCase,
     pub provisions: ProvisionsUseCase,
     pub reconciliation: ReconciliationUseCase,
     pub employee_names: ResolveEmployeeNamesUseCase,
@@ -320,18 +317,12 @@ pub(crate) fn usecases(
         ),
         set_allocation: SetAllocationUseCase::new(
             allocations.clone(),
-            centers.clone(),
+            centers,
             ports.employees.clone(),
             clock,
         ),
-        clear_allocation: ClearMonthAllocationUseCase::new(allocations.clone()),
+        clear_allocation: ClearMonthAllocationUseCase::new(allocations),
         charges: GetChargesUseCase::new(charge_sources()),
-        costs: EmployerCostsUseCase::new(CostSources {
-            charges: charge_sources(),
-            allocations,
-            cost_centers: centers,
-            employees: ports.employees.clone(),
-        }),
         provisions: ProvisionsUseCase::new(ProvisionSources {
             charges: charge_sources(),
             openings,
@@ -441,7 +432,6 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         .route("/payroll/provisions", get(figures::provisions))
         .route("/payroll/provisions/{employee_id}", get(figures::statement))
         .route("/payroll/reconciliation", get(figures::reconciliation))
-        .route("/payroll/reports/cost-centers", get(report::cost_centers))
         .route("/payroll/allocations", get(allocation::list))
         .route("/payroll/allocations/bulk", post(allocation::bulk))
         .route("/payroll/allocations/{employee_id}", put(allocation::put))
@@ -499,7 +489,6 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         figures::provisions,
         figures::statement,
         figures::reconciliation,
-        report::cost_centers,
         allocation::list,
         allocation::put,
         allocation::bulk,
@@ -596,9 +585,6 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         figures::UnmatchedTitleData,
         figures::ReconciliationRowData,
         figures::ReconciliationBody,
-        report::SectorCostData,
-        report::SectorCostMeta,
-        report::SectorCostBody,
         allocation::ShareData,
         allocation::SetAllocationBody,
         allocation::BulkAllocationBody,

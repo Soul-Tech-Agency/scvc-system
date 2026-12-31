@@ -39,7 +39,6 @@ import {
   movementOwnerText,
   movementProduct,
   movementQuantity,
-  otherCompanySide,
 } from "../lib/movement-view";
 import { isForbidden } from "../lib/page-errors";
 import { harvestApiParams, ownerApiParams } from "../lib/stock-params";
@@ -82,19 +81,6 @@ function MovementQuantity({ movement, companyId }: { movement: Movement; company
   if (!quantity) return <EmptyValue />;
   if (!quantity.unit) return <span className="tabular-nums">{quantity.value}</span>;
   return <Quantity value={quantity.value} unit={quantity.unit} signed={quantity.signed} />;
-}
-
-function MovementHarvest({ movement, companyId }: { movement: Movement; companyId: string }) {
-  const harvest = movementHarvestText(movement, companyId);
-  if (harvest === null) return <EmptyValue />;
-  const other = otherCompanySide(movement, companyId);
-  return (
-    <>
-      {other === "from" ? <><EmptyValue /> → </> : null}
-      {harvest}
-      {other === "to" ? <> → <EmptyValue /></> : null}
-    </>
-  );
 }
 
 function MovementLink({ movement, companyId }: { movement: Movement; companyId: string }) {
@@ -208,7 +194,7 @@ function MovementsList() {
       id: "harvest",
       header: "Safra",
       meta: { className: "whitespace-normal" },
-      cell: (info) => <MovementHarvest movement={info.row.original} companyId={companyId} />,
+      cell: (info) => movementHarvestText(info.row.original, companyId) ?? <EmptyValue />,
     }),
     helper.display({
       id: "origin",
@@ -380,7 +366,7 @@ function MovementsList() {
           onPerPageChange: pagination.setPerPage,
         }}
         mobileRow={(movement) => {
-          const hasHarvest = movementHarvestText(movement, companyId) !== null;
+          const harvest = movementHarvestText(movement, companyId);
           return (
             <div className="flex flex-col gap-1">
               <div className="flex items-start justify-between gap-3">
@@ -393,8 +379,7 @@ function MovementsList() {
                 </span>
               </div>
               <span className="text-sm text-muted-foreground">
-                {movementOwnerText(movement, companyId)}
-                {hasHarvest ? <> · <MovementHarvest movement={movement} companyId={companyId} /></> : null}
+                {[movementOwnerText(movement, companyId), harvest].filter(Boolean).join(" · ")}
               </span>
               <span className="text-sm text-muted-foreground">
                 <DateTime value={movement.occurred_at} />

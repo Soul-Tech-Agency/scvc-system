@@ -68,7 +68,6 @@ pub struct HarvestRecordDetails {
     pub harvest_id: Option<Uuid>,
     pub harvest_name: Option<String>,
     pub destination_name: Option<String>,
-    /// `None` for an integration key too.
     pub ticket: Option<TicketDetails>,
 }
 
@@ -148,7 +147,7 @@ impl HarvestRecordDeps {
         actor: &Actor,
         records: &[HarvestRecord],
     ) -> Result<HashMap<Uuid, TicketDetails>, UseCaseError> {
-        if actor.user_id().is_none() || records.iter().all(|record| record.ticket().is_none()) {
+        if records.iter().all(|record| record.ticket().is_none()) {
             return Ok(HashMap::new());
         }
         let merchants = self.tickets.linked_to(actor.company_id()).await?;
@@ -163,10 +162,7 @@ impl HarvestRecordDeps {
                 .collect();
             ids.sort();
             ids.dedup();
-            if ids.is_empty()
-                || merchant.document_mismatch
-                || !self.reads_tickets(actor, merchant).await?
-            {
+            if ids.is_empty() || !self.reads_tickets(actor, merchant).await? {
                 continue;
             }
             read.insert(merchant.company_id);
@@ -219,9 +215,7 @@ impl HarvestRecordDeps {
             .linked_to(actor.company_id())
             .await?
             .into_iter()
-            .find(|merchant| {
-                merchant.company_id == choice.grain_merchant_id && !merchant.document_mismatch
-            })
+            .find(|merchant| merchant.company_id == choice.grain_merchant_id)
             .ok_or(UseCaseError::NotFound("ticket"))?;
         if !self.reads_tickets(actor, &merchant).await? {
             return Err(UseCaseError::Forbidden(TICKET_READ));
@@ -379,6 +373,7 @@ fn record_state(record: &HarvestRecord) -> Value {
         "ticket_code": record.ticket_code(),
         "ticket": record.ticket().map(|ticket| json!({
             "company_id": ticket.company_id,
+            "id": ticket.id,
             "code": ticket.code,
             "weighed_on": ticket.weighed_on,
             "net_grams": ticket.net_grams,

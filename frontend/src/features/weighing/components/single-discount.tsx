@@ -26,7 +26,6 @@ import { useApproveSingleDiscount } from "../api/single-discount";
 import type { Ticket } from "../api/tickets";
 import { EX_MEMBER } from "../lib/labels";
 import { hasCode } from "../lib/page-errors";
-import { hasNoDiscount } from "../lib/ticket-view";
 import { undoDoNotPostSchema, type UndoDoNotPostValues } from "../schemas/do-not-post-schema";
 import {
   DoNotPostReason,
@@ -38,7 +37,6 @@ import {
 } from "./do-not-post-parts";
 
 export const SINGLE_DISCOUNT_TEXT = "Este ticket tem só um tipo de desconto. Confira se não faltou outro.";
-export const NO_DISCOUNT_TEXT = "Este ticket não tem nenhum desconto. Confira se não faltou.";
 export const APPROVE_LABEL = "Está certo";
 const FORBIDDEN_TEXT = "Você não tem permissão para conferir este ticket.";
 
@@ -132,7 +130,6 @@ export function SingleDiscountNotice({ ticket, onRefresh }: { ticket: Ticket; on
   const pending = approve.isPending;
   if (!ticket.single_discount) return null;
   const { approval } = ticket.single_discount;
-  const none = hasNoDiscount(ticket);
 
   return (
     <>
@@ -141,10 +138,10 @@ export function SingleDiscountNotice({ ticket, onRefresh }: { ticket: Ticket; on
         <AlertDescription className="flex flex-col items-start gap-3">
           {approval ? (
             <p className="wrap-anywhere">
-              {`${none ? "Falta de desconto conferida" : "Desconto único conferido"} por ${approval.user_name ?? EX_MEMBER} em ${formatDateTime(approval.approved_at)}. Motivo: ${approval.reason}`}
+              {`Desconto único conferido por ${approval.user_name ?? EX_MEMBER} em ${formatDateTime(approval.approved_at)}. Motivo: ${approval.reason}`}
             </p>
           ) : (
-            <p>{none ? NO_DISCOUNT_TEXT : SINGLE_DISCOUNT_TEXT}</p>
+            <p>{SINGLE_DISCOUNT_TEXT}</p>
           )}
           {canApprove && !approval ? (
             <Button type="button" variant="outline" className="text-foreground" onClick={() => setOpen(true)}>
@@ -166,11 +163,7 @@ export function SingleDiscountNotice({ ticket, onRefresh }: { ticket: Ticket; on
           onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         >
           <DialogHeader>
-            <DialogTitle>
-              {none
-                ? `O ticket ${ticket.scale_code} não tem desconto mesmo?`
-                : `O desconto do ticket ${ticket.scale_code} está certo?`}
-            </DialogTitle>
+            <DialogTitle>{`O desconto do ticket ${ticket.scale_code} está certo?`}</DialogTitle>
             <DialogDescription>
               O motivo fica registrado com o seu nome e a data. O estoque não muda.
             </DialogDescription>

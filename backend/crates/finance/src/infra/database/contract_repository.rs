@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::corrupt;
 use super::figure_rules::left_value;
 use crate::application::repositories::traits::contract_repository::{
-    AggregateFigure, ContractAdvanceLine, ContractFilter, ContractGroupTotals, ContractRepository,
-    ContractTotals, LoadWatch, Removal, RemovalNote,
+    AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
+    LoadWatch, Removal,
 };
 use crate::enterprise::entities::contract::{Contract, ContractRecord};
 use crate::enterprise::entities::partner_contract::Stamp;
@@ -42,7 +42,7 @@ macro_rules! select_contracts {
 
 macro_rules! filter_contracts {
     () => {
-        " WHERE company_id = $1 AND (deleted_at IS NOT NULL) = $12
+        " WHERE company_id = $1 AND deleted_at IS NULL
             AND ($2::text IS NULL OR kind = $2)
             AND ($3::uuid IS NULL OR partner_id = $3 OR EXISTS (
               SELECT 1 FROM finance.contract_buyers cb
@@ -396,7 +396,7 @@ impl ContractRepository for PgContractRepository {
         let items = sqlx::query_as::<_, ContractRow>(concat!(
             select_contracts!(),
             filter_contracts!(),
-            " ORDER BY deleted_at DESC, created_at DESC, id DESC LIMIT $13 OFFSET $14"
+            " ORDER BY created_at DESC, id DESC LIMIT $12 OFFSET $13"
         ))
         .bind(company_id)
         .bind(kind)
@@ -409,7 +409,6 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.broker_id)
         .bind(filter.signed)
         .bind(filter.complete)
-        .bind(filter.removed)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -432,7 +431,6 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.broker_id)
         .bind(filter.signed)
         .bind(filter.complete)
-        .bind(filter.removed)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })
@@ -580,7 +578,6 @@ impl ContractRepository for PgContractRepository {
             .bind(filter.broker_id)
             .bind(filter.signed)
             .bind(filter.complete)
-            .bind(false)
             .fetch_all(&self.pool)
             .await?
             .into_iter()
@@ -621,34 +618,6 @@ impl ContractRepository for PgContractRepository {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().collect())
-    }
-
-    async fn advances(
-        &self,
-        company_id: Uuid,
-        contract_ids: &[Uuid],
-    ) -> Result<Vec<ContractAdvanceLine>, RepositoryError> {
-        super::contract_advances::find(&self.pool, company_id, contract_ids, None).await
-    }
-
-    async fn advance(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<ContractAdvanceLine>, RepositoryError> {
-        Ok(
-            super::contract_advances::find(&self.pool, company_id, &[], Some(id))
-                .await?
-                .pop(),
-        )
-    }
-
-    async fn advance_of_transaction(
-        &self,
-        company_id: Uuid,
-        transaction_id: Uuid,
-    ) -> Result<Option<bool>, RepositoryError> {
-        super::contract_advances::of_transaction(&self.pool, company_id, transaction_id).await
     }
 
     async fn load_watch(&self, company_id: Uuid) -> Result<Vec<LoadWatch>, RepositoryError> {
@@ -707,20 +676,11 @@ impl ContractRepository for PgContractRepository {
         company_id: Uuid,
         since: DateTime<Utc>,
     ) -> Result<Vec<Removal>, RepositoryError> {
-        type Row = (
-            Uuid,
-            String,
-            Option<String>,
-            Uuid,
-            Option<Uuid>,
-            Option<String>,
-            DateTime<Utc>,
-        );
+        type Row = (Uuid, String, Option<String>, Uuid, Uuid, DateTime<Utc>);
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT id, kind, number, partner_id, removed_by, removal_reason, deleted_at
+            "SELECT id, kind, number, partner_id, removed_by, deleted_at
              FROM finance.contracts
-             WHERE company_id = $1 AND deleted_at >= $2
-               AND (removed_by IS NOT NULL OR removal_reason IS NOT NULL)
+             WHERE company_id = $1 AND deleted_at >= $2 AND removed_by IS NOT NULL
                AND removal_seen_at IS NULL
              ORDER BY deleted_at DESC",
         )
@@ -730,37 +690,18 @@ impl ContractRepository for PgContractRepository {
         .await?;
         rows.into_iter()
             .map(
-                |(contract_id, kind, number, partner_id, by, reason, removed_at)| {
+                |(contract_id, kind, number, partner_id, removed_by, removed_at)| {
                     Ok(Removal {
                         contract_id,
                         kind: kind.parse().map_err(corrupt)?,
                         number,
                         partner_id,
-                        note: RemovalNote { by, reason },
+                        removed_by,
                         removed_at,
                     })
                 },
             )
             .collect()
-    }
-
-    async fn removal_notes(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, RemovalNote>, RepositoryError> {
-        let rows: Vec<(Uuid, Option<Uuid>, Option<String>)> = sqlx::query_as(
-            "SELECT id, removed_by, removal_reason FROM finance.contracts
-             WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NOT NULL",
-        )
-        .bind(company_id)
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, by, reason)| (id, RemovalNote { by, reason }))
-            .collect())
     }
 
     async fn sale_candidates(

@@ -187,7 +187,7 @@ describe("PurchaseRequestPage", () => {
     expect(await screen.findByRole("button", { name: "Escolher Loja B" })).toBeInTheDocument();
   });
 
-  it("lets the approver decide and tells where the notice shows (AC-9, AC-11b)", async () => {
+  it("lets the approver decide and tells who will be notified (AC-9, AC-11b)", async () => {
     serveSettings(true);
     serveRequest(quoting({ status: "awaiting_approval", choice: aChoice() }));
     const recorded = servePost(
@@ -205,9 +205,7 @@ describe("PurchaseRequestPage", () => {
     await user.click(screen.getByRole("button", { name: "Não aprovar" }));
     const dialog = await screen.findByRole("dialog", { name: "Não aprovar a compra na Loja C?" });
     expect(within(dialog).getByText("R$ 35,00 a mais que a Loja B, a de menor preço (R$ 410,00).")).toBeInTheDocument();
-    expect(
-      within(dialog).getByText(/ O aviso aparece no sininho do sistema, para quem pode ver os pedidos e comprar\.$/),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Ana vai receber um aviso\./)).toBeInTheDocument();
     await user.type(within(dialog).getByRole("textbox", { name: /Observação/ }), "Compre na Loja B");
     await user.click(within(dialog).getByRole("button", { name: "Não aprovar" }));
 
@@ -224,21 +222,6 @@ describe("PurchaseRequestPage", () => {
       await screen.findByText(
         "A companhia não exige mais aprovação para esta compra. Quem aprova ainda pode decidir; ou desfaça a escolha e marque a compra direto.",
       ),
-    ).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Aprovar" }));
-    expect(await screen.findByText("Depois de aprovado, o comprador pode marcar a compra nesta loja.")).toBeInTheDocument();
-  });
-
-  it("tells who only buys that the order goes to the bell of who approves (AC-11a)", async () => {
-    serveSettings(true);
-    serveRequest(quoting());
-    renderPage(<PurchaseRequestPage id="request-12" />, { membership: BUYER });
-
-    await userEvent.click(await screen.findByRole("button", { name: "Escolher Loja B" }));
-
-    expect(
-      await screen.findByText(/ O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos\.$/),
     ).toBeInTheDocument();
   });
 

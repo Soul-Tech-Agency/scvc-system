@@ -69,11 +69,10 @@ describe("HarvestComparisonPage", () => {
       ["Produtos aplicados nos talhões", "R$ 500,00"],
       ["Usado na safra, fora dos talhões", "R$ 70,00"],
       ["Despesas gerais do período", "R$ 230,00"],
-      ["Juros e multas das contas dos talhões", "R$ 90,00"],
     ]) {
       expect(within(outside).getByText(label).closest("div")).toHaveTextContent(value);
     }
-    expect(within(outside).getByText(/^Destes valores, só os produtos aplicados entram no custo dos talhões\./)).toBeInTheDocument();
+    expect(within(outside).getByText(/não entram no custo por área nem no custo por saca/)).toBeInTheDocument();
     expect(within(outside).getByText(/a conta dela digitada à parte contam nas duas linhas/)).toBeInTheDocument();
     expect(screen.queryByText(/Sem os gastos com pessoal/)).not.toBeInTheDocument();
     unmount();
@@ -120,27 +119,6 @@ describe("HarvestComparisonPage", () => {
       "href",
       `/lavoura/colheitas/nova?plantio=${PLANTING_ID}`,
     );
-    expect(screen.getByRole("menuitem", { name: "Registrar aplicação" })).toHaveAttribute(
-      "href",
-      `/lavoura/aplicacoes/nova?plantio=${PLANTING_ID}`,
-    );
-  });
-
-  it("leaves the application out of the row's menu for who can't read the products its form asks for", async () => {
-    serveComparison(() => aComparison());
-    renderPage(<HarvestComparisonPage />, {
-      membership: restrictedTo(
-        "field_cost:read",
-        "harvest:read",
-        "field:read",
-        "field_application:create",
-        "field_harvest:create",
-      ),
-    });
-    await screen.findByRole("table", { name: /Talhões da safra/ });
-    await userEvent.click(screen.getByRole("button", { name: "Ações do plantio Talhão A" }));
-    expect(await screen.findByRole("menuitem", { name: "Registrar colheita" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Registrar aplicação" })).not.toBeInTheDocument();
   });
 
   it("shows the empty state when the safra has no plantio", async () => {

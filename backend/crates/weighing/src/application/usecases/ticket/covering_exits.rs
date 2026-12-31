@@ -61,7 +61,6 @@ impl ListCoveringExitsUseCase {
         request: ListCoveringExitsRequest,
     ) -> Result<ListCoveringExitsResponse, UseCaseError> {
         actor.require("ticket:update")?;
-        actor.require("ticket:read")?;
         actor.user_id().ok_or(UseCaseError::Forbidden("user"))?;
 
         let ticket = self

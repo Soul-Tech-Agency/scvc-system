@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -198,10 +198,12 @@ impl PurchaseRequestRepository for FakeProcurement {
         &self,
         request: &PurchaseRequest,
         action: &ActionPerformed,
+        events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut state = self.state();
         store(&mut state, request)?;
         state.actions.push(action.clone());
+        state.events.extend_from_slice(events);
         Ok(())
     }
 
@@ -213,7 +215,7 @@ impl PurchaseRequestRepository for FakeProcurement {
         quote_id: Uuid,
     ) -> Result<(), RepositoryError> {
         self.check_unclaimed(attempt).await?;
-        PurchaseRequestRepository::save(self, request, action).await?;
+        PurchaseRequestRepository::save(self, request, action, &[]).await?;
         self.state().attempts.push((attempt.clone(), quote_id));
         Ok(())
     }
@@ -224,7 +226,7 @@ impl PurchaseRequestRepository for FakeProcurement {
         _quote_id: Uuid,
         audit: &FilesAudit<'_>,
     ) -> Result<Vec<QuoteFile>, RepositoryError> {
-        PurchaseRequestRepository::save(self, request, &audit(&[])).await?;
+        PurchaseRequestRepository::save(self, request, &audit(&[]), &[]).await?;
         Ok(Vec::new())
     }
 

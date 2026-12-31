@@ -17,8 +17,8 @@ const ACTIONS: [&str; 11] = [
 ];
 
 /// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5,
-/// ADR 0045 R4.3 Q-32, the accountant's guides, FOL F13, undoing a linked ticket, BAL-P2, and the
-/// fiscal ones, `accountant-tax-rules` AC-7 and AC-8, with the changes to the withheld taxes).
+/// ADR 0045 R4.3 Q-32, the accountant's guides, FOL F13, and the fiscal ones,
+/// `accountant-tax-rules` AC-7 and AC-8, with the changes to the withheld taxes).
 /// Integration keys never carry them. Removing one stays open to whoever may update the member,
 /// since it narrows access.
 pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
@@ -26,8 +26,6 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
     "shareholder_account:read",
     "shareholder_account:post",
     "manual_ticket:create",
-    "manual_ticket:manage",
-    "linked_ticket:manage",
     "bank_statement:create",
     "bank_statement:reconcile",
     "payroll_guide:manage",
@@ -51,7 +49,7 @@ const NO_PRINTABLE_FORMS: &str =
 
 /// Permission prefixes an integration key never holds, each with the text that refuses it (ADR
 /// 0033 D8.1, ADR 0049 D5, ADR 0045 R2.9 F9, B11): cameras and their recordings, the manual
-/// ticket, undoing a linked ticket, and the bank statements are reached only by members.
+/// ticket, and the bank statements are reached only by members.
 pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[(&str, &str)] = &[
     ("camera:", NO_CAMERAS),
     ("camera_recording:", NO_CAMERAS),
@@ -59,19 +57,11 @@ pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[(&str, &str)] = &[
         "manual_ticket:",
         "Chaves de integração não criam ticket manual.",
     ),
-    (
-        "linked_ticket:",
-        "Chaves de integração não desfazem ticket ligado a nota, contrato ou conta.",
-    ),
     ("printable_form:", NO_PRINTABLE_FORMS),
     ("printable_form_template:", NO_PRINTABLE_FORMS),
     (
         "bank_statement:",
         "Chaves de integração não enviam nem conciliam extratos.",
-    ),
-    (
-        "input_receipt:",
-        "Chaves de integração não registram recebimento de insumos.",
     ),
 ];
 
@@ -83,15 +73,9 @@ pub fn key_forbidden_message(permission: &str) -> Option<&'static str> {
         .map(|(_, message)| *message)
 }
 
-/// What each permission brings besides itself. `effective_codes` goes over what was granted once,
-/// never over its own answer: twice, the bills without the pay would bring the pay (#158).
 pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[
     ("camera:watch", &["camera:read"]),
     ("movement:create", &["stock_entry_exit:create"]),
-    ("title:read", &["title_without_salary:read", "salary:read"]),
-    ("title_without_salary:read", &["title:read"]),
-    ("employee_payment:read", &["salary:read"]),
-    ("payroll:read", &["salary:read"]),
 ];
 
 pub const PAYROLL_READ: &str = "payroll:read";
@@ -370,25 +354,7 @@ mod tests {
 
     #[test]
     fn only_an_owner_grants_the_manual_ticket() {
-        for permission in ["manual_ticket:create", "manual_ticket:manage"] {
-            assert!(
-                OWNER_GRANTED_PERMISSIONS.contains(&permission),
-                "{permission}"
-            );
-            assert!(key_forbidden_message(permission).is_some(), "{permission}");
-        }
-    }
-
-    #[test]
-    fn only_an_owner_grants_undoing_a_linked_ticket_and_no_other_permission_carries_it() {
-        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"linked_ticket:manage"));
-        assert_eq!(
-            key_forbidden_message("linked_ticket:manage"),
-            Some("Chaves de integração não desfazem ticket ligado a nota, contrato ou conta.")
-        );
-        for (implier, implied) in IMPLIED_PERMISSIONS {
-            assert!(!implied.contains(&"linked_ticket:manage"), "{implier}");
-        }
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"manual_ticket:create"));
     }
 
     #[test]
@@ -463,12 +429,7 @@ mod tests {
             key_forbidden_message("camera_recording:read"),
             Some("Chaves de integração não acessam câmeras nem gravações.")
         );
-        assert_eq!(
-            key_forbidden_message("input_receipt:create"),
-            Some("Chaves de integração não registram recebimento de insumos.")
-        );
         assert_eq!(key_forbidden_message("ticket:create"), None);
-        assert_eq!(key_forbidden_message("input_purchase:create"), None);
     }
 
     #[test]
@@ -519,41 +480,6 @@ mod tests {
             codes(&effective_permissions(&granted(&["camera:watch"]))),
             ["camera:read", "camera:watch"]
         );
-    }
-
-    #[test]
-    fn the_bills_the_employee_payments_and_the_payroll_bring_the_pay() {
-        let brought: [(&str, &[&str]); 4] = [
-            (
-                "title:read",
-                &["salary:read", "title:read", "title_without_salary:read"],
-            ),
-            (
-                "title_without_salary:read",
-                &["title:read", "title_without_salary:read"],
-            ),
-            (
-                "employee_payment:read",
-                &["employee_payment:read", "salary:read"],
-            ),
-            ("payroll:read", &["payroll:read", "salary:read"]),
-        ];
-
-        for (code, effective) in brought {
-            assert_eq!(
-                codes(&effective_permissions(&granted(&[code]))),
-                effective,
-                "{code}"
-            );
-        }
-    }
-
-    #[test]
-    fn going_over_an_effective_list_again_would_give_the_pay_back() {
-        let once = effective_permissions(&granted(&["title_without_salary:read"]));
-
-        assert!(!codes(&once).contains(&"salary:read"));
-        assert!(codes(&effective_permissions(&once)).contains(&"salary:read"));
     }
 
     #[test]

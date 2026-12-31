@@ -8,7 +8,6 @@ import {
   movementOwnerText,
   movementQuantity,
   movementTitle,
-  otherCompanySide,
 } from "./movement-view";
 
 const ACTIVE = "01960000-0000-7000-8000-0000000000c1";
@@ -68,7 +67,6 @@ describe("movement view", () => {
     });
 
     expect(isBetweenCompanies(purchase)).toBe(false);
-    expect(otherCompanySide(purchase, ACTIVE)).toBeNull();
     expect(movementOwnerText(purchase, ACTIVE)).toBe("João da Silva → Estoque da companhia");
     expect(movementHarvestText(purchase, ACTIVE)).toBe("Soja 2025/26");
     expect(movementHarvestText(correction, ACTIVE)).toBe("Sem safra → Soja 2025/26");
@@ -79,8 +77,7 @@ describe("movement view", () => {
     const otherLine = aMovementLine({
       line: 2,
       company_id: OTHER,
-      company_name: "Cerealista Filial",
-      product_id: null,
+      product_id: "x",
       product_name: null,
       category: null,
       subcategory: null,
@@ -96,9 +93,8 @@ describe("movement view", () => {
     });
 
     expect(isBetweenCompanies(between)).toBe(true);
-    expect(movementOwnerText(between, ACTIVE)).toBe("Estoque da companhia → Cerealista Filial");
-    expect(movementHarvestText(between, ACTIVE)).toBe("Soja 2025/26");
-    expect(otherCompanySide(between, ACTIVE)).toBe("to");
+    expect(movementOwnerText(between, ACTIVE)).toBe("Estoque da companhia → Outra companhia");
+    expect(movementHarvestText(between, ACTIVE)).toBe("Soja 2025/26 → Outra companhia");
     expect(movementTitle(between, ACTIVE)).toBe("Transferência de Soja");
 
     const seenFromTheOther = aMovement({
@@ -108,13 +104,8 @@ describe("movement view", () => {
         aMovementLine({ line: 2, quantity: 5_000_000 }),
       ],
     });
-    expect(movementOwnerText(seenFromTheOther, ACTIVE)).toBe("Cerealista Filial → Estoque da companhia");
-    expect(movementHarvestText(seenFromTheOther, ACTIVE)).toBe("Soja 2025/26");
-    expect(otherCompanySide(seenFromTheOther, ACTIVE)).toBe("from");
+    expect(movementOwnerText(seenFromTheOther, ACTIVE)).toBe("Outra companhia → Estoque da companhia");
     expect(movementTitle(seenFromTheOther, ACTIVE)).toBe("Transferência de Soja");
-
-    const removed = aMovement({ ...between, lines: [between.lines[0], { ...otherLine, company_name: null }] });
-    expect(movementOwnerText(removed, ACTIVE)).toBe("Estoque da companhia → Outra companhia");
   });
 
   it("reads a reversal of a transfer the other way around", () => {

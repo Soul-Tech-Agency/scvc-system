@@ -91,11 +91,10 @@ Phone (360 px): the pairs stack; the products are blocks headed by the product's
 
 | Code | Text |
 |---|---|
-| `insufficient_stock` | "Saldo insuficiente de {produto} no estoque." and, below, "Registre a entrada do produto no estoque e lance de novo." (without `stock_entry_exit:create`, which `movement:create` includes: "Peça a quem lança no estoque a entrada do produto; depois lance de novo.") with the link "Ver movimentos do produto" (owner or `movement:read`, `/estoque/movimentos?produto={product_id}`) |
+| `insufficient_stock` | "Saldo insuficiente de {produto} no estoque." and, below, "Registre a entrada do produto no estoque e lance de novo." with the link "Ver movimentos do produto" (owner or `movement:read`, `/estoque/movimentos?produto={product_id}`) |
 | `product_not_found` | "O produto {produto} não está mais no estoque." |
 | `product_is_grain` | "Grão não entra em aplicação." |
 | `harvest_not_found` | "A safra do plantio foi removida." |
-| `period_closed` | "O mês {mm/aaaa} estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. Depois, lance de novo." (the month of {início}); without `field_application:create` the last sentence is "Depois, quem registra aplicações pode lançar de novo."; in a refused cancelation there is no last sentence |
 | `invalid` | "O estoque recusou a quantidade." |
 | any other | "O estoque recusou a aplicação. Código: {código}" |
 
@@ -134,9 +133,7 @@ While the application is Aguardando or Cancelando, the page asks for it again ev
 | Custo | `Money` once Lançada (or Cancelada after having left); "—" with the hidden text "ainda sem custo" before; R$ 0,00 shows "Sem custo no estoque" with `AlertCircle` in `text-warning` (AC-19) | right, `tabular-nums` | `cost` |
 | Total (last row) | `Money`: the sum of the items' costs, only when every item has its cost | right | derived from `cost` |
 
-**Como corrigir:** plain text by situation. Lançada: "Uma aplicação não muda depois de registrada. Se algo está errado, cancele esta e registre outra: os produtos voltam ao estoque com o custo com que saíram." Aguardando or Cancelando: "Espere o estoque responder. Depois, se algo estiver errado, você poderá cancelar." Recusada: "Para trocar os produtos ou as quantidades, cancele esta aplicação e registre outra. Se só faltou saldo, lance de novo depois que a entrada estiver no estoque." Cancelada: "Esta aplicação está cancelada e não pode ser desfeita. Para repetir, registre outra."
-
-Who can't do both steps (`field_application:delete`, and `field_application:create` with `harvest:read`, `field:read` and `product:read`) reads whom to ask instead. Lançada: "[...] Se algo está errado, peça a quem pode cancelar esta e registrar outra: [...]" Aguardando or Cancelando, without the permission to cancel: "[...] Depois, se algo estiver errado, peça a quem pode cancelar." Recusada: "Para trocar os produtos ou as quantidades, peça a quem pode cancelar esta aplicação e registrar outra. Se só faltou saldo, ela pode ser lançada de novo depois que a entrada estiver no estoque." Cancelada, without the permissions to register: "[...] Para repetir, peça a quem pode registrar outra."
+**Como corrigir:** plain text by situation. Lançada: "Uma aplicação não muda depois de registrada. Se algo está errado, cancele esta e registre outra: os produtos voltam ao estoque com o custo com que saíram." Aguardando or Cancelando: "Espere o estoque responder. Depois, se algo estiver errado, você poderá cancelar." Recusada: "Para trocar os produtos ou as quantidades, cancele esta aplicação e registre outra. Se só faltou saldo, registre a entrada no estoque e lance de novo." Cancelada: "Esta aplicação está cancelada e não pode ser desfeita. Para repetir, registre outra."
 
 ## Actions
 
@@ -159,7 +156,7 @@ Who can't do both steps (`field_application:delete`, and `field_application:crea
 | Not found | the not-found state (6.7), "Voltar para aplicações" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Waiting too long | the line and the "Atualizar" button above |
-| No permission | `ForbiddenState`; without `field_application:delete` the cancel button is not drawn; without `field_application:create` "Lançar de novo" is not drawn and the block still explains the refusal; when the balance was short, it adds "Depois da entrada do produto no estoque, quem registra aplicações pode lançar de novo.", and when the month was closed it ends in "Depois, quem registra aplicações pode lançar de novo." |
+| No permission | `ForbiddenState`; without `field_application:delete` the cancel button is not drawn; without `field_application:create` "Lançar de novo" is not drawn and the block still explains the refusal |
 | Not available (grain merchant) | `NotAvailableState` |
 | Success | the toasts above |
 

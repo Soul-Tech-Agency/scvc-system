@@ -4,7 +4,7 @@ pub mod settings_repository;
 
 use std::sync::{Mutex, MutexGuard};
 
-use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::Attempt;
 use uuid::Uuid;
 
@@ -16,6 +16,7 @@ pub struct State {
     pub requests: Vec<PurchaseRequest>,
     pub settings: Vec<Settings>,
     pub actions: Vec<ActionPerformed>,
+    pub events: Vec<EventEnvelope>,
     pub inbox: Vec<(Uuid, String)>,
     pub register_conflicts: usize,
     pub attempts: Vec<(Attempt, Uuid)>,
@@ -56,6 +57,10 @@ impl FakeProcurement {
             .iter()
             .map(|action| action.action.clone())
             .collect()
+    }
+
+    pub fn events(&self) -> Vec<EventEnvelope> {
+        self.state().events.clone()
     }
 
     pub fn stored(&self, id: Uuid) -> Option<PurchaseRequest> {

@@ -1,6 +1,5 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
-use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -83,13 +82,7 @@ impl ParticipantAliasRepository for FakeStore {
                 })
             })
             .collect();
-        aliases.sort_by_key(|alias| {
-            std::cmp::Reverse((
-                alias.partner_type() == PartnerType::Producer,
-                alias.created_at(),
-                alias.id(),
-            ))
-        });
+        aliases.sort_by_key(|alias| std::cmp::Reverse((alias.created_at(), alias.id())));
         Ok(paginate(aliases, page))
     }
 

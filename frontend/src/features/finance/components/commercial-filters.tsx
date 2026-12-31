@@ -22,11 +22,6 @@ import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
 import { contractQueryOptions } from "../api/contracts";
 import { ticketQueryOptions } from "../api/stock";
-import {
-  COMPANY_WITHDRAWAL_STATUSES,
-  COMPANY_WITHDRAWAL_STATUS_TEXTS,
-  type CompanyWithdrawalStatus,
-} from "../lib/company-withdrawals";
 import { COMMERCIAL_STATUSES, contractShortName, type CommercialStatus } from "../lib/contracts";
 import { useHarvestChipName, usePartnerChipName, useProductChipName } from "../lib/filter-names";
 import {
@@ -40,9 +35,7 @@ import { openPeriodControl } from "../lib/open-period";
 
 export const DEFAULT_COMMERCIAL_PERIOD = "30d";
 
-export type CommercialRecord = "purchase" | "sale" | "withdrawal" | "farm_withdrawal" | "company_withdrawal";
-
-type ListStatus = CommercialStatus | CompanyWithdrawalStatus;
+export type CommercialRecord = "purchase" | "sale" | "withdrawal";
 
 export type CommercialChip = "contrato" | "ticket" | "movimento";
 
@@ -55,24 +48,19 @@ const SHAREHOLDER_OPTIONS: readonly { value: ShareholderFilter; label: string }[
   { value: "com-taxa", label: "Sócios com taxa" },
 ];
 
-const WORKLIST_STATUSES: readonly ListStatus[] = ["pending", "priced"];
+const WORKLIST_STATUSES: readonly CommercialStatus[] = ["pending", "priced"];
 
 const filterParsers = {
   produtor: parseAsString,
   comprador: parseAsString,
   produto: parseAsString,
   safra: parseAsString,
-  situacao: parseAsStringLiteral<ListStatus>(COMMERCIAL_STATUSES),
+  situacao: parseAsStringLiteral(COMMERCIAL_STATUSES),
   contrato: parseAsString,
   ticket: parseAsString,
   movimento: parseAsString,
   socio: parseAsStringLiteral(SHAREHOLDER_FILTERS),
   nao_alocado: parseAsStringLiteral(["1"] as const),
-};
-
-const companyWithdrawalParsers = {
-  ...filterParsers,
-  situacao: parseAsStringLiteral<ListStatus>(COMPANY_WITHDRAWAL_STATUSES),
 };
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
@@ -81,15 +69,12 @@ const CHIP_KEYS: readonly CommercialChip[] = ["contrato", "ticket", "movimento"]
 
 type PartnerKey = "produtor" | "comprador";
 
-const PARTNER_KEYS: readonly string[] = ["produtor", "comprador"];
-
 type RecordConfig = {
-  partnerKey: PartnerKey | null;
+  partnerKey: PartnerKey;
   partnerLabel: string;
   partnerAll: string;
   chips: readonly CommercialChip[];
-  statuses: readonly { value: ListStatus; label: string }[];
-  waiting?: ListStatus;
+  statuses: readonly { value: CommercialStatus; label: string }[];
   shareholder: boolean;
   unallocated?: boolean;
 };
@@ -115,7 +100,6 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
     chips: ["contrato", "ticket", "movimento"],
     shareholder: false,
     unallocated: true,
-    waiting: "pending",
     statuses: [
       { value: "pending", label: "Pendentes" },
       { value: "priced", label: "Precificadas" },
@@ -129,30 +113,12 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
     partnerAll: "Todos os produtores",
     chips: ["ticket", "movimento"],
     shareholder: true,
-    waiting: "pending",
     statuses: [
       { value: "pending", label: "Sem taxa" },
       { value: "priced", label: "Taxa definida" },
       { value: "canceled", label: "Não cobradas" },
       { value: "reverted", label: "Desfeitas" },
     ],
-  },
-  farm_withdrawal: {
-    partnerKey: "produtor",
-    partnerLabel: "Produtor",
-    partnerAll: "Todos os produtores",
-    chips: ["movimento"],
-    shareholder: false,
-    statuses: [{ value: "canceled", label: "Canceladas" }],
-  },
-  company_withdrawal: {
-    partnerKey: null,
-    partnerLabel: "",
-    partnerAll: "",
-    chips: ["ticket", "movimento"],
-    shareholder: false,
-    waiting: "waiting",
-    statuses: COMPANY_WITHDRAWAL_STATUSES.map((value) => ({ value, label: COMPANY_WITHDRAWAL_STATUS_TEXTS[value] })),
   },
 };
 
@@ -161,7 +127,7 @@ type FilterValues = {
   partner: string | null;
   produto: string | null;
   safra: string | null;
-  situacao: ListStatus | null;
+  situacao: CommercialStatus | null;
   socio: ShareholderFilter | null;
   nao_alocado: "1" | null;
 };
@@ -174,7 +140,7 @@ export type CommercialListParams = {
   partner?: string;
   product_id?: string;
   harvest_id?: string;
-  status?: ListStatus;
+  status?: CommercialStatus;
   contract_id?: string;
   ticket_id?: string;
   movement_id?: string;
@@ -188,7 +154,7 @@ export type ChipLabels = { contract?: string | null; ticket?: string | null };
 export type CommercialFilters = {
   params: CommercialListParams;
   pagination: PaginationParams;
-  status: ListStatus | null;
+  status: CommercialStatus | null;
   shareholder: ShareholderFilter | null;
   isFiltered: boolean;
   clearAll: () => void;
@@ -235,13 +201,11 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const periodRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
-  const { filters, setFilters, clearFilters, activeKeys: rawKeys } = useListFilters(
-    record === "company_withdrawal" ? companyWithdrawalParsers : filterParsers,
-  );
+  const { filters, setFilters, clearFilters, activeKeys: rawKeys } = useListFilters(filterParsers);
   const [rawPeriod, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({ defaultPreset: DEFAULT_COMMERCIAL_PERIOD, allowAll: true });
   const [today] = useState(() => todayInBrasilia());
-  const partner = config.partnerKey ? filters[config.partnerKey] : null;
+  const partner = filters[config.partnerKey];
   const partnerMissing = useMissingPartner(partner);
   const productMissing = useMissingProduct(filters.produto);
   const chipValue = (key: CommercialChip) => (config.chips.includes(key) ? filters[key] : null);
@@ -259,10 +223,11 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const situacaoDropped =
     worklist && filters.situacao !== null && !WORKLIST_STATUSES.includes(filters.situacao);
   const situacao = situacaoDropped ? null : filters.situacao;
+  const otherPartnerKey: PartnerKey = config.partnerKey === "produtor" ? "comprador" : "produtor";
   const isChip = (key: string): key is CommercialChip => CHIP_KEYS.some((chip) => chip === key);
   const known = harvest.activeKeys(rawKeys).filter(
     (key) =>
-      (!PARTNER_KEYS.includes(key) || key === config.partnerKey) &&
+      key !== otherPartnerKey &&
       (!isChip(key) || config.chips.includes(key)) &&
       (key !== "socio" || config.shareholder) &&
       (key !== "nao_alocado" || config.unallocated === true) &&
@@ -316,18 +281,12 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
 
   const apply = ({ period: nextPeriod, partner: nextPartner, ...rest }: FilterValues) => {
     const toWorklist = rest.socio === "com-taxa" && socio !== "com-taxa";
-    const toWaiting =
-      rest.situacao === config.waiting && situacao !== config.waiting && nextPeriod === periodValue;
     const nextSituacao =
       rest.socio === "com-taxa" && rest.situacao !== null && !WORKLIST_STATUSES.includes(rest.situacao)
         ? null
         : rest.situacao;
-    setFilters({
-      ...rest,
-      situacao: nextSituacao,
-      ...(config.partnerKey ? partnerPatch(config.partnerKey, nextPartner) : {}),
-    });
-    if (toWorklist || toWaiting) period.setValue({ preset: "todos", from: null, to: null });
+    setFilters({ ...rest, situacao: nextSituacao, ...partnerPatch(config.partnerKey, nextPartner) });
+    if (toWorklist) period.setValue({ preset: "todos", from: null, to: null });
     else if (nextPeriod !== periodValue) period.setValue(nextPeriod);
   };
 
@@ -425,18 +384,16 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
                 <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_COMMERCIAL_PERIOD} allowAll onChange={(next) => change({ period: next })} />
               </div>
             </FilterField>
-            {config.partnerKey ? (
-              <FilterField kind="combobox">
-                <PartnerCombobox
-                  variant="filter"
-                  label={config.partnerLabel}
-                  allLabel={partnerMissing && draft.partner === partner ? MISSING_PARTNER_LABEL : undefined}
-                  allOptionLabel={config.partnerAll}
-                  value={draft.partner}
-                  onChange={(next) => change({ partner: next })}
-                />
-              </FilterField>
-            ) : null}
+            <FilterField kind="combobox">
+              <PartnerCombobox
+                variant="filter"
+                label={config.partnerLabel}
+                allLabel={partnerMissing && draft.partner === partner ? MISSING_PARTNER_LABEL : undefined}
+                allOptionLabel={config.partnerAll}
+                value={draft.partner}
+                onChange={(next) => change({ partner: next })}
+              />
+            </FilterField>
             <FilterField kind="select">
               <FilterSelect
                 label="Situação"
@@ -448,7 +405,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
                 }
                 value={draft.situacao}
                 onChange={(next) =>
-                  change({ situacao: config.statuses.find((each) => each.value === next)?.value ?? null })
+                  change({ situacao: COMMERCIAL_STATUSES.find((each) => each === next) ?? null })
                 }
               />
             </FilterField>
@@ -505,7 +462,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
         )}
         moreActiveCount={moreActiveCount}
         chips={[...linkChips(labels), ...filterChips]}
-        filterCount={4 + (config.partnerKey ? 1 : 0) + (config.shareholder || config.unallocated ? 1 : 0)}
+        filterCount={config.shareholder || config.unallocated ? 6 : 5}
         activeCount={otherCount + (situacao ? 1 : 0) + (socio ? 1 : 0) + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}

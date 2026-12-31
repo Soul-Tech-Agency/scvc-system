@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{self, Attempt};
 use shared_kernel::{CallerKind, RepositoryError, outbox};
@@ -13,8 +12,6 @@ use crate::application::repositories::traits::unit_of_work::{
 };
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
-use crate::enterprise::entities::routine::Routine;
-use crate::enterprise::entities::routine_run::{RoutineRun, RunItem};
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::entities::task_event::TaskEvent;
@@ -146,100 +143,38 @@ const CARETAKERS: PeopleTable = PeopleTable {
                   AS person(user_id, partner_id, ordinal)",
 };
 
-/// Inserts the responsibles not stored yet: each one is assigned now, by `assigned_by`, and one
-/// without login has no `assigned_at`, so the task is never new to him.
-async fn assign_responsibles(
-    conn: &mut PgConnection,
-    task: &Task,
-    assigned_by: Option<Uuid>,
-    assigned_at: DateTime<Utc>,
-    without_login: &[Uuid],
-) -> Result<(), RepositoryError> {
+/// Who stays keeps his row, and in it the notice of a new task that only the next version writes.
+async fn write_responsibles(conn: &mut PgConnection, task: &Task) -> Result<(), RepositoryError> {
     let people = task.responsibles();
     let user_ids: Vec<Option<Uuid>> = people.iter().map(|p| p.user_id()).collect();
     let partner_ids: Vec<Option<Uuid>> = people.iter().map(|p| p.partner_id()).collect();
-    sqlx::query(
-        "INSERT INTO tasks.task_responsibles
-           (task_id, user_id, partner_id, position, assigned_at, assigned_by)
-         SELECT $1, person.user_id, person.partner_id, person.ordinal - 1,
-                CASE WHEN person.partner_id = ANY($6) THEN NULL ELSE $4::timestamptz END, $5
+    for statement in [
+        "DELETE FROM tasks.task_responsibles r
+         WHERE r.task_id = $1
+           AND (r.user_id = ANY($2::uuid[]) OR r.partner_id = ANY($3::uuid[])) IS NOT TRUE",
+        "UPDATE tasks.task_responsibles r
+         SET position = person.ordinal - 1
+         FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
+              AS person(user_id, partner_id, ordinal)
+         WHERE r.task_id = $1
+           AND (r.user_id = person.user_id OR r.partner_id = person.partner_id)",
+        "INSERT INTO tasks.task_responsibles (task_id, user_id, partner_id, position)
+         SELECT $1, person.user_id, person.partner_id, person.ordinal - 1
          FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
               AS person(user_id, partner_id, ordinal)
          WHERE NOT EXISTS (
            SELECT 1 FROM tasks.task_responsibles r
            WHERE r.task_id = $1
              AND (r.user_id = person.user_id OR r.partner_id = person.partner_id))",
-    )
-    .bind(task.id())
-    .bind(&user_ids)
-    .bind(&partner_ids)
-    .bind(assigned_at)
-    .bind(assigned_by)
-    .bind(without_login)
-    .execute(conn)
-    .await?;
+    ] {
+        sqlx::query(statement)
+            .bind(task.id())
+            .bind(&user_ids)
+            .bind(&partner_ids)
+            .execute(&mut *conn)
+            .await?;
+    }
     Ok(())
-}
-
-/// Never rewrites who stays, so his notice is kept: a member who is now an employee (`linked`)
-/// has his row changed in place, or dropped when the employee has one already.
-async fn change_responsibles(
-    conn: &mut PgConnection,
-    task: &Task,
-    assigned_by: Option<Uuid>,
-    linked: &[(Uuid, Uuid)],
-    without_login: &[Uuid],
-) -> Result<(), RepositoryError> {
-    let people = task.responsibles();
-    let user_ids: Vec<Uuid> = people.iter().filter_map(|p| p.user_id()).collect();
-    let partner_ids: Vec<Uuid> = people.iter().filter_map(|p| p.partner_id()).collect();
-    let (linked_users, linked_partners): (Vec<Uuid>, Vec<Uuid>) = linked.iter().copied().unzip();
-    sqlx::query(
-        "DELETE FROM tasks.task_responsibles r
-         WHERE r.task_id = $1
-           AND (r.user_id = ANY($2) OR r.partner_id = ANY($3)) IS NOT TRUE
-           AND NOT EXISTS (
-             SELECT 1 FROM unnest($4::uuid[], $5::uuid[]) AS linked(user_id, partner_id)
-             WHERE linked.user_id = r.user_id AND linked.partner_id = ANY($3)
-               AND NOT EXISTS (
-                 SELECT 1 FROM tasks.task_responsibles employee
-                 WHERE employee.task_id = r.task_id
-                   AND employee.partner_id = linked.partner_id))",
-    )
-    .bind(task.id())
-    .bind(&user_ids)
-    .bind(&partner_ids)
-    .bind(&linked_users)
-    .bind(&linked_partners)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "UPDATE tasks.task_responsibles r
-         SET user_id = NULL, partner_id = linked.partner_id
-         FROM unnest($4::uuid[], $5::uuid[]) AS linked(user_id, partner_id)
-         WHERE r.task_id = $1 AND r.user_id = linked.user_id
-           AND linked.partner_id = ANY($3) AND r.user_id <> ALL($2)",
-    )
-    .bind(task.id())
-    .bind(&user_ids)
-    .bind(&partner_ids)
-    .bind(&linked_users)
-    .bind(&linked_partners)
-    .execute(&mut *conn)
-    .await?;
-    let ordered: Vec<Uuid> = people.iter().map(|p| p.id()).collect();
-    sqlx::query(
-        "UPDATE tasks.task_responsibles r
-         SET position = person.ordinal - 1
-         FROM unnest($2::uuid[]) WITH ORDINALITY AS person(id, ordinal)
-         WHERE r.task_id = $1 AND COALESCE(r.user_id, r.partner_id) = person.id
-           AND r.position <> person.ordinal - 1",
-    )
-    .bind(task.id())
-    .bind(&ordered)
-    .execute(&mut *conn)
-    .await?;
-    assign_responsibles(conn, task, assigned_by, Utc::now(), without_login).await
 }
 
 async fn write_sector(
@@ -382,7 +317,6 @@ async fn insert_event(conn: &mut PgConnection, event: &TaskEvent) -> Result<(), 
 async fn insert_task(
     conn: &mut PgConnection,
     new: TaskToNumber,
-    without_login: &[Uuid],
 ) -> Result<ActionPerformed, RepositoryError> {
     let number = take_number(conn, new.task.company_id()).await?;
     let (task, action) = new.numbered(number);
@@ -414,22 +348,16 @@ async fn insert_task(
     .bind(task.created_at())
     .execute(&mut *conn)
     .await?;
+    write_responsibles(conn, &task).await?;
     let created_by = match action.actor {
         CallerKind::User(user_id) => Some(user_id),
         _ => None,
     };
-    assign_responsibles(conn, &task, created_by, task.created_at(), without_login).await?;
     insert_event(conn, &TaskEvent::created(&task, created_by)).await?;
     Ok(action)
 }
 
-async fn update_task(
-    conn: &mut PgConnection,
-    task: &Task,
-    assigned_by: Option<Uuid>,
-    linked: &[(Uuid, Uuid)],
-    without_login: &[Uuid],
-) -> Result<(), RepositoryError> {
+async fn update_task(conn: &mut PgConnection, task: &Task) -> Result<(), RepositoryError> {
     let updated = sqlx::query(
         "UPDATE tasks.tasks
          SET title = $4, description = $5, notes = $6, area_id = $7, sector_id = $8,
@@ -454,275 +382,7 @@ async fn update_task(
     .execute(&mut *conn)
     .await?;
     expect_one(updated.rows_affected(), "tasks")?;
-    change_responsibles(conn, task, assigned_by, linked, without_login).await
-}
-
-const ROUTINE_RESPONSIBLES: PeopleTable = PeopleTable {
-    delete: "DELETE FROM tasks.routine_responsibles WHERE routine_id = $1",
-    insert: "INSERT INTO tasks.routine_responsibles (routine_id, user_id, partner_id, position)
-             SELECT $1, person.user_id, person.partner_id, person.ordinal - 1
-             FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
-                  AS person(user_id, partner_id, ordinal)",
-};
-
-async fn require_active_place(
-    conn: &mut PgConnection,
-    routine: &Routine,
-) -> Result<(), RepositoryError> {
-    require_active_area(conn, routine.company_id(), routine.area_id()).await?;
-    let Some(sector_id) = routine.sector_id() else {
-        return Ok(());
-    };
-    let active: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM tasks.sectors
-         WHERE id = $1 AND company_id = $2 AND area_id = $3 AND deleted_at IS NULL FOR SHARE",
-    )
-    .bind(sector_id)
-    .bind(routine.company_id())
-    .bind(routine.area_id())
-    .fetch_optional(&mut *conn)
-    .await?;
-    active.map(|_| ()).ok_or_else(|| conflict("sectors_active"))
-}
-
-/// A place is checked when it is chosen: a routine keeps an area or a sector removed since.
-async fn write_routine(
-    conn: &mut PgConnection,
-    change: &Stored<Routine>,
-) -> Result<(), RepositoryError> {
-    let routine = change.entity();
-    let recurrence = routine.recurrence();
-    let weekdays = Some(recurrence.weekdays()).filter(|weekdays| !weekdays.is_empty());
-    match change {
-        Stored::New(_) => {
-            require_active_place(conn, routine).await?;
-            sqlx::query(
-                "INSERT INTO tasks.routines
-                   (id, company_id, title, area_id, sector_id, recurrence, every_days, weekdays,
-                    start_date, applies_from, version, created_at, deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::integer[]::smallint[], $9, $10, $11, $12,
-                         $13)",
-            )
-            .bind(routine.id())
-            .bind(routine.company_id())
-            .bind(routine.title())
-            .bind(routine.area_id())
-            .bind(routine.sector_id())
-            .bind(recurrence.kind().as_str())
-            .bind(recurrence.every_days())
-            .bind(weekdays)
-            .bind(routine.start_date())
-            .bind(routine.applies_from())
-            .bind(routine.version())
-            .bind(routine.created_at())
-            .bind(routine.deleted_at())
-            .execute(&mut *conn)
-            .await?;
-        }
-        Stored::Changed(_) => {
-            let place: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
-                "SELECT area_id, sector_id FROM tasks.routines
-                 WHERE id = $1 AND company_id = $2 AND version = $3 FOR UPDATE",
-            )
-            .bind(routine.id())
-            .bind(routine.company_id())
-            .bind(routine.version())
-            .fetch_optional(&mut *conn)
-            .await?;
-            let place = place.ok_or_else(|| conflict("routines"))?;
-            if place != (routine.area_id(), routine.sector_id()) {
-                require_active_place(conn, routine).await?;
-            }
-            sqlx::query(
-                "UPDATE tasks.routines
-                 SET title = $2, area_id = $3, sector_id = $4, recurrence = $5, every_days = $6,
-                     weekdays = $7::integer[]::smallint[], start_date = $8, applies_from = $9,
-                     deleted_at = $10, version = version + 1
-                 WHERE id = $1",
-            )
-            .bind(routine.id())
-            .bind(routine.title())
-            .bind(routine.area_id())
-            .bind(routine.sector_id())
-            .bind(recurrence.kind().as_str())
-            .bind(recurrence.every_days())
-            .bind(weekdays)
-            .bind(routine.start_date())
-            .bind(routine.applies_from())
-            .bind(routine.deleted_at())
-            .execute(&mut *conn)
-            .await?;
-        }
-    }
-    write_people(
-        conn,
-        &ROUTINE_RESPONSIBLES,
-        routine.id(),
-        routine.responsibles(),
-    )
-    .await?;
-    sqlx::query("DELETE FROM tasks.routine_items WHERE routine_id = $1")
-        .bind(routine.id())
-        .execute(&mut *conn)
-        .await?;
-    let ids: Vec<Uuid> = routine.items().iter().map(|item| item.id).collect();
-    let texts: Vec<&str> = routine.items().iter().map(|i| i.text.as_str()).collect();
-    sqlx::query(
-        "INSERT INTO tasks.routine_items (id, routine_id, position, text)
-         SELECT item.id, $1, item.ordinal - 1, item.text
-         FROM unnest($2::uuid[], $3::text[]) WITH ORDINALITY AS item(id, text, ordinal)",
-    )
-    .bind(routine.id())
-    .bind(&ids)
-    .bind(&texts)
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
-}
-
-/// Only the runs whose day isn't made yet, of routines not removed; the people and the items
-/// follow the runs that were written. Each routine is locked before its run is written, the order
-/// of `write_routine`, so the job and a change of the same routine wait for each other.
-async fn insert_runs(conn: &mut PgConnection, runs: &[RoutineRun]) -> Result<(), RepositoryError> {
-    if runs.is_empty() {
-        return Ok(());
-    }
-    sqlx::query(
-        "INSERT INTO tasks.routine_runs
-           (id, company_id, routine_id, day, title, area_id, sector_id, status, created_at)
-         SELECT run.id, run.company_id, run.routine_id, run.day, run.title, run.area_id,
-                run.sector_id, 'pending', run.created_at
-         FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::date[], $5::text[], $6::uuid[],
-                     $7::uuid[], $8::timestamptz[])
-              AS run(id, company_id, routine_id, day, title, area_id, sector_id, created_at)
-         JOIN tasks.routines r
-           ON r.id = run.routine_id AND r.company_id = run.company_id AND r.deleted_at IS NULL
-         ORDER BY run.routine_id, run.day
-         FOR KEY SHARE OF r
-         ON CONFLICT (routine_id, day) DO NOTHING",
-    )
-    .bind(runs.iter().map(|run| run.id).collect::<Vec<_>>())
-    .bind(runs.iter().map(|run| run.company_id).collect::<Vec<_>>())
-    .bind(runs.iter().map(|run| run.routine_id).collect::<Vec<_>>())
-    .bind(runs.iter().map(|run| run.day).collect::<Vec<_>>())
-    .bind(
-        runs.iter()
-            .map(|run| run.title.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(runs.iter().map(|run| run.area_id).collect::<Vec<_>>())
-    .bind(runs.iter().map(|run| run.sector_id).collect::<Vec<_>>())
-    .bind(runs.iter().map(|run| run.created_at).collect::<Vec<_>>())
-    .execute(&mut *conn)
-    .await?;
-
-    let people: Vec<(Uuid, PersonRef, i16)> = runs
-        .iter()
-        .flat_map(|run| {
-            run.responsibles
-                .iter()
-                .zip(0_i16..)
-                .map(|(person, position)| (run.id, *person, position))
-        })
-        .collect();
-    sqlx::query(
-        "INSERT INTO tasks.routine_run_responsibles (run_id, user_id, partner_id, position)
-         SELECT person.run_id, person.user_id, person.partner_id, person.position
-         FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::smallint[])
-              AS person(run_id, user_id, partner_id, position)
-         JOIN tasks.routine_runs run ON run.id = person.run_id",
-    )
-    .bind(people.iter().map(|(id, _, _)| *id).collect::<Vec<_>>())
-    .bind(
-        people
-            .iter()
-            .map(|(_, person, _)| person.user_id())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        people
-            .iter()
-            .map(|(_, person, _)| person.partner_id())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        people
-            .iter()
-            .map(|(_, _, position)| *position)
-            .collect::<Vec<_>>(),
-    )
-    .execute(&mut *conn)
-    .await?;
-
-    let items: Vec<(Uuid, &RunItem, i16)> = runs
-        .iter()
-        .flat_map(|run| {
-            run.items
-                .iter()
-                .zip(0_i16..)
-                .map(|(item, position)| (run.id, item, position))
-        })
-        .collect();
-    sqlx::query(
-        "INSERT INTO tasks.routine_run_items (run_id, item_id, text, position)
-         SELECT item.run_id, item.item_id, item.text, item.position
-         FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::smallint[])
-              AS item(run_id, item_id, text, position)
-         JOIN tasks.routine_runs run ON run.id = item.run_id",
-    )
-    .bind(items.iter().map(|(id, _, _)| *id).collect::<Vec<_>>())
-    .bind(
-        items
-            .iter()
-            .map(|(_, item, _)| item.item_id)
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        items
-            .iter()
-            .map(|(_, item, _)| item.text.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        items
-            .iter()
-            .map(|(_, _, position)| *position)
-            .collect::<Vec<_>>(),
-    )
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
-}
-
-async fn conclude_run(conn: &mut PgConnection, run: &RoutineRun) -> Result<(), RepositoryError> {
-    let updated = sqlx::query(
-        "UPDATE tasks.routine_runs
-         SET status = 'done', concluded_by = $4, concluded_at = $5, version = version + 1
-         WHERE id = $1 AND company_id = $2 AND version = $3",
-    )
-    .bind(run.id)
-    .bind(run.company_id)
-    .bind(run.version)
-    .bind(run.conclusion.map(|conclusion| conclusion.by))
-    .bind(run.conclusion.map(|conclusion| conclusion.at))
-    .execute(&mut *conn)
-    .await?;
-    expect_one(updated.rows_affected(), "routine_runs")?;
-    let checked: Vec<Uuid> = run
-        .items
-        .iter()
-        .filter(|item| item.checked)
-        .map(|item| item.item_id)
-        .collect();
-    sqlx::query(
-        "UPDATE tasks.routine_run_items SET checked = true
-         WHERE run_id = $1 AND item_id = ANY($2)",
-    )
-    .bind(run.id)
-    .bind(&checked)
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
+    write_responsibles(conn, task).await
 }
 
 #[async_trait]
@@ -750,27 +410,13 @@ impl UnitOfWork for PgUnitOfWork {
         }
         let mut actions = changes.actions;
         for new in changes.new_tasks {
-            actions.push(insert_task(&mut tx, new, &changes.without_login).await?);
+            actions.push(insert_task(&mut tx, new).await?);
         }
         for task in &changes.tasks {
-            update_task(
-                &mut tx,
-                task,
-                changes.assigned_by,
-                &changes.linked,
-                &changes.without_login,
-            )
-            .await?;
+            update_task(&mut tx, task).await?;
         }
         for event in &changes.task_events {
             insert_event(&mut tx, event).await?;
-        }
-        for change in &changes.routines {
-            write_routine(&mut tx, change).await?;
-        }
-        insert_runs(&mut tx, &changes.new_runs).await?;
-        for run in &changes.runs {
-            conclude_run(&mut tx, run).await?;
         }
         for action in &actions {
             outbox::enqueue(&mut tx, action, &[]).await?;

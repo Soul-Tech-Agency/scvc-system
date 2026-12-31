@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -193,14 +193,6 @@ pub trait SharingRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<Vec<PaymentView>, RepositoryError>;
-
-    /// Of these bills, movements and payments of the company, the ones of a payroll payment with
-    /// another company's account, or of its refund: the rule of `find_payroll_record_ids`.
-    async fn intercompany_payroll(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<HashSet<Uuid>, RepositoryError>;
 
     /// The whole refund row where the company is a side, reversed or not.
     async fn intercompany_refund(

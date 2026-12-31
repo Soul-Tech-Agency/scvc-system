@@ -108,13 +108,7 @@ pub fn router(
     let usecases = UseCases {
         get_cost_items: GetDryingCostItemsUseCase::new(cost_items.clone(), finance.clone()),
         update_cost_items: UpdateDryingCostItemsUseCase::new(cost_items.clone(), finance.clone()),
-        cost_report: DryingCostReportUseCase::new(
-            cost_items,
-            finance,
-            tickets,
-            products,
-            sources.clock.clone(),
-        ),
+        cost_report: DryingCostReportUseCase::new(cost_items, finance, tickets, products),
         register_dryer: RegisterDryerUseCase::new(dryers.clone()),
         list_dryers: ListDryersUseCase::new(dryers.clone()),
         get_dryer: GetDryerUseCase::new(dryers.clone()),

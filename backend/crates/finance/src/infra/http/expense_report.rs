@@ -27,10 +27,6 @@ pub struct ExpenseReportQuery {
 pub struct ExpenseRangeData {
     from: NaiveDate,
     to: NaiveDate,
-    /// Only `true`, and only for the assistant: this range isn't whole months already ended, so
-    /// its figures hold no payroll
-    #[serde(skip_serializing_if = "Option::is_none")]
-    payroll_left_out: Option<bool>,
 }
 
 /// Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the
@@ -184,7 +180,7 @@ pub struct ExpenseReportBody {
     security(("session" = []), ("integration_key" = [])),
     params(ExpenseReportQuery),
     responses(
-        (status = 200, description = "The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, what went on someone else's card and is not paid back included and also in `paid_by_other`, never a \"Perdoado pelo credor\", plus manual outgoing lançamentos), and `forgiven` (\"Perdoado pelo credor\": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out), and for the assistant unless the period is whole months already ended; a comparison that isn't holds no payroll either, and `payroll_left_out` marks each such range. `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there", body = ExpenseReportBody),
+        (status = 200, description = "The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, what went on someone else's card and is not paid back included and also in `paid_by_other`, never a \"Perdoado pelo credor\", plus manual outgoing lançamentos), and `forgiven` (\"Perdoado pelo credor\": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there", body = ExpenseReportBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -213,11 +209,6 @@ pub async fn report(
 
 fn data(response: ExpenseReportResponse) -> ExpenseReportData {
     let periods = response.periods;
-    let range = |dates: DateRange| ExpenseRangeData {
-        from: dates.from,
-        to: dates.to,
-        payroll_left_out: response.payroll_left_out.contains(&dates).then_some(true),
-    };
     ExpenseReportData {
         period: range(periods.period()),
         previous: range(periods.previous()),
@@ -278,6 +269,13 @@ fn forgiven(block: ForgivenBlock) -> ForgivenData {
             grain_purchase: block.outside.grain_purchase.map(forgiven_amounts),
             withheld_taxes: block.outside.withheld_taxes.map(forgiven_amounts),
         },
+    }
+}
+
+fn range(dates: DateRange) -> ExpenseRangeData {
+    ExpenseRangeData {
+        from: dates.from,
+        to: dates.to,
     }
 }
 

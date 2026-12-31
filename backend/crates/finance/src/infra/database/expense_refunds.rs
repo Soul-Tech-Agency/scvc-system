@@ -21,10 +21,9 @@ macro_rules! expense_refunds {
     };
 }
 
-/// The CTE `refunded`: what the live refunds from `$from` to `$to` lower in each category, without
-/// the ones of an employee's pay when `$without_payroll`.
+/// The CTE `refunded`: what the live refunds from `$from` to `$to` lower in each category.
 macro_rules! refunded_by_category {
-    ($from:literal, $to:literal, $without_payroll:literal) => {
+    ($from:literal, $to:literal) => {
         concat!(
             "refunded AS MATERIALIZED (
                SELECT category_id, SUM(amount) AS amount FROM refunds
@@ -32,9 +31,7 @@ macro_rules! refunded_by_category {
             $from,
             " AND ",
             $to,
-            " AND NOT (",
-            $without_payroll,
-            " AND employee_payment)
+            "
                GROUP BY category_id
              )"
         )

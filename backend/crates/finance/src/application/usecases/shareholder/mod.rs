@@ -1,12 +1,9 @@
-pub mod farm_debts;
 pub mod get_position;
 pub mod list_positions;
 pub mod register_bill_mark;
 pub mod set_reference_price;
 pub mod unmark_bill_mark;
 
-#[cfg(test)]
-mod farm_debts_tests;
 #[cfg(test)]
 pub(crate) mod fixtures;
 

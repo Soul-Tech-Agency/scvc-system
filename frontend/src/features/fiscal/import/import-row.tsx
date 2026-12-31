@@ -14,7 +14,6 @@ import { formatFileSize } from "@/lib/files";
 import { formatCalendarDate } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
-import { AlertButton, ErrorNotice, REFRESH_LABEL } from "../components/page-parts";
 import type { ImportRowData } from "./api-types";
 import { IMPORT_TEXTS } from "./import-texts";
 import {
@@ -41,7 +40,6 @@ export type RowHandlers = {
   onRegisterPartner: (row: ImportRowData) => void;
   onRemove: (row: ImportRowData) => void;
   onLink?: (row: ImportRowData) => void;
-  onRefreshLink?: (row: ImportRowData) => void;
 };
 
 export type RowViewProps = {
@@ -54,7 +52,7 @@ export type RowViewProps = {
   permissions: RowPermissions;
   handlers: RowHandlers;
   nameOf: (fileId: string) => string;
-  linkState?: { pending: boolean; linkedLabel: string | null; conflict?: string };
+  linkState?: { pending: boolean; linkedLabel: string | null };
 };
 
 export function resultOf(props: RowViewProps): RowResult {
@@ -202,18 +200,12 @@ export function SuggestionLine({ props }: { props: RowViewProps }) {
   if (linkState?.linkedLabel) {
     return <p className="text-sm">{`Vinculada a ${linkState.linkedLabel}`}</p>;
   }
-  if (linkState?.conflict) {
-    return (
-      <ErrorNotice message={linkState.conflict} className="whitespace-normal lg:min-w-64">
-        <AlertButton onClick={() => handlers.onRefreshLink?.(row)}>{REFRESH_LABEL}</AlertButton>
-      </ErrorNotice>
-    );
-  }
   if (!suggestion || !row.invoice_id || row.status === "restored") return null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <span className="min-w-0 wrap-anywhere">
-        {`Sugestão: ${suggestion.label}, ${formatCalendarDate(suggestion.date)}`}
+        {`Sugestão: ${suggestion.label}, ${formatCalendarDate(suggestion.date)}${suggestion.total != null ? ", " : ""}`}
+        {suggestion.total != null ? <Money value={suggestion.total} /> : null}
       </span>
       {permissions.canLink && handlers.onLink ? (
         <Button

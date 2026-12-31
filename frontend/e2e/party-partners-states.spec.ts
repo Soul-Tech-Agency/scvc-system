@@ -8,7 +8,6 @@ import { pressTo, tabTo } from "./support/keyboard";
 import {
   horizontalOverflow,
   mockApi,
-  nothingOpen,
   owner,
   signedIn,
   storeActiveCompany,
@@ -174,7 +173,7 @@ test.describe("Parceiros: the list", () => {
 
   test("removes a partner with the keyboard", async ({ page }) => {
     await storeActiveCompany(page, owner.id);
-    const calls = await mockApi(page, partnersApi(nothingOpen));
+    const calls = await mockApi(page, partnersApi());
     await page.goto("/parceiros");
     await waitForHydration(page);
     await expect(page.getByRole("link", { name: "João da Silva" })).toBeVisible();
@@ -189,47 +188,11 @@ test.describe("Parceiros: the list", () => {
 
     const dialog = page.getByRole("alertdialog", { name: "Remover o parceiro João da Silva?" });
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
-    await expect(dialog.getByRole("button", { name: "Remover" })).toBeEnabled();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Parceiro removido.")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Parceiros" })).toBeFocused();
-    expect(calls).toContain("DELETE /partners/p1");
-  });
-
-  test("warns about what the partner still has open, and removes him anyway", { tag: "@visual" }, async ({ page }) => {
-    await storeActiveCompany(page, owner.id);
-    const calls = await mockApi(
-      page,
-      partnersApi({
-        ...nothingOpen,
-        "GET /titles": () => ({
-          status: 200,
-          body: {
-            data: [],
-            meta: { page: 1, per_page: 1, total: 2, totals: { open_amount: 150_000, overdue_amount: 0 } },
-          },
-        }),
-        "GET /contracts": () => ({ status: 403, body: errorBody("forbidden", "Você não tem permissão para esta ação.") }),
-      }),
-    );
-    await page.goto("/parceiros/p1");
-    await waitForHydration(page);
-    await page.getByRole("button", { name: "Remover parceiro" }).click();
-
-    const dialog = page.getByRole("alertdialog", { name: "Remover o parceiro João da Silva?" });
-    await expect(dialog.getByRole("link", { name: /^2 contas a receber em aberto \(R\$\s1\.500,00\)/ })).toHaveAttribute(
-      "href",
-      "/financeiro/contas-a-receber?parceiro=p1",
-    );
-    await expect(dialog.getByText(/^Não foi possível conferir os contratos, porque você não tem permissão/)).toBeVisible();
-    expect(await wcagViolations(page)).toEqual([]);
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-    await dialog.getByRole("button", { name: "Remover mesmo assim" }).click();
-
-    await expect(page).toHaveURL(/\/parceiros$/);
-    await expect(page.getByText("Parceiro removido.")).toBeVisible();
     expect(calls).toContain("DELETE /partners/p1");
   });
 

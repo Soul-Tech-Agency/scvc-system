@@ -33,8 +33,6 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM tasks.task_comments WHERE company_id = $1) AS comments,
                (SELECT count(*) FROM tasks.task_events WHERE company_id = $1) AS task_events,
                (SELECT count(*) FROM tasks.task_files WHERE company_id = $1) AS files,
-               (SELECT count(*) FROM tasks.routines WHERE company_id = $1) AS routines,
-               (SELECT count(*) FROM tasks.routine_runs WHERE company_id = $1) AS routine_runs,
                (SELECT count(*) FROM tasks.write_idempotency WHERE company_id = $1)
                  AS write_idempotency",
         )
@@ -51,8 +49,6 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             comments: counts.try_get("comments")?,
             task_events: counts.try_get("task_events")?,
             files: counts.try_get("files")?,
-            routines: counts.try_get("routines")?,
-            routine_runs: counts.try_get("routine_runs")?,
             write_idempotency: counts.try_get("write_idempotency")?,
         })
     }
@@ -77,8 +73,6 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             "DELETE FROM tasks.write_idempotency WHERE company_id = $1",
             "DELETE FROM tasks.tasks WHERE company_id = $1",
             "DELETE FROM tasks.task_sequences WHERE company_id = $1",
-            "DELETE FROM tasks.routine_runs WHERE company_id = $1",
-            "DELETE FROM tasks.routines WHERE company_id = $1",
             "DELETE FROM tasks.sectors WHERE company_id = $1",
             "DELETE FROM tasks.areas WHERE company_id = $1",
         ] {

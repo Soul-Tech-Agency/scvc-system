@@ -24,48 +24,10 @@ impl inventory::UndoCheck for FinanceUndoGuard {
     ) -> Result<inventory::UndoAccounts, UseCaseError> {
         let targets = finance::UndoTargets {
             purchase_ids: operations.purchase_ids.clone(),
-            input_purchase_ids: operations
-                .input_purchase
-                .iter()
-                .filter(|purchase| purchase.whole)
-                .map(|purchase| purchase.id)
-                .collect(),
+            input_purchase_ids: operations.input_purchase_ids.clone(),
             movement_ids: operations.movement_ids.clone(),
         };
-        Ok(inventory::UndoAccounts {
-            titles: finance::check_undo(&self.pool, actor, &targets).await?,
-            input_purchase: None,
-        })
-    }
-
-    /// The message is read before the sale: finance saves the sale before the message leaves the
-    /// queue, so there is no moment in which both seem to be missing.
-    async fn unapplied_charge(
-        &self,
-        company_id: Uuid,
-        movement_id: Uuid,
-    ) -> Result<Option<inventory::UnappliedCharge>, UseCaseError> {
-        let gave_up: Option<bool> = sqlx::query_scalar(
-            "SELECT failed_at IS NOT NULL FROM outbox.events
-             WHERE event_type = 'MovementRegistered'
-               AND payload -> 'payload' ->> 'movement_id' = $1
-               AND payload -> 'payload' ->> 'company_id' = $2",
-        )
-        .bind(movement_id.to_string())
-        .bind(company_id.to_string())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(RepositoryError::from)?;
-        let Some(gave_up) = gave_up else {
-            return Ok(None);
-        };
-        let sale =
-            finance::find_sale_titles_by_movement(&self.pool, company_id, &[movement_id]).await?;
-        Ok(match (sale.is_empty(), gave_up) {
-            (false, _) => None,
-            (true, true) => Some(inventory::UnappliedCharge::GaveUp),
-            (true, false) => Some(inventory::UnappliedCharge::Waiting),
-        })
+        finance::check_undo(&self.pool, actor, &targets).await
     }
 }
 
@@ -77,6 +39,6 @@ impl inventory::UndoGuard for FinanceUndoGuard {
         company_id: Uuid,
         accounts: &inventory::UndoAccounts,
     ) -> Result<(), RepositoryError> {
-        finance::hold_undo(conn, company_id, &accounts.titles).await
+        finance::hold_undo(conn, company_id, accounts).await
     }
 }

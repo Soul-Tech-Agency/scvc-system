@@ -5,7 +5,6 @@ import { delay } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "@/lib/api/api-error";
-import { CHANGED_MONTHS_KEY } from "@/lib/records/changed-months";
 import { server } from "@/test/msw/server";
 import { createTestQueryClient } from "@/test/render";
 
@@ -30,7 +29,6 @@ import {
   useCreateMatch,
   useReconciliation,
   useReopenAccount,
-  useReopenMonth,
   useSaveCloseSettings,
   useUploadStatement,
   fetchCloseProgress,
@@ -150,30 +148,6 @@ describe("period close writes", () => {
     const { result } = renderHook(() => useCloseMonthAction(), { wrapper });
     await act(() => result.current.mutateAsync(MONTH));
     expect(queryClient.getQueryState(periodCloseKeys.lastClosed(2026))?.isInvalidated).toBe(true);
-  });
-
-  it("reopening the month or an account marks the bell's changed months stale", async () => {
-    const reason = "Nota atrasada de julho.";
-    server.use(
-      closeHttp.post("/period-closes/months/{month}/reopen", ({ response }) =>
-        response(200).json({ data: aMonthDetail({ state: "reopened" }) }),
-      ),
-      closeHttp.post("/accounts/{id}/period-closes/{month}/reopen", ({ response }) =>
-        response(200).json({ data: { account_months: [MONTH], company_months: [MONTH] } }),
-      ),
-    );
-    const { wrapper, queryClient } = wrapperWith();
-    const { result } = renderHook(() => ({ month: useReopenMonth(), account: useReopenAccount() }), { wrapper });
-    const isStale = () => queryClient.getQueryState(CHANGED_MONTHS_KEY)?.isInvalidated;
-
-    queryClient.setQueryData(CHANGED_MONTHS_KEY, { data: [] });
-    await act(() => result.current.month.mutateAsync({ month: MONTH, reason }));
-    expect(isStale()).toBe(true);
-
-    queryClient.setQueryData(CHANGED_MONTHS_KEY, { data: [] });
-    expect(isStale()).toBe(false);
-    await act(() => result.current.account.mutateAsync({ accountId: ACCOUNT_ID, month: MONTH, reason }));
-    expect(isStale()).toBe(true);
   });
 
   it("closes, reopens with a reason and saves the settings with the version", async () => {

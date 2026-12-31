@@ -14,14 +14,9 @@ use crate::config::Config;
 mod attach;
 mod companies;
 mod corrections;
-mod default_due;
-mod discount_mark;
 mod do_not_post;
-mod document_links;
-mod employee_list;
 mod generic;
 mod harvest_record;
-mod hidden_names;
 mod int84_flags;
 mod invoices;
 mod manual_reversal;
@@ -29,7 +24,6 @@ mod negative_balance;
 mod negative_balance_qa;
 mod negative_manual;
 mod not_charged_preview;
-mod payroll_note;
 mod payroll_records;
 mod qa_ac8c;
 mod qa_inline_depth;
@@ -42,8 +36,6 @@ mod salary_settlements;
 mod salary_settlements_qa;
 mod sale_over_contract;
 mod service_contracts;
-mod text_mask;
-mod text_search;
 mod ticket_weight;
 mod writes;
 
@@ -204,11 +196,7 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                 };
                 Json(json!({ "data": {
                     "name": "Fazenda Boa", "kind": "farm", "document": "11222333000181",
-                    "membership": {
-                        "role": role,
-                        "permissions": ["partner:read"],
-                        "effective_permissions": ["partner:read"],
-                    },
+                    "membership": { "role": role, "permissions": ["partner:read"] },
                     "purge": { "status": "scheduled", "purge_at": "2026-10-29T12:00:00Z", "requested_by_name": "Ana Souza" },
                 }}))
                 .into_response()
@@ -318,13 +306,6 @@ async fn server() -> Server {
 }
 
 async fn server_with(fake: impl FnOnce(String) -> Router) -> Server {
-    server_over(fake, |_| ()).await
-}
-
-async fn server_over(
-    fake: impl FnOnce(String) -> Router,
-    offer: impl FnOnce(&mut crate::tools::State),
-) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let public_url = format!("http://127.0.0.1:{}/mcp", address.port());
@@ -340,8 +321,7 @@ async fn server_over(
         })
     })
     .unwrap();
-    let mut state = crate::state(&config).unwrap();
-    offer(&mut state);
+    let state = crate::state(&config).unwrap();
     let router = crate::http::router(config, state, CancellationToken::new());
     tokio::spawn(async move {
         axum::serve(
@@ -525,42 +505,6 @@ async fn list_read_operations_follows_the_permissions_and_company_kind() {
     assert!(
         !ids.iter()
             .any(|id| id.starts_with("weighing_") || id.starts_with("staff_"))
-    );
-}
-
-#[tokio::test]
-async fn the_lists_and_whoami_follow_what_a_permission_brings_too() {
-    let server = server_with(|resource| {
-        Router::new()
-            .route(
-                "/company",
-                get(|| async {
-                    Json(json!({ "data": { "kind": "farm", "membership": {
-                        "role": "restricted",
-                        "permissions": ["title_without_salary:read"],
-                        "effective_permissions": ["title:read", "title_without_salary:read"],
-                    } } }))
-                }),
-            )
-            .fallback_service(fake_api(resource))
-    })
-    .await;
-
-    let (is_error, text) = server.call("list_read_operations", json!({})).await;
-
-    assert!(!is_error, "{text}");
-    assert!(text.contains("\"finance_title_list\""), "{text}");
-    assert!(!text.contains("\"party_partner_list\""), "{text}");
-
-    let (is_error, text) = server
-        .call("whoami", json!({ "company_id": COMPANY }))
-        .await;
-
-    assert!(!is_error, "{text}");
-    let body: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        body["permissions"],
-        json!(["title:read", "title_without_salary:read"])
     );
 }
 

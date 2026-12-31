@@ -19,12 +19,7 @@ const GRANT_MESSAGE: &str =
     "O assistente não torna ninguém dono nem dá permissão para gerenciar membros.";
 const SALARY_MESSAGE: &str = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
 const EMPLOYEE_DATA_MESSAGE: &str = "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema.";
-const EMPLOYEE_DATA_PREFIXES: [&str; 4] = [
-    "staff_",
-    "payroll_",
-    "finance_employee_payment_",
-    "finance_repeating_salary_lines_",
-];
+const EMPLOYEE_DATA_PREFIXES: [&str; 3] = ["staff_", "payroll_", "finance_employee_payment_"];
 const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
     ["payroll_charge_profile_list", "payroll_cost_center_list"];
 const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
@@ -359,8 +354,6 @@ mod tests {
             "payroll_charges_get",
             "finance_employee_payment_list",
             "finance_employee_payment_register",
-            "finance_repeating_salary_lines_get",
-            "finance_repeating_salary_lines_set",
         ];
         let classes = [
             Class::Read,

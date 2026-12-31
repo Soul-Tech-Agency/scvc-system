@@ -1,7 +1,5 @@
 mod import;
 mod invoice;
-mod invoice_purchase_draft;
-mod invoice_ticket;
 mod number_voiding;
 mod partner_tax_profile;
 mod product_tax;
@@ -15,7 +13,7 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::response::Response;
-use axum::routing::{get, patch, post, put};
+use axum::routing::{get, patch, post};
 use shared_kernel::http::error_response;
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
@@ -49,13 +47,9 @@ use crate::application::usecases::invoice::issuing::IssuingDeps;
 use crate::application::usecases::invoice::list::ListInvoicesUseCase;
 use crate::application::usecases::invoice::partner_draft::PartnerDraftUseCase;
 use crate::application::usecases::invoice::preview::PreviewInvoiceUseCase;
-use crate::application::usecases::invoice::purchase_draft::{
-    PurchaseDraftDeps, PurchaseDraftUseCase,
-};
 use crate::application::usecases::invoice::purge::PurgeInvoiceUseCase;
 use crate::application::usecases::invoice::remove::RemoveInvoiceUseCase;
 use crate::application::usecases::invoice::retry::RetryInvoiceUseCase;
-use crate::application::usecases::invoice::ticket::{TieTicketUseCase, UntieTicketUseCase};
 use crate::application::usecases::invoice::update::UpdateInvoiceUseCase;
 use crate::application::usecases::number_voiding::download::DownloadVoidingUseCase;
 use crate::application::usecases::number_voiding::list::ListVoidingsUseCase;
@@ -272,50 +266,6 @@ pub fn router_with_history(
     )
 }
 
-/// A note's scale ticket, for the companies that have a scale (`INVOICE_TICKET_COMPANY_KINDS`).
-pub fn invoice_tickets_router(pool: PgPool, ports: FiscalPorts) -> Router {
-    let invoices = Arc::new(PgInvoiceRepository::new(pool).with_closed_months(ports.closed_months));
-    let usecases = invoice_ticket::TicketUseCases {
-        tie: TieTicketUseCase::new(invoices.clone(), ports.companies, ports.tickets),
-        untie: UntieTicketUseCase::new(invoices),
-    };
-    Router::new()
-        .route(
-            "/invoices/{id}/ticket",
-            put(invoice_ticket::set).delete(invoice_ticket::remove),
-        )
-        .with_state(Arc::new(usecases))
-}
-
-/// What a note fills in the purchase of its grain, for the companies that buy it
-/// (`PURCHASE_DRAFT_COMPANY_KINDS`).
-pub fn purchase_draft_router(
-    pool: PgPool,
-    ports: FiscalPorts,
-    gateways: FiscalGateways,
-    file_storage: Arc<dyn FileStorage>,
-) -> Router {
-    let usecase = PurchaseDraftUseCase::new(PurchaseDraftDeps {
-        invoices: Arc::new(
-            PgInvoiceRepository::new(pool.clone()).with_closed_months(ports.closed_months),
-        ),
-        product_taxes: Arc::new(PgProductTaxRepository::new(pool)),
-        partners: ports.partners,
-        finance: ports.finance,
-        companies: ports.companies,
-        catalog: ports.products,
-        tickets: ports.tickets,
-        reader: gateways.engines().notes,
-        storage: file_storage,
-    });
-    Router::new()
-        .route(
-            "/invoices/{id}/purchase-draft",
-            get(invoice_purchase_draft::get),
-        )
-        .with_state(Arc::new(usecase))
-}
-
 fn router_with(
     pool: PgPool,
     ports: FiscalPorts,
@@ -412,7 +362,6 @@ fn router_with(
             ports.finance.clone(),
             ports.partners.clone(),
             ports.members.clone(),
-            ports.tickets.clone(),
             retention_purge,
         ),
         list_invoices: ListInvoicesUseCase::new(
@@ -584,9 +533,6 @@ fn router_with(
         invoice::xml,
         invoice::pdf,
         invoice::partner_draft,
-        invoice_purchase_draft::get,
-        invoice_ticket::set,
-        invoice_ticket::remove,
     ),
     components(schemas(
         profile::AddressBody,
@@ -1067,7 +1013,6 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(found["data"]["recipient_name"], "João da Silva");
-        assert!(found["data"]["recipient_id"].is_string());
         assert_eq!(found["data"]["issue"]["tax_rule_name"], rule["name"]);
         assert_eq!(found["data"]["issue"]["answers"][0]["code"], "100");
         let (status, pdf) = api
@@ -3170,7 +3115,6 @@ mod tests {
         assert_eq!(data["environment"], "homologation");
         assert_eq!(data["expected_number"], 1);
         assert_eq!(data["buyer_name"], "João da Silva");
-        assert!(data["buyer_id"].is_string());
         assert_eq!(
             data["tax_rule"]["name"],
             "Venda a produtor rural dentro do estado"

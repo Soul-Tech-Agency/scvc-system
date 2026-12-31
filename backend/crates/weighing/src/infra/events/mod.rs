@@ -136,14 +136,14 @@ mod tests {
         use shared_kernel::Caller;
         use shared_kernel::events::{
             CompanyPurged, Event, EventEnvelope, HarvestSurplusRecorded, PartnerPurged,
-            ProductPurged, ResidueSkipped, TicketNegativeBalance, TicketStockPosted,
-            TicketStockRejected, TicketStockRequested, TicketStockResidue,
-            TicketStockReversalRejected, TicketStockReversalRequested, TicketStockReversed,
+            ProductPurged, TicketNegativeBalance, TicketStockPosted, TicketStockRejected,
+            TicketStockRequested, TicketStockReversalRejected, TicketStockReversalRequested,
+            TicketStockReversed,
         };
         use uuid::Uuid;
 
         use super::*;
-        use crate::application::usecases::fixtures::{member, nothing_linked};
+        use crate::application::usecases::fixtures::member;
         use crate::application::usecases::ticket::repost::{
             RepostTicketRequest, RepostTicketUseCase,
         };
@@ -154,7 +154,6 @@ mod tests {
             UpdateTicketRequest, UpdateTicketUseCase,
         };
         use crate::enterprise::entities::ticket::Ticket;
-        use crate::enterprise::value_objects::residue::ResidueAnswer;
         use crate::enterprise::value_objects::stock_status::StockStatus;
         use crate::infra::database::testing::{PgWorld, actions, published};
 
@@ -218,7 +217,7 @@ mod tests {
 
             async fn reverting(&self) -> (Ticket, Uuid) {
                 let (ticket, movement_id) = self.posted().await;
-                RevertTicketUseCase::new(self.pg.tickets(), self.pg.sources(), nothing_linked())
+                RevertTicketUseCase::new(self.pg.tickets(), self.pg.sources())
                     .handle(
                         &member(self.pg.company_id(), &["ticket:update"]),
                         RevertTicketRequest {
@@ -284,20 +283,16 @@ mod tests {
             assert_eq!(applied[0]["after"]["negative_balance"], true);
             assert!(applied[0]["after"].get("negative_balance_kg").is_none());
 
-            RevertTicketUseCase::new(
-                delivery.pg.tickets(),
-                delivery.pg.sources(),
-                nothing_linked(),
-            )
-            .handle(
-                &member(delivery.pg.company_id(), &["ticket:update"]),
-                RevertTicketRequest {
-                    id: ticket.id(),
-                    reason: "Peso errado".to_string(),
-                },
-            )
-            .await
-            .unwrap();
+            RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
+                .handle(
+                    &member(delivery.pg.company_id(), &["ticket:update"]),
+                    RevertTicketRequest {
+                        id: ticket.id(),
+                        reason: "Peso errado".to_string(),
+                    },
+                )
+                .await
+                .unwrap();
             assert!(
                 delivery
                     .pg
@@ -426,112 +421,6 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
-        async fn the_residue_is_stored_with_the_posting_and_leaves_with_the_reversal(pool: PgPool) {
-            let delivery = Delivery::new(pool).await;
-            let ticket = delivery.requested().await;
-            let (movement_id, residue_id) = (Uuid::now_v7(), Uuid::now_v7());
-            delivery
-                .deliver(&TicketStockPosted {
-                    residue: Some(TicketStockResidue {
-                        movement_id: residue_id,
-                        product_id: Uuid::now_v7(),
-                        quantity_grams: 600_000,
-                    }),
-                    residue_skipped: None,
-                    ticket_id: ticket.id(),
-                    company_id: delivery.pg.company_id(),
-                    movement_id,
-                    negative_balance: None,
-                    harvest_id: None,
-                })
-                .await;
-            let posted = delivery.pg.stored(ticket.id()).await;
-            assert_eq!(posted.stock().residue().unwrap().grams(), 600_000);
-
-            RevertTicketUseCase::new(
-                delivery.pg.tickets(),
-                delivery.pg.sources(),
-                nothing_linked(),
-            )
-            .handle(
-                &member(delivery.pg.company_id(), &["ticket:update"]),
-                RevertTicketRequest {
-                    id: ticket.id(),
-                    reason: "Peso errado".to_string(),
-                },
-            )
-            .await
-            .unwrap();
-            let asked = published::<TicketStockReversalRequested>(&delivery.pg.pool).await;
-            assert_eq!(asked[0].residue_movement_id, Some(residue_id));
-
-            delivery
-                .deliver(&TicketStockReversed {
-                    residue_reversal_id: Some(Uuid::now_v7()),
-                    ticket_id: ticket.id(),
-                    company_id: delivery.pg.company_id(),
-                    movement_id,
-                })
-                .await;
-            let reverted = delivery.pg.stored(ticket.id()).await;
-            assert_eq!(reverted.stock().status(), StockStatus::Reverted);
-            assert_eq!(reverted.stock().residue_answer(), None);
-        }
-
-        #[sqlx::test(migrations = false)]
-        async fn an_undo_answered_without_the_residue_still_undoes_the_ticket(pool: PgPool) {
-            let delivery = Delivery::new(pool).await;
-            let (ticket, movement_id) = delivery.reverting().await;
-            sqlx::query(
-                "UPDATE weighing.ticket_stock
-                 SET residue_movement_id = $2, residue_product_id = $2, residue_grams = 600000
-                 WHERE ticket_id = $1",
-            )
-            .bind(ticket.id())
-            .bind(Uuid::now_v7())
-            .execute(&delivery.pg.pool)
-            .await
-            .unwrap();
-
-            delivery
-                .deliver(&TicketStockReversed {
-                    residue_reversal_id: None,
-                    ticket_id: ticket.id(),
-                    company_id: delivery.pg.company_id(),
-                    movement_id,
-                })
-                .await;
-
-            let reverted = delivery.pg.stored(ticket.id()).await;
-            assert_eq!(reverted.stock().status(), StockStatus::Reverted);
-            assert_eq!(reverted.stock().residue_answer(), None);
-        }
-
-        #[sqlx::test(migrations = false)]
-        async fn a_load_with_no_residue_product_is_posted_and_keeps_the_reason(pool: PgPool) {
-            let delivery = Delivery::new(pool).await;
-            let ticket = delivery.requested().await;
-            delivery
-                .deliver(&TicketStockPosted {
-                    residue: None,
-                    residue_skipped: Some(ResidueSkipped::NoResidueProduct),
-                    ticket_id: ticket.id(),
-                    company_id: delivery.pg.company_id(),
-                    movement_id: Uuid::now_v7(),
-                    negative_balance: None,
-                    harvest_id: None,
-                })
-                .await;
-
-            let stored = delivery.pg.stored(ticket.id()).await;
-            assert_eq!(stored.stock().status(), StockStatus::Posted);
-            assert_eq!(
-                stored.stock().residue_answer(),
-                Some(ResidueAnswer::Skipped(ResidueSkipped::NoResidueProduct))
-            );
-        }
-
-        #[sqlx::test(migrations = false)]
         async fn a_refused_reversal_puts_the_ticket_back_in_the_stock_with_the_code(pool: PgPool) {
             let delivery = Delivery::new(pool).await;
             let (ticket, movement_id) = delivery.reverting().await;
@@ -603,20 +492,16 @@ mod tests {
             let (ticket, first_movement) = delivery.posted().await;
             let ticket_id = ticket.id();
             let revert = || async {
-                RevertTicketUseCase::new(
-                    delivery.pg.tickets(),
-                    delivery.pg.sources(),
-                    nothing_linked(),
-                )
-                .handle(
-                    &clerk,
-                    RevertTicketRequest {
-                        id: ticket_id,
-                        reason: "Peso errado".to_string(),
-                    },
-                )
-                .await
-                .unwrap();
+                RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
+                    .handle(
+                        &clerk,
+                        RevertTicketRequest {
+                            id: ticket_id,
+                            reason: "Peso errado".to_string(),
+                        },
+                    )
+                    .await
+                    .unwrap();
             };
 
             revert().await;
@@ -657,7 +542,6 @@ mod tests {
                         id: ticket_id,
                         harvest_id: Some(Some(delivery.pg.world.harvest)),
                         post_anyway: false,
-                        reason: None,
                     },
                 )
                 .await

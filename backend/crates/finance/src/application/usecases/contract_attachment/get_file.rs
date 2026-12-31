@@ -5,7 +5,6 @@ use shared_kernel::storage::{FileStorage, StoredFile};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::contract::find_even_removed;
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::{ContractAttachment, position_of};
@@ -69,8 +68,12 @@ impl GetContractAttachmentFileUseCase {
         request: GetContractAttachmentFileRequest,
     ) -> Result<GetContractAttachmentFileResponse, UseCaseError> {
         actor.require("contract:read")?;
-        let contract =
-            find_even_removed(&self.repositories, actor.company_id(), request.contract_id).await?;
+        let contract = self
+            .repositories
+            .contracts
+            .find(actor.company_id(), request.contract_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("contract"))?;
         let all = self
             .repositories
             .contract_attachments

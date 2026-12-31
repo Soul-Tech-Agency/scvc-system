@@ -6,7 +6,6 @@ use uuid::Uuid;
 
 use super::{delete_objects, removal_action};
 use crate::application::usecases::Repositories;
-use crate::application::usecases::contract::find_even_removed;
 
 pub struct RemoveContractAttachmentRequest {
     pub contract_id: Uuid,
@@ -33,8 +32,12 @@ impl RemoveContractAttachmentUseCase {
     ) -> Result<(), UseCaseError> {
         let removed_by = actor.caller().require_user()?;
         actor.require("contract:update")?;
-        let contract =
-            find_even_removed(&self.repositories, actor.company_id(), request.contract_id).await?;
+        let contract = self
+            .repositories
+            .contracts
+            .find(actor.company_id(), request.contract_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("attachment"))?;
         let all = self
             .repositories
             .contract_attachments

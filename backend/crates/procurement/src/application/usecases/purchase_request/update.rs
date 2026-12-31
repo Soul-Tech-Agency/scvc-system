@@ -75,7 +75,7 @@ impl UpdatePurchaseRequestUseCase {
             let action = change_action(actor, "update", &before, &purchase_request);
             self.repositories
                 .requests
-                .save(&purchase_request, &action)
+                .save(&purchase_request, &action, &[])
                 .await?;
             purchase_request.saved();
         }

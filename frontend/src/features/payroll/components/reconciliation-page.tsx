@@ -12,7 +12,6 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Money } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -21,19 +20,12 @@ import { isApiError } from "@/lib/api/api-error";
 import { MINUS_SIGN, formatMoney } from "@/lib/formatters";
 import { addMonths, currentMonthInBrasilia, isYearMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
-import { advanceMonthsText, type AdvancePart, type EmployeePayment } from "@/lib/records/employee-payments";
 
-import {
-  SALARY_CHANGED_CODE,
-  UnsaidAdvancesError,
-  useApplyNet,
-  useMonthSalaries,
-  useReconciliation,
-} from "../api/reconciliation";
+import { SALARY_CHANGED_CODE, useApplyNet, useReconciliation } from "../api/reconciliation";
 import { competenceDate, formatCompetence } from "../lib/competence";
 import { employeePaymentPath, newRunPath } from "../lib/paths";
 import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
-import { advancesTakenFrom, launchedOf, paidOf, situationOf, sumOf, type ReconciliationRow, type Situation } from "../lib/reconciliation";
+import { launchedOf, paidOf, situationOf, type ReconciliationRow, type Situation } from "../lib/reconciliation";
 import { CompetenceSelect } from "./competence-select";
 import { ScrollTable } from "./scroll-table";
 
@@ -50,18 +42,7 @@ export const RECONCILIATION_TEXTS = {
   confirmBody: (before: string, after: string) =>
     `A conta do salário passa de ${before} para ${after}. A diferença entra em Salários do mês como “Ajuste ao líquido do contador”. Nada é pago por aqui, e o vencimento continua o mesmo.`,
   applied: "Conta ajustada ao líquido do contador.",
-  taken: (parts: readonly AdvancePart[]) => `Já descontado: ${formatMoney(sumOf(parts))} ${advanceMonthsText(parts)}`,
-  givesBack: (difference: number, advances: number) =>
-    difference < advances
-      ? `O funcionário vai receber de volta ${formatMoney(difference)} do vale.`
-      : `O funcionário vai receber de volta os ${formatMoney(advances)} do vale.`,
-  unchecked: "Não foi possível conferir os vales.",
-  uncheckedInWindow:
-    "Não foi possível conferir os vales. Pode confirmar assim mesmo: o vale deste salário é conferido antes de salvar.",
-  byHand: (canRedo: boolean) =>
-    `Este salário foi registrado à mão: ${
-      canRedo ? "cancele o pagamento e registre de novo" : "peça a quem pode cancelar o pagamento e registrar de novo"
-    } com o valor certo.`,
+  byHand: "Este salário foi registrado à mão: cancele o pagamento e registre de novo com o valor certo.",
   emptyTitle: (month: string) => `Nenhuma folha mensal em ${month}`,
   emptyBody: "Registre a folha do mês para comparar o líquido com o salário lançado.",
   recordRun: "Registrar folha",
@@ -89,12 +70,10 @@ function signed(cents: number): string {
 function ReconciliationTable({
   month,
   rows,
-  salaries,
   onApply,
 }: {
   month: string;
   rows: ReconciliationRow[];
-  salaries: readonly EmployeePayment[];
   onApply: ((row: ReconciliationRow) => void) | null;
 }) {
   const canSeePayments = useCan("employee_payment:read");
@@ -118,7 +97,6 @@ function ReconciliationTable({
         {rows.map((row) => {
           const name = nameOf(row);
           const situation = situationOf(row);
-          const advances = advancesTakenFrom(row, salaries);
           return (
             <TableRow key={`${row.employee_id}-${row.payroll_run_employee_id}`}>
               <TableHead scope="row">{name}</TableHead>
@@ -131,12 +109,7 @@ function ReconciliationTable({
               <TableCell className="text-right">
                 <Money value={paidOf(row)} />
               </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {signed(row.difference)}
-                {advances.length > 0 ? (
-                  <span className="block min-w-48 whitespace-normal text-muted-foreground">{RECONCILIATION_TEXTS.taken(advances)}</span>
-                ) : null}
-              </TableCell>
+              <TableCell className="text-right tabular-nums">{signed(row.difference)}</TableCell>
               <TableCell>
                 <StatusBadge {...SITUATIONS[situation]} />
               </TableCell>
@@ -179,22 +152,13 @@ function ReconciliationContent() {
   const canCreateRun = useCan(PAYROLL_CREATE);
   const canReadPayments = useCan("employee_payment:read");
   const canCreatePayments = useCan("employee_payment:create");
-  const canCancelPayments = useCan("employee_payment:delete");
-  const canReadPartners = useCan("partner:read");
-  const canReadCategories = useCan("category:read");
-  const canRedo = canCancelPayments && canCreatePayments && canReadPartners && canReadCategories;
   const [param, setParam] = useQueryState("competencia", parseAsString);
   const month = isYearMonth(param) ? param : addMonths(currentMonthInBrasilia(), -1);
   const competence = competenceDate(month);
   const label = formatCompetence(competence);
   const reconciliation = useReconciliation(competence);
-  const mayHaveAdvances = reconciliation.data?.some((row) => row.difference > 0 && row.payments.length > 0) ?? false;
-  const salaries = useMonthSalaries(month, { enabled: canReadPayments && mayHaveAdvances });
   const apply = useApplyNet();
-  const [applying, setApplying] = useState<{ row: ReconciliationRow; salary?: EmployeePayment } | null>(null);
-  const known = applying?.salary ? [applying.salary] : (salaries.data ?? []);
-  const advances = applying ? sumOf(advancesTakenFrom(applying.row, known)) : 0;
-  const unchecked = applying !== null && !applying.salary && applying.row.difference > 0 && salaries.isLoadingError;
+  const [applying, setApplying] = useState<ReconciliationRow | null>(null);
 
   if (isApiError(reconciliation.error) && reconciliation.error.status === 403) return <ForbiddenState />;
 
@@ -227,51 +191,29 @@ function ReconciliationContent() {
           }
         />
       ) : (
-        <>
-          {salaries.isLoadingError ? (
-            <ErrorAlert message={RECONCILIATION_TEXTS.unchecked} onRetry={() => void salaries.refetch()} />
-          ) : null}
-          <ReconciliationTable
-            month={label}
-            rows={reconciliation.data}
-            salaries={salaries.data ?? []}
-            onApply={canReadPayments && canCreatePayments ? (row) => setApplying({ row }) : null}
-          />
-        </>
+        <ReconciliationTable
+          month={label}
+          rows={reconciliation.data}
+          onApply={canReadPayments && canCreatePayments ? setApplying : null}
+        />
       )}
       <ConfirmDialog
         open={applying !== null}
         onOpenChange={(open) => {
           if (!open) setApplying(null);
         }}
-        title={RECONCILIATION_TEXTS.confirmTitle(applying ? nameOf(applying.row) : "")}
+        title={RECONCILIATION_TEXTS.confirmTitle(applying ? nameOf(applying) : "")}
         description={
-          applying
-            ? RECONCILIATION_TEXTS.confirmBody(formatMoney(launchedOf(applying.row)), formatMoney(applying.row.net))
-            : ""
+          applying ? RECONCILIATION_TEXTS.confirmBody(formatMoney(launchedOf(applying)), formatMoney(applying.net)) : ""
         }
-        notice={
-          applying && advances > 0 ? (
-            <Alert variant="warning" role="status">
-              <TriangleAlert aria-hidden="true" />
-              <AlertDescription>{RECONCILIATION_TEXTS.givesBack(applying.row.difference, advances)}</AlertDescription>
-            </Alert>
-          ) : unchecked ? (
-            <ErrorAlert message={RECONCILIATION_TEXTS.uncheckedInWindow} onRetry={() => void salaries.refetch()} />
-          ) : undefined
-        }
-        noticeDescribes
         confirmLabel={RECONCILIATION_TEXTS.apply}
         pendingLabel="Ajustando…"
         variant="default"
         codes={[SALARY_CHANGED_CODE, "conflict", "not_scheduled_salary", "title_has_settlements", "salary_deductions_exceed"]}
-        codeHints={{ not_scheduled_salary: RECONCILIATION_TEXTS.byHand(canRedo) }}
-        onError={(error) => {
-          if (applying && error instanceof UnsaidAdvancesError) setApplying({ ...applying, salary: error.salary });
-        }}
+        codeHints={{ not_scheduled_salary: RECONCILIATION_TEXTS.byHand }}
         onConfirm={async () => {
           if (!applying) return;
-          await apply.mutateAsync({ row: applying.row, advances });
+          await apply.mutateAsync(applying);
           notify.success(RECONCILIATION_TEXTS.applied);
         }}
       />

@@ -4,10 +4,9 @@ use uuid::Uuid;
 
 use std::collections::HashMap;
 
-use super::{hide_payroll, label_ids};
+use super::label_ids;
 
 use crate::application::repositories::traits::title_repository::{Presence, TitleFilter};
-use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{TitleDocumentsSummary, title_summaries};
 use crate::application::usecases::invalid;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
@@ -37,7 +36,7 @@ pub struct ListTitlesRequest {
 }
 
 impl ListTitlesRequest {
-    pub(super) fn filter(self, actor: &Actor) -> Result<TitleFilter, UseCaseError> {
+    pub(super) fn filter(self) -> Result<TitleFilter, UseCaseError> {
         Ok(TitleFilter {
             kind: parse(self.kind.as_deref())?,
             partner_id: self.partner_id,
@@ -53,7 +52,6 @@ impl ListTitlesRequest {
             mismatch: self.mismatch == Some(true),
             payroll: self.payroll,
             q: self.q.filter(|q| !q.trim().is_empty()),
-            hide_payroll: !sees_payroll(actor),
             not_charged: self.not_charged == Some(true),
             offsettable: false,
         })
@@ -94,14 +92,13 @@ impl ListTitlesUseCase {
     ) -> Result<ListTitlesResponse, UseCaseError> {
         actor.require("title:read")?;
         let page = page(request.page, request.per_page)?;
-        let filter = request.filter(actor)?;
+        let filter = request.filter()?;
 
-        let mut titles = self
+        let titles = self
             .repositories
             .titles
             .list(actor.company_id(), &filter, today(), &page)
             .await?;
-        hide_payroll(&self.repositories, actor, titles.items.iter_mut().collect()).await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -110,13 +107,7 @@ impl ListTitlesUseCase {
         )
         .await?;
         let ids: Vec<Uuid> = titles.items.iter().map(Title::id).collect();
-        let documents = title_summaries(
-            &self.repositories,
-            self.ports.partners.as_ref(),
-            actor,
-            &ids,
-        )
-        .await?;
+        let documents = title_summaries(&self.repositories, actor, &ids).await?;
 
         Ok(ListTitlesResponse {
             meta: PageMeta::new(&page, titles.total),

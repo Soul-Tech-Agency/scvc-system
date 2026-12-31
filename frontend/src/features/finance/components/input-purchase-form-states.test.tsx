@@ -490,7 +490,7 @@ describe("InputPurchaseFormPage: already paid", () => {
     });
     await userEvent.click(screen.getByRole("radio", { name: "Já foi pago" }));
 
-    expect(screen.getAllByText("Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver».").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Você não tem permissão para ver as contas.").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Registrar compra de insumos" })).toBeDisabled();
   });
 });

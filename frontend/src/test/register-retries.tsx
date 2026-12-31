@@ -40,7 +40,6 @@ type RegisterPath =
   | "/field-applications"
   | "/harvest-records"
   | "/contracts"
-  | "/contracts/{id}/advances"
   | "/partner-contracts"
   | "/service-contracts"
   | "/shareholder-reference-prices"
@@ -49,7 +48,6 @@ type RegisterPath =
   | "/purchase-requests/{id}/quotes"
   | "/tasks"
   | "/observations"
-  | "/routines"
   | "/employees/{id}/time-punches";
 type Confirmation = { flag: string; code: string; button: string };
 

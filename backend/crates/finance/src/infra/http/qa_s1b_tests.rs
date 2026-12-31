@@ -14,9 +14,6 @@ use shared_kernel::events::{
 
 use super::*;
 
-#[path = "closed_payroll_month_tests.rs"]
-mod closed_payroll_month;
-
 const WAIT: Duration = Duration::from_secs(30);
 const CREATE: &[&str] = &["employee_payment:create"];
 const CREATE_READ: &[&str] = &["employee_payment:create", "employee_payment:read"];

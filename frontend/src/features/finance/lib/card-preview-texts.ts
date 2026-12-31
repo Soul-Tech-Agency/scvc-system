@@ -9,7 +9,7 @@ export const CARD_PREVIEW_TEXTS = {
   lostOnLeave: "Se você sair desta tela, o que digitou se perde.",
   sameCard: "Duas contas do mesmo cartão físico viram dois cartões, cada um com as suas faturas.",
   slow: "Ainda lendo. Cartões com muitos anos demoram um pouco.",
-  loadError: "Não foi possível carregar os cartões.",
+  loadError: "Não foi possível ler os cartões.",
   forbidden: "Só o dono da companhia pode ver esta tela.",
   emptyTitle: "Nenhum cartão para conferir",
   emptyDescription: "Não há contas de cartão no formato antigo.",

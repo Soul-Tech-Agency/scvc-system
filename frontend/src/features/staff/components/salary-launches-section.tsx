@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, CircleDashed, CircleSlash, Clock, Info, TriangleAlert, type LucideIcon } from "lucide-react";
+import { AlertCircle, CheckCircle2, CircleDashed, CircleSlash, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -13,19 +13,18 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
-import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate } from "@/lib/formatters";
 import { currentMonthInBrasilia } from "@/lib/month";
 import { todayInBrasilia } from "@/lib/period";
-import type { EmployeePayment } from "@/lib/records/employee-payments";
 
 import { pendingAmountOf } from "../api/salary-change";
-import { useEmployeePayments, useSalaryLaunches } from "../api/salary";
+import { useSalaryLaunches } from "../api/salary";
 import type { Employee } from "../api/employees";
 import type { SalaryLaunch } from "../api/salary";
 import { editEmployeeHref, nameOf, paymentsHref } from "../lib/labels";
 import { useSalaryAccess } from "../lib/salary-access";
 import { NEW_PAYMENT_PATH, pendingAmountSpoken, pendingAmountText, paymentsOfMonthHref, repeatingLinesHref } from "../lib/salary-change";
-import { amountCanChange, dueRuleText, editedText, monthText, orderLaunches, overdueSummary, salariesWithAdvance, salaryIsSet, situationOf, workedDaysText, type LaunchSituation } from "../lib/salary";
+import { amountCanChange, dueRuleText, editedText, monthText, orderLaunches, overdueSummary, salaryIsSet, situationOf, workedDaysText, type LaunchSituation } from "../lib/salary";
 import { canResume, isStoppedOnwards, stopText } from "../lib/salary-stops";
 import { LaunchAmountDialog } from "./launch-amount-dialog";
 import { ResumeSalaryDialog, StopSalaryDialog } from "./salary-stop-dialogs";
@@ -73,33 +72,11 @@ function Situation({ launch, today, partnerId }: { launch: SalaryLaunch; today: 
   );
 }
 
-function AmountToPay({ payment, paid }: { payment: EmployeePayment; paid: boolean }) {
-  return (
-    <span className="text-sm text-muted-foreground">
-      {paid ? "Pago: " : "A pagar: "}
-      <Money value={payment.amount} />
-      {payment.salary_lines.length > 0 ? ", já com acréscimos, descontos e vales" : ", já sem o vale"}
-    </span>
-  );
-}
-
-function AmountCell({
-  launch,
-  today,
-  payment,
-  align = "end",
-}: {
-  launch: SalaryLaunch;
-  today: string;
-  payment: EmployeePayment | undefined;
-  align?: "start" | "end";
-}) {
+function AmountCell({ launch, align = "end" }: { launch: SalaryLaunch; align?: "start" | "end" }) {
   const pending = pendingAmountOf(launch);
-  const situation = situationOf(launch, today).kind;
-  const left = situation === "partial" ? (launch.open_amount ?? null) : null;
   const days = workedDaysText(launch);
   const edited = editedText(launch);
-  if (pending === null && !payment && left === null && days === null && edited === null) return <Money value={launch.amount} />;
+  if (pending === null && days === null && edited === null) return <Money value={launch.amount} />;
   return (
     <span className={align === "end" ? "flex flex-col items-end gap-0.5" : "flex flex-col items-start gap-0.5"}>
       {pending === null ? (
@@ -114,13 +91,6 @@ function AmountCell({
             {pendingAmountText(pending)}
           </span>
         </>
-      )}
-      {payment ? <AmountToPay payment={payment} paid={situation === "paid"} /> : null}
-      {left === null ? null : (
-        <span className="text-sm text-muted-foreground">
-          {"Falta "}
-          <Money value={left} />
-        </span>
       )}
       {days ? <span className="text-sm text-muted-foreground">{`Proporcional: ${days}`}</span> : null}
       {edited ? <span className="text-sm text-muted-foreground">{edited}</span> : null}
@@ -196,16 +166,6 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
   const [today] = useState(() => todayInBrasilia());
   const [currentMonth] = useState(() => currentMonthInBrasilia());
   const rows = orderLaunches(launches.data?.data ?? []);
-  const payments = useEmployeePayments(employee.partner_id, { enabled: canSeePayments && rows.length > 0 }).data;
-  const withAdvance = salariesWithAdvance(payments?.data ?? []);
-  const shownPaymentOf = (launch: SalaryLaunch) =>
-    payments?.data.find(
-      ({ id, gross_amount }) =>
-        id === launch.employee_payment_id &&
-        gross_amount !== null &&
-        (withAdvance.has(id) || situationOf(launch, today).kind === "partial"),
-    );
-  const waitingAdvances = payments?.meta.totals.waiting_advances ?? 0;
   const terminated = employee.terminated_on !== null;
   const summary = overdueSummary(rows, today);
   const hasSalary = salaryIsSet(employee);
@@ -256,12 +216,6 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
         <Alert variant="destructive" role="status">
           <AlertCircle aria-hidden="true" />
           <AlertDescription>{summary}</AlertDescription>
-        </Alert>
-      ) : null}
-      {waitingAdvances > 0 ? (
-        <Alert variant="info" role="status">
-          <Info aria-hidden="true" />
-          <AlertDescription>{`Falta descontar ${formatMoney(waitingAdvances)} de vale`}</AlertDescription>
         </Alert>
       ) : null}
       {launches.isPending ? (
@@ -324,7 +278,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                       <DateTime value={dueOf(launch)} format="date" />
                     </TableCell>
                     <TableCell className="text-right">
-                      <AmountCell launch={launch} today={today} payment={shownPaymentOf(launch)} />
+                      <AmountCell launch={launch} />
                     </TableCell>
                     <TableCell>
                       <Situation launch={launch} today={today} partnerId={employee.partner_id} />
@@ -354,7 +308,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                   <Situation launch={launch} today={today} partnerId={employee.partner_id} />
                 </div>
                 <span className="text-sm text-muted-foreground">{`Vence em ${formatCalendarDate(dueOf(launch))}`}</span>
-                <AmountCell launch={launch} today={today} payment={shownPaymentOf(launch)} align="start" />
+                <AmountCell launch={launch} align="start" />
                 {launch.cancel_reason === "replaced_by_manual" ? (
                   canSeePayments ? (
                     <MonthPaymentsLink partnerId={employee.partner_id} launch={launch} phone />

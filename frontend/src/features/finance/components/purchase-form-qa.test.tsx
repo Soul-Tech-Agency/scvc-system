@@ -20,7 +20,6 @@ import {
   aPurchase,
   sacks,
 } from "../test/factories";
-import { aClosing } from "../test/harvest-closings";
 import {
   answerNote,
   renderPage,
@@ -151,90 +150,6 @@ describe("Registrar compra: the harvest", () => {
     expect(texts.some((text) => /Soja 2025\/26.*Disponível: 600,00 sc/.test(text))).toBe(true);
     expect(texts.some((text) => /Soja 2024\/25.*Disponível: 10,00 sc/.test(text))).toBe(true);
     expect(texts.at(-1)).toMatch(/^Sem safra/);
-  });
-});
-
-describe("Registrar compra: a closed harvest", () => {
-  beforeEach(() => resetNavigation());
-
-  const CLOSED = "A safra Soja 2025/26 está fechada. Esta compra só será aceita depois que a safra for reaberta.";
-  const REFUSED = "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de registrar esta compra.";
-
-  function serveClosed(closed: () => string[]) {
-    const asked: (string | null)[] = [];
-    server.use(
-      http.get("/harvest-closings", ({ request, response }) => {
-        const harvestId = new URL(request.url).searchParams.get("harvest_id");
-        asked.push(harvestId);
-        const data = closed()
-          .filter((id) => id === harvestId)
-          .map((id) => aClosing({ harvest_id: id }));
-        return response(200).json({ data, meta: { page: 1, per_page: 1, total: data.length } });
-      }),
-    );
-    return asked;
-  }
-
-  function refuse() {
-    server.use(
-      http.post("/purchases", ({ response }) => response(422).json(errorBody("harvest_closing_in_force", REFUSED))),
-    );
-  }
-
-  it("warns as soon as the harvest is chosen, and takes the warning back with another harvest", async () => {
-    setup();
-    serveClosed(() => [HARVEST_ID]);
-    renderPage(<PurchaseFormPage />);
-    await fillProducerAndProduct();
-    expect(await screen.findByText(CLOSED)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver a safra" })).toHaveAttribute("href", `/estoque/safras/${HARVEST_ID}`);
-
-    await choose("Safra", "Soja 2024/25");
-    await waitFor(() => expect(screen.queryByText(CLOSED)).not.toBeInTheDocument());
-    await choose("Safra", "Soja 2025/26");
-    expect(await screen.findByText(CLOSED)).toBeInTheDocument();
-    await choose("Safra", "Sem safra");
-    await waitFor(() => expect(screen.queryByText(CLOSED)).not.toBeInTheDocument());
-  });
-
-  it("reads the closings again when the harvest was closed while the form was open", async () => {
-    setup();
-    let closed: string[] = [];
-    serveClosed(() => closed);
-    refuse();
-    renderPage(<PurchaseFormPage />);
-    await fillPurchase();
-    await typeQuantity("200");
-    await screen.findByText(/^Lousa usada: R\$/);
-    expect(screen.queryByText(CLOSED)).not.toBeInTheDocument();
-
-    closed = [HARVEST_ID];
-    await userEvent.click(register());
-    expect(await screen.findByText(REFUSED)).toBeInTheDocument();
-    expect(await screen.findByText(CLOSED)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
-  });
-
-  it("says who can reopen in the refusal of who can't read the closings", async () => {
-    setup();
-    const asked = serveClosed(() => [HARVEST_ID]);
-    refuse();
-    renderPage(<PurchaseFormPage />, {
-      membership: restrictedTo(
-        "purchase:create",
-        "partner:read",
-        "product:read",
-        "harvest:read",
-        "board_price:read",
-        "stock_balance:read",
-      ),
-    });
-    await fillPurchase();
-    await typeQuantity("200");
-    await screen.findByText(/^Lousa usada: R\$/);
-    await userEvent.click(register());
-    expect(await screen.findByText(`${REFUSED} Só o dono da companhia pode reabrir o fechamento.`)).toBeInTheDocument();
-    expect(asked).toEqual([]);
   });
 });
 
@@ -523,13 +438,6 @@ describe("Registrar compra: what the API refuses", () => {
     expect(await screen.findByText("A safra não é da cultura deste produto.")).toBeInTheDocument();
   });
 
-  it("shows the closed harvest's refusal as the API says it and keeps what was typed", async () => {
-    const message = "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de registrar esta compra.";
-    await submitWith(422, "harvest_closing_in_force", message);
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
-  });
-
   it("shows the message of a board price that is not in effect and asks to check the price", async () => {
     await submitWith(422, "board_price_not_in_effect", "A lousa não estava em vigor nesse dia.");
     expect(await screen.findByText("A lousa não estava em vigor nesse dia.")).toBeInTheDocument();
@@ -645,7 +553,7 @@ describe("Registrar compra: one more", () => {
     setup();
     server.use(
       http.post("/purchases", ({ response }) =>
-        response(422).json(errorBody("purchase_above_balance", "A compra não pode passar disso.")),
+        response(422).json(errorBody("insufficient_stock", "O produtor não tem essa quantidade.")),
       ),
     );
     renderPage(<PurchaseFormPage />);
@@ -653,7 +561,7 @@ describe("Registrar compra: one more", () => {
     await typeQuantity("100");
     await screen.findByText(/^Lousa usada: R\$/);
     await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outra" })[0] as HTMLElement);
-    expect(await screen.findByText("A compra não pode passar disso.")).toBeInTheDocument();
+    expect(await screen.findByText("O produtor não tem essa quantidade.")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("100");
     expect(screen.queryByText("Compra registrada. Formulário limpo.")).not.toBeInTheDocument();
   });

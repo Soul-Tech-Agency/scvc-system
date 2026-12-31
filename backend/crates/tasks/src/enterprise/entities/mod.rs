@@ -1,8 +1,6 @@
 pub mod area;
 pub mod attachment;
 pub mod observation;
-pub mod routine;
-pub mod routine_run;
 pub mod sector;
 pub mod task;
 pub mod task_comment;

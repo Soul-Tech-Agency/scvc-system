@@ -12,7 +12,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 
@@ -31,16 +31,7 @@ import {
 } from "../lib/commercial";
 import { BY_VALUE_TEXTS } from "../lib/contracts-by-value";
 import { isForbidden } from "../lib/page-errors";
-import {
-  GRAIN_DEBT_HISTORY_PATH,
-  historyPath,
-  movementPath,
-  newMovementPath,
-  salePath,
-  saleSplitPath,
-  ticketPath,
-  titleHref,
-} from "../lib/paths";
+import { historyPath, movementPath, newMovementPath, salePath, saleSplitPath, ticketPath, titleHref } from "../lib/paths";
 import { isSplitSale } from "../lib/sale-split";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
@@ -50,26 +41,23 @@ import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operati
 import { RowActions, type RowAction } from "./row-actions";
 import { SALE_CONTRACTS_TEXTS, SaleContractsCell, useCanSplit } from "./sale-contracts-section";
 import { SalePriceDialog } from "./sale-price-dialog";
-import { SalesTabs } from "./sales-tabs";
 import { TextLink } from "@/components/shared/text-link";
 
 export const SALES_TEXTS = {
   title: "Vendas",
   description:
-    "Cada saída de grão do estoque da companhia vira uma venda aqui. A venda gera a conta a receber quando tem comprador e preço.",
+    "Cada saída do estoque da companhia com comprador vira uma venda aqui. A venda gera a conta a receber quando tem comprador e preço.",
   caption: "Lista de vendas",
   stripTitle: "Vendas que precisam de você",
   seePending: "Ver vendas",
   emptyTitle: "Nenhuma venda neste período",
   emptyText:
-    "As vendas nascem sozinhas das saídas de grão do estoque da companhia: um ticket de saída da balança, uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais.",
-  emptyTextFarm:
-    "As vendas nascem sozinhas das saídas de grão do estoque da companhia: uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais.",
+    "As vendas nascem sozinhas das saídas do estoque da companhia: um ticket de saída da balança, uma saída com comprador ou uma venda a um produtor. Escolha um período maior para ver mais.",
   changePeriod: "Mudar o período",
   registerExit: "Registrar saída",
   filteredText:
     "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
-  noPending: "Nenhuma venda está pendente no período e nos filtros escolhidos.",
+  noPending: "Nenhuma venda está pendente. Todas as saídas já têm comprador e preço.",
   various: "Vários preços",
   byFixation: "Por fixação",
   transfer: "Transferência",
@@ -88,7 +76,6 @@ function useSaleActions() {
   const canOpenTickets = useTicketLinks();
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
-  const canSeeDebts = useCan("stock_balance:read");
   const canSeeHistory = useCan("change_record:read");
   const canSplit = useCanSplit();
   return (sale: Sale, handlers: { define: () => void; cancel: () => void; reverse: () => void }): RowAction[] => {
@@ -112,10 +99,7 @@ function useSaleActions() {
         ? [{ kind: "link" as const, label: "Ver ticket", href: ticketPath(sale.ticket_id) }]
         : []),
       ...(canSeeMovements ? [{ kind: "link" as const, label: "Ver movimento", href: movementPath(sale.movement_id) }] : []),
-      ...(canSeeDebts && sale.grain_debt_charge
-        ? [{ kind: "link" as const, label: "Ver o histórico das dívidas", href: GRAIN_DEBT_HISTORY_PATH }]
-        : []),
-      ...(canReverse && sale.movement_kind === "transfer" && sale.status === "priced" && !sale.grain_debt_charge
+      ...(canReverse && sale.movement_kind === "transfer" && sale.status === "priced"
         ? [{ kind: "select" as const, label: "Estornar venda", onSelect: handlers.reverse }]
         : []),
       ...(canSeeHistory ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("sale", sale.id) }] : []),
@@ -191,7 +175,6 @@ function OriginCell({ sale }: { sale: Sale }) {
 type SaleDialog = { kind: "define" | "cancel"; sale: Sale };
 
 function SalesList() {
-  const isFarm = useActiveCompany()?.company.kind === "farm";
   const canMove = useCan("movement:create");
   const queryClient = useQueryClient();
   const list = useCommercialFilters("sale");
@@ -327,7 +310,7 @@ function SalesList() {
     <EmptyState
       icon={BadgeDollarSign}
       title={SALES_TEXTS.emptyTitle}
-      description={isFarm ? SALES_TEXTS.emptyTextFarm : SALES_TEXTS.emptyText}
+      description={SALES_TEXTS.emptyText}
       action={
         <div className="flex flex-wrap justify-center gap-2">
           <Button type="button" variant="outline" onClick={list.openPeriod}>
@@ -352,7 +335,6 @@ function SalesList() {
         count={<ListCount text={total === undefined ? null : saleCountText(total)} />}
         description={SALES_TEXTS.description}
       />
-      <SalesTabs />
       <AttentionStrip title={SALES_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
       <div className="mb-4 flex min-w-0 flex-col gap-3">
         {list.filterArea(labels)}

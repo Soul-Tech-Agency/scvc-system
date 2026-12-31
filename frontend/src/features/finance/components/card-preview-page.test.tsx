@@ -422,7 +422,7 @@ describe("CardPreviewPage", () => {
       http.post("/card-accounts/preview", ({ response }) => response(500).json(errorBody("internal", "Erro."))),
     );
     const failed = renderPage(<CardPreviewPage />);
-    expect(await screen.findByText("Não foi possível carregar os cartões.")).toBeInTheDocument();
+    expect(await screen.findByText("Não foi possível ler os cartões.")).toBeInTheDocument();
     failed.unmount();
 
     server.use(

@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/pagamentos-a-funcionarios` · **Layout:** App · **Users:** the financial clerk (records what is paid), the owner (the payroll's weight) · **Permission to open:** owner or `employee_payment:read`; the actions need `employee_payment:create` and `employee_payment:delete`; the link to the conta needs `title:read` · **Company kinds:** farm and grain merchant · Desktop first
 
-Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, Usecases, Routes, Errors), `backend/crates/finance/docs/titles-and-settlements.md` (Title). Features: `docs/product/features/employee-pay.md` (AC-2a, AC-5, AC-6, AC-8), `docs/product/features/closed-month-payroll.md` (AC-6). Contract: the module's own, as documented; it is not in `openapi.json` yet, so the operation ids follow the module's pattern (`finance_employee_payment_list`) and are confirmed when the backend is built. Patterns: `design-system.md` 3.5 (List, `SectionNav`), 6.1, 6.2, 6.5, 6.6, 6.9, 7.1, 8, 9.
+Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, Usecases, Routes, Errors), `backend/crates/finance/docs/titles-and-settlements.md` (Title). Feature: `docs/product/features/employee-pay.md` (AC-2a, AC-5, AC-6, AC-8). Contract: the module's own, as documented; it is not in `openapi.json` yet, so the operation ids follow the module's pattern (`finance_employee_payment_list`) and are confirmed when the backend is built. Patterns: `design-system.md` 3.5 (List, `SectionNav`), 6.1, 6.2, 6.5, 6.6, 6.9, 7.1, 8, 9.
 
 ## Purpose
 
@@ -89,7 +89,7 @@ The menu button is named "Ações do pagamento de {tipo} de {nome}".
 | Ver funcionário | owner or `employee:read` | goes to `/funcionarios?parceiro={employee_id}&situacao=all` |
 | Cancelar pagamento | owner or `employee_payment:delete`, and the payment is Registered; separated by a `Separator`, `text-destructive` | the confirmation below |
 
-**Cancelar pagamento (`simple`):** title "Cancelar o pagamento de {tipo} de {nome}?"; text "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, se a conta já tem baixa, estorne a baixa e cancele o pagamento."; the dismiss button is "Voltar" (the confirm is "Cancelar pagamento", so the two words are never side by side, 6.5); success: toast "Pagamento cancelado." and the list reloads. If the API refuses with 422 `title_has_settlements`, its message, "A conta já tem baixas. Estorne as baixas antes.", shows in an `Alert` inside the dialog, which stays open, with the link "Ver a conta a pagar" and the button "Fechar". A closed month (422 `period_closed`) is refused the same way, and the owner's link is "Ir para o fechamento".
+**Cancelar pagamento (`simple`):** title "Cancelar o pagamento de {tipo} de {nome}?"; text "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se a conta já tem baixa, estorne a baixa antes."; the dismiss button is "Voltar" (the confirm is "Cancelar pagamento", so the two words are never side by side, 6.5); success: toast "Pagamento cancelado." and the list reloads. If the API refuses with 422 `title_has_settlements`, its message, "A conta já tem baixas. Estorne as baixas antes.", shows in an `Alert` inside the dialog, which stays open, with the link "Ver a conta a pagar" and the button "Fechar".
 
 ## Actions
 

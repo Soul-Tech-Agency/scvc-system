@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-import { isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
+import { DATE_MESSAGES, isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
+import { isCalendarDate } from "@/lib/validators";
 
 import type { UpdateSaleBody } from "../api/sales";
 import { isSplitSale } from "../lib/sale-split";
-import { dueDateIssue } from "./due-date";
 
 export const SALE_PRICE_MESSAGES = {
   buyer: "Escolha o comprador.",
@@ -23,7 +23,7 @@ export type SalePriceInput = {
   mode: SalePriceMode | null;
   price: NumberFieldValue;
   contract: string | null;
-  due?: string | null;
+  due?: string;
   soldOn?: string;
 };
 
@@ -35,7 +35,7 @@ export const salePriceSchema = z
     mode: z.enum(SALE_PRICE_MODES).nullable(),
     price: z.custom<NumberFieldValue>(),
     contract: z.string().nullable(),
-    due: z.string().nullish(),
+    due: z.string().optional(),
     soldOn: z.string().optional(),
   })
   .transform((values, context): SalePriceValues => {
@@ -50,13 +50,16 @@ export const salePriceSchema = z
       if (values.price === null) add("price", SALE_PRICE_MESSAGES.price);
       else if (isInvalidNumber(values.price)) add("price", values.price.invalid);
       else if (values.price <= 0) add("price", SALE_PRICE_MESSAGES.positive);
-      const dueIssue = dueDateIssue(values.due, values.soldOn, SALE_PRICE_MESSAGES.due);
-      if (dueIssue) add("due", dueIssue);
+      if (values.due === "") add("due", DATE_MESSAGES.required);
+      else if (values.due !== undefined && !isCalendarDate(values.due)) add("due", DATE_MESSAGES.invalid);
+      else if (values.due !== undefined && values.soldOn !== undefined && values.due < values.soldOn) {
+        add("due", SALE_PRICE_MESSAGES.due);
+      }
     }
     if (values.mode === "contract" && values.contract === null) add("contract", SALE_PRICE_MESSAGES.contract);
     if (failed) return z.NEVER;
     if (values.mode === "typed" && typeof values.price === "number") {
-      const due = values.due == null ? {} : { due_on: values.due };
+      const due = values.due !== values.soldOn ? { due_on: values.due } : {};
       return { buyer_id: values.buyer, price_per_sack: values.price, ...due };
     }
     if (values.mode === "keep") return { buyer_id: values.buyer };
@@ -77,7 +80,7 @@ export function salePriceDefaults(sale: SeenSale): SalePriceInput {
     mode: isSplitSale(sale) ? "keep" : sale.contract_id ? "contract" : "typed",
     price: isSplitSale(sale) ? null : sale.price_per_sack,
     contract: sale.contract_id,
-    due: null,
+    due: sale.sold_on,
     soldOn: sale.sold_on,
   };
 }

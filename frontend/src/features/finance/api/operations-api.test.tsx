@@ -24,7 +24,6 @@ import {
   sacks,
 } from "../test/factories";
 import {
-  companyWithdrawalKeys,
   contractKeys,
   fixationKeys,
   purchaseKeys,
@@ -139,8 +138,8 @@ describe("operation mutations", () => {
         calls.push(`PATCH ${JSON.stringify(await request.json())}`);
         return response(200).json({ data: aSale() });
       }),
-      http.post("/sales/{id}/cancel", async ({ params, request, response }) => {
-        calls.push(`cancel ${String(params.id)} ${await request.text()}`);
+      http.post("/sales/{id}/cancel", ({ params, response }) => {
+        calls.push(`cancel ${String(params.id)}`);
         return response(200).json({ data: aSale({ status: "canceled" }) });
       }),
     );
@@ -153,15 +152,8 @@ describe("operation mutations", () => {
     expect(invalidatedKeys(spy)).toEqual(
       expect.arrayContaining([saleKeys.all, titleKeys.all, contractKeys.all, fixationKeys.all]),
     );
-    spy.mockClear();
-    await result.current.cancel.mutateAsync({ id: SALE_ID });
-    expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([saleKeys.all, companyWithdrawalKeys.all]));
-    await result.current.cancel.mutateAsync({ id: SALE_ID, answer: { purpose: "sample", reason: "Amostra" } });
-    expect(calls).toEqual([
-      `PATCH {"buyer_id":"b1","price_per_sack":5800}`,
-      `cancel ${SALE_ID} `,
-      `cancel ${SALE_ID} {"purpose":"sample","reason":"Amostra"}`,
-    ]);
+    await result.current.cancel.mutateAsync(SALE_ID);
+    expect(calls).toEqual([`PATCH {"buyer_id":"b1","price_per_sack":5800}`, `cancel ${SALE_ID}`]);
   });
 
   it("sets the fee, stops charging a withdrawal, and refreshes the permissions after a 403", async () => {

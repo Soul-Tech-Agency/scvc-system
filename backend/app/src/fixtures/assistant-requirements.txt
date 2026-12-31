@@ -122,6 +122,7 @@ inventory_movement_reverse movement:create
 inventory_product_register product:create
 inventory_product_remove product:delete
 inventory_product_update product:update
+party_company_cancel_purge owner
 party_company_link_register usecase
 party_company_link_remove owner
 party_company_remove owner
@@ -152,10 +153,6 @@ tasks_area_update sector:update
 tasks_attachment_remove usecase
 tasks_observation_register usecase
 tasks_observation_update observation:update
-tasks_routine_register routine:create
-tasks_routine_remove routine:delete
-tasks_routine_run_conclude usecase
-tasks_routine_update routine:update
 tasks_sector_register sector:create
 tasks_sector_remove sector:delete
 tasks_sector_update sector:update
@@ -163,7 +160,6 @@ tasks_task_change_status usecase
 tasks_task_comment_register usecase
 tasks_task_comment_update usecase
 tasks_task_register task:create
-tasks_task_seen usecase
 tasks_task_step_register usecase
 tasks_task_step_remove usecase
 tasks_task_step_update usecase
@@ -177,6 +173,7 @@ weighing_scale_remove scale:delete
 weighing_scale_update scale:update
 weighing_ticket_do_not_post ticket:update
 weighing_ticket_do_not_post_undo ticket:update
+weighing_ticket_register ticket:create
 weighing_ticket_remove ticket:delete
 weighing_ticket_repost ticket:update
 weighing_ticket_revert ticket:update

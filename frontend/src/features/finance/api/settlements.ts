@@ -9,7 +9,6 @@ import {
   cardKeys,
   commissionKeys,
   contractKeys,
-  employeePaymentKeys,
   financeAccountKeys,
   inputPurchaseKeys,
   settlementKeys,
@@ -57,7 +56,6 @@ export function refreshAfterSettlement(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
     queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.all }),
-    queryClient.invalidateQueries({ queryKey: employeePaymentKeys.all }),
   ]);
 }
 

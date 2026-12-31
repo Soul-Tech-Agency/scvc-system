@@ -2,8 +2,6 @@ mod area;
 mod attachment;
 mod daily_report;
 mod observation;
-mod routine;
-mod routine_run;
 mod sector;
 mod task;
 mod task_comment;
@@ -51,15 +49,6 @@ use crate::application::usecases::observation::list::ListObservationsUseCase;
 use crate::application::usecases::observation::register::RegisterObservationUseCase;
 use crate::application::usecases::observation::update::UpdateObservationUseCase;
 use crate::application::usecases::people::ListPeopleUseCase;
-use crate::application::usecases::routine::get::GetRoutineUseCase;
-use crate::application::usecases::routine::list::ListRoutinesUseCase;
-use crate::application::usecases::routine::register::RegisterRoutineUseCase;
-use crate::application::usecases::routine::remove::RemoveRoutineUseCase;
-use crate::application::usecases::routine::update::UpdateRoutineUseCase;
-use crate::application::usecases::routine_run::conclude::ConcludeRoutineRunUseCase;
-use crate::application::usecases::routine_run::get::GetRoutineRunUseCase;
-use crate::application::usecases::routine_run::list::ListRoutineRunsUseCase;
-use crate::application::usecases::routine_run::list_mine::ListMyRoutineRunsUseCase;
 use crate::application::usecases::sector::get::GetSectorUseCase;
 use crate::application::usecases::sector::list::ListSectorsUseCase;
 use crate::application::usecases::sector::register::RegisterSectorUseCase;
@@ -69,9 +58,7 @@ use crate::application::usecases::task::change_status::ChangeTaskStatusUseCase;
 use crate::application::usecases::task::get::GetTaskUseCase;
 use crate::application::usecases::task::list::ListTasksUseCase;
 use crate::application::usecases::task::list_mine::ListMyTasksUseCase;
-use crate::application::usecases::task::notice::GetTaskNoticeUseCase;
 use crate::application::usecases::task::register::RegisterTaskUseCase;
-use crate::application::usecases::task::seen::MarkTaskSeenUseCase;
 use crate::application::usecases::task::summary::SummarizeTasksUseCase;
 use crate::application::usecases::task::update::UpdateTaskUseCase;
 use crate::application::usecases::task_comment::get::GetTaskCommentUseCase;
@@ -91,8 +78,6 @@ use crate::enterprise::value_objects::attachment_kind::AttachmentKind;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
-use crate::enterprise::value_objects::recurrence::RecurrenceKind;
-use crate::enterprise::value_objects::run_situation::RunSituation;
 use crate::enterprise::value_objects::task_file_kind::TaskFileKind;
 use crate::enterprise::value_objects::task_situation::TaskSituation;
 use crate::enterprise::value_objects::task_status::TaskStatus;
@@ -135,11 +120,9 @@ data_enum!(PriorityData, Priority, { High, Medium, Low });
 data_enum!(TaskStatusData, TaskStatus, { ToDo, InProgress, Done, Canceled });
 data_enum!(TaskSituationData, TaskSituation, { OnSchedule, DueToday, Overdue, OnTime, Late });
 data_enum!(ObservationSituationData, ObservationSituation, { Ok, Done, Minor, Moderate, Severe });
-data_enum!(RecordKindData, RecordKind, { Inspection, Task, RoutineRun });
+data_enum!(RecordKindData, RecordKind, { Inspection, Task });
 data_enum!(AttachmentKindData, AttachmentKind, { Photo, Video });
 data_enum!(TaskFileKindData, TaskFileKind, { Excel, Pdf, Photo, Word });
-data_enum!(RecurrenceKindData, RecurrenceKind, { Daily, EveryNDays, Weekly });
-data_enum!(RunSituationData, RunSituation, { Pending, NotDone, Done });
 data_enum!(TimelineKindData, TimelineKind, { Comment, Concluded, Created, FileAdded, FileRemoved, Observation, Status });
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -337,8 +320,6 @@ struct UseCases {
     register_task: RegisterTaskUseCase,
     list_tasks: ListTasksUseCase,
     list_my_tasks: ListMyTasksUseCase,
-    get_task_notice: GetTaskNoticeUseCase,
-    mark_task_seen: MarkTaskSeenUseCase,
     list_people: ListPeopleUseCase,
     summarize_tasks: SummarizeTasksUseCase,
     get_task: GetTaskUseCase,
@@ -363,15 +344,6 @@ struct UseCases {
     send_attachment: SendAttachmentUseCase,
     get_attachment_file: GetAttachmentFileUseCase,
     remove_attachment: RemoveAttachmentUseCase,
-    register_routine: RegisterRoutineUseCase,
-    list_routines: ListRoutinesUseCase,
-    get_routine: GetRoutineUseCase,
-    update_routine: UpdateRoutineUseCase,
-    remove_routine: RemoveRoutineUseCase,
-    list_routine_runs: ListRoutineRunsUseCase,
-    list_my_routine_runs: ListMyRoutineRunsUseCase,
-    get_routine_run: GetRoutineRunUseCase,
-    conclude_routine_run: ConcludeRoutineRunUseCase,
     get_daily_report: GetDailyReportUseCase,
 }
 
@@ -407,8 +379,6 @@ pub fn router(
         register_task: RegisterTaskUseCase::new(lookups.clone(), unit_of_work.clone()),
         list_tasks: ListTasksUseCase::new(lookups.clone()),
         list_my_tasks: ListMyTasksUseCase::new(lookups.clone()),
-        get_task_notice: GetTaskNoticeUseCase::new(lookups.clone()),
-        mark_task_seen: MarkTaskSeenUseCase::new(lookups.clone()),
         list_people: ListPeopleUseCase::new(lookups.clone()),
         summarize_tasks: SummarizeTasksUseCase::new(lookups.clone()),
         get_task: GetTaskUseCase::new(lookups.clone()),
@@ -445,7 +415,7 @@ pub fn router(
         update_observation: UpdateObservationUseCase::new(
             lookups.clone(),
             observations.clone(),
-            unit_of_work.clone(),
+            unit_of_work,
         ),
         send_attachment: SendAttachmentUseCase::new(
             lookups.clone(),
@@ -458,15 +428,6 @@ pub fn router(
             file_storage.clone(),
         ),
         remove_attachment: RemoveAttachmentUseCase::new(lookups.clone(), file_storage),
-        register_routine: RegisterRoutineUseCase::new(lookups.clone(), unit_of_work.clone()),
-        list_routines: ListRoutinesUseCase::new(lookups.clone()),
-        get_routine: GetRoutineUseCase::new(lookups.clone()),
-        update_routine: UpdateRoutineUseCase::new(lookups.clone(), unit_of_work.clone()),
-        remove_routine: RemoveRoutineUseCase::new(lookups.clone(), unit_of_work.clone()),
-        list_routine_runs: ListRoutineRunsUseCase::new(lookups.clone()),
-        list_my_routine_runs: ListMyRoutineRunsUseCase::new(lookups.clone()),
-        get_routine_run: GetRoutineRunUseCase::new(lookups.clone()),
-        conclude_routine_run: ConcludeRoutineRunUseCase::new(lookups.clone(), unit_of_work),
         get_daily_report: GetDailyReportUseCase::new(lookups, observations),
     };
 
@@ -485,12 +446,10 @@ pub fn router(
         )
         .route("/tasks", post(task::register).get(task::list))
         .route("/tasks/mine", get(task::list_mine))
-        .route("/tasks/mine/notice", get(task::notice))
         .route("/tasks/summary", get(task::summary))
         .route("/tasks/people", get(task::people))
         .route("/tasks/{id}", get(task::get).patch(task::update))
         .route("/tasks/{id}/status", post(task::change_status))
-        .route("/tasks/{id}/seen", post(task::seen))
         .route("/tasks/{id}/timeline", get(task_comment::timeline))
         .route("/tasks/{id}/comments", post(task_comment::register))
         .route(
@@ -537,17 +496,6 @@ pub fn router(
             "/observations/{id}/attachments/{attachment_id}/preview",
             get(attachment::preview),
         )
-        .route("/routines", post(routine::register).get(routine::list))
-        .route(
-            "/routines/{id}",
-            get(routine::get)
-                .patch(routine::update)
-                .delete(routine::remove),
-        )
-        .route("/routine-runs", get(routine_run::list))
-        .route("/routine-runs/mine", get(routine_run::list_mine))
-        .route("/routine-runs/{id}", get(routine_run::get))
-        .route("/routine-runs/{id}/conclude", post(routine_run::conclude))
         .route("/daily-reports/{date}", get(daily_report::get))
         .with_state(Arc::new(usecases))
 }
@@ -568,13 +516,11 @@ pub fn router(
         task::register,
         task::list,
         task::list_mine,
-        task::notice,
         task::summary,
         task::people,
         task::get,
         task::update,
         task::change_status,
-        task::seen,
         task_comment::timeline,
         task_comment::get,
         task_comment::register,
@@ -596,15 +542,6 @@ pub fn router(
         attachment::file,
         attachment::preview,
         attachment::remove,
-        routine::register,
-        routine::list,
-        routine::get,
-        routine::update,
-        routine::remove,
-        routine_run::list,
-        routine_run::list_mine,
-        routine_run::get,
-        routine_run::conclude,
         daily_report::get,
     ),
     components(schemas(
@@ -639,8 +576,6 @@ pub fn router(
         task::TaskData,
         task::TaskBody,
         task::TaskListBody,
-        task::TaskNoticeData,
-        task::TaskNoticeBody,
         task::FiguresData,
         task::ResponsibleFiguresData,
         task::AreaFiguresData,
@@ -679,25 +614,7 @@ pub fn router(
         attachment::AttachmentData,
         attachment::AttachmentBody,
         attachment::SendAttachmentForm,
-        RecurrenceKindData,
-        routine::RecurrenceBody,
-        routine::RecurrenceData,
-        routine::RoutineItemBody,
-        routine::RoutineItemData,
-        routine::RegisterRoutineBody,
-        routine::UpdateRoutineBody,
-        routine::RoutineData,
-        routine::RoutineBody,
-        routine::RoutineListBody,
-        routine_run::RunStatusData,
-        RunSituationData,
-        routine_run::RunItemData,
-        routine_run::RoutineRunData,
-        routine_run::RoutineRunBody,
-        routine_run::RoutineRunListBody,
-        routine_run::ConcludeRoutineRunBody,
         daily_report::ReportRecordData,
-        daily_report::ReportRoutineData,
         daily_report::ReportObservationData,
         daily_report::ReportPointData,
         daily_report::ReportSectorData,
@@ -707,7 +624,7 @@ pub fn router(
         daily_report::DailyReportBody,
     )),
     modifiers(&ActiveCompanyHeader),
-    tags((name = "tasks", description = "Areas, sectors, tasks, routines, observations with their photos and videos, and the day's inspection report"))
+    tags((name = "tasks", description = "Areas, sectors, tasks, observations with their photos and videos, and the day's inspection report"))
 )]
 pub struct ApiDoc;
 

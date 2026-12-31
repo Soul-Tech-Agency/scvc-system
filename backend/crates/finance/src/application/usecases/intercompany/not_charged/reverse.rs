@@ -5,8 +5,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    AuditedSide, REVERSAL_SIDE_PURGED, audited, check_months, commit, readers_of,
-    require_owner_there,
+    AuditedSide, REVERSAL_SIDE_PURGED, audited, check_months, commit, require_owner_there,
 };
 use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -130,11 +129,9 @@ impl ReverseIntercompanyNotChargedUseCase {
         let companies = [(company_id, own_name), (there.company_id, other_name)];
         check_months(&self.repositories, companies, pair.settled_on).await?;
 
-        let readers = readers_of(&self.repositories, actor, &own.title).await?;
         let copy = |half: &ReversedHalf, other_company_name: &str| {
             audited(
                 actor,
-                readers,
                 "finance.intercompany_settlement.reverse",
                 pair.id,
                 AuditedSide {

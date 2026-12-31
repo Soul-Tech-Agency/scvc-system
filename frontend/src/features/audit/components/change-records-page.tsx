@@ -65,7 +65,7 @@ function RecordCell({ record }: { record: ChangeRecord }) {
   const name = recordName(record.before, record.after);
   return (
     <span className="flex min-w-0 flex-col wrap-anywhere">
-      <span>{entityLabel(record.entity, record.action)}</span>
+      <span>{entityLabel(record.entity)}</span>
       {name ? (
         <span className="text-sm text-muted-foreground">
           <RecordNameValue name={name} />

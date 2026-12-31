@@ -15,8 +15,8 @@ impl Api {
         (status, serde_json::from_slice(&bytes).unwrap())
     }
 
-    /// A task, a finding that opens another one, and a routine due today.
-    async fn registers(&self) -> [(&'static str, Value); 3] {
+    /// A task and a finding that opens another one.
+    async fn registers(&self) -> [(&'static str, Value); 2] {
         let area = self.area("Geral").await;
         let sector = self.sector(&area, "Oficina", 7, vec![]).await;
         [
@@ -37,16 +37,6 @@ impl Api {
                     "action": { "title": "Trocar a telha", "responsible_ids": [self.joao] }
                 }),
             ),
-            (
-                "/routines",
-                json!({
-                    "title": "Tratar as galinhas",
-                    "area_id": area["id"],
-                    "responsibles": [{ "kind": "member", "id": self.joao }],
-                    "recurrence": { "kind": "daily" },
-                    "items": [{ "text": "Ração" }]
-                }),
-            ),
         ]
     }
 }
@@ -60,8 +50,6 @@ async fn saved(pool: &PgPool) -> Vec<i64> {
         "SELECT count(*) FROM tasks.tasks
          UNION ALL SELECT count(*) FROM tasks.observations
          UNION ALL SELECT count(*) FROM tasks.task_events
-         UNION ALL SELECT count(*) FROM tasks.routines
-         UNION ALL SELECT count(*) FROM tasks.routine_runs
          UNION ALL SELECT count(*) FROM outbox.events",
     )
     .fetch_all(pool)
@@ -70,7 +58,7 @@ async fn saved(pool: &PgPool) -> Vec<i64> {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_task_a_finding_and_a_routine_sent_again_with_their_key_are_saved_once(pool: PgPool) {
+async fn a_task_and_a_finding_sent_again_with_their_key_are_saved_once(pool: PgPool) {
     let api = Api::new(&pool).await;
     for (uri, body) in api.registers().await {
         let key = key();
@@ -103,11 +91,7 @@ async fn a_key_with_another_body_or_without_permission_saves_nothing(pool: PgPoo
         api.send(As::Owner, uri, &key, &body).await;
         let after = saved(&pool).await;
         let mut other = body.clone();
-        other[if uri == "/observations" {
-            "text"
-        } else {
-            "title"
-        }] = json!("Outra");
+        other[if uri == "/tasks" { "title" } else { "text" }] = json!("Outra");
 
         let (status, reused) = api.send(As::Owner, uri, &key, &other).await;
         let (refused, _) = api.send(As::Member(api.ana, &[]), uri, &key, &body).await;
@@ -148,7 +132,7 @@ async fn a_register_that_failed_leaves_its_key_free(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_task_changed_since_is_answered_only_to_who_can_open_it(pool: PgPool) {
     let api = Api::new(&pool).await;
-    let [(uri, body), ..] = api.registers().await;
+    let [(uri, body), _] = api.registers().await;
     let key = key();
     let blind = As::Member(api.pedro, &["task:create"]);
     let (_, first) = api.send(blind, uri, &key, &body).await;
@@ -242,32 +226,4 @@ async fn a_step_refused_at_the_limit_leaves_its_key_free(pool: PgPool) {
     let (status, _) = api.send(As::Owner, &uri, &key, &body).await;
 
     assert_eq!(status, StatusCode::CREATED);
-}
-
-async fn new_of(api: &Api, who: As) -> Value {
-    let (_, notice) = api.call(who, Method::GET, "/tasks/mine/notice", None).await;
-    notice["data"]["new"].clone()
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_task_or_a_change_sent_again_gives_no_second_notice(pool: PgPool) {
-    let api = Api::new(&pool).await;
-    let joao = As::Member(api.joao, &[]);
-    let [(uri, body), ..] = api.registers().await;
-    let key = key();
-    let (_, first) = api.send(As::Owner, uri, &key, &body).await;
-    api.send(As::Owner, uri, &key, &body).await;
-    let task = format!("/tasks/{}", first["data"]["id"].as_str().unwrap());
-    let before = new_of(&api, joao).await;
-    api.call(joao, Method::POST, &format!("{task}/seen"), None)
-        .await;
-    api.send(As::Owner, uri, &key, &body).await;
-    for title in ["Limpar a moega 2", "Limpar a moega 3"] {
-        let change = json!({ "title": title, "responsible_ids": [api.joao] });
-        let (status, _) = api.owner(Method::PATCH, &task, Some(change)).await;
-        assert_eq!(status, StatusCode::OK);
-    }
-
-    assert_eq!(before, 1);
-    assert_eq!(new_of(&api, joao).await, 0);
 }

@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::Permission;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -64,12 +65,33 @@ impl UpdateMemberUseCase {
         }
 
         let permissions = match &request.permissions {
-            Some(values) => parse_permissions(values, &self.permission_catalog)?,
+            Some(values) => {
+                let unknown: BTreeSet<Permission> = current
+                    .permissions()
+                    .iter()
+                    .filter(|held| {
+                        !self
+                            .permission_catalog
+                            .iter()
+                            .any(|code| *code == held.as_str())
+                    })
+                    .cloned()
+                    .collect();
+                let known: Vec<String> = values
+                    .iter()
+                    .filter(|value| !unknown.iter().any(|held| held.as_str() == value.as_str()))
+                    .cloned()
+                    .collect();
+                let mut permissions = parse_permissions(&known, &self.permission_catalog)?;
+                if role != Role::Owner {
+                    permissions.extend(unknown);
+                }
+                permissions
+            }
             None if role == Role::Owner => BTreeSet::new(),
             None => current.permissions().clone(),
         };
         ensure_can_grant(actor, permissions.difference(current.permissions()))?;
-        actor.require_pay_to_open(Some(current.permissions()), &permissions)?;
 
         let member = company
             .change_member_access(request.id, role, permissions)?
@@ -104,7 +126,6 @@ fn changed_since(member: &Member, request: &UpdateMemberRequest) -> bool {
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
-    use shared_kernel::value_objects::Permission;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
@@ -290,49 +311,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn who_does_not_see_the_pay_does_not_open_it_to_herself() {
-        const HERS: &[&str] = &[
-            "member:update",
-            "settlement:read",
-            "title_without_salary:read",
-        ];
-        let (owner_id, carla_id) = (Uuid::now_v7(), Uuid::now_v7());
-        let mut company = company_owned_by(owner_id);
-        let granted = HERS
-            .iter()
-            .map(|code| Permission::new(code, HERS).unwrap())
-            .collect();
-        let member_id = company
-            .add_member(carla_id, Role::Restricted, granted)
-            .unwrap()
-            .id();
-        let companies = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
-        let usecase = UpdateMemberUseCase::new(companies.clone(), HERS.into());
-        let without_the_bills =
-            || request(member_id, None, Some(&["member:update", "settlement:read"]));
-
-        assert!(matches!(
-            usecase
-                .handle(
-                    &restricted_in(&company, carla_id, HERS),
-                    without_the_bills()
-                )
-                .await,
-            Err(UseCaseError::ForbiddenBecause {
-                permission: "salary:read",
-                ..
-            })
-        ));
-        assert!(companies.actions().is_empty());
-        assert!(
-            usecase
-                .handle(&owner_of(&company, owner_id), without_the_bills())
-                .await
-                .is_ok()
-        );
-    }
-
-    #[tokio::test]
     async fn the_owner_replaces_the_permissions_and_it_is_audited() {
         let s = setup(Role::Restricted, &["ticket:read"]);
 
@@ -363,6 +341,63 @@ mod tests {
             serde_json::json!(["ticket:read"])
         );
         assert_eq!(action.subject_ids, [s.member.user_id()]);
+    }
+
+    #[tokio::test]
+    async fn a_permission_this_version_does_not_know_stays_and_is_never_passed_on() {
+        let mut s = setup(Role::Restricted, &["ticket:read"]);
+        let without = s.member.id();
+        let newer = ["manual_ticket:manage", "linked_ticket:manage"]
+            .map(|code| Permission::new(code, &[code]).unwrap());
+        let mut granted = permissions(&["ticket:read"]);
+        granted.extend(newer.clone());
+        s.member = s
+            .company
+            .add_member(Uuid::now_v7(), Role::Restricted, granted)
+            .unwrap()
+            .clone();
+        s.companies = Arc::new(FakeCompanyRepository::with(vec![s.company.clone()]));
+        s.usecase = UpdateMemberUseCase::new(s.companies.clone(), catalog());
+
+        for sent in [
+            &[
+                "partner:read",
+                "manual_ticket:manage",
+                "linked_ticket:manage",
+            ][..],
+            &["partner:read"][..],
+        ] {
+            let member = s
+                .usecase
+                .handle(
+                    &owner_of(&s.company, s.owner_id),
+                    request(s.member.id(), None, Some(sent)),
+                )
+                .await
+                .unwrap()
+                .data;
+
+            let mut wanted = permissions(&["partner:read"]);
+            wanted.extend(newer.clone());
+            assert_eq!(member.permissions(), &wanted);
+        }
+        for code in &newer {
+            let passed_on = s
+                .usecase
+                .handle(
+                    &owner_of(&s.company, s.owner_id),
+                    request(without, None, Some(&["ticket:read", code.as_str()])),
+                )
+                .await;
+            assert!(
+                matches!(
+                    passed_on,
+                    Err(UseCaseError::Domain(DomainError::Invalid { .. }))
+                ),
+                "{}",
+                code.as_str()
+            );
+        }
     }
 
     #[tokio::test]
@@ -653,49 +688,6 @@ mod tests {
             }))
         ));
         assert!(s.companies.actions().is_empty());
-    }
-
-    #[tokio::test]
-    async fn an_older_version_never_drops_a_permission_it_does_not_know() {
-        let newer = "linked_ticket:manage";
-        assert!(!catalog().contains(&newer));
-        let mut s = setup(Role::Restricted, &["ticket:read"]);
-        let held = BTreeSet::from(
-            ["ticket:read", newer].map(|code| Permission::new(code, &[code]).unwrap()),
-        );
-        s.company
-            .change_member_access(s.member.id(), Role::Restricted, held.clone())
-            .unwrap();
-        let companies = Arc::new(FakeCompanyRepository::with(vec![s.company.clone()]));
-        let usecase = UpdateMemberUseCase::new(companies.clone(), catalog());
-        let owner = owner_of(&s.company, s.owner_id);
-
-        let refused = usecase
-            .handle(
-                &owner,
-                request(
-                    s.member.id(),
-                    None,
-                    Some(&["ticket:read", "partner:read", newer]),
-                ),
-            )
-            .await;
-        let kept = usecase
-            .handle(&owner, request(s.member.id(), Some(Role::Restricted), None))
-            .await
-            .unwrap()
-            .data;
-
-        assert!(matches!(
-            refused,
-            Err(UseCaseError::Domain(DomainError::Invalid {
-                field: "permission",
-                ..
-            }))
-        ));
-        assert_eq!(kept.permissions(), &held);
-        assert_eq!(companies.stored(s.company.id()), Some(s.company.clone()));
-        assert!(companies.actions().is_empty());
     }
 
     #[tokio::test]

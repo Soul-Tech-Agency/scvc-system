@@ -10,7 +10,7 @@ use shared_kernel::value_objects::Channel;
 use shared_kernel::{DomainError, UseCaseError};
 
 use super::{TIMEOUT, failed};
-use crate::application::gateways::message_gateway::{Message, MessageGateway, SendFailure};
+use crate::application::gateways::message_gateway::{Message, MessageGateway};
 
 const SERVICE: &str = "smtp";
 const IMPLICIT_TLS_PORT: u16 = 465;
@@ -134,15 +134,6 @@ fn describe(error: &lettre::transport::smtp::Error) -> String {
     format!("SMTP error: {kinds}{status}")
 }
 
-/// 550, 551, and 553 say that the mailbox doesn't exist or can't receive.
-fn send_failure(error: &lettre::transport::smtp::Error) -> Option<SendFailure> {
-    if error.is_timeout() {
-        return Some(SendFailure::TimedOut);
-    }
-    let status = error.status()?.to_string();
-    matches!(status.as_str(), "550" | "551" | "553").then_some(SendFailure::Refused)
-}
-
 #[async_trait]
 impl MessageGateway for SmtpGateway {
     async fn send(&self, message: &Message) -> Result<Option<String>, UseCaseError> {
@@ -163,14 +154,11 @@ impl MessageGateway for SmtpGateway {
                     status = ?error.status().map(|code| code.to_string()),
                     "e-mail not sent"
                 );
-                Err(match send_failure(&error) {
-                    Some(failure) => failed(SERVICE, failure),
-                    None => failed(SERVICE, describe(&error)),
-                })
+                Err(failed(SERVICE, describe(&error)))
             }
             Err(_) => {
                 tracing::warn!(service = SERVICE, timeout = true, "e-mail not sent");
-                Err(failed(SERVICE, SendFailure::TimedOut))
+                Err(failed(SERVICE, "timed out"))
             }
         }
     }
@@ -373,9 +361,9 @@ mod tests {
         .unwrap();
 
         let started = std::time::Instant::now();
-        let error = gateway.send(&message()).await.unwrap_err();
+        let result = gateway.send(&message()).await;
 
-        assert_eq!(SendFailure::of(&error), Some(SendFailure::TimedOut));
+        assert!(matches!(result, Err(UseCaseError::Gateway { .. })));
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 
@@ -532,39 +520,6 @@ mod tests {
         assert!(!chain.contains("ana@example.com"));
         assert!(!chain.contains("Recipient address rejected"));
         assert!(chain.contains("SMTP error: permanent, status 554"));
-    }
-
-    #[tokio::test]
-    async fn only_an_address_that_cannot_receive_is_refused_for_good() {
-        for (reply, failure) in [
-            (
-                "550 5.1.1 <ana@example.com>: unknown\r\n",
-                Some(SendFailure::Refused),
-            ),
-            (
-                "551 5.1.6 <ana@example.com>: moved\r\n",
-                Some(SendFailure::Refused),
-            ),
-            (
-                "553 5.1.3 <ana@example.com>: invalid\r\n",
-                Some(SendFailure::Refused),
-            ),
-            ("554 5.7.1 <ana@example.com>: rejected\r\n", None),
-            ("451 4.3.0 <ana@example.com>: later\r\n", None),
-        ] {
-            let address = rejecting_server(reply).await;
-            let gateway = SmtpGateway::build(
-                settings(address.port()),
-                Security::StartTls,
-                Duration::from_secs(5),
-            )
-            .unwrap();
-
-            let error = gateway.send(&message()).await.unwrap_err();
-
-            assert_eq!(SendFailure::of(&error), failure, "{reply}");
-            assert!(!whole_chain(&error).contains("ana@example.com"));
-        }
     }
 
     #[tokio::test]

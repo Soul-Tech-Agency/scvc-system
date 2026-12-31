@@ -109,7 +109,7 @@ pub struct TransactionData {
     amount: i64,
     occurred_on: NaiveDate,
     description: String,
-    /// `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053), `card_refund` (a refund on a credit card) or `credit_return` (a customer's credit given back)
+    /// `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
     #[schema(example = "manual")]
     origin: String,
     #[schema(required = true)]
@@ -143,9 +143,6 @@ pub struct TransactionData {
     /// Only `true`: money of a reversed payment, kept as the customer's credit
     #[serde(skip_serializing_if = "Option::is_none")]
     customer_credit: Option<bool>,
-    /// Only in the list: why a reversed one was reversed; absent without `change_record:read`, and when nobody said
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reversal_reason: Option<String>,
 }
 
 impl TransactionData {
@@ -174,7 +171,6 @@ impl TransactionData {
             created_at: transaction.created_at(),
             deleted_at: transaction.deleted_at(),
             customer_credit: None,
-            reversal_reason: None,
         }
     }
 
@@ -281,16 +277,6 @@ pub struct TransactionListQuery {
     direction: Option<String>,
     category_id: Option<Uuid>,
     planting_id: Option<Uuid>,
-    /// `true`: also the reversed ones (`deleted_at`), which count as zero
-    include_reversed: Option<bool>,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RemoveTransactionBody {
-    /// Why, 10 characters or more. Kept with the transaction and in the history
-    #[schema(required = true, value_type = String, example = "Lançada em duplicidade.")]
-    reason: Option<String>,
 }
 
 #[utoipa::path(
@@ -375,7 +361,6 @@ pub async fn list(
 ) -> Result<Json<TransactionListBody>, UseCaseError> {
     let response =
         ListTransactionsUseCase::new(finance.repositories.clone(), finance.ports.clone())
-            .including_reversed(query.include_reversed.unwrap_or(false))
             .handle(
                 &actor,
                 ListTransactionsRequest {
@@ -394,14 +379,7 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|entry| TransactionData {
-                reversal_reason: entry
-                    .transaction
-                    .reversal_reason()
-                    .filter(|_| response.reads_reasons)
-                    .map(str::to_string),
-                ..TransactionData::new(entry, &response.labels)
-            })
+            .map(|entry| TransactionData::new(entry, &response.labels))
             .collect(),
         meta: response.meta,
         period_balances: response.period_balances.map(|balances| {
@@ -454,15 +432,14 @@ pub async fn get(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The transaction's id")),
-    request_body = RemoveTransactionBody,
     responses(
-        (status = 200, description = "The transaction, reversed (a transfer's, both sides): it counts no more; `balance_after` and the names are null", body = TransactionBody),
-        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The transaction, removed (a transfer's side removes both sides); `balance_after` and the names are null", body = TransactionBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `transaction:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such transaction in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: absent, or fewer than 10 characters; a settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); a customer's credit given back, undone in the credit (`transaction_of_customer_credit`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 422, description = "A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -470,10 +447,8 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    body: Option<ApiJson<RemoveTransactionBody>>,
 ) -> Result<Json<TransactionBody>, UseCaseError> {
     let response = RemoveTransactionUseCase::new(finance.repositories.clone())
-        .explaining(body.and_then(|ApiJson(body)| body.reason))
         .handle(&actor, RemoveTransactionRequest { id })
         .await?;
     Ok(Json(TransactionBody {
@@ -497,7 +472,7 @@ pub async fn remove(
         (status = 403, description = "Missing `transaction:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such transaction in the company, or it was removed; or the new category doesn't exist in the company or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "`version` is not the saved one (a transfer: either side's), or a concurrent write won (`conflict`). Nothing written", body = ErrorBody),
-        (status = 422, description = "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch`", body = ErrorBody),
+        (status = 422, description = "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

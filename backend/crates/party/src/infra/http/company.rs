@@ -230,8 +230,7 @@ fn body(company: &Company, caller: &Caller) -> Json<CompanyBody> {
         (status = 403, description = "The caller is not a confirmed user (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The user no longer exists (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another company has this document (`company_document_in_use`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`), or this user already created 30 companies that aren't removed (`company_limit`)", body = ErrorBody),
-        (status = 429, description = "This user already created 5 companies in the last 24 hours, the removed ones included (`company_day_limit`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

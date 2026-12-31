@@ -13,22 +13,17 @@ pub mod reverse_both_sides;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
-
 use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::credit_card_repository::REFUND_OVER_PURCHASE;
-use crate::application::repositories::traits::sharing_repository::{
-    OfferState, PaymentView, SharingRepository,
-};
+use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, INTERCOMPANY_REFUND_GONE, INTERCOMPANY_SETTLEMENT_GONE, OFFER_GONE, OfferUse,
     PAYMENT_GONE, PAYMENT_REFUNDED, PAYMENT_SETTLED, closed_period_of,
 };
 use crate::application::usecases::card::{check_bills, over_purchase, purchase_has_refund};
-use crate::application::usecases::document::{PAYROLL_LINE, sees_payroll};
 use crate::application::usecases::period_lock::{
     check_undone_accounts, closed_months, first_closed, intercompany_closed, saved_transactions,
 };
@@ -161,33 +156,13 @@ async fn may_refund_now(
     Ok(offer_use)
 }
 
-/// Of these bills, movements and payments, the ones whose description reads `PAYROLL_LINE` to this
-/// caller: of a payroll payment between companies, or of its refund. None to who sees the payroll.
-pub(crate) async fn hidden_payroll(
-    sharing: &dyn SharingRepository,
-    actor: &Actor,
-    ids: &[Uuid],
-) -> Result<HashSet<Uuid>, UseCaseError> {
-    if ids.is_empty() || sees_payroll(actor) {
-        return Ok(HashSet::new());
-    }
-    Ok(sharing
-        .intercompany_payroll(actor.company_id(), ids)
-        .await?)
-}
-
-/// The payments as this caller reads them, with their live refunds.
-async fn shown(
+/// Fills the live refunds of the payments one company reads.
+async fn with_refunds(
     sharing: &Sharing,
-    actor: &Actor,
+    company_id: Uuid,
     mut views: Vec<PaymentView>,
 ) -> Result<Vec<PaymentView>, UseCaseError> {
-    let company_id = actor.company_id();
     let ids: Vec<Uuid> = views.iter().map(|view| view.id).collect();
-    let hidden = hidden_payroll(sharing.repositories.sharing.as_ref(), actor, &ids).await?;
-    for view in views.iter_mut().filter(|view| hidden.contains(&view.id)) {
-        view.description = PAYROLL_LINE.to_string();
-    }
     for refund in sharing
         .repositories
         .sharing

@@ -115,7 +115,6 @@ pub struct Detailed {
     pub duplicates: Vec<ErrorDuplicateTitle>,
     pub title_id: Option<uuid::Uuid>,
     pub contract_id: Option<uuid::Uuid>,
-    pub purchase_id: Option<uuid::Uuid>,
     pub over_contract: Vec<ErrorOverContract>,
 }
 
@@ -135,7 +134,6 @@ impl Detailed {
             duplicates: Vec::new(),
             title_id: None,
             contract_id: None,
-            purchase_id: None,
             over_contract: Vec::new(),
         }
     }
@@ -162,11 +160,6 @@ impl Detailed {
 
     pub fn with_contract(mut self, contract_id: uuid::Uuid) -> Self {
         self.contract_id = Some(contract_id);
-        self
-    }
-
-    pub fn with_purchase(mut self, purchase_id: uuid::Uuid) -> Self {
-        self.purchase_id = Some(purchase_id);
         self
     }
 

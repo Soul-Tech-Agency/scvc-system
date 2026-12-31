@@ -105,6 +105,7 @@ impl Template {
             | Template::ContactChangeCode
             | Template::CompanyPurgeCode
             | Template::CompanyPurgeScheduled
+            | Template::CompanyPurgeCanceled
             | Template::CompanyExportReady
             | Template::CompanyPurgedNotice => None,
             Template::TicketsAwaitingStock
@@ -117,7 +118,6 @@ impl Template {
             | Template::ScaleAutoReversalsSummary
             | Template::CertificateExpiring
             | Template::MemberAdded
-            | Template::CompanyPurgeCanceled
             | Template::WithholdingTaxPaymentChanged
             | Template::AccountPeriodReopened => Some(5),
         }
@@ -237,13 +237,14 @@ mod tests {
     }
 
     #[test]
-    fn a_code_and_a_notice_of_a_scheduled_purge_or_an_export_have_no_daily_limit() {
+    fn a_code_and_a_notice_of_a_purge_or_an_export_have_no_daily_limit() {
         for template in [
             Template::LoginCode,
             Template::SignUpCode,
             Template::ContactChangeCode,
             Template::CompanyPurgeCode,
             Template::CompanyPurgeScheduled,
+            Template::CompanyPurgeCanceled,
             Template::CompanyExportReady,
             Template::CompanyPurgedNotice,
         ] {
@@ -270,7 +271,6 @@ mod tests {
                 ("scale_auto_reversals_summary", 5),
                 ("certificate_expiring", 5),
                 ("member_added", 5),
-                ("company_purge_canceled", 5),
                 ("payment_account_changed", 50),
                 ("withholding_tax_payment_changed", 5),
                 ("account_period_reopened", 5),

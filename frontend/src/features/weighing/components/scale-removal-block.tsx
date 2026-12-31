@@ -18,7 +18,6 @@ import {
   ASK_TO_DECIDE,
   BACK_AT_SCALE,
   CAME_BACK,
-  CONSUMED_GUIDE,
   KEPT_LABEL,
   OUT_OF_STOCK,
   REMOVED_AT_SCALE,
@@ -138,7 +137,6 @@ export function ScaleRemovalBlock({
               removal={removal}
               stockRejection={ticket.stock_rejection}
               monthClosed={REMOVED_IN_CLOSED_MONTH}
-              consumedGuide={canUpdate ? CONSUMED_GUIDE : undefined}
             />
           </div>
         ) : null}

@@ -166,7 +166,7 @@ pub async fn checked_targets(
         if target.payroll {
             require_payroll(actor)?;
         }
-        if target.settlement_reversed && !(refund && target.credited) {
+        if target.settlement_reversed {
             return Err(target_reversed(*link).into());
         }
         if target.settlement_offset && doc_type.is_payment_proof() {
@@ -177,7 +177,7 @@ pub async fn checked_targets(
         }
     }
     if refund {
-        refund_proof::check_targets(&documents.repositories, actor, doc_type, &targets).await?;
+        refund_proof::check_targets(&documents.repositories, actor, doc_type, links).await?;
     }
     Ok(targets)
 }
@@ -256,7 +256,12 @@ impl CreateDocumentUseCase {
         created: bool,
         linked_existing: bool,
     ) -> Result<CreateOutcome, UseCaseError> {
-        let views = self.documents.views(actor, &[document_id]).await?;
+        let views = self
+            .documents
+            .repositories
+            .documents
+            .views(actor.company_id(), &[document_id])
+            .await?;
         // S-1: never answer a Folha-restricted document to a caller without Folha (the same
         // bytes, a replay, or a key held elsewhere).
         if views.iter().any(|view| view.restricted) && !visibility(actor).payroll {
@@ -282,7 +287,12 @@ impl CreateDocumentUseCase {
         permit: &CreatePermit,
         document_id: Uuid,
     ) -> Result<CreateOutcome, UseCaseError> {
-        let views = self.documents.views(actor, &[document_id]).await?;
+        let views = self
+            .documents
+            .repositories
+            .documents
+            .views(actor.company_id(), &[document_id])
+            .await?;
         let refund = permit.form.refund;
         if views.iter().any(|view| view.document.is_refund() != refund) {
             return Err(if refund {
@@ -331,7 +341,9 @@ impl CreateDocumentUseCase {
     async fn holder_name(&self, actor: &Actor, document_id: Uuid) -> Result<String, UseCaseError> {
         let view = self
             .documents
-            .views(actor, &[document_id])
+            .repositories
+            .documents
+            .views(actor.company_id(), &[document_id])
             .await?
             .into_iter()
             .next()
@@ -360,12 +372,11 @@ impl CreateDocumentUseCase {
             .invoice()
             .and_then(|fields| fields.signature)
             .is_some_and(|signature| signature.is_verified());
-        let hidden_partners = self.documents.hidden_partners(actor).await?;
         let holder = self
             .documents
             .repositories
             .documents
-            .by_access_key(company_id, &key, &hidden_partners)
+            .by_access_key(company_id, &key)
             .await?;
         let fiscal = self
             .documents
@@ -500,7 +511,9 @@ impl CreateDocumentUseCase {
     ) -> Result<CreateOutcome, UseCaseError> {
         let view = self
             .documents
-            .views(actor, &[document_id])
+            .repositories
+            .documents
+            .views(actor.company_id(), &[document_id])
             .await?
             .into_iter()
             .next()
@@ -618,7 +631,6 @@ impl CreateDocumentUseCase {
         {
             return self.replayed(actor, found, &hash).await;
         }
-        let hidden_partners = self.documents.hidden_partners(actor).await?;
         if let Some(existing) = self
             .documents
             .repositories
@@ -628,7 +640,6 @@ impl CreateDocumentUseCase {
                 &stored.sha256,
                 &form.links,
                 visibility(actor).payroll,
-                &hidden_partners,
             )
             .await?
         {
@@ -694,14 +705,9 @@ impl CreateDocumentUseCase {
                         },
                     )
                     .await?;
-                let (duplicates, restricted_count) = duplicate_report(
-                    &self.documents,
-                    company_id,
-                    visibility(actor),
-                    &hidden_partners,
-                    &matches,
-                )
-                .await?;
+                let (duplicates, restricted_count) =
+                    duplicate_report(&self.documents, company_id, visibility(actor), &matches)
+                        .await?;
                 if !duplicates.is_empty() || restricted_count > 0 {
                     return Ok(CreateOutcome::PossibleDuplicate {
                         duplicates,
@@ -762,7 +768,6 @@ impl CreateDocumentUseCase {
                 satellite: satellite.clone(),
                 links,
                 see_restricted: visibility(actor).payroll,
-                hidden_partners: hidden_partners.clone(),
             };
             match self
                 .documents

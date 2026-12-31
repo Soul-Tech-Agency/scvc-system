@@ -42,7 +42,7 @@ impl PurgeMemberUseCase {
             return Err(UseCaseError::NotFound("member"));
         }
 
-        let member = company.purge_member(request.id, Utc::now())?;
+        let member = company.purge_member(request.id)?;
         let action = ActionPerformed::new(actor, "party.member.purge", "member", member.id())
             .before(member_json(&member))
             .subject_ids([member.user_id()]);
@@ -167,32 +167,6 @@ mod tests {
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "last_owner",
-                ..
-            }))
-        ));
-        assert!(repository.actions().is_empty());
-        assert!(repository.events().is_empty());
-    }
-
-    #[tokio::test]
-    async fn who_created_the_company_is_not_purged_on_its_first_day() {
-        let (owner_id, mut company, _, _) = setup();
-        let second = Uuid::now_v7();
-        company
-            .add_member(second, Role::Owner, BTreeSet::new())
-            .unwrap();
-        let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
-        let creator = company.active_member_of(owner_id).unwrap().id();
-
-        assert!(matches!(
-            PurgeMemberUseCase::new(repository.clone())
-                .handle(
-                    &owner_of(&company, second),
-                    PurgeMemberRequest { id: creator }
-                )
-                .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "company_too_recent",
                 ..
             }))
         ));

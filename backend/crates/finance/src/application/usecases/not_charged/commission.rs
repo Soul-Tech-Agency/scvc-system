@@ -1,5 +1,5 @@
 //! The broker's commission of a sale's bill, chosen at the "Não cobrar" (ADR 0042 amendment
-//! A12.2, A12.7): left as it is, or taken back whole. And the commissions a broker forgives.
+//! A12.2, A12.7): left as it is, or taken back whole.
 use std::collections::HashMap;
 
 use shared_kernel::UseCaseError;
@@ -9,8 +9,7 @@ use super::token::CommissionBinding;
 use crate::application::usecases::brokerage::{Book, books_of_deliveries, take_back};
 use crate::application::usecases::commercial::allocation_commission_origins;
 use crate::application::usecases::{Repositories, invalid};
-use crate::enterprise::entities::commission::{CommissionMark, paid_shares, settled_of_live};
-use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::commission::paid_shares;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
@@ -78,55 +77,6 @@ async fn origins_of(
     })
 }
 
-/// What a "Perdoado pelo credor" of a broker's bill closes of each of his commissions, the oldest
-/// first, as a payment does. Kept because it can't be told later: with one of them undone, what he
-/// got in money is asked back, and what he forgave isn't.
-pub async fn forgiven_marks(
-    repositories: &Repositories,
-    title: &Title,
-    settlements: &[Settlement],
-) -> Result<Vec<CommissionMark>, UseCaseError> {
-    let TitleOrigin::Brokerage(brokerage_id) = title.origin() else {
-        return Ok(Vec::new());
-    };
-    let company_id = title.company_id();
-    let commissions = repositories
-        .commissions
-        .of_brokerages(company_id, &[brokerage_id])
-        .await?;
-    let marks = repositories
-        .commissions
-        .paid_marks(company_id, &[brokerage_id])
-        .await?;
-    let shares = |settled: i64| {
-        paid_shares(
-            &commissions,
-            &HashMap::from([(brokerage_id, settled)]),
-            &marks,
-        )
-    };
-    let mut settled = settled_of_live(title, &commissions);
-    let mut before = shares(settled);
-    let mut forgiven = Vec::new();
-    for settlement in settlements {
-        settled += settlement.amount();
-        let after = shares(settled);
-        forgiven.extend(commissions.iter().filter_map(|commission| {
-            let share =
-                |of: &HashMap<Uuid, i64>| of.get(&commission.id()).copied().unwrap_or_default();
-            let amount = share(&after) - share(&before);
-            (amount > 0).then(|| CommissionMark {
-                company_id,
-                settlement_id: settlement.id(),
-                commission_id: commission.id(),
-                amount,
-            })
-        }));
-        before = after;
-    }
-    Ok(forgiven)
-}
-
 /// Reads the bill's live commission and, with `cause`, takes it back in the books, writing nothing.
 pub async fn commission_of(
     repositories: &Repositories,
@@ -149,13 +99,7 @@ pub async fn commission_of(
         .await?;
     let settled: HashMap<Uuid, i64> = books
         .iter()
-        .filter_map(|book| {
-            let bill = book.payable()?;
-            Some((
-                book.brokerage().id(),
-                settled_of_live(bill, book.commissions()),
-            ))
-        })
+        .map(|book| (book.brokerage().id(), book.paid()))
         .collect();
     let mut found = TitleCommission::default();
     for book in &books {
@@ -190,7 +134,7 @@ pub async fn commission_of(
                 .map(|payable| (payable.id(), payable.amount(), payable.settled()))
         })
         .collect();
-    take_back(repositories, &mut books, &origins, Some(cause)).await?;
+    take_back(repositories, company_id, &mut books, &origins, Some(cause)).await?;
     for book in &mut books {
         book.reconcile()?;
     }

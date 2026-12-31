@@ -25,36 +25,27 @@ import { AttachSuccess } from "./attach-success";
 
 type Blocked = { kind: "forbidden" | "gone"; message: string; attached: string[] };
 
-function CompanyLine({ name, loading }: { name: string | null; loading: boolean }) {
+function CompanyLine({ name }: { name: string | null }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {name ? <p className="text-sm font-medium">{`Empresa: ${name}`}</p> : null}
-      {loading ? (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {name ? (
+        <p className="text-sm font-medium">{`Empresa: ${name}`}</p>
+      ) : (
         <div role="status" aria-busy="true">
           <span className="sr-only">Carregando…</span>
           <Skeleton className="h-5 w-40" />
         </div>
-      ) : null}
-      <div className="ml-auto">
-        <GoToSystem variant="ghost" />
-      </div>
+      )}
+      <GoToSystem variant="ghost" />
     </div>
   );
 }
 
-function Frame({
-  company,
-  loading = false,
-  children,
-}: {
-  company: string | null;
-  loading?: boolean;
-  children: React.ReactNode;
-}) {
+function Frame({ company, children }: { company: string | null; children: React.ReactNode }) {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
       <DocumentTitle title={company ? `Anexar · ${company}` : "Anexar"} />
-      <CompanyLine name={company} loading={loading} />
+      <CompanyLine name={company} />
       {children}
     </div>
   );
@@ -108,7 +99,7 @@ function AttachContent({ link }: { link: AttachLink }) {
   }
   if (!list) {
     return (
-      <Frame company={null} loading>
+      <Frame company={null}>
         <LoadingState rows={3} mobileRows={3} />
       </Frame>
     );

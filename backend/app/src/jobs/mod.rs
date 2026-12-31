@@ -14,7 +14,6 @@ mod invoice_import_expiry;
 mod invoice_import_zips;
 mod notes_in_processing;
 mod request_keys;
-mod routine_runs;
 mod run_pool;
 mod salary_launch;
 mod scale_auto_reversal_summaries;
@@ -25,7 +24,6 @@ mod stream_watch;
 mod ticket_alerts;
 mod ticket_reposts;
 mod ticket_stock;
-mod time_clock_invitations;
 mod unconfirmed_users;
 #[cfg(test)]
 mod unfinished_runs_tests;
@@ -300,12 +298,10 @@ pub fn all(
         expired_documents::job(gateways.file_storage.clone()),
         expired_statements::job(),
         upload_sessions::job(gateways.file_storage.clone()),
-        routine_runs::job(),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
         employee_terminations::daily(chrono::Utc::now()),
         employee_terminations::at_startup(),
-        time_clock_invitations::job(),
     ];
     if cameras_enabled {
         jobs.push(stream_event_cleanup::job(chrono::Utc::now()));
@@ -593,7 +589,6 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
-            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         }
     }
 
@@ -634,12 +629,10 @@ mod tests {
                 ("expired_documents", DAY),
                 ("expired_statements", DAY),
                 ("upload_sessions", 5 * MINUTE),
-                ("routine_runs", 15 * MINUTE),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
                 ("employee_terminations", DAY),
                 ("employee_terminations_startup", DAY),
-                ("time_clock_invitations", DAY),
                 ("stream_event_cleanup", DAY),
             ]
         );
@@ -882,7 +875,6 @@ mod tests {
                 "scale_removals",
                 "ticket_alerts",
                 "scheduled_company_purges",
-                "routine_runs",
                 "employee_terminations",
                 "employee_terminations_startup",
             ]

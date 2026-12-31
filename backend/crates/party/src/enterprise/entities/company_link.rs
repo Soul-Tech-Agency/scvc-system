@@ -5,7 +5,6 @@ use uuid::Uuid;
 
 use super::company::Company;
 use super::partner::Partner;
-use super::partner_document::PartnerDocument;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanyLink {
@@ -37,20 +36,16 @@ impl CompanyLink {
         Ok(())
     }
 
-    /// `documents` are the partner's active fiscal documents: any of them may be the farm's.
     pub fn new(
         farm: &Company,
         grain_merchant: &Company,
         partner: &Partner,
-        documents: &[PartnerDocument],
         created_by: Uuid,
     ) -> Result<Self, DomainError> {
         Self::check_kinds(farm, grain_merchant)?;
-        let is_the_farm = partner.document() == Some(farm.document())
-            || documents
-                .iter()
-                .any(|document| document.document() == farm.document());
-        if partner.company_id() != grain_merchant.id() || !is_the_farm {
+        if partner.company_id() != grain_merchant.id()
+            || partner.document() != Some(farm.document())
+        {
             return Err(DomainError::Rule {
                 code: "link_partner_not_company",
                 message: "O cadastro escolhido na cerealista não tem o documento da fazenda."
@@ -110,7 +105,6 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::partner;
-    use crate::enterprise::entities::partner_document::DocumentFields;
 
     fn company(kind: CompanyKind, document: &str) -> Company {
         Company::new(
@@ -143,7 +137,7 @@ mod tests {
         let record = partner(merchant.id(), "Fazenda", "529.982.247-25");
         let user_id = Uuid::now_v7();
 
-        let link = CompanyLink::new(&farm, &merchant, &record, &[], user_id).unwrap();
+        let link = CompanyLink::new(&farm, &merchant, &record, user_id).unwrap();
 
         assert_eq!(link.farm_company_id(), farm.id());
         assert_eq!(link.grain_merchant_company_id(), merchant.id());
@@ -152,50 +146,12 @@ mod tests {
     }
 
     #[test]
-    fn links_a_farm_by_any_of_the_partners_cnpjs() {
-        let farm = company(CompanyKind::Farm, "11444777000242");
-        let merchant = grain_merchant();
-        let mut record = partner(merchant.id(), "Fazenda", "11444777000161");
-        record.change_document(None, None).unwrap();
-        let documents = ["11444777000161", "11444777000242"].map(|document| {
-            PartnerDocument::new(
-                merchant.id(),
-                record.id(),
-                DocumentFields {
-                    unit_name: None,
-                    document: Document::new(document).unwrap(),
-                    state_registration: None,
-                    address: None,
-                },
-            )
-        });
-
-        assert!(CompanyLink::new(&farm, &merchant, &record, &documents, Uuid::now_v7()).is_ok());
-        assert_eq!(
-            code_of(CompanyLink::new(
-                &farm,
-                &merchant,
-                &record,
-                &documents[..1],
-                Uuid::now_v7()
-            )),
-            "link_partner_not_company"
-        );
-    }
-
-    #[test]
     fn refuses_a_partner_whose_document_is_not_the_farms() {
         let (farm, merchant) = (farm(), grain_merchant());
         let record = partner(merchant.id(), "Outro", "11144477735");
 
         assert_eq!(
-            code_of(CompanyLink::new(
-                &farm,
-                &merchant,
-                &record,
-                &[],
-                Uuid::now_v7()
-            )),
+            code_of(CompanyLink::new(&farm, &merchant, &record, Uuid::now_v7())),
             "link_partner_not_company"
         );
     }
@@ -207,13 +163,7 @@ mod tests {
         record.change_document(None, None).unwrap();
 
         assert_eq!(
-            code_of(CompanyLink::new(
-                &farm,
-                &merchant,
-                &record,
-                &[],
-                Uuid::now_v7()
-            )),
+            code_of(CompanyLink::new(&farm, &merchant, &record, Uuid::now_v7())),
             "link_partner_not_company"
         );
     }
@@ -224,13 +174,7 @@ mod tests {
         let record = partner(Uuid::now_v7(), "Fazenda", "52998224725");
 
         assert_eq!(
-            code_of(CompanyLink::new(
-                &farm,
-                &merchant,
-                &record,
-                &[],
-                Uuid::now_v7()
-            )),
+            code_of(CompanyLink::new(&farm, &merchant, &record, Uuid::now_v7())),
             "link_partner_not_company"
         );
     }
@@ -247,7 +191,6 @@ mod tests {
                 &other_merchant,
                 &merchant,
                 &record,
-                &[],
                 Uuid::now_v7()
             )),
             "invalid_company_kind"
@@ -257,7 +200,6 @@ mod tests {
                 &farm(),
                 &other_farm,
                 &record,
-                &[],
                 Uuid::now_v7()
             )),
             "invalid_company_kind"

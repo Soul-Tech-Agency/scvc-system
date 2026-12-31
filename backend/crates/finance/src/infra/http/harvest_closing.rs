@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, ValueLeftData};
+use super::common::FinanceState;
 use crate::application::usecases::harvest_closing::close::{
     CloseHarvestRequest, CloseHarvestUseCase,
 };
@@ -19,7 +19,7 @@ use crate::application::usecases::harvest_closing::list::{
     ListHarvestClosingsRequest, ListHarvestClosingsUseCase,
 };
 use crate::application::usecases::harvest_closing::preview::{
-    OutsideStock, PreviewHarvestClosingRequest, PreviewHarvestClosingUseCase,
+    PreviewHarvestClosingRequest, PreviewHarvestClosingUseCase,
 };
 use crate::application::usecases::harvest_closing::reopen::{
     ReopenHarvestClosingRequest, ReopenHarvestClosingUseCase,
@@ -27,8 +27,8 @@ use crate::application::usecases::harvest_closing::reopen::{
 use crate::application::usecases::harvest_closing::{
     ClosingInput, ClosingOwnerView, ClosingProductView, ClosingTicketView, ClosingView,
 };
-use crate::enterprise::entities::harvest_closing::{ClosingOwner, RefusedLoad};
-use crate::enterprise::value_objects::owner_group::{OwnerGroup, is_owing};
+use crate::enterprise::entities::harvest_closing::RefusedLoad;
+use crate::enterprise::value_objects::owner_group::OwnerGroup;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ClosingOwnerData {
@@ -126,7 +126,7 @@ pub struct ClosingProductData {
     surplus_movement_id: Option<Uuid>,
     #[schema(required = true)]
     surplus_rejection_code: Option<String>,
-    /// Grams beyond the stock short of an entry; `null` when they are sobra técnica.
+    /// Grams short of an entry; `null` for a grain with sobra técnica.
     #[schema(required = true, example = 5_799_000)]
     missing_quantity: Option<i64>,
     #[schema(required = true)]
@@ -142,6 +142,23 @@ pub struct ClosingProductData {
     tickets: Vec<ClosingTicketData>,
 }
 
+#[derive(Clone, Copy)]
+enum Sign {
+    Positive,
+    Negative,
+    Any,
+}
+
+impl Sign {
+    fn keeps(self, quantity: i64) -> bool {
+        match self {
+            Self::Positive => quantity > 0,
+            Self::Negative => quantity < 0,
+            Self::Any => true,
+        }
+    }
+}
+
 impl ClosingProductData {
     fn new(view: &ClosingProductView, closing: &ClosingView) -> Self {
         let product = &view.product;
@@ -154,18 +171,18 @@ impl ClosingProductData {
                 .map(Into::into)
                 .collect()
         });
-        let total = |counts: &dyn Fn(&ClosingOwner) -> bool| {
+        let total = |group: Option<OwnerGroup>, sign: Sign| {
             closing.owners.as_ref().map(|owners| {
                 owners
                     .iter()
-                    .map(|owner| &owner.owner)
-                    .filter(|owner| owner.product_id == product.product_id && counts(owner))
-                    .map(|owner| owner.quantity)
-                    .sum::<i64>()
+                    .filter(|owner| {
+                        owner.owner.product_id == product.product_id
+                            && group.is_none_or(|group| owner.owner.group == group)
+                            && sign.keeps(owner.owner.quantity)
+                    })
+                    .map(|owner| owner.owner.quantity)
+                    .sum()
             })
-        };
-        let group_total = |group: OwnerGroup| {
-            total(&|owner| owner.group == group && !is_owing(owner.owner_id, owner.quantity))
         };
         Self {
             product_id: product.product_id,
@@ -192,10 +209,10 @@ impl ClosingProductData {
             surplus_rejection_code: surplus.rejection_code.clone(),
             missing_quantity: product.missing_quantity,
             owners,
-            house_total: group_total(OwnerGroup::House),
-            third_party_total: group_total(OwnerGroup::ThirdParty),
-            owing_total: total(&|owner| is_owing(owner.owner_id, owner.quantity)),
-            silo_total: total(&|_| true),
+            house_total: total(Some(OwnerGroup::House), Sign::Positive),
+            third_party_total: total(Some(OwnerGroup::ThirdParty), Sign::Positive),
+            owing_total: total(None, Sign::Negative),
+            silo_total: total(None, Sign::Any),
             tickets: closing
                 .tickets
                 .iter()
@@ -226,9 +243,8 @@ fn totals(view: &ClosingView) -> ClosingTotals {
         owing_total: view.owners.as_ref().map(|owners| {
             owners
                 .iter()
-                .map(|owner| &owner.owner)
-                .filter(|owner| is_owing(owner.owner_id, owner.quantity))
-                .map(|owner| owner.quantity)
+                .map(|owner| owner.owner.quantity)
+                .filter(|quantity| *quantity < 0)
                 .sum()
         }),
         silo_total: view
@@ -252,8 +268,6 @@ pub struct HarvestClosingData {
     #[schema(example = "closed")]
     status: String,
     partial: bool,
-    /// Something entered or left the harvest's stock after this closing in force
-    outdated: bool,
     closed_at: DateTime<Utc>,
     closed_by: Uuid,
     #[schema(required = true, example = "Magno Antonio Moreira Lemos")]
@@ -283,7 +297,6 @@ impl From<&ClosingView> for HarvestClosingData {
             harvest_ends_on: view.harvest_ends_on,
             status: closing.status().as_str().to_string(),
             partial: closing.partial(),
-            outdated: view.outdated,
             closed_at: closing.closed_at(),
             closed_by: closing.closed_by(),
             closed_by_name: view.closed_by_name.clone(),
@@ -303,29 +316,6 @@ impl From<&ClosingView> for HarvestClosingData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct OutsideStockData {
-    #[schema(required = true)]
-    harvest_id: Option<Uuid>,
-    #[schema(required = true, example = "Soja 2024/25")]
-    harvest_name: Option<String>,
-    #[schema(example = 6_000_000)]
-    quantity: i64,
-    /// Sem safra, or in a harvest that started before this one
-    earlier: bool,
-}
-
-impl From<&OutsideStock> for OutsideStockData {
-    fn from(stock: &OutsideStock) -> Self {
-        Self {
-            harvest_id: stock.harvest.as_ref().map(|harvest| harvest.id),
-            harvest_name: stock.harvest.as_ref().map(|harvest| harvest.name.clone()),
-            quantity: stock.quantity,
-            earlier: stock.earlier,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
 pub struct PreviewProductData {
     #[serde(flatten)]
     product: ClosingProductData,
@@ -333,11 +323,6 @@ pub struct PreviewProductData {
     board_price_id: Option<Uuid>,
     #[schema(required = true, example = 12_000)]
     price_per_sack: Option<i64>,
-    /// The company's grain of the product that this harvest's account doesn't use: sem safra, or in another harvest already started; `null` without `stock_balance:read`
-    #[schema(required = true)]
-    outside_stock: Option<Vec<OutsideStockData>>,
-    to_deliver_by_value: ValueLeftData,
-    to_receive_by_value: ValueLeftData,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -354,9 +339,6 @@ pub struct HarvestClosingPreviewData {
     /// The refused tickets left out: each may redo one deleted at the scale and not reviewed yet
     #[schema(example = 0)]
     tickets_in_review: usize,
-    /// The harvest's tickets typed by hand that wait for approval: a closing goes without them
-    #[schema(example = 0)]
-    tickets_awaiting_approval: i64,
     totals: ClosingTotals,
     #[schema(required = true, example = 6_059_800)]
     total_result: Option<i64>,
@@ -399,10 +381,6 @@ pub struct HarvestClosingListQuery {
 #[serde(deny_unknown_fields)]
 pub struct ClosingProductBody {
     product_id: Uuid,
-    #[schema(example = "missing_entry")]
-    beyond_stock: Option<String>,
-    #[schema(example = 20_799_000)]
-    beyond_stock_quantity: Option<i64>,
     #[schema(example = 12_000)]
     surplus_price_per_sack: Option<i64>,
     #[serde(default)]
@@ -433,7 +411,7 @@ pub struct ReopenHarvestClosingBody {
     security(("session" = []), ("integration_key" = [])),
     params(HarvestClosingPreviewQuery),
     responses(
-        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product, the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, sent to close as `beyond_stock_quantity`, less the tickets left out. `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, or `null`. `to_deliver_by_value` and `to_receive_by_value` are what the open contracts by value still lack, in no quantity. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, money in cents", body = HarvestClosingPreviewBody),
+        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. Soybean has no sobra: `missing_quantity` is what lacks an entry. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents", body = HarvestClosingPreviewBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
@@ -457,19 +435,6 @@ pub async fn preview(
             )
             .await?;
     let view = &response.data;
-    let undecided = view
-        .closing
-        .products()
-        .iter()
-        .any(|product| product.missing_quantity > Some(0));
-    let total_result = view.closing.total_result().filter(|_| !undecided);
-    let position_of = |product: &ClosingProductView| {
-        response
-            .positions
-            .get(&product.product.product_id)
-            .copied()
-            .unwrap_or_default()
-    };
     Ok(Json(HarvestClosingPreviewBody {
         data: HarvestClosingPreviewData {
             harvest_id: view.closing.harvest_id(),
@@ -487,25 +452,11 @@ pub async fn preview(
                         .board_price
                         .as_ref()
                         .map(|lousa| lousa.price_per_sack()),
-                    outside_stock: response.outside_stock.as_ref().map(|outside| {
-                        outside
-                            .get(&product.product.product_id)
-                            .into_iter()
-                            .flatten()
-                            .map(OutsideStockData::from)
-                            .collect()
-                    }),
-                    to_deliver_by_value: position_of(product).to_deliver_by_value.into(),
-                    to_receive_by_value: position_of(product).to_receive_by_value.into(),
                 })
                 .collect(),
             tickets_in_review: response.tickets_in_review,
-            tickets_awaiting_approval: response.tickets_awaiting_approval,
-            totals: ClosingTotals {
-                total_result,
-                ..totals(view)
-            },
-            total_result,
+            totals: totals(view),
+            total_result: view.closing.total_result(),
         },
     }))
 }
@@ -518,13 +469,13 @@ pub async fn preview(
     security(("session" = []), ("integration_key" = [])),
     request_body = CloseHarvestBody,
     responses(
-        (status = 201, description = "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with grain beyond the stock (the preview's `missing_quantity`), of any kind of grain, `beyond_stock`: `technical_surplus`, the owner only, with its `surplus_price_per_sack`; or `missing_entry`, which records no sobra and leaves its loads refused, with `missing_quantity`. With it goes `beyond_stock_quantity`, the grams beyond the stock seen before closing, the loads left out not counted (absent, 0). It also carries the proposed tickets left out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras", body = HarvestClosingBody),
+        (status = 201, description = "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). Soybean's loads stay refused while `missing_quantity` is above 0. `status` `closed`; `total_result` adds the gross results and the sobras", body = HarvestClosingBody),
         (status = 400, description = "Malformed body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `harvest_closing:create`, or `technical_surplus` from someone who isn't an owner (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such harvest in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another closing of the harvest was saved at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The harvest has a closing in force (`harvest_already_closed`); grain beyond the stock without `beyond_stock` or with another value (`invalid`, field `products.<index>.beyond_stock`, or `products` when the product wasn't sent); a `beyond_stock_quantity` that isn't what the server computes now (`invalid`, field `products.<index>.beyond_stock`: read the preview again), nothing saved; a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`)", body = ErrorBody),
+        (status = 422, description = "The harvest has a closing in force (`harvest_already_closed`); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -543,8 +494,6 @@ pub async fn close(
                     .into_iter()
                     .map(|product| ClosingInput {
                         product_id: product.product_id,
-                        beyond_stock: product.beyond_stock,
-                        beyond_stock_quantity: product.beyond_stock_quantity,
                         surplus_price_per_sack: product.surplus_price_per_sack,
                         excluded_ticket_ids: product.excluded_ticket_ids,
                     })

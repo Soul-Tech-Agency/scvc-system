@@ -108,31 +108,6 @@ describe("CompanyCreateForm", () => {
     expect(field("CPF ou CNPJ")).toHaveAccessibleDescription("Já existe uma companhia com este CPF ou CNPJ.");
   });
 
-  it.each([
-    [429, "company_day_limit", "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo mais tarde."],
-    [
-      422,
-      "company_limit",
-      "Cada pessoa cria no máximo 30 companhias, sem contar as removidas. Remova uma que não usa mais para criar outra.",
-    ],
-  ] as const)("says the limit at the top, with the focus on it, and keeps what was typed (%i %s)", async (status, code, message) => {
-    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
-    api();
-    server.use(http.post("/companies", ({ response }) => response(status).json(errorBody(code, message))));
-    renderWithProviders(<CompanyCreateForm returnPath={null} />);
-
-    await fillValid();
-    await userEvent.click(screen.getByRole("button", { name: "Criar companhia" }));
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(message);
-    await waitFor(() => expect(alert).toHaveFocus());
-    expect(field("Nome da companhia")).toHaveValue("Fazenda Santa Luzia");
-    expect(field("CPF ou CNPJ")).toHaveValue("529.982.247-25");
-    expect(screen.getByRole("radio", { name: "Fazenda" })).toBeChecked();
-    expect(error).not.toHaveBeenCalled();
-  });
-
   it("shows a network failure in an alert and a 403 in a toast", async () => {
     const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
     api();

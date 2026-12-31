@@ -34,12 +34,12 @@ pub struct ListContractsUseCase {
 
 fn open_filter(status: Option<&str>) -> Result<Option<bool>, DomainError> {
     match status.filter(|status| !status.is_empty()) {
-        None | Some("removed") => Ok(None),
+        None => Ok(None),
         Some("open") => Ok(Some(true)),
         Some("closed") => Ok(Some(false)),
         Some(_) => Err(DomainError::Invalid {
             field: "status",
-            message: "Situação inválida: use open, closed ou removed.".to_string(),
+            message: "Situação inválida: use open ou closed.".to_string(),
         }),
     }
 }
@@ -99,7 +99,6 @@ impl ContractFilterInput {
             broker_id: self.broker_id,
             signed: signed_filter(self.signed.as_deref())?,
             complete: complete_filter(self.complete.as_deref())?,
-            removed: self.status.as_deref() == Some("removed"),
         })
     }
 }
@@ -159,9 +158,6 @@ impl ListContractsUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::contract::remove::{
-        RemoveContractRequest, RemoveContractUseCase,
-    };
     use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::application::usecases::quality_standard::testing::{
         maximum, seed_contract_items, soybean_standard,
@@ -457,53 +453,6 @@ mod tests {
     fn sorted(mut ids: Vec<Uuid>) -> Vec<Uuid> {
         ids.sort();
         ids
-    }
-
-    #[tokio::test]
-    async fn the_removed_ones_come_only_when_asked_the_latest_removal_first() {
-        let kit = Kit::new();
-        let live = fixed(&kit, ContractKind::Sale, 6_500);
-        let older = fixed(&kit, ContractKind::Sale, 6_500);
-        let newer = fixed(&kit, ContractKind::Purchase, 6_000);
-        for contract in [&newer, &older] {
-            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    RemoveContractRequest {
-                        id: contract.id(),
-                        reason: Some("Digitado duas vezes".to_string()),
-                    },
-                )
-                .await
-                .unwrap();
-        }
-        let listed = async |status: Option<&str>| {
-            let request = ListContractsRequest {
-                status: status.map(str::to_string),
-                ..request()
-            };
-            ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.member(&["contract:read"]), request)
-                .await
-                .unwrap()
-        };
-        let ids = |listed: &ListContractsResponse| -> Vec<Uuid> {
-            listed.data.iter().map(|view| view.contract.id()).collect()
-        };
-
-        let removed = listed(Some("removed")).await;
-
-        assert_eq!(ids(&removed), [older.id(), newer.id()]);
-        assert_eq!(removed.meta.total, 2);
-        assert_eq!(
-            removed.data[0]
-                .removal
-                .as_ref()
-                .and_then(|removal| removal.reason.as_deref()),
-            Some("Digitado duas vezes")
-        );
-        assert_eq!(ids(&listed(None).await), [live.id()]);
-        assert_eq!(ids(&listed(Some("open")).await), [live.id()]);
     }
 
     #[tokio::test]

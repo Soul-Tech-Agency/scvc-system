@@ -1,6 +1,6 @@
 # The farm's balance at the cerealista
 
-**Status:** built (slices 1 and 2) · **Modules:** `party` (the link between companies), `inventory` (the partner's grain balance read from the other company), `finance` (the farm's harvest position), frontend · **Company kinds:** the link joins a `Farm` and a `GrainMerchant` · **Backlog:** #61; the link also serves #50 · Rules: [party, company links](../../backend/crates/party/docs/company-links.md), [finance, the farm's harvest position](../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [inventory, transfer between companies](../../backend/crates/inventory/docs/transfers-and-reversals.md#transfer-between-companies), [farm-vs-grain-merchant](farm-vs-grain-merchant.md)
+**Status:** ready (slice 1; slice 2 after slice 1 and #58 slice 2) · **Modules:** `party` (the link between companies), `inventory` (the partner's grain balance read from the other company), `finance` (the farm's harvest position), frontend · **Company kinds:** the link joins a `Farm` and a `GrainMerchant` · **Backlog:** #61; the link also serves #50 · Rules: [party, company links](../../backend/crates/party/docs/company-links.md), [finance, the farm's harvest position](../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [inventory, transfer between companies](../../backend/crates/inventory/docs/transfers-and-reversals.md#transfer-between-companies), [farm-vs-grain-merchant](farm-vs-grain-merchant.md)
 
 ## Problem
 
@@ -30,8 +30,8 @@ A farm stores its grain at a cerealista, where the farm is a partner (a producer
 
 | Slice | What | Status | Depends on |
 |---|---|---|---|
-| 1 | The link: create, list, remove, audit (AC-1 to AC-8) | built | the designer's screen (where the owner manages links) |
-| 2 | The balance in the farm's harvest position (AC-9 to AC-15) | built | slice 1; #58 slice 2 (the farm's harvest position) |
+| 1 | The link: create, list, remove, audit (AC-1 to AC-8) | ready | the designer's screen (where the owner manages links) |
+| 2 | The balance in the farm's harvest position (AC-9 to AC-15) | ready after slice 1 | slice 1; #58 slice 2 (the farm's harvest position) |
 
 ## Acceptance criteria
 
@@ -43,22 +43,22 @@ A farm stores its grain at a cerealista, where the farm is a partner (a producer
 - **AC-4** Given F is not a `Farm` or C is not a `GrainMerchant`, then 422 `invalid_company_kind` ("O vínculo liga uma fazenda a uma cerealista.").
 - **AC-5** Given F already linked to C, then a second link between them answers 409 `company_link_exists` ("Esta fazenda já está vinculada a esta cerealista."); F linked to cerealista D too is allowed.
 - **AC-6** Given a link, when the owner of F or of C removes it, then reads through it stop at once, audited in both companies.
-- **AC-7** Given P removed in C, then the link stays but reads show "O cadastro da fazenda na cerealista foi removido."; given P's document is no longer F's, then they show "O cadastro da fazenda nesta cerealista está com outro documento." (default, told to the user on 2026-12-31); given P purged, or F or C purged, then the link is deleted.
+- **AC-7** Given P removed in C, then the link stays but reads show "O cadastro da fazenda na cerealista foi removido."; given P purged, or F or C purged, then the link is deleted.
 - **AC-8** Given a member of F only, then they see that F is linked to C by C's name, and nothing of C's data.
 
 ### Slice 2: the balance in the farm's harvest position
 
 - **AC-9** Given F's safra "Soja 2025/26" (soja, 1ª safra, 01/09/2025 to 31/08/2026) and C's harvest "Soja 25/26" (soja, 1ª safra, overlapping dates), and P's balance in C of C's soja products in it of 3.000.000 kg, when a member of both opens F's "Posição da safra", then it shows "Saldo na cerealista" 50.000 sacas, with C's name and harvest name ([The farm's harvest position](../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position)).
-- **AC-10** Given the reader is a member of F but not of C, or lacks the permission in C, then the block reads "Para ver o saldo em {cerealista}, peça acesso ao dono." and the rest of the position shows.
+- **AC-10** Given the reader is a member of F but not of C, or lacks the permission in C, then the block reads "Para ver o saldo na {cerealista}, peça acesso a ela ao dono." and the rest of the position shows.
 - **AC-11** Given F has no link, then the block reads "Vincule a fazenda ao cadastro dela na cerealista para ver o saldo." (only to F's owner; hidden for other members).
 - **AC-12** Given F linked to C (50.000 sacas) and D (10.000 sacas), then one line each and the total, 60.000 sacas.
-- **AC-13** Given C has no harvest matching F's safra, then C's line reads "Sem safra correspondente em {cerealista}." with 0 counted.
+- **AC-13** Given C has no harvest matching F's safra, then C's line reads "Sem safra correspondente na {cerealista}." with 0 counted.
 - **AC-14** Given the read, then only P's balance crosses: no other partner, no movement, ticket, price, or value of C; nothing is written in either company.
 - **AC-15** Given sacas, then the balance is in sacas of 60 kg from the final weight, as the rest of the position, rounded on screen only.
 
 ## Out of scope
 
-- #50 itself (the colheitas read from C's tickets): it reuses this link, and was built later ([harvest records](../../../backend/crates/farming/docs/harvest-records.md)).
+- #50 itself (the colheitas read from C's tickets): it reuses this link later.
 - The farm moving or selling grain at C from F's company.
 - A link between two farms, or two cerealistas.
 - Enforcing the farm's screens in the API (#59).

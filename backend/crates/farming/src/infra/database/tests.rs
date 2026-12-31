@@ -426,7 +426,7 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     )));
     assert!(text(5).contains(
         "Id;Id do plantio;Data da colheita;Peso líquido (kg);Peso final (kg);Id do destino;\
-         Código do ticket;Observação;Criada em;Removida em\r\n"
+         Código do ticket;Observação;Criada em;Removida em;Id do ticket na cerealista"
     ));
     assert!(text(5).contains(&format!(
         "{};{};10/03/2026;30000,5;28500;;T-1;Úmida;",

@@ -9,10 +9,6 @@ export function partnerSubject(name: string | null): string {
   return name ? `de ${name}` : "do parceiro";
 }
 
-const COMPANY_SUBJECT = "do estoque da companhia";
-const COMPANY_WITHOUT_NUMBERS =
-  "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo.";
-
 export function negativeWarningText(name: string | null): string {
   return `O saldo ${partnerSubject(name)} vai ficar negativo.`;
 }
@@ -39,20 +35,8 @@ export function negativeConfirmContent(input: NegativeConfirmInput): NegativeBal
   const { balance, partnerName, quantity, unit, destination } = input;
   const current = balance.current ?? null;
   const resulting = balance.resulting ?? null;
-  const ofCompany = (balance.owner_id ?? null) === null;
-  if (current === null || resulting === null) {
-    if (!ofCompany) return null;
-    return {
-      title: `O saldo ${COMPANY_SUBJECT} vai ficar negativo`,
-      description: (
-        <>
-          <span className="block">{COMPANY_WITHOUT_NUMBERS}</span>
-          <span className="mt-2 block">{CONFIRM_QUESTION}</span>
-        </>
-      ),
-    };
-  }
-  const subject = ofCompany ? COMPANY_SUBJECT : partnerSubject(partnerName);
+  if (current === null || resulting === null) return null;
+  const subject = partnerSubject(partnerName);
   const title =
     current < 0
       ? `O saldo ${subject} vai ficar mais negativo`

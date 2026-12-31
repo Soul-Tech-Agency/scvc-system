@@ -113,11 +113,6 @@ impl RequestRecord {
         &self.method
     }
 
-    /// A finance document's record, which an assistant connection never reads.
-    pub fn is_about_a_document(&self) -> bool {
-        self.route() == "/documents" || self.route().starts_with("/documents/")
-    }
-
     pub fn route(&self) -> &str {
         &self.route
     }

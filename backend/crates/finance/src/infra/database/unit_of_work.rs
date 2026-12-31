@@ -11,6 +11,7 @@ use super::allocations::{self, SALE_ALLOCATIONS, WITHDRAWAL_WAIVER_ALLOCATIONS};
 use super::card_repository::{
     check_account_without_card, lock_names, lock_payment_cards, write_card, write_mark,
 };
+use super::contract_attachment_repository::mark_removed;
 use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
 use super::harvest_closing_repository::{insert_closing, update_closing};
@@ -38,10 +39,10 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED,
-    PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED,
-    SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY,
-    UnitOfWork, UnsettledTitles, closed_period_of, launches_salary, period_closed_conflict,
+    Changes, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
+    RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
+    Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
+    closed_period_of, launches_salary, period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -49,7 +50,6 @@ use crate::application::usecases::employee_payment::salary_settled::{
 use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
-use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
@@ -73,7 +73,6 @@ use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodCheck, PeriodTouch};
-use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -413,8 +412,7 @@ async fn write_transaction(
             let updated = sqlx::query(
                 "UPDATE finance.transactions
                  SET account_id = $3, amount = $4, occurred_on = $5, description = $6,
-                     category_id = $7, planting_id = $8, deleted_at = $9, reversal_reason = $11,
-                     version = version + 1
+                     category_id = $7, planting_id = $8, deleted_at = $9, version = version + 1
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND version = $10",
             )
             .bind(transaction.id())
@@ -427,7 +425,6 @@ async fn write_transaction(
             .bind(transaction.planting_id())
             .bind(transaction.deleted_at())
             .bind(transaction.version())
-            .bind(transaction.reversal_reason())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -940,13 +937,6 @@ pub(super) async fn write_title(
                 .await?;
                 if stored.is_some_and(|stored| stored != title.category_id()) {
                     require_live_category(conn, title.company_id(), title.category_id()).await?;
-                    super::document_repository::keep_documents_restricted(
-                        conn,
-                        title.company_id(),
-                        title.id(),
-                        title.category_id(),
-                    )
-                    .await?;
                 }
             }
             let updated = sqlx::query(
@@ -1181,8 +1171,7 @@ async fn write_settlement(
             let updated = sqlx::query(
                 "UPDATE finance.settlements
                  SET deleted_at = $3, account_id = $4, amount = $5, interest = $6, discount = $7,
-                     settled_on = $8, reversal_reason = $9, adjustment_reason = $10,
-                     no_money_moved = $11
+                     settled_on = $8, reversal_reason = $9, adjustment_reason = $10
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
             )
             .bind(settlement.id())
@@ -1195,7 +1184,6 @@ async fn write_settlement(
             .bind(settlement.settled_on())
             .bind(settlement.reversal_reason())
             .bind(settlement.adjustment_reason())
-            .bind(settlement.no_money_moved())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1215,12 +1203,12 @@ async fn write_offset(
                 "INSERT INTO finance.offsets
                    (id, company_id, contract_id, sale_id, amount, settled_on, created_at,
                     deleted_at, allocation_id, purpose, reason, created_by,
-                    intercompany_settlement_id, reason_code, purchase_id)
+                    intercompany_settlement_id, reason_code)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                          (SELECT a.id FROM finance.sale_allocations a
                           WHERE a.sale_id = $4 AND a.contract_id = $3 AND a.company_id = $2
                             AND a.ended_at IS NULL),
-                         $9, $10, $11, $12, $13, $14)",
+                         $9, $10, $11, $12, $13)",
             )
             .bind(offset.id())
             .bind(offset.company_id())
@@ -1235,7 +1223,6 @@ async fn write_offset(
             .bind(offset.created_by())
             .bind(offset.intercompany_settlement_id())
             .bind(offset.reason_code().map(|code| code.as_str()))
-            .bind(offset.purchase_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1447,11 +1434,6 @@ async fn write_contract(
                      shortfall_owed_by = $19, shortfall_quantity = $20,
                      shortfall_contract_price = $21, shortfall_board_price = $22,
                      shortfall_suggested_amount = $23, shortfall_amount = $24,
-                     removed_by = CASE WHEN $16::timestamptz IS NOT NULL THEN removed_by END,
-                     removal_reason =
-                       CASE WHEN $16::timestamptz IS NOT NULL THEN removal_reason END,
-                     removal_seen_at =
-                       CASE WHEN $16::timestamptz IS NOT NULL THEN removal_seen_at END,
                      version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3
                    AND (closed_at IS NULL OR $15::timestamptz IS NOT NULL)",
@@ -1644,25 +1626,6 @@ async fn write_purchase_parts(
         .await
         .map_err(write_error)?;
     }
-    sqlx::query("DELETE FROM finance.purchase_over_contracts WHERE purchase_id = $1")
-        .bind(purchase.id())
-        .execute(&mut *conn)
-        .await?;
-    if let Some(over) = purchase.over_contract() {
-        sqlx::query(
-            "INSERT INTO finance.purchase_over_contracts
-               (purchase_id, contract_price_per_sack, quantity, price_per_sack, value)
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(purchase.id())
-        .bind(over.contract_price_per_sack)
-        .bind(over.quantity)
-        .bind(over.price_per_sack)
-        .bind(over.value)
-        .execute(&mut *conn)
-        .await
-        .map_err(write_error)?;
-    }
     sqlx::query("DELETE FROM finance.purchase_spot_prices WHERE purchase_id = $1")
         .bind(purchase.id())
         .execute(&mut *conn)
@@ -1737,16 +1700,12 @@ async fn write_purchase_withholdings(
         .iter()
         .map(|item| item.status().as_str())
         .collect();
-    let guides: Vec<Option<Uuid>> = withholdings
-        .iter()
-        .map(|item| item.guide_title_id())
-        .collect();
     sqlx::query(
         "INSERT INTO finance.purchase_withholdings
-           (purchase_id, tax_id, name, rate, amount, status, guide_title_id)
-         SELECT $1, tax_id, name, rate, amount, status, guide_title_id
-         FROM unnest($2::uuid[], $3::text[], $4::integer[], $5::bigint[], $6::text[], $7::uuid[])
-           AS withholding (tax_id, name, rate, amount, status, guide_title_id)",
+           (purchase_id, tax_id, name, rate, amount, status)
+         SELECT $1, tax_id, name, rate, amount, status
+         FROM unnest($2::uuid[], $3::text[], $4::integer[], $5::bigint[], $6::text[])
+           AS withholding (tax_id, name, rate, amount, status)",
     )
     .bind(purchase.id())
     .bind(&tax_ids)
@@ -1754,7 +1713,6 @@ async fn write_purchase_withholdings(
     .bind(&rates)
     .bind(&amounts)
     .bind(&statuses)
-    .bind(&guides)
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
@@ -2467,10 +2425,8 @@ async fn write_withdrawal(
                 "INSERT INTO finance.withdrawals
                    (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity,
                     withdrawn_on, harvest_id, status, version, created_at,
-                    waived_by_service_contract_id, waived_quantity, fee_exemption,
-                    covered_quantity)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                         $16)",
+                    waived_by_service_contract_id, waived_quantity, fee_exemption)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             )
             .bind(withdrawal.id())
             .bind(withdrawal.company_id())
@@ -2491,7 +2447,6 @@ async fn write_withdrawal(
                     .fee_exemption()
                     .map(|exemption| exemption.as_str()),
             )
-            .bind(withdrawal.covered_quantity())
             .execute(&mut *conn)
             .await?;
             allocations::write(
@@ -2744,8 +2699,8 @@ async fn write_brokerage(
             sqlx::query(
                 "INSERT INTO finance.brokerages
                    (id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at,
-                    created_at, on_net, leftover)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                    created_at, on_net)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(brokerage.id())
             .bind(brokerage.company_id())
@@ -2757,7 +2712,6 @@ async fn write_brokerage(
             .bind(brokerage.ended_at())
             .bind(brokerage.created_at())
             .bind(brokerage.on_net())
-            .bind(brokerage.leftover().map(|leftover| leftover.as_str()))
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2766,7 +2720,7 @@ async fn write_brokerage(
             let updated = sqlx::query(
                 "UPDATE finance.brokerages
                  SET broker_id = $3, rate_kind = $4, rate_value = $5, due_on = $6, ended_at = $7,
-                     on_net = $8, leftover = $9
+                     on_net = $8
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(brokerage.id())
@@ -2777,7 +2731,6 @@ async fn write_brokerage(
             .bind(brokerage.due_on())
             .bind(brokerage.ended_at())
             .bind(brokerage.on_net())
-            .bind(brokerage.leftover().map(|leftover| leftover.as_str()))
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "brokerages")?;
@@ -2816,8 +2769,7 @@ async fn write_commission(
         Stored::Changed(commission) => {
             let updated = sqlx::query(
                 "UPDATE finance.commissions
-                 SET rate_kind = $3, rate_value = $4, value = $5, status = $6, origin = $7,
-                     origin_id = $8, earned_on = $9
+                 SET rate_kind = $3, rate_value = $4, value = $5, status = $6
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(commission.id())
@@ -2826,9 +2778,6 @@ async fn write_commission(
             .bind(commission.rate().stored_value())
             .bind(commission.value())
             .bind(commission.status().as_str())
-            .bind(commission.origin().kind().as_str())
-            .bind(commission.origin().id())
-            .bind(commission.earned_on())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "commissions")?;
@@ -2844,8 +2793,8 @@ async fn insert_commission_reversal(
     sqlx::query(
         "INSERT INTO finance.commission_reversals
            (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_by,
-            created_at, offset_id, had_payment)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            created_at, offset_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(reversal.id())
     .bind(reversal.company_id())
@@ -2857,7 +2806,6 @@ async fn insert_commission_reversal(
     .bind(reversal.created_by())
     .bind(reversal.created_at())
     .bind(reversal.offset_id())
-    .bind(reversal.had_payment())
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
@@ -2882,29 +2830,6 @@ async fn insert_broker_debit_proposal(
     .bind(proposal.commission_reversal_id())
     .bind(proposal.amount())
     .bind(proposal.created_at())
-    .execute(&mut *conn)
-    .await
-    .map_err(write_error)?;
-    Ok(())
-}
-
-async fn insert_broker_debit_event(
-    conn: &mut PgConnection,
-    event: &BrokerDebitEvent,
-) -> Result<(), RepositoryError> {
-    sqlx::query(
-        "INSERT INTO finance.broker_debit_events
-           (id, company_id, proposal_id, seq, kind, cause, amount, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-    )
-    .bind(event.id)
-    .bind(event.company_id)
-    .bind(event.proposal_id)
-    .bind(event.seq)
-    .bind(event.kind.as_str())
-    .bind(event.cause.map(|cause| cause.as_str()))
-    .bind(event.amount)
-    .bind(event.created_at)
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
@@ -3053,10 +2978,6 @@ impl PgUnitOfWork {
             return Ok(false);
         }
         lock_purchase_requests(&mut tx, &mut changes).await?;
-        lock_harvests(&mut tx, &changes).await?;
-        if let Some((grain, read)) = &changes.grain_bought {
-            lock_grain_bought(&mut tx, grain, *read).await?;
-        }
         lock_names(&mut tx, &changes).await?;
         lock_reversed_payments(&mut tx, &changes).await?;
         lock_intercompany_settlements(&mut tx, &changes).await?;
@@ -3150,6 +3071,11 @@ impl PgUnitOfWork {
                 return Err(conflict("partner_contract_attachments"));
             }
         }
+        for attachment in &changes.removed_attachments {
+            if !mark_removed(&mut tx, attachment).await? {
+                return Err(conflict("contract_attachments"));
+            }
+        }
         for change in &changes.partner_contracts {
             let contract = change.entity();
             if contract.is_removed()
@@ -3173,35 +3099,38 @@ impl PgUnitOfWork {
             expect_one(updated.rows_affected(), "contracts")?;
         }
         for change in &changes.contract_marks {
-            let query = match &change.mark {
-                ContractMark::Removed { by, reason } => sqlx::query(
-                    "UPDATE finance.contracts SET removed_by = $3, removal_reason = $4
-                     WHERE id = $1 AND company_id = $2",
-                )
-                .bind(change.contract_id)
-                .bind(change.company_id)
-                .bind(*by)
-                .bind(reason),
-                ContractMark::RemovalSeen => sqlx::query(
+            let (sql, user, grams) = match change.mark {
+                ContractMark::RemovedBy(by) => (
+                    "UPDATE finance.contracts SET removed_by = $3 WHERE id = $1 AND company_id = $2",
+                    Some(by),
+                    None,
+                ),
+                ContractMark::RemovalSeen => (
                     "UPDATE finance.contracts SET removal_seen_at = now()
                      WHERE id = $1 AND company_id = $2",
-                )
-                .bind(change.contract_id)
-                .bind(change.company_id),
-                ContractMark::OverSeen(grams) => sqlx::query(
+                    None,
+                    None,
+                ),
+                ContractMark::OverSeen(grams) => (
                     "UPDATE finance.contracts SET over_seen_grams = $3
                      WHERE id = $1 AND company_id = $2",
-                )
-                .bind(change.contract_id)
-                .bind(change.company_id)
-                .bind(*grams),
-                ContractMark::OutsideSeen(grams) => sqlx::query(
+                    None,
+                    Some(grams),
+                ),
+                ContractMark::OutsideSeen(grams) => (
                     "UPDATE finance.contracts SET outside_seen_grams = $3
                      WHERE id = $1 AND company_id = $2",
-                )
+                    None,
+                    Some(grams),
+                ),
+            };
+            let query = sqlx::query(sql)
                 .bind(change.contract_id)
-                .bind(change.company_id)
-                .bind(*grams),
+                .bind(change.company_id);
+            let query = match (user, grams) {
+                (Some(user), _) => query.bind(user),
+                (None, Some(grams)) => query.bind(grams),
+                (None, None) => query,
             };
             let updated = query.execute(&mut *tx).await?;
             expect_one(updated.rows_affected(), "contracts")?;
@@ -3262,9 +3191,6 @@ impl PgUnitOfWork {
         for change in &changes.sales {
             write_sale(&mut tx, change).await?;
         }
-        for change in &changes.company_withdrawals {
-            super::company_withdrawal_repository::write(&mut tx, change).await?;
-        }
         let reversals = reversal_ids(&changes);
         lock_titles(&mut tx, &changes, &reversals).await?;
         if let Some(guard) = &changes.unsettled_titles {
@@ -3318,9 +3244,6 @@ impl PgUnitOfWork {
         for change in titles {
             write_title(&mut tx, change, changes.actions.first()).await?;
         }
-        for event in &changes.broker_debit_events {
-            insert_broker_debit_event(&mut tx, event).await?;
-        }
         shortfall_charges::write(&mut tx, &changes.service).await?;
         apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
         write_month_due_dates(&mut tx, &changes.month_due_dates).await?;
@@ -3359,14 +3282,18 @@ impl PgUnitOfWork {
             .execute(&mut *tx)
             .await?;
             super::partner_credits::forget_reasons(&mut tx, company_id, partner_id).await?;
-            super::contract_advances::forget_texts(&mut tx, company_id, partner_id).await?;
-            super::company_withdrawal_repository::forget_reasons(&mut tx, company_id, partner_id)
-                .await?;
+            super::company_withdrawals::forget_reasons(&mut tx, company_id, partner_id).await?;
             sqlx::query(
-                "UPDATE finance.broker_debit_events e SET reason = $3
-                 FROM finance.broker_debit_proposals p
-                 WHERE p.id = e.proposal_id AND p.company_id = e.company_id
-                   AND p.company_id = $1 AND p.broker_id = $2 AND e.reason IS NOT NULL",
+                "UPDATE finance.contracts c
+                 SET removal_reason = CASE WHEN c.removal_reason IS NOT NULL THEN $3 END,
+                     reopen_reason = CASE WHEN c.reopen_reason IS NOT NULL THEN $3 END
+                 WHERE c.company_id = $1
+                   AND (c.removal_reason IS NOT NULL OR c.reopen_reason IS NOT NULL)
+                   AND (c.partner_id = $2
+                        OR EXISTS (SELECT 1 FROM finance.contract_buyers b
+                                   WHERE b.contract_id = c.id AND b.partner_id = $2)
+                        OR EXISTS (SELECT 1 FROM finance.brokerages k
+                                   WHERE k.contract_id = c.id AND k.broker_id = $2))",
             )
             .bind(company_id)
             .bind(partner_id)
@@ -3410,8 +3337,6 @@ impl PgUnitOfWork {
         for change in &changes.transactions {
             write_transaction(&mut tx, change).await?;
         }
-        super::partner_credits::write_moves(&mut tx, &changes.partner_credit_moves).await?;
-        super::contract_advances::write(&mut tx, &changes.contract_advances).await?;
         for mark in &changes.card_marks {
             write_mark(&mut tx, mark).await?;
         }
@@ -3433,7 +3358,19 @@ impl PgUnitOfWork {
         write_shareholder(&mut tx, &changes.shareholder).await?;
         check_titles_cover_settlements(&mut tx, &changes.titles).await?;
         let settled = settled_salaries(&mut tx, &changes).await?;
-        let actions: Vec<ActionPerformed> = changes.actions.iter().cloned().chain(seeded).collect();
+        let undone = match &changes.undone_exit {
+            Some((actor, movement_id)) => {
+                super::company_withdrawals::undo(&mut tx, actor, *movement_id).await?
+            }
+            None => None,
+        };
+        let actions: Vec<ActionPerformed> = changes
+            .actions
+            .iter()
+            .cloned()
+            .chain(seeded)
+            .chain(undone)
+            .collect();
         if settled.is_empty() {
             enqueue(&mut tx, &actions, &changes.events).await?;
         } else {
@@ -3494,101 +3431,6 @@ async fn lock_purchase_requests(
         if event.event_type == PurchaseRequestExpenseChanged::TYPE {
             event.occurred_at = checked_at;
         }
-    }
-    Ok(())
-}
-
-/// The advisory lock key of a harvest's closing.
-pub(crate) fn harvest_closing_key(company_id: Uuid, harvest_id: Uuid) -> String {
-    format!("finance.harvest_closing:{company_id}:{harvest_id}")
-}
-
-/// New purchases share their harvest's lock and a new closing takes it whole, so a purchase is
-/// either saved before the closing or sees it: the check is its own statement, after the lock.
-async fn lock_harvests(conn: &mut PgConnection, changes: &Changes) -> Result<(), RepositoryError> {
-    let bought = changes.harvests_bought();
-    let closed: Vec<(Uuid, Uuid)> = changes
-        .harvest_closings
-        .iter()
-        .filter_map(|change| match change {
-            Stored::New(closing) => Some((closing.company_id(), closing.harvest_id())),
-            Stored::Changed(_) => None,
-        })
-        .collect();
-    if bought.is_empty() && closed.is_empty() {
-        return Ok(());
-    }
-    sqlx::query("SET LOCAL lock_timeout = '10s'")
-        .execute(&mut *conn)
-        .await?;
-    for (company_id, harvest_id) in bought {
-        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
-            .bind(harvest_closing_key(company_id, harvest_id))
-            .execute(&mut *conn)
-            .await?;
-        let in_force: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-                      SELECT 1 FROM finance.harvest_closings
-                      WHERE company_id = $1 AND harvest_id = $2 AND reopened_at IS NULL)",
-        )
-        .bind(company_id)
-        .bind(harvest_id)
-        .fetch_one(&mut *conn)
-        .await?;
-        if in_force {
-            return Err(RepositoryError::Conflict(HARVEST_CLOSED.to_string()));
-        }
-    }
-    for (company_id, harvest_id) in closed {
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(harvest_closing_key(company_id, harvest_id))
-            .execute(&mut *conn)
-            .await?;
-    }
-    Ok(())
-}
-
-/// The advisory lock key of the purchases of one producer's grain.
-pub(crate) fn producer_grain_key(grain: &ProducerGrain) -> String {
-    let ProducerGrain {
-        company_id,
-        producer_id,
-        product_id,
-        harvest_id,
-    } = grain;
-    let harvest = harvest_id.map_or_else(|| "-".to_string(), |id| id.to_string());
-    format!("finance.producer_grain:{company_id}:{producer_id}:{product_id}:{harvest}")
-}
-
-/// Two purchases never take the same grain: the one that waits counts one more than the use case
-/// read (`read`) and is decided again on what is left.
-async fn lock_grain_bought(
-    conn: &mut PgConnection,
-    grain: &ProducerGrain,
-    read: i64,
-) -> Result<(), RepositoryError> {
-    sqlx::query("SET LOCAL lock_timeout = '10s'")
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(producer_grain_key(grain))
-        .execute(&mut *conn)
-        .await?;
-    let saved: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM finance.purchases
-         WHERE company_id = $1 AND producer_id = $2 AND product_id = $3
-           AND harvest_id IS NOT DISTINCT FROM $4",
-    )
-    .bind(grain.company_id)
-    .bind(grain.producer_id)
-    .bind(grain.product_id)
-    .bind(grain.harvest_id)
-    .fetch_one(&mut *conn)
-    .await?;
-    if saved != read {
-        return Err(RepositoryError::Conflict(
-            PRODUCER_GRAIN_CHANGED.to_string(),
-        ));
     }
     Ok(())
 }

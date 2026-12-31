@@ -3,7 +3,6 @@ import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { ApiError, isCompanyRequired } from "@/lib/api/api-error";
 
 export const DEFAULT_STALE_TIME = 30_000;
-export const SLOW_NOTICE_REFRESH_MS = 300_000;
 const MAX_RETRIES = 2;
 
 type CreateQueryClientOptions = {

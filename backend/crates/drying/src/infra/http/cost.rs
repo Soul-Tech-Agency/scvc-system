@@ -121,9 +121,6 @@ pub struct CostReportData {
     #[schema(required = true, example = 70)]
     difference_per_sack: Option<i64>,
     products: Vec<ReportProductData>,
-    /// Only `true`, and only for the assistant: no figure holds the payroll
-    #[serde(skip_serializing_if = "Option::is_none")]
-    payroll_left_out: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -168,7 +165,6 @@ impl CostReportBody {
                         dried_kg: product.grain.dried_kg,
                     })
                     .collect(),
-                payroll_left_out: response.payroll_left_out.then_some(true),
             },
         }
     }
@@ -254,7 +250,7 @@ pub async fn update_items(
     security(("session" = []), ("integration_key" = [])),
     params(CostReportQuery),
     responses(
-        (status = 200, description = "The drying and cleaning cost of the period, computed on each read: money in cents, weights in kg, sacas in hundredths; the figures per saca are null without grain, and the fee and the difference null while the fee is not set. For the assistant, a period that isn't whole months already ended has no payroll (then `payroll_left_out` is `true`): neither its categories nor an employee's pay in another one, in no figure", body = CostReportBody),
+        (status = 200, description = "The drying and cleaning cost of the period, computed on each read: money in cents, weights in kg, sacas in hundredths; the figures per saca are null without grain, and the fee and the difference null while the fee is not set", body = CostReportBody),
         (status = 400, description = "A missing or malformed date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `drying_cost:read` (`forbidden`)", body = ErrorBody),

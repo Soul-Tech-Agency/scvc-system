@@ -64,20 +64,6 @@ macro_rules! no_old_one_in_review {
     };
 }
 
-/// Whether the code `da` was marked as moisture when the ticket `t` arrived: marking or unmarking it
-/// counts only for the tickets received afterwards, unless the person asks for the others too: then
-/// the code's changes are forgotten and every ticket reads its mark.
-macro_rules! moisture_on_arrival {
-    () => {
-        "COALESCE((
-                    SELECT c.moisture_before FROM weighing.discount_moisture_changes c
-                    WHERE c.alias_id = da.id AND c.changed_at > t.created_at
-                    ORDER BY c.changed_at
-                    LIMIT 1
-                  ), da.moisture)"
-    };
-}
-
 #[cfg(test)]
 mod auto_reversal_tests;
 pub mod company_data_repository;
@@ -108,8 +94,6 @@ mod scale_change_notified_migration_tests;
 #[cfg(test)]
 mod scale_change_tests;
 pub mod scale_repository;
-#[cfg(test)]
-mod stored_values_tests;
 pub mod ticket_alerts;
 mod ticket_links;
 pub mod ticket_repository;
@@ -166,15 +150,15 @@ pub(crate) mod testing {
         ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::repositories::traits::ticket_repository::{
-        AdmitManual, CoveringExit, DecideMark, Duplicates, ExitChoice, HeldTicket, ManualChoices,
-        NearestExits, PossibleDuplicate,
+        AdmitManual, CoveringExit, DecideMark, Duplicates, ExitChoice, ManualChoices, NearestExits,
+        PossibleDuplicate,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
     use crate::application::usecases::ticket::register::{
         RegisterTicketRequest, RegisterTicketUseCase,
     };
-    use crate::enterprise::entities::scale_redo::ScaleRedo;
+    use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
     use crate::enterprise::entities::scale_removal::ScaleRemoval;
     use crate::enterprise::entities::ticket::Ticket;
     use crate::enterprise::value_objects::direction::Direction;
@@ -606,6 +590,23 @@ pub(crate) mod testing {
             self.inner.find_redo(company_id, id).await
         }
 
+        async fn redo_candidates(
+            &self,
+            old: &Ticket,
+            around: DateTime<Utc>,
+        ) -> Result<Vec<RedoCandidate>, RepositoryError> {
+            self.inner.redo_candidates(old, around).await
+        }
+
+        async fn redos_due(
+            &self,
+            since: DateTime<Utc>,
+            after: Option<DueRemoval>,
+            limit: i64,
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.redos_due(since, after, limit).await
+        }
+
         async fn save_redos(
             &self,
             company_id: Uuid,
@@ -643,11 +644,8 @@ pub(crate) mod testing {
         async fn scale_review_summary(
             &self,
             company_id: Uuid,
-            discounted_product_ids: &[Uuid],
         ) -> Result<ScaleReviewSummary, RepositoryError> {
-            self.inner
-                .scale_review_summary(company_id, discounted_product_ids)
-                .await
+            self.inner.scale_review_summary(company_id).await
         }
 
         async fn answer(
@@ -705,7 +703,7 @@ pub(crate) mod testing {
             &self,
             company_id: Uuid,
             ids: &[Uuid],
-        ) -> Result<Vec<HeldTicket>, RepositoryError> {
+        ) -> Result<Vec<(Uuid, String)>, RepositoryError> {
             self.inner.old_ones_in_review(company_id, ids).await
         }
 

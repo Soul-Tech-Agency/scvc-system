@@ -14,19 +14,6 @@ pub struct TicketSummary {
     pub second_weighing_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExitTicketSummary {
-    pub id: Uuid,
-    pub scale_code: String,
-    /// The ticket has a harvest of its own.
-    pub harvest_chosen: bool,
-    /// A change at the scale was applied to it: posted again where it was, it has that harvest
-    /// without anybody choosing.
-    pub redone_by_scale: bool,
-    /// In the stock, with nothing being undone or posted again.
-    pub posted: bool,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeighedMonth {
     pub month: NaiveDate,

@@ -9,7 +9,6 @@
 | name | `String` | required; unique within the company |
 | category | `ProductCategory` | required; carries the sub-item (see Value objects); cannot change after creation |
 | unit | `MeasurementUnit` | required; must be allowed by the category or sub-item; cannot change after creation |
-| package_grams | `Option<i64>` | what one bag or big bag weighs, in grams ("Quilos por embalagem"); only a `Seed` in `Kilogram` has it, and above zero (`invalid` on `package_grams`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -17,7 +16,6 @@
 - Every category except `Other` has a list of sub-items, and a product in it always carries one. In code, `ProductCategory` is an enum with data (`ProductCategory::Grain(Crop)`, `ProductCategory::Fuel(FuelType)`, and so on), so an invalid combination can't exist.
 - The category or the sub-item can restrict the product's unit (see Value objects).
 - In the API and in the database, the category and its sub-item are two fields: `category` and `subcategory` (`NULL` only for `Other`).
-- `package_grams` (user, 2026-12-30; #107, AC-42 and AC-45) only helps to type a purchase by the package: balances, costs and movements stay in grams, and filling, changing or clearing it changes nothing already saved. It is empty in a seed registered before it. The rule is in the entity, for what is typed, and not in a database check.
 
 ## Harvest
 
@@ -82,9 +80,9 @@ A harvest (safra) of one crop, registered by the company, farm or grain merchant
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `product:create` | name unique within the company; `package_grams` is optional; see the invariants in Product |
+| register | owner or `product:create` | name unique within the company; see the invariants in Product |
 | get / list | owner or `product:read` | `list` filters: `category`, `subcategory`, and `search` (by name) |
-| update | owner or `product:update` | only the name and `package_grams` can change (missing keeps it, `null` clears it); `category` (with its sub-item) and `unit` cannot |
+| update | owner or `product:update` | only the name can change; `category` (with its sub-item) and `unit` cannot |
 | remove | owner or `product:delete` | blocked while any of its balances is not zero, and while it is the residue product of a grain not removed (`product_is_residue_product`); a removed grain no longer counts. Removing a grain clears its residue setting in the same transaction (user decision 26 (a), 2026-12-16) and re-checks `is_residue` on its old residue product. Products have no restore, so nothing re-links a removed grain |
 | purge | owner only | only for products that are in no movement line and are not residue: some grain's residue product (removed or not) or `is_residue` still set (`product_is_residue_product`, 422); publishes `ProductPurged` |
 
@@ -95,11 +93,10 @@ ADR 0046 D7.1, R2.4, R2.9, R7.3 and R7.6 (#127 AC-17, slice R1), with the user d
 | Usecase | Who can | Rules |
 |---|---|---|
 | get (`GET /residue-settings`) | owner or `product:read` | one row per `Grain` product not removed, by name: `grain_product_id`, `grain_product_name`, `residue_product_id` and `residue_product_name` (`null` when none) |
-| update (`PUT /residue-settings`) | the owner, in person (a member, an integration key or an assistant connection gets 403) | 1 to 100 rows `{ grain_product_id, residue_product_id \| null, expected_residue_product_id \| null }`, each grain once (`invalid`); all or nothing; the grain is a `Grain` product of the company, not removed, and the residue product one of the company, not removed (404 otherwise, with `index`); the residue product is not a `Grain` product ("O produto do resíduo não pode ser um produto de grão.") nor the grain itself (`invalid`), and is in kilograms (`product_not_in_kilograms`). As only grains have a residue product and a residue product is never a grain, no chain can exist. `expected_residue_product_id` is the compare-and-set: a grain whose setting is no longer that answers 409 `conflict`. A row with the same value changes nothing; each changed grain is audited as `inventory.residue_setting.update` (`before` and `after`: the grain's `product_id` and `name`, and its `residue_product_id`). The answer is every grain's setting after the change |
-| report (`GET /residue-report?from=&to=`, EST-30) | owner, or both `movement:read` and `stock_balance:read` | how much residue the company produced, sold and used in a period, and what is left: Brasília's days, `from` and `to` included, at most 366 (`invalid` on `to`), as in the other reports. Only the company's own stock: partners' debts of residue are in Grain debts (`docs/stock-balances.md`). One row per product that receives a grain's residue now, and, while it has a figure, per other one that a cleaning ever entered or that a partner still owes (a removed one too), in grams. Residue only typed by hand leaves the report once no grain goes into its product, even of the periods before: the choice keeps no history. The figures: `opening`, `produced` (origin `ticket_residue`), `bought` (any other entry, and a purchase), `sold` (an exit with a buyer, and a sale by transfer, a charged debt included), `donated` (`debt_waived`), `without_buyer` (an exit of a ticket that named no customer, or one whose code wasn't linked when it entered the stock: linking it later doesn't change the movement, and it may be a sale), `used` (an exit typed by hand without a buyer, and a loss), `corrections` (adjustments and correction transfers), `other` (whatever fits in none, such as a transfer between companies) and `closing`, their sum. One query puts each line in exactly one part, so they always add up to the balance. A movement undone and its reversal count in none, whatever their dates. `ever_produced` says whether any cleaning stands in the stock, in any period |
+| update (`PUT /residue-settings`) | the owner, in person (a member, an integration key or an assistant connection gets 403) | 1 to 100 rows `{ grain_product_id, residue_product_id \| null, expected_residue_product_id \| null }`, each grain once (`invalid`); all or nothing; the grain is a `Grain` product of the company, not removed, and the residue product one of the company, not removed (404 otherwise, with `index`); the residue product is not a `Grain` product ("O produto do resíduo não pode ser um produto de grão.") nor the grain itself (`invalid`), and is in kilograms (`product_not_in_kilograms`). As only grains have a residue product and a residue product is never a grain, no chain can exist. `expected_residue_product_id` is the compare-and-set: a grain whose setting is no longer that answers 409 `conflict`. A row with the same value changes nothing; each changed grain is audited as `inventory.residue_setting.update` (`before` and `after`: the product and its `residue_product_id`). The answer is every grain's setting after the change |
 
 - The routes serve only grain merchants: `residue_settings_router` is mounted with `RESIDUE_SETTINGS_COMPANY_KINDS` (`GrainMerchant`), so a farm gets 404.
-- `is_residue`: set in the same transaction that makes a product some grain's residue product; cleared only when the product is no longer any grain's residue product and no partner balance of it is below zero, otherwise it stays (its debts are still a residue's: Quirera in money in `docs/stock-balances.md`).
+- `is_residue`: set in the same transaction that makes a product some grain's residue product; cleared only when the product is no longer any grain's residue product and no partner balance of it is below zero, otherwise it stays (its debts stay grain-only, ADR 0046 R2.4).
 - Concurrency: the update locks the grains, the new residue products and the replaced ones (`FOR UPDATE`, in id order), checks under the locks that each grain is still a `Grain` product not removed with the expected setting and each new residue product is not removed and not a `Grain` product, then writes; any of these answers 409 `conflict` and writes nothing. Removing or purging a product takes the same row lock and re-checks that no grain points to it (409 `conflict`).
 
 ### Harvest
@@ -131,7 +128,7 @@ ADR 0046 D7.1, R2.4, R2.9, R7.3 and R7.6 (#127 AC-17, slice R1), with the user d
 | `harvest_in_use` | 422 | A safra já foi usada em movimentos de estoque e não pode ser apagada. | harvest `purge` of a harvest a movement used |
 | `product_has_stock` | 422 | O produto ainda tem estoque. Zere os saldos dele antes de remover. | product `remove` while a balance of it is not zero |
 | `product_in_use` | 422 | O produto já está em movimentos de estoque e não pode ser apagado. | product `purge` of a product in a movement line |
-| `product_is_residue_product` | 422 | Este produto é o resíduo da limpeza de {grão}. Tire-o da página Resíduo da limpeza antes de remover. / Este produto foi o resíduo da limpeza de um grão e parceiros ainda devem dele. Ele não pode ser apagado. | product `remove` or `purge` of the residue product of a grain not removed; `purge` of a product still marked `is_residue` or pointed to by a removed grain (second text, proposed) |
+| `product_is_residue_product` | 422 | Este produto é o resíduo da limpeza de {grão}. Tire-o da configuração antes de remover. / Este produto foi o resíduo da limpeza de um grão e parceiros ainda devem dele. Ele não pode ser apagado. | product `remove` or `purge` of the residue product of a grain not removed; `purge` of a product still marked `is_residue` or pointed to by a removed grain (second text, proposed) |
 | `product_not_in_kilograms` | 422 | O produto do resíduo precisa ser medido em quilos. | residue settings `update` with a residue product not in kilograms |
 
 ## Concurrency

@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { companyKeys } from "@/lib/account/keys";
-import { CONTRACT_NOTICES_KEY, useContractNoticesQuery } from "@/lib/records/contract-notices";
 import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -14,9 +13,7 @@ import {
   CONTRACT_ID,
   HARVEST_ID,
   LINK_ID,
-  PURCHASE_ID,
   SALE_CONTRACT_ID,
-  SALE_ID,
   SOY_ID,
   aBoardPrice,
   aContract,
@@ -29,14 +26,12 @@ import {
 import { dayParams, inEffectParams, useBoardPricesOfDay, useRegisterBoardPrice, useRemoveBoardPrice } from "./board-prices";
 import { linksParams, useContractLinks, useRegisterContractLink, useRemoveContractLink, useUpdateContractLink } from "./contract-links";
 import {
-  RemovedContractError,
   candidateParams,
   useCloseContract,
   useContract,
   useContracts,
   useRegisterContract,
   useRemoveContract,
-  useRestoreContract,
   useUpdateContract,
 } from "./contracts";
 import { useContractFixations, useRegisterFixation, useRemoveFixation } from "./fixations";
@@ -44,14 +39,12 @@ import {
   boardPriceKeys,
   contractKeys,
   contractLinkKeys,
-  contractNumberKeys,
   fixationKeys,
   saleKeys,
   titleKeys,
 } from "./keys";
-import { usePurchases, useUpdatePurchase } from "./purchases";
-import { useCancelSale, useSales, useSetSaleAllocations } from "./sales";
-import { isNotFound } from "../lib/page-errors";
+import { usePurchases } from "./purchases";
+import { useSales } from "./sales";
 
 function wrapperWith(client = createTestQueryClient()) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -206,91 +199,14 @@ describe("commercial mutations", () => {
     expect(client.getQueryData(contractKeys.detail(CONTRACT_ID))).toMatchObject({ id: CONTRACT_ID });
     await result.current.update.mutateAsync({ notes: "Nº 15" });
     expect(client.getQueryData(contractKeys.detail(CONTRACT_ID))).toMatchObject({ notes: "Nº 15" });
-    expect(invalidatedKeys(spy)).toEqual(
-      expect.arrayContaining([contractKeys.lists(), contractLinkKeys.all, CONTRACT_NOTICES_KEY]),
-    );
+    expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.lists(), contractLinkKeys.all]));
     spy.mockClear();
-    await result.current.close.mutateAsync({ id: CONTRACT_ID });
-    await waitFor(() =>
-      expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.all, contractLinkKeys.all, titleKeys.all])),
-    );
+    await result.current.close.mutateAsync(CONTRACT_ID);
+    await waitFor(() => expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.all, contractLinkKeys.all])));
     spy.mockClear();
-    await result.current.remove.mutateAsync({ id: CONTRACT_ID, reason: "Digitado duas vezes." });
+    await result.current.remove.mutateAsync(CONTRACT_ID);
     await waitFor(() => expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.all, contractLinkKeys.all])));
     expect(bodies).toHaveLength(2);
-  });
-
-  it("is not found by who reads a contract to use it, once it was removed", async () => {
-    const removed = aContract({ deleted_at: "2027-01-10T15:00:00Z", removal_reason: "Digitado duas vezes." });
-    server.use(http.get("/contracts/{id}", ({ response }) => response(200).json({ data: removed })));
-    const { result } = renderHook(() => useContract(CONTRACT_ID), { wrapper: wrapperWith() });
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(result.current.data).toBeUndefined();
-    expect(isNotFound(result.current.error)).toBe(true);
-    expect(result.current.error).toBeInstanceOf(RemovedContractError);
-    expect(result.current.error).toHaveProperty("contract", removed);
-  });
-
-  it("comes back with its version, and the lists and the next number are read again", async () => {
-    const bodies: unknown[] = [];
-    server.use(
-      http.post("/contracts/{id}/restore", async ({ request, response }) => {
-        bodies.push(await request.json());
-        return response(200).json({ data: aContract({ version: 4 }) });
-      }),
-    );
-    const client = createTestQueryClient();
-    const spy = vi.spyOn(client, "invalidateQueries");
-    const { result } = renderHook(() => useRestoreContract(), { wrapper: wrapperWith(client) });
-    await result.current.mutateAsync({ id: CONTRACT_ID, version: 3 });
-    expect(bodies).toEqual([{ version: 3 }]);
-    expect(client.getQueryData(contractKeys.detail(CONTRACT_ID))).toMatchObject({ version: 4 });
-    expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.all, contractNumberKeys.all]));
-  });
-
-  it("reads the bell's notices of contracts again, once, after each action on a contract or on its loads", async () => {
-    let reads = 0;
-    server.use(
-      http.get("/contracts/notices", ({ response }) => {
-        reads += 1;
-        return response(200).json({ data: [] });
-      }),
-      http.patch("/contracts/{id}", ({ response }) => response(200).json({ data: aContract() })),
-      http.post("/contracts/{id}/close", ({ response }) => response(200).json({ data: aContract({ status: "closed" }) })),
-      http.delete("/contracts/{id}", ({ response }) => response(200).json({ data: aContract() })),
-      http.post("/contracts/{id}/restore", ({ response }) => response(200).json({ data: aContract() })),
-      http.post("/sales/{id}/cancel", ({ response }) => response(200).json({ data: aSale({ status: "canceled" }) })),
-      http.put("/sales/{id}/allocations", ({ response }) => response(200).json({ data: aSale() })),
-      http.patch("/purchases/{id}", ({ response }) => response(200).json({ data: aPurchase() })),
-    );
-    const { result } = renderHook(
-      () => ({
-        notices: useContractNoticesQuery(true, false),
-        update: useUpdateContract(CONTRACT_ID),
-        close: useCloseContract(),
-        remove: useRemoveContract(),
-        restore: useRestoreContract(),
-        cancelSale: useCancelSale(),
-        splitSale: useSetSaleAllocations(SALE_ID),
-        pricePurchase: useUpdatePurchase(PURCHASE_ID),
-      }),
-      { wrapper: wrapperWith() },
-    );
-    await waitFor(() => expect(result.current.notices.isSuccess).toBe(true));
-    const { update, close, remove, restore, cancelSale, splitSale, pricePurchase } = result.current;
-    const actions = [
-      () => update.mutateAsync({ notes: "Nº 15" }),
-      () => close.mutateAsync({ id: CONTRACT_ID }),
-      () => remove.mutateAsync({ id: CONTRACT_ID, reason: "Digitado duas vezes." }),
-      () => restore.mutateAsync({ id: CONTRACT_ID, version: 3 }),
-      () => cancelSale.mutateAsync({ id: SALE_ID }),
-      () => splitSale.mutateAsync({ version: 3, allocations: [] }),
-      () => pricePurchase.mutateAsync({ price_per_sack: 6_000 }),
-    ];
-    for (const [index, send] of actions.entries()) {
-      await send();
-      expect(reads).toBe(index + 2);
-    }
   });
 
   it("refreshes the contract, its sales and its receivable after a fixation", async () => {

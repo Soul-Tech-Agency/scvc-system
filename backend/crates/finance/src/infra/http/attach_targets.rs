@@ -49,8 +49,6 @@ pub struct TitleLabelData {
     #[schema(example = "receivable")]
     kind: String,
     description: String,
-    #[schema(required = true)]
-    partner_id: Option<Uuid>,
     #[schema(required = true, example = "TX")]
     partner_name: Option<String>,
 }
@@ -66,8 +64,6 @@ pub struct SettlementLabelData {
     #[schema(example = "receivable")]
     title_kind: String,
     title_description: String,
-    #[schema(required = true)]
-    partner_id: Option<Uuid>,
     #[schema(required = true, example = "TX")]
     partner_name: Option<String>,
 }
@@ -81,8 +77,6 @@ pub struct ContractLabelData {
     /// `open` or `closed`
     #[schema(example = "open")]
     status: String,
-    #[schema(required = true)]
-    partner_id: Option<Uuid>,
     #[schema(required = true, example = "Agro Comércio")]
     partner_name: Option<String>,
 }
@@ -139,12 +133,10 @@ fn label_of(label: TargetLabelData) -> AttachLabelData {
         TargetLabelData::Title {
             kind,
             description,
-            partner_id,
             partner_name,
         } => AttachLabelData::Title(TitleLabelData {
             kind,
             description,
-            partner_id,
             partner_name,
         }),
         TargetLabelData::Settlement {
@@ -154,7 +146,6 @@ fn label_of(label: TargetLabelData) -> AttachLabelData {
             title_id,
             title_kind,
             title_description,
-            partner_id,
             partner_name,
         } => AttachLabelData::Settlement(SettlementLabelData {
             net,
@@ -163,20 +154,17 @@ fn label_of(label: TargetLabelData) -> AttachLabelData {
             title_id,
             title_kind,
             title_description,
-            partner_id,
             partner_name,
         }),
         TargetLabelData::Contract {
             kind,
             number,
             status,
-            partner_id,
             partner_name,
         } => AttachLabelData::Contract(ContractLabelData {
             kind,
             number,
             status: status.to_string(),
-            partner_id,
             partner_name,
         }),
     }

@@ -16,14 +16,6 @@ pub struct PartnerSearch {
     pub phone: Option<String>,
 }
 
-/// A partner's name, removed or not.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PartnerName {
-    pub id: Uuid,
-    pub name: String,
-    pub removed: bool,
-}
-
 const MIN_PHONE_DIGITS: usize = 4;
 
 impl PartnerSearch {
@@ -62,8 +54,6 @@ pub struct PartnerFilter {
     pub partner_type: Option<PartnerType>,
     pub search: Option<PartnerSearch>,
     pub incomplete: Option<bool>,
-    /// Leaves out the partners of type `employee` and these ones.
-    pub without_employees: Option<Vec<Uuid>>,
 }
 
 #[async_trait]
@@ -79,13 +69,6 @@ pub trait PartnerRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Partner>, RepositoryError>;
-
-    /// The names of the company's partners among `ids`, the removed ones included.
-    async fn names(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<PartnerName>, RepositoryError>;
 
     async fn list(
         &self,
@@ -117,20 +100,8 @@ pub trait PartnerRepository: Send + Sync {
 
     async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 
-    /// `read_document` is his `document` when he was read. A conflict when it isn't the stored one
-    /// anymore: his fiscal documents changed meanwhile, and this write would undo that change.
     async fn save(
         &self,
-        partner: &Partner,
-        read_document: Option<&Document>,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
-
-    /// `save` of an edit. A conflict too when any other data of his isn't as in `previous`, how he was
-    /// read, anymore.
-    async fn update(
-        &self,
-        previous: &Partner,
         partner: &Partner,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;

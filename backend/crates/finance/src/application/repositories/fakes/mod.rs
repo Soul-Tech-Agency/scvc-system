@@ -6,7 +6,6 @@ pub mod card_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
-pub mod company_withdrawal_repository;
 pub mod competence_mover;
 pub mod competence_reader;
 pub mod contract_attachment_repository;
@@ -51,16 +50,13 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::{Page, PageRequest};
 use uuid::Uuid;
 
-use crate::application::repositories::traits::contract_repository::RemovalNote;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
-use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
-use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
@@ -73,7 +69,7 @@ use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
 use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
-use crate::enterprise::entities::partner_credit::{PartnerCredit, PartnerCreditMove};
+use crate::enterprise::entities::partner_credit::PartnerCredit;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
@@ -94,9 +90,9 @@ pub struct FakeClose {
     pub month: chrono::NaiveDate,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct ContractMarks {
-    pub removal: Option<RemovalNote>,
+    pub removed_by: Option<Uuid>,
     pub removal_seen: bool,
     pub over_seen: i64,
     pub outside_seen: i64,
@@ -124,10 +120,6 @@ pub struct State {
     pub titles: Vec<Title>,
     pub settlements: Vec<Settlement>,
     pub partner_credits: Vec<PartnerCredit>,
-    pub partner_credit_moves: Vec<PartnerCreditMove>,
-    pub contract_advances: Vec<crate::enterprise::entities::contract_advance::ContractAdvance>,
-    pub contract_advance_moves:
-        Vec<crate::enterprise::entities::contract_advance::ContractAdvanceMove>,
     pub commission_marks: Vec<crate::enterprise::entities::commission::CommissionMark>,
     pub offsets: Vec<Offset>,
     pub board_prices: Vec<BoardPrice>,
@@ -145,7 +137,6 @@ pub struct State {
     pub purchases: Vec<Purchase>,
     pub sales: Vec<Sale>,
     pub allocation_sales: std::collections::HashMap<Uuid, Uuid>,
-    pub company_withdrawals: Vec<CompanyWithdrawal>,
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
     pub employee_payments: Vec<EmployeePayment>,
@@ -159,7 +150,6 @@ pub struct State {
     pub commissions: Vec<Commission>,
     pub commission_reversals: Vec<CommissionReversal>,
     pub broker_debit_proposals: Vec<BrokerDebitProposal>,
-    pub broker_debit_events: Vec<BrokerDebitEvent>,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<HarvestClosing>,
@@ -176,9 +166,6 @@ pub struct State {
     /// Service contracts another request commits just before the next commit that registers one
     /// (a race on the number).
     pub service_contract_race: Vec<crate::enterprise::entities::service_contract::ServiceContract>,
-    /// Purchases another person commits, one at each commit that buys a producer's grain, just
-    /// before it.
-    pub purchase_race: Vec<Purchase>,
     pub sharing_links: Vec<crate::enterprise::entities::sharing_link::SharingLink>,
     pub account_offers: Vec<crate::enterprise::entities::account_offer::AccountOffer>,
     pub intercompany_payments:

@@ -14,7 +14,6 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { serveOpenItems } from "../test/partner-open-items";
 import { PartnersPage } from "./partners-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -76,12 +75,9 @@ async function openActions(name: string) {
 }
 
 async function chooseRemove(name: string) {
-  serveOpenItems();
   const menu = await openActions(name);
   await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
-  const dialog = screen.getByRole("alertdialog");
-  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Remover" })).toBeEnabled());
-  return dialog;
+  return screen.getByRole("alertdialog");
 }
 
 describe("PartnersPage, the list and the filters", { timeout: 20_000 }, () => {

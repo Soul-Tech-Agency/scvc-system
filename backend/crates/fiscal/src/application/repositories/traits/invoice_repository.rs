@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Stored};
-use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 
 use super::import_repository::{KeyedNote, NoteOutcome, NoteWrite, TitleGuard};
 use uuid::Uuid;
@@ -21,39 +21,6 @@ use crate::enterprise::value_objects::vehicle::VehicleUf;
 pub const ACTIVE_SALE_CONFLICT: &str = "issued_invoices_active_sale_key";
 pub const RULE_CHANGED_CONFLICT: &str = "fiscal.tax_rules.revision";
 
-/// Refuses a change by who saw another link: `expected` is the operation the person saw, when the
-/// request tells it, and `linked` the one the note has now.
-pub fn check_expected_link(
-    expected: Option<Option<Uuid>>,
-    linked: Option<Uuid>,
-) -> Result<(), UseCaseError> {
-    if expected.is_none_or(|seen| seen == linked) {
-        return Ok(());
-    }
-    let message = match linked {
-        Some(_) => "Esta nota já foi ligada. Atualize para ver.",
-        None => "A ligação desta nota foi desfeita. Atualize para ver.",
-    };
-    Err(UseCaseError::Conflict {
-        code: "conflict",
-        message: message.to_string(),
-    })
-}
-
-pub fn ticket_has_invoice(number: &str) -> UseCaseError {
-    UseCaseError::Domain(DomainError::Rule {
-        code: "ticket_has_invoice",
-        message: format!("Este ticket já está ligado à nota {number}."),
-    })
-}
-
-/// The scale ticket of a note, with the code it had when they were tied.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NoteTicket {
-    pub id: Uuid,
-    pub code: String,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InvoiceFilter {
     pub direction: Option<InvoiceDirection>,
@@ -64,7 +31,6 @@ pub struct InvoiceFilter {
     pub document: Option<String>,
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
-    pub ticket_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -279,9 +245,6 @@ pub trait InvoiceRepository: Send + Sync {
         operations: &[(OperationKind, Uuid)],
     ) -> Result<Vec<(OperationKind, Uuid)>, RepositoryError>;
 
-    /// The notes of `ids` that are kept and linked to nothing.
-    async fn unlinked(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError>;
-
     async fn files(
         &self,
         company_id: Uuid,
@@ -302,9 +265,6 @@ pub trait InvoiceRepository: Send + Sync {
     ) -> Result<HashMap<Uuid, String>, RepositoryError> {
         Ok(HashMap::new())
     }
-
-    /// Refuses a received note whose month is closed: the month it was recorded in, or its own.
-    async fn check_month(&self, company_id: Uuid, invoice_id: Uuid) -> Result<(), RepositoryError>;
 
     async fn saved_by(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 
@@ -350,32 +310,11 @@ pub trait InvoiceRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
-    /// Saves what a person changed in a received note: its data when `typed`, and its link when it
-    /// comes with the `guard`, asked under the lock that a bill made from the note also takes.
-    /// `expected` is the operation the person saw (`check_expected_link`).
-    async fn save_received(
+    async fn save_link(
         &self,
         invoice: &Invoice,
-        typed: bool,
-        guard: Option<&dyn TitleGuard>,
-        expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError>;
-
-    async fn ticket(
-        &self,
-        company_id: Uuid,
-        invoice_id: Uuid,
-    ) -> Result<Option<NoteTicket>, RepositoryError>;
-
-    /// Ties a received note to `ticket`, or unties it; a conflict when its ticket is no longer
-    /// `previous`, and refused when another note has `ticket` (`ticket_has_invoice`).
-    async fn save_ticket(
-        &self,
-        invoice: &Invoice,
-        previous: Option<Uuid>,
-        ticket: Option<&NoteTicket>,
-        action: &ActionPerformed,
+        guard: &dyn TitleGuard,
     ) -> Result<(), UseCaseError>;
 
     async fn purge(

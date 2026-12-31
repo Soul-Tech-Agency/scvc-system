@@ -1,15 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
-import { SLOW_NOTICE_REFRESH_MS, isUnauthenticated } from "@/lib/query-client";
+import { isUnauthenticated } from "@/lib/query-client";
 
-export const CONTRACT_NOTICES_KEY = ["finance", "contracts", "notices"] as const;
+export const CONTRACT_NOTICES_REFRESH_MS = 60_000;
+
+export const CONTRACT_NOTICES_KEY = ["finance", "contract-notices"] as const;
 
 export function useContractNoticesQuery(enabled: boolean, inHiddenTab: boolean) {
   return useQuery({
     queryKey: CONTRACT_NOTICES_KEY,
     queryFn: async ({ signal }) => dataOf(await api.GET("/contracts/notices", { signal })),
-    refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : SLOW_NOTICE_REFRESH_MS),
+    refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : CONTRACT_NOTICES_REFRESH_MS),
     refetchIntervalInBackground: inHiddenTab,
     refetchOnWindowFocus: true,
     retry: false,

@@ -7,7 +7,6 @@ The one NF-e/CT-e XML reader of the project (ADR 0016 Decision 6, ADR 0018 Decis
 ```rust
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
 pub const MAX_DUPLICATAS: usize = 120;
-pub const MAX_ITEMS: usize = 990;
 
 pub struct AccessKey;                     // new(&str) (a paste: cleaned), parse_strict(&str) (as written), as_str, parts() -> KeyParts, model() -> u8
 pub fn check_digit(characters: &[u8]) -> u8;
@@ -17,18 +16,13 @@ pub enum KeyIssuer { Cnpj(Document), Cpf(Document), Either { cnpj, cpf }, Unknow
 pub enum NfeKind { Nfe, Cte }
 pub enum Environment { Production, Homologation }   // tpAmb 1 / 2
 pub enum NoteDirection { Inbound, Outbound }        // tpNF 0 / 1; a CT-e is Outbound
-pub enum FutureDelivery { Invoice, Trip }           // the note of the whole value / of each trip
-pub struct NoteReading { direction, future_delivery: Option<FutureDelivery> }   // what fiscal tells finance about a kept note
 pub struct Party { document: Document, name, trade_name, state_registration, address: Option<RawAddress>, phone }
 pub struct RawAddress { street, number, complement, district, city, city_code, state, zip }   // all Option<String>, as printed
 pub struct Duplicata { position: u16 /* 1.. */, number: Option<String>, due_on: NaiveDate, amount: i64 /* cents > 0 */ }
 pub enum Duplicatas { None, Read(Vec<Duplicata>), Unreadable }
-pub struct NoteItem { description, ncm: Option<String> /* 8 digits */, unit, quantity: i64 /* 1/10^4 of unit */, unit_price: i64 /* 1/10^10 of a real */,
-                      kilograms: Option<i64> /* 1/10^4 kg */ }
-pub enum NoteItems { None, Read(Vec<NoteItem>), Unreadable }
 pub struct Protocol { status: u16, number, received_at, digest_matches: bool, key_matches: bool }   // is_shown()
 pub struct NfeData { kind, model, environment, direction, access_key, number, series, issued_on, issued_at,
-                     issuer: Party, recipient: Option<Party>, total, duplicatas, nature: Option<String>, items: NoteItems, future_delivery: Option<FutureDelivery>, protocol: Option<Protocol>,
+                     issuer: Party, recipient: Option<Party>, total, duplicatas, protocol: Option<Protocol>,
                      content_digest: Option<ContentDigest> }   // computed digest of the signed infNFe; read_verified only, Some only when it matched (M8)
 pub struct ContentDigest;                 // as_str() "sha1:<b64>" | "sha256:<b64>"; parse(stored); no PartialEq (SEC-L6)
 pub fn same_content(a: Option<&ContentDigest>, b: Option<&ContentDigest>) -> bool;   // false if either is None
@@ -75,10 +69,6 @@ Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma
 - `dest` without `CNPJ`/`CPF` (a foreign buyer) gives no recipient; a `dest` with an invalid one refuses the note, as before.
 - `Party` reads `xFant`, `IE`, and `enderEmit`/`enderDest` (with its `fone`).
 - **Duplicatas** (`infNFe/cobr/dup`): none is `None`; more than 120, or any `dup` with a missing or bad `dVenc`, a `vDup` not above zero, or an `nDup` over 60 characters, is `Unreadable`; a bad value never refuses the note, but a split leaf or a repeated `cobr` does. A CT-e has none.
-- **Future delivery** (`infNFe/det/prod/CFOP`, backlog #109): any item with 5922 or 6922 is the `Invoice` note; otherwise any with 5116, 5117, 6116 or 6117 is a `Trip` note.
-- **Items** (`infNFe/det/prod`, #154): `xProd` (up to 120 characters), `NCM`, `uCom` (up to 6), `qCom` with its 4 decimals and `vUnCom` with its 10, as integers so that nothing is rounded; `kilograms` is `qTrib` when `uTrib` is KG, the only thing in a note that tells the weight of a sack or a bag. None is `None`; more than 990, or one item without its description, unit, quantity or price, makes them all `Unreadable`. An `NCM` that isn't eight digits is only left out.
-- **Natureza** (`ide/natOp`): as printed, up to 60 characters.
-- The CFOP, the items and the natureza are the exception to the rule above: one that is missing, repeated, split or odd never refuses the note.
 - **CT-e OS** (model 67, root `CTeOS`/`infCte` under it) is not a shape the locator takes, so it is refused; the old fiscal reader took any `infCte`. Listed for the PO.
 - **Protocol** (`protNFe/infProt`): `cStat`, `nProt`, `dhRecbto`; `key_matches` when `chNFe` is the note's key, `digest_matches` when `digVal` equals the located signature's `DigestValue`. `is_shown()` (status 100, both matching) is the only case the screens may print "Protocolo informado no arquivo (não consultado na SEFAZ)". It drives no decision.
 

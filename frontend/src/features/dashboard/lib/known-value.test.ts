@@ -14,7 +14,6 @@ describe("isKnownValue", () => {
     ["a line for each harvest", { ...NOTHING, harvests: [HARVEST], lines: [{ harvest: HARVEST, value: "1.00", unit: "sc" }] }],
     ["mixed units", { unit: "none", warnings: [{ code: "mixed_units", units: ["brl", "sc"] }] }],
     ["the payroll left out", { warnings: [{ code: "payroll_hidden", units: [] }] }],
-    ["contracts by value left out", { warnings: [{ code: "contracts_by_value_left_out", units: [] }] }],
     ["a state without a value", { ...NOTHING, state: "no_permission" }],
     ["a reason", { ...NOTHING, state: "failed", reason: { code: "deadline" } }],
     ["a card with bills", { ...NOTHING, state: "unavailable", reason: { code: "card_has_bills" } }],

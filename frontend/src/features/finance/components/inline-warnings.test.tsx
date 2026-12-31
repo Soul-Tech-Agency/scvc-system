@@ -35,12 +35,9 @@ describe("inline warnings", () => {
     expect(removesPaidBroker(unpaid, null)).toBe(false);
   });
 
-  it.each([
-    ["exit", "dialog"],
-    ["transfer", "alertdialog"],
-  ])("tells in the cancel dialog of a sale by %s that the grain does not come back", (movement_kind, role) => {
-    renderInCompany(<CancelSaleDialog sale={aSale({ movement_kind })} open onOpenChange={() => {}} />);
-    expect(screen.getByRole(role)).toHaveAccessibleDescription(expect.stringContaining(GRAIN_STAYS_OUT_TEXT));
+  it("tells in the cancel sale dialog that the grain does not come back", () => {
+    renderInCompany(<CancelSaleDialog sale={aSale()} open onOpenChange={() => {}} />);
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(expect.stringContaining(GRAIN_STAYS_OUT_TEXT));
   });
 
   it("links the exit to be undone only for who can undo it", () => {

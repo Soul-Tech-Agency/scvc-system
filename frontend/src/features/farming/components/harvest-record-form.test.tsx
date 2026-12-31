@@ -1,4 +1,4 @@
-import { act, configure, screen, waitFor } from "@testing-library/react";
+import { configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -93,14 +93,6 @@ describe("HarvestRecordCreatePage", () => {
     });
     expect(success).toHaveBeenCalledWith("Colheita registrada.");
     expect(router.push).toHaveBeenCalledWith(`/lavoura/plantios/${PLANTING_ID}`);
-  });
-
-  it("says that a ticket the cerealista typed by hand has a number of its own, not the paper's", async () => {
-    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
-
-    expect(await screen.findByRole("textbox", { name: "Código do ticket (opcional)" })).toHaveAccessibleDescription(
-      "O número que está no ticket da cerealista. Um ticket que ela digitou à mão tem número próprio, que começa com M, diferente do papel.",
-    );
   });
 
   it("announces the discount line through one polite region, not the visible text", async () => {
@@ -390,32 +382,6 @@ describe("HarvestRecordPage", () => {
     expect(router.push).toHaveBeenCalledWith("/lavoura/colheitas");
   });
 
-  it("says how to change the talhão or the safra, by who can remove the record and register another", async () => {
-    serveRecord();
-    const { unmount } = renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
-    expect(
-      await screen.findByText(
-        "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra.",
-      ),
-    ).toBeInTheDocument();
-    unmount();
-
-    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />, {
-      membership: restrictedTo(
-        "field_harvest:read",
-        "field_harvest:update",
-        "field_harvest:create",
-        "harvest:read",
-        "field:read",
-      ),
-    });
-    expect(
-      await screen.findByText(
-        "O talhão e a safra não podem ser trocados. Para isso, peça a quem pode remover a colheita e registrar outra.",
-      ),
-    ).toBeInTheDocument();
-  });
-
   it("edits the notes of an old heavy record without asking about its weight", async () => {
     const patches = serveRecord(aHarvestRecord({ net_grams: 110_000_000, final_grams: 104_000_000 }));
     renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
@@ -510,6 +476,7 @@ describe("the ticket of the cerealista", () => {
   const CHOSEN = {
     grain_merchant_id: MERCHANT_ID,
     grain_merchant_name: "Cerealista Boa Safra",
+    id: TICKET_ID,
     code: "4521",
     weighed_on: "2026-03-10",
     net_grams: 30_000_000,
@@ -575,11 +542,7 @@ describe("the ticket of the cerealista", () => {
 
     await userEvent.click(screen.getByRole("button", OPEN));
     const choice = await screen.findByRole("button", { name: /^Ticket 4521 · 10\/03\/2026 · Soja/ });
-    expect(
-      screen.getByText(
-        "Você não tem permissão para ver os tickets desta cerealista. Peça ao dono da cerealista, ou preencha a colheita à mão.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Você não tem permissão para ver os tickets desta cerealista.")).toBeInTheDocument();
     expect(queries[0]).toMatch(/weighed_from=\d{4}-\d{2}-\d{2}&weighed_to=\d{4}-\d{2}-\d{2}/);
     await userEvent.click(choice);
 
@@ -633,92 +596,6 @@ describe("the ticket of the cerealista", () => {
     await waitFor(() => expect(patches).toEqual([{ ticket: null }]));
   });
 
-  it("says that the farm's record there has another document, not that nothing is linked", async () => {
-    server.use(
-      http.get("/harvest-records/grain-merchant-tickets", ({ response }) =>
-        response(200).json({
-          data: [
-            {
-              grain_merchant_id: MERCHANT_ID,
-              grain_merchant_name: "Cerealista Boa Safra",
-              access: "document_mismatch",
-              more: false,
-              tickets: [],
-            },
-          ],
-        }),
-      ),
-    );
-    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
-    await screen.findByRole("heading", { name: "A carga" });
-    await userEvent.click(screen.getByRole("button", OPEN));
-
-    expect(await screen.findByRole("region", { name: "Cerealista Boa Safra" })).toHaveTextContent(
-      "O cadastro da fazenda nesta cerealista está com outro documento.",
-    );
-    expect(screen.queryByText("Nenhuma cerealista está vinculada a esta fazenda.")).not.toBeInTheDocument();
-  });
-
-  it("keeps the ticket that someone else chose after this person opened the page", async () => {
-    const opened = aHarvestRecord({
-      ticket: { ...CHOSEN, state: "same" },
-      ticket_code: "4521",
-      harvested_on: "2026-03-10",
-      net_grams: 30_000_000,
-      final_grams: 29_000_000,
-    });
-    serveRecord(opened);
-    const { queryClient } = renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
-    await screen.findByRole("heading", { name: "Colheita de 10/03/2026" });
-
-    const other = { code: "4522", weighed_on: "2026-03-11", net_grams: 31_000_000, final_grams: 30_000_000 };
-    const patches = serveRecord({
-      ...opened,
-      ticket: { ...CHOSEN, ...other, state: "same" },
-      ticket_code: other.code,
-      harvested_on: other.weighed_on,
-      net_grams: other.net_grams,
-      final_grams: other.final_grams,
-    });
-    await act(() => queryClient.refetchQueries());
-    await screen.findByRole("heading", { name: "Colheita de 11/03/2026" });
-    await userEvent.type(screen.getByRole("textbox", { name: "Observações (opcional)" }), "Conferida");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-
-    await waitFor(() => expect(patches).toEqual([{ notes: "Conferida" }]));
-  });
-
-  it("sends whole a ticket that was redone there with the same code, day and weights", async () => {
-    const patches = serveRecord(
-      aHarvestRecord({
-        ticket: { ...CHOSEN, state: "gone" },
-        ticket_code: "4521",
-        harvested_on: "2026-03-10",
-        net_grams: 30_000_000,
-        final_grams: 29_000_000,
-      }),
-    );
-    serveTickets();
-    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
-    expect(await screen.findByText(/^Este ticket não está mais entre os da fazenda/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", OPEN));
-    await userEvent.click(await screen.findByRole("button", { name: /^Ticket 4521/ }));
-    expect(screen.queryByText(/^Este ticket não está mais/)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-
-    await waitFor(() =>
-      expect(patches).toEqual([
-        {
-          harvested_on: "2026-03-10",
-          ticket_code: "4521",
-          ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID },
-          net_grams: 30_000_000,
-          final_grams: 29_000_000,
-        },
-      ]),
-    );
-  });
-
   it("sends the same ticket again when it is chosen with the corrected weights", async () => {
     const old = { ...CHOSEN, net_grams: 31_000_000, state: "changed" as const };
     const patches = serveRecord(
@@ -737,13 +614,7 @@ describe("the ticket of the cerealista", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() =>
       expect(patches).toEqual([
-        {
-          harvested_on: "2026-03-10",
-          ticket_code: "4521",
-          ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID },
-          net_grams: 30_000_000,
-          final_grams: 29_000_000,
-        },
+        { ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID }, net_grams: 30_000_000 },
       ]),
     );
   });

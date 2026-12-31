@@ -12,10 +12,9 @@ use crate::application::queries::balance::{
 };
 use crate::application::queries::harvest::HarvestSummary;
 use crate::application::queries::manual_exit::ManualExitSummary;
-use crate::application::queries::product::{ProductSummary, RecordedProduct};
+use crate::application::queries::product::ProductSummary;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::product_repository::ProductRepository;
-use crate::infra::database::dashboard_queries::{ProductRow, product_summary};
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::product_repository::PgProductRepository;
 
@@ -24,38 +23,9 @@ pub async fn find_products(
     company_id: Uuid,
     ids: &[Uuid],
 ) -> Result<Vec<ProductSummary>, RepositoryError> {
-    let rows: Vec<ProductRow> = sqlx::query_as(
-        "SELECT id, name, category, subcategory, unit, package_grams FROM inventory.products
+    let rows: Vec<(Uuid, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT id, name, category, subcategory, unit FROM inventory.products
          WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
-    )
-    .bind(company_id)
-    .bind(ids)
-    .fetch_all(executor)
-    .await?;
-
-    Ok(rows.into_iter().map(product_summary).collect())
-}
-
-type RecordedProductRow = (
-    Uuid,
-    String,
-    String,
-    Option<String>,
-    String,
-    Option<i64>,
-    bool,
-);
-
-/// `find_products` with the removed ones; one deleted for good is in neither.
-pub async fn find_recorded_products(
-    executor: impl PgExecutor<'_>,
-    company_id: Uuid,
-    ids: &[Uuid],
-) -> Result<Vec<RecordedProduct>, RepositoryError> {
-    let rows: Vec<RecordedProductRow> = sqlx::query_as(
-        "SELECT id, name, category, subcategory, unit, package_grams, deleted_at IS NOT NULL
-         FROM inventory.products
-         WHERE company_id = $1 AND id = ANY($2)",
     )
     .bind(company_id)
     .bind(ids)
@@ -64,12 +34,13 @@ pub async fn find_recorded_products(
 
     Ok(rows
         .into_iter()
-        .map(
-            |(id, name, category, subcategory, unit, package_grams, removed)| RecordedProduct {
-                product: product_summary((id, name, category, subcategory, unit, package_grams)),
-                removed,
-            },
-        )
+        .map(|(id, name, category, subcategory, unit)| ProductSummary {
+            id,
+            name,
+            category,
+            subcategory,
+            unit,
+        })
         .collect())
 }
 
@@ -232,37 +203,6 @@ pub async fn find_balances(
                     harvest_id,
                 },
                 quantity,
-            )
-        })
-        .collect())
-}
-
-/// The balance each of these movements moved (the first one, in a transfer), by movement.
-pub async fn find_moved_balances(
-    pool: &PgPool,
-    company_id: Uuid,
-    movement_ids: &[Uuid],
-) -> Result<HashMap<Uuid, BalanceKey>, RepositoryError> {
-    let rows: Vec<(Uuid, Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-        "SELECT movement_id, product_id, owner_id, harvest_id
-         FROM inventory.movement_lines
-         WHERE company_id = $1 AND movement_id = ANY($2) AND line = 1",
-    )
-    .bind(company_id)
-    .bind(movement_ids)
-    .fetch_all(pool)
-    .await?;
-
-    Ok(rows
-        .into_iter()
-        .map(|(movement_id, product_id, owner_id, harvest_id)| {
-            (
-                movement_id,
-                BalanceKey {
-                    product_id,
-                    owner_id,
-                    harvest_id,
-                },
             )
         })
         .collect())
@@ -496,8 +436,6 @@ fn grain_balance_summaries(
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::value_objects::MovementKind;
-
     use super::*;
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::product_repository::ProductRepository;
@@ -505,12 +443,9 @@ mod tests {
     use crate::enterprise::entities::product::Product;
     use crate::enterprise::value_objects::crop::Crop;
     use crate::enterprise::value_objects::harvest_season::HarvestSeason;
-    use crate::enterprise::value_objects::movement::origin::MovementOrigin;
     use crate::enterprise::value_objects::product::category::ProductCategory;
     use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
-    use crate::infra::database::company_negative_tests::{movement, settled};
     use crate::infra::database::harvest_repository::PgHarvestRepository;
-    use crate::infra::database::movement_repository::PgMovementRepository;
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::testing::{action, migrate};
 
@@ -532,39 +467,6 @@ mod tests {
                 .await
                 .unwrap();
         }
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_movement_tells_the_balance_it_moved_only_to_its_company(pool: PgPool) {
-        migrate(&pool).await;
-        let product = soybean(Uuid::now_v7());
-        register_products(&pool, &[&product]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
-        let owners = [None, Some(Uuid::now_v7())];
-        let mut expected = HashMap::new();
-        for owner_id in owners {
-            let lines = [(owner_id, None, 500)];
-            let entry = movement(
-                MovementKind::Entry,
-                MovementOrigin::Manual,
-                &product,
-                &lines,
-            );
-            let balance = BalanceKey {
-                product_id: product.id(),
-                owner_id,
-                harvest_id: None,
-            };
-            expected.insert(settled(&repository, &entry).await.id(), balance);
-        }
-        let mut ids: Vec<Uuid> = expected.keys().copied().collect();
-        ids.push(Uuid::now_v7());
-
-        let found = find_moved_balances(&pool, product.company_id(), &ids).await;
-        let elsewhere = find_moved_balances(&pool, Uuid::now_v7(), &ids).await;
-
-        assert_eq!(found.unwrap(), expected);
-        assert!(elsewhere.unwrap().is_empty());
     }
 
     #[sqlx::test(migrations = false)]
@@ -722,43 +624,6 @@ mod tests {
         assert!(fuel_found.is_empty());
         assert!(outside.is_empty());
         assert!(unknown.is_empty());
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn an_older_record_finds_its_removed_products_and_none_of_another_company(pool: PgPool) {
-        migrate(&pool).await;
-        let company_id = Uuid::now_v7();
-        let live = named(company_id, "Soja Convencional");
-        let mut removed = named(company_id, "Soja Transgênica");
-        let (purged, foreign) = (diesel(company_id), diesel(Uuid::now_v7()));
-        register_products(&pool, &[&live, &removed, &purged, &foreign]).await;
-        removed.remove();
-        let repository = PgProductRepository::new(pool.clone());
-        repository
-            .save(&removed, &action(removed.id()))
-            .await
-            .unwrap();
-        repository
-            .purge(&purged, &action(purged.id()), &[])
-            .await
-            .unwrap();
-        let ids = [live.id(), removed.id(), purged.id(), foreign.id()];
-
-        let mut found = find_recorded_products(&pool, company_id, &ids)
-            .await
-            .unwrap();
-        let offered = find_products(&pool, company_id, &ids).await.unwrap();
-
-        found.sort_by_key(|recorded| recorded.removed);
-        let found: Vec<(&str, bool)> = found
-            .iter()
-            .map(|recorded| (recorded.product.name.as_str(), recorded.removed))
-            .collect();
-        assert_eq!(
-            found,
-            [("Soja Convencional", false), ("Soja Transgênica", true)]
-        );
-        assert_eq!(offered.len(), 1);
     }
 
     #[sqlx::test(migrations = false)]

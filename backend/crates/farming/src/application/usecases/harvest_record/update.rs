@@ -63,8 +63,8 @@ impl UpdateHarvestRecordUseCase {
             Some(Some(choice)) => {
                 record.link_ticket(Some(self.deps.chosen_ticket(actor, choice).await?));
             }
-            Some(None) if actor.user_id().is_some() => record.link_ticket(None),
-            Some(None) | None => {}
+            Some(None) => record.link_ticket(None),
+            None => {}
         }
         if let Some(notes) = request.notes {
             record.change_notes(notes.as_deref())?;
@@ -172,43 +172,6 @@ mod tests {
         assert_eq!(gone, Some(TicketState::Gone));
         assert_eq!(hidden, None);
         assert!(read().await.ticket.is_none());
-    }
-
-    #[tokio::test]
-    async fn a_key_that_sends_back_what_it_read_keeps_the_linked_ticket() {
-        let world = World::new();
-        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
-        let merchant = world.tickets.link(world.company_id, "Cerealista A", true);
-        let at = "2026-03-10T12:00:00Z";
-        let id = world.tickets.ticket(&merchant, "4521", at, 30_000_000);
-        let record = world.harvest_record(&planting, 1_000, 900);
-        let update = UpdateHarvestRecordUseCase::new(world.harvest_record_deps());
-        let choice = TicketChoice {
-            grain_merchant_id: merchant.company_id,
-            id,
-        };
-        let linked = UpdateHarvestRecordRequest {
-            ticket: Some(Some(choice)),
-            ..request(record.id())
-        };
-        update.handle(&world.owner(), linked).await.unwrap();
-        let key = Actor::integration(
-            None,
-            Uuid::now_v7(),
-            world.company_id,
-            ["field_harvest:update".to_string()].into(),
-        );
-
-        let edited = UpdateHarvestRecordRequest {
-            ticket: Some(None),
-            notes: Some(Some("Conferida".to_string())),
-            ..request(record.id())
-        };
-        let answered = update.handle(&key, edited).await.unwrap().data;
-
-        assert_eq!(answered.record.notes(), Some("Conferida"));
-        assert_eq!(answered.record.ticket().map(|ticket| ticket.id), Some(id));
-        assert!(answered.ticket.is_none(), "the key still isn't told");
     }
 
     #[tokio::test]

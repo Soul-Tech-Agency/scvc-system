@@ -19,7 +19,6 @@ import {
   canSplitSale,
   excessOf,
   isSplitLocked,
-  keptDueDate,
   kgAndSacks,
   overContractTexts,
   partContractsText,
@@ -107,50 +106,6 @@ describe("the arithmetic of a split", () => {
     expect(startingLines(partly, suggestion, SPLIT_CONTRACT_A).focus).toBe(0);
     expect(startingLines(sale, { candidates: [], lines: [] }, null).lines).toEqual([{ contract: null, quantity: null }]);
   });
-
-  it("starts a priced sale without contract with no line, unless a contract it can use asked", () => {
-    const priced = aTicketToSplit({ status: "priced", price_per_sack: 12_000 });
-    const suggestion = {
-      candidates: [aSplitCandidate()],
-      lines: [{ contract_id: SPLIT_CONTRACT_A, quantity: TICKET }],
-    };
-    const none = { lines: [], focus: null, suggested: false };
-    expect(startingLines(priced, suggestion, null)).toEqual(none);
-    expect(startingLines(priced, { candidates: [], lines: [] }, null)).toEqual(none);
-    expect(startingLines(priced, suggestion, SPLIT_CONTRACT_A)).toEqual({
-      lines: [{ contract: SPLIT_CONTRACT_A, quantity: TICKET }],
-      focus: 0,
-      suggested: false,
-    });
-    expect(startingLines(priced, suggestion, SPLIT_CONTRACT_B)).toEqual(none);
-  });
-});
-
-describe("the due date the part without contract keeps", () => {
-  const due = (part: typeof partA, title_next_due_on: string | null) => ({ ...part, title_next_due_on });
-
-  it("is its own bill's, whatever leaves the sale", () => {
-    const sale = aTicketToSplit({ title_next_due_on: "2026-03-31", allocations: [due(partA, "2026-04-04")] });
-    expect(keptDueDate(sale, [SPLIT_CONTRACT_A])).toBe("2026-03-31");
-    expect(keptDueDate(sale, [])).toBe("2026-03-31");
-  });
-
-  it("is, without a bill of its own, the only date among the contracts that leave whole", () => {
-    const whole = aTicketToSplit({
-      contract_id: SPLIT_CONTRACT_A,
-      title_next_due_on: "2026-04-04",
-      allocations: [due(partA, "2026-04-04")],
-    });
-    expect(keptDueDate(whole, [SPLIT_CONTRACT_A])).toBeNull();
-    expect(keptDueDate(whole, [SPLIT_CONTRACT_B, null])).toBe("2026-04-04");
-
-    const split = (other: string | null) =>
-      aTicketToSplit({ allocations: [due(partA, "2026-04-04"), due(partB, other)] });
-    expect(keptDueDate(split("2026-04-10"), [SPLIT_CONTRACT_A])).toBe("2026-04-10");
-    expect(keptDueDate(split("2026-04-04"), [])).toBe("2026-04-04");
-    expect(keptDueDate(split("2026-04-10"), [])).toBeNull();
-    expect(keptDueDate(split(null), [SPLIT_CONTRACT_A])).toBeNull();
-  });
 });
 
 describe("what a split sends and says", () => {
@@ -209,53 +164,6 @@ describe("what a split sends and says", () => {
     expect(texts({ lines: [lineA, { contract: SPLIT_CONTRACT_B, quantity: 20_000_000 }], remainder: 12_000 })).toEqual([
       "1 conta a receber, com o preço e o vencimento do contrato.",
       "A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 74.560,40.",
-    ]);
-  });
-
-  it("says that a bill in parcelas comes back as one", () => {
-    const lost = "Estava em 3 parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.";
-    const ended = "Estava em 3 parcelas, que deixam de existir.";
-    const inParcels = (count: number) =>
-      aTicketToSplit({
-        allocations: [{ ...partA, title_installments_count: count }],
-        unallocated_quantity: 57_280_200,
-        price_per_sack: 12_000,
-        title_id: "remainder-title",
-        title_amount: 11_456_040,
-        title_installments_count: count,
-      });
-    const texts = (count: number, lines: Parameters<typeof splitChanges>[0]["lines"], remainder: number | null = 12_000) =>
-      splitChanges({ lines, remainder }, inParcels(count), [aSplitCandidate()]).map(plain);
-    const more = [{ contract: SPLIT_CONTRACT_A, quantity: 20_000_000 }];
-    expect(texts(3, more)).toEqual([
-      "1 conta a receber, com o preço e o vencimento do contrato.",
-      `A conta da linha do contrato 037/2026 é refeita. ${lost}`,
-      `A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 113.000,00. ${lost}`,
-    ]);
-    expect(texts(3, [])).toEqual([
-      `A conta do contrato 037/2026 é estornada. ${ended}`,
-      `A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 153.000,00. ${lost}`,
-    ]);
-    for (const without of [more, [{ contract: SPLIT_CONTRACT_A, quantity: TICKET }]]) {
-      expect(texts(3, without, null)).toContain(
-        `A conta da parte sem contrato, de R$ 114.560,40, é estornada. ${ended}`,
-      );
-    }
-    expect(texts(1, more).join()).not.toContain("parcelas");
-    const buyer = splitEndingQuestion(inParcels(3), { buyer: "Empresa C", seesCommissions: true });
-    expect(buyer.lines.slice(1, 3).map(plain)).toEqual([
-      `Conta de R$ 38.439,60 do contrato 037/2026: estornada e feita de novo para Empresa C. ${lost}`,
-      `Conta de R$ 114.560,40 da parte sem contrato: estornada e feita de novo para Empresa C. ${lost}`,
-    ]);
-    const sale = inParcels(3);
-    const commission = { id: "c1", value: 5_000, status: "earned" };
-    const undone = splitEndingQuestion(
-      { ...sale, allocations: sale.allocations.map((part) => ({ ...part, commission })) },
-      { buyer: "Empresa B", seesCommissions: true, price: 12_000 },
-    );
-    expect(undone.lines.slice(0, 2).map(plain)).toEqual([
-      `Contrato 037/2026, 19.219,8 kg (320,33 sc); a comissão do corretor é estornada; a conta de R$ 38.439,60 é estornada. ${ended}`,
-      `Parte sem contrato, 57.280,2 kg (954,67 sc); a conta de R$ 114.560,40 é estornada. ${ended}`,
     ]);
   });
 
@@ -356,17 +264,14 @@ describe("what a split sends and says", () => {
 
   it("lists what ending the split reverses and creates", () => {
     const sale = aTicketToSplit({ allocations: [partA], unallocated_quantity: 57_280_200 });
-    const ended = splitEndingQuestion(sale, { buyer: "Empresa B", seesCommissions: true, price: 12_000, due: "2026-03-17" });
+    const ended = splitEndingQuestion(sale, { buyer: "Empresa B", seesCommissions: true, price: 12_000 });
     expect(ended.title).toBe("Desfazer a divisão desta venda?");
     expect(ended.lines.map(plain)).toEqual([
       "Contrato 037/2026, 19.219,8 kg (320,33 sc); a conta de R$ 38.439,60 é estornada.",
-      "Depois: uma conta a receber de R$ 153.000,00 para Empresa B, com o preço digitado para o ticket todo, vencendo em 17/03/2026.",
+      "Depois: uma conta a receber de R$ 153.000,00 para Empresa B, com o preço digitado para o ticket todo, em 05/03/2026.",
     ]);
     const blind = splitEndingQuestion(sale, { buyer: "Empresa B", seesCommissions: false, price: 12_000 });
     expect(blind.lines).toContain("As comissões do corretor dessas partes, quando existem, também são estornadas.");
-    expect(plain(blind.lines.at(-1) ?? "")).toBe(
-      "Depois: uma conta a receber de R$ 153.000,00 para Empresa B, com o preço digitado para o ticket todo.",
-    );
     const buyer = splitEndingQuestion(sale, { buyer: "Empresa C", seesCommissions: true });
     expect(buyer.lines[0]).toBe(
       "Trocar o comprador refaz as contas e as comissões das partes desta venda. Confirme para continuar.",
@@ -441,19 +346,11 @@ describe("a sale with settlements", () => {
 });
 
 describe("the price dialog's values of a split sale", () => {
-  const soldOn = "2026-03-05";
-  const split = { buyer_id: "b", price_per_sack: 11_000, contract_id: null, sold_on: soldOn, allocations: [partA] };
+  const split = { buyer_id: "b", price_per_sack: 11_000, contract_id: null, allocations: [partA] };
   const whole = { ...split, allocations: [] };
 
   it("keeps the split by default, and any price ends it, even the remainder's own", () => {
-    expect(salePriceDefaults(split)).toEqual({
-      buyer: "b",
-      mode: "keep",
-      price: null,
-      contract: null,
-      due: null,
-      soldOn,
-    });
+    expect(salePriceDefaults(split)).toEqual({ buyer: "b", mode: "keep", price: null, contract: null });
     expect(changedSaleBody({ buyer_id: "b" }, split)).toBeNull();
     expect(changedSaleBody({ buyer_id: "c" }, split)).toEqual({ buyer_id: "c" });
     expect(changedSaleBody({ buyer_id: "b", price_per_sack: 11_000 }, split)).toEqual({ price_per_sack: 11_000 });
@@ -462,14 +359,11 @@ describe("the price dialog's values of a split sale", () => {
 
   it("follows a sale that became split, or stopped being it, while the dialog was open", () => {
     expect(rereadSaleValues(salePriceDefaults(whole), whole, split).mode).toBe("keep");
-    const typed = { ...salePriceDefaults(split), buyer: "c", due: "2026-03-20" };
-    expect(rereadSaleValues(typed, split, whole)).toEqual({
+    expect(rereadSaleValues({ ...salePriceDefaults(split), buyer: "c" }, split, whole)).toEqual({
       buyer: "c",
       mode: "typed",
       price: 11_000,
       contract: null,
-      due: "2026-03-20",
-      soldOn,
     });
   });
 });

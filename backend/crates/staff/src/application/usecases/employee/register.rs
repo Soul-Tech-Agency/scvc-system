@@ -7,10 +7,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, account_taken, check_account, check_cost_center,
-    employee_exists, employee_json,
+    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, check_account, employee_exists, employee_json,
 };
-use crate::application::ports::cost_center_directory::CostCenterDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
@@ -43,8 +41,6 @@ pub struct RegisterEmployeeRequest {
     pub previous_month_paid: Option<bool>,
     /// Whether he appears on the day view without a punch; `None` follows his kind.
     pub expected_to_punch: Option<bool>,
-    /// His sector, a payroll cost center.
-    pub cost_center_id: Option<Uuid>,
 }
 
 pub struct RegisterEmployeeResponse {
@@ -59,7 +55,6 @@ pub struct RegisterEmployeeUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
     salary: SalaryPorts,
-    cost_centers: Option<Arc<dyn CostCenterDirectory>>,
 }
 
 impl RegisterEmployeeUseCase {
@@ -74,13 +69,7 @@ impl RegisterEmployeeUseCase {
             partner_directory,
             membership_directory,
             salary,
-            cost_centers: None,
         }
-    }
-
-    pub fn with_cost_centers(mut self, cost_centers: Arc<dyn CostCenterDirectory>) -> Self {
-        self.cost_centers = Some(cost_centers);
-        self
     }
 
     pub async fn handle(
@@ -113,7 +102,6 @@ impl RegisterEmployeeUseCase {
             notes: request.notes.as_deref(),
         })?;
         employee.change_expected_to_punch(request.expected_to_punch);
-        employee.change_cost_center(request.cost_center_id);
         employee.set_salary(SalaryTerms::apply(
             employee.kind(),
             None,
@@ -152,14 +140,6 @@ impl RegisterEmployeeUseCase {
                 self.employee_repository.as_ref(),
                 &employee,
                 user_id,
-            )
-            .await?;
-        }
-        if let Some(cost_center_id) = employee.cost_center_id() {
-            check_cost_center(
-                self.cost_centers.as_deref(),
-                actor.company_id(),
-                cost_center_id,
             )
             .await?;
         }
@@ -212,8 +192,7 @@ impl RegisterEmployeeUseCase {
                 actor,
                 now,
             )
-            .await
-            .map_err(account_taken)?;
+            .await?;
 
         let labels = EmployeeLabels::load(
             self.employee_repository.as_ref(),
@@ -238,7 +217,6 @@ impl RegisterEmployeeUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
     use crate::application::usecases::fixtures::{
         World, conflict_code, date, invalid_field, member, owner, rule_code, user,
     };
@@ -286,7 +264,6 @@ mod tests {
             salary_category_id: None,
             previous_month_paid: None,
             expected_to_punch: None,
-            cost_center_id: None,
         }
     }
 
@@ -506,36 +483,6 @@ mod tests {
         assert_eq!(response.data.expected_to_punch(), Some(true));
         let after = world.store.actions()[0].after.clone().unwrap();
         assert_eq!(after["expected_to_punch"], true);
-    }
-
-    #[tokio::test]
-    async fn keeps_the_sector_and_refuses_one_the_company_does_not_have() {
-        let world = World::new();
-        let sector = Uuid::now_v7();
-        let theirs = Uuid::now_v7();
-        let usecase = usecase(&world).with_cost_centers(Arc::new(FakeCostCenterDirectory(vec![
-            (world.company_id, sector),
-            (Uuid::now_v7(), theirs),
-        ])));
-        let of = |cost_center_id| RegisterEmployeeRequest {
-            cost_center_id: Some(cost_center_id),
-            ..request(world.carlos_partner)
-        };
-
-        let refused = usecase.handle(&owner(world.company_id), of(theirs)).await;
-        let response = usecase
-            .handle(&owner(world.company_id), of(sector))
-            .await
-            .unwrap();
-
-        assert!(matches!(
-            refused.err(),
-            Some(UseCaseError::NotFound("cost_center"))
-        ));
-        assert_eq!(response.data.cost_center_id(), Some(sector));
-        assert_eq!(world.store.actions().len(), 1);
-        let after = world.store.actions()[0].after.clone().unwrap();
-        assert_eq!(after["cost_center_id"], sector.to_string());
     }
 
     #[tokio::test]

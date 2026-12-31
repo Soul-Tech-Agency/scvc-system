@@ -17,12 +17,10 @@ pub mod maintenance;
 pub mod partner_draft;
 pub mod payroll;
 pub mod preview;
-pub mod purchase_draft;
 pub mod purge;
 pub mod received_xml;
 pub mod remove;
 pub mod retry;
-pub mod ticket;
 pub mod update;
 pub mod xml_depth;
 
@@ -114,7 +112,7 @@ pub fn invoice_json(invoice: &Invoice) -> Value {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InvoiceLabels {
     pub tax_rules: HashMap<Uuid, String>,
-    pub recipients: HashMap<Uuid, (Uuid, String)>,
+    pub recipients: HashMap<Uuid, String>,
     pub files: HashMap<Uuid, Vec<FileInfo>>,
     pub details: HashMap<Uuid, ReceivedDetails>,
     pub late_remarks: HashMap<Uuid, String>,
@@ -131,13 +129,7 @@ impl InvoiceLabels {
     }
 
     pub fn recipient(&self, invoice: &Invoice) -> Option<&str> {
-        self.recipients
-            .get(&invoice.id())
-            .map(|(_, name)| name.as_str())
-    }
-
-    pub fn recipient_id(&self, invoice: &Invoice) -> Option<Uuid> {
-        self.recipients.get(&invoice.id()).map(|(id, _)| *id)
+        self.recipients.get(&invoice.id()).map(String::as_str)
     }
 
     pub fn details(&self, invoice: &Invoice) -> Option<&ReceivedDetails> {
@@ -251,11 +243,8 @@ pub async fn load_labels(
         )
         .await?;
         for (invoice_id, sale_id) in sale_of {
-            if let Some((buyer, partner)) = buyers
-                .get(&sale_id)
-                .and_then(|buyer| Some((buyer, names.get(buyer)?)))
-            {
-                recipients.insert(invoice_id, (*buyer, partner.name.clone()));
+            if let Some(partner) = buyers.get(&sale_id).and_then(|buyer| names.get(buyer)) {
+                recipients.insert(invoice_id, partner.name.clone());
             }
         }
     }

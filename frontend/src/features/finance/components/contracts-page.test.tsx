@@ -153,7 +153,9 @@ describe("ContractsPage", () => {
       "href",
       `/comercial/contratos/${CONTRACT_ID}/editar`,
     );
-    expect(within(menu).getByRole("menuitem", { name: "Remover" })).not.toHaveAttribute("aria-disabled");
+    const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveAccessibleDescription("Tem entregas ou fixações.");
     expect(within(menu).queryByRole("menuitem", { name: "Registrar fixação" })).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
 
@@ -205,7 +207,7 @@ describe("ContractsPage", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Contratos" })).toHaveFocus());
   });
 
-  it("says what to undo first when the server refuses a removal the list saw nothing against", async () => {
+  it("keeps the removal open when the contract is in use", async () => {
     serveContracts(() => [aContract({ id: SALE_CONTRACT_ID, partner_name: "Cerealista Sul" })]);
     server.use(
       http.delete("/contracts/{id}", ({ response }) =>
@@ -218,16 +220,11 @@ describe("ContractsPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Ações do contrato com Cerealista Sul" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o contrato de compra com Cerealista Sul?" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Digitado duas vezes.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
-    const steps = await screen.findByRole("alertdialog", { name: "Ainda não dá para remover" });
-    expect(steps).toHaveTextContent("O contrato já tem compras, vendas ou fixações e não pode ser removido.");
-    expect(within(steps).getAllByRole("listitem").map((step) => step.textContent)).toEqual([
-      "Estorne as baixas (pagamentos e recebimentos) das contas deste contrato e das cargas dele.",
-    ]);
-    expect(steps).toHaveTextContent(
-      "Uma carga dividida e já desfeita ainda conta enquanto o pagamento da parte dela existir.",
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "O contrato já tem compras, vendas ou fixações e não pode ser removido.",
     );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
   it("shows the forbidden state without contract:read", () => {

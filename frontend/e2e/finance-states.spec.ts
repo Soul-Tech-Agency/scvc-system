@@ -387,54 +387,48 @@ test.describe("Lançamentos: filters, removal, and states", () => {
     await expectAccessible(page);
   });
 
-  test("reverses a manual lançamento, keeps it marked and returns the focus to the heading", { tag: "@visual" }, async ({ page }) => {
-    const reason = "Lançada em duplicidade.";
-    const bodies: unknown[] = [];
-    const reversed = { ...manual, deleted_at: "2026-10-12T12:00:00Z", reversal_reason: reason };
+  test("removes a manual lançamento and returns the focus to the heading", { tag: "@visual" }, async ({ page }) => {
+    let removed = false;
     await open(
       page,
       "/financeiro/lancamentos",
       finance({
         "GET /transactions": () => ({
           status: 200,
-          body: pageOf([bodies.length > 0 ? reversed : manual, settlement, transfer], 20),
+          body: pageOf(removed ? [settlement, transfer] : [manual, settlement, transfer], 20),
         }),
-        "DELETE /transactions/*": (request) => {
-          bodies.push(request.postDataJSON());
+        "DELETE /transactions/*": () => {
+          removed = true;
           return { status: 200, body: { data: manual } };
         },
       }),
     );
 
     await page.getByRole("button", { name: "Ações do lançamento Tarifa bancária" }).click();
-    await page.getByRole("menuitem", { name: "Estornar" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Estornar o lançamento «Tarifa bancária»?" });
+    await page.getByRole("menuitem", { name: "Remover" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Remover o lançamento «Tarifa bancária»?" });
     await expect(
-      dialog.getByText("O saldo da conta volta ao que era, e o lançamento continua no extrato, marcado como Estornado. Esta ação não pode ser desfeita."),
+      dialog.getByText("Ele sai do extrato e o saldo da conta volta ao que era. Esta ação não pode ser desfeita."),
     ).toBeVisible();
-    await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill(reason);
     expect(await wcagViolations(page)).toEqual([]);
-    await dialog.getByRole("button", { name: "Estornar" }).click();
+    await dialog.getByRole("button", { name: "Remover" }).click();
 
-    await expect(page.getByText("Lançamento estornado.")).toBeVisible();
+    await expect(page.getByText("Lançamento removido.")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Lançamentos" })).toBeFocused();
-    expect(bodies).toEqual([{ reason }]);
-    await expect(page.getByText(`em 12/10/2026. Motivo: ${reason}`)).toBeVisible();
-    await expectAccessible(page);
   });
 
-  test("names both sides when reversing a transfer and refuses a baixa's lançamento", async ({ page }) => {
+  test("names both sides when removing a transfer and refuses a baixa's lançamento", async ({ page }) => {
     await open(page, "/financeiro/lancamentos");
 
     await page.getByRole("button", { name: "Ações do lançamento Transferência para o caixa" }).click();
-    await page.getByRole("menuitem", { name: "Estornar" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Estornar a transferência?" });
-    await expect(dialog).toContainText("Os dois lados são estornados: a saída de Sicredi Principal e a entrada em Caixa da balança.");
+    await page.getByRole("menuitem", { name: "Remover" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Remover a transferência?" });
+    await expect(dialog).toContainText("Os dois lados saem: a saída de Sicredi Principal e a entrada em Caixa da balança.");
     await dialog.getByRole("button", { name: "Cancelar" }).click();
     await expect(page.getByRole("button", { name: "Ações do lançamento Transferência para o caixa" })).toBeFocused();
 
     await page.getByRole("button", { name: "Ações do lançamento Pagamento Compra de Soja" }).click();
-    const remove = page.getByRole("menuitem", { name: /^Estornar/ });
+    const remove = page.getByRole("menuitem", { name: /Remover/ });
     await expect(remove).toHaveAttribute("aria-disabled", "true");
     await expect(remove).toHaveAccessibleDescription("Vem de uma baixa: estorne a baixa na conta.");
   });

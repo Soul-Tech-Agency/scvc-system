@@ -183,8 +183,8 @@ The code is accepted at once (200), but the request is scheduled a moment later,
 | Step 1 | as in the layout |
 | Asking the code | "Pedindo código…" with `Spinner` on the button; the radio group disabled |
 | Step 2, waiting | as in the layout; the countdown "Pedir novo código em 0:45" |
-| Verifying | the slots disabled; "Confirmando…" with `Spinner`; after 3 seconds, the text of 6.11 |
-| Wrong, expired, or used code (`invalid_code`) | as in 6.11: the slots clear, focus to the first slot, the API's message with the fallback "Código incorreto ou vencido. Confira os números ou peça um novo código.", and after a slow refusal the reason of the wait |
+| Verifying | the slots disabled; "Confirmando…" with `Spinner` |
+| Wrong, expired, or used code (`invalid_code`) | as in 6.11: the slots clear, focus to the first slot, the API's message with the fallback "Código incorreto ou vencido. Confira os números ou peça um novo código." |
 | 422 `purge_already_scheduled` | the API's message, "Já existe um pedido para apagar esta companhia.", in an `Alert` (info); the page reads the company again and shows the scheduled view (for a request already `exporting` of an active company the read answers 403 or 404, since the company is removed: the dialog "A companhia saiu do ar" of `purge-banner.md`; for a removed company the list shows "Preparando o arquivo") |
 | Registering | the `Alert` info above |
 | Not registered | the `Alert` warning above |
@@ -196,7 +196,6 @@ The code is accepted at once (200), but the request is scheduled a moment later,
 | 404 `not_found` (the removed company is gone, or the request) | `Not found` state (6.7): "Voltar para companhias removidas" (or "Voltar para a companhia") |
 | 422 `invalid` on `channel` (the request asked for a channel the owner has no confirmed contact for; the screen does not offer it, so it covers an out-of-date profile) | `Alert` destructive in step 1 with the API's message: "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp.", "Seu e-mail ainda não foi confirmado. Receba o código pelo WhatsApp.", or "Seu celular ainda não foi confirmado. Receba o código por e-mail."; the page reads `GET /me` again and shows the matching line |
 | 429 `too_many_requests` | `Alert` destructive: "Muitas tentativas. Aguarde um minuto." |
-| 429 `company_purge_day_limit` (the person's fourth request in 24 hours, all companies added up) | `Alert` destructive in step 1 with the API's message: "Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo amanhã." |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; the typed code stays |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 

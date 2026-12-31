@@ -62,7 +62,7 @@ impl AttachmentRow {
     }
 }
 
-async fn mark_removed(
+pub async fn mark_removed(
     conn: &mut PgConnection,
     attachment: &ContractAttachment,
 ) -> Result<bool, RepositoryError> {
@@ -83,7 +83,7 @@ async fn mark_removed(
     Ok(updated.rows_affected() == 1)
 }
 
-async fn kept_of(
+pub async fn kept_of(
     conn: &mut PgConnection,
     company_id: Uuid,
     contract_id: Uuid,

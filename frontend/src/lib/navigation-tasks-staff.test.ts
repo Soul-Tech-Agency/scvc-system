@@ -25,7 +25,6 @@ describe("tasks and staff entries", () => {
       "Minhas tarefas",
       "Tarefas",
       "Observações",
-      "Rotinas",
       "Áreas e setores",
     ]);
     expect(section(sections, "team")).toEqual(["Funcionários", "Ponto"]);
@@ -61,8 +60,6 @@ describe("tasks and staff entries", () => {
     );
     expect(section(sections, "tasks")).toEqual(["Minhas tarefas", "Tarefas", "Observações"]);
     expect(section(sections, "team")).toEqual(["Funcionários", "Ponto"]);
-    expect(section(visibleNavigation("farm", restricted("routine:read")), "tasks")).toEqual(["Minhas tarefas", "Rotinas"]);
-    expect(section(visibleNavigation("farm", restricted("routine:create")), "tasks")).toEqual(["Minhas tarefas"]);
   });
 
   it.each(["sector:create", "sector:update", "sector:delete"])(
@@ -74,9 +71,9 @@ describe("tasks and staff entries", () => {
     },
   );
 
-  it("does not draw Hoje, Vistoria or Relatório do dia", () => {
+  it("does not draw Hoje, Vistoria, Relatório do dia or Rotinas", () => {
     const labels = NAV_ITEMS.map((item) => item.label);
-    for (const missing of ["Hoje", "Vistoria", "Relatório do dia"]) {
+    for (const missing of ["Hoje", "Vistoria", "Relatório do dia", "Rotinas"]) {
       expect(labels).not.toContain(missing);
     }
   });
@@ -89,9 +86,6 @@ describe("tasks and staff entries", () => {
     ["/tarefas/7f0c/editar", "/tarefas"],
     ["/tarefas/minhas", "/tarefas/minhas"],
     ["/tarefas/observacoes/7f0c", "/tarefas/observacoes"],
-    ["/tarefas/rotinas", "/tarefas/rotinas"],
-    ["/tarefas/rotinas/nova", "/tarefas/rotinas"],
-    ["/tarefas/rotinas/7f0c", "/tarefas/rotinas"],
     ["/tarefas/areas", "/tarefas/areas"],
     ["/tarefas/setores/novo", "/tarefas/areas"],
     ["/funcionarios/7f0c/ponto/2026-10/folha", "/funcionarios"],

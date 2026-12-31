@@ -31,24 +31,21 @@ import {
 import { farmCompany, renderPage, serveContract } from "../test/helpers";
 import { ContractCreatePage, ContractEditPage } from "./contract-form";
 
-const offered = vi.hoisted((): { value: boolean | null } => ({ value: null }));
+const offered = vi.hoisted(() => ({ value: true }));
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
-vi.mock("../lib/contracts-by-value", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../lib/contracts-by-value")>();
-  return {
-    ...original,
-    get CONTRACTS_BY_VALUE_OFFERED() {
-      return offered.value ?? original.CONTRACTS_BY_VALUE_OFFERED;
-    },
-  };
-});
+vi.mock("../lib/contracts-by-value", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/contracts-by-value")>()),
+  get CONTRACTS_BY_VALUE_OFFERED() {
+    return offered.value;
+  },
+}));
 
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 beforeEach(() => {
-  offered.value = null;
+  offered.value = true;
   resetNavigation();
 });
 
@@ -181,17 +178,6 @@ describe("ContractCreatePage by value", () => {
 });
 
 describe("ContractEditPage by value", () => {
-  it("is read-only while contracts by value are off, so it never becomes one of sacas (#149)", async () => {
-    offered.value = false;
-    const patches = editSetup(aContractByValue({ number: "012/2026" }));
-    renderPage(<ContractEditPage id={CONTRACT_ID} />);
-
-    expect(await screen.findByText("Contrato por valor ainda não pode ser registrado nem alterado.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(patches).toEqual([]);
-  });
-
   it("locks the mode after the first load and sends only the new value (AC-11)", async () => {
     const patches = editSetup(aContractByValue({ number: "012/2026" }));
     renderPage(<ContractEditPage id={CONTRACT_ID} />);

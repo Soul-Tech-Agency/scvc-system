@@ -19,6 +19,7 @@ use shared_kernel::idempotency::key_reused;
 use shared_kernel::{Actor, CallerKind, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::expense_payment_directory::{
     ExpensePayment, ExpensePaymentDirectory, ExpenseRef,
 };
@@ -40,6 +41,7 @@ pub struct Repositories {
 pub struct Ports {
     pub products: Arc<dyn ProductCatalog>,
     pub members: Arc<dyn MemberDirectory>,
+    pub companies: Arc<dyn CompanyDirectory>,
     pub tasks: Arc<dyn TaskDirectory>,
     pub expense_payments: Arc<dyn ExpensePaymentDirectory>,
 }
@@ -683,6 +685,8 @@ mod tests {
 
         let kit = Kit::new();
         let ana = Uuid::now_v7();
+        kit.members.approver(kit.company_id, kit.owner_id);
+        kit.members.approver(kit.company_id, ana);
         let owner = kit.owner();
         let buyer = kit.user(ana, &["quote:update"]);
         let repositories = || kit.repositories.clone();
@@ -931,5 +935,19 @@ mod tests {
             true
         );
         assert!(actions[5].personal_fields.is_empty());
+
+        let events = kit.store.events();
+        let types: Vec<&str> = events
+            .iter()
+            .map(|event| event.event_type.as_str())
+            .collect();
+        assert_eq!(
+            types,
+            [
+                "PurchaseApprovalRequested",
+                "PurchaseApprovalRequested",
+                "PurchaseApprovalDecided",
+            ]
+        );
     }
 }

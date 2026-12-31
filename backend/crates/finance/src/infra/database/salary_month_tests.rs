@@ -7,7 +7,7 @@ use shared_kernel::events::{
     ActionPerformed, Event, EventEnvelope, InboxEntry, ScheduledSalaryRejected,
     ScheduledSalaryReplacedByManual,
 };
-use shared_kernel::{Actor, Caller, DomainError, UseCaseError};
+use shared_kernel::{Actor, Caller, UseCaseError};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -411,9 +411,10 @@ async fn a_standalone_cancel_while_the_manual_registration_waits_is_decided_agai
     );
 }
 
-/// (c) The launch is settled while the manual registration waits: it is decided again, and asked.
+/// (c) The launch is settled while the manual registration waits: it is not canceled, only a
+/// warning.
 #[sqlx::test(migrations = false)]
-async fn a_salary_paid_while_the_manual_one_is_typed_is_asked_again(pool: PgPool) {
+async fn a_settlement_while_the_manual_registration_waits_turns_it_into_a_warning(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let (payment_id, title_id) = pg.launched().await;
     let held = pg.hold().await;
@@ -426,19 +427,12 @@ async fn a_salary_paid_while_the_manual_one_is_typed_is_asked_again(pool: PgPool
         .expect("the settlement waited on the manual registration")
         .unwrap();
     held.commit().await.unwrap();
-    let asked = finish(manual).await.map(|response| response.data.id());
+    let response = finish(manual).await.unwrap();
 
-    assert!(
-        matches!(
-            &asked,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "salary_month_already_paid",
-                ..
-            }))
-        ),
-        "{asked:?}"
+    assert_eq!(
+        response.salary_duplicate.unwrap().outcome,
+        SalaryDuplicateOutcome::Warning
     );
-    assert!(pg.unsettled_registered().await.is_empty());
     assert_eq!(pg.status(payment_id).await, "registered");
     assert!(!pg.title_removed(title_id).await);
 }

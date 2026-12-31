@@ -128,7 +128,7 @@ export function FormDialog({
   children,
 }: {
   title: string;
-  description: ReactNode;
+  description: string;
   pending: boolean;
   children: ReactNode;
 } & Pick<DialogProps, "open" | "onOpenChange" | "onCloseAutoFocus">) {

@@ -84,22 +84,6 @@ impl ProductTaxRepository for PgProductTaxRepository {
         Ok(Page { items, total })
     }
 
-    async fn products_with_ncm(
-        &self,
-        company_id: Uuid,
-        ncm: &Ncm,
-    ) -> Result<Vec<Uuid>, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT product_id FROM fiscal.product_taxes
-             WHERE company_id = $1 AND ncm = $2
-             ORDER BY product_id",
-        )
-        .bind(company_id)
-        .bind(ncm.as_str())
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
     async fn save(
         &self,
         tax: &ProductTax,
@@ -163,37 +147,5 @@ mod tests {
         assert_eq!(found, corn);
         assert_eq!(page.total, 1);
         assert_eq!(page.items, [corn]);
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn finds_the_products_of_the_company_with_an_ncm(pool: PgPool) {
-        migrate(&pool).await;
-        let repository = PgProductTaxRepository::new(pool.clone());
-        let company_id = Uuid::now_v7();
-        let corn = product_tax(company_id, Uuid::now_v7());
-        let mut soy = product_tax(company_id, Uuid::now_v7());
-        soy.change(Some(Ncm::new("12019000").unwrap()), None);
-        let other = product_tax(Uuid::now_v7(), Uuid::now_v7());
-        for tax in [&corn, &soy, &other] {
-            repository
-                .save(tax, &action(tax.product_id()))
-                .await
-                .unwrap();
-        }
-
-        for (ncm, found) in [
-            ("10059010", vec![corn.product_id()]),
-            ("12019000", vec![soy.product_id()]),
-            ("10019900", vec![]),
-        ] {
-            assert_eq!(
-                repository
-                    .products_with_ncm(company_id, &Ncm::new(ncm).unwrap())
-                    .await
-                    .unwrap(),
-                found,
-                "{ncm}"
-            );
-        }
     }
 }

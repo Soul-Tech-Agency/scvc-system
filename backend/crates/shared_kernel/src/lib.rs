@@ -1,6 +1,5 @@
 mod actor;
 pub mod calendar;
-mod client_key;
 mod clock;
 mod error;
 pub mod events;
@@ -27,7 +26,6 @@ pub mod typeset;
 pub mod value_objects;
 
 pub use actor::{Actor, AssistantConfirmation, AssistantReach, Caller, CallerKind, Origin};
-pub use client_key::client_key;
 pub use clock::now;
 pub use error::{
     Detailed, DetailedStatus, DomainError, ErrorDuplicateTitle, ErrorOpenAccount,

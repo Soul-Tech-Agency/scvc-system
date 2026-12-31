@@ -8,10 +8,9 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::attachment::AttachmentData;
-use super::routine_run::RunStatusData;
 use super::{
-    ObservationSituationData, OpenedTaskData, PersonData, RecordKindData, RefData, ResponsibleData,
-    TasksState, area_ref, sector_ref,
+    ObservationSituationData, OpenedTaskData, PersonData, RecordKindData, RefData, TasksState,
+    area_ref, sector_ref,
 };
 use crate::application::usecases::daily_report::get::{
     DailyReport, GetDailyReportRequest, NotVisited, ReportArea, ReportPoint, ReportSector,
@@ -27,8 +26,6 @@ pub struct ReportRecordData {
     id: Option<Uuid>,
     #[schema(required = true, example = 7)]
     task_number: Option<i64>,
-    #[schema(required = true, example = "Tratar as galinhas")]
-    routine_title: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -51,13 +48,11 @@ impl ReportObservationData {
                 kind: RecordKindData::Inspection,
                 id: None,
                 task_number: None,
-                routine_title: None,
             },
             RecordOf::Task(task_id) => ReportRecordData {
                 kind: RecordKindData::Task,
                 id: Some(task_id),
                 task_number: labels.task(task_id).map(|task| task.number()),
-                routine_title: None,
             },
         };
         Self {
@@ -164,32 +159,12 @@ impl NotVisitedData {
     }
 }
 
-#[allow(dead_code)]
-#[derive(Debug, Serialize, ToSchema)]
-pub struct ReportRoutineData {
-    run_id: Uuid,
-    #[schema(example = "Tratar as galinhas")]
-    title: String,
-    responsibles: Vec<ResponsibleData>,
-    status: RunStatusData,
-    /// Não feita: still pending after its day.
-    not_done: bool,
-    /// Concluded after its day.
-    late: bool,
-    #[schema(required = true)]
-    concluded_at: Option<DateTime<Utc>>,
-    /// The items left unchecked when it was concluded; empty while it is pending.
-    unchecked_items: Vec<String>,
-}
-
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DailyReportData {
     date: NaiveDate,
     inspected_by: Vec<PersonData>,
     areas: Vec<ReportAreaData>,
     not_visited: Vec<NotVisitedData>,
-    /// The day's runs still pending, concluded after it, or with items left unchecked, by title.
-    routines: Vec<ReportRoutineData>,
 }
 
 impl DailyReportData {
@@ -207,7 +182,6 @@ impl DailyReportData {
                 .iter()
                 .map(|item| NotVisitedData::new(item, labels))
                 .collect(),
-            routines: Vec::new(),
         }
     }
 }
@@ -225,7 +199,7 @@ pub struct DailyReportBody {
     security(("session" = []), ("integration_key" = [])),
     params(("date" = NaiveDate, Path, description = "The day, `AAAA-MM-DD`")),
     responses(
-        (status = 200, description = "The day's report: who recorded observations with a sector that day, each area (by name) with its sectors observed that day (by name, under their current area), each with its score (one decimal, from 1 to 5) and its observations grouped by point (without a point first), falta visitar with each sector's last observation (`null` when never), and the day's routine runs not done, done late, or with items left unchecked", body = DailyReportBody),
+        (status = 200, description = "The day's report: who recorded observations with a sector that day, each area (by name) with its sectors observed that day (by name, under their current area), each with its score (one decimal, from 1 to 5) and its observations grouped by point (without a point first), and falta visitar with each sector's last observation (`null` when never)", body = DailyReportBody),
         (status = 400, description = "Malformed date (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `observation:read` (`forbidden`)", body = ErrorBody),

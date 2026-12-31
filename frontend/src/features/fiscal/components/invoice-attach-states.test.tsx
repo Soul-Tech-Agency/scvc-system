@@ -10,7 +10,6 @@ import { resetNavigation, router } from "@/test/navigation";
 import { LOST } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
-import { ALREADY_IN_SYSTEM, ASK_WHO_EDITS, SERVER_CONFLICT_MESSAGE, duplicateNote } from "../test/duplicate-note";
 import { aPurchase } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { InvoiceAttachPage, InvoiceEditPage } from "./invoice-attach-form";
@@ -109,10 +108,7 @@ async function sendXml(name = "nf.xml") {
   await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 }
 
-beforeEach(() => {
-  resetNavigation();
-  server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([]))));
-});
+beforeEach(() => resetNavigation());
 
 describe("InvoiceAttachPage files", () => {
   it("refuses an XML over 1 MB and a PDF over 5 MB with their own messages", async () => {
@@ -283,26 +279,18 @@ describe("InvoiceAttachPage typed fields", () => {
     expect(await screen.findByText("Escolha a que a nota se refere, ou deixe sem vínculo.")).toBeInTheDocument();
   });
 
-  it.each([
-    ["Compra de grão", " Abra a compra e anexe a nota por lá."],
-    ["Frete", " Abra o frete e anexe a nota por lá."],
-    ["Venda", " Abra a venda e anexe a nota por lá."],
-  ])("says nothing was found among the newest ones of %s, and where else to attach", async (kind, elsewhere) => {
-    server.use(
-      http.get("/purchases", ({ response }) => response(200).json(pageOf([], 50))),
-      http.get("/freights", ({ response }) => response(200).json(pageOf([], 50))),
-      http.get("/sales", ({ response }) => response(200).json(pageOf([], 50))),
-    );
+  it("says nothing was found in the newest records and how to attach from the operation", async () => {
+    server.use(http.get("/freights", ({ response }) => response(200).json(pageOf([], 50))));
     renderPage(<InvoiceAttachPage />);
 
     await chooseXml();
     await continueTo(LINK_STEP);
     await userEvent.click(await screen.findByRole("combobox", { name: "A que a nota se refere (opcional)" }));
-    await userEvent.click(await screen.findByRole("option", { name: kind }));
-    await userEvent.click(await screen.findByRole("combobox", { name: kind }));
+    await userEvent.click(await screen.findByRole("option", { name: "Frete" }));
+    await userEvent.click(await screen.findByRole("combobox", { name: "Frete" }));
 
     expect(
-      await screen.findByText(`Nenhum registro encontrado nas 50 mais recentes.${elsewhere}`),
+      await screen.findByText("Nenhum registro encontrado nas 50 mais recentes. Abra a compra e anexe a nota por lá."),
     ).toBeInTheDocument();
   });
 });
@@ -361,65 +349,31 @@ describe("InvoiceAttachPage answers", () => {
   });
 
   it("puts the repeated key under the field with the way to the list, back on the step of the note", async () => {
-    serveAttach(duplicateNote);
+    serveAttach(() =>
+      Response.json(errorBody("conflict", "Já existe uma nota com esta chave de acesso."), { status: 409 }),
+    );
     renderPage(<InvoiceAttachPage />);
 
     await typeTheWholeNote();
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
     await stepHeading("A nota");
-    expect(await screen.findByText(ALREADY_IN_SYSTEM)).toBeInTheDocument();
-    expect(screen.queryByText(SERVER_CONFLICT_MESSAGE)).not.toBeInTheDocument();
+    expect(await screen.findByText("Já existe uma nota com esta chave de acesso.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Procurar na lista de notas" })).toHaveAttribute("href", "/fiscal/notas");
     expect(screen.getByRole("textbox", { name: "Chave de acesso" })).toHaveAttribute("aria-invalid", "true");
     expect(politeStatus()).toHaveTextContent("Voltamos para a etapa 2, A nota: corrija o campo marcado.");
   });
 
-  it("finds the note by the typed key and puts under the field the way to link it", async () => {
-    serveAttach(duplicateNote);
-    server.use(
-      http.get("/purchases/{id}", ({ response }) => response(200).json({ data: purchase })),
-      http.get("/invoices", ({ request, response }) => {
-        const query = new URL(request.url).searchParams;
-        const isTheSearch = query.get("document") === "11222333000181" && query.get("from") === "2026-10-14";
-        const note = { id: "found", number: "4821", issue: null, operation: null, operation_id: null };
-        return response(200).json(pageOf(isTheSearch ? [anInvoice({ ...note, direction: "received" })] : []));
-      }),
-    );
-    renderPage(<InvoiceAttachPage operation="purchase" operationId={purchase.id} />);
-
-    await typeTheWholeNote();
-    await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
-
-    await stepHeading("A nota");
-    expect(await screen.findByText("A nota 4821 já está no sistema, sem vínculo.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ligar à compra" })).toHaveAttribute(
-      "href",
-      `/fiscal/notas/found/editar?operacao=purchase&operacao_id=${purchase.id}`,
-    );
-    expect(screen.queryByRole("link", { name: "Procurar na lista de notas" })).not.toBeInTheDocument();
-  });
-
-  it("sends who can't read the notes to who can edit them, without a way to a list they can't open", async () => {
-    serveAttach(duplicateNote);
-    renderPage(<InvoiceAttachPage />, { membership: restrictedTo("invoice:create") });
-
-    await typeTheWholeNote();
-    await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
-
-    await stepHeading("A nota");
-    expect(await screen.findByText(ASK_WHO_EDITS)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Procurar na lista de notas" })).not.toBeInTheDocument();
-  });
-
   it("moves the focus to the key when the repeated key is put under it", async () => {
-    serveAttach(duplicateNote);
+    serveAttach(() =>
+      Response.json(errorBody("conflict", "Já existe uma nota com esta chave de acesso."), { status: 409 }),
+    );
     renderPage(<InvoiceAttachPage />);
 
     await typeTheWholeNote();
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
-    await screen.findByText(ALREADY_IN_SYSTEM);
+    await screen.findByText("Já existe uma nota com esta chave de acesso.");
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Chave de acesso" })).toHaveFocus(), {
       timeout: 1_500,
     });
@@ -595,7 +549,6 @@ describe("InvoiceEditPage states", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("A nota mudou ao mesmo tempo.");
-    await waitFor(() => expect(alert.parentElement).toHaveFocus());
     const before = reads.count;
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
 

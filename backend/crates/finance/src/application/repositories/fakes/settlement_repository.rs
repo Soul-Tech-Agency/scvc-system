@@ -5,13 +5,12 @@ use uuid::Uuid;
 use super::shareholder_repository::is_payroll;
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::settlement_repository::{
-    CreditMoveLine, EncontroFilter, EncontroLine, EncontroLineSide, EncontroStatus,
-    ForgivenPayables, NotChargedOfTitles, NotChargedShare, PartnerCreditLine, PayableAuthor,
-    SettlementFilter, SettlementRepository,
+    EncontroFilter, EncontroLine, EncontroLineSide, EncontroStatus, ForgivenPayables,
+    NotChargedOfTitles, NotChargedShare, PartnerCreditLine, PayableAuthor, SettlementFilter,
+    SettlementRepository,
 };
 use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::enterprise::entities::offset::Offset;
-use crate::enterprise::entities::partner_credit::{CreditMoveTarget, PartnerCredit};
 use crate::enterprise::entities::settlement::{Settlement, SettlementKind};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -105,58 +104,6 @@ fn encontro_lines(state: &State, company_id: Uuid, filter: &EncontroFilter) -> V
     lines
 }
 
-fn credit_lines(
-    state: &State,
-    company_id: Uuid,
-    asked: impl Fn(&PartnerCredit) -> bool,
-) -> Vec<PartnerCreditLine> {
-    let title_of = |settlement: &Settlement| {
-        state
-            .titles
-            .iter()
-            .find(|title| title.id() == settlement.title_id())
-            .map(|title| (title.id(), title.description().to_string()))
-    };
-    state
-        .partner_credits
-        .iter()
-        .filter(|credit| credit.company_id == company_id && asked(credit))
-        .filter_map(|credit| {
-            let settlement = state
-                .settlements
-                .iter()
-                .find(|settlement| Some(settlement.id()) == credit.settlement_id)?;
-            let (title_id, title_description) = title_of(settlement)?;
-            let moves = state
-                .partner_credit_moves
-                .iter()
-                .filter(|entry| entry.credit_id == credit.id)
-                .map(|entry| CreditMoveLine {
-                    entry: entry.clone(),
-                    title: state
-                        .settlements
-                        .iter()
-                        .find(|settlement| match entry.target {
-                            CreditMoveTarget::Use { offset_id } => {
-                                settlement.offset_id() == Some(offset_id)
-                            }
-                            CreditMoveTarget::Return { .. } => false,
-                        })
-                        .and_then(title_of),
-                })
-                .collect();
-            Some(PartnerCreditLine {
-                credit: credit.clone(),
-                title_id,
-                title_description,
-                settled_on: settlement.settled_on(),
-                reason: settlement.reversal_reason().map(str::to_string),
-                moves,
-            })
-        })
-        .collect()
-}
-
 #[async_trait]
 impl SettlementRepository for FakeFinance {
     async fn encontros(
@@ -205,23 +152,38 @@ impl SettlementRepository for FakeFinance {
         company_id: Uuid,
         partner_id: Uuid,
     ) -> Result<Vec<PartnerCreditLine>, RepositoryError> {
-        Ok(credit_lines(&self.state(), company_id, |credit| {
-            credit.partner_id == partner_id
-        }))
-    }
-
-    async fn partner_credit(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<PartnerCreditLine>, RepositoryError> {
-        Ok(credit_lines(&self.state(), company_id, |credit| credit.id == id).pop())
+        let state = self.state();
+        Ok(state
+            .partner_credits
+            .iter()
+            .filter(|credit| credit.company_id == company_id && credit.partner_id == partner_id)
+            .filter_map(|credit| {
+                let settlement = state
+                    .settlements
+                    .iter()
+                    .find(|settlement| Some(settlement.id()) == credit.settlement_id)?;
+                let title = state
+                    .titles
+                    .iter()
+                    .find(|title| title.id() == settlement.title_id())?;
+                Some(PartnerCreditLine {
+                    credit: credit.clone(),
+                    title_id: title.id(),
+                    title_description: title.description().to_string(),
+                    settled_on: settlement.settled_on(),
+                    reason: settlement.reversal_reason().map(str::to_string),
+                })
+            })
+            .collect())
     }
 
     async fn open_partner_credits(&self, company_id: Uuid) -> Result<i64, RepositoryError> {
-        Ok(credit_lines(&self.state(), company_id, |_| true)
+        Ok(self
+            .state()
+            .partner_credits
             .iter()
-            .map(PartnerCreditLine::balance)
+            .filter(|credit| credit.company_id == company_id)
+            .map(|credit| credit.amount)
             .sum())
     }
 
@@ -295,27 +257,6 @@ impl SettlementRepository for FakeFinance {
                 settlement.id(),
             )
         });
-        Ok(settlements)
-    }
-
-    async fn reversed_payments(
-        &self,
-        company_id: Uuid,
-        title_id: Uuid,
-    ) -> Result<Vec<Settlement>, RepositoryError> {
-        let mut settlements: Vec<Settlement> = self
-            .state()
-            .settlements
-            .iter()
-            .filter(|settlement| {
-                settlement.company_id() == company_id
-                    && settlement.title_id() == title_id
-                    && settlement.offset_id().is_none()
-                    && settlement.is_removed()
-            })
-            .cloned()
-            .collect();
-        settlements.sort_by_key(|settlement| (settlement.deleted_at(), settlement.id()));
         Ok(settlements)
     }
 

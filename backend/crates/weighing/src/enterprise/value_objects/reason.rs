@@ -34,11 +34,6 @@ impl Reason {
         Self::named(input, "motivo")
     }
 
-    /// Why an exit goes to another harvest.
-    pub fn of_harvest_change(input: &str) -> Result<Self, DomainError> {
-        Self::named(input, "motivo da troca de safra")
-    }
-
     fn named(input: &str, name: &str) -> Result<Self, DomainError> {
         let text = input.trim();
         if text.is_empty() {

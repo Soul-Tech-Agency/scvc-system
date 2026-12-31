@@ -54,7 +54,7 @@ A `Sheet` from the right on a desktop (`sm:max-w-md`) and from the bottom below 
 - **A role the employee picked** (mark "Conferir") says "O funcionário escolheu Entrada, diferente da sugestão do sistema. Falta conferir." and has, with `time_punch:update`, "Aceitar escolha" (saves at once) and "Usar a ordem do sistema" (a dialog with the required "Motivo"). In a closed month only "Aceitar escolha" works. Checked, the line says so, with when and the reason.
 - **Buttons** per punch ("Alterar", "Desconsiderar", `outline` `sm`, 44 px on a phone) appear only with `time_punch:update`. In a closed month they are present and disabled, with the reason written once at the top of the sheet (state, not permission: section 8).
 - **A closed month:** an `Alert` (`info`) at the top: "O mês de outubro de 2026 está fechado. Para ajustar, o dono precisa reabrir o mês." with the link "Ver o mês" (`/funcionarios/{id}/ponto?mes=2026-10`). "Incluir marcação" is disabled too.
-- **Empty day:** "Sem marcação neste dia." and the button "Incluir marcação", which a day after today doesn't have.
+- **Empty day:** "Sem marcação neste dia." and the button "Incluir marcação".
 
 **Reading the pairs.** The punches are paired by the order of the time (Entrada, Saída, Entrada, Saída), so an included or disregarded punch can change the role of the ones after it. Every dialog below says so in one line.
 

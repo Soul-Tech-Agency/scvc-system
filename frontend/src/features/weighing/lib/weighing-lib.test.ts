@@ -5,8 +5,7 @@ import { correctionDefaults, correctionDiff } from "./correction";
 import {
   codeCountText,
   codeName,
-  manualReasonText,
-  receivedTicketsText,
+  isRepostable,
   scaleCountText,
   ticketCountText,
   ticketsFoundText,
@@ -21,7 +20,6 @@ import {
   reversalRejection,
   sentBeforeRule,
   stockWeightOf,
-  takesOwnGrain,
 } from "./ticket-view";
 
 describe("labels", () => {
@@ -34,34 +32,16 @@ describe("labels", () => {
     expect(codeCountText(1, false)).toBe("1 código");
   });
 
+  it("offers no relaunch for a manual ticket the next version left without approval", () => {
+    const refused = (stock_rejection: string) => isRepostable(aTicket({ stock_status: "rejected", stock_rejection }));
+    expect(refused("insufficient_stock")).toBe(true);
+    expect(refused("awaiting_approval")).toBe(false);
+    expect(refused("approval_refused")).toBe(false);
+  });
+
   it("names a code the scale left blank by its code", () => {
     expect(codeName(null, "15")).toBe("Código 15");
     expect(codeName("Magno", "15")).toBe("Magno");
-  });
-
-  it("says how many tickets already received change, and how many end with two moistures", () => {
-    expect(receivedTicketsText({ tickets: 1234, with_two_moistures: 0 })).toBe(
-      "Isto muda a secagem e a taxa de 1.234 tickets já lançados. Medição já emitida não muda.",
-    );
-    expect(receivedTicketsText({ tickets: 200, with_two_moistures: 3 })).toBe(
-      "Isto muda a secagem e a taxa de 200 tickets já lançados. 3 deles ficam com duas umidades e deixam de ser cobrados. Medição já emitida não muda.",
-    );
-    expect(receivedTicketsText({ tickets: 200, with_two_moistures: 1 })).toBe(
-      "Isto muda a secagem e a taxa de 200 tickets já lançados. 1 deles fica com duas umidades e deixa de ser cobrado. Medição já emitida não muda.",
-    );
-    expect(receivedTicketsText({ tickets: 1, with_two_moistures: 1 })).toBe(
-      "Isto muda a secagem e a taxa de 1 ticket já lançado. Ele fica com duas umidades e deixa de ser cobrado. Medição já emitida não muda.",
-    );
-    expect(receivedTicketsText({ tickets: 0, with_two_moistures: 0 })).toBe(
-      "Não há mais ticket já lançado para mudar.",
-    );
-  });
-
-  it("says the reason of a manual ticket, and Não informado when nobody gave one", () => {
-    expect(manualReasonText("paper_ticket", null)).toBe("Ticket antigo em papel");
-    expect(manualReasonText("other", "Balança sem energia")).toBe("Outro: Balança sem energia");
-    expect(manualReasonText("other", "Não informado")).toBe("Não informado");
-    expect(manualReasonText("other", null)).toBe("Outro");
   });
 
   it("names the corrected fields, and keeps an unknown one as it came", () => {
@@ -90,12 +70,10 @@ describe("ticket view", () => {
 
     const ownStock = rejectionCause("insufficient_stock", aTicket({ product: grain, participants: [own] }));
     expect(ownStock.text).toBe(
-      "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Se o grão saiu mesmo, relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.",
+      "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.",
     );
     expect(ownStock.fix).toBeNull();
-    expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toBe(
-      "O estoque da companhia não tem essa quantidade. Depois de lançada a entrada que faltou, relance o ticket.",
-    );
+    expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toMatch(/^O estoque da companhia/);
 
     const staleText =
       "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.";
@@ -105,29 +83,15 @@ describe("ticket view", () => {
       expect(partnerCause.fix).toBeNull();
     }
     expect(refusedBeforeText("insufficient_stock", aTicket({ product: grain, participants: [own] }))).toBe(
-      "O estoque recusou este ticket antes: o estoque da companhia não podia ficar negativo (regra antiga).",
+      "O estoque recusou este ticket antes: o estoque da companhia não tem essa quantidade.",
     );
-    expect(refusedBeforeText("insufficient_stock", aTicket({ product: seed, participants: [own] }))).toBe(
-      "O estoque recusou este ticket antes: o estoque da companhia não tinha essa quantidade.",
-    );
-  });
-
-  it("tells the exit of the company's own grain, the only one that becomes a sale", () => {
-    const participants = [aTicketParticipant({ partner_id: null, own_stock: true })];
-    const direction = "outbound" as const;
-    expect(takesOwnGrain(aTicket({ direction, participants }))).toBe(true);
-    expect(takesOwnGrain(aTicket({ direction: "inbound", participants }))).toBe(false);
-    expect(takesOwnGrain(aTicket({ direction }))).toBe(false);
-    expect(
-      takesOwnGrain(aTicket({ direction, participants, product: aTicketProduct({ product_category: "seed" }) })),
-    ).toBe(false);
   });
 
   it("explains the refusals and keeps an unknown code", () => {
     expect(rejectionCause("product_unit_not_kilogram").fix).toBe("product");
     expect(rejectionCause("anything")).toMatchObject({ code: "anything", fix: null });
     expect(refusedBeforeText("insufficient_stock")).toBe(
-      "O estoque recusou este ticket antes: o saldo do parceiro não podia ficar negativo (regra antiga).",
+      "O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.",
     );
     expect(refusedBeforeText("anything")).toBe("O estoque recusou este ticket antes.");
     expect(reversalRejection("movement_not_found").code).toBeNull();
@@ -135,18 +99,7 @@ describe("ticket view", () => {
       text: "A conta da venda ou da retirada deste ticket tem baixa. Estorne a baixa na conta e desfaça o lançamento de novo.",
       code: null,
     });
-    expect(reversalRejection("insufficient_stock").text).toBe(
-      "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo.",
-    );
-    expect(reversalRejection("insufficient_stock", null, false).text).toBe(
-      "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Peça a quem lança no estoque a entrada que faltou; depois tente de novo.",
-    );
-    expect(reversalRejection("period_closed", "2026-10").text).toBe(
-      "O mês 10/2026 está fechado. Um dono precisa reabrir o mês. Depois, tente de novo.",
-    );
-    expect(reversalRejection("period_closed").text).toBe(
-      "O mês deste lançamento estava fechado no financeiro. Se já foi reaberto, tente de novo.",
-    );
+    expect(reversalRejection("period_closed").text).toContain("reabrir o mês");
     expect(reversalRejection("x")).toEqual({ text: "O estoque recusou desfazer o lançamento.", code: "x" });
   });
 

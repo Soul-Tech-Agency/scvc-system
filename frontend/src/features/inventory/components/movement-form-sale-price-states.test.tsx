@@ -26,7 +26,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
-const TAIL = "Se não houver nenhuma lousa, a venda fica sem preço até alguém que pode editar vendas informar.";
+const TAIL = "Se não houver nenhuma lousa, a venda fica sem preço: abra a venda e informe o preço.";
 const PRODUCT_STEP = "Produto e quantidade";
 const DESTINATION_STEP = "Para onde";
 

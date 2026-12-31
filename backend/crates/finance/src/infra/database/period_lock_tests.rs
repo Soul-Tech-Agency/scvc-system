@@ -1490,8 +1490,6 @@ async fn the_month_close_migrations_revert_and_apply_again(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let mut conn = pool.acquire().await.unwrap();
     for sql in [
-        VALIDATE_REASONS_DOWN,
-        WIDEN_REASONS_DOWN,
         include_str!(
             "../../../migrations/20270129100100_add_month_close_marks_append_only.down.sql"
         ),
@@ -1520,8 +1518,6 @@ async fn the_month_close_migrations_revert_and_apply_again(pool: PgPool) {
         include_str!("../../../migrations/20261219100800_replace_accounts_period_guard.up.sql"),
         include_str!("../../../migrations/20270129100000_add_month_close_marks.up.sql"),
         include_str!("../../../migrations/20270129100100_add_month_close_marks_append_only.up.sql"),
-        WIDEN_REASONS_UP,
-        VALIDATE_REASONS_UP,
     ] {
         let mut tx = conn.begin().await.unwrap();
         sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();

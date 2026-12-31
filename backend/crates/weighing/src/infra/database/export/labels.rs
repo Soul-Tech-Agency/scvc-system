@@ -1,6 +1,5 @@
 use shared_kernel::value_objects::PartnerType;
 
-use crate::enterprise::entities::ticket::{APPROVAL_REFUSED, AWAITING_APPROVAL};
 use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::scale_review::{
@@ -15,11 +14,8 @@ pub fn direction(direction: Direction) -> &'static str {
     }
 }
 
-/// The stock never refused a manual ticket held by its approval.
-pub fn stock_status(status: StockStatus, rejection: Option<&str>) -> &'static str {
+pub fn stock_status(status: StockStatus) -> &'static str {
     match status {
-        StockStatus::Rejected if rejection == Some(AWAITING_APPROVAL) => "Esperando aprovação",
-        StockStatus::Rejected if rejection == Some(APPROVAL_REFUSED) => "Recusado na aprovação",
         StockStatus::Skipped => "Fora do estoque",
         StockStatus::AwaitingLinks => "Aguardando vínculo",
         StockStatus::Requested => "Aguardando o estoque",
@@ -127,8 +123,6 @@ pub fn stock_rejection(code: &str) -> &str {
         "product_unit_not_kilogram" => "Produto não está em quilos",
         "movement_not_found" => "Movimento não encontrado",
         "possible_duplicate" => "Possível duplicado",
-        "awaiting_approval" => "Esperando aprovação",
-        "approval_refused" => "Recusado na aprovação",
         "application_required" => "Só sai por aplicação",
         "title_has_settlements" => "Conta com baixa",
         other => other,
@@ -174,7 +168,7 @@ mod tests {
             StockStatus::ALL
                 .iter()
                 .copied()
-                .map(|status| stock_status(status, None))
+                .map(stock_status)
                 .collect::<Vec<_>>(),
             [
                 "Fora do estoque",
@@ -269,8 +263,6 @@ mod tests {
                 "product_unit_not_kilogram",
                 "movement_not_found",
                 "possible_duplicate",
-                "awaiting_approval",
-                "approval_refused",
                 "application_required",
                 "title_has_settlements",
             ]
@@ -284,8 +276,6 @@ mod tests {
                 "Produto não está em quilos",
                 "Movimento não encontrado",
                 "Possível duplicado",
-                "Esperando aprovação",
-                "Recusado na aprovação",
                 "Só sai por aplicação",
                 "Conta com baixa",
             ]

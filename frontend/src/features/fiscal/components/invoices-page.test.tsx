@@ -282,64 +282,6 @@ describe("InvoicesPage", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Ações da nota 4821" })).toBeNull());
   });
 
-  it.each<[string, Partial<Invoice>]>([
-    ["linked to it", { operation: "purchase", operation_id: "p1" }],
-    ["with the link on its way", { operation: null, operation_id: null }],
-  ])("says that the purchase of a note %s stays, reading the note only when it is to be removed", async (_case, link) => {
-    const row = { ...receivedNote, ...link };
-    const purchase = { id: "p1", purchased_on: "2026-10-12", status: "priced", opened_from_note: true };
-    const detail = { ...row, purchase };
-    let reads = 0;
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    serveInvoices(() => [row]);
-    server.use(
-      http.get("/invoices/{id}", async ({ response }) => {
-        reads += 1;
-        await held;
-        return response(200).json({ data: detail });
-      }),
-    );
-    renderPage(<InvoicesPage />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da nota 4821" }));
-    expect(reads).toBe(0);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Remover a nota 4821?" });
-    const remove = within(dialog).getByRole("button", { name: "Remover" });
-    expect(within(dialog).getByRole("status")).toHaveTextContent("Conferindo se esta nota tem uma compra…");
-    expect(remove).toBeDisabled();
-    release();
-
-    expect(await within(dialog).findByText(/^A compra desta nota continua valendo: o grão e a conta não mudam/)).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Ver a compra" })).toHaveAttribute("href", "/comercial/compras/p1");
-    expect(remove).toBeEnabled();
-  });
-
-  it("still removes a note that couldn't be read again", async () => {
-    const success = vi.spyOn(notify, "success");
-    const free = { ...receivedNote, operation: null, operation_id: null };
-    serveInvoices(() => [free]);
-    server.use(
-      http.get("/invoices/{id}", ({ response }) =>
-        response(500).json(errorBody("internal", "Erro interno. Tente novamente.")),
-      ),
-      http.delete("/invoices/{id}", ({ response }) => response(200).json({ data: free })),
-    );
-    renderPage(<InvoicesPage />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da nota 4821" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Remover a nota 4821?" });
-    const remove = within(dialog).getByRole("button", { name: "Remover" });
-    await waitFor(() => expect(remove).toBeEnabled());
-    await userEvent.click(remove);
-
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Nota removida."));
-  });
-
   it("keeps the confirmation open with invoice_issued", async () => {
     serveInvoices(() => [receivedNote]);
     server.use(

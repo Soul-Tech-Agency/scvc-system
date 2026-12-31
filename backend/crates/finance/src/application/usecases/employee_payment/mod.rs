@@ -1,6 +1,4 @@
 pub mod cancel;
-#[cfg(test)]
-mod closed_month_tests;
 pub mod deduct_advances;
 pub mod get;
 pub mod list;

@@ -3,7 +3,6 @@ import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanst
 import { ApiError, isApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components, operations } from "@/lib/api/schema";
-import { EMPLOYEE_PAYMENTS_PER_PAGE, fetchEmployeePayments } from "@/lib/records/employee-payments";
 
 import { PREVIEW_FAILED_CODE, PREVIEW_FAILED_TEXT, UNANSWERED_CODE, previousMonthQuestion } from "../lib/previous-month";
 import { salaryKeys } from "./keys";
@@ -79,15 +78,5 @@ export function useSalaryLaunches(id: string, { enabled }: { enabled: boolean })
     queryKey: salaryKeys.launches(id),
     queryFn: ({ signal }) => fetchSalaryLaunches(id, signal),
     enabled,
-    staleTime: 0,
-  });
-}
-
-export function useEmployeePayments(partnerId: string, { enabled }: { enabled: boolean }) {
-  return useQuery({
-    queryKey: salaryKeys.payments(partnerId),
-    queryFn: ({ signal }) => fetchEmployeePayments({ employee_id: partnerId, per_page: EMPLOYEE_PAYMENTS_PER_PAGE }, signal),
-    enabled,
-    staleTime: 0,
   });
 }

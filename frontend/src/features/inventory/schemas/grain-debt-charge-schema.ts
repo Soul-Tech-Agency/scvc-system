@@ -3,7 +3,7 @@ import { z } from "zod";
 import { DATE_MESSAGES, isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
 import { formatCalendarDate } from "@/lib/formatters";
 import { addDays } from "@/lib/period";
-import { formatQuantity, type QuantityUnit } from "@/lib/units";
+import { formatQuantity } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 import { valueOf } from "@/lib/grain-value";
 
@@ -19,8 +19,8 @@ export const CHARGE_MESSAGES = {
   dueBeforeToday: "O vencimento não pode ser antes de hoje.",
 };
 
-export function exceedsDebtMessage(open: number, unit: QuantityUnit = "sc"): string {
-  return `A quantidade passa da dívida em aberto: ${formatQuantity(open, unit)}.`;
+export function exceedsDebtMessage(open: number): string {
+  return `A quantidade passa da dívida em aberto: ${formatQuantity(open, "sc")}.`;
 }
 
 export function dueTooLateMessage(latest: string): string {
@@ -39,7 +39,7 @@ export type ChargeFormValues = {
   due_on: string;
 };
 
-export function chargeFormSchema({ open, today, unit }: { open: number; today: string; unit?: QuantityUnit }) {
+export function chargeFormSchema({ open, today }: { open: number; today: string }) {
   const latest = addDays(today, CHARGE_MAX_DAYS);
   return z
     .object({
@@ -57,7 +57,7 @@ export function chargeFormSchema({ open, today, unit }: { open: number; today: s
       if (quantity === null) add("quantity", CHARGE_MESSAGES.quantity);
       else if (isInvalidNumber(quantity)) add("quantity", quantity.invalid);
       else if (quantity <= 0) add("quantity", CHARGE_MESSAGES.quantityPositive);
-      else if (quantity > open) add("quantity", exceedsDebtMessage(open, unit));
+      else if (quantity > open) add("quantity", exceedsDebtMessage(open));
       if (price === null) add("price", CHARGE_MESSAGES.price);
       else if (isInvalidNumber(price)) add("price", price.invalid);
       else if (price <= 0) add("price", CHARGE_MESSAGES.pricePositive);

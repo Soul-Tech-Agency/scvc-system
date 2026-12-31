@@ -15,7 +15,6 @@ pub struct RegisterProductRequest {
     pub category: String,
     pub subcategory: Option<String>,
     pub unit: String,
-    pub package_grams: Option<i64>,
 }
 
 pub struct RegisterProductResponse {
@@ -40,8 +39,7 @@ impl RegisterProductUseCase {
 
         let category = ProductCategory::new(&request.category, request.subcategory.as_deref())?;
         let unit = request.unit.parse::<MeasurementUnit>()?;
-        let mut product = Product::new(actor.company_id(), &request.name, category, unit)?;
-        product.set_package_grams(request.package_grams)?;
+        let product = Product::new(actor.company_id(), &request.name, category, unit)?;
 
         if self
             .product_repository
@@ -75,7 +73,6 @@ mod tests {
             category: "fuel".to_string(),
             subcategory: Some("diesel_s10".to_string()),
             unit: "liter".to_string(),
-            package_grams: None,
         }
     }
 
@@ -126,7 +123,6 @@ mod tests {
                     category: "other".to_string(),
                     subcategory: None,
                     unit: "unit".to_string(),
-                    package_grams: None,
                 },
             )
             .await
@@ -134,36 +130,6 @@ mod tests {
             .data;
 
         assert_eq!(product.category().subcategory(), None);
-    }
-
-    #[tokio::test]
-    async fn a_seed_keeps_the_weight_of_its_package_and_another_product_is_refused_with_one() {
-        let repository = Arc::new(FakeProductRepository::default());
-        let seed = RegisterProductRequest {
-            name: "Semente Exemplo".to_string(),
-            category: "seed".to_string(),
-            subcategory: Some("soybean".to_string()),
-            unit: "kilogram".to_string(),
-            package_grams: Some(20_000),
-        };
-
-        let product = RegisterProductUseCase::new(repository.clone())
-            .handle(&owner(Uuid::now_v7()), seed)
-            .await
-            .unwrap()
-            .data;
-
-        assert_eq!(product.package_grams(), Some(20_000));
-        let action = &repository.actions()[0];
-        assert_eq!(action.after.as_ref().unwrap()["package_grams"], 20_000);
-        assert_eq!(
-            field_of(RegisterProductRequest {
-                package_grams: Some(20_000),
-                ..request()
-            })
-            .await,
-            "package_grams"
-        );
     }
 
     #[tokio::test]

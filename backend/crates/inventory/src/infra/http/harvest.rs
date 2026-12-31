@@ -43,7 +43,7 @@ pub struct UpdateHarvestBody {
     season: Option<Option<String>>,
 }
 
-pub(super) fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,

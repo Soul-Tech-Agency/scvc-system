@@ -6,7 +6,6 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::login_code::LoginCode;
 use crate::enterprise::entities::session::Session;
-use crate::enterprise::value_objects::secret::SecretHash;
 
 #[async_trait]
 pub trait SessionRepository: Send + Sync {
@@ -29,13 +28,6 @@ pub trait SessionRepository: Send + Sync {
         user_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<Vec<Session>, RepositoryError>;
-
-    /// Whether the user has a session, active or not, opened with this browser.
-    async fn knows_device(
-        &self,
-        user_id: Uuid,
-        device: &SecretHash,
-    ) -> Result<bool, RepositoryError>;
 
     async fn open(
         &self,

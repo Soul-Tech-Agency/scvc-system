@@ -12,18 +12,6 @@ pub struct CatalogProduct {
     pub unit: String,
 }
 
-impl CatalogProduct {
-    /// Only grain is kept by harvest in the stock.
-    pub fn is_grain(&self) -> bool {
-        self.category == "grain"
-    }
-
-    /// Corn and soybean usually come with discounts, so an entry without one is checked.
-    pub fn expects_discounts(&self) -> bool {
-        self.is_grain() && matches!(self.subcategory.as_deref(), Some("corn" | "soybean"))
-    }
-}
-
 #[async_trait]
 pub trait ProductCatalog: Send + Sync {
     async fn find(

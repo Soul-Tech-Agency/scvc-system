@@ -191,7 +191,7 @@ describe("TitlePage: accessibility of Como pagar and the notice", () => {
     server.resetHandlers();
     serveTitle(() => monthly);
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-    await screen.findByText(/^Esta é a guia do mês: ela soma o imposto retido/);
+    await screen.findByText(/^Esta conta soma o imposto retido/);
     expect(await seriousAxeViolations()).toEqual([]);
   });
 

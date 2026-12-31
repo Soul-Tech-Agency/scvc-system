@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -49,7 +49,6 @@ pub struct GrainDebtHistoryRequest {
 pub struct GrainDebtHistoryResponse {
     pub data: Vec<GrainDebtAction>,
     pub labels: Labels,
-    pub residues: HashSet<Uuid>,
     pub users: HashMap<Uuid, String>,
     pub titles: HashMap<Uuid, Uuid>,
     pub shows_money: bool,
@@ -107,7 +106,6 @@ impl GrainDebtHistoryUseCase {
                 return Ok(GrainDebtHistoryResponse {
                     data: Vec::new(),
                     labels: Labels::default(),
-                    residues: HashSet::new(),
                     users: HashMap::new(),
                     titles: HashMap::new(),
                     shows_money,
@@ -131,22 +129,17 @@ impl GrainDebtHistoryUseCase {
                 &page,
             )
             .await?;
-        let products: Vec<Uuid> = actions
-            .items
-            .iter()
-            .map(GrainDebtAction::product_id)
-            .collect();
-        let residues = self
-            .grain_debt_repository
-            .residue_product_ids(company_id, &products)
-            .await?;
         let labels = load_labels(
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             Some(self.partner_directory.as_ref()),
             company_id,
             LabelIds {
-                products,
+                products: actions
+                    .items
+                    .iter()
+                    .map(GrainDebtAction::product_id)
+                    .collect(),
                 harvests: actions
                     .items
                     .iter()
@@ -196,7 +189,6 @@ impl GrainDebtHistoryUseCase {
         Ok(GrainDebtHistoryResponse {
             data: actions.items,
             labels,
-            residues,
             users,
             titles,
             shows_money,

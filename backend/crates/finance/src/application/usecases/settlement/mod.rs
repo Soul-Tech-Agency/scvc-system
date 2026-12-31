@@ -11,7 +11,6 @@ use uuid::Uuid;
 use crate::application::repositories::traits::unit_of_work::{CARD_ACCOUNT_CHANGED, CARD_GONE};
 use crate::application::usecases::card::has_bills;
 use crate::application::usecases::{LabelIds, Repositories, conflict};
-use crate::enterprise::entities::commission::CommissionMark;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::value_objects::card_kind::CardKind;
 
@@ -32,20 +31,6 @@ pub fn settlement_json(settlement: &Settlement) -> serde_json::Value {
         "created_at": settlement.created_at(),
         "deleted_at": settlement.deleted_at(),
     })
-}
-
-/// A settlement of a broker's bill, with what it closes of each commission.
-pub fn marked_json(settlement: &Settlement, marks: &[CommissionMark]) -> serde_json::Value {
-    let mut shown = settlement_json(settlement);
-    let commissions: Vec<serde_json::Value> = marks
-        .iter()
-        .filter(|mark| mark.settlement_id == settlement.id())
-        .map(|mark| json!({ "commission_id": mark.commission_id, "amount": mark.amount }))
-        .collect();
-    if !commissions.is_empty() {
-        shown["commissions"] = json!(commissions);
-    }
-    shown
 }
 
 pub fn account_changed() -> UseCaseError {

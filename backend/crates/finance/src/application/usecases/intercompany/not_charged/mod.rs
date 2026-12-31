@@ -9,7 +9,7 @@ pub mod reverse;
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::value_objects::{PAYROLL_READ, capped_money};
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -23,7 +23,6 @@ use crate::application::usecases::not_charged::{
     BEFORE_ISSUE, NotChargedInput, READ_PERMISSION, issued_on, offset_summary, owner_only,
     require_owner_on_screen, title_summary,
 };
-use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::period_lock::{closed_months, intercompany_closed};
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{Repositories, invalid, rule};
@@ -285,20 +284,6 @@ pub(super) async fn commit(
     Err(intercompany_closed(companies[0].1, closed.month()))
 }
 
-/// Who reads the texts of a pair in both companies' audits: of a payroll payment, only who sees
-/// the payroll.
-async fn readers_of(
-    repositories: &Repositories,
-    actor: &Actor,
-    title: &Title,
-) -> Result<&'static str, UseCaseError> {
-    Ok(if may_be_payroll(repositories, actor, title).await? {
-        PAYROLL_READ
-    } else {
-        READ_PERMISSION
-    })
-}
-
 /// One company's audit copy: its own title and offset, and the other company's name only.
 struct AuditedSide<'a> {
     before: &'a Title,
@@ -310,7 +295,6 @@ struct AuditedSide<'a> {
 
 fn audited(
     actor: &Actor,
-    readers: &str,
     action: &'static str,
     pair_id: Uuid,
     side: AuditedSide<'_>,
@@ -330,6 +314,6 @@ fn audited(
             "settlement_ids": side.settlement_ids,
         }))
         .personal_fields(["/reason", "/reversal_reason", "/title/description"])
-        .read_permission(readers)
+        .read_permission(READ_PERMISSION)
         .subject_ids(side.after.partner_id())
 }

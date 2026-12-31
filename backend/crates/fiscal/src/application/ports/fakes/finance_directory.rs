@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use crate::application::ports::finance_directory::{
@@ -16,7 +16,6 @@ pub struct FakeFinanceDirectory {
     operations: Vec<(Uuid, OperationKind, Uuid)>,
     candidates: Vec<(Uuid, Uuid, i64, OperationRef, bool)>,
     titles: Vec<(Uuid, Uuid, TitleRef)>,
-    failing_to_match: bool,
 }
 
 impl FakeFinanceDirectory {
@@ -66,13 +65,6 @@ impl FakeFinanceDirectory {
     ) -> Self {
         self.titles.push((company_id, invoice_id, title));
         self
-    }
-
-    pub fn failing_to_match() -> Self {
-        Self {
-            failing_to_match: true,
-            ..Self::default()
-        }
     }
 }
 
@@ -142,9 +134,6 @@ impl FinanceDirectory for FakeFinanceDirectory {
         queries: &[MatchQuery],
         visibility: Visibility,
     ) -> Result<Vec<OperationMatch>, UseCaseError> {
-        if self.failing_to_match {
-            return Err(RepositoryError::Unexpected("finance is out".into()).into());
-        }
         let mut matches = Vec::new();
         for (index, query) in queries.iter().enumerate() {
             for (company, partner, total, operation, payroll) in &self.candidates {

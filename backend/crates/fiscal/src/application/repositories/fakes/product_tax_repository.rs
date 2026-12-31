@@ -8,7 +8,6 @@ use uuid::Uuid;
 use super::paginate;
 use crate::application::repositories::traits::product_tax_repository::ProductTaxRepository;
 use crate::enterprise::entities::product_tax::ProductTax;
-use crate::enterprise::value_objects::ncm::Ncm;
 
 #[derive(Default)]
 pub struct FakeProductTaxRepository {
@@ -60,21 +59,6 @@ impl ProductTaxRepository for FakeProductTaxRepository {
             .collect();
         taxes.sort_by_key(ProductTax::product_id);
         Ok(paginate(taxes, page))
-    }
-
-    async fn products_with_ncm(
-        &self,
-        company_id: Uuid,
-        ncm: &Ncm,
-    ) -> Result<Vec<Uuid>, RepositoryError> {
-        Ok(self
-            .taxes
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|tax| tax.company_id() == company_id && tax.ncm() == ncm)
-            .map(ProductTax::product_id)
-            .collect())
     }
 
     async fn save(

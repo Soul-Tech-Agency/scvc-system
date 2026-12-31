@@ -21,7 +21,6 @@ pub struct Transaction {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
-    reversal_reason: Option<String>,
 }
 
 pub struct TransactionDraft<'a> {
@@ -47,7 +46,6 @@ pub struct TransactionRecord {
     pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
-    pub reversal_reason: Option<String>,
 }
 
 pub struct TransactionCorrection<'a> {
@@ -98,7 +96,6 @@ impl Transaction {
             version: 0,
             created_at: Utc::now(),
             deleted_at: None,
-            reversal_reason: None,
         })
     }
 
@@ -126,7 +123,6 @@ impl Transaction {
             version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
-            reversal_reason: record.reversal_reason,
         })
     }
 
@@ -161,12 +157,6 @@ impl Transaction {
 
     pub fn description(&self) -> &str {
         &self.description
-    }
-
-    /// Only for what is answered: `correct` changes what is saved.
-    pub fn describe(&mut self, description: &str) -> Result<(), DomainError> {
-        self.description = DESCRIPTION.required(description)?;
-        Ok(())
     }
 
     pub fn origin(&self) -> TransactionOrigin {
@@ -212,18 +202,6 @@ impl Transaction {
     pub fn remove(&mut self) {
         if self.deleted_at.is_none() {
             self.deleted_at = Some(Utc::now());
-        }
-    }
-
-    /// Why a person reversed it: `None` when nobody said.
-    pub fn reversal_reason(&self) -> Option<&str> {
-        self.reversal_reason.as_deref()
-    }
-
-    pub fn reverse(&mut self, reason: Option<String>) {
-        if self.deleted_at.is_none() {
-            self.remove();
-            self.reversal_reason = reason;
         }
     }
 
@@ -317,17 +295,6 @@ mod tests {
 
         assert!(transaction.is_removed());
         assert_eq!(transaction.deleted_at(), first);
-    }
-
-    #[test]
-    fn a_reversal_keeps_its_first_reason() {
-        let mut transaction = Transaction::new(draft(1, "Luz")).unwrap();
-
-        transaction.reverse(Some("Digitado duas vezes.".to_string()));
-        transaction.reverse(Some("Outro motivo.".to_string()));
-
-        assert!(transaction.is_removed());
-        assert_eq!(transaction.reversal_reason(), Some("Digitado duas vezes."));
     }
 
     fn correction(amount: i64, description: &str) -> TransactionCorrection<'_> {
@@ -491,7 +458,6 @@ mod tests {
             version: saved.version,
             created_at: saved.created_at,
             deleted_at: saved.deleted_at,
-            reversal_reason: None,
         })
         .unwrap();
         let copied = Transaction::new(TransactionDraft {

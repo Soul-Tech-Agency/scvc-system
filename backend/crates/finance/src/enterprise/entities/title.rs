@@ -92,6 +92,10 @@ impl Installment {
         self.amount - self.settled
     }
 
+    pub fn status(&self) -> InstallmentStatus {
+        status_of(self.amount, self.settled)
+    }
+
     pub fn is_overdue(&self, today: NaiveDate) -> bool {
         self.open() > 0 && self.due_on < today
     }
@@ -216,13 +220,8 @@ pub fn title_status(title: &Title, live_not_charged: i64, reversed: i64) -> &'st
 
 /// The installment's status by the same rule: `reversed` is its own reversed share.
 pub fn installment_status(installment: &Installment, reversed: i64) -> &'static str {
-    figures_status(installment.amount(), installment.settled(), reversed)
-}
-
-/// The same rule over the figures alone.
-pub fn figures_status(amount: i64, settled: i64, reversed: i64) -> &'static str {
-    only_reversed(settled, amount - settled, reversed)
-        .unwrap_or_else(|| status_of(amount, settled).as_str())
+    only_reversed(installment.settled(), installment.open(), reversed)
+        .unwrap_or_else(|| installment.status().as_str())
 }
 
 fn only_reversed(settled: i64, open: i64, reversed: i64) -> Option<&'static str> {
@@ -522,15 +521,6 @@ impl Title {
             .any(|installment| installment.reimbursement.is_some())
     }
 
-    /// What the title can't go below: its settled part, or all of it when it is owed to who paid.
-    pub fn held(&self) -> i64 {
-        if self.is_reimbursed() {
-            self.amount()
-        } else {
-            self.settled()
-        }
-    }
-
     /// Why a title that [`has_settlements`](Self::has_settlements) can't change.
     pub fn settled_refusal(&self) -> DomainError {
         if self.settled() > 0 {
@@ -806,14 +796,8 @@ impl Title {
     }
 
     /// Adds `value` to the unsettled installment due on `due_on`, or appends one. The others keep
-    /// their numbers, dates and amounts. A new one is numbered after `named` too, the highest one a
-    /// reversed payment names, so no other takes its place in the history.
-    pub fn grow_due(
-        &mut self,
-        due_on: NaiveDate,
-        value: i64,
-        named: i16,
-    ) -> Result<(), DomainError> {
+    /// their numbers, dates and amounts.
+    pub fn grow_due(&mut self, due_on: NaiveDate, value: i64) -> Result<(), DomainError> {
         if self.is_reimbursed() {
             return Err(title_has_reimbursement());
         }
@@ -832,7 +816,6 @@ impl Title {
             .map(Installment::number)
             .max()
             .unwrap_or(0)
-            .max(named)
             .checked_add(1)
             .ok_or_else(|| invalid_installments("Parcelas demais."))?;
         self.installments.push(Installment {
@@ -1505,35 +1488,6 @@ mod tests {
         receivable.shrink(300).unwrap();
         assert_eq!(receivable.amount(), 1_200);
         assert!(!receivable.can_shrink(1_200));
-    }
-
-    #[test]
-    fn a_later_load_never_changes_a_paid_installment_or_a_date_set_by_hand() {
-        let mut receivable = title(
-            TitleOrigin::Fixation(Uuid::now_v7()),
-            vec![
-                installment("2026-04-14", 1_000),
-                installment("2026-05-02", 700),
-            ],
-        );
-        receivable.settle(1, 400).unwrap();
-
-        receivable.grow_due(date("2026-04-14"), 500, 0).unwrap();
-        receivable.grow_due(date("2026-04-14"), 200, 0).unwrap();
-
-        let found: Vec<_> = receivable
-            .installments()
-            .iter()
-            .map(|each| (each.number(), each.due_on(), each.amount(), each.settled()))
-            .collect();
-        assert_eq!(
-            found,
-            [
-                (1, date("2026-04-14"), 1_000, 400),
-                (2, date("2026-05-02"), 700, 0),
-                (3, date("2026-04-14"), 700, 0),
-            ]
-        );
     }
 
     #[test]

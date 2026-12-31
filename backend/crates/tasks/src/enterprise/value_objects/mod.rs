@@ -36,8 +36,6 @@ pub mod people;
 pub mod person_ref;
 pub mod priority;
 pub mod record_of;
-pub mod recurrence;
-pub mod run_situation;
 pub mod score;
 pub mod task_file_kind;
 pub mod task_origin;

@@ -17,9 +17,6 @@ import { IntegrationKeyCreatePage } from "./integration-key-form";
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 const scale = anIntegrationKey({ permissions: ["ticket:create"] });
-const NOT_HELD = "Você só pode liberar permissões que você mesmo tem.";
-const SENDS_TICKETS =
-  'Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão "Criar" em Tickets.';
 
 function serveCatalog() {
   server.use(http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG, implied: {}, not_configured: [] })));
@@ -114,22 +111,6 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
     expect(screen.queryByText(/manual_ticket|Tickets manuais/)).not.toBeInTheDocument();
   });
 
-  it("never offers a key anything over a linked ticket, whatever the action", async () => {
-    server.use(
-      http.get("/permissions", ({ response }) =>
-        response(200).json({
-          data: [...KEY_CATALOG, "linked_ticket:manage", "linked_ticket:update"],
-          implied: {},
-          not_configured: [],
-        }),
-      ),
-    );
-    renderInCompany(<IntegrationKeyCreatePage />);
-
-    expect(await screen.findByRole("checkbox", { name: "Criar Tickets" })).toBeInTheDocument();
-    expect(screen.queryByText(/linked_ticket|ligados? a nota/)).not.toBeInTheDocument();
-  });
-
   it.each(["grain_merchant", "farm"] as const)("offers Negociar preço, unchecked, to a key of a grain merchant only (%s)", async (kind) => {
     server.use(
       http.get("/permissions", ({ response }) =>
@@ -170,40 +151,9 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
 
     expect(await screen.findByRole("checkbox", { name: "Ver Tickets" })).toBeEnabled();
     expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).toBeDisabled();
-    expect(screen.getAllByText(NOT_HELD).length).toBeGreaterThan(0);
-    expect(screen.queryByText(SENDS_TICKETS)).not.toBeInTheDocument();
-  });
-
-  it("blocks Criar in Tickets for who can't approve manual tickets, in the server's words", async () => {
-    renderCreate({ membership: restrictedTo("integration_key:create", "ticket:read", "ticket:create") });
-
-    const box = await screen.findByRole("checkbox", { name: "Criar Tickets" });
-    expect(box).toBeDisabled();
-    expect(screen.getByRole("group", { name: "Permissões" })).toHaveAccessibleDescription(
-      expect.stringContaining(SENDS_TICKETS),
-    );
-    await userEvent.hover(box.parentElement!);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(SENDS_TICKETS);
-    await userEvent.click(screen.getByRole("button", { name: "Marcar tudo" }));
-    expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeChecked();
-    expect(box).not.toBeChecked();
-  });
-
-  it("gives only the server's reason when nothing else is missing", async () => {
-    const everything = KEY_CATALOG.filter((code) => !code.startsWith("integration_key"));
-    renderCreate({ membership: restrictedTo("integration_key:create", ...everything) });
-
-    expect(await screen.findByText(SENDS_TICKETS)).toBeInTheDocument();
-    expect(screen.queryByText(NOT_HELD)).not.toBeInTheDocument();
-  });
-
-  it("lets who approves manual tickets give Criar in Tickets", async () => {
-    renderCreate({
-      membership: restrictedTo("integration_key:create", "ticket:read", "ticket:create", "manual_ticket:manage"),
-    });
-
-    expect(await screen.findByRole("checkbox", { name: "Criar Tickets" })).toBeEnabled();
-    expect(screen.queryByText(SENDS_TICKETS)).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText("Você só pode liberar permissões que você mesmo tem.").length,
+    ).toBeGreaterThan(0);
   });
 
   it("creates the key and shows it once, with the form behind disabled", async () => {
@@ -300,7 +250,7 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
 
   it("shows a 403 at the top and refreshes the member's permissions", async () => {
     const message = "Você não tem permissão para esta ação.";
-    const held = restrictedTo("integration_key:create", "ticket:read", "ticket:create", "manual_ticket:manage");
+    const held = restrictedTo("integration_key:create", "ticket:read", "ticket:create");
     const companies = serveCompany(held.permissions);
     serveCreate([{ status: 403, code: "forbidden", message }]);
     const { queryClient } = renderCreate({ membership: held });
@@ -320,43 +270,12 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
     expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).toBeChecked();
   });
 
-  it("shows a refusal that explains itself beside the permissions, and keeps what was ticked", async () => {
-    const message =
-      'Estas permissões mostrariam o salário de cada pessoa, e você não tem permissão para ver os salários. Deixe marcado "Ver" em Contas a pagar e a receber ou peça a um dono.';
-    serveCompany(["integration_key:create"]);
-    server.use(
-      http.get("/permissions", ({ response }) =>
-        response(200).json({ data: [...KEY_CATALOG, "transaction:read"], implied: {}, not_configured: [] }),
-      ),
-    );
-    const bodies = serveCreate([{ status: 403, code: "forbidden", message }]);
-    renderInCompany(<IntegrationKeyCreatePage />, {
-      membership: restrictedTo("integration_key:create", "ticket:read", "transaction:read"),
-    });
-
-    await userEvent.type(nameField(), "Automação da balança");
-    await userEvent.click(await screen.findByRole("checkbox", { name: "Ver Tickets" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Lançamentos" }));
-    await userEvent.click(submit());
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(message);
-    await waitFor(() => expect(alert).toHaveFocus());
-    expect(nameField().compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Lançamentos" }));
-    await userEvent.click(submit());
-
-    expect(await screen.findByRole("dialog", { name: "Chave criada" })).toBeInTheDocument();
-    expect(bodies[1]).toEqual({ name: "Automação da balança", permissions: ["ticket:read"] });
-  });
-
   it("unticks what the member no longer holds after a 403, so the key can be saved", async () => {
     const message = "Você não tem permissão para esta ação.";
     serveCompany(["integration_key:create", "ticket:read"]);
     const bodies = serveCreate([{ status: 403, code: "forbidden", message }]);
     renderCreate({
-      membership: restrictedTo("integration_key:create", "ticket:read", "ticket:create", "manual_ticket:manage"),
+      membership: restrictedTo("integration_key:create", "ticket:read", "ticket:create"),
     });
 
     await fillValidKey();
@@ -378,46 +297,6 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
       { name: "Automação da balança", permissions: ["ticket:read", "ticket:create"] },
       { name: "Automação da balança", permissions: ["ticket:read"] },
     ]);
-  });
-
-  it("unticks Criar in Tickets, saying so, when the member can no longer approve manual tickets", async () => {
-    serveCompany(["integration_key:create", "ticket:read", "ticket:create"]);
-    const bodies = serveCreate([{ status: 403, code: "forbidden", message: SENDS_TICKETS }]);
-    renderCreate({
-      membership: restrictedTo("integration_key:create", "ticket:read", "ticket:create", "manual_ticket:manage"),
-    });
-
-    await fillValidKey();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Tickets" }));
-    await userEvent.click(submit());
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(SENDS_TICKETS);
-    expect(alert).toHaveTextContent('"Criar" em Tickets foi desmarcado.');
-    expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).not.toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeChecked();
-
-    await userEvent.click(submit());
-
-    expect(await screen.findByRole("dialog", { name: "Chave criada" })).toBeInTheDocument();
-    expect(bodies[1]).toEqual({ name: "Automação da balança", permissions: ["ticket:read"] });
-  });
-
-  it("says that the company has its 50 keys at the top, with the focus on it, and keeps what was filled", async () => {
-    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
-    const message = "Esta companhia já tem 50 chaves de integração, o máximo. Revogue uma que não usa mais para criar outra.";
-    serveCreate([{ status: 422, code: "integration_key_limit", message }]);
-    renderCreate();
-
-    await fillValidKey();
-    await userEvent.click(submit());
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(message);
-    await waitFor(() => expect(alert).toHaveFocus());
-    expect(nameField()).toHaveValue("Automação da balança");
-    expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).toBeChecked();
-    expect(error).not.toHaveBeenCalled();
   });
 
   it("puts a 422 invalid under its field", async () => {

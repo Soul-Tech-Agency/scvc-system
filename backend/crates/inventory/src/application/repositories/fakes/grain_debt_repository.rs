@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use shared_kernel::events::InboxEntry;
 use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -10,15 +9,13 @@ use uuid::Uuid;
 use super::paginate;
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
-    PartnerBalance, ProductDebtTotals, RecordForgotten,
+    PartnerBalance, ProductDebtTotals,
 };
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, NegativeBalance, RecordMovements, Shortfall,
+    MovementRecords, RecordMovements, Shortfall,
 };
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::entities::movement::Movement;
-use crate::enterprise::stock_policy::{NegativePolicy, negative_policy};
-use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
 
 type Balance = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, i64);
 
@@ -123,7 +120,7 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         }
         Ok(totals
             .into_iter()
-            .filter(|(_, (open, _))| *open > 0)
+            .filter(|(_, (open, total))| *open > 0 || *total < 0)
             .map(
                 |(product_id, (open_quantity, system_total_quantity))| ProductDebtTotals {
                     product_id,
@@ -165,7 +162,9 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         records: RecordMovements<'_>,
     ) -> Result<ChargeOutcome, RepositoryError> {
         let company_id = movement.company_id();
-        let residue = self.residues.contains(&(company_id, action.product_id()));
+        if self.residues.contains(&(company_id, action.product_id())) {
+            return Ok(ChargeOutcome::Residue);
+        }
         let partner = self.quantity_of((
             company_id,
             action.product_id(),
@@ -187,10 +186,7 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         let own = self
             .quantity_of((company_id, action.product_id(), None, action.harvest_id()))
             .unwrap_or_default();
-        let own_after = own - action.quantity();
-        if own_after < 0
-            && (residue || negative_policy(movement, 0, true) != NegativePolicy::Always)
-        {
+        if own < action.quantity() {
             return Ok(ChargeOutcome::InsufficientStock(Shortfall {
                 index: 0,
                 line: 0,
@@ -199,17 +195,9 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
                 owner_id: None,
                 harvest_id: action.harvest_id(),
                 current: own,
-                resulting: own_after,
+                resulting: own - action.quantity(),
             }));
         }
-        let negative = (own_after < 0).then(|| NegativeBalance {
-            movement_id: movement.id(),
-            company_id,
-            product_id: action.product_id(),
-            owner_id: None,
-            harvest_id: action.harvest_id(),
-            quantity: own_after,
-        });
         let settled = movement
             .clone()
             .settle(&vec![0; movement.lines().len()])
@@ -217,15 +205,12 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         self.records
             .lock()
             .unwrap()
-            .push(records(std::slice::from_ref(&settled), negative.as_slice()));
+            .push(records(std::slice::from_ref(&settled), &[]));
         self.charges
             .lock()
             .unwrap()
             .push((action.clone(), settled.clone()));
-        Ok(ChargeOutcome::Charged(
-            Box::new(settled),
-            negative.map(Box::new),
-        ))
+        Ok(ChargeOutcome::Charged(settled))
     }
 
     async fn positive_balances(
@@ -303,39 +288,10 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
             .lock()
             .unwrap()
             .push((action.clone(), settled.clone()));
-        Ok(ChargeOutcome::Charged(Box::new(settled), None))
+        Ok(ChargeOutcome::Charged(settled))
     }
 
     /// The keys are tested with Postgres (`grain_debt_retry_tests`).
-    async fn forget_waiver_reasons(
-        &self,
-        company_id: Uuid,
-        partner_id: Uuid,
-        _: &InboxEntry,
-        record: RecordForgotten<'_>,
-    ) -> Result<Option<u64>, RepositoryError> {
-        let typed = |action: &GrainDebtAction| {
-            action
-                .reason()
-                .is_some_and(|reason| reason != FORGOTTEN_REASON)
-        };
-        let changed: u64 = self
-            .actions
-            .iter()
-            .filter(|(company, action)| {
-                *company == company_id && action.owner_id() == partner_id && typed(action)
-            })
-            .map(|_| 1)
-            .sum();
-        if changed > 0 {
-            self.records.lock().unwrap().push(MovementRecords {
-                actions: vec![record(changed)],
-                events: Vec::new(),
-            });
-        }
-        Ok(Some(changed))
-    }
-
     async fn find_attempt(&self, _attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
         Ok(None)
     }

@@ -14,9 +14,9 @@ import { Button } from "@/components/ui/button";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { DateTime } from "@/components/shared/formatted-values";
 import { HarvestSelect } from "@/components/shared/harvest-select";
 import { LoadingState } from "@/components/shared/loading-state";
+import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
@@ -31,11 +31,10 @@ import { usePageError } from "@/lib/page-hold";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
 import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
-import { ContractsHeader } from "./contracts-tabs";
+import { ContractsTabs } from "./contracts-tabs";
 import type { ContractListParams, ContractsTotalsParams } from "../api/keys";
-import { advanceBalanceText } from "../lib/contract-advances";
-import { REMOVED_CONTRACT_TEXTS, removalReason, removedWhen } from "../lib/contract-removal";
 import {
+  CONTRACT_HAS_DELIVERIES,
   CONTRACT_KIND_TEXTS,
   MODALITY_TEXTS,
   NO_NUMBER_TEXT,
@@ -81,7 +80,6 @@ import { isSigned, signedQuery } from "../api/contract-attachments-contract";
 import { SignedBadge } from "./signed-badge";
 import { FixationDialog } from "./fixation-dialog";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
-import { RestoreContractDialog } from "./restore-contract-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -97,9 +95,6 @@ export const CONTRACTS_TEXTS = {
     "Cadastre os contratos de compra e de venda de grão, cada um para uma safra. Eles definem o preço e quando cada entrega é paga ou cobrada.",
   noOpenTitle: "Nenhum contrato aberto",
   noOpenText: "Os contratos encerrados aparecem em «Situação: Todos».",
-  noneRemovedTitle: "Nenhum contrato removido",
-  noneRemovedText: "Os contratos que você remover aparecem aqui, caso precise deles de novo.",
-  backToContracts: "Voltar aos contratos",
   filteredText:
     "Nenhum contrato corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   searchLabel: "Buscar contratos pelo número",
@@ -113,7 +108,7 @@ export function numberNotFoundText(number: string): string {
   return `Nenhum contrato com o número ${number}. Digite o número inteiro, como 004/2026.`;
 }
 
-const SITUATIONS = ["closed", "removidos", "todos"] as const;
+const SITUATIONS = ["closed", "todos"] as const;
 const KINDS = ["purchase", "sale"] as const;
 const SIGNED_FILTERS = ["sim", "nao"] as const;
 
@@ -248,14 +243,8 @@ function BrokerLine({ contract }: { contract: Contract }) {
   );
 }
 
-function AdvanceLine({ contract }: { contract: Contract }) {
-  const text = advanceBalanceText(contract);
-  return text ? <span className="text-sm tabular-nums wrap-anywhere">{text}</span> : null;
-}
-
 const SITUATION_OPTIONS = [
   { value: "closed", label: "Encerrados" },
-  { value: "removidos", label: "Removidos" },
   { value: "todos", label: "Todos" },
 ] as const;
 
@@ -284,7 +273,6 @@ function productLine(contract: Contract): string {
 
 function statusParam(situacao: FilterValues["situacao"]): Pick<ContractsTotalsParams, "status"> {
   if (situacao === "todos") return {};
-  if (situacao === "removidos") return { status: "removed" };
   return { status: situacao === "closed" ? "closed" : "open" };
 }
 
@@ -298,19 +286,13 @@ export function useContractActions() {
   const canSeeHistory = useCan("change_record:read");
   return (
     contract: Contract,
-    handlers: { fix: () => void; link: () => void; close: () => void; remove: () => void; restore: () => void },
+    handlers: { fix: () => void; link: () => void; close: () => void; remove: () => void },
   ): RowAction[] => {
-    const see: RowAction = { kind: "link", label: "Ver contrato", href: contractPath(contract.id) };
-    if (contract.deleted_at) {
-      return canDelete
-        ? [see, { kind: "select", label: REMOVED_CONTRACT_TEXTS.restore, onSelect: handlers.restore }]
-        : [see];
-    }
     const kind = kindOfContract(contract.kind);
     const open = contract.status === "open";
     const byValue = contract.agreed_value != null;
     const toBeFixed = contract.pricing === "to_be_fixed" && !byValue;
-    const actions: RowAction[] = [see];
+    const actions: RowAction[] = [{ kind: "link", label: "Ver contrato", href: contractPath(contract.id) }];
     if (canFix && open && kind === "sale" && toBeFixed) {
       actions.push({ kind: "select", label: "Registrar fixação", onSelect: handlers.fix });
     }
@@ -333,7 +315,14 @@ export function useContractActions() {
     if (canSeeHistory) {
       actions.push({ kind: "link", label: "Ver histórico", href: historyPath("contract", contract.id) });
     }
-    if (canDelete) actions.push({ kind: "destructive", label: "Remover", onSelect: handlers.remove });
+    if (canDelete) {
+      actions.push({
+        kind: "destructive",
+        label: "Remover",
+        onSelect: handlers.remove,
+        disabledHint: contract.delivered > 0 || contract.fixed > 0 ? CONTRACT_HAS_DELIVERIES : null,
+      });
+    }
     return actions;
   };
 }
@@ -370,8 +359,7 @@ type Dialog =
   | { kind: "fix"; contract: Contract }
   | { kind: "link"; contract: Contract }
   | { kind: "close"; contract: Contract }
-  | { kind: "remove"; contract: Contract }
-  | { kind: "restore"; contract: Contract };
+  | { kind: "remove"; contract: Contract };
 
 function ContractsList() {
   const router = useRouter();
@@ -414,12 +402,7 @@ function ContractsList() {
   const harvestChipName = useHarvestChipName(harvestId);
   const otherFilters = activeKeys.filter((key) => key !== "situacao");
   const defaultView = activeKeys.length === 0;
-  const removedView = filters.situacao === "removidos";
-  const ofOtherView =
-    contracts.isPlaceholderData &&
-    (contracts.data?.data ?? []).every((contract) => Boolean(contract.deleted_at) !== removedView);
-  const total = ofOtherView ? undefined : contracts.data?.meta.total;
-  const emptyDefault = defaultView && total === 0;
+  const emptyDefault = defaultView && contracts.data?.meta.total === 0;
   const anyContract = useQuery({
     ...contractListQueryOptions({ per_page: 1 }),
     enabled: emptyDefault,
@@ -432,6 +415,7 @@ function ContractsList() {
   if (isForbidden(contractsError)) return <ForbiddenState />;
 
   const isFiltered = activeKeys.length > 0;
+  const total = contracts.data?.meta.total;
   const createLink = canCreate ? <CreateLink href={COMMERCIAL_PATHS.newContract}>{CONTRACTS_TEXTS.create}</CreateLink> : null;
   const registerLink = canCreate ? (
     <CreateLink href={COMMERCIAL_PATHS.newContract}>{CONTRACTS_TEXTS.register}</CreateLink>
@@ -448,68 +432,35 @@ function ContractsList() {
       link: () => openDialog({ kind: "link", contract }),
       close: () => openDialog({ kind: "close", contract }),
       remove: () => openDialog({ kind: "remove", contract }),
-      restore: () => openDialog({ kind: "restore", contract }),
     });
   const menuLabel = contractMenuLabel;
-  const fresh = (contract: Contract) => contracts.data?.data.find((each) => each.id === contract.id) ?? contract;
 
   const helper = createDataTableColumnHelper<Contract>();
-  const contractColumn = helper.display({
-    id: "contract",
-    header: "Contrato",
-    meta: { className: "whitespace-normal wrap-anywhere" },
-    cell: (info) => (
-      <span className="flex flex-col items-start gap-1">
-        <span className="flex flex-wrap items-center gap-1.5">
-          <ContractName contract={info.row.original} className="wrap-anywhere" />
-          <BuyersBadge contract={info.row.original} />
-        </span>
-        <IncludesLine contract={info.row.original} filterId={filters.parceiro} filterName={partnerChipName} />
-        <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-          {isFarm ? null : <ContractKindBadge kind={info.row.original.kind} />}
-          {info.row.original.number ? null : <span>{NO_NUMBER_TEXT}</span>}
-          {removedView ? null : (
+  const columns = helper.columns([
+    helper.display({
+      id: "contract",
+      header: "Contrato",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <span className="flex flex-wrap items-center gap-1.5">
+            <ContractName contract={info.row.original} className="wrap-anywhere" />
+            <BuyersBadge contract={info.row.original} />
+          </span>
+          <IncludesLine contract={info.row.original} filterId={filters.parceiro} filterName={partnerChipName} />
+          <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+            {isFarm ? null : <ContractKindBadge kind={info.row.original.kind} />}
+            {info.row.original.number ? null : <span>{NO_NUMBER_TEXT}</span>}
             <span className="flex flex-wrap items-center gap-1.5 xl:hidden">
               <ContractStatusBadge status={info.row.original.status} />
               <SignedBadge signed={isSigned(info.row.original)} />
             </span>
-          )}
-          <span className="wrap-anywhere">{productLine(info.row.original)}</span>
+            <span className="wrap-anywhere">{productLine(info.row.original)}</span>
+          </span>
+          <BrokerLine contract={info.row.original} />
         </span>
-        <BrokerLine contract={info.row.original} />
-        <AdvanceLine contract={info.row.original} />
-      </span>
-    ),
-  });
-  const actionsColumn = helper.display({
-    id: "actions",
-    header: "Ações",
-    meta: { align: "right", hiddenHeader: true },
-    cell: (info) => <RowActions label={menuLabel(info.row.original)} actions={actions(info.row.original)} />,
-  });
-  const removedColumns = helper.columns([
-    contractColumn,
-    helper.display({
-      id: "removed-on",
-      header: "Removido em",
-      cell: (info) => <DateTime value={info.row.original.deleted_at} format="date" />,
+      ),
     }),
-    helper.display({
-      id: "removed-by",
-      header: "Removido por",
-      meta: { className: "whitespace-normal wrap-anywhere" },
-      cell: (info) => info.row.original.removed_by_name ?? REMOVED_CONTRACT_TEXTS.unknownMember,
-    }),
-    helper.display({
-      id: "removal-reason",
-      header: "Motivo",
-      meta: { className: "whitespace-normal" },
-      cell: (info) => <span className="line-clamp-2 wrap-anywhere">{removalReason(info.row.original)}</span>,
-    }),
-    actionsColumn,
-  ]);
-  const columns = helper.columns([
-    contractColumn,
     helper.display({
       id: "price",
       header: "Preço",
@@ -565,7 +516,12 @@ function ContractsList() {
         </span>
       ),
     }),
-    actionsColumn,
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => <RowActions label={menuLabel(info.row.original)} actions={actions(info.row.original)} />,
+    }),
   ]);
 
   const clearAll = () => clearWithHarvest(harvest, clearFilters, setFilters);
@@ -573,7 +529,7 @@ function ContractsList() {
   let empty: ReactNode;
   if (filters.numero) {
     empty = <FilteredEmpty description={numberNotFoundText(filters.numero)} onClear={clearAll} />;
-  } else if (filters.assinado === "nao" && otherFilters.length === 1 && !removedView && !contracts.isPending) {
+  } else if (filters.assinado === "nao" && otherFilters.length === 1 && !contracts.isPending) {
     empty = (
       <EmptyState
         icon={CircleCheck}
@@ -588,19 +544,6 @@ function ContractsList() {
     );
   } else if (otherFilters.length > 0 || filters.situacao === "closed") {
     empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearAll} />;
-  } else if (removedView) {
-    empty = (
-      <EmptyState
-        icon={FileSignature}
-        title={CONTRACTS_TEXTS.noneRemovedTitle}
-        description={CONTRACTS_TEXTS.noneRemovedText}
-        action={
-          <Button type="button" variant="outline" onClick={() => setFilters({ situacao: null })}>
-            {CONTRACTS_TEXTS.backToContracts}
-          </Button>
-        }
-      />
-    );
   } else if (emptyDefault && anyContract.isPending) {
     empty = <LoadingState rows={3} mobileRows={3} />;
   } else if (filters.situacao === "todos" || (emptyDefault && anyContract.data?.meta.total === 0)) {
@@ -778,31 +721,6 @@ function ContractsList() {
     </div>
   );
 
-  const removedRow = (contract: Contract) => (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-start justify-between gap-2">
-        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <ContractName contract={contract} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere" />
-          <BuyersBadge contract={contract} />
-        </span>
-        <RowActions label={menuLabel(contract)} actions={actions(contract)} />
-      </div>
-      <IncludesLine contract={contract} filterId={filters.parceiro} filterName={partnerChipName} />
-      {isFarm ? null : (
-        <span className="flex flex-wrap gap-1">
-          <ContractKindBadge kind={contract.kind} />
-        </span>
-      )}
-      <span className="text-sm text-muted-foreground wrap-anywhere">
-        {[contract.number ? null : NO_NUMBER_TEXT, productLine(contract)].filter(Boolean).join(" · ")}
-      </span>
-      <span className="text-sm wrap-anywhere">{`Removido ${removedWhen(contract)}`}</span>
-      <span className="line-clamp-2 text-sm wrap-anywhere">
-        {contract.removal_reason ? `Motivo: ${contract.removal_reason}` : REMOVED_CONTRACT_TEXTS.noReason}
-      </span>
-    </div>
-  );
-
   const closeDialog = (open: boolean) => setConfirming(open);
   const focusHeadingAfter = (event: Event) => {
     if (!finished) return;
@@ -817,26 +735,27 @@ function ContractsList() {
 
   return (
     <div className="flex flex-col">
-      <ContractsHeader
+      <PageHeader
         title={CONTRACTS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : contractCountText(total)} />}
         description={CONTRACTS_TEXTS.description}
         primaryAction={createLink}
       />
+      <ContractsTabs />
       <div className="mb-4">
         {filterArea}
         {filters.parceiro && partnerChipName ? (
           <p className="mt-2 text-sm text-muted-foreground">{`Mostra os contratos em que ${partnerChipName} é o comprador ou um dos outros compradores.`}</p>
         ) : null}
       </div>
-      {emptyDefault || removedView ? null : <ContractsTotalsPanel params={filterParams} />}
+      {emptyDefault ? null : <ContractsTotalsPanel params={filterParams} />}
       <DataTable<Contract>
         caption={CONTRACTS_TEXTS.caption}
-        columns={removedView ? removedColumns : columns}
-        data={ofOtherView ? undefined : contracts.data?.data}
+        columns={columns}
+        data={contracts.data?.data}
         total={total}
         getRowId={(contract) => contract.id}
-        isPending={contracts.isPending || ofOtherView}
+        isPending={contracts.isPending}
         isFetching={contracts.isFetching}
         error={contracts.error}
         onRetry={() => void contracts.refetch()}
@@ -847,7 +766,7 @@ function ContractsList() {
           onPageChange: pagination.setPage,
           onPerPageChange: pagination.setPerPage,
         }}
-        mobileRow={(contract) => contract.deleted_at ? removedRow(contract) : (
+        mobileRow={(contract) => (
           <div className="flex flex-col gap-1">
             <div className="flex items-start justify-between gap-2">
               <span className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -866,7 +785,6 @@ function ContractsList() {
               {[contract.number ? null : NO_NUMBER_TEXT, productLine(contract)].filter(Boolean).join(" · ")}
             </span>
             <BrokerLine contract={contract} />
-            <AdvanceLine contract={contract} />
             <span className="flex flex-wrap items-center gap-1.5 text-sm tabular-nums">
               <span>{`${contract.agreed_value != null ? formatMoney(contract.agreed_value) : sacks(contract.quantity)} · `}</span>
               <ContractPrice contract={contract} />
@@ -898,7 +816,7 @@ function ContractsList() {
           </div>
         )}
       />
-      {!isFarm && !removedView && contracts.data?.data.length ? (
+      {!isFarm && contracts.data?.data.length ? (
         <p className="mt-2 text-sm text-muted-foreground">{`${MARGIN_TEXTS.label}: ${MARGIN_TEXTS.help}`}</p>
       ) : null}
       <FixationDialog
@@ -924,17 +842,8 @@ function ContractsList() {
         onGone={gone}
         onCloseAutoFocus={focusHeadingAfter}
       />
-      <RestoreContractDialog
-        target={dialog?.kind === "restore" ? fresh(dialog.contract) : null}
-        open={confirming && dialog?.kind === "restore"}
-        onOpenChange={closeDialog}
-        onDone={() => {
-          setFinished(true);
-        }}
-        onCloseAutoFocus={focusHeadingAfter}
-      />
       <RemoveContractDialog
-        target={dialog?.kind === "remove" ? fresh(dialog.contract) : null}
+        target={dialog?.kind === "remove" ? dialog.contract : null}
         open={confirming && dialog?.kind === "remove"}
         onOpenChange={closeDialog}
         onDone={() => {

@@ -9,12 +9,10 @@ import {
   contractInSentence,
   contractShortName,
   contractTitle,
-  deliveryEndOf,
   fixationDue,
   fixationDueText,
   paymentSentence,
   paymentShort,
-  shortfallSuggestion,
   toDeliverOf,
   type ContractTerms,
 } from "./contracts";
@@ -149,37 +147,11 @@ describe("grain values and moments", () => {
   });
 });
 
-describe("deliveryEndOf", () => {
-  it("suggests the end of the harvest, never one before the start of the delivery", () => {
-    const harvest = { ends_on: "2026-04-30" };
-    expect(deliveryEndOf(harvest, "2026-03-01")).toBe("2026-04-30");
-    expect(deliveryEndOf(harvest, "2026-04-30")).toBe("2026-04-30");
-    expect(deliveryEndOf(harvest, "2026-05-01")).toBe("");
-    expect(deliveryEndOf(harvest, "")).toBe("2026-04-30");
-  });
-});
-
 describe("toDeliverOf", () => {
   it("never goes below 0, and stays unknown without a quantity", () => {
     expect(toDeliverOf({ quantity: 500, delivered: 200 })).toBe(300);
     expect(toDeliverOf({ quantity: 500, delivered: 600 })).toBe(0);
     expect(toDeliverOf({ quantity: null, delivered: 200 })).toBeNull();
-  });
-});
-
-describe("shortfallSuggestion (CON-32)", () => {
-  it("is the missing sacas times the lousa less the price", () => {
-    expect(shortfallSuggestion(300 * 60_000, 11_000, 12_500)).toBe(450_000);
-    expect(shortfallSuggestion(30_000, 11_000, 11_001)).toBe(1);
-  });
-
-  it.each([
-    ["the lousa equal to the price", 11_000, 11_000],
-    ["the lousa below the price", 11_000, 9_000],
-    ["no price", null, 12_500],
-    ["no lousa", 11_000, undefined],
-  ])("is nothing with %s", (_case, price, lousa) => {
-    expect(shortfallSuggestion(300 * 60_000, price, lousa)).toBeNull();
   });
 });
 

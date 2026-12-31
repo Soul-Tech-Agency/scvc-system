@@ -35,13 +35,6 @@ export function responsibleParamsOf(value: string | null): ResponsibleFilterPara
   return { responsible_id: value };
 }
 
-export function currentResponsibleParamsOf(
-  value: string | null,
-): Exclude<ResponsibleFilterParams, { former_responsible: true }> {
-  const params = responsibleParamsOf(value);
-  return "responsible_id" in params ? params : {};
-}
-
 export function useResponsibleFilterName(value: string | null): string | null {
   const wanted = value !== null && value !== FORMER_FILTER_VALUE;
   const me = useQuery({ ...meQueryOptions(), enabled: wanted });
@@ -58,10 +51,9 @@ type Props = {
   onChange: (value: string | null) => void;
   label?: string;
   allLabel?: string;
-  offersFormer?: boolean;
 };
 
-export function ResponsibleFilter({ value, onChange, label = "Responsável", allLabel = "Todos", offersFormer = true }: Props) {
+export function ResponsibleFilter({ value, onChange, label = "Responsável", allLabel = "Todos" }: Props) {
   const [search, setSearch] = useState("");
   const [opened, setOpened] = useState(false);
   const list = useTaskPeople(search, opened);
@@ -73,7 +65,7 @@ export function ResponsibleFilter({ value, onChange, label = "Responsável", all
   const special: ComboboxOption[] = [
     { value: ALL_VALUE, label: allLabel },
     ...(me.data ? [{ value: me.data.id, label: ME_LABEL }] : []),
-    ...(offersFormer ? [{ value: FORMER_FILTER_VALUE, label: FORMER_LABEL }] : []),
+    { value: FORMER_FILTER_VALUE, label: FORMER_LABEL },
   ];
   const options: ComboboxOption[] = people.slice(0, PEOPLE_PICKER_LIMIT).map((person) => ({
     value: filterValueOf(person),

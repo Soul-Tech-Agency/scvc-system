@@ -1,13 +1,8 @@
-use std::time::Duration;
-
 use axum::http::header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{HeaderName, HeaderValue, Method};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::middleware::request_id;
-
-/// How long a browser keeps the answer to its preflight: the most Chrome accepts.
-const PREFLIGHT_MAX_AGE: Duration = Duration::from_secs(2 * 60 * 60);
 
 pub fn layer(allowed_origins: &[HeaderValue]) -> CorsLayer {
     CorsLayer::new()
@@ -32,5 +27,4 @@ pub fn layer(allowed_origins: &[HeaderValue]) -> CorsLayer {
             HeaderName::from_static(request_id::HEADER),
             CONTENT_DISPOSITION,
         ])
-        .max_age(PREFLIGHT_MAX_AGE)
 }

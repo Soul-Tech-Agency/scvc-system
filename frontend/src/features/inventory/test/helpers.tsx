@@ -173,7 +173,6 @@ export function aHarvestClosing(overrides: Partial<HarvestClosingData> = {}): Ha
     harvest_ends_on: "2026-04-30",
     status: "closed",
     partial: false,
-    outdated: false,
     closed_at: "2026-04-30T18:00:00Z",
     closed_by: "u1",
     closed_by_name: "Lauro Tavares",

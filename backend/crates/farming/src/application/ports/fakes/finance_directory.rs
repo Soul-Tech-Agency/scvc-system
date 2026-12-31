@@ -15,21 +15,11 @@ pub struct FakeFinanceDirectory {
 
 impl FakeFinanceDirectory {
     pub fn add(&self, company_id: Uuid, planting_id: Uuid, amount: i64) {
-        self.push(company_id, planting_id, (amount, 0), false);
+        self.push(company_id, planting_id, amount, false);
     }
 
-    pub fn add_with_interest(
-        &self,
-        company_id: Uuid,
-        planting_id: Uuid,
-        amount: i64,
-        interest: i64,
-    ) {
-        self.push(company_id, planting_id, (amount, interest), false);
-    }
-
-    pub fn add_payroll(&self, company_id: Uuid, planting_id: Uuid, amount: i64, interest: i64) {
-        self.push(company_id, planting_id, (amount, interest), true);
+    pub fn add_payroll(&self, company_id: Uuid, planting_id: Uuid, amount: i64) {
+        self.push(company_id, planting_id, amount, true);
     }
 
     pub fn add_general(&self, company_id: Uuid, date: &str, amount: i64) {
@@ -39,13 +29,7 @@ impl FakeFinanceDirectory {
             .push((company_id, date.parse().unwrap(), amount));
     }
 
-    fn push(
-        &self,
-        company_id: Uuid,
-        planting_id: Uuid,
-        (amount, interest): (i64, i64),
-        payroll: bool,
-    ) {
+    fn push(&self, company_id: Uuid, planting_id: Uuid, amount: i64, payroll: bool) {
         self.expenses.lock().unwrap().push((
             company_id,
             PlantingExpense {
@@ -56,7 +40,6 @@ impl FakeFinanceDirectory {
                 category_name: None,
                 date: NaiveDate::from_ymd_opt(2025, 11, 10).unwrap(),
                 amount,
-                interest,
                 payroll,
             },
         ));

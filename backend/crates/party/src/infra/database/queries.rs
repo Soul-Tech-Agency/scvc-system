@@ -1,35 +1,25 @@
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use shared_kernel::RepositoryError;
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
-use shared_kernel::{RepositoryError, contention};
 use sqlx::{PgExecutor, PgPool};
-use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use super::partner_document_repository::display_order;
 use super::partner_repository::{AddressRow, partner_types};
 use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
 use crate::application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
-use crate::application::queries::member::{
-    MemberContact, MemberName, MemberPerson, MembershipSummary,
-};
+use crate::application::queries::member::{MemberContact, MemberName, MembershipSummary};
 use crate::application::queries::partner::{
-    EmployeePartner, FiscalDocument, PartnerDetails, PartnerDocument, PartnerPrint, PartnerRef,
-    PartnerSummary,
+    EmployeePartner, PartnerDetails, PartnerDocument, PartnerPrint, PartnerRef, PartnerSummary,
 };
 use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
 use crate::enterprise::entities::member::joined_on;
 use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::member::role::Role;
-
-/// How many searches for partners with the same name run at a time in the process.
-static NAMESAKE_TURNS: Semaphore = Semaphore::const_new(2);
-const NAMESAKE_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(sqlx::FromRow)]
 struct PartnerDetailsRow {
@@ -122,22 +112,9 @@ pub async fn find_partners_by_document(
            FROM party.partners
            WHERE company_id = $1 AND document = ANY($2) AND deleted_at IS NULL
            UNION ALL
-           SELECT p.id, p.name, d.document, false, 0, NULL
-           FROM party.partner_documents d
-           JOIN party.partners p ON p.company_id = d.company_id AND p.id = d.partner_id
-           WHERE d.company_id = $1 AND d.document = ANY($2) AND length(d.document) = 14
-             AND d.removed_at IS NULL AND p.document IS NULL AND p.deleted_at IS NULL
-           UNION ALL
            SELECT id, name, document, true, 1, deleted_at
            FROM party.partners
            WHERE company_id = $1 AND document = ANY($2) AND deleted_at IS NOT NULL
-           UNION ALL
-           SELECT p.id, p.name, d.document, true, 1, p.deleted_at
-           FROM party.partners p
-           JOIN party.partner_documents d ON d.company_id = p.company_id AND d.partner_id = p.id
-             AND d.removed_at = p.deleted_at
-           WHERE p.company_id = $1 AND p.document IS NULL AND p.deleted_at IS NOT NULL
-             AND d.document = ANY($2)
          ) found
          ORDER BY document, bucket, deleted_at DESC, id",
     )
@@ -164,13 +141,9 @@ pub async fn find_employee_partners(
     former_ids: &[Uuid],
 ) -> Result<Vec<EmployeePartner>, RepositoryError> {
     let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
-        "SELECT p.id, p.name, COALESCE(p.document, d.document)
-         FROM party.partners p
-         LEFT JOIN party.partner_documents d ON p.document IS NULL
-           AND d.company_id = p.company_id AND d.partner_id = p.id
-           AND d.removed_at IS NOT DISTINCT FROM p.deleted_at
-         WHERE p.company_id = $1 AND ('employee' = ANY(p.types) OR p.id = ANY($2))
-         ORDER BY p.id, d.document",
+        "SELECT id, name, document FROM party.partners
+         WHERE company_id = $1 AND ('employee' = ANY(types) OR id = ANY($2))
+         ORDER BY id",
     )
     .bind(company_id)
     .bind(former_ids)
@@ -181,53 +154,6 @@ pub async fn find_employee_partners(
         .into_iter()
         .map(|(id, name, document)| EmployeePartner { id, name, document })
         .collect())
-}
-
-/// The names of the company's other live partners that hold, as whole words, the full name of one
-/// of `partner_ids`. At most 2 searches run at a time: one that waits more than 2 seconds for its
-/// turn, or takes more than 2, gives none.
-pub async fn find_partner_namesakes(
-    pool: &PgPool,
-    company_id: Uuid,
-    partner_ids: &[Uuid],
-) -> Result<Vec<String>, RepositoryError> {
-    namesakes_in_turn(pool, company_id, partner_ids, &NAMESAKE_TURNS).await
-}
-
-async fn namesakes_in_turn(
-    pool: &PgPool,
-    company_id: Uuid,
-    partner_ids: &[Uuid],
-    turns: &Semaphore,
-) -> Result<Vec<String>, RepositoryError> {
-    let Ok(Ok(_turn)) = tokio::time::timeout(NAMESAKE_WAIT, turns.acquire()).await else {
-        tracing::warn!(%company_id, "no turn to search for partners with the same name");
-        return Ok(Vec::new());
-    };
-    let mut tx = pool.begin().await?;
-    sqlx::query("SET LOCAL statement_timeout = '2s'")
-        .execute(&mut *tx)
-        .await?;
-    let found: Result<Vec<String>, sqlx::Error> = sqlx::query_scalar(
-        "SELECT DISTINCT other.name
-         FROM party.partners named
-         JOIN party.partners other ON other.company_id = named.company_id
-           AND strpos(' ' || other.normalized_name || ' ', ' ' || named.normalized_name || ' ') > 0
-         WHERE named.company_id = $1 AND named.id = ANY($2)
-           AND NOT (other.id = ANY($2)) AND other.deleted_at IS NULL
-         ORDER BY other.name",
-    )
-    .bind(company_id)
-    .bind(partner_ids)
-    .fetch_all(&mut *tx)
-    .await;
-    match found.map_err(|error| contention(error.into())) {
-        Err(RepositoryError::Conflict(_)) => {
-            tracing::warn!(%company_id, "the search for partners with the same name was cut");
-            Ok(Vec::new())
-        }
-        found => found,
-    }
 }
 
 pub async fn find_primary_payment_accounts(
@@ -299,68 +225,6 @@ pub async fn find_partner_documents(
         .collect())
 }
 
-#[derive(sqlx::FromRow)]
-struct FiscalDocumentRow {
-    id: Uuid,
-    partner_id: Uuid,
-    unit_name: Option<String>,
-    document: String,
-    state_registration: Option<String>,
-    removed: bool,
-    #[sqlx(flatten)]
-    address: AddressRow,
-}
-
-/// The partner keeps the address of a removed document, so a document without one of its own
-/// takes the partner's only when he never had another.
-pub async fn find_fiscal_documents(
-    pool: &PgPool,
-    company_id: Uuid,
-    partner_ids: &[Uuid],
-) -> Result<Vec<FiscalDocument>, RepositoryError> {
-    if partner_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let rows: Vec<FiscalDocumentRow> = sqlx::query_as(concat!(
-        "SELECT d.id, d.partner_id, d.unit_name, d.document, d.state_registration,
-                d.removed_at IS NOT NULL AS removed,
-                COALESCE(a.street, p.street) AS street, COALESCE(a.number, p.number) AS number,
-                COALESCE(a.complement, p.complement) AS complement,
-                COALESCE(a.district, p.district) AS district, COALESCE(a.city, p.city) AS city,
-                COALESCE(a.city_code, p.city_code) AS city_code,
-                COALESCE(a.state, p.state) AS state, COALESCE(a.zip, p.zip) AS zip
-         FROM party.partner_documents d
-         LEFT JOIN party.partner_document_addresses a
-           ON a.document_id = d.id AND a.company_id = d.company_id
-         LEFT JOIN party.partner_addresses p
-           ON a.document_id IS NULL AND p.partner_id = d.partner_id
-          AND NOT EXISTS (
-            SELECT 1 FROM party.partner_documents other
-            WHERE other.company_id = d.company_id AND other.partner_id = d.partner_id
-              AND other.id <> d.id)
-         WHERE d.company_id = $1 AND d.partner_id = ANY($2)",
-        display_order!()
-    ))
-    .bind(company_id)
-    .bind(partner_ids)
-    .fetch_all(pool)
-    .await?;
-
-    rows.into_iter()
-        .map(|row| {
-            Ok(FiscalDocument {
-                id: row.id,
-                partner_id: row.partner_id,
-                unit_name: row.unit_name,
-                document: Document::new(&row.document).map_err(corrupt)?,
-                state_registration: row.state_registration,
-                address: row.address.into_address()?,
-                removed: row.removed,
-            })
-        })
-        .collect()
-}
-
 pub async fn find_partner_details(
     pool: &PgPool,
     company_id: Uuid,
@@ -426,14 +290,6 @@ pub async fn find_partners_for_print(
                 a.street, a.number, a.complement, a.district, a.city, a.city_code, a.state, a.zip
          FROM party.partners p
          LEFT JOIN party.partner_addresses a ON a.partner_id = p.id
-           AND NOT EXISTS (
-             SELECT 1 FROM party.partner_documents d
-             JOIN party.partner_documents other ON other.company_id = d.company_id
-               AND other.partner_id = d.partner_id AND other.id <> d.id
-             WHERE d.company_id = p.company_id AND d.partner_id = p.id AND d.removed_at IS NULL
-               AND NOT EXISTS (
-                 SELECT 1 FROM party.partner_document_addresses own
-                 WHERE own.document_id = d.id))
          WHERE p.company_id = $1 AND p.id = ANY($2)
          ORDER BY p.id",
     )
@@ -543,35 +399,6 @@ pub async fn find_current_member_names(
     Ok(rows
         .into_iter()
         .map(|(user_id, name)| MemberName { user_id, name })
-        .collect())
-}
-
-pub async fn find_member_people(
-    pool: &PgPool,
-    company_id: Uuid,
-    user_ids: &[Uuid],
-) -> Result<Vec<MemberPerson>, RepositoryError> {
-    let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
-        "SELECT u.id, u.name, bool_or(m.deleted_at IS NULL)
-         FROM party.members m
-         JOIN party.users u ON u.id = m.user_id
-         JOIN party.companies c ON c.id = m.company_id
-         WHERE m.company_id = $1 AND m.user_id = ANY($2)
-           AND u.deleted_at IS NULL AND c.deleted_at IS NULL
-         GROUP BY u.id, u.name
-         ORDER BY u.id",
-    )
-    .bind(company_id)
-    .bind(user_ids)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(user_id, name, current)| MemberPerson {
-            user_id,
-            name,
-            current,
-        })
         .collect())
 }
 
@@ -832,7 +659,7 @@ pub async fn count_owners(pool: &PgPool, company_id: Uuid) -> Result<u32, Reposi
 #[cfg(test)]
 mod tests {
     use shared_kernel::events::ActionPerformed;
-    use shared_kernel::value_objects::{Address, Email, PartnerType};
+    use shared_kernel::value_objects::{Email, PartnerType};
 
     use super::*;
     use crate::application::repositories::traits::company_repository::CompanyRepository;
@@ -1358,7 +1185,7 @@ mod tests {
                 .unwrap();
             partner.remove();
             repository
-                .save(partner, partner.document(), &action(partner.id()))
+                .save(partner, &action(partner.id()))
                 .await
                 .unwrap();
             sqlx::query("UPDATE party.partners SET deleted_at = $2 WHERE id = $1")
@@ -1397,10 +1224,7 @@ mod tests {
             .await
             .unwrap();
         gone.remove();
-        repository
-            .save(&gone, gone.document(), &action(gone.id()))
-            .await
-            .unwrap();
+        repository.save(&gone, &action(gone.id())).await.unwrap();
 
         let found = find_partners_by_document(
             &pool,
@@ -1413,313 +1237,6 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, gone.id());
         assert!(found[0].removed);
-    }
-
-    /// A customer with two CNPJs, as the fiscal documents' API leaves him.
-    async fn with_two_cnpjs(
-        pool: &PgPool,
-        company_id: Uuid,
-        name: &str,
-        [first, second]: [&str; 2],
-    ) -> Uuid {
-        let id = registered(pool, company_id, name, first).await;
-        fiscal_document(pool, company_id, id, second).await;
-        sqlx::query("UPDATE party.partners SET document = NULL WHERE id = $1")
-            .bind(id)
-            .execute(pool)
-            .await
-            .unwrap();
-        id
-    }
-
-    async fn remove_document(pool: &PgPool, partner_id: Uuid, document: &str) {
-        sqlx::query(
-            "UPDATE party.partner_documents SET removed_at = now()
-             WHERE partner_id = $1 AND document = $2",
-        )
-        .bind(partner_id)
-        .bind(document)
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-
-    async fn document_address(pool: &PgPool, partner_id: Uuid, document: &str) {
-        sqlx::query(
-            "INSERT INTO party.partner_document_addresses
-               (document_id, company_id, street, number, district, city, city_code, state, zip)
-             SELECT id, company_id, 'Rua A', '10', 'Centro', 'Bauru', '3506003', 'SP', '17010000'
-             FROM party.partner_documents WHERE partner_id = $1 AND document = $2",
-        )
-        .bind(partner_id)
-        .bind(document)
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-
-    fn cnpjs(documents: &[&str]) -> Vec<Document> {
-        documents
-            .iter()
-            .map(|document| Document::new(document).unwrap())
-            .collect()
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn find_partners_by_document_finds_a_customer_by_any_of_his_active_cnpjs(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let other = Company::new(
-            "Outra",
-            Document::new("11222333000262").unwrap(),
-            CompanyKind::GrainMerchant,
-            f.ana.id(),
-        )
-        .unwrap();
-        PgCompanyRepository::new(pool.clone())
-            .register(&other, &action(other.id()))
-            .await
-            .unwrap();
-        let company = f.company.id();
-        let customer = with_two_cnpjs(
-            &pool,
-            company,
-            "Cerealista Exemplo",
-            ["11444777000161", "11444777000242"],
-        )
-        .await;
-        fiscal_document(&pool, company, customer, "11444777000323").await;
-        remove_document(&pool, customer, "11444777000323").await;
-        let elsewhere = registered(&pool, other.id(), "De fora", "11444777000242").await;
-        let wanted = cnpjs(&["11444777000161", "11444777000242", "11444777000323"]);
-
-        let found = find_partners_by_document(&pool, company, &wanted)
-            .await
-            .unwrap();
-        let foreign = find_partners_by_document(&pool, other.id(), &wanted)
-            .await
-            .unwrap();
-
-        let of = |document: &Document| PartnerRef {
-            id: customer,
-            name: "Cerealista Exemplo".to_string(),
-            document: document.clone(),
-            removed: false,
-        };
-        assert_eq!(found, [of(&wanted[0]), of(&wanted[1])]);
-        assert_eq!(foreign.len(), 1);
-        assert_eq!(foreign[0].id, elsewhere);
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn find_partners_by_document_finds_a_removed_customer_by_the_cnpjs_he_left_with(
-        pool: PgPool,
-    ) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let company = f.company.id();
-        let gone = with_two_cnpjs(
-            &pool,
-            company,
-            "Cerealista Exemplo",
-            ["11444777000161", "11444777000242"],
-        )
-        .await;
-        fiscal_document(&pool, company, gone, "11444777000323").await;
-        remove_document(&pool, gone, "11444777000323").await;
-        let repository = PgPartnerRepository::new(pool.clone());
-        let mut removed = repository.find_by_id(company, gone).await.unwrap().unwrap();
-        removed.remove();
-        repository
-            .save(&removed, removed.document(), &action(gone))
-            .await
-            .unwrap();
-        let live = registered(&pool, company, "Atual", "11444777000161").await;
-
-        let found = find_partners_by_document(
-            &pool,
-            company,
-            &cnpjs(&["11444777000161", "11444777000242", "11444777000323"]),
-        )
-        .await
-        .unwrap();
-
-        let order: Vec<(Uuid, &str, bool)> = found
-            .iter()
-            .map(|p| (p.id, p.document.as_str(), p.removed))
-            .collect();
-        assert_eq!(
-            order,
-            [
-                (live, "11444777000161", false),
-                (gone, "11444777000161", true),
-                (gone, "11444777000242", true),
-            ]
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn find_employee_partners_gives_every_cnpj_of_who_has_several(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let company = f.company.id();
-        let several =
-            with_two_cnpjs(&pool, company, "João", ["11444777000161", "11444777000242"]).await;
-        fiscal_document(&pool, company, several, "11444777000323").await;
-        remove_document(&pool, several, "11444777000323").await;
-        let expected = ["11444777000161", "11444777000242"].map(|document| EmployeePartner {
-            id: several,
-            name: "João".to_string(),
-            document: Some(document.to_string()),
-        });
-
-        let current = find_employee_partners(&pool, company, &[several])
-            .await
-            .unwrap();
-        let repository = PgPartnerRepository::new(pool.clone());
-        let mut removed = repository
-            .find_by_id(company, several)
-            .await
-            .unwrap()
-            .unwrap();
-        removed.remove();
-        repository
-            .save(&removed, removed.document(), &action(several))
-            .await
-            .unwrap();
-        let after = find_employee_partners(&pool, company, &[several])
-            .await
-            .unwrap();
-
-        assert_eq!(current, expected);
-        assert_eq!(after, expected);
-    }
-
-    fn seen(documents: &[FiscalDocument]) -> Vec<(Uuid, &str, Option<&str>, bool)> {
-        documents
-            .iter()
-            .map(|found| {
-                (
-                    found.partner_id,
-                    found.document.as_str(),
-                    found.address.as_ref().map(Address::city),
-                    found.removed,
-                )
-            })
-            .collect()
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn find_fiscal_documents_gives_each_document_with_its_own_address(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let company = f.company.id();
-        let customer = with_two_cnpjs(
-            &pool,
-            company,
-            "Cerealista Exemplo",
-            ["11444777000161", "11444777000242"],
-        )
-        .await;
-        address_row(&pool, customer, "75901000", "GO").await;
-        document_address(&pool, customer, "11444777000161").await;
-        let single = registered(&pool, company, "João", "52998224725").await;
-        let ids = [customer, single];
-
-        let before = find_fiscal_documents(&pool, company, &ids).await.unwrap();
-        remove_document(&pool, customer, "11444777000161").await;
-        let after = find_fiscal_documents(&pool, company, &ids).await.unwrap();
-
-        assert_eq!(
-            seen(&before),
-            [
-                (customer, "11444777000161", Some("Bauru"), false),
-                (customer, "11444777000242", None, false),
-                (single, "52998224725", None, false),
-            ]
-        );
-        assert_eq!(
-            seen(&after),
-            [
-                (customer, "11444777000161", Some("Bauru"), true),
-                (customer, "11444777000242", None, false),
-                (single, "52998224725", None, false),
-            ]
-        );
-        for (company, ids) in [(Uuid::now_v7(), &ids[..]), (company, &ids[..0])] {
-            assert!(
-                find_fiscal_documents(&pool, company, ids)
-                    .await
-                    .unwrap()
-                    .is_empty()
-            );
-        }
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_document_takes_the_customers_address_only_when_he_never_had_another(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let company = f.company.id();
-        let id = registered(&pool, company, "Cerealista Exemplo", "11444777000161").await;
-        address_row(&pool, id, "75901000", "GO").await;
-
-        let only = find_fiscal_documents(&pool, company, &[id]).await.unwrap();
-        fiscal_document(&pool, company, id, "11444777000242").await;
-        remove_document(&pool, id, "11444777000242").await;
-        let one_left = find_fiscal_documents(&pool, company, &[id]).await.unwrap();
-
-        assert_eq!(
-            seen(&only),
-            [(id, "11444777000161", Some("Rio Verde"), false)]
-        );
-        assert_eq!(
-            seen(&one_left),
-            [
-                (id, "11444777000161", None, false),
-                (id, "11444777000242", None, true),
-            ]
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_customer_left_with_one_cnpj_never_prints_the_address_of_a_removed_one(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let company = f.company.id();
-        let left = with_two_cnpjs(
-            &pool,
-            company,
-            "Cerealista Exemplo",
-            ["11444777000161", "11444777000242"],
-        )
-        .await;
-        address_row(&pool, left, "75901000", "GO").await;
-        remove_document(&pool, left, "11444777000161").await;
-        sqlx::query("UPDATE party.partners SET document = '11444777000242' WHERE id = $1")
-            .bind(left)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let only = registered(&pool, company, "João", "52998224725").await;
-        address_row(&pool, only, "75901000", "GO").await;
-
-        let found = find_partners_for_print(&pool, company, &[left, only])
-            .await
-            .unwrap();
-        document_address(&pool, left, "11444777000242").await;
-        let with_its_own = find_partners_for_print(&pool, company, &[left])
-            .await
-            .unwrap();
-
-        let of = |id: Uuid| found.iter().find(|partner| partner.id == id).unwrap();
-        assert_eq!(
-            of(left).document.as_ref().unwrap().as_str(),
-            "11444777000242"
-        );
-        assert_eq!(of(left).address, None);
-        assert!(of(only).address.is_some());
-        assert!(with_its_own[0].address.is_some());
     }
 
     #[sqlx::test(migrations = false)]
@@ -1745,7 +1262,7 @@ mod tests {
         }
         removed.remove();
         repository
-            .save(&removed, removed.document(), &action(removed.id()))
+            .save(&removed, &action(removed.id()))
             .await
             .unwrap();
 
@@ -1785,108 +1302,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn find_partner_namesakes_gives_live_homonyms_and_longer_names(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let repository = PgPartnerRepository::new(pool.clone());
-        let employee = partner(f.company.id(), "José da Silva", "52998224725");
-        let homonym = partner(f.company.id(), "JOSE  DA SILVA", "11144477735");
-        let longer = partner(f.company.id(), "José da Silva Filho", "39053344705");
-        let another = partner(f.company.id(), "Maria José da Silveira", "12345678909");
-        let mut removed = partner(f.company.id(), "José da Silva Neto", "98765432100");
-        for partner in [&employee, &homonym, &longer, &another, &removed] {
-            repository
-                .register(partner, &action(partner.id()))
-                .await
-                .unwrap();
-        }
-        removed.remove();
-        repository
-            .save(&removed, removed.document(), &action(removed.id()))
-            .await
-            .unwrap();
-
-        let found = find_partner_namesakes(&pool, f.company.id(), &[employee.id()])
-            .await
-            .unwrap();
-        let elsewhere = find_partner_namesakes(&pool, Uuid::now_v7(), &[employee.id()])
-            .await
-            .unwrap();
-
-        let mut found: Vec<String> = found
-            .iter()
-            .map(|name| normalize_for_search(name))
-            .collect();
-        found.sort();
-        assert_eq!(found, ["jose da silva", "jose da silva filho"]);
-        assert!(elsewhere.is_empty());
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn find_partner_namesakes_gives_none_when_the_search_takes_too_long(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let repository = PgPartnerRepository::new(pool.clone());
-        let employee = partner(f.company.id(), "José da Silva", "52998224725");
-        let homonym = partner(f.company.id(), "José da Silva", "11144477735");
-        for partner in [&employee, &homonym] {
-            repository
-                .register(partner, &action(partner.id()))
-                .await
-                .unwrap();
-        }
-        let ids = [employee.id()];
-        let mut busy = pool.begin().await.unwrap();
-        sqlx::query("LOCK TABLE party.partners IN ACCESS EXCLUSIVE MODE")
-            .execute(&mut *busy)
-            .await
-            .unwrap();
-
-        let cut = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            find_partner_namesakes(&pool, f.company.id(), &ids),
-        )
-        .await;
-        busy.rollback().await.unwrap();
-        let found = find_partner_namesakes(&pool, f.company.id(), &ids)
-            .await
-            .unwrap();
-
-        assert!(cut.unwrap().unwrap().is_empty());
-        assert_eq!(found, ["José da Silva"]);
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_search_for_namesakes_without_a_turn_gives_none(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let repository = PgPartnerRepository::new(pool.clone());
-        let employee = partner(f.company.id(), "José da Silva", "52998224725");
-        let homonym = partner(f.company.id(), "José da Silva", "11144477735");
-        for partner in [&employee, &homonym] {
-            repository
-                .register(partner, &action(partner.id()))
-                .await
-                .unwrap();
-        }
-        let ids = [employee.id()];
-        let turns = Semaphore::new(1);
-        let taken = turns.acquire().await.unwrap();
-
-        let waited = namesakes_in_turn(&pool, f.company.id(), &ids, &turns)
-            .await
-            .unwrap();
-        drop(taken);
-        let found = namesakes_in_turn(&pool, f.company.id(), &ids, &turns)
-            .await
-            .unwrap();
-
-        assert!(waited.is_empty());
-        assert_eq!(found, ["José da Silva"]);
-        assert_eq!(turns.available_permits(), 1);
-    }
-
-    #[sqlx::test(migrations = false)]
     async fn find_partners_and_details_ignore_removed_and_other_companies(pool: PgPool) {
         migrate(&pool).await;
         let f = fixture(&pool).await;
@@ -1901,7 +1316,7 @@ mod tests {
         }
         removed.remove();
         repository
-            .save(&removed, removed.document(), &action(removed.id()))
+            .save(&removed, &action(removed.id()))
             .await
             .unwrap();
         let ids = [active.id(), removed.id()];
@@ -2157,167 +1572,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn find_member_people_names_who_left_only_in_the_company_they_left(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let jose = jose();
-        PgUserRepository::new(pool.clone())
-            .register(&jose, &action(jose.id()), &[])
-            .await
-            .unwrap();
-        let companies = PgCompanyRepository::new(pool.clone());
-        let elsewhere = Company::new(
-            "Fazenda",
-            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
-            CompanyKind::Farm,
-            jose.id(),
-        )
-        .unwrap();
-        companies
-            .register(&elsewhere, &action(elsewhere.id()))
-            .await
-            .unwrap();
-        let ids = [f.owner.id(), f.ana.id(), jose.id(), Uuid::now_v7()];
-        let person = |user: &User, name: &str, current: bool| MemberPerson {
-            user_id: user.id(),
-            name: name.to_string(),
-            current,
-        };
-        let sorted = |mut people: Vec<MemberPerson>| {
-            people.sort_by_key(|person| person.user_id);
-            people
-        };
-
-        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
-        company.remove_member_of(f.ana.id()).unwrap();
-        companies
-            .save(&company, &action(company.id()), &[])
-            .await
-            .unwrap();
-        assert_eq!(
-            find_member_people(&pool, company.id(), &ids).await.unwrap(),
-            sorted(vec![
-                person(&f.owner, "Bruno", true),
-                person(&f.ana, "Ana", false)
-            ])
-        );
-        assert!(
-            find_member_people(&pool, elsewhere.id(), &[f.owner.id(), f.ana.id()])
-                .await
-                .unwrap()
-                .is_empty()
-        );
-
-        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
-        company
-            .add_member(f.ana.id(), Role::Restricted, BTreeSet::new())
-            .unwrap();
-        companies
-            .save(&company, &action(company.id()), &[])
-            .await
-            .unwrap();
-        assert_eq!(
-            find_member_people(&pool, company.id(), &[f.ana.id()])
-                .await
-                .unwrap(),
-            [person(&f.ana, "Ana", true)]
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn find_member_people_names_as_former_who_came_back_and_had_the_newer_membership_purged(
-        pool: PgPool,
-    ) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let companies = PgCompanyRepository::new(pool.clone());
-        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
-        company.remove_member_of(f.ana.id()).unwrap();
-        companies
-            .save(&company, &action(company.id()), &[])
-            .await
-            .unwrap();
-        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
-        let newer = company
-            .add_member(f.ana.id(), Role::Restricted, BTreeSet::new())
-            .unwrap()
-            .id();
-        companies
-            .save(&company, &action(company.id()), &[])
-            .await
-            .unwrap();
-
-        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
-        company.purge_member(newer, Utc::now()).unwrap();
-        companies
-            .save(&company, &action(company.id()), &[])
-            .await
-            .unwrap();
-
-        assert_eq!(
-            find_member_people(&pool, company.id(), &[f.ana.id()])
-                .await
-                .unwrap(),
-            [MemberPerson {
-                user_id: f.ana.id(),
-                name: "Ana".to_string(),
-                current: false,
-            }]
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn find_member_people_never_names_a_purged_or_removed_account(pool: PgPool) {
-        migrate(&pool).await;
-        let f = fixture(&pool).await;
-        let companies = PgCompanyRepository::new(pool.clone());
-        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
-        company.remove_member_of(f.ana.id()).unwrap();
-        companies
-            .save(&company, &action(company.id()), &[])
-            .await
-            .unwrap();
-        let ids = [f.ana.id()];
-        assert_eq!(
-            find_member_people(&pool, company.id(), &ids)
-                .await
-                .unwrap()
-                .len(),
-            1
-        );
-
-        sqlx::query("UPDATE party.users SET deleted_at = now() WHERE id = $1")
-            .bind(f.ana.id())
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert!(
-            find_member_people(&pool, company.id(), &ids)
-                .await
-                .unwrap()
-                .is_empty()
-        );
-
-        sqlx::query("UPDATE party.users SET deleted_at = NULL WHERE id = $1")
-            .bind(f.ana.id())
-            .execute(&pool)
-            .await
-            .unwrap();
-        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
-        company.purge_members_of(f.ana.id()).unwrap();
-        PgUserRepository::new(pool.clone())
-            .purge(&f.ana, &[company], &action(f.ana.id()), &[])
-            .await
-            .unwrap();
-        assert!(
-            find_member_people(&pool, f.company.id(), &ids)
-                .await
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
     async fn count_owners_counts_an_owner_whose_stored_contact_is_invalid(pool: PgPool) {
         migrate(&pool).await;
         let f = fixture(&pool).await;
@@ -2477,7 +1731,7 @@ mod tests {
         register_partners(&pool, &[&live, &gone, &other]).await;
         gone.remove();
         PgPartnerRepository::new(pool.clone())
-            .save(&gone, gone.document(), &action(gone.id()))
+            .save(&gone, &action(gone.id()))
             .await
             .unwrap();
 
@@ -2868,7 +2122,7 @@ mod tests {
         let id = registered(&pool, f.company.id(), "Maria", "12345678909").await;
         address_row(&pool, id, "75901000", "GO").await;
         fiscal_document(&pool, f.company.id(), id, "11444777000161").await;
-        sqlx::query("UPDATE party.partner_documents SET removed_at = now() WHERE partner_id = $1")
+        sqlx::query("UPDATE party.partner_documents SET removed_at = now() WHERE partner_id = $1 AND document = '11444777000161'")
             .bind(id)
             .execute(&pool)
             .await

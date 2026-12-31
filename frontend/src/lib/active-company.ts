@@ -2,7 +2,6 @@ import { useState, useSyncExternalStore } from "react";
 
 import { forgetRegisterKeys } from "@/lib/api/register-key";
 import { clearAllDrafts, clearCompanyDrafts } from "@/lib/drafts";
-import { forgetNoticeSounds } from "@/lib/notice-sound";
 
 export const ACTIVE_COMPANY_KEY = "active_company_id";
 export const SESSION_USER_KEY = "active_user_id";
@@ -57,9 +56,7 @@ export function getActiveCompanyId(): string | null {
 
 function leaveCompany(next: string): void {
   const previous = getActiveCompanyId();
-  if (!previous || previous === next) return;
-  clearCompanyDrafts(previous);
-  forgetNoticeSounds();
+  if (previous && previous !== next) clearCompanyDrafts(previous);
 }
 
 export function setActiveCompanyId(companyId: string): void {
@@ -91,7 +88,6 @@ function forgetTab(): void {
   write("sessionStorage", SESSION_USER_KEY, null);
   clearAllDrafts();
   forgetRegisterKeys();
-  forgetNoticeSounds();
 }
 
 export function endSharedSession(): void {

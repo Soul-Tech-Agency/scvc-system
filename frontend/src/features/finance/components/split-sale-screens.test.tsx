@@ -75,9 +75,6 @@ function servePatch(answers: { status: number; body: unknown }[], sale: () => Sa
   return bodies;
 }
 
-const dueShown = () =>
-  waitFor(() => expect(screen.getByRole("textbox", { name: "Vencimento" })).toHaveValue("05/03/2026"));
-
 async function openDialog(): Promise<HTMLElement> {
   const status = (await screen.findByRole("heading", { level: 2, name: "Situação: Pendente" })).closest("[role='status']");
   await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir comprador e preço" }));
@@ -155,17 +152,13 @@ describe("a split sale's page", () => {
     const dialog = await openDialog();
     await userEvent.click(within(dialog).getByRole("radio", { name: "Preço digitado" }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
-    await dueShown();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
     expect(plain(question)).toContain("a conta de R$ 38.439,60 é estornada");
-    expect(plain(question)).toContain("com o preço digitado para o ticket todo, vencendo em 05/03/2026.");
     await userEvent.click(within(question).getByRole("button", { name: "Desfazer a divisão" }));
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver a conta" })).toHaveAttribute("href", `/financeiro/contas-a-receber/${TITLE_ID}`);
-    expect(bodies).toEqual([
-      { price_per_sack: 12_000, due_on: "2026-03-05", version: 3, confirm_end_allocations: true },
-    ]);
+    expect(bodies).toEqual([{ price_per_sack: 12_000, version: 3, confirm_end_allocations: true }]);
   });
 
   it("shows a refusal about the contracts in the alert while the split is kept", async () => {
@@ -193,7 +186,6 @@ describe("a split sale's page", () => {
     const dialog = await openDialog();
     await userEvent.click(within(dialog).getByRole("radio", { name: "Preço digitado" }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
-    await dueShown();
     const confirm = async () => {
       await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
       const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
@@ -208,7 +200,7 @@ describe("a split sale's page", () => {
     expect(screen.queryByText("Esta venda mudou desde que a página abriu.")).not.toBeInTheDocument();
     await confirm();
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ price_per_sack: 12_000, due_on: "2026-03-05", version: 4, confirm_end_allocations: true });
+    expect(bodies[1]).toEqual({ price_per_sack: 12_000, version: 4, confirm_end_allocations: true });
   });
 
   it("offers the division of a priced sale until one of its accounts has a settlement", async () => {
@@ -224,7 +216,7 @@ describe("a split sale's page", () => {
     current = { ...current, allocations: split.allocations.map((part) => ({ ...part, title_has_settlements: true })) };
     const second = renderPage(<SalePage id={SALE_ID} />);
     expect(
-      await screen.findByText("Uma parte desta venda já tem recebimento. Estorne as baixas para mudar essa parte."),
+      await screen.findByText("Uma parte desta venda já tem recebimento e só muda depois de você estornar as baixas."),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Dividir entre contratos" }).length).toBeGreaterThan(1);
     second.unmount();
@@ -239,29 +231,6 @@ describe("a split sale's page", () => {
       "href",
       `/financeiro/contas-a-receber/${TITLE_ID}`,
     );
-  });
-
-  it("sends who can't reverse a baixa to who can", async () => {
-    let current: Sale = {
-      ...split,
-      status: "priced",
-      allocations: split.allocations.map((part) => ({ ...part, title_has_settlements: true })),
-    };
-    serveSale(() => current);
-    const membership = restrictedTo("sale:read", "contract:read");
-    const partly = renderPage(<SalePage id={SALE_ID} />, { membership });
-    expect(
-      await screen.findByText(
-        "Uma parte desta venda já tem recebimento. Peça a quem pode estornar as baixas para mudar essa parte.",
-      ),
-    ).toBeInTheDocument();
-    partly.unmount();
-
-    current = { ...current, unallocated_quantity: 0 };
-    renderPage(<SalePage id={SALE_ID} />, { membership });
-    expect(
-      await screen.findByText("Esta venda já tem recebimento. Peça a quem pode estornar as baixas para mudar a divisão."),
-    ).toBeInTheDocument();
   });
 
   it("does not promise a free change to a sale with a note, or when the notes can not be read", async () => {
@@ -283,7 +252,6 @@ describe("a split sale's page", () => {
     const dialog = await openDialog();
     await userEvent.click(within(dialog).getByRole("radio", { name: "Preço digitado" }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
-    await dueShown();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
     await userEvent.click(within(question).getByRole("button", { name: "Voltar" }));
@@ -312,13 +280,12 @@ describe("a split sale's page", () => {
     renderPage(<SalePage id={SALE_ID} />);
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
-    await dueShown();
     current = { ...split, version: 7 };
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
     await userEvent.click(within(question).getByRole("button", { name: "Desfazer a divisão" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ price_per_sack: 12_000, due_on: "2026-03-05", version: 7, confirm_end_allocations: true });
+    expect(bodies[1]).toEqual({ price_per_sack: 12_000, version: 7, confirm_end_allocations: true });
   });
 });
 

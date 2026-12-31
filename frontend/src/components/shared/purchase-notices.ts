@@ -27,15 +27,6 @@ export function usePurchaseNotices(membership: Membership): NoticeSource {
             },
           ]
         : [],
-    ({ data, meta: { total } }, readAt) => [
-      {
-        id: ID,
-        count: total,
-        items: data.length >= total ? data.map(({ id }) => id) : undefined,
-        tone: "notice",
-        readAt,
-        toastFor: ID,
-      },
-    ],
+    ({ meta: { total } }, readAt) => [{ id: ID, count: total > 0 ? 1 : 0, tone: "notice", readAt, toastFor: ID }],
   );
 }

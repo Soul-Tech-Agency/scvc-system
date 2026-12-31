@@ -38,8 +38,8 @@ export function financeSettingsQueryOptions() {
   });
 }
 
-export function useFinanceSettings({ enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ ...financeSettingsQueryOptions(), enabled });
+export function useFinanceSettings() {
+  return useQuery(financeSettingsQueryOptions());
 }
 
 export function usePendingWithdrawalCount({ enabled = true }: { enabled?: boolean } = {}) {
@@ -56,7 +56,6 @@ export function useUpdateFinanceSettings() {
     mutationFn: updateFinanceSettings,
     onSuccess: (saved) => {
       queryClient.setQueryData(financeSettingsKeys.detail(), saved.data);
-      queryClient.removeQueries({ queryKey: financeSettingsKeys.defaultDue() });
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: withdrawalKeys.all }),
         queryClient.invalidateQueries({ queryKey: titleKeys.all }),

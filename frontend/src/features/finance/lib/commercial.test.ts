@@ -1,20 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { aPurchase, aPurchaseAboveContract, aSale, aWithdrawal, sacks } from "../test/factories";
+import { aPurchase, aSale, aWithdrawal, sacks } from "../test/factories";
 import {
   buyerName,
   contractDueDate,
   contractDueSentence,
-  defaultDueSentence,
   fixationReceivables,
   installmentsDueSentence,
-  partsText,
   pricedValue,
   producerName,
   productAndHarvest,
   purchaseCountText,
   purchaseMomentText,
-  purchaseParts,
   purchasePriceOrigin,
   purchasePriceSource,
   purchaseUsedBoardPrice,
@@ -25,7 +22,6 @@ import {
   saleOrigin,
   salePriceSummary,
   spotDueSentence,
-  typedDueSentence,
 } from "./commercial";
 
 function plain(text: string | null): string | null {
@@ -108,35 +104,6 @@ describe("purchase texts", () => {
     expect(purchasePriceOrigin(pending)).toBeNull();
   });
 
-  it("splits a purchase with two prices into the contract's part and the part above it", () => {
-    const parts = purchaseParts(aPurchaseAboveContract());
-    expect(parts).toEqual([
-      { quantity: sacks(300), price: 11_000, value: 3_300_000, above: false },
-      { quantity: sacks(100), price: 12_000, value: 1_200_000, above: true },
-    ]);
-    expect(plain(partsText(parts ?? []))).toBe(
-      "300,00 sc a R$ 110,00 (preço do contrato) e 100,00 sc a R$ 120,00 (acima do contrato)",
-    );
-    expect(purchasePriceSource(aPurchaseAboveContract())).toBe("Contrato 015");
-    expect(purchaseParts(aPurchase())).toBeNull();
-  });
-
-  it("shows only the part above when the contract was already full", () => {
-    const over = { contract_price_per_sack: 11_000, price_per_sack: 12_000, quantity: sacks(400), value: 4_800_000 };
-    expect(purchaseParts(aPurchaseAboveContract({ value: 4_800_000, over_contract: over }))).toEqual([
-      { quantity: sacks(400), price: 12_000, value: 4_800_000, above: true },
-    ]);
-  });
-
-  it("calls the average an average for who can't see the contract, and never says what passed it", () => {
-    const hidden = aPurchaseAboveContract({
-      over_contract: { contract_price_per_sack: 11_000, price_per_sack: 12_000, quantity: null, value: null },
-    });
-    expect(purchaseParts(hidden)).toBeNull();
-    expect(purchasePriceSource(hidden)).toBe("Preço médio");
-    expect(purchasePriceOrigin(hidden)).toBe("Preço médio");
-  });
-
   it("names the refusal of the stock", () => {
     expect(rejectionCause("insufficient_stock")).toEqual({
       text: "O produtor não tinha mais essa quantidade no estoque.",
@@ -181,23 +148,6 @@ describe("due dates", () => {
     );
     expect(contractDueDate({ modality: "term", days: 30, dueOn: null }, "2026-03-09")).toBe("2026-04-08");
     expect(contractDueDate({ modality: "term", days: null, dueOn: "2026-01-01" }, "2026-03-09")).toBe("2026-03-09");
-  });
-
-  it("says where a date without a contract comes from", () => {
-    const term = { business_days: 5, due_on: "2026-03-17" };
-    expect(defaultDueSentence(term, "pagar")).toBe(
-      "A conta a pagar vence em 17/03/2026: 5 dias úteis depois da compra, o prazo padrão da companhia.",
-    );
-    expect(defaultDueSentence({ business_days: 1, due_on: "2026-03-11" }, "receber")).toBe(
-      "A conta a receber vence em 11/03/2026: 1 dia útil depois da venda, o prazo padrão da companhia.",
-    );
-    expect(defaultDueSentence(term, "receber", true)).toBe(
-      "A conta a receber vence em 17/03/2026: 5 dias úteis depois de hoje, o prazo padrão da companhia.",
-    );
-    expect(typedDueSentence("2026-03-31", "2026-03-17", "pagar")).toBe(
-      "A conta a pagar vence em 31/03/2026. O padrão seria 17/03/2026.",
-    );
-    expect(typedDueSentence("2026-03-31", null, "pagar")).toBe("A conta a pagar vence em 31/03/2026.");
   });
 
   it("leaves the sentence out when the due date passes the year 9999", () => {

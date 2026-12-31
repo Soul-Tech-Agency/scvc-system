@@ -1,7 +1,7 @@
 "use client";
 
 import { Info, Percent } from "lucide-react";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
@@ -19,24 +19,15 @@ import { errorMessage } from "@/lib/api/api-error";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
 
-import {
-  useDiscountAliases,
-  useReadReceivedTickets,
-  useUpdateDiscountAlias,
-  type DiscountAlias,
-  type DiscountAliasListParams,
-  type DiscountMark,
-  type ReceivedTickets,
-} from "../api/aliases";
+import { useDiscountAliases, useUpdateDiscountAlias, type DiscountAlias, type DiscountAliasListParams, type DiscountMark } from "../api/aliases";
 import { discountCountText, discountsFoundText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { CodeName } from "./code-text";
 import { CodesNav, ScaleFilter, useScaleOptions } from "./codes-parts";
-import { ReceivedTicketsButton, ReceivedTicketsDialog, type ReceivedQuestion } from "./received-tickets";
 import { FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 
 export const DISCOUNTS_DESCRIPTION =
-  "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que os contratos de serviço calculam a secagem cobrada por ponto de umidade. Mudar a marca vale só para os próximos tickets; os já lançados não mudam. Marque também o que é a impureza; por enquanto, essa marca só identifica o desconto e não muda o estoque.";
+  "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que os contratos de serviço calculam a secagem cobrada por ponto de umidade. Marque também o que é a impureza; por enquanto, essa marca só identifica o desconto e não muda o estoque.";
 
 const discountFilters = {
   busca: searchParser,
@@ -123,27 +114,14 @@ function DiscountsList() {
   const scales = useScaleOptions();
   const canUpdate = useCan("discount_alias:update");
   const update = useUpdateDiscountAlias();
-  const readReceived = useReadReceivedTickets();
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
-  const [question, setQuestion] = useState<ReceivedQuestion | null>(null);
-  const ask = (alias: DiscountAlias, count: ReceivedTickets) => {
-    if (count.tickets > 0) setQuestion((current) => (current?.open ? current : { alias, count, open: true }));
-  };
   const handleToggle = (alias: DiscountAlias, mark: Mark, on: boolean) => {
     const body: DiscountMark = mark === "moisture" ? { moisture: on } : { impurity: on };
     setPendingIds((ids) => new Set(ids).add(alias.id));
     update
       .mutateAsync({ id: alias.id, body })
       .then(
-        () => {
-          notify.success(on ? MARKS[mark].marked : "Desconto desmarcado.");
-          if (mark === "impurity") return;
-          const changed = { ...alias, moisture: on };
-          readReceived(changed).then(
-            (count) => ask(changed, count),
-            () => undefined,
-          );
-        },
+        () => notify.success(on ? MARKS[mark].marked : "Desconto desmarcado."),
         (error: unknown) => notify.error(errorMessage(error)),
       )
       .finally(() =>
@@ -154,8 +132,6 @@ function DiscountsList() {
         }),
       );
   };
-  const receivedButton = (alias: DiscountAlias) =>
-    canUpdate ? <ReceivedTicketsButton alias={alias} pending={pendingIds.has(alias.id)} onAsk={ask} /> : null;
   const params: DiscountAliasListParams = {
     ...pagination.apiParams,
     ...(filters.busca ? { search: filters.busca } : {}),
@@ -193,16 +169,13 @@ function DiscountsList() {
         id: mark,
         header: MARKS[mark].label,
         cell: (info) => (
-          <span className="flex flex-col items-start gap-2">
-            <MarkSwitch
-              alias={info.row.original}
-              mark={mark}
-              canUpdate={canUpdate}
-              pending={pendingIds.has(info.row.original.id)}
-              onToggle={handleToggle}
-            />
-            {mark === "moisture" ? receivedButton(info.row.original) : null}
-          </span>
+          <MarkSwitch
+            alias={info.row.original}
+            mark={mark}
+            canUpdate={canUpdate}
+            pending={pendingIds.has(info.row.original.id)}
+            onToggle={handleToggle}
+          />
         ),
       }),
     ),
@@ -300,24 +273,20 @@ function DiscountsList() {
               {[`código ${alias.external_id}`, alias.scale_name].filter(Boolean).join(" · ")}
             </span>
             {(["moisture", "impurity"] as const).map((mark) => (
-              <Fragment key={mark}>
-                <div className="flex min-h-11 items-center justify-between">
-                  <span>{MARKS[mark].label}</span>
-                  <MarkSwitch
-                    alias={alias}
-                    mark={mark}
-                    canUpdate={canUpdate}
-                    pending={pendingIds.has(alias.id)}
-                    onToggle={handleToggle}
-                  />
-                </div>
-                {mark === "moisture" ? receivedButton(alias) : null}
-              </Fragment>
+              <div key={mark} className="flex min-h-11 items-center justify-between">
+                <span>{MARKS[mark].label}</span>
+                <MarkSwitch
+                  alias={alias}
+                  mark={mark}
+                  canUpdate={canUpdate}
+                  pending={pendingIds.has(alias.id)}
+                  onToggle={handleToggle}
+                />
+              </div>
             ))}
           </div>
         )}
       />
-      {question ? <ReceivedTicketsDialog question={question} onChange={setQuestion} /> : null}
     </div>
   );
 }

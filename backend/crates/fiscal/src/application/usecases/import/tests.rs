@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use chrono::{TimeDelta, Utc};
 use futures_util::{StreamExt, stream};
-use serde_json::{Value, json};
+use serde_json::Value;
 use shared_kernel::nfe::{AccessKey, ChainTrust, SignatureVerdict, check_digit};
 use shared_kernel::storage::{FileStorage, InMemoryFileStorage};
 use shared_kernel::value_objects::Document;
@@ -29,8 +29,6 @@ use crate::application::ports::fakes::document_directory::FakeDocumentDirectory;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::ports::fakes::integration_key_directory::FakeIntegrationKeyDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-use crate::application::ports::finance_directory::{OperationRef, TitleKind, TitleRef};
-use crate::application::ports::partner_directory::PartnerRef;
 use crate::application::repositories::traits::import_repository::ClaimOutcome;
 use crate::application::usecases::fixtures::{COMPANY_CNPJ, member};
 use crate::application::usecases::invoice::attach::{
@@ -39,7 +37,6 @@ use crate::application::usecases::invoice::attach::{
 use crate::application::usecases::invoice::hand_restore::AttachRefusal;
 use crate::enterprise::entities::invoice_import::{Decision, ImportBatch};
 use crate::enterprise::value_objects::import::signature_message;
-use crate::enterprise::value_objects::invoice::OperationKind;
 use crate::infra::database::import_repository::PgImportRepository;
 use crate::infra::database::invoice_repository::PgInvoiceRepository;
 use crate::infra::database::testing::{migrate, outbox_types};
@@ -1554,253 +1551,6 @@ async fn a_keys_stalled_confirm_is_not_resumed_while_the_key_cannot_be_checked(p
             .await
             .unwrap();
     assert_eq!(status, "confirming");
-}
-
-/// A purchase of inputs with the supplier and the total of `received_xml`'s notes, and the world
-/// of who may read it.
-async fn world_with_a_match(pool: &PgPool) -> (World, OperationRef) {
-    let mut world = world(pool).await;
-    world.actor = member(
-        world.company_id,
-        &["invoice:create", "invoice:read", "input_purchase:read"],
-    );
-    let purchase = OperationRef {
-        kind: OperationKind::InputPurchase,
-        id: Uuid::now_v7(),
-        date: "2026-10-12".parse().unwrap(),
-        label: "Compra de insumos".to_string(),
-    };
-    (matched_by(world, &purchase, None), purchase)
-}
-
-fn supplier() -> PartnerRef {
-    PartnerRef {
-        id: Uuid::now_v7(),
-        name: "Fornecedor Exemplo".to_string(),
-        document: Document::new(SUPPLIER_CNPJ).unwrap(),
-        removed: false,
-    }
-}
-
-/// The same world, where `purchase` matches the notes and `billed` is the note that made a bill.
-fn matched_by(world: World, purchase: &OperationRef, billed: Option<Uuid>) -> World {
-    let company_id = world.company_id;
-    let supplier = supplier();
-    let mut finance = FakeFinanceDirectory::default().with_candidate(
-        company_id,
-        supplier.id,
-        150_000,
-        purchase.clone(),
-        false,
-    );
-    if let Some(note) = billed {
-        let bill = TitleRef {
-            id: Uuid::now_v7(),
-            kind: TitleKind::Payable,
-            description: "Conta da nota".to_string(),
-            payroll: false,
-        };
-        finance = finance.with_title_from_note(company_id, note, bill);
-    }
-    with_finance(world, supplier, finance)
-}
-
-fn with_finance(world: World, supplier: PartnerRef, finance: FakeFinanceDirectory) -> World {
-    let deps = Arc::new(ImportDeps {
-        imports: world.deps.imports.clone(),
-        invoices: world.deps.invoices.clone(),
-        storage: world.deps.storage.clone(),
-        reader: world.deps.reader.clone(),
-        companies: world.deps.companies.clone(),
-        partners: Arc::new(FakePartnerDirectory::default().with_ref(world.company_id, supplier)),
-        finance: Arc::new(finance),
-        documents: world.deps.documents.clone(),
-        keys: world.deps.keys.clone(),
-    });
-    World { deps, ..world }
-}
-
-async fn suggestion_in(world: &World, batch: Uuid) -> Value {
-    world.get(batch).await["files"][0]["link_suggestion"].clone()
-}
-
-async fn link_elsewhere(world: &World, note: Uuid) {
-    sqlx::query(
-        "INSERT INTO fiscal.invoice_operations (invoice_id, operation, operation_id)
-         VALUES ($1, 'freight', $2)",
-    )
-    .bind(note)
-    .bind(Uuid::now_v7())
-    .execute(&world.pool)
-    .await
-    .unwrap();
-}
-
-#[sqlx::test(migrations = false)]
-async fn what_a_note_matches_shows_in_its_row_before_and_after_the_import(pool: PgPool) {
-    let (world, purchase) = world_with_a_match(&pool).await;
-    let id = world.batch().await;
-    let expected = json!({
-        "kind": "input_purchase",
-        "id": purchase.id,
-        "label": "Compra de insumos",
-        "date": "2026-10-12",
-    });
-
-    let (_, row) = world.upload(id, "n.xml", received_xml(81).1).await.unwrap();
-    let before = suggestion_in(&world, id).await;
-    let summary = world.confirm(id, vec![import(&row["id"])]).await.unwrap();
-    let after = suggestion_in(&world, id).await;
-
-    assert_eq!(row["link_suggestion"], expected);
-    assert_eq!(before, expected);
-    assert_eq!(summary[0]["status"], "imported");
-    assert_eq!(summary[0]["link_suggestion"], expected);
-    assert_eq!(after, expected);
-    assert_eq!(
-        world
-            .scalar("SELECT count(*) FROM fiscal.invoice_operations")
-            .await,
-        0,
-        "nothing is linked without a person"
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn an_imported_row_suggests_nothing_while_its_note_can_not_be_linked(pool: PgPool) {
-    let (world, purchase) = world_with_a_match(&pool).await;
-    let id = world.batch().await;
-    let (_, row) = world.upload(id, "n.xml", received_xml(82).1).await.unwrap();
-    let summary = world.confirm(id, vec![import(&row["id"])]).await.unwrap();
-    let note: Uuid = summary[0]["invoice_id"].as_str().unwrap().parse().unwrap();
-
-    let world = matched_by(world, &purchase, Some(note));
-    let with_a_bill = suggestion_in(&world, id).await;
-    let world = matched_by(world, &purchase, None);
-    let free = suggestion_in(&world, id).await;
-    link_elsewhere(&world, note).await;
-    let linked = suggestion_in(&world, id).await;
-    sqlx::query("DELETE FROM fiscal.invoice_operations")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE fiscal.invoices SET deleted_at = now() WHERE id = $1")
-        .bind(note)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let removed = suggestion_in(&world, id).await;
-
-    assert_eq!(with_a_bill, Value::Null);
-    assert_eq!(free["id"], purchase.id.to_string());
-    assert_eq!(linked, Value::Null);
-    assert_eq!(removed, Value::Null);
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_row_that_was_not_imported_suggests_nothing(pool: PgPool) {
-    let (world, purchase) = world_with_a_match(&pool).await;
-    let id = world.batch().await;
-    let (_, row) = world.upload(id, "n.xml", received_xml(83).1).await.unwrap();
-    let mut left_out = import(&row["id"]);
-    left_out.action = "skip".to_string();
-
-    let summary = world.confirm(id, vec![left_out]).await.unwrap();
-
-    assert_eq!(row["link_suggestion"]["id"], purchase.id.to_string());
-    assert_eq!(summary[0]["status"], "skipped");
-    assert_eq!(summary[0]["link_suggestion"], Value::Null);
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_xml_of_a_typed_note_suggests_nothing_once_that_note_is_linked(pool: PgPool) {
-    let (world, purchase) = world_with_a_match(&pool).await;
-    let (key, bytes) = received_xml(84);
-    let attached = attach_usecase(&world)
-        .attach(&world.actor, pdf_with_key(&key))
-        .await
-        .unwrap();
-    let AttachOutcome::Saved(typed) = attached else {
-        panic!("the typed note was not saved");
-    };
-    let id = world.batch().await;
-
-    let (_, row) = world.upload(id, "n.xml", bytes).await.unwrap();
-    link_elsewhere(&world, typed.data.id()).await;
-    let linked = suggestion_in(&world, id).await;
-
-    assert_eq!(row["result_code"], "upgrade_available");
-    assert_eq!(row["link_suggestion"]["id"], purchase.id.to_string());
-    assert_eq!(linked, Value::Null);
-}
-
-#[sqlx::test(migrations = false)]
-async fn two_rows_that_match_the_same_operation_suggest_it_only_when_one_is_left(pool: PgPool) {
-    let (world, purchase) = world_with_a_match(&pool).await;
-    let id = world.batch().await;
-    let (_, one) = world.upload(id, "a.xml", received_xml(85).1).await.unwrap();
-    let (_, other) = world.upload(id, "b.xml", received_xml(86).1).await.unwrap();
-    let mut left_out = import(&other["id"]);
-    left_out.action = "skip".to_string();
-
-    let both = world.get(id).await;
-    let summary = world
-        .confirm(id, vec![import(&one["id"]), left_out])
-        .await
-        .unwrap();
-
-    let rows = both["files"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
-    assert!(
-        rows.iter().all(|row| row["link_suggestion"].is_null()),
-        "{both}"
-    );
-    let left = summary.iter().find(|row| row["id"] == one["id"]).unwrap();
-    assert_eq!(left["link_suggestion"]["id"], purchase.id.to_string());
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_row_alone_in_its_page_is_compared_with_the_whole_batch(pool: PgPool) {
-    let (world, _) = world_with_a_match(&pool).await;
-    let id = world.batch().await;
-    let names: Vec<String> = (1..=100).map(|number| format!("{number}.xml")).collect();
-    let notes: Vec<(&str, Vec<u8>)> = names
-        .iter()
-        .zip(1..)
-        .map(|(name, number)| (name.as_str(), received_xml(number).1))
-        .collect();
-    world.upload(id, "notas.zip", zip_of(&notes)).await.unwrap();
-    expand_zips(&world.deps).await.unwrap();
-
-    let last = GetImportUseCase::new(world.deps.clone())
-        .handle(&world.actor, GetImportRequest { id, page: 2 })
-        .await
-        .unwrap()
-        .data;
-
-    let files = last["files"].as_array().unwrap();
-    assert_eq!(files.len(), 1, "the zip takes a place in the first page");
-    assert_eq!(files[0]["partner"]["name"], "Fornecedor Exemplo");
-    assert_eq!(files[0]["link_suggestion"], Value::Null);
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_failed_search_of_suggestions_stops_neither_the_batch_nor_the_import(pool: PgPool) {
-    let world = with_finance(
-        world(&pool).await,
-        supplier(),
-        FakeFinanceDirectory::failing_to_match(),
-    );
-    let id = world.batch().await;
-
-    let (_, row) = world.upload(id, "n.xml", received_xml(87).1).await.unwrap();
-    let shown = suggestion_in(&world, id).await;
-    let summary = world.confirm(id, vec![import(&row["id"])]).await.unwrap();
-
-    assert_eq!(row["partner"]["name"], "Fornecedor Exemplo");
-    assert_eq!(shown, Value::Null);
-    assert_eq!(summary[0]["status"], "imported");
-    assert_eq!(summary[0]["link_suggestion"], Value::Null);
 }
 
 fn attach_usecase(world: &World) -> AttachInvoiceUseCase {

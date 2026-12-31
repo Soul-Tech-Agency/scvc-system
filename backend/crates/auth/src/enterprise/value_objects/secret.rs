@@ -23,12 +23,6 @@ impl Secret {
         Ok(Self(URL_SAFE_NO_PAD.encode(bytes)))
     }
 
-    /// A secret that came back from outside: only the exact writing `generate` gives.
-    pub fn parse(value: &str) -> Option<Self> {
-        let bytes = URL_SAFE_NO_PAD.decode(value).ok()?;
-        (bytes.len() == SECRET_BYTES).then(|| Self(value.to_string()))
-    }
-
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -114,25 +108,6 @@ mod tests {
             Secret::generate(|_| Err("no randomness")).err(),
             Some("no randomness")
         );
-    }
-
-    #[test]
-    fn parses_only_what_generate_writes() {
-        let text = secret(0xab).as_str().to_string();
-
-        assert_eq!(Secret::parse(&text), Some(secret(0xab)));
-        for malformed in [
-            String::new(),
-            "=".repeat(43),
-            text[1..].to_string(),
-            format!("{text}A"),
-            format!("{text}="),
-            format!("{} ", &text[..42]),
-            format!("{}t", &text[..42]),
-            format!("+{}", &text[1..]),
-        ] {
-            assert_eq!(Secret::parse(&malformed), None, "{malformed}");
-        }
     }
 
     #[test]

@@ -9,7 +9,7 @@ use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter, ContractGroupTotals,
 };
 use crate::application::usecases::contract::list::ContractFilterInput;
-use crate::application::usecases::{Ports, Repositories, invalid};
+use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::value_left::ValueLeft;
 
@@ -177,9 +177,6 @@ impl ContractsTotalsUseCase {
         let company_id = actor.company_id();
         let company_kind = request.company_kind;
         let mut filter = request.filter.into_filter()?;
-        if filter.removed {
-            return Err(invalid("status", "Situação inválida: use open ou closed."));
-        }
         let farm = company_kind == CompanyKind::Farm;
         if farm {
             filter.kind = Some(ContractKind::Sale);
@@ -1062,22 +1059,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_malformed_filter_and_the_removed_ones_are_invalid() {
+    async fn a_malformed_filter_is_invalid() {
         let kit = Kit::new();
 
-        for refused in ["archived", "removed"] {
-            let result = ContractsTotalsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    ContractsTotalsRequest {
-                        company_kind: CompanyKind::GrainMerchant,
-                        filter: status(refused),
-                    },
-                )
-                .await;
+        let result = ContractsTotalsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ContractsTotalsRequest {
+                    company_kind: CompanyKind::GrainMerchant,
+                    filter: status("archived"),
+                },
+            )
+            .await;
 
-            assert!(matches!(result, Err(UseCaseError::Domain(_))), "{refused}");
-        }
+        assert!(matches!(result, Err(UseCaseError::Domain(_))));
     }
 
     // QA additions.

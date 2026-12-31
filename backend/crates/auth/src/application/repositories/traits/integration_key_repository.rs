@@ -6,8 +6,6 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::integration_key::IntegrationKey;
 
-pub const KEYS_OF_A_COMPANY_CONFLICT: &str = "auth.integration_keys.of_a_company";
-
 #[async_trait]
 pub trait IntegrationKeyRepository: Send + Sync {
     async fn find_by_id(
@@ -31,8 +29,6 @@ pub trait IntegrationKeyRepository: Send + Sync {
         except: Option<Uuid>,
     ) -> Result<bool, RepositoryError>;
 
-    /// `Conflict(KEYS_OF_A_COMPANY_CONFLICT)` when the company already has `KEYS_OF_A_COMPANY` keys
-    /// not revoked.
     async fn register(
         &self,
         key: &IntegrationKey,

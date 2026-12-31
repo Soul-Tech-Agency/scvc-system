@@ -32,7 +32,7 @@ The read-only report (`docs/ops/checks/waive-s0-intercompany.sql`, `agent/waive-
 | (c) expenses one company paid for the other | four Fazenda payables described "pago pela Cerealista" (R$ 486,50 in total), open in the Fazenda: the Fazenda's debts to the Cerealista, not the other way round (D-16) | — | converted into #78 inter-company payments after a preview, then waived or charged per item (N3) |
 | — | the loan (R$ 164.300,25) and the corn purchase of 2026-09-23 (R$ 118.040,10) | stay **charged**; both become entries in S1's sócio current account, which holds the R$ 46.260,15 balance (D-18) | not a waiver and not an encontro; outside #140 (see "The loan and the corn purchase") |
 | — | input-purchase title `0196000b-…` (R$ 2.061,00, "NF … Ticket 2096"), apparently on the wrong partner | check it and preview a correction; apply nothing | see "The input purchase on the wrong partner" |
-| quirera | charged **in grain only**, never in money (replaced: see D-17): 284 sc in 7 negative balances of the corn residue product, 177 sc of them S1's (D-17) | — | the other partners' balances (about 107 sc) may be waived per balance with a reason (N5), after the items between the companies; S1's 177 sc go to his sócio account (D-21), outside #140 |
+| quirera | charged **in grain only**, never in money: 284 sc in 7 negative balances of the corn residue product, 177 sc of them S1's (D-17) | — | the other partners' balances (about 107 sc) may be waived per balance with a reason (N5), after the items between the companies; S1's 177 sc go to his sócio account (D-21), outside #140 |
 
 The search term "Palmeirinhas" leaves S0: it is the city in the bank statements, not the Fazenda.
 
@@ -63,7 +63,7 @@ The four "pago pela Cerealista" bills of W-10 are **not** among them: they exist
 | D-14 | Priority: first "Não cobrar" per item for the items between the companies (#78 inter-company titles, manual titles, expenses one company paid for the other); then quirera in grain. | 2026-12-14 night |
 | D-15 | The Fazenda belongs to S1 (his CPF); the link between S1's partner record and the Fazenda is correct and stays. | 2026-12-14 night |
 | D-16 | The direction of an item between the companies is never inferred only from the company where it is recorded. | 2026-12-14 night |
-| D-17 | Quirera is charged in grain, never in money (replaced by SOC-09, user, 2026-12-29: also in money, at the price the owner types, [residue-debt-money](residue-debt-money.md)); "Não cobrar" applies per balance, with a reason. | 2026-12-14 night (W-6 answered) |
+| D-17 | Quirera is charged in grain, never in money; "Não cobrar" applies per balance, with a reason. | 2026-12-14 night (W-6 answered) |
 | D-18 | The corn purchase of 2026-09-23 (R$ 118.040,10) and the loan (R$ 164.300,25) are entries in S1's sócio current account (#128); the balance of R$ 46.260,15 stays in his account. There is **no** encontro de contas between the Cerealista and the Fazenda for this. (Replaces the first night's wording "offset in an encontro de contas".) | 2026-12-14 night, 2 |
 | D-19 | "Não cobrar" between the companies is only for the Fazenda ↔ Cerealista items (L200, São Bento and others), chosen item by item with a reason. | 2026-12-14 night, 2 |
 | D-20 | Sócios never pay storage, cleaning or drying, whatever the #123 switch says; quirera may be charged to them. | 2026-12-14 night, 2 |

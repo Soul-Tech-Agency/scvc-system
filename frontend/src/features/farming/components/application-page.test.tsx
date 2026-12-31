@@ -97,43 +97,6 @@ describe("ApplicationPage", () => {
     expect(await screen.findByRole("heading", { name: "Situação: Aguardando o estoque" })).toBeInTheDocument();
   });
 
-  it("says which month is closed and who reopens it, in the refusal and in the refused cancelation", async () => {
-    serveApplication(() => ({ ...rejected, stock_rejection: "period_closed" }));
-    const refused = renderPage(<ApplicationPage id={APPLICATION_ID} />);
-    expect(
-      await screen.findByText("O mês 11/2025 estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. Depois, lance de novo."),
-    ).toBeInTheDocument();
-    refused.unmount();
-
-    serveApplication(() => anApplication({ stock_rejection: "period_closed" }));
-    renderPage(<ApplicationPage id={APPLICATION_ID} />);
-    expect(
-      await screen.findByText(
-        "O mês 11/2025 estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. A aplicação continua lançada. Tente cancelar de novo.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("tells who can't register applications that somebody else posts it again after the month is reopened", async () => {
-    serveApplication(() => ({ ...rejected, stock_rejection: "period_closed" }));
-    renderPage(<ApplicationPage id={APPLICATION_ID} />, { membership: restrictedTo("field_application:read") });
-
-    expect(
-      await screen.findByText(
-        "O mês 11/2025 estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. Depois, quem registra aplicações pode lançar de novo.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("sends who can't post in the stock to someone who can", async () => {
-    serveApplication(() => rejected);
-    renderPage(<ApplicationPage id={APPLICATION_ID} />, {
-      membership: restrictedTo("field_application:read", "field_application:create"),
-    });
-    expect(await screen.findByText("Peça a quem lança no estoque a entrada do produto; depois lance de novo.")).toBeInTheDocument();
-    expect(screen.queryByText(/Registre a entrada do produto/)).not.toBeInTheDocument();
-  });
-
   it("keeps the refusal on the page when the balance is still short", async () => {
     serveApplication(() => rejected);
     server.use(
@@ -215,51 +178,6 @@ describe("ApplicationPage", () => {
     expect(screen.queryByRole("button", { name: "Lançar de novo" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancelar aplicação" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Talhão A · Paraúna" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Depois da entrada do produto no estoque, quem registra aplicações pode lançar de novo."),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/lance de novo/)).not.toBeInTheDocument();
-  });
-
-  it.each([
-    [
-      "posted",
-      posted,
-      "Uma aplicação não muda depois de registrada. Se algo está errado, peça a quem pode cancelar esta e registrar outra: os produtos voltam ao estoque com o custo com que saíram.",
-    ],
-    [
-      "requested",
-      withStatus(posted, "requested"),
-      "Espere o estoque responder. Depois, se algo estiver errado, peça a quem pode cancelar.",
-    ],
-    [
-      "rejected",
-      rejected,
-      "Para trocar os produtos ou as quantidades, peça a quem pode cancelar esta aplicação e registrar outra. Se só faltou saldo, ela pode ser lançada de novo depois que a entrada estiver no estoque.",
-    ],
-    [
-      "canceled",
-      withStatus(posted, "canceled"),
-      "Esta aplicação está cancelada e não pode ser desfeita. Para repetir, peça a quem pode registrar outra.",
-    ],
-  ])("sends who only reads to someone who can correct it, while it is %s", async (_status, application, text) => {
-    serveApplication(() => application);
-    renderPage(<ApplicationPage id={APPLICATION_ID} />, { membership: restrictedTo("field_application:read") });
-
-    expect(await screen.findByText(text)).toBeInTheDocument();
-  });
-
-  it.each([
-    ["both permissions", ["field_application:delete", "field_application:create"], "cancele esta e registre outra"],
-    ["no right to cancel", ["field_application:create"], "peça a quem pode cancelar esta e registrar outra"],
-    ["no right to register", ["field_application:delete"], "peça a quem pode cancelar esta e registrar outra"],
-  ])("tells how to correct a posted one with %s", async (_case, permissions, way) => {
-    serveApplication(() => posted);
-    renderPage(<ApplicationPage id={APPLICATION_ID} />, {
-      membership: restrictedTo("field_application:read", "harvest:read", "field:read", "product:read", ...permissions),
-    });
-
-    expect(await screen.findByText(new RegExp(`Se algo está errado, ${way}: os produtos voltam`))).toBeInTheDocument();
   });
 
   it("shows the not-found state", async () => {

@@ -21,19 +21,11 @@ import { partnerQueryOptions } from "@/lib/records/partners";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
-import type { Contract, ContractBrokerage } from "../api/contracts";
-import {
-  FIXED_PAID,
-  FIXED_PAID_UNKNOWN,
-  RATE_KINDS,
-  RATE_KIND_TEXTS,
-  commissionSentence,
-  isRateKind,
-} from "../lib/brokerage";
+import type { Contract } from "../api/contracts";
+import { RATE_KINDS, RATE_KIND_TEXTS, commissionSentence, isRateKind } from "../lib/brokerage";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { usePoliteText } from "../lib/use-polite-text";
 import { rateTermsOfForm, type ContractFormInput, type ContractFormValues } from "../schemas/contract-schema";
-import { choosesLeftover } from "./broker-leftover-dialog";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const BROKER_TEXTS = {
@@ -57,12 +49,9 @@ export const BROKER_TEXTS = {
   leaves: "O corretor sai deste contrato ao salvar.",
   beforePayment: "Enquanto a conta do corretor não tem pagamento, você escolhe ao salvar se a mudança vale para as comissões que já existem.",
   afterPayment:
-    "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
-  afterPaymentChoice:
-    "A comissão deste corretor já tem pagamento. Mudar o valor ou a data vale para as cargas com data a partir de hoje. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta pagar a ele.",
-  fixedChoice: "Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta.",
+    "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
   unknownPayment:
-    "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
+    "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
   dateLocked: "Não muda depois do pagamento.",
   paidRemoved: "A comissão deste corretor já tem pagamento.",
 };
@@ -90,12 +79,6 @@ export function removesPaidBroker(current: Contract | null, broker: string | nul
   return brokerage?.title_has_settlements === true && broker !== brokerage.broker_id;
 }
 
-function paidNotice(brokerage: ContractBrokerage, canReadTitles: boolean): string {
-  const chooses = canReadTitles && choosesLeftover(brokerage);
-  if (brokerage.rate.kind === "fixed") return chooses ? `${FIXED_PAID} ${BROKER_TEXTS.fixedChoice}` : FIXED_PAID;
-  return chooses ? BROKER_TEXTS.afterPaymentChoice : BROKER_TEXTS.afterPayment;
-}
-
 export function ContractBrokerFields({
   form,
   current,
@@ -108,7 +91,6 @@ export function ContractBrokerFields({
   const id = useId();
   const sentenceId = `${id}-sentence`;
   const canReadCommissions = useCan("commission:read");
-  const canReadTitles = useCan("title:read");
   const canReadPartners = useCan("partner:read");
   const brokerage = current?.brokerage ?? null;
   const values = useWatch({ control: form.control });
@@ -166,9 +148,7 @@ export function ContractBrokerFields({
       return (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>
-            {brokerage.rate.kind === "fixed" ? FIXED_PAID_UNKNOWN : BROKER_TEXTS.unknownPayment}
-          </AlertDescription>
+          <AlertDescription>{BROKER_TEXTS.unknownPayment}</AlertDescription>
         </Alert>
       );
     }
@@ -176,7 +156,7 @@ export function ContractBrokerFields({
       return (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{paidNotice(brokerage, canReadTitles)}</AlertDescription>
+          <AlertDescription>{BROKER_TEXTS.afterPayment}</AlertDescription>
         </Alert>
       );
     }

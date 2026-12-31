@@ -114,7 +114,6 @@ async fn a_farms_own_fertilizer_leaving_in_a_closed_month_waits_for_the_month_fi
         Arc::new(FakeCompanyDirectory::default().farm(world.company_id)),
         Arc::new(FakeUndoCheck::default()),
         world.closed_months.clone(),
-        Arc::new(FakeHarvestClosingDirectory::default()),
     );
     world.closed_months.close(world.company_id, november());
     let exit = |at| TicketStockRequested {
@@ -180,7 +179,6 @@ async fn a_ticket_over_three_harvests_in_a_closed_month_writes_none_of_its_exits
         Arc::new(FakeCompanyDirectory::default()),
         Arc::new(FakeUndoCheck::default()),
         world.closed_months.clone(),
-        Arc::new(FakeHarvestClosingDirectory::default()),
         OutboundHarvest::OldestFirst,
     );
     world.closed_months.close(world.company_id, november());
@@ -247,7 +245,6 @@ async fn a_grain_purchase_accepted_before_its_month_closed_enters_once(pool: PgP
             harvest_id: None,
             quantity: 600,
             occurred_at: last_minute(),
-            fiscal_invoice_id: None,
         })
         .await;
 
@@ -268,7 +265,6 @@ async fn an_input_purchase_accepted_before_its_month_closed_enters_once(pool: Pg
     world
         .deliver(&InputPurchaseRegistered {
             input_purchase_id: Uuid::now_v7(),
-            input_receipt_id: None,
             company_id: world.company_id,
             occurred_at: last_minute(),
             items: vec![InputPurchaseItem {
@@ -426,7 +422,6 @@ async fn a_field_application_of_a_closed_month_is_refused(pool: PgPool) {
     world
         .deliver(&InputPurchaseRegistered {
             input_purchase_id: Uuid::now_v7(),
-            input_receipt_id: None,
             company_id: world.company_id,
             occurred_at: last_minute() - Days::new(1),
             items: vec![InputPurchaseItem {

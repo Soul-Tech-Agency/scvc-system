@@ -9,7 +9,6 @@ mod gateways;
 mod jobs;
 mod middleware;
 mod openapi;
-mod outbox_events;
 mod router;
 mod server;
 mod upload_events;
@@ -32,11 +31,10 @@ use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
 use crate::adapters::{
-    FarmingPlantingDirectory, FinanceClosedMonths, FinanceHarvestClosingDirectory,
-    FinanceSalaryDirectory, FinanceUndoGuard, InventoryHarvestCatalog, InventoryProductCatalog,
-    InventoryStockDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyPartnerDirectory,
-    PartyRecipientDirectory, ProcurementPurchaseRequestDirectory, StaffEmployeeLinks,
-    WeighingTicketDirectory,
+    FarmingPlantingDirectory, FinanceClosedMonths, FinanceSalaryDirectory, FinanceUndoGuard,
+    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyPartnerDirectory, PartyRecipientDirectory,
+    ProcurementPurchaseRequestDirectory, WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -296,15 +294,7 @@ fn subscribers(
     gateways: &Gateways,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let mut subscribers = upload_events::subscribers(pool.clone(), gateways.file_storage.clone());
-    subscribers.push(Arc::new(
-        adapters::time_clock_limits::MemberRemovedSubscriber::new(
-            gateways.time_clock_limits.clone(),
-        ),
-    ));
-    subscribers.extend(party::subscribers(
-        pool.clone(),
-        Arc::new(StaffEmployeeLinks::new(pool.clone())),
-    ));
+    subscribers.extend(party::subscribers(pool.clone()));
     subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
     subscribers.extend(notification::subscribers(
         pool.clone(),
@@ -319,7 +309,6 @@ fn subscribers(
         Arc::new(PartyCompanyDirectory::new(pool.clone())),
         Arc::new(FinanceUndoGuard::new(pool.clone())),
         Arc::new(FinanceClosedMonths::apart(pool)),
-        Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
     ));
     subscribers.extend(weighing::subscribers(
         pool.clone(),
@@ -375,8 +364,6 @@ fn subscribers(
         adapters::printable_forms_pdfs(gateways.file_storage.clone()),
     ));
     subscribers.extend(dashboard::subscribers(pool.clone()));
-    let last = outbox_events::CompanyPurgedSubscriber::new(pool.clone(), &subscribers);
-    subscribers.push(Arc::new(last));
     subscribers
 }
 
@@ -694,7 +681,7 @@ mod tests {
         assert!(parse(&["requeue-failed", "--id", "42"]).is_err());
     }
 
-    fn registered(overrides: &[(&str, &str)]) -> Vec<(&'static str, &'static str)> {
+    fn awaiting_link_consumers(overrides: &[(&str, &str)]) -> Vec<&'static str> {
         let mut variables: std::collections::HashMap<&str, &str> = [
             ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
             ("BIND_ADDRESS", "127.0.0.1:0"),
@@ -725,7 +712,6 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
-            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         };
         let pool = PgPool::connect_lazy(&config.database_url).unwrap();
 
@@ -736,35 +722,15 @@ mod tests {
             &gateways,
         )
         .iter()
-        .map(|subscriber| (subscriber.name(), subscriber.event_type()))
+        .map(|subscriber| subscriber.event_type())
+        .filter(|event_type| {
+            [
+                shared_kernel::events::TicketAwaitingLinkDetected::TYPE,
+                shared_kernel::events::TicketsAwaitingLinkSummarized::TYPE,
+            ]
+            .contains(event_type)
+        })
         .collect()
-    }
-
-    fn awaiting_link_consumers(overrides: &[(&str, &str)]) -> Vec<&'static str> {
-        registered(overrides)
-            .into_iter()
-            .map(|(_, event_type)| event_type)
-            .filter(|event_type| {
-                [
-                    shared_kernel::events::TicketAwaitingLinkDetected::TYPE,
-                    shared_kernel::events::TicketsAwaitingLinkSummarized::TYPE,
-                ]
-                .contains(event_type)
-            })
-            .collect()
-    }
-
-    #[tokio::test]
-    async fn the_end_of_a_membership_reaches_the_time_clock_limits() {
-        assert!(registered(&[]).contains(&("time_clock_limits.MemberRemoved", "MemberRemoved")));
-    }
-
-    #[tokio::test]
-    async fn the_subscriber_that_clears_the_queue_comes_after_every_other() {
-        assert_eq!(
-            registered(&[]).last(),
-            Some(&("outbox.CompanyPurged", "CompanyPurged"))
-        );
     }
 
     #[tokio::test]
@@ -801,9 +767,6 @@ mod tests {
                     shared_kernel::typeset::DEFAULT_CONCURRENCY,
                 )
                 .unwrap(),
-                time_clock_limits: Arc::new(
-                    crate::adapters::time_clock_limits::TimeClockLimits::new(),
-                ),
             };
             let pool = PgPool::connect_lazy(&config.database_url).unwrap();
             subscribers(

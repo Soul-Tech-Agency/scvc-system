@@ -7,7 +7,7 @@ use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
 use super::{Outgoing, deliver, require_system};
-use crate::application::gateways::message_gateway::{MessageGateway, SendFailure};
+use crate::application::gateways::message_gateway::MessageGateway;
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::enterprise::entities::delivery::Delivery;
 use crate::enterprise::value_objects::delivery::code::Code;
@@ -21,8 +21,6 @@ pub struct SendCodeRequest {
     pub destination: String,
     pub code: String,
     pub expires_at: DateTime<Utc>,
-    /// Whether an earlier try of the event failed.
-    pub retried: bool,
     pub inbox: InboxEntry,
 }
 
@@ -70,7 +68,7 @@ impl SendCodeUseCase {
             content: Content::code(request.purpose, Code::new(&request.code)?),
         };
 
-        let sent = deliver(
+        let deliveries = deliver(
             caller,
             self.delivery_repository.as_ref(),
             self.message_gateway.as_ref(),
@@ -78,18 +76,9 @@ impl SendCodeUseCase {
             &request.inbox,
             vec![outgoing],
         )
-        .await;
-        if let Err(error) = &sent
-            && request.retried
-            && SendFailure::of(error) == Some(SendFailure::Refused)
-        {
-            self.delivery_repository
-                .record_inbox(&request.inbox)
-                .await?;
-            return Ok(SendCodeResponse { data: Vec::new() });
-        }
+        .await?;
 
-        Ok(SendCodeResponse { data: sent? })
+        Ok(SendCodeResponse { data: deliveries })
     }
 }
 
@@ -130,7 +119,6 @@ mod tests {
             destination: destination.to_string(),
             code: "123456".to_string(),
             expires_at: Utc::now() + TimeDelta::minutes(10),
-            retried: false,
             inbox: inbox("notification.LoginCodeRequested"),
         }
     }
@@ -321,52 +309,6 @@ mod tests {
         assert!(matches!(result, Err(UseCaseError::Gateway { .. })));
         assert!(repository.all().is_empty());
         assert!(!repository.inbox_has(&entry));
-    }
-
-    #[tokio::test]
-    async fn a_refusal_ends_an_event_tried_before_and_a_send_that_times_out_is_tried_again() {
-        for (failure, ended) in [(SendFailure::Refused, true), (SendFailure::TimedOut, false)] {
-            let repository = Arc::new(FakeDeliveryRepository::default());
-            let usecase = SendCodeUseCase::new(
-                repository.clone(),
-                Arc::new(FakeMessageGateway::failing_with(
-                    failure,
-                    &["ana@example.com"],
-                )),
-                APP_NAME.to_string(),
-            );
-            let mut request = request(LoginCodePurpose::Login, Channel::Email, "ana@example.com");
-            request.retried = true;
-            let entry = request.inbox;
-
-            let result = usecase.handle(&Caller::system(None), request).await;
-
-            assert_eq!(result.is_ok(), ended, "{failure}");
-            assert_eq!(repository.inbox_has(&entry), ended, "{failure}");
-            assert!(repository.all().is_empty());
-        }
-    }
-
-    #[tokio::test]
-    async fn a_code_refused_in_its_first_try_is_sent_in_the_second_however_late_the_first_was() {
-        let repository = Arc::new(FakeDeliveryRepository::default());
-        let mut entry = inbox("notification.LoginCodeRequested");
-        entry.event_id = Uuid::parse_str("0190a8a8-7b1c-7c3e-8f00-0000000000a1").unwrap();
-        let refusing = FakeMessageGateway::failing_with(SendFailure::Refused, &["ana@example.com"]);
-
-        let mut results = Vec::new();
-        for (retried, gateway) in [(false, refusing), (true, FakeMessageGateway::default())] {
-            let usecase =
-                SendCodeUseCase::new(repository.clone(), Arc::new(gateway), APP_NAME.to_string());
-            let mut request = request(LoginCodePurpose::Login, Channel::Email, "ana@example.com");
-            request.retried = retried;
-            request.inbox = entry;
-            let sent = usecase.handle(&Caller::system(None), request).await;
-            results.push((sent.is_ok(), repository.inbox_has(&entry)));
-        }
-
-        assert_eq!(results, [(false, false), (true, true)]);
-        assert_eq!(repository.all().len(), 1);
     }
 
     #[tokio::test]

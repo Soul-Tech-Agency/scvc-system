@@ -137,7 +137,7 @@ describe("the certificate notice in the bell", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Avisos" }));
 
-    expect(await screen.findByText("Nenhum aviso.")).toBeInTheDocument();
+    expect(screen.getByText("Nenhum aviso.")).toBeInTheDocument();
     expect(calls).toBe(0);
   });
 });

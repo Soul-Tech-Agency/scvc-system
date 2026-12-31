@@ -32,10 +32,10 @@ const PAGE_TITLE = "Alteração";
 
 function RecordValue({ record }: { record: ChangeRecord }) {
   const name = recordName(record.before, record.after);
-  if (!name) return <>{entityLabel(record.entity, record.action)}</>;
+  if (!name) return <>{entityLabel(record.entity)}</>;
   return (
     <>
-      {entityLabel(record.entity, record.action)}
+      {entityLabel(record.entity)}
       {" · "}
       <RecordNameValue name={name} />
     </>

@@ -30,9 +30,6 @@ pub struct TargetInfo {
     pub visible_links: i64,
     /// One of them is the proof of a refund, which has a place of its own beyond the limit.
     pub has_refund: bool,
-    /// The money of this payment stayed as the customer's credit: once reversed, it still takes the
-    /// proof that it was given back.
-    pub credited: bool,
 }
 
 impl TargetInfo {
@@ -67,8 +64,6 @@ pub struct LinkView {
     /// The title: the target itself or the settlement's; `None` for a bill's payment.
     pub title_id: Option<Uuid>,
     pub settlement_reversed: bool,
-    /// Of a proof of a refund: a reversal, or a live return of a credit, was made on it.
-    pub proves_refund: bool,
     pub visible: bool,
     /// The title's kind (`payable`/`receivable`) and description, to name the target; a bill's
     /// payment is named by its transaction.
@@ -182,7 +177,6 @@ pub struct NewDocument {
     pub links: Vec<DocumentLink>,
     /// The caller holds Folha: a restricted document may answer as the "same bytes" one.
     pub see_restricted: bool,
-    pub hidden_partners: Vec<Uuid>,
 }
 
 /// Who owns an `Idempotency-Key`: a session's user or an integration key, whose ids may
@@ -275,6 +269,7 @@ pub struct TitleDocuments {
 pub struct SettlementDocuments {
     pub documents: i64,
     pub receipt_missing: bool,
+    pub restricted: bool,
 }
 
 /// A settlement as the documents views show it, reversed ones included.
@@ -355,7 +350,6 @@ pub trait DocumentRepository: Send + Sync {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-        hidden_partners: &[Uuid],
     ) -> Result<Vec<DocumentView>, RepositoryError>;
 
     async fn list(
@@ -363,7 +357,6 @@ pub trait DocumentRepository: Send + Sync {
         company_id: Uuid,
         filter: &DocumentFilter,
         visibility: Visibility,
-        hidden_partners: &[Uuid],
         page: &PageRequest,
     ) -> Result<(Vec<Uuid>, i64), RepositoryError>;
 
@@ -408,14 +401,12 @@ pub trait DocumentRepository: Send + Sync {
         sha256: &str,
         targets: &[LinkTarget],
         see_restricted: bool,
-        hidden_partners: &[Uuid],
     ) -> Result<Option<Uuid>, RepositoryError>;
 
     async fn by_access_key(
         &self,
         company_id: Uuid,
         access_key: &str,
-        hidden_partners: &[Uuid],
     ) -> Result<Option<KeyHolder>, RepositoryError>;
 
     /// Whether a version was saved, waiting for a save of it still in flight (the `Unsaved`
@@ -495,13 +486,10 @@ pub trait DocumentRepository: Send + Sync {
         document_id: Uuid,
     ) -> Result<Vec<DocumentVersion>, RepositoryError>;
 
-    /// `restricted` is read only without `sees_restricted`; with it, it is always false.
     async fn title_documents(
         &self,
         company_id: Uuid,
         title_ids: &[Uuid],
-        hidden_partners: &[Uuid],
-        sees_restricted: bool,
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError>;
 
     async fn settlement_documents(

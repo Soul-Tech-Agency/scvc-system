@@ -45,7 +45,7 @@ fn assemble(rows: &[ItemRow]) -> Result<HashMap<Uuid, QualityItems>, RepositoryE
     grouped
         .into_iter()
         .map(|(owner_id, drafts)| {
-            QualityItems::restore(&drafts)
+            QualityItems::new("items", &drafts)
                 .map(|items| (owner_id, items))
                 .map_err(corrupt)
         })

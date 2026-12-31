@@ -27,7 +27,6 @@ ENTRYPOINT ["/usr/local/bin/app"]
 
 FROM runtime-base AS mcp
 COPY --from=builder /out/mcp /usr/local/bin/mcp
-ENV MALLOC_MMAP_THRESHOLD_=1048576
 EXPOSE 8081
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/mcp"]

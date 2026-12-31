@@ -5,11 +5,10 @@ use chrono::Duration;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::SheetSources;
 use super::day::{DayToCheck, GetTimeSheetDayRequest, GetTimeSheetDayUseCase};
-use super::{SheetSources, told_of_absences};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::OwnAdjustment;
-use crate::application::repositories::traits::work_schedule_repository::OwnExpectedChange;
 use crate::application::usecases::unique;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
 
@@ -20,7 +19,6 @@ pub struct TimeSheetNotices {
     pub incomplete: Vec<DayToCheck>,
     pub own_adjustments: Vec<OwnAdjustment>,
     pub own_closings: Vec<TimeSheetClosing>,
-    pub own_expected_changes: Vec<OwnExpectedChange>,
     pub names: HashMap<Uuid, String>,
 }
 
@@ -69,20 +67,12 @@ impl ListTimeSheetNoticesUseCase {
             .own_closings(company_id, since)
             .await?;
         own_closings.retain(|closing| by_another(closing.closed_by()));
-        let mut own_expected_changes = self
-            .sources
-            .schedules
-            .own_changes(company_id, since)
-            .await?;
-        own_expected_changes
-            .retain(|change| told_of_absences(actor) && by_another(change.changed_by));
 
         let users = unique(
             own_adjustments
                 .iter()
                 .map(|own| own.adjustment.adjusted_by())
-                .chain(own_closings.iter().map(TimeSheetClosing::closed_by))
-                .chain(own_expected_changes.iter().map(|change| change.changed_by)),
+                .chain(own_closings.iter().map(TimeSheetClosing::closed_by)),
         );
         let names = if users.is_empty() {
             HashMap::new()
@@ -94,7 +84,6 @@ impl ListTimeSheetNoticesUseCase {
                 incomplete,
                 own_adjustments,
                 own_closings,
-                own_expected_changes,
                 names,
             },
         })
@@ -106,9 +95,7 @@ mod tests {
     use chrono::Utc;
 
     use super::*;
-    use crate::application::usecases::fixtures::{
-        World, date, days_ago, integration, member, owner, user,
-    };
+    use crate::application::usecases::fixtures::{World, days_ago, member, owner, user};
     use crate::enterprise::entities::time_punch_adjustment::{
         TimePunchAdjustment, TimePunchAdjustmentRecord,
     };
@@ -166,26 +153,6 @@ mod tests {
         );
     }
 
-    fn change_schedule(
-        world: &World,
-        employee_id: Uuid,
-        starts_on: &str,
-        by: Uuid,
-        days: i64,
-    ) -> OwnExpectedChange {
-        let change = OwnExpectedChange {
-            removed: false,
-            starts_on: date(starts_on),
-            ends_on: None,
-            changed_by: by,
-            changed_at: Utc::now() - Duration::days(days),
-        };
-        world
-            .store
-            .add_expected_change(world.company_id, employee_id, change);
-        change
-    }
-
     #[tokio::test]
     async fn an_entrada_without_saida_warns_once_for_the_day_only_after_24_hours() {
         let world = World::new();
@@ -228,28 +195,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tells_who_changed_his_own_schedule_or_absences_in_the_last_week() {
-        let world = World::new();
-        let (jose, maria) = (world.jose.id(), world.maria.id());
-        let own = change_schedule(&world, jose, "2026-10-01", world.jose_user, 2);
-        change_schedule(&world, jose, "2026-11-01", world.manager_user, 2);
-        change_schedule(&world, jose, "2026-09-01", world.jose_user, 9);
-        change_schedule(&world, maria, "2026-10-01", world.jose_user, 2);
-
-        let data = notices(&world, &world.manager(BOTH)).await.unwrap();
-        let key = notices(&world, &integration(world.company_id, BOTH)).await;
-
-        assert_eq!(data.own_expected_changes, [own]);
-        assert_eq!(data.names[&world.jose_user], "José");
-        assert!(key.unwrap().own_expected_changes.is_empty());
-    }
-
-    #[tokio::test]
     async fn never_tells_the_person_who_made_the_change() {
         let world = World::new();
         adjust(&world, world.jose_user, 2);
         close(&world, world.jose_user);
-        change_schedule(&world, world.jose.id(), "2026-10-01", world.jose_user, 2);
 
         let data = notices(&world, &user(world.company_id, world.jose_user, BOTH))
             .await
@@ -257,7 +206,6 @@ mod tests {
 
         assert!(data.own_adjustments.is_empty());
         assert!(data.own_closings.is_empty());
-        assert!(data.own_expected_changes.is_empty());
     }
 
     #[tokio::test]
@@ -278,7 +226,6 @@ mod tests {
         let world = World::new();
         adjust(&world, world.jose_user, 2);
         close(&world, world.jose_user);
-        change_schedule(&world, world.jose.id(), "2026-10-01", world.jose_user, 2);
         world.punches(&world.jose, days_ago(3), &["07:58"]);
 
         let data = notices(&world, &owner(Uuid::now_v7())).await.unwrap();
@@ -286,6 +233,5 @@ mod tests {
         assert!(data.incomplete.is_empty());
         assert!(data.own_adjustments.is_empty());
         assert!(data.own_closings.is_empty());
-        assert!(data.own_expected_changes.is_empty());
     }
 }

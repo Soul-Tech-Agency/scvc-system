@@ -281,7 +281,7 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
             .find(|line| line.contains(&contract.id().to_string()))
             .unwrap();
         assert!(
-            line.trim_end().ends_with(&format!("{by};;;;;;;;;")),
+            line.trim_end().ends_with(&format!("{by};;;;;;;;")),
             "{line}"
         );
     }
@@ -293,6 +293,7 @@ async fn a_contract_by_value_is_written_and_its_delivered_value_is_summed(pool: 
     let kit = Kit::new();
     let real = repositories(&pool);
     let registered = RegisterContractUseCase::new(real.clone(), kit.ports.clone())
+        .opening_by_value()
         .handle(
             &kit.owner(),
             RegisterContractRequest {

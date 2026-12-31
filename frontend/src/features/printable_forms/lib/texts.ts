@@ -18,7 +18,7 @@ export const TEXTS = {
   refreshPreview: "Atualizar a prévia",
   notice: {
     invalid: "Corrija os campos marcados para atualizar a prévia.",
-    tooMany: "Muitas tentativas. Tente de novo mais tarde.",
+    tooMany: "Muitas tentativas. Tente novamente mais tarde.",
     busy: "O sistema está ocupado. Tente de novo em instantes.",
     network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
     tooLarge: "O pedido é grande demais.",

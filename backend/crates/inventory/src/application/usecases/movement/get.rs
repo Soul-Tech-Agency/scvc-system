@@ -4,7 +4,6 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::movement_labels;
-use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::MovementRepository;
@@ -26,7 +25,6 @@ pub struct GetMovementUseCase {
     product_repository: Arc<dyn ProductRepository>,
     harvest_repository: Arc<dyn HarvestRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
-    company_directory: Arc<dyn CompanyDirectory>,
 }
 
 impl GetMovementUseCase {
@@ -35,14 +33,12 @@ impl GetMovementUseCase {
         product_repository: Arc<dyn ProductRepository>,
         harvest_repository: Arc<dyn HarvestRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
-        company_directory: Arc<dyn CompanyDirectory>,
     ) -> Self {
         Self {
             movement_repository,
             product_repository,
             harvest_repository,
             partner_directory,
-            company_directory,
         }
     }
 
@@ -62,7 +58,6 @@ impl GetMovementUseCase {
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             self.partner_directory.as_ref(),
-            Some(self.company_directory.as_ref()),
             actor.company_id(),
             std::slice::from_ref(&movement),
         )
@@ -80,7 +75,6 @@ mod tests {
     use chrono::Utc;
 
     use super::*;
-    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
@@ -104,7 +98,6 @@ mod tests {
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
             Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João")),
-            Arc::new(FakeCompanyDirectory::default()),
         );
 
         let response = usecase
@@ -137,7 +130,6 @@ mod tests {
             Arc::new(FakeProductRepository::default()),
             Arc::new(FakeHarvestRepository::default()),
             Arc::new(FakePartnerDirectory::default()),
-            Arc::new(FakeCompanyDirectory::default()),
         );
 
         assert!(matches!(
@@ -159,7 +151,6 @@ mod tests {
             Arc::new(FakeProductRepository::default()),
             Arc::new(FakeHarvestRepository::default()),
             Arc::new(FakePartnerDirectory::default()),
-            Arc::new(FakeCompanyDirectory::default()),
         );
 
         assert!(matches!(

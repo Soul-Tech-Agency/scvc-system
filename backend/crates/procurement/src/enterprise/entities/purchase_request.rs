@@ -833,7 +833,7 @@ impl PurchaseRequest {
         note: Option<&str>,
         decided_by: Uuid,
         now: DateTime<Utc>,
-    ) -> Result<(), DomainError> {
+    ) -> Result<Choice, DomainError> {
         let choice = self.awaiting_choice()?;
         let note = APPROVAL_NOTE.optional(note)?;
         self.approval = Some(Approval::of(
@@ -844,7 +844,7 @@ impl PurchaseRequest {
             now,
         ));
         self.status = Approved;
-        Ok(())
+        Ok(choice)
     }
 
     pub fn reject(
@@ -852,7 +852,7 @@ impl PurchaseRequest {
         note: Option<&str>,
         decided_by: Uuid,
         now: DateTime<Utc>,
-    ) -> Result<(), DomainError> {
+    ) -> Result<Choice, DomainError> {
         let choice = self.awaiting_choice()?;
         let note = APPROVAL_NOTE.optional(note)?;
         self.approval = Some(Approval::of(
@@ -865,7 +865,7 @@ impl PurchaseRequest {
         self.choice = None;
         self.approval_refused = true;
         self.status = Rejected;
-        Ok(())
+        Ok(choice)
     }
 
     pub fn check_buy(&self, approval_required: bool) -> Result<(), DomainError> {

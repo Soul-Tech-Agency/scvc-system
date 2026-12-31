@@ -181,11 +181,9 @@ export function DashboardCard({
       });
   const isUnsupported = shown !== null && !isKnownValue(shown);
   const units = !isUnsupported && shown?.state === "ok" ? mixedUnitsText(shown, card, catalog, cards) : null;
-  const warns = (warning: CardValue["warnings"][number]["code"]) =>
-    !isUnsupported && shown?.state === "ok" && shown.warnings.some(({ code }) => code === warning);
-  const isPayrollHidden = warns("payroll_hidden");
-  const isByValueLeftOut = warns("contracts_by_value_left_out");
-  const hasNotice = units !== null || isPayrollHidden || isByValueLeftOut;
+  const isPayrollHidden =
+    !isUnsupported && shown?.state === "ok" && shown.warnings.some(({ code }) => code === "payroll_hidden");
+  const hasNotice = units !== null || isPayrollHidden;
   const model = place && history ? numberModel(place, hasPastValues(card, catalog, cards), card.model) : null;
   const hasHistory = !isUnsupported && showsHistory(model, shown);
   const answer = history?.answer;
@@ -258,7 +256,6 @@ export function DashboardCard({
         </p>
       ) : null}
       {isPayrollHidden ? <ChartLine>{CHART_NOTES.payroll_hidden}</ChartLine> : null}
-      {isByValueLeftOut ? <ChartLine>{CARD.byValueLeftOut}</ChartLine> : null}
       {!isIncomplete && !isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
         <Words lines={isBare ? words.slice(0, hasNotice ? 0 : 1) : words} />
       ) : null}

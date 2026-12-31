@@ -5,7 +5,7 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{AuditedSide, CheckedPair, CheckedSide, audited, check, claims, commit, readers_of};
+use super::{AuditedSide, CheckedPair, CheckedSide, audited, check, claims, commit};
 use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::not_charged::token::PreviewKey;
@@ -135,11 +135,9 @@ impl RegisterIntercompanyNotChargedUseCase {
             created_at: Utc::now(),
             reversal: None,
         };
-        let readers = readers_of(&self.repositories, actor, &own.title).await?;
         let copy = |side: &CheckedSide, other_company_name: &str| {
             audited(
                 actor,
-                readers,
                 "finance.intercompany_settlement.create",
                 id,
                 AuditedSide {

@@ -33,6 +33,7 @@ export function useLeaveGuard(decide: () => LeaveDecision, flush?: () => Promise
       const decision = latest.current.decide();
       if (decision === "leave") return;
       event.preventDefault();
+      event.stopPropagation();
       if (decision === "ask") {
         setPendingHref(href);
         return;

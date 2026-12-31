@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{RepositoryError, UseCaseError};
@@ -77,25 +75,6 @@ impl finance::TicketDirectory for WeighingTicketDirectory {
         .collect())
     }
 
-    async fn manual_tickets_awaiting_approval(
-        &self,
-        company_id: Uuid,
-        product_ids: &[Uuid],
-        harvest_id: Uuid,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
-    ) -> Result<i64, UseCaseError> {
-        Ok(weighing::count_manual_tickets_awaiting_approval(
-            &self.pool,
-            company_id,
-            product_ids,
-            harvest_id,
-            from,
-            to,
-        )
-        .await?)
-    }
-
     async fn service_tickets(
         &self,
         company_id: Uuid,
@@ -159,48 +138,6 @@ fn service_ticket(
 }
 
 #[async_trait]
-impl inventory::TicketCodes for WeighingTicketDirectory {
-    async fn codes(
-        &self,
-        company_id: Uuid,
-        ticket_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
-        Ok(weighing::find_tickets(&self.pool, company_id, ticket_ids)
-            .await?
-            .into_iter()
-            .map(|ticket| (ticket.id, ticket.scale_code))
-            .collect())
-    }
-}
-
-#[async_trait]
-impl inventory::ExitTicketDirectory for WeighingTicketDirectory {
-    async fn exit_tickets(
-        &self,
-        company_id: Uuid,
-        ticket_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, inventory::ExitTicket>, UseCaseError> {
-        Ok(
-            weighing::find_exit_tickets(&self.pool, company_id, ticket_ids)
-                .await?
-                .into_iter()
-                .map(|ticket| {
-                    (
-                        ticket.id,
-                        inventory::ExitTicket {
-                            code: ticket.scale_code,
-                            harvest_chosen: ticket.harvest_chosen,
-                            redone_by_scale: ticket.redone_by_scale,
-                            stock_working: !ticket.posted,
-                        },
-                    )
-                })
-                .collect(),
-        )
-    }
-}
-
-#[async_trait]
 impl fiscal::TicketDirectory for WeighingTicketDirectory {
     async fn find(
         &self,
@@ -219,26 +156,6 @@ impl fiscal::TicketDirectory for WeighingTicketDirectory {
                     .collect(),
             })
             .collect())
-    }
-
-    async fn weighed(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<fiscal::WeighedTicket>, UseCaseError> {
-        Ok(
-            weighing::find_service_tickets(&self.pool, company_id, &[id])
-                .await?
-                .into_iter()
-                .next()
-                .map(|ticket| fiscal::WeighedTicket {
-                    id: ticket.id,
-                    inbound: ticket.direction == "inbound",
-                    code: ticket.scale_code,
-                    weighed_at: ticket.second_weighing_at,
-                    final_weight_grams: ticket.final_weight_grams,
-                }),
-        )
     }
 }
 
@@ -341,99 +258,6 @@ mod tests {
                 carrier_id: None,
                 second_weighing_at: inbound.second_weighing_at,
             }]
-        );
-    }
-
-    #[sqlx::test]
-    async fn inventory_gets_the_code_of_the_company_s_tickets_still_there(pool: PgPool) {
-        weighing::migrate(&pool).await.unwrap();
-        let company_id = Uuid::now_v7();
-        let kept = ticket(&pool, company_id, "outbound", None, &[]).await;
-        let removed = ticket(&pool, company_id, "outbound", None, &[]).await;
-        let other = ticket(&pool, Uuid::now_v7(), "outbound", None, &[]).await;
-        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
-            .bind(removed.id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let directory = WeighingTicketDirectory::new(pool);
-
-        let codes =
-            inventory::TicketCodes::codes(&directory, company_id, &[kept.id, removed.id, other.id])
-                .await
-                .unwrap();
-
-        assert_eq!(codes, HashMap::from([(kept.id, "T-1".to_string())]));
-    }
-
-    #[sqlx::test]
-    async fn inventory_gets_what_its_list_of_old_exits_needs_of_each_ticket(pool: PgPool) {
-        weighing::migrate(&pool).await.unwrap();
-        let company_id = Uuid::now_v7();
-        let harvest_id = Some(Uuid::now_v7());
-        let mut ids = Vec::new();
-        for (company, status, harvest_id) in [
-            (company_id, "posted", None),
-            (company_id, "posted", harvest_id),
-            (company_id, "reversal_requested", None),
-            (company_id, "posted", harvest_id),
-            (company_id, "posted", harvest_id),
-            (company_id, "posted", None),
-            (Uuid::now_v7(), "posted", None),
-        ] {
-            let ticket = ticket(&pool, company, "outbound", None, &[]).await;
-            sqlx::query(
-                "INSERT INTO weighing.ticket_stock
-                   (ticket_id, stock_status, stock_movement_id, harvest_id)
-                 VALUES ($1, $2, gen_random_uuid(), $3)",
-            )
-            .bind(ticket.id)
-            .bind(status)
-            .bind(harvest_id)
-            .execute(&pool)
-            .await
-            .unwrap();
-            ids.push(ticket.id);
-        }
-        for (id, status) in [(ids[3], "applied"), (ids[4], "superseded")] {
-            sqlx::query(
-                "INSERT INTO weighing.ticket_scale_changes
-                   (id, ticket_id, fingerprint, changes, detected_at, status, applied_at, created_at)
-                 VALUES (gen_random_uuid(), $1, 'v1:1', '[{}]', now(), $2,
-                         CASE WHEN $2 = 'applied' THEN now() END, now())",
-            )
-            .bind(id)
-            .bind(status)
-            .execute(&pool)
-            .await
-            .unwrap();
-        }
-        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
-            .bind(ids[5])
-            .execute(&pool)
-            .await
-            .unwrap();
-        let directory = WeighingTicketDirectory::new(pool);
-
-        let tickets = inventory::ExitTicketDirectory::exit_tickets(&directory, company_id, &ids)
-            .await
-            .unwrap();
-
-        let ticket = |harvest_chosen, redone_by_scale, stock_working| inventory::ExitTicket {
-            code: "T-1".to_string(),
-            harvest_chosen,
-            redone_by_scale,
-            stock_working,
-        };
-        assert_eq!(
-            tickets,
-            HashMap::from([
-                (ids[0], ticket(false, false, false)),
-                (ids[1], ticket(true, false, false)),
-                (ids[2], ticket(false, false, true)),
-                (ids[3], ticket(true, true, false)),
-                (ids[4], ticket(true, false, false)),
-            ])
         );
     }
 
@@ -671,81 +495,6 @@ mod tests {
         );
     }
 
-    #[sqlx::test]
-    async fn a_refused_load_deleted_at_the_scale_is_not_offered_to_the_closing(pool: PgPool) {
-        weighing::migrate(&pool).await.unwrap();
-        let company_id = Uuid::now_v7();
-        let soy = Uuid::now_v7();
-        let deleted = refused_own_stock_exit(&pool, company_id, soy).await;
-        sqlx::query(
-            "INSERT INTO weighing.ticket_scale_removals
-               (id, ticket_id, status, outcome, detected_at, created_at)
-             VALUES ($1, $2, 'in_review', 'pending', now(), now())",
-        )
-        .bind(Uuid::now_v7())
-        .bind(deleted)
-        .execute(&pool)
-        .await
-        .unwrap();
-        let directory = WeighingTicketDirectory::new(pool);
-
-        let exits = finance::TicketDirectory::refused_own_stock_exits(
-            &directory,
-            company_id,
-            &[soy],
-            Uuid::now_v7(),
-            "2026-03-01T00:00:00-03:00".parse().unwrap(),
-            "2026-03-31T23:59:59-03:00".parse().unwrap(),
-        )
-        .await
-        .unwrap();
-
-        assert!(exits.is_empty());
-    }
-
-    #[sqlx::test]
-    async fn finance_counts_the_manual_tickets_awaiting_approval_of_the_company_only(pool: PgPool) {
-        weighing::migrate(&pool).await.unwrap();
-        let company_id = Uuid::now_v7();
-        let another = Uuid::now_v7();
-        let soy = Uuid::now_v7();
-        refused_own_stock_exit(&pool, company_id, soy).await;
-        for company in [company_id, another] {
-            let waiting = refused_own_stock_exit(&pool, company, soy).await;
-            sqlx::query(
-                "WITH manual AS (
-                   INSERT INTO weighing.manual_tickets
-                     (ticket_id, company_id, number, reason, created_by_user_id, approval_required)
-                   VALUES ($1, $2, 1, 'paper_ticket', $3, true))
-                 UPDATE weighing.ticket_stock SET stock_rejection = 'awaiting_approval'
-                 WHERE ticket_id = $1",
-            )
-            .bind(waiting)
-            .bind(company)
-            .bind(Uuid::now_v7())
-            .execute(&pool)
-            .await
-            .unwrap();
-        }
-        let directory = WeighingTicketDirectory::new(pool);
-
-        for (company, count) in [(company_id, 1), (another, 1), (Uuid::now_v7(), 0)] {
-            assert_eq!(
-                finance::TicketDirectory::manual_tickets_awaiting_approval(
-                    &directory,
-                    company,
-                    &[soy],
-                    Uuid::now_v7(),
-                    "2026-03-01T00:00:00-03:00".parse().unwrap(),
-                    "2026-03-31T23:59:59-03:00".parse().unwrap(),
-                )
-                .await
-                .unwrap(),
-                count
-            );
-        }
-    }
-
     struct ServiceSeed {
         ticket_id: Uuid,
         partner_id: Uuid,
@@ -920,39 +669,6 @@ mod tests {
         assert_eq!(tickets[1].id, skipped.ticket_id);
         assert_eq!(tickets[1].stock_status, finance::TicketStockStatus::Other);
         assert_eq!(tickets[1].stock_movement_id, None);
-    }
-
-    #[sqlx::test]
-    async fn fiscal_gets_the_companys_ticket_as_it_is_now_until_it_is_removed(pool: PgPool) {
-        weighing::migrate(&pool).await.unwrap();
-        let company_id = Uuid::now_v7();
-        let id = posted_service_ticket(&pool, company_id, "posted")
-            .await
-            .ticket_id;
-        let directory = WeighingTicketDirectory::new(pool.clone());
-        let weighed = |company_id| fiscal::TicketDirectory::weighed(&directory, company_id, id);
-
-        let ours = weighed(company_id).await.unwrap();
-        let theirs = weighed(Uuid::now_v7()).await.unwrap();
-        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
-            .bind(id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let removed = weighed(company_id).await.unwrap();
-
-        assert_eq!(
-            ours,
-            Some(fiscal::WeighedTicket {
-                id,
-                code: "7001".to_string(),
-                inbound: true,
-                weighed_at: "2026-03-02T10:00:00-03:00".parse().unwrap(),
-                final_weight_grams: Some(29_400_000),
-            })
-        );
-        assert_eq!(theirs, None);
-        assert_eq!(removed, None);
     }
 
     #[sqlx::test]

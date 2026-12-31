@@ -24,7 +24,6 @@ export type StockStatus = components["schemas"]["StockStatusData"];
 export type Direction = components["schemas"]["DirectionData"];
 export type UpdateTicketBody = components["schemas"]["UpdateTicketBody"];
 export type RepostTicketBody = components["schemas"]["RepostTicketBody"];
-export type TicketLinks = components["schemas"]["TicketLinkListBody"] & { undo_refused?: string | null };
 
 export type { TicketListParams };
 
@@ -48,8 +47,8 @@ export async function revertTicket(id: string, reason: string): Promise<Ticket> 
   return dataOf(await api.POST("/tickets/{id}/revert", { params: { path: { id } }, body: { reason } })).data;
 }
 
-export async function fetchTicketLinks(id: string, signal?: AbortSignal): Promise<TicketLinks> {
-  return dataOf(await api.GET("/tickets/{id}/links", { params: { path: { id } }, signal }));
+export async function fetchTicketLinks(id: string, signal?: AbortSignal) {
+  return dataOf(await api.GET("/tickets/{id}/links", { params: { path: { id } }, signal })).data;
 }
 
 export function useTicketLinks(id: string, enabled: boolean) {

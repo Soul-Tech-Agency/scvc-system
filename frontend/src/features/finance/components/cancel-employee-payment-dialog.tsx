@@ -1,7 +1,7 @@
 "use client";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { formatYearMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
@@ -9,15 +9,11 @@ import { notify } from "@/lib/notify";
 import { useCancelEmployeePayment, type EmployeePayment } from "../api/employee-payments";
 import { REMOVED_EMPLOYEE_LABEL, employeePaymentKindLabel } from "../lib/employee-payments";
 import { titleHref } from "../lib/paths";
-import { useSettlementAdvice } from "../lib/settlement-advice";
-import { PERIOD_CLOSED, errorMonth } from "../period-close/lib/errors";
-import { closeMonthPath } from "../period-close/lib/paths";
-import { LOCK_TEXTS } from "../period-close/lib/texts";
 import { TextLink } from "@/components/shared/text-link";
 
 export const CANCEL_EMPLOYEE_PAYMENT_TEXTS = {
   description:
-    "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, se a conta já tem baixa, estorne a baixa e cancele o pagamento.",
+    "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se a conta já tem baixa, estorne a baixa antes.",
   advance:
     "Se este vale foi descontado do salário do mês, o valor volta para o salário. Se o salário já tem pagamento, ele não muda.",
   confirm: "Cancelar pagamento",
@@ -62,8 +58,6 @@ export function CancelEmployeePaymentDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const cancel = useCancelEmployeePayment();
-  const description = useSettlementAdvice()(CANCEL_EMPLOYEE_PAYMENT_TEXTS.description);
-  const isOwner = useIsOwner();
   return (
     <ConfirmDialog
       open={open && target !== null}
@@ -71,23 +65,13 @@ export function CancelEmployeePaymentDialog({
       title={target ? cancelPaymentTitle(target) : ""}
       description={
         target?.kind === "advance"
-          ? `${description} ${CANCEL_EMPLOYEE_PAYMENT_TEXTS.advance}`
-          : description
+          ? `${CANCEL_EMPLOYEE_PAYMENT_TEXTS.description} ${CANCEL_EMPLOYEE_PAYMENT_TEXTS.advance}`
+          : CANCEL_EMPLOYEE_PAYMENT_TEXTS.description
       }
       confirmLabel={CANCEL_EMPLOYEE_PAYMENT_TEXTS.confirm}
       pendingLabel={CANCEL_EMPLOYEE_PAYMENT_TEXTS.pending}
       cancelLabel={CANCEL_EMPLOYEE_PAYMENT_TEXTS.dismiss}
-      blockingCodes={{
-        title_has_settlements: <SettledHint titleId={target?.title_id ?? null} />,
-        [PERIOD_CLOSED]: (error) => {
-          const month = isOwner ? errorMonth(error, PERIOD_CLOSED) : null;
-          return month ? (
-            <TextLink href={closeMonthPath(month)} className="mt-1 inline-block">
-              {LOCK_TEXTS.goToClose}
-            </TextLink>
-          ) : null;
-        },
-      }}
+      blockingCodes={{ title_has_settlements: <SettledHint titleId={target?.title_id ?? null} /> }}
       onConfirm={async () => {
         if (!target) return;
         try {

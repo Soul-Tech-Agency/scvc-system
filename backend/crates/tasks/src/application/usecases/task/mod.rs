@@ -2,9 +2,7 @@ pub mod change_status;
 pub mod get;
 pub mod list;
 pub mod list_mine;
-pub mod notice;
 pub mod register;
-pub mod seen;
 pub mod summary;
 pub mod update;
 
@@ -42,7 +40,7 @@ pub fn task_state(task: &Task) -> Value {
     })
 }
 
-pub async fn require_sector_of_area(
+async fn require_sector_of_area(
     sectors: &dyn SectorRepository,
     company_id: Uuid,
     area_id: Option<Uuid>,
@@ -95,14 +93,5 @@ async fn labels_of(
     for task in tasks {
         needs.task(task);
     }
-    let mut labels = lookups.labels(company_id, &needs, today()).await?;
-    let his: Vec<Uuid> = tasks
-        .iter()
-        .filter(|task| labels.caller_is_responsible(task))
-        .map(Task::id)
-        .collect();
-    if let Some(me) = labels.me().filter(|_| !his.is_empty()) {
-        labels.mark_new(lookups.tasks.new_among(company_id, &me, &his).await?);
-    }
-    Ok(labels)
+    lookups.labels(company_id, &needs, today()).await
 }

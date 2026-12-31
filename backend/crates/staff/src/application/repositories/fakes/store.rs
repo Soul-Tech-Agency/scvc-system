@@ -6,14 +6,11 @@ use shared_kernel::idempotency::Attempt;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::application::repositories::traits::work_schedule_repository::OwnExpectedChange;
-use crate::enterprise::entities::absence::Absence;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
-use crate::enterprise::entities::work_schedule::WorkSchedule;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary_history::SalaryHistory;
 use crate::enterprise::value_objects::salary_stops::SalaryStops;
@@ -25,10 +22,6 @@ pub struct FakeStore {
     pub(super) adjustments: Mutex<Vec<TimePunchAdjustment>>,
     pub(super) attempts: Mutex<Vec<(Attempt, Uuid)>>,
     pub(super) closings: Mutex<Vec<TimeSheetClosing>>,
-    pub(super) schedules: Mutex<Vec<WorkSchedule>>,
-    pub(super) absences: Mutex<Vec<Absence>>,
-    /// By company and employee.
-    pub(super) expected_changes: Mutex<Vec<(Uuid, Uuid, OwnExpectedChange)>>,
     pub(super) launches: Mutex<Vec<SalaryLaunch>>,
     pub(super) histories: Mutex<std::collections::HashMap<Uuid, SalaryHistory>>,
     pub(super) stops: Mutex<std::collections::HashMap<Uuid, SalaryStops>>,
@@ -78,29 +71,6 @@ impl FakeStore {
 
     pub fn add_closing(&self, closing: TimeSheetClosing) {
         self.closings.lock().unwrap().push(closing);
-    }
-
-    pub fn add_schedule(&self, schedule: WorkSchedule) {
-        self.schedules.lock().unwrap().push(schedule);
-    }
-
-    pub fn add_absence(&self, absence: Absence) {
-        self.absences.lock().unwrap().push(absence);
-    }
-
-    /// In place of the last change of the same schedule or absence.
-    pub fn add_expected_change(
-        &self,
-        company_id: Uuid,
-        employee_id: Uuid,
-        change: OwnExpectedChange,
-    ) {
-        let mut changes = self.expected_changes.lock().unwrap();
-        changes.retain(|(_, employee, old)| {
-            *employee != employee_id
-                || (old.starts_on, old.ends_on) != (change.starts_on, change.ends_on)
-        });
-        changes.push((company_id, employee_id, change));
     }
 
     pub fn update_employee(&self, id: Uuid, change: impl FnOnce(&mut Employee)) {
@@ -155,14 +125,6 @@ impl FakeStore {
 
     pub fn closings(&self) -> Vec<TimeSheetClosing> {
         self.closings.lock().unwrap().clone()
-    }
-
-    pub fn schedules(&self) -> Vec<WorkSchedule> {
-        self.schedules.lock().unwrap().clone()
-    }
-
-    pub fn absences(&self) -> Vec<Absence> {
-        self.absences.lock().unwrap().clone()
     }
 
     pub fn update_launch(&self, id: Uuid, change: impl FnOnce(&mut SalaryLaunch)) {

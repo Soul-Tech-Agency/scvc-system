@@ -331,7 +331,6 @@ fn only_a_grain_product_keeps_its_crop() {
         category: category.to_string(),
         subcategory: Some("soybean".to_string()),
         unit: "kilogram".to_string(),
-        package_grams: None,
     };
 
     assert_eq!(

@@ -116,7 +116,6 @@ impl ContractPicker for FakePrintSources {
             .map(|(_, contract)| ContractPick {
                 id: contract.id,
                 number: contract.number.clone(),
-                partner_id: None,
                 partner_name: None,
                 product_name: contract.product_name.clone(),
                 harvest_name: contract.harvest_name.clone(),

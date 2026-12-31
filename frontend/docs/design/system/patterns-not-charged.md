@@ -15,7 +15,7 @@ Texts marked **(proposed)** wait for the user's approval (the list is in the rep
 | Undo | **Estornar** (the Não cobrado), as for a baixa | Desfazer, excluir |
 | Between companies (N2) | **Não cobrar** too; the lines say "entre companhias" | |
 
-"Não cobrado" is **not** a baixa: no money moved, no account is touched, no comprovante. It is never in the "Baixas" table, never inside "Pago" or "Recebido", and never has a bank account in it. "Pago" and "Recebido" are **not reduced** by the Não cobrado: `settled_amount` is money only (ADR 0042 amendment), so the screen shows it as the API sends it, with no subtraction. Wherever the money columns show a split (the parcelas of a conta), "Pago"/"Recebido" read `settled_money` and the Não cobrado has its own column; the sum "Valor = Pago + Não cobrado + Em aberto" is the API's, not the screen's. It does not mix with the #84 "Isenção da taxa de secagem e limpeza" (a different thing with a different word).
+"Não cobrado" is **not** a baixa: no money moved, no account is touched, no comprovante. It is never in the "Baixas" table, never inside "Pago" or "Recebido", and never has a bank account in it. "Pago" and "Recebido" are **not reduced** by the Não cobrado: `settled_amount` is money only (ADR 0042 amendment), so the screen shows it as the API sends it, with no subtraction. Wherever the money columns show a split (the parcelas of a conta), "Pago"/"Recebido" read `settled_money` and the Não cobrado has its own column; the sum "Valor = Pago + Não cobrado + Em aberto" is the API's, not the screen's. It does not mix with the #84 "Isenção da taxa de retirada" (a different thing with a different word).
 
 ## 2. Who sees the action
 

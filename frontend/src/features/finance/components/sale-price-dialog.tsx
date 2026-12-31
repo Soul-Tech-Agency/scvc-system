@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
+import { DateInput } from "@/components/shared/date-input";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -25,23 +26,23 @@ import {
 } from "@/components/ui/dialog";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "@/lib/api/api-error";
-import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { partnerKeys } from "@/lib/records/partners";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import { isCalendarDate } from "@/lib/validators";
 
-import { useBoardPrices, type BoardPrice } from "../api/board-prices";
+import { useBoardPricesOfDay } from "../api/board-prices";
 import { useContractCandidates, type Contract } from "../api/contracts";
 import { contractKeys, saleKeys } from "../api/keys";
 import { saleQueryOptions, useUpdateSale, type Sale, type UpdateSaleBody } from "../api/sales";
-import { useFinanceSettings } from "../api/settings";
-import { contractDueSentence, productAndHarvest, sacksText } from "../lib/commercial";
+import { contractDueSentence, productAndHarvest, sacksText, spotDueSentence } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
 import { loadPriceText } from "../lib/contracts-by-value";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { saleSplitPath, titleHref } from "../lib/paths";
-import { canSplitSale, errorTitleId, isSplitSale, keptDueDate, splitEndingQuestion } from "../lib/sale-split";
+import { canSplitSale, errorTitleId, isSplitSale, splitEndingQuestion } from "../lib/sale-split";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   changedSaleBody,
@@ -54,7 +55,6 @@ import {
 import { UNCONFIRMED_CODE, useConfirmInForm, type FormQuestion } from "./confirm-in-form";
 import { selectableContracts, ContractSelect } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
-import { DueDateField, useDueDate } from "./due-date-field";
 import { useChosenContract } from "./purchase-price-fields";
 import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
@@ -68,6 +68,7 @@ export const SALE_PRICE_TEXTS = {
   contract: "Contrato de venda",
   price: "Preço por saca",
   perSack: "por saca",
+  due: "Vencimento",
   contractField: "Contrato",
   toBeFixed: "O preço virá das fixações do contrato. A parte sem fixação continua pendente.",
   noHarvest: "Esta venda saiu sem safra, e contratos são de uma safra.",
@@ -92,20 +93,11 @@ export const SALE_PRICE_TEXTS = {
 
 const FAR_FROM_BOARD_PERCENT = 10;
 
-export function farFromBoardText(price: number, board: number, markup: number): string | null {
-  const reference = board + markup;
-  const percent = (Math.abs(price - reference) * 100) / reference;
+export function farFromBoardText(price: number, board: number): string | null {
+  const percent = (Math.abs(price - board) * 100) / board;
   if (percent <= FAR_FROM_BOARD_PERCENT) return null;
-  const side = price < reference ? "abaixo" : "acima";
-  const name = markup > 0 ? "lousa mais o acréscimo" : "lousa";
-  return `Preço ${Math.round(percent)}% ${side} da ${name} (${formatMoney(reference)} por saca). Confira antes de salvar.`;
-}
-
-export function boardPriceText(board: Pick<BoardPrice, "price_per_sack" | "effective_at">, markup: number): string {
-  const date = formatDate(board.effective_at);
-  const price = formatMoney(board.price_per_sack);
-  if (markup === 0) return `Lousa de ${date}: ${price} por saca.`;
-  return `Lousa de ${date} (${price}) mais o acréscimo da retirada (${formatMoney(markup)}): ${formatMoney(board.price_per_sack + markup)} por saca.`;
+  const side = price < board ? "abaixo" : "acima";
+  return `Preço ${Math.round(percent)}% ${side} da lousa (${formatMoney(board)} por saca). Confira antes de salvar.`;
 }
 
 export function noContractText(buyer: string | null, harvest: string | null): string {
@@ -210,16 +202,9 @@ function SalePriceForm({
     mode: "onTouched",
     defaultValues: salePriceDefaults(sale),
   });
-  const [buyer, mode, price, contract, typedDue] = useWatch({
+  const [buyer, mode, price, contract, due] = useWatch({
     control: form.control,
     name: ["buyer", "mode", "price", "contract", "due"],
-  });
-  const due = useDueDate({
-    word: "receber",
-    date: mode === "typed" ? sale.sold_on : null,
-    typed: typedDue,
-    pricedLater: true,
-    kept: keptDueDate(sale, []),
   });
   const seen = useRef(sale);
   const [reread, setReread] = useState<Sale | null>(null);
@@ -237,19 +222,12 @@ function SalePriceForm({
   const noCandidates = candidates.data !== undefined && selectableContracts(candidates.data.data).length === 0;
   const chosen = useChosenContract(mode === "contract" ? contract : null).data ?? null;
   const canReadBoardPrices = useCan("board_price:read");
-  const boardPrices = useBoardPrices({ product_id: sale.product_id, per_page: 1 }, { enabled: canReadBoardPrices });
-  const board = boardPrices.data?.data.find((each) => each.product_id === sale.product_id) ?? null;
-  const toProducer = sale.movement_kind === "transfer";
-  const settings = useFinanceSettings({ enabled: toProducer && board !== null });
-  const markup = toProducer ? (settings.data?.withdrawal_markup_per_sack ?? null) : 0;
-  const reference = board !== null && markup !== null ? board.price_per_sack + markup : null;
+  const boardPrices = useBoardPricesOfDay(canReadBoardPrices ? sale.product_id : null, sale.sold_on);
+  const board = boardPrices.data?.data.find((each) => each.product_id === sale.product_id)?.price_per_sack ?? null;
   const farText = (typed: unknown) =>
-    board !== null && markup !== null && typeof typed === "number" && typed > 0
-      ? farFromBoardText(typed, board.price_per_sack, markup)
-      : null;
+    board !== null && typeof typed === "number" && typed > 0 ? farFromBoardText(typed, board) : null;
   const farFromBoard = mode === "typed" ? farText(price) : null;
   const [confirmedPrice, setConfirmedPrice] = useState<number | null>(null);
-  const holdsSuggestion = useRef(isSplitSale(sale) || sale.price_per_sack === null);
   const terms = chosen ? termsOf(chosen) : null;
 
   const current = reread ?? sale;
@@ -266,12 +244,6 @@ function SalePriceForm({
     form.setFocus("buyer");
   }, [form]);
 
-  useEffect(() => {
-    if (mode !== "typed" || !holdsSuggestion.current || form.getValues("price") === reference) return;
-    form.setValue("price", reference);
-    form.clearErrors("price");
-  }, [mode, reference, form]);
-
   const takeReread = useCallback(
     (fresh: Sale) => {
       const before = seen.current;
@@ -285,8 +257,7 @@ function SalePriceForm({
         return;
       }
       const values = form.getValues();
-      const isSuggested = holdsSuggestion.current;
-      const next = rereadSaleValues(isSuggested ? { ...values, price: null } : values, before, fresh);
+      const next = rereadSaleValues(values, before, fresh);
       seen.current = fresh;
       setReread(fresh);
       if (next.buyer !== values.buyer) {
@@ -294,10 +265,7 @@ function SalePriceForm({
         setBuyerName(fresh.buyer_name);
       }
       if (next.mode !== values.mode) form.setValue("mode", next.mode);
-      if (isSuggested ? next.price !== null : next.price !== values.price) {
-        holdsSuggestion.current = false;
-        form.setValue("price", next.price);
-      }
+      if (next.price !== values.price) form.setValue("price", next.price);
       if (next.contract !== values.contract) form.setValue("contract", next.contract);
     },
     [form],
@@ -309,7 +277,7 @@ function SalePriceForm({
 
   let line: string | null = null;
   if (mode === "typed" && typeof price === "number" && price > 0) {
-    line = `Valor: ${formatMoney(valueOf(sale.quantity, price))}.`;
+    line = `Valor: ${formatMoney(valueOf(sale.quantity, price))}. ${spotDueSentence(due && isCalendarDate(due) ? due : sale.sold_on, "receber")}`;
   } else if (mode === "contract" && chosen) {
     const due = terms ? ` ${contractDueSentence(terms, sale.sold_on, "receber")}` : "";
     if (chosen.pricing === "to_be_fixed") line = SALE_PRICE_TEXTS.toBeFixed;
@@ -319,9 +287,7 @@ function SalePriceForm({
     }
   }
   const overContract = overContractText(sale, chosen);
-  const polite = usePoliteText(
-    [line, mode === "typed" ? due.spoken : null, overContract, farFromBoard].filter(Boolean).join(" "),
-  );
+  const polite = usePoliteText([line, overContract, farFromBoard].filter(Boolean).join(" "));
 
   const refresh = async () => {
     const shown = blocking;
@@ -349,7 +315,6 @@ function SalePriceForm({
       onDone();
       return;
     }
-    if (changed.price_per_sack !== undefined && due.standard) changed.due_on ??= due.standard;
     const sent = changed.price_per_sack ?? null;
     if (sent !== null && farText(sent) && sent !== confirmedPrice) {
       setConfirmedPrice(sent);
@@ -370,7 +335,6 @@ function SalePriceForm({
         buyer: buyerName,
         seesCommissions,
         price: changed.price_per_sack,
-        due: changed.due_on,
         contract: changed.contract_id,
       });
     };
@@ -501,17 +465,13 @@ function SalePriceForm({
           control={form.control}
           name="price"
           label={SALE_PRICE_TEXTS.price}
-          description={board !== null && markup !== null ? boardPriceText(board, markup) : undefined}
           render={({ field, controlProps }) => (
             <MoneyInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
               value={field.value}
-              onChange={(next) => {
-                holdsSuggestion.current = false;
-                field.onChange(next);
-              }}
+              onChange={field.onChange}
               onBlur={field.onBlur}
               suffix={SALE_PRICE_TEXTS.perSack}
               className="sm:max-w-60"
@@ -519,7 +479,24 @@ function SalePriceForm({
           )}
         />
       ) : null}
-      {mode === "typed" ? <DueDateField due={due} /> : null}
+      {mode === "typed" ? (
+        <FormField
+          control={form.control}
+          name="due"
+          label={SALE_PRICE_TEXTS.due}
+          render={({ field, controlProps }) => (
+            <DateInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value ?? ""}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              className="sm:max-w-60"
+            />
+          )}
+        />
+      ) : null}
       {mode === "contract" && !withoutHarvest ? (
         <FormField
           control={form.control}

@@ -2,17 +2,14 @@ use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{CompanyKind, Document};
-use shared_kernel::{Caller, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Caller, UseCaseError};
 
 use super::{PERSONAL_FIELDS, company_json};
-use crate::application::repositories::traits::company_repository::{
-    COMPANIES_A_DAY_CONFLICT, COMPANIES_IN_ALL_CONFLICT, COMPANY_DOCUMENT_CONFLICT,
-    CompanyRepository,
-};
+use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
 use crate::application::usecases::conflict;
 use crate::application::usecases::member::member_json;
-use crate::enterprise::entities::company::{COMPANIES_A_DAY, COMPANIES_IN_ALL, Company};
+use crate::enterprise::entities::company::Company;
 
 pub struct RegisterCompanyRequest {
     pub name: String,
@@ -27,33 +24,6 @@ pub struct RegisterCompanyResponse {
 pub struct RegisterCompanyUseCase {
     user_repository: Arc<dyn UserRepository>,
     company_repository: Arc<dyn CompanyRepository>,
-}
-
-fn refusal(error: RepositoryError) -> UseCaseError {
-    match error {
-        RepositoryError::Conflict(limit) if limit == COMPANIES_A_DAY_CONFLICT => {
-            UseCaseError::RateLimited {
-                code: "company_day_limit",
-                message: format!(
-                    "Cada pessoa cria no máximo {COMPANIES_A_DAY} companhias em 24 horas. Tente de novo mais tarde."
-                ),
-            }
-        }
-        RepositoryError::Conflict(limit) if limit == COMPANIES_IN_ALL_CONFLICT => {
-            DomainError::Rule {
-                code: "company_limit",
-                message: format!(
-                    "Cada pessoa cria no máximo {COMPANIES_IN_ALL} companhias, sem contar as removidas. Remova uma que não usa mais para criar outra."
-                ),
-            }
-            .into()
-        }
-        RepositoryError::Conflict(index) if index == COMPANY_DOCUMENT_CONFLICT => conflict(
-            "company_document_in_use",
-            "Já existe uma companhia com este CPF ou CNPJ.",
-        ),
-        error => error.into(),
-    }
 }
 
 impl RegisterCompanyUseCase {
@@ -86,6 +56,17 @@ impl RegisterCompanyUseCase {
         let document = Document::new(&request.document)?;
         let company = Company::new(&request.name, document, request.kind, user_id)?;
 
+        if self
+            .company_repository
+            .document_taken(company.document())
+            .await?
+        {
+            return Err(conflict(
+                "company_document_in_use",
+                "Já existe uma companhia com este CPF ou CNPJ.",
+            ));
+        }
+
         let mut after = company_json(&company);
         after["members"] = company.members().iter().map(member_json).collect();
         let mut action =
@@ -94,10 +75,7 @@ impl RegisterCompanyUseCase {
                 .personal_fields(PERSONAL_FIELDS)
                 .subject_ids([user_id]);
         action.company_id = Some(company.id());
-        self.company_repository
-            .register(&company, &action)
-            .await
-            .map_err(refusal)?;
+        self.company_repository.register(&company, &action).await?;
 
         Ok(RegisterCompanyResponse { data: company })
     }
@@ -105,7 +83,7 @@ impl RegisterCompanyUseCase {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeDelta;
+    use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
@@ -113,26 +91,7 @@ mod tests {
     use crate::application::usecases::fixtures::{
         ana, anonymous, bruno, company_owned_by, unconfirmed_user, user_caller,
     };
-    use crate::enterprise::entities::company::CompanyRecord;
     use crate::enterprise::entities::user::User;
-
-    fn created_by(user_id: uuid::Uuid, hours_ago: i64, removed: bool) -> Company {
-        let company = company_owned_by(user_id);
-        let created_at = company.created_at() - TimeDelta::hours(hours_ago);
-        Company::restore(CompanyRecord {
-            id: company.id(),
-            name: company.name().to_string(),
-            document: company.document().clone(),
-            kind: company.kind(),
-            assistant_enabled: false,
-            version: 1,
-            created_at,
-            deleted_at: removed.then_some(created_at),
-            members: company.members().to_vec(),
-            purge_request: None,
-        })
-        .unwrap()
-    }
 
     fn request(document: &str) -> RegisterCompanyRequest {
         RegisterCompanyRequest {
@@ -226,91 +185,6 @@ mod tests {
                 .await
                 .is_ok()
         );
-    }
-
-    #[tokio::test]
-    async fn a_person_creates_at_most_five_companies_in_24_hours_the_removed_ones_included() {
-        let (ana, bruno) = (ana(), bruno());
-        let mut companies: Vec<Company> = [(1, false), (2, true), (3, false), (23, true)]
-            .map(|(hours_ago, removed)| created_by(ana.id(), hours_ago, removed))
-            .into();
-        companies.extend([25, 26].map(|hours_ago| created_by(ana.id(), hours_ago, false)));
-        let (repository, usecase) = setup(vec![ana.clone(), bruno.clone()], companies);
-
-        let fifth = usecase
-            .handle(&user_caller(ana.id()), request("11.444.777/0001-61"))
-            .await;
-        let sixth = usecase
-            .handle(&user_caller(ana.id()), request("529.982.247-25"))
-            .await;
-        let of_bruno = usecase
-            .handle(&user_caller(bruno.id()), request("529.982.247-25"))
-            .await;
-
-        assert!(fifth.is_ok());
-        match sixth {
-            Err(UseCaseError::RateLimited { code, message }) => {
-                assert_eq!(code, "company_day_limit");
-                assert_eq!(
-                    message,
-                    "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo mais tarde."
-                );
-            }
-            other => panic!("expected the limit of a day, got {:?}", other.err()),
-        }
-        assert!(of_bruno.is_ok());
-        assert_eq!(repository.actions().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn the_limit_answers_before_the_document() {
-        let ana = ana();
-        let companies: Vec<Company> = [1, 2, 3, 4, 5]
-            .map(|hours_ago| created_by(ana.id(), hours_ago, false))
-            .into();
-        let in_use = companies[0].document().as_str().to_string();
-        let (_, usecase) = setup(vec![ana.clone()], companies);
-
-        for document in [in_use.as_str(), "52998224725"] {
-            assert!(matches!(
-                usecase
-                    .handle(&user_caller(ana.id()), request(document))
-                    .await,
-                Err(UseCaseError::RateLimited {
-                    code: "company_day_limit",
-                    ..
-                })
-            ));
-        }
-    }
-
-    #[tokio::test]
-    async fn a_person_creates_at_most_thirty_companies_the_removed_ones_left_out() {
-        let ana = ana();
-        let created = |kept: usize| -> Vec<Company> {
-            (0..31)
-                .map(|index| created_by(ana.id(), 48, index >= kept))
-                .collect()
-        };
-        let (_, with_29) = setup(vec![ana.clone()], created(29));
-        let (repository, with_30) = setup(vec![ana.clone()], created(30));
-        let caller = user_caller(ana.id());
-
-        let last = with_29.handle(&caller, request("11444777000161")).await;
-        let refused = with_30.handle(&caller, request("11444777000161")).await;
-
-        assert!(last.is_ok());
-        match refused {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "company_limit");
-                assert_eq!(
-                    message,
-                    "Cada pessoa cria no máximo 30 companhias, sem contar as removidas. Remova uma que não usa mais para criar outra."
-                );
-            }
-            other => panic!("expected the limit in all, got {:?}", other.err()),
-        }
-        assert!(repository.actions().is_empty());
     }
 
     #[tokio::test]

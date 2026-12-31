@@ -2,10 +2,6 @@
 
 **Status:** proposed (2026-11-04, Software Architect with Database Architect duties), not built · **Spec:** [negative-producer-balance](../product/features/negative-producer-balance.md) (#72, Bússola, branch `build/po-discovery-1103` `fc6b1a0`; AC numbers cited below are that draft's) · **User decisions:** [decisions](../delivery/decisions.md), 2026-11-04 00:35 (1 to 5) · **Related:** [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md), [inventory tickets and purchases](../../backend/crates/inventory/docs/tickets-and-purchases.md), [inventory concurrency](../../backend/crates/inventory/docs/integration.md#concurrency), [weighing stock](../../backend/crates/weighing/docs/stock.md), [finance stock and pricing](../../backend/crates/finance/docs/stock-and-pricing.md), [finance harvest position](../../backend/crates/finance/docs/harvest-position.md), [harvest-close](../product/features/harvest-close.md)
 
-**Amendment 2026-12-30 (EST-10):** the company's own grain may go below zero too, built in two steps (read, then write) and on since that day; see Negative balances in [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md).
-
-**Amendment 2026-12-30 (CVR-13 and question 3):** a purchase or a fixação never passes what the producer has: it is refused (`purchase_above_balance`), and no confirmation gets past it. It replaces, for purchases only, D7, the `POST /purchases` row of D9 and note H4; `confirm_negative_balance` is still accepted there and does nothing. The `Purchase` transfer stays as in D1: once a purchase is accepted, its grain always moves. See [purchase-above-balance](../product/features/purchase-above-balance.md) and [finance stock and pricing](../../backend/crates/finance/docs/stock-and-pricing.md).
-
 ## Context
 
 Today no balance is ever negative. `inventory` decreases a balance with `UPDATE … WHERE quantity >= $q` (`movement_repository.rs::decrease`); no row means `Registration::InsufficientStock`, and `stock_balances` has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net. Who refuses today, and how:

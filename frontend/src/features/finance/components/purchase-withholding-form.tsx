@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { parseAsString, useQueryState } from "nuqs";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
@@ -36,7 +35,6 @@ import { REMOVED_PRODUCER_LABEL, operationTitle } from "../lib/commercial";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, purchasePath, titleHref } from "../lib/paths";
 import { PRODUCER_NOTE_TEXTS, type ProducerNote } from "../lib/producer-note";
-import { useSettlementAdvice } from "../lib/settlement-advice";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   WITHHOLDING_REASON_TEXTS,
@@ -184,7 +182,6 @@ function PurchaseWithholdingForm({
   purchase,
   options,
   defaults,
-  noteArrived,
   title,
   onSettled,
   onRefresh,
@@ -192,7 +189,6 @@ function PurchaseWithholdingForm({
   purchase: Purchase;
   options: readonly WithholdingOption[];
   defaults: WithholdingChoice[];
-  noteArrived: boolean;
   title: TitleWithPaymentAccount | null;
   onSettled: () => void;
   onRefresh: () => Promise<void>;
@@ -221,9 +217,9 @@ function PurchaseWithholdingForm({
     resolver: zodResolver(schema),
     mode: "onTouched",
     defaultValues: {
-      producerNote: noteArrived ? "with_note" : savedNote,
-      noWithholdingConfirmed: !noteArrived && savedNote === "without_note",
-      withholdings: noteArrived ? defaults : startChoices,
+      producerNote: savedNote,
+      noWithholdingConfirmed: savedNote === "without_note",
+      withholdings: startChoices,
       withholdingReason: "",
       installments: split ? startInstallments : [],
     },
@@ -398,10 +394,8 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const canReadTaxes = useCan("withholding_tax:read");
   const canReadTitles = useCan("title:read");
-  const advice = useSettlementAdvice();
   const [settledNow, setSettledNow] = useState(false);
   const [version, setVersion] = useState(0);
-  const [nota] = useQueryState("nota", parseAsString);
   const purchase = useQuery(purchaseQueryOptions(id));
   const data = purchase.data;
   const taxes = useProducerWithholdings(data?.producer_id ?? null, { enabled: canReadTaxes });
@@ -456,7 +450,7 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
     if (data.status !== "pending" && data.status !== "priced") return { kind: "closed", text: texts.closed };
     if (!canReadTaxes) return { kind: "info", text: WITHHOLDING_TEXTS.noPermission };
     if (data.status === "priced" && (data.title_has_settlements === true || settledNow)) {
-      return { kind: "settled", text: advice(texts.settled) };
+      return { kind: "settled", text: texts.settled };
     }
     if (needsTitle && !canReadTitles) return { kind: "info", text: hiddenInstallmentsText(titleCount) };
     return null;
@@ -478,7 +472,6 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
         defaults={taxes.data.taxes
           .filter((tax) => tax.active && tax.withheld)
           .map(({ tax_id, name, rate }) => ({ tax_id, name, rate }))}
-        noteArrived={nota === "sim" && data.late_note?.case === "offer"}
         title={needsTitle ? (title.data ?? null) : null}
         onSettled={() => {
           setSettledNow(true);

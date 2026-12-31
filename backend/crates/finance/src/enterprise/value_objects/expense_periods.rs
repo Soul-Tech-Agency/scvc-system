@@ -1,8 +1,6 @@
 use chrono::{Datelike, Days, Months, NaiveDate};
 use shared_kernel::DomainError;
 
-use crate::enterprise::value_objects::period::DatePeriod;
-
 /// A leap year, both ends counted (ADR 0020 Decision 4).
 pub const MAX_DAYS: i64 = 366;
 
@@ -10,13 +8,6 @@ pub const MAX_DAYS: i64 = 366;
 pub struct DateRange {
     pub from: NaiveDate,
     pub to: NaiveDate,
-}
-
-impl DateRange {
-    pub fn covers_whole_months(self, today: NaiveDate) -> bool {
-        DatePeriod::new(Some(self.from), Some(self.to))
-            .is_ok_and(|period| period.covers_whole_months(today))
-    }
 }
 
 /// The period of an expense report and its two comparisons, all computed by the server
@@ -148,28 +139,6 @@ mod tests {
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
-    }
-
-    #[test]
-    fn the_period_and_each_comparison_are_whole_months_or_not_by_themselves() {
-        let today = date("2029-06-15");
-        let whole = |from: &str, to: &str| {
-            let periods = ExpensePeriods::new(date(from), date(to), today).unwrap();
-            [periods.period(), periods.previous(), periods.year_before()]
-                .map(|range| range.covers_whole_months(today))
-        };
-
-        for (from, to, expected) in [
-            ("2029-03-01", "2029-03-31", [true, true, true]),
-            ("2029-01-01", "2029-03-31", [true, true, true]),
-            ("2028-01-01", "2028-12-31", [true, true, true]),
-            ("2029-04-01", "2029-05-31", [true, false, true]),
-            ("2029-02-01", "2029-02-28", [true, true, false]),
-            ("2029-03-05", "2029-03-05", [false, false, false]),
-            ("2029-06-01", "2029-06-30", [false, false, false]),
-        ] {
-            assert_eq!(whole(from, to), expected, "{from} to {to}");
-        }
     }
 
     fn range(from: &str, to: &str) -> DateRange {

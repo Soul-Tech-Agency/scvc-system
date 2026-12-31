@@ -201,13 +201,11 @@ export function ConfirmTick({
 
 export function DoNotPostReason({
   id,
-  label = "Motivo",
   registered,
   error,
   pending,
 }: {
   id: string;
-  label?: string;
   registered: UseFormRegisterReturn;
   error: FormFieldError | undefined;
   pending: boolean;
@@ -219,7 +217,7 @@ export function DoNotPostReason({
   return (
     <fieldset disabled={pending} className="flex min-w-0 flex-col">
       <Field data-invalid={error ? true : undefined}>
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <FieldLabel htmlFor={id}>Motivo</FieldLabel>
         <Textarea
           {...registered}
           id={id}

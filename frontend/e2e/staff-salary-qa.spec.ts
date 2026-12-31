@@ -168,24 +168,6 @@ test.describe("Salário lançado", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);
   });
-
-  test("what is left of a vale and what the month pays fit the page", { tag: "@visual" }, async ({ page }) => {
-    const payment = {
-      ...anEmployeePayment({ id: "payment-1", amount: 1, gross_amount: 250_000 }),
-      advances_from_other_months: [{ advance_id: "vale", month: "2026-08", amount: 249_999 }],
-    };
-    await open(page, company(ALL), `/funcionarios/${employee.id}`, {
-      ...base(() => ({ status: 200, body: pageOf([aLaunch({ open_amount: 1 })]) })),
-      "GET /employee-payments": () => ({
-        status: 200,
-        body: { data: [payment], meta: { page: 1, per_page: 100, total: 1, totals: { amount: 1, waiting_advances: 100_002 } } },
-      }),
-    });
-    await expect(page.getByText("Falta descontar R$ 1.000,02 de vale")).toBeVisible();
-    await expect(page.getByText(/^A pagar: /).and(page.locator(":visible"))).toHaveText("A pagar: R$ 0,01, já sem o vale");
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-    expect(await wcagViolations(page)).toEqual([]);
-  });
 });
 
 test.describe("Pagamentos a funcionários, origem", () => {

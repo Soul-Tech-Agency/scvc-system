@@ -21,7 +21,7 @@ const ROLLOUT: &str = "negative_balance_rollout";
 const PERIOD_REOPENED: &str = "period_reopened";
 /// A run whose tickets fail one after the other for this long gives up: the other quick jobs wait
 /// behind it.
-pub(super) const GIVE_UP_AFTER: Duration = Duration::from_secs(20);
+const GIVE_UP_AFTER: Duration = Duration::from_secs(20);
 
 pub struct RepostDueTicketsRequest;
 
@@ -31,48 +31,25 @@ pub struct RepostDueTicketsResponse {
     pub failures: Vec<UseCaseError>,
 }
 
-/// What a run did with its tickets. One that keeps failing must not block the others: it is tried
-/// again on the next run.
-pub(super) struct Run {
-    saved: Vec<Ticket>,
+struct Run {
+    reposted: Vec<Ticket>,
     failures: Vec<UseCaseError>,
     first_failed: Option<TicketKey>,
     /// When the first of the failures in a row began.
     failing_since: Option<Instant>,
     give_up_after: Duration,
-    pub(super) gave_up: bool,
+    gave_up: bool,
 }
 
 impl Run {
-    pub(super) fn new(give_up_after: Duration) -> Self {
+    fn new(give_up_after: Duration) -> Self {
         Self {
-            saved: Vec::new(),
+            reposted: Vec::new(),
             failures: Vec::new(),
             first_failed: None,
             failing_since: None,
             give_up_after,
             gave_up: false,
-        }
-    }
-
-    /// Whether the ticket was saved.
-    pub(super) fn record(
-        &mut self,
-        key: &TicketKey,
-        started: Instant,
-        result: Result<Option<Ticket>, UseCaseError>,
-    ) -> bool {
-        match result {
-            Ok(ticket) => {
-                self.failing_since = None;
-                let saved = ticket.is_some();
-                self.saved.extend(ticket);
-                saved
-            }
-            Err(error) => {
-                self.failed(key, error, started, Instant::now());
-                false
-            }
         }
     }
 
@@ -83,8 +60,8 @@ impl Run {
         self.gave_up = now.duration_since(since) >= self.give_up_after;
     }
 
-    /// The tickets saved and the failures, with one log line for all of them, whatever their number.
-    pub(super) fn finish(self, what_failed: &str) -> (Vec<Ticket>, Vec<UseCaseError>) {
+    /// One line for all the failures of the run, whatever their number.
+    fn finish(self) -> RepostDueTicketsResponse {
         if let (Some(key), Some(error)) = (self.first_failed, self.failures.first()) {
             tracing::error!(
                 failed = self.failures.len(),
@@ -92,19 +69,17 @@ impl Run {
                 first_ticket_id = %key.id,
                 first_company_id = %key.company_id,
                 error = %root_cause(error),
-                "{what_failed}; they are tried again next run"
+                "tickets could not be reposted; they are tried again next run"
             );
         }
-        (self.saved, self.failures)
+        RepostDueTicketsResponse {
+            data: self.reposted,
+            failures: self.failures,
+        }
     }
 }
 
-fn response(run: Run) -> RepostDueTicketsResponse {
-    let (data, failures) = run.finish("tickets could not be reposted");
-    RepostDueTicketsResponse { data, failures }
-}
-
-pub(super) fn root_cause(error: &UseCaseError) -> &(dyn Error + 'static) {
+fn root_cause(error: &UseCaseError) -> &(dyn Error + 'static) {
     let mut cause: &(dyn Error + 'static) = error;
     while let Some(source) = cause.source() {
         cause = source;
@@ -142,7 +117,7 @@ impl RepostDueTicketsUseCase {
             self.attempt(caller, &key, ROLLOUT, &mut run).await;
         }
         if run.gave_up {
-            return Ok(response(run));
+            return Ok(run.finish());
         }
 
         let open = self.reopened().await?;
@@ -167,14 +142,25 @@ impl RepostDueTicketsUseCase {
             }
         }
 
-        Ok(response(run))
+        Ok(run.finish())
     }
 
-    /// Whether the ticket was reposted.
+    /// Whether the ticket was reposted. One that keeps failing must not block the others: it is
+    /// tried again on the next run.
     async fn attempt(&self, caller: &Caller, key: &TicketKey, cause: &str, run: &mut Run) -> bool {
         let started = Instant::now();
-        let result = self.repost(caller, key, cause).await;
-        run.record(key, started, result)
+        match self.repost(caller, key, cause).await {
+            Ok(ticket) => {
+                run.failing_since = None;
+                let reposted = ticket.is_some();
+                run.reposted.extend(ticket);
+                reposted
+            }
+            Err(error) => {
+                run.failed(key, error, started, Instant::now());
+                false
+            }
+        }
     }
 
     /// The (company, month) awaited by a ticket that are open again.
@@ -254,22 +240,19 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, inbox, integration, moment, nothing_linked, owner, suggested_before, system,
-        system_caller,
+        World, inbox, integration, moment, owner, system, system_caller,
     };
     use crate::application::usecases::ticket::decide_scale_change::{
         DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
     };
     use crate::application::usecases::ticket::redo::{
-        RejectScaleRedoRequest, RejectScaleRedoUseCase,
+        PairScaleRedosRequest, PairScaleRedosUseCase, RejectScaleRedoRequest,
+        RejectScaleRedoUseCase,
     };
     use crate::application::usecases::ticket::register::RegisterTicketUseCase;
     use crate::application::usecases::ticket::repost::{RepostTicketRequest, RepostTicketUseCase};
     use crate::application::usecases::ticket::repost_surplus::{
         RepostSurplusTicketsRequest, RepostSurplusTicketsUseCase,
-    };
-    use crate::application::usecases::ticket::set_scale_removal_reason::{
-        SetScaleRemovalReasonRequest, SetScaleRemovalReasonUseCase,
     };
     use crate::application::usecases::ticket::undo_do_not_post::{
         UndoDoNotPostRequest, UndoDoNotPostUseCase,
@@ -407,13 +390,21 @@ mod tests {
         (old, new)
     }
 
+    async fn suggested(world: &World) -> Uuid {
+        PairScaleRedosUseCase::new(world.store.clone())
+            .handle(&system_caller(), PairScaleRedosRequest)
+            .await
+            .unwrap();
+        world.store.redos()[0].id()
+    }
+
     #[tokio::test]
     async fn the_redo_of_a_ticket_in_review_enters_only_after_a_person_decides_on_the_old_one() {
         for paired in [true, false] {
             let world = World::new().linked();
             let (old, new) = old_in_review_and_new_waiting(&world).await;
             if paired {
-                suggested_before(world.store.as_ref(), &old, new.id()).await;
+                suggested(&world).await;
             }
 
             assert!(run(&world).await.is_empty());
@@ -443,40 +434,11 @@ mod tests {
     #[tokio::test]
     async fn a_ticket_enters_once_a_person_says_it_is_not_the_redo_of_the_old_one() {
         let world = World::new().linked();
-        let (old, new) = old_in_review_and_new_waiting(&world).await;
-        let pair = suggested_before(world.store.as_ref(), &old, new.id()).await;
+        let (_, new) = old_in_review_and_new_waiting(&world).await;
+        let pair = suggested(&world).await;
         assert!(run(&world).await.is_empty());
 
         reject_pair(&world, pair).await;
-        let reposted = run(&world).await;
-
-        assert_eq!(
-            reposted.iter().map(Ticket::id).collect::<Vec<_>>(),
-            [new.id()]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_ticket_enters_once_a_person_pairs_the_old_one_by_hand_with_another() {
-        let world = World::new().linked();
-        let (old, new) = old_in_review_and_new_waiting(&world).await;
-        let mut request = world.request();
-        request.external_id = "9002".to_string();
-        let remade = world.import_request(request).await;
-        assert!(run(&world).await.is_empty());
-
-        SetScaleRemovalReasonUseCase::new(world.store.clone(), world.sources())
-            .handle(
-                &owner(world.company_id),
-                SetScaleRemovalReasonRequest {
-                    id: old.id(),
-                    reason: Some("wrong_weight_redone".to_string()),
-                    note: None,
-                    redo_ticket_id: Some(remade.id()),
-                },
-            )
-            .await
-            .unwrap();
         let reposted = run(&world).await;
 
         assert_eq!(
@@ -497,7 +459,7 @@ mod tests {
         for undoes_the_pair in [true, false] {
             let world = World::new().linked();
             let (old, new) = old_in_review_and_new_waiting(&world).await;
-            let pair = suggested_before(world.store.as_ref(), &old, new.id()).await;
+            let pair = suggested(&world).await;
             let relaunch = || {
                 let usecase = RepostTicketUseCase::new(world.store.clone(), world.sources());
                 let actor = owner(world.company_id);
@@ -505,7 +467,6 @@ mod tests {
                     id: new.id(),
                     harvest_id: None,
                     post_anyway: false,
-                    reason: None,
                 };
                 async move { usecase.handle(&actor, request).await }
             };
@@ -542,7 +503,7 @@ mod tests {
     async fn undoing_the_do_not_post_of_the_redo_waits_for_the_review_of_the_old_one_too() {
         let world = World::new().linked();
         let (old, new) = old_in_review_and_new_waiting(&world).await;
-        let pair = suggested_before(world.store.as_ref(), &old, new.id()).await;
+        let pair = suggested(&world).await;
         world.store.update_ticket(new.id(), Ticket::mark_for_test);
         let marked = world.store.ticket(new.id()).unwrap();
         let undo = || {
@@ -574,8 +535,8 @@ mod tests {
     #[tokio::test]
     async fn accepting_a_change_of_the_redo_waits_for_the_review_of_the_old_one_too() {
         let world = World::new().linked();
-        let (old, new) = old_in_review_and_new_waiting(&world).await;
-        let pair = suggested_before(world.store.as_ref(), &old, new.id()).await;
+        let (_, new) = old_in_review_and_new_waiting(&world).await;
+        let pair = suggested(&world).await;
         let links = TicketLinks {
             product_id: Some(world.soybean),
             producer: ParticipantLink::OwnStock,
@@ -614,7 +575,6 @@ mod tests {
             let usecase = DecideScaleChangeUseCase::new(
                 world.store.clone(),
                 world.sources(),
-                nothing_linked(),
                 ScaleChangeDecision::Apply,
             );
             let actor = owner(world.company_id);
@@ -645,8 +605,8 @@ mod tests {
     #[tokio::test]
     async fn the_redo_is_not_marked_and_unmarked_as_third_party_while_the_old_one_is_in_review() {
         let world = World::new().linked();
-        let (old, new) = old_in_review_and_new_waiting(&world).await;
-        let pair = suggested_before(world.store.as_ref(), &old, new.id()).await;
+        let (_, new) = old_in_review_and_new_waiting(&world).await;
+        let pair = suggested(&world).await;
         let correct = |third_party: bool| {
             let usecase = UpdateTicketUseCase::new(world.store.clone(), world.sources());
             let actor = owner(world.company_id);
@@ -673,8 +633,8 @@ mod tests {
     #[tokio::test]
     async fn the_surplus_of_a_harvest_leaves_the_redo_out_while_the_old_one_is_in_review() {
         let world = World::new().linked();
-        let (old, new) = old_in_review_and_new_waiting(&world).await;
-        let pair = suggested_before(world.store.as_ref(), &old, new.id()).await;
+        let (_, new) = old_in_review_and_new_waiting(&world).await;
+        let pair = suggested(&world).await;
         let surplus = || {
             let usecase = RepostSurplusTicketsUseCase::new(world.store.clone(), world.aliases());
             let actor = system(world.company_id);
@@ -868,7 +828,6 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: Some(Some(world.harvest)),
                     post_anyway: false,
-                    reason: None,
                 },
             )
             .await
@@ -897,7 +856,6 @@ mod tests {
                     id: in_closed.id(),
                     harvest_id: Some(Some(world.harvest)),
                     post_anyway: false,
-                    reason: None,
                 },
             )
             .await

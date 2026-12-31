@@ -3276,35 +3276,6 @@ async fn a_value_without_the_payroll_amounts_says_so(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_value_without_the_contracts_by_value_says_so(pool: PgPool) {
-    let api = api(&pool).await;
-    api.world.sources.change(|figures| {
-        let open = figures
-            .contracts
-            .entry((api.world.soy_harvest, api.world.soy))
-            .or_default();
-        open.to_deliver_by_value = true;
-    });
-    let params = json!({ "product_id": api.world.soy, "harvest": api.world.soy_harvest });
-    let ids = [
-        "finance.contracts_to_deliver",
-        "finance.contracts_to_receive",
-    ];
-    api.store(&ids.map(|id| card(metric(id, params.clone()))))
-        .await;
-
-    let values = api.values().await;
-
-    assert_eq!(values[0]["state"], "ok");
-    assert_eq!(values[0]["value"], "150.00");
-    assert_eq!(
-        values[0]["warnings"],
-        json!([{ "code": "contracts_by_value_left_out", "units": [] }])
-    );
-    assert_eq!(values[1]["warnings"], json!([]));
-}
-
-#[sqlx::test(migrations = false)]
 async fn past_months_that_cannot_be_read_leave_the_number_of_today(pool: PgPool) {
     let api = api(&pool).await;
     let card = known();

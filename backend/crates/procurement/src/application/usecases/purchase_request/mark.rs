@@ -61,7 +61,7 @@ impl MarkQuoteUseCase {
                 .read_permission("quote:read");
             self.repositories
                 .requests
-                .save(&purchase_request, &action)
+                .save(&purchase_request, &action, &[])
                 .await?;
             purchase_request.saved();
         }
@@ -129,6 +129,7 @@ mod tests {
             b.to_string()
         );
         assert!(action.personal_fields.contains(&"/mark/reason".to_string()));
+        assert!(kit.store.events().is_empty());
     }
 
     #[tokio::test]

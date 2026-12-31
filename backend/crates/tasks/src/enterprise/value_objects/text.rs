@@ -116,22 +116,6 @@ pub const COMMENT_TEXT: TextRules = TextRules {
     too_long: "O comentário deve ter no máximo 2.000 caracteres.",
 };
 
-pub const ROUTINE_TITLE: TextRules = TextRules {
-    field: "title",
-    kind: TextKind::Short,
-    missing: "Informe a rotina.",
-    invalid: "A rotina tem caracteres inválidos.",
-    too_long: "A rotina deve ter no máximo 200 caracteres.",
-};
-
-pub const CHECKLIST_ITEM: TextRules = TextRules {
-    field: "items",
-    kind: TextKind::Short,
-    missing: "Informe o item.",
-    invalid: "O item tem caracteres inválidos.",
-    too_long: "O item deve ter no máximo 200 caracteres.",
-};
-
 pub const SEARCH: TextRules = TextRules {
     field: "search",
     kind: TextKind::Short,

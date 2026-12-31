@@ -688,23 +688,6 @@ mod tests {
     }
 
     #[test]
-    fn a_connection_never_gets_the_pay_its_member_lost_and_hides_none_itself() {
-        for follows_the_member in [true, false] {
-            let permissions = assistant_permissions(
-                &codes(&["title_without_salary:read"]),
-                false,
-                follows_the_member,
-                &read_scope(),
-                IMPLIED_PERMISSIONS,
-            );
-
-            assert!(permissions.contains("title:read"));
-            assert!(!permissions.contains("salary:read"));
-            assert!(!assistant_actor(permissions).hides_pay());
-        }
-    }
-
-    #[test]
     fn an_implication_never_brings_back_a_code_the_assistant_is_never_granted() {
         let never_granted = auth::ASSISTANT_NEVER_GRANTED
             .iter()

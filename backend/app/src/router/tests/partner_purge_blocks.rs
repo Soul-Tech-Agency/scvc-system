@@ -1,6 +1,5 @@
 use uuid::Uuid;
 
-use super::titles_from_notes::leave_one_connection;
 use super::*;
 
 struct World {
@@ -199,18 +198,6 @@ async fn closed_items_and_the_items_of_another_company_let_the_purge_through(poo
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert!(!world.exists(partner).await);
     }
-}
-
-#[sqlx::test]
-async fn a_partner_is_purged_with_a_single_free_connection(pool: PgPool) {
-    let world = World::new(pool).await;
-    let partner = world.partner().await;
-    let _taken = leave_one_connection(&world.api.pool).await;
-
-    let (status, answer) = world.purge(partner).await;
-
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    assert!(!world.exists(partner).await);
 }
 
 #[sqlx::test]

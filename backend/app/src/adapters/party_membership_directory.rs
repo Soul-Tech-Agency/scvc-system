@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
-use shared_kernel::value_objects::{IMPLIED_PERMISSIONS, Phone, effective_codes};
+use shared_kernel::value_objects::{IMPLIED_PERMISSIONS, effective_codes};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -104,27 +104,6 @@ impl staff::MembershipDirectory for PartyMembershipDirectory {
             .collect())
     }
 
-    async fn account_with_phone(
-        &self,
-        phone: &str,
-    ) -> Result<Option<staff::DirectoryAccount>, UseCaseError> {
-        let contact = party::Contact::Phone(Phone::new(phone)?);
-        let Some(user) = party::find_user_by_contact(&self.pool, &contact)
-            .await?
-            .filter(|user| user.confirmed && user.phone_proven)
-        else {
-            return Ok(None);
-        };
-        Ok(party::find_user_contacts(&self.pool, &[user.id])
-            .await?
-            .into_iter()
-            .next()
-            .map(|user| staff::DirectoryAccount {
-                user_id: user.user_id,
-                name: user.name,
-            }))
-    }
-
     async fn user_names(&self, user_ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError> {
         if user_ids.is_empty() {
             return Ok(HashMap::new());
@@ -159,6 +138,20 @@ impl procurement::MemberDirectory for PartyMembershipDirectory {
             .into_iter()
             .map(|user| (user.user_id, user.name))
             .collect())
+    }
+
+    async fn approvers(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+        let mut approvers = Vec::new();
+        for member in party::find_member_contacts(&self.pool, company_id).await? {
+            if member.owner
+                || self
+                    .allows_in(company_id, member.user_id, "purchase_approval:create")
+                    .await?
+            {
+                approvers.push(member.user_id);
+            }
+        }
+        Ok(approvers)
     }
 }
 
@@ -399,44 +392,6 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn staff_finds_only_a_confirmed_account_that_proved_the_phone(pool: PgPool) {
-        party::migrate(&pool).await.unwrap();
-        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
-        let directory = PartyMembershipDirectory::new(pool.clone());
-        let prove = |confirmed: bool, proven: bool| {
-            sqlx::query(
-                "UPDATE party.users SET confirmed_at = CASE WHEN $2 THEN now() END,
-                                        phone_proven_at = CASE WHEN $3 THEN now() END
-                 WHERE id = $1",
-            )
-            .bind(ana)
-            .bind(confirmed)
-            .bind(proven)
-            .execute(&pool)
-        };
-        let found = || staff::MembershipDirectory::account_with_phone(&directory, "+5514999999999");
-
-        for (confirmed, proven) in [(false, false), (true, false)] {
-            prove(confirmed, proven).await.unwrap();
-            assert_eq!(found().await.unwrap(), None, "{confirmed} {proven}");
-        }
-        prove(true, true).await.unwrap();
-        assert_eq!(
-            found().await.unwrap(),
-            Some(staff::DirectoryAccount {
-                user_id: ana,
-                name: "Pessoa".to_string(),
-            })
-        );
-        assert_eq!(
-            staff::MembershipDirectory::account_with_phone(&directory, "+5514988888888")
-                .await
-                .unwrap(),
-            None
-        );
-    }
-
-    #[sqlx::test]
     async fn drying_gets_the_names_of_the_active_members_of_the_company_only(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
         let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
@@ -461,11 +416,47 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn procurement_gets_the_names_of_the_users_that_exist(pool: PgPool) {
+    async fn procurement_gets_the_owners_and_the_members_who_approve_purchases_as_approvers(
+        pool: PgPool,
+    ) {
         party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
         let bruno = sign_up(&pool, "bruno@example.com", "+5514988888888", "39053344705").await;
+        sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let davi = sign_up(&pool, "davi@example.com", "+5514966666666", "74382693020").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, davi, "11.444.777/0001-61").await;
+        add_member(
+            &pool,
+            ana,
+            company_id,
+            "bruno@example.com",
+            &["purchase_approval:create"],
+        )
+        .await;
+        add_member(
+            &pool,
+            ana,
+            company_id,
+            "carla@example.com",
+            &["purchase_request:read"],
+        )
+        .await;
         let directory = PartyMembershipDirectory::new(pool);
 
+        let mut approvers = procurement::MemberDirectory::approvers(&directory, company_id)
+            .await
+            .unwrap();
+        approvers.sort_unstable();
+        let mut expected = vec![ana, bruno];
+        expected.sort_unstable();
+        assert_eq!(approvers, expected);
+        assert_eq!(
+            procurement::MemberDirectory::approvers(&directory, other_company)
+                .await
+                .unwrap(),
+            [davi]
+        );
         assert_eq!(
             procurement::MemberDirectory::names(&directory, &[bruno, Uuid::now_v7()])
                 .await

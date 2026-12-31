@@ -13,7 +13,6 @@ import { renderInCompany } from "@/test/render";
 
 import { ME_ID } from "./factories";
 import type { ScaleProgram } from "../api/scale-program";
-import type { TicketLinks } from "../api/tickets";
 
 type ScaleData = components["schemas"]["ScaleData"];
 type TicketData = components["schemas"]["TicketData"];
@@ -21,7 +20,6 @@ type ParticipantAliasData = components["schemas"]["ParticipantAliasData"];
 type ProductAliasData = components["schemas"]["ProductAliasData"];
 type DiscountAliasData = components["schemas"]["DiscountAliasData"];
 type MemberDetailsData = components["schemas"]["MemberDetailsData"];
-type MovementData = components["schemas"]["MovementData"];
 
 export type Served = { queries: URLSearchParams[] };
 
@@ -94,37 +92,7 @@ export function serveTicket(initial: TicketData | (() => TicketData)) {
       const ticket = typeof initial === "function" ? initial() : initial;
       return ticket.id === params.id ? response(200).json({ data: ticket }) : response(404).json(NOT_FOUND);
     }),
-    http.get("/invoices", ({ request, response }) =>
-      response(200).json({ data: [], meta: meta(new URL(request.url).searchParams, 0) }),
-    ),
-    http.get("/sales", ({ request, response }) =>
-      response(200).json({ data: [], meta: meta(new URL(request.url).searchParams, 0) }),
-    ),
   );
-}
-
-export function serveLinks(data: TicketLinks["data"], undoRefused: string | null = null) {
-  const served = { reads: 0 };
-  const answer: TicketLinks = { data, undo_refused: undoRefused };
-  server.use(
-    http.get("/tickets/{id}/links", ({ response }) => {
-      served.reads += 1;
-      return response(200).json(answer);
-    }),
-  );
-  return served;
-}
-
-export function serveMovements(rows: MovementData[]): Served {
-  const served: Served = { queries: [] };
-  server.use(
-    http.get("/movements", ({ request, response }) => {
-      const query = new URL(request.url).searchParams;
-      served.queries.push(query);
-      return response(200).json({ data: rows, meta: meta(query, rows.length) });
-    }),
-  );
-  return served;
 }
 
 export function serveParticipantAliases(rows: ParticipantAliasData[], total?: number): Served {

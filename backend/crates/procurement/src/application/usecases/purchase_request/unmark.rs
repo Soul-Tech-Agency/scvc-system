@@ -49,7 +49,7 @@ impl UnmarkQuoteUseCase {
                 .read_permission("quote:read");
             self.repositories
                 .requests
-                .save(&purchase_request, &action)
+                .save(&purchase_request, &action, &[])
                 .await?;
             purchase_request.saved();
         }

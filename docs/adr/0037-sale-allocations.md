@@ -263,7 +263,7 @@ R2 writes `sales.contract_id` = the contract of the single active allocation **w
 
 **b. `ToBeFixed` allocation.** No receivable of its own, as today: its items take quantity from **that contract's** fixations (oldest first) and their values join the fixations' receivables (due by the fixation). What no fixation covers stays an unpriced item of that allocation; a later fixation prices it (`awaiting_fixation` per allocation).
 
-**c. The unallocated remainder.** Decided (Q-1 (a)): **no receivable until it is allocated or priced**. The user may give the remainder a typed price (`remainder_price_per_sack`, "venda avulsa"), which makes one item and one receivable with origin `Sale(id)`, due on `sold_on`, as a typed-price sale today (since FIN-02 both follow Default term in `backend/crates/finance/docs/stock-and-pricing.md`). A remainder without a price leaves the sale `Pending`.
+**c. The unallocated remainder.** Decided (Q-1 (a)): **no receivable until it is allocated or priced**. The user may give the remainder a typed price (`remainder_price_per_sack`, "venda avulsa"), which makes one item and one receivable with origin `Sale(id)`, due on `sold_on`, as a typed-price sale today. A remainder without a price leaves the sale `Pending`.
 
 **d. Sale status.** `Priced` when it has a buyer and every gram is priced (each allocation priced or covered by fixations, and the remainder zero or typed-priced); otherwise `Pending`, even if some allocation receivables already exist (precedent: a `ToBeFixed` sale partly fixed is `Pending` with values in fixation receivables). The NF-e needs a fully priced sale (`fiscal` reads `fully_priced`), so a ticket with an unpriced remainder cannot be invoiced: the screen says so.
 

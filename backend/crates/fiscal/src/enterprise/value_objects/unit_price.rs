@@ -1,11 +1,6 @@
-use shared_kernel::nfe::NoteItem;
-
 const KILOGRAMS_PER_SACK: i128 = 60;
 const TEN_DECIMALS: i128 = 10_000_000_000;
 const CENTS: i128 = 100;
-/// A hundredth of a sack, in ten-thousandths of a kilogram: a note may give its sacks with two
-/// decimals.
-const SACK_STEP: i128 = 6_000;
 
 pub fn price_per_kilogram(price_per_sack: i64) -> i64 {
     let price = i128::from(price_per_sack);
@@ -20,108 +15,9 @@ pub fn exact_price_per_kilogram(price_per_sack: i64) -> String {
     format!("{}.{:010}", rounded / TEN_DECIMALS, rounded % TEN_DECIMALS)
 }
 
-/// What an item weighs, in ten-thousandths of a kilogram, and the kilograms of its unit: KG, TON, or
-/// SC when the note's own kilograms say that its sacks have 60.
-fn weight(item: &NoteItem) -> Option<(i128, i128)> {
-    let quantity = i128::from(item.quantity);
-    match item.unit.to_uppercase().as_str() {
-        "KG" => Some((quantity, 1)),
-        "TON" => Some((quantity * 1_000, 1_000)),
-        "SC" => item
-            .kilograms
-            .map(i128::from)
-            .filter(|kilograms| (kilograms - quantity * KILOGRAMS_PER_SACK).abs() < SACK_STEP)
-            .map(|kilograms| (kilograms, KILOGRAMS_PER_SACK)),
-        _ => None,
-    }
-}
-
-fn half_up(amount: i128, divisor: i128) -> Option<i64> {
-    i64::try_from((2 * amount + divisor) / (2 * divisor))
-        .ok()
-        .filter(|rounded| *rounded > 0)
-}
-
-/// The grams of a note's item; `None` when its unit leaves a doubt.
-pub fn grams(item: &NoteItem) -> Option<i64> {
-    let (weight, _) = weight(item)?;
-    half_up(weight, 10)
-}
-
-/// The price of a sack of 60 kg of a note's item, in cents; `None` when its unit leaves a doubt.
-pub fn price_per_sack(item: &NoteItem) -> Option<i64> {
-    let (_, kilograms) = weight(item)?;
-    half_up(
-        i128::from(item.unit_price) * KILOGRAMS_PER_SACK * CENTS,
-        kilograms * TEN_DECIMALS,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// An item with its quantity in ten-thousandths, its price in ten-billionths of a real, and its
-    /// taxable quantity in kilograms.
-    fn item(unit: &str, quantity: i64, unit_price: i64, kilograms: Option<i64>) -> NoteItem {
-        NoteItem {
-            description: "MILHO EM GRAOS".to_string(),
-            ncm: None,
-            unit: unit.to_string(),
-            quantity,
-            unit_price,
-            kilograms: kilograms.map(|kilograms| kilograms * 10_000),
-        }
-    }
-
-    #[test]
-    fn kilos_tons_and_sacks_of_sixty_give_the_same_grams_and_price() {
-        for item in [
-            item("KG", 300_000_000, 10_000_000_000, None),
-            item("kg", 300_000_000, 10_000_000_000, Some(30_000)),
-            item("TON", 300_000, 10_000_000_000_000, Some(30_000)),
-            item("SC", 5_000_000, 600_000_000_000, Some(30_000)),
-        ] {
-            assert_eq!(grams(&item), Some(30_000_000), "{item:?}");
-            assert_eq!(price_per_sack(&item), Some(6_000), "{item:?}");
-        }
-    }
-
-    #[test]
-    fn a_unit_that_leaves_a_doubt_gives_nothing() {
-        for item in [
-            item("BAG", 250_000, 12_000_000_000_000, Some(1_500)),
-            item("SC", 5_000_000, 600_000_000_000, None),
-            item("SC", 5_000_000, 600_000_000_000, Some(25_000)),
-            item("SC", 1_833_000, 600_000_000_000, Some(11_000)),
-            item("KG", 0, 0, None),
-        ] {
-            assert_eq!(grams(&item), None, "{item:?}");
-            assert_eq!(price_per_sack(&item), None, "{item:?}");
-        }
-    }
-
-    #[test]
-    fn sacks_with_two_decimals_weigh_what_the_note_says_in_kilograms() {
-        let item = item("SC", 1_833_300, 600_000_000_000, Some(11_000));
-
-        assert_eq!(grams(&item), Some(11_000_000));
-    }
-
-    #[test]
-    fn the_price_of_a_sack_is_rounded_half_up_to_the_cent() {
-        for (unit_price, cents) in [
-            (10_333_000_000, 6_200),
-            (10_000_833_333, 6_000),
-            (10_000_833_334, 6_001),
-        ] {
-            assert_eq!(
-                price_per_sack(&item("KG", 10_000, unit_price, None)),
-                Some(cents),
-                "{unit_price}"
-            );
-        }
-    }
 
     #[test]
     fn a_price_per_sack_divisible_by_sixty_gives_exact_cents_per_kilogram() {

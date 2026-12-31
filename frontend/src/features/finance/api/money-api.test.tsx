@@ -26,7 +26,6 @@ import { useFixation } from "./fixations";
 import { useFreights, useRegisterFreight, useRemoveFreight, useUpdateFreight } from "./freights";
 import { useInputPurchases, useRegisterInputPurchase } from "./input-purchases";
 import {
-  employeePaymentKeys,
   financeAccountKeys,
   fixationKeys,
   freightKeys,
@@ -169,13 +168,7 @@ describe("settlements", () => {
       version: 3,
     });
     expect(invalidatedKeys(spy)).toEqual(
-      expect.arrayContaining([
-        titleKeys.all,
-        transactionKeys.all,
-        financeAccountKeys.all,
-        purchaseKeys.all,
-        employeePaymentKeys.all,
-      ]),
+      expect.arrayContaining([titleKeys.all, transactionKeys.all, financeAccountKeys.all, purchaseKeys.all]),
     );
     spy.mockClear();
     const remove = renderHook(() => useRemoveSettlement(), { wrapper });

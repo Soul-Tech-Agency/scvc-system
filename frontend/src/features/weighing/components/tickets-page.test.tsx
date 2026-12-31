@@ -255,45 +255,6 @@ describe("TicketsPage", () => {
     expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument();
   });
 
-  it.each([
-    { rejected: 3, months_closed: 2, shown: "(5)" },
-    { rejected: 0, months_closed: 2, shown: "(2)" },
-  ])("takes who sees refused tickets, also only of a closed month, to the refused loads: $shown", async ({ rejected, months_closed, shown }) => {
-    serveTickets(() => [posted]);
-    server.use(
-      http.get("/scale-reviews/summary", ({ response }) =>
-        response(200).json({
-          data: {
-            removals: 0,
-            changes: 0,
-            reasons_pending: 0,
-            months_closed,
-            awaiting_links: 0,
-            rejected,
-            possible_duplicates: 0,
-            can_decide: false,
-          },
-        }),
-      ),
-    );
-    renderPage(<TicketsPage />, { searchParams: "?situacao=rejected&periodo=todos" });
-
-    expect(await screen.findByRole("link", { name: `Recusados pelo estoque ${shown}` })).toHaveAttribute(
-      "href",
-      "/balanca/tickets/recusados",
-    );
-    expect(screen.getByRole("link", { name: "cargas recusadas" })).toHaveAttribute("href", "/balanca/tickets/recusados");
-  });
-
-  it("offers no way to the refused loads while the stock refused nothing", async () => {
-    serveTickets(() => [posted]);
-    renderPage(<TicketsPage />);
-
-    await screen.findByRole("table");
-    expect(screen.queryByRole("link", { name: /^Recusados pelo estoque/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "cargas recusadas" })).not.toBeInTheDocument();
-  });
-
   it("shows the forbidden state without ticket:read", () => {
     renderPage(<TicketsPage />, { membership: restrictedTo("scale:read") });
     expect(screen.getByText("Sem permissão para ver esta página")).toBeInTheDocument();

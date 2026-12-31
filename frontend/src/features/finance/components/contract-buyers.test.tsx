@@ -218,33 +218,6 @@ describe("ContractPage, other buyers", () => {
     expect(screen.getByText("Compradores do contrato")).toBeInTheDocument();
   });
 
-  it("can't be canceled while it saves", async () => {
-    serve(withBuyers);
-    let answer: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    server.use(
-      http.patch("/contracts/{id}", async ({ response }) => {
-        await held;
-        return response(200).json({ data: withBuyers });
-      }),
-    );
-    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
-    await userEvent.click(screen.getByRole("button", { name: "Mudar os compradores" }));
-    const dialog = await screen.findByRole("dialog", { name: "Compradores do contrato" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
-
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled());
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(dialog).toBeInTheDocument();
-    answer();
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-  });
-
   it("closes on Esc without asking when nothing changed", async () => {
     serve(withBuyers);
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);

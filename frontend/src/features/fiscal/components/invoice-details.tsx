@@ -1,6 +1,5 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { AccessKey } from "@/components/shared/access-key";
@@ -8,8 +7,6 @@ import { DownloadButton } from "@/components/shared/download-button";
 import { DateTime, Document, EmptyValue, FileSize, Money } from "@/components/shared/formatted-values";
 import { InvoiceStatusBadge } from "@/components/shared/invoice-badges";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -20,13 +17,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
-import { formatCalendarDate, formatDate } from "@/lib/formatters";
+import { formatCalendarDate } from "@/lib/formatters";
 import { INVOICE_STATUSES, SALE_CHANGED_CODE, downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
-import { TICKETS_PATH } from "@/lib/routes";
-import { formatWeightKg } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import type { DetailedInvoice } from "../api/invoices";
 import { answersOf, type SefazAnswer } from "../lib/invoice-answers";
 import {
   hasDanfe,
@@ -44,14 +38,12 @@ import {
 } from "../lib/labels";
 import { signatureText } from "../import/row-model";
 import { noteImportFields, type NoteImportFields } from "../lib/note-import-fields";
-import { notePurchaseOf } from "../lib/note-purchase";
 import { NoOperationBadge } from "./fiscal-badges";
-import { NotePurchaseText, OperationText, useOperationTarget } from "./operation-link";
+import { OperationText, useOperationTarget } from "./operation-link";
 import { SectionHeading } from "./page-parts";
 import { TextLink } from "@/components/shared/text-link";
 
 export const LINK_VALUE_ID = "invoice-link-value";
-export const TICKET_VALUE_ID = "invoice-ticket-value";
 
 export const DETAIL_TEXTS = {
   note: "A nota",
@@ -67,10 +59,6 @@ export const DETAIL_TEXTS = {
   environment: "Ambiente",
   rule: "Regra fiscal",
   operation: "Vínculo",
-  linkTicket: "Ligar a um ticket",
-  ticket: "Ticket",
-  ticketRemoved: "Removido",
-  noFinalWeight: "sem peso final",
   authorizedXml: "XML da nota autorizada",
   danfe: "DANFE",
   receivedXml: "XML recebido",
@@ -106,7 +94,7 @@ function signatureValue(fields: NoteImportFields): ReactNode {
     default: {
       const kept = fields.signatureKeptByName !== null || fields.signatureKeptAt !== null;
       const who = fields.signatureKeptByName ?? "um membro";
-      const when = fields.signatureKeptAt ? ` em ${formatDate(fields.signatureKeptAt)}` : "";
+      const when = fields.signatureKeptAt ? ` em ${formatCalendarDate(fields.signatureKeptAt.slice(0, 10))}` : "";
       return (
         <span className="flex flex-col gap-1">
           <span>{kept ? `Não verificada: mantida por ${who}${when}` : "Não verificada"}</span>
@@ -151,50 +139,13 @@ function ImportedFacts({ invoice }: { invoice: Invoice }) {
   );
 }
 
-function LinkTicketButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button type="button" variant="outline" size="sm" onClick={onClick} className="max-md:h-11 max-sm:w-full">
-      {DETAIL_TEXTS.linkTicket}
-    </Button>
-  );
-}
-
-function TicketText({ ticket }: { ticket: NonNullable<DetailedInvoice["ticket"]> }) {
-  const name = `Ticket ${ticket.code}`;
-  if (ticket.removed) {
-    return (
-      <span className="flex flex-wrap items-center gap-2">
-        <span className="tabular-nums">{name}</span>
-        <StatusBadge variant="warning" icon={TriangleAlert} label={DETAIL_TEXTS.ticketRemoved} />
-      </span>
-    );
-  }
-  const weight = ticket.weight_kg === null ? DETAIL_TEXTS.noFinalWeight : formatWeightKg(ticket.weight_kg);
-  return (
-    <TextLink href={`${TICKETS_PATH}/${ticket.id}`} className="tabular-nums">
-      {`${name} · ${formatCalendarDate(ticket.day)} · ${weight}`}
-    </TextLink>
-  );
-}
-
-export function InvoiceFacts({
-  invoice,
-  linkNote,
-  onLinkTicket,
-  onTieTicket,
-}: {
-  invoice: DetailedInvoice;
-  linkNote?: ReactNode;
-  onLinkTicket?: () => void;
-  onTieTicket?: () => void;
-}) {
+export function InvoiceFacts({ invoice }: { invoice: Invoice }) {
   const canReadRules = useCan("tax_rule:read");
   const operationTarget = useOperationTarget();
   const kind = asInvoiceKind(invoice.kind);
   const issued = isIssued(invoice);
   const issue = invoice.issue;
   const ruleName = issue?.tax_rule_name ?? null;
-  const purchase = notePurchaseOf(invoice);
   return (
     <LabeledValueList>
       <LabeledValue label={DETAIL_TEXTS.accessKey} value={<AccessKey value={invoice.access_key} />} />
@@ -249,29 +200,14 @@ export function InvoiceFacts({
       ) : null}
       <LabeledValue label={DETAIL_TEXTS.operation} value={
           <span id={LINK_VALUE_ID} tabIndex={-1} className="outline-none">
-            {purchase ? (
-              <NotePurchaseText purchase={purchase} />
-            ) : operationTarget(invoice) || invoice.direction !== "received" ? (
+            {operationTarget(invoice) || invoice.direction !== "received" ? (
             <OperationText target={operationTarget(invoice)} />
             ) : (
               <NoOperationBadge />
             )}
-            {linkNote}
           </span>
         }
-        action={onLinkTicket ? <LinkTicketButton onClick={onLinkTicket} /> : undefined}
       />
-      {invoice.ticket || onTieTicket ? (
-        <LabeledValue
-          label={DETAIL_TEXTS.ticket}
-          value={
-            <span id={TICKET_VALUE_ID} tabIndex={-1} className="outline-none">
-              {invoice.ticket ? <TicketText ticket={invoice.ticket} /> : <EmptyValue />}
-            </span>
-          }
-          action={onTieTicket && !invoice.ticket ? <LinkTicketButton onClick={onTieTicket} /> : undefined}
-        />
-      ) : null}
     </LabeledValueList>
   );
 }

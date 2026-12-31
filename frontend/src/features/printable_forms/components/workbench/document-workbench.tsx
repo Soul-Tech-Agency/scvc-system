@@ -81,7 +81,7 @@ export const EDITOR_TEXTS = {
   moreActions: "Mais ações do modelo",
   copy: "Copiar modelo",
   discard: "Descartar rascunho",
-  remove: "Remover modelo",
+  remove: "Excluir modelo",
   publish: "Publicar",
   publishing: "Publicando…",
   publishTitle: (n: number, name: string) => `Publicar a versão ${n} de ${name}?`,

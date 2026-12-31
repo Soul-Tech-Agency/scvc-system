@@ -111,7 +111,7 @@ async fn a_request_round_trips_with_every_part(pool: PgPool) {
         .unwrap();
 
     repository
-        .save(&request, &action(&kit.owner(), request.id()))
+        .save(&request, &action(&kit.owner(), request.id()), &[])
         .await
         .unwrap();
     let found = repository
@@ -156,7 +156,7 @@ async fn a_stale_version_writes_nothing(pool: PgPool) {
     let mut first = request.clone();
     first.cancel(Some("Não precisa"), Utc::now()).unwrap();
     repository
-        .save(&first, &action(&kit.owner(), first.id()))
+        .save(&first, &action(&kit.owner(), first.id()), &[])
         .await
         .unwrap();
     let mut stale = request.clone();
@@ -171,7 +171,7 @@ async fn a_stale_version_writes_nothing(pool: PgPool) {
         .unwrap();
 
     let result = repository
-        .save(&stale, &action(&kit.owner(), stale.id()))
+        .save(&stale, &action(&kit.owner(), stale.id()), &[])
         .await;
 
     assert!(matches!(result, Err(RepositoryError::Conflict(_))));
@@ -1033,7 +1033,7 @@ async fn a_conflict_while_recording_an_event_leaves_it_to_be_delivered_again(poo
     let mut moved_on = request.clone();
     moved_on.cancel(Some("Não precisa"), Utc::now()).unwrap();
     repository
-        .save(&moved_on, &action(&kit.owner(), request.id()))
+        .save(&moved_on, &action(&kit.owner(), request.id()), &[])
         .await
         .unwrap();
 
@@ -1088,7 +1088,7 @@ async fn a_request_saved_under_another_company_changes_nothing(pool: PgPool) {
     .unwrap();
 
     let result = repository
-        .save(&hijacked, &action(&other.owner(), request.id()))
+        .save(&hijacked, &action(&other.owner(), request.id()), &[])
         .await;
 
     assert!(matches!(result, Err(RepositoryError::Conflict(_))));
@@ -1200,7 +1200,7 @@ async fn the_quote_details_and_the_mark_round_trip_and_clear(pool: PgPool) {
         )
         .unwrap();
     repository
-        .save(&found, &action(&kit.owner(), found.id()))
+        .save(&found, &action(&kit.owner(), found.id()), &[])
         .await
         .unwrap();
     let cleared = repository
@@ -1223,7 +1223,7 @@ async fn removing_the_marked_quote_deletes_its_mark_before_the_quote(pool: PgPoo
 
     request.remove_quote(marked).unwrap();
     repository
-        .save(&request, &action(&kit.owner(), request.id()))
+        .save(&request, &action(&kit.owner(), request.id()), &[])
         .await
         .unwrap();
 
@@ -1283,7 +1283,7 @@ async fn saving_a_request_keeps_the_task_the_database_has(pool: PgPool) {
 
     request.unmark().unwrap();
     repository
-        .save(&request, &action(&kit.owner(), request.id()))
+        .save(&request, &action(&kit.owner(), request.id()), &[])
         .await
         .unwrap();
 

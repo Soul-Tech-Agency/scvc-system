@@ -58,6 +58,7 @@ describe("HarvestRecordsPage", () => {
     const ticket = {
       grain_merchant_id: "01960000-0000-7000-8000-0000000000c1",
       grain_merchant_name: "Cerealista Boa Safra",
+      id: "01960000-0000-7000-8000-0000000000c2",
       code: "48213",
       weighed_on: "2026-04-02",
       net_grams: 18_000_000,

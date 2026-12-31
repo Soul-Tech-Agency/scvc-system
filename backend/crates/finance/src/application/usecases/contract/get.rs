@@ -1,8 +1,8 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::detail_label_ids;
 use super::figures::{ContractView, owe, view};
-use super::{detail_label_ids, find_even_removed};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 
 pub struct GetContractRequest {
@@ -34,8 +34,12 @@ impl GetContractUseCase {
     ) -> Result<GetContractResponse, UseCaseError> {
         actor.require("contract:read")?;
 
-        let contract =
-            find_even_removed(&self.repositories, actor.company_id(), request.id).await?;
+        let contract = self
+            .repositories
+            .contracts
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("contract"))?;
         let mut view = view(&self.repositories, actor.company_id(), contract).await?;
         owe(&self.repositories, actor, std::slice::from_mut(&mut view)).await?;
         let labels = load_labels(
@@ -53,11 +57,7 @@ impl GetContractUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::repositories::traits::contract_repository::RemovalNote;
-    use crate::application::usecases::contract::remove::{
-        RemoveContractRequest, RemoveContractUseCase,
-    };
-    use crate::application::usecases::fixtures::{Kit, owner, sacks};
+    use crate::application::usecases::fixtures::{Kit, sacks};
     use crate::application::usecases::quality_standard::testing::{
         seed_contract_items, soybean_standard,
     };
@@ -158,53 +158,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_removed_contract_is_read_in_its_company_with_who_removed_it_and_why() {
-        let kit = Kit::new();
-        let sale = kit.contract(
-            ContractKind::Sale,
-            500,
-            Pricing::Fixed(6_500),
-            PaymentModality::OnDelivery,
-            None,
-            None,
-        );
-        let remover = kit.member(&["contract:delete"]);
-        let remover_id = remover.user_id().unwrap();
-        kit.members.set(kit.company_id, remover_id, "Maria");
-        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &remover,
-                RemoveContractRequest {
-                    id: sale.id(),
-                    reason: Some("Digitado duas vezes".to_string()),
-                },
-            )
-            .await
-            .unwrap();
-        let usecase = GetContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
-        let id = sale.id();
-
-        let read = usecase
-            .handle(&kit.member(&["contract:read"]), GetContractRequest { id })
-            .await
-            .unwrap();
-        let other = usecase
-            .handle(&owner(Uuid::now_v7()), GetContractRequest { id })
-            .await;
-
-        assert!(read.data.contract.is_removed());
-        assert_eq!(
-            read.data.removal,
-            Some(RemovalNote {
-                by: Some(remover_id),
-                reason: Some("Digitado duas vezes".to_string()),
-            })
-        );
-        assert_eq!(read.labels.member(remover_id), Some("Maria"));
-        assert!(matches!(other, Err(UseCaseError::NotFound("contract"))));
-    }
-
-    #[tokio::test]
     async fn another_company_is_not_found_and_reading_needs_permission() {
         let kit = Kit::new();
         let other = Kit::new().contract(
@@ -262,7 +215,6 @@ mod tests {
                     gross: None,
                     alternate: None,
                     withheld: 0,
-                    load: None,
                 },
             )
             .unwrap()

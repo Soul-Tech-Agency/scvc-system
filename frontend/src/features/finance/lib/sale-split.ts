@@ -46,19 +46,6 @@ export function saleParts(sale: PartFields): SaleAllocation[] {
   return [...sale.allocations].sort((a, b) => a.position - b.position);
 }
 
-export function keptDueDate(
-  sale: PartFields & Pick<Sale, "contract_id" | "title_next_due_on">,
-  contracts: readonly (string | null)[],
-): string | null {
-  if (sale.contract_id === null && sale.title_next_due_on) return sale.title_next_due_on;
-  const [date, ...others] = new Set(
-    sale.allocations
-      .filter((part) => !contracts.includes(part.contract_id))
-      .flatMap((part) => part.title_next_due_on ?? []),
-  );
-  return others.length === 0 ? (date ?? null) : null;
-}
-
 export function isSplitSale(sale: { contract_id: string | null; allocations?: readonly unknown[] }): boolean {
   return sale.contract_id === null && (sale.allocations?.length ?? 0) > 0;
 }
@@ -165,7 +152,7 @@ export function restFor(lines: readonly SplitLine[], index: number, total: numbe
 export type SplitStart = { lines: SplitLine[]; focus: number | null; suggested: boolean };
 
 export function startingLines(
-  sale: Pick<Sale, "allocations" | "quantity" | "status" | "contract_id">,
+  sale: Pick<Sale, "allocations" | "quantity">,
   suggestion: AllocationSuggestion,
   contractId: string | null,
 ): SplitStart {
@@ -180,8 +167,7 @@ export function startingLines(
       suggested: false,
     };
   }
-  const pricedAlone = sale.contract_id === null && sale.status === "priced";
-  if (lines.length > 0 || pricedAlone) return { lines, focus: null, suggested: false };
+  if (lines.length > 0) return { lines, focus: null, suggested: false };
   if (suggestion.lines.length > 0) {
     return {
       lines: suggestion.lines.map((line) => ({ contract: line.contract_id, quantity: line.quantity })),
@@ -286,18 +272,9 @@ function capitalized(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
-function instalmentsLost(
-  { title_installments_count: count }: Pick<Sale, "title_installments_count">,
-  remade = true,
-): string {
-  if (count === null || count < 2) return "";
-  const after = remade ? ": a nova vem em uma só e pode ser dividida de novo na página da conta" : ", que deixam de existir";
-  return ` Estava em ${formatCount(count)} parcelas${after}.`;
-}
-
 function removedText(part: SaleAllocation): string {
   const name = contractNamed(partName(part));
-  if (part.title_id) return `A conta do ${name} é estornada.${instalmentsLost(part, false)}`;
+  if (part.title_id) return `A conta do ${name} é estornada.`;
   if (part.contract_pricing === "to_be_fixed" && (part.value ?? 0) > 0) {
     return `${capitalized(name)} sai da divisão: ${formatMoney(part.value)} saem das contas das fixações.`;
   }
@@ -322,8 +299,7 @@ function remainderChange(draft: SplitDraft, sale: Sale): string[] {
       : [];
   if (titled) {
     const before = `A conta da parte sem contrato, de ${formatMoney(sale.title_amount)}, é estornada`;
-    const after = next === null ? "" : ` e feita de novo, de ${next}`;
-    return [`${before}${after}.${instalmentsLost(sale, next !== null)}`, ...lost];
+    return [next === null ? `${before}.` : `${before} e feita de novo, de ${next}.`, ...lost];
   }
   return next === null ? lost : [`1 conta a receber da parte sem contrato, de ${next}.`];
 }
@@ -354,9 +330,7 @@ export function splitChanges(draft: SplitDraft, sale: Sale, candidates: readonly
     texts.push("As linhas a fixar entram nas contas das fixações do contrato.");
   }
   for (const { part, changed } of rows) {
-    if (part?.title_id && changed) {
-      texts.push(`A conta da linha do ${contractNamed(partName(part))} é refeita.${instalmentsLost(part)}`);
-    }
+    if (part?.title_id && changed) texts.push(`A conta da linha do ${contractNamed(partName(part))} é refeita.`);
   }
   for (const part of removed) {
     texts.push(removedText(part));
@@ -397,28 +371,22 @@ export function splitRedoQuestion(changes: readonly string[]): SplitQuestion {
   };
 }
 
-export type SplitEnding = {
-  buyer: string | null;
-  seesCommissions: boolean;
-  price?: number | null;
-  due?: string | null;
-  contract?: string | null;
-};
+export type SplitEnding = { buyer: string | null; seesCommissions: boolean; price?: number | null; contract?: string | null };
 
 function undoneText(part: SaleAllocation): string {
   const texts = [`${capitalized(contractNamed(partName(part)))}, ${kgAndSacks(part.quantity)}`];
-  if (part.commission) texts.push("a comissão do corretor é estornada");
   if (part.title_id) texts.push(`a conta de ${formatMoney(part.title_amount)} é estornada`);
+  if (part.commission) texts.push("a comissão do corretor é estornada");
   if (part.contract_pricing === "to_be_fixed" && (part.value ?? 0) > 0) {
     texts.push(`${formatMoney(part.value)} saem das contas das fixações`);
   }
-  return `${texts.join("; ")}.${instalmentsLost(part, false)}`;
+  return `${texts.join("; ")}.`;
 }
 
 function remainderUndoneText(sale: Sale): string[] {
   if (!sale.title_id || !isSplitSale(sale)) return [];
   return [
-    `Parte sem contrato, ${kgAndSacks(sale.unallocated_quantity)}; a conta de ${formatMoney(sale.title_amount)} é estornada.${instalmentsLost(sale, false)}`,
+    `Parte sem contrato, ${kgAndSacks(sale.unallocated_quantity)}; a conta de ${formatMoney(sale.title_amount)} é estornada.`,
   ];
 }
 
@@ -432,22 +400,19 @@ export function splitEndingQuestion(sale: Sale, ending: SplitEnding): SplitQuest
         "Trocar o comprador refaz as contas e as comissões das partes desta venda. Confirme para continuar.",
         ...remade.map(
           (part) =>
-            `Conta de ${formatMoney(part.title_amount)} do ${contractNamed(partName(part))}: estornada e feita de novo para ${who}.${instalmentsLost(part)}`,
+            `Conta de ${formatMoney(part.title_amount)} do ${contractNamed(partName(part))}: estornada e feita de novo para ${who}.`,
         ),
         ...(sale.title_id && isSplitSale(sale)
-          ? [
-              `Conta de ${formatMoney(sale.title_amount)} da parte sem contrato: estornada e feita de novo para ${who}.${instalmentsLost(sale)}`,
-            ]
+          ? [`Conta de ${formatMoney(sale.title_amount)} da parte sem contrato: estornada e feita de novo para ${who}.`]
           : []),
         "A divisão entre contratos fica como está.",
       ],
       confirmLabel: "Trocar o comprador",
     };
   }
-  const due = ending.due ? `, vencendo em ${formatCalendarDate(ending.due)}` : "";
   const after =
     ending.price != null
-      ? `Depois: uma conta a receber de ${formatMoney(valueOf(sale.quantity, ending.price))} para ${who}, com o preço digitado para o ticket todo${due}.`
+      ? `Depois: uma conta a receber de ${formatMoney(valueOf(sale.quantity, ending.price))} para ${who}, com o preço digitado para o ticket todo, em ${formatCalendarDate(sale.sold_on)}.`
       : `Depois: o ticket todo, ${kgAndSacks(sale.quantity)}, vai para o contrato escolhido, com o preço e o vencimento dele.`;
   return {
     title: "Desfazer a divisão desta venda?",

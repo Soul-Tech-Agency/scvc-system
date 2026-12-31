@@ -594,7 +594,7 @@ async fn the_key_of_a_transaction_removed_since_is_refused(pool: PgPool) {
             Method::DELETE,
             "/transactions",
             &saved["data"]["id"],
-            json!({ "reason": "Lançada em duplicidade." }),
+            Value::Null,
         )
         .await;
 
@@ -752,7 +752,7 @@ async fn the_key_of_a_transfer_removed_since_by_either_side_is_refused(pool: PgP
                 Method::DELETE,
                 "/transactions",
                 &saved["data"][side]["id"],
-                json!({ "reason": "Lançada em duplicidade." }),
+                Value::Null,
             )
             .await;
 

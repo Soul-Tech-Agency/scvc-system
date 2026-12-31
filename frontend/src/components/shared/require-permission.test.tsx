@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import {
   ActiveCompanyProvider,
   useCan,
-  useCanAll,
   useCanAny,
   type ActiveCompany,
 } from "@/lib/account/active-company-context";
@@ -83,7 +82,7 @@ describe("RequirePermission", () => {
   });
 });
 
-describe("useCan, useCanAny and useCanAll", () => {
+describe("useCan and useCanAny", () => {
   it("answer by the active company's membership", () => {
     expect(renderHook(() => useCan("partner:read"), { wrapper: clerk }).result.current).toBe(true);
     expect(renderHook(() => useCan("partner:delete"), { wrapper: clerk }).result.current).toBe(false);
@@ -92,10 +91,5 @@ describe("useCan, useCanAny and useCanAll", () => {
         .current,
     ).toBe(true);
     expect(renderHook(() => useCanAny([]), { wrapper: owner }).result.current).toBe(false);
-    expect(renderHook(() => useCanAll(["partner:read"]), { wrapper: clerk }).result.current).toBe(true);
-    expect(
-      renderHook(() => useCanAll(["partner:read", "partner:delete"]), { wrapper: clerk }).result.current,
-    ).toBe(false);
-    expect(renderHook(() => useCanAll(["partner:delete"]), { wrapper: owner }).result.current).toBe(true);
   });
 });

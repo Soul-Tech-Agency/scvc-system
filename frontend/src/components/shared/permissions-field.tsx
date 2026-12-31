@@ -15,7 +15,6 @@ import {
   NOT_CONFIGURED_HELP,
   PERMISSION_ACTIONS,
   RESOURCE_LABELS,
-  ROWLESS_RESOURCES,
   actionLabel,
   extraPermission,
   impliedLockText,
@@ -66,7 +65,6 @@ export function permissionRows(
   for (const code of catalog) {
     const parsed = parsePermission(code);
     if (!parsed || isOwnerGrantedPermission(code) || excludeResources.includes(parsed.resource)) continue;
-    if (ROWLESS_RESOURCES.has(parsed.resource)) continue;
     const actions = byResource.get(parsed.resource) ?? new Set<PermissionAction>();
     actions.add(parsed.action);
     byResource.set(parsed.resource, actions);
@@ -87,7 +85,6 @@ export type PermissionsFieldProps = {
   value: readonly string[];
   onChange: (value: string[]) => void;
   grantable?: readonly string[] | "all";
-  notGrantableReasons?: Readonly<Partial<Record<string, string>>>;
   implied?: ImpliedPermissions;
   notConfigured?: readonly string[];
   excludeResources?: readonly string[];
@@ -108,7 +105,6 @@ export function PermissionsField({
   value,
   onChange,
   grantable = "all",
-  notGrantableReasons = {},
   implied: impliedMap = {},
   notConfigured = [],
   excludeResources = [],
@@ -156,11 +152,8 @@ export function PermissionsField({
           .flatMap((row) => [...row.actions].map((action) => permissionCode(row.resource, action)))
           .filter((code) => !grantable.includes(code));
   const limits = [
-    notGrantable.some((code) => !FISCAL_OWNER_GRANTED.includes(code) && !notGrantableReasons[code])
-      ? NOT_GRANTABLE_HELP
-      : null,
+    notGrantable.some((code) => !FISCAL_OWNER_GRANTED.includes(code)) ? NOT_GRANTABLE_HELP : null,
     notGrantable.some((code) => FISCAL_OWNER_GRANTED.includes(code)) ? FISCAL_OWNER_ONLY_HELP : null,
-    ...notGrantable.map((code) => notGrantableReasons[code] ?? null),
   ].filter((text) => text !== null);
 
   const extraCodes = (resource?: string) =>
@@ -273,8 +266,7 @@ export function PermissionsField({
           <span className="inline-flex">{checkbox}</span>
         </TooltipTrigger>
         <TooltipContent>
-          {notGrantableReasons[code] ??
-            (FISCAL_OWNER_GRANTED.includes(code) ? SHARED_ACCOUNT_USE_OWNER_ONLY : NOT_GRANTABLE_HELP)}
+          {FISCAL_OWNER_GRANTED.includes(code) ? SHARED_ACCOUNT_USE_OWNER_ONLY : NOT_GRANTABLE_HELP}
         </TooltipContent>
       </Tooltip>
     );

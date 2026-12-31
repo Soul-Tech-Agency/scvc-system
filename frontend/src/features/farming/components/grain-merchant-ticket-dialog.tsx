@@ -37,9 +37,8 @@ export const TICKET_DIALOG_TEXTS = {
   until: "até",
   loading: "Carregando os tickets…",
   notLinked: "Nenhuma cerealista está vinculada a esta fazenda.",
-  forbidden: "Você não tem permissão para ver os tickets desta cerealista. Peça ao dono da cerealista, ou preencha a colheita à mão.",
+  forbidden: "Você não tem permissão para ver os tickets desta cerealista.",
   partnerRemoved: "O cadastro da fazenda nesta cerealista foi removido.",
-  documentMismatch: "O cadastro da fazenda nesta cerealista está com outro documento.",
   empty: "Nenhum ticket neste período.",
   more: "Mostramos só os 100 mais novos. Diminua o período para ver os outros.",
   used: "Já está em outra colheita",
@@ -72,13 +71,11 @@ function MerchantSection({
       ? TICKET_DIALOG_TEXTS.forbidden
       : merchant.access === "partner_removed"
         ? TICKET_DIALOG_TEXTS.partnerRemoved
-        : merchant.access === "document_mismatch"
-          ? TICKET_DIALOG_TEXTS.documentMismatch
-          : merchant.tickets.length === 0
-            ? TICKET_DIALOG_TEXTS.empty
-            : merchant.more
-              ? TICKET_DIALOG_TEXTS.more
-              : null;
+        : merchant.tickets.length === 0
+          ? TICKET_DIALOG_TEXTS.empty
+          : merchant.more
+            ? TICKET_DIALOG_TEXTS.more
+            : null;
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <h3 id={headingId} className="font-semibold wrap-anywhere">

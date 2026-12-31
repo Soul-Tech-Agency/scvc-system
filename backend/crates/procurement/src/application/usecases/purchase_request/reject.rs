@@ -2,9 +2,10 @@ use chrono::Utc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::change_action;
+use super::{change_action, decision_notice};
 use crate::application::usecases::{Labels, Ports, Repositories, find_for_change, labels};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
+use crate::enterprise::value_objects::approval::ApprovalDecision;
 
 pub struct RejectPurchaseRequestRequest {
     pub id: Uuid,
@@ -41,11 +42,20 @@ impl RejectPurchaseRequestUseCase {
         let mut purchase_request =
             find_for_change(&self.repositories, actor, request.id, request.version).await?;
         let before = purchase_request.clone();
-        purchase_request.reject(request.note.as_deref(), decided_by, Utc::now())?;
+        let choice = purchase_request.reject(request.note.as_deref(), decided_by, Utc::now())?;
+        let events = decision_notice(
+            &self.ports,
+            actor,
+            &purchase_request,
+            &choice,
+            ApprovalDecision::Rejected,
+            decided_by,
+        )
+        .await?;
         let action = change_action(actor, "reject", &before, &purchase_request);
         self.repositories
             .requests
-            .save(&purchase_request, &action)
+            .save(&purchase_request, &action, &events)
             .await?;
         purchase_request.saved();
 
@@ -60,9 +70,10 @@ impl RejectPurchaseRequestUseCase {
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
+    use shared_kernel::events::PurchaseApprovalDecided;
 
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, year};
     use crate::enterprise::value_objects::request_status::PurchaseRequestStatus;
 
     fn usecase(kit: &Kit) -> RejectPurchaseRequestUseCase {
@@ -78,9 +89,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejecting_clears_the_choice_and_keeps_the_decision() {
+    async fn rejecting_keeps_the_decision_and_tells_whoever_chose() {
         let kit = Kit::new();
-        let (stored, _) = kit.awaiting(Some(Uuid::now_v7()));
+        let ana = Uuid::now_v7();
+        let (stored, _) = kit.awaiting(Some(ana));
 
         let response = usecase(&kit)
             .handle(&kit.owner(), reject(stored.id(), Some("Compre na Loja B")))
@@ -96,6 +108,13 @@ mod tests {
         assert_eq!(approval.note(), Some("Compre na Loja B"));
         assert_eq!(approval.decided_by(), kit.owner_id);
         assert_eq!(response.labels.user(kit.owner_id), Some("Magno"));
+        let notice: PurchaseApprovalDecided = kit.store.events()[0].decode().unwrap();
+        assert_eq!(notice.decision, "rejected");
+        assert_eq!(notice.recipient_id, ana);
+        assert_eq!(notice.decided_by, kit.owner_id);
+        assert_eq!(notice.note.as_deref(), Some("Compre na Loja B"));
+        assert_eq!(notice.number, format!("012/{}", year()));
+        assert_eq!(notice.company_name, "Fazenda Boa Vista");
     }
 
     #[tokio::test]
@@ -217,7 +236,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn whoever_chose_may_reject_his_own_choice() {
+    async fn rejecting_ones_own_choice_tells_nobody() {
         let kit = Kit::new();
         let (stored, _) = kit.awaiting(Some(kit.owner_id));
 
@@ -228,6 +247,20 @@ mod tests {
             .data;
 
         assert_eq!(rejected.status(), PurchaseRequestStatus::Rejected);
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_choice_without_a_user_tells_nobody() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(None);
+
+        usecase(&kit)
+            .handle(&kit.owner(), reject(stored.id(), None))
+            .await
+            .unwrap();
+
+        assert!(kit.store.events().is_empty());
     }
 
     #[tokio::test]
@@ -269,6 +302,28 @@ mod tests {
                 ..
             }))
         ));
-        assert!(kit.store.actions().is_empty());
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn without_the_company_name_the_decision_is_saved_and_nobody_is_told() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(Some(Uuid::now_v7()));
+        let ports = Ports {
+            companies: std::sync::Arc::new(
+                crate::application::ports::fakes::company_directory::FakeCompanyDirectory::default(
+                ),
+            ),
+            ..kit.ports.clone()
+        };
+
+        let rejected = RejectPurchaseRequestUseCase::new(kit.repositories.clone(), ports)
+            .handle(&kit.owner(), reject(stored.id(), None))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(rejected.status(), PurchaseRequestStatus::Rejected);
+        assert!(kit.store.events().is_empty());
     }
 }

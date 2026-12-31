@@ -9,7 +9,6 @@ use super::{InvoiceLabels, LabelSources, load_labels};
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
 use crate::enterprise::entities::invoice::Invoice;
@@ -30,7 +29,6 @@ pub struct GetInvoiceUseCase {
     finance: Arc<dyn FinanceDirectory>,
     partners: Arc<dyn PartnerDirectory>,
     members: Arc<dyn MemberDirectory>,
-    tickets: Arc<dyn TicketDirectory>,
     retention_purge: bool,
 }
 
@@ -41,7 +39,6 @@ impl GetInvoiceUseCase {
         finance: Arc<dyn FinanceDirectory>,
         partners: Arc<dyn PartnerDirectory>,
         members: Arc<dyn MemberDirectory>,
-        tickets: Arc<dyn TicketDirectory>,
         retention_purge: bool,
     ) -> Self {
         Self {
@@ -50,7 +47,6 @@ impl GetInvoiceUseCase {
             finance,
             partners,
             members,
-            tickets,
             retention_purge,
         }
     }
@@ -85,7 +81,6 @@ impl GetInvoiceUseCase {
                 finance: self.finance.as_ref(),
                 partners: self.partners.as_ref(),
                 members: self.members.as_ref(),
-                tickets: self.tickets.as_ref(),
                 retention_purge: self.retention_purge,
             },
             actor,
@@ -108,7 +103,6 @@ mod tests {
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-    use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
     use crate::application::usecases::fixtures::{member, received};
@@ -122,15 +116,13 @@ mod tests {
             Arc::new(FakeFinanceDirectory::default()),
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeMemberDirectory::default()),
-            Arc::new(FakeTicketDirectory::default()),
             false,
         )
     }
 
     #[tokio::test]
     async fn an_issued_note_comes_with_its_answers_rule_and_buyer_names() {
-        let ids = ids();
-        let world = world(ids, |_| Options::default());
+        let world = world(ids(), |_| Options::default());
         let issued = crate::application::usecases::invoice::issue::IssueInvoiceUseCase::new(
             world.deps.clone(),
         )
@@ -153,7 +145,6 @@ mod tests {
             world.deps.finance.clone(),
             world.deps.partners.clone(),
             Arc::new(FakeMemberDirectory::default()),
-            world.deps.tickets.clone(),
             false,
         )
         .handle(
@@ -168,7 +159,6 @@ mod tests {
             response.labels.recipient(&response.data),
             Some("João da Silva")
         );
-        assert_eq!(response.labels.recipient_id(&response.data), Some(ids.2));
         assert!(response.labels.tax_rule(&response.data).is_some());
         assert!(
             response
@@ -212,7 +202,6 @@ mod tests {
             world.deps.finance.clone(),
             world.deps.partners.clone(),
             Arc::new(FakeMemberDirectory::default()),
-            world.deps.tickets.clone(),
             false,
         );
         let download = DownloadInvoiceUseCase::new(
@@ -302,15 +291,11 @@ mod tests {
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory as Partners;
     use crate::application::ports::finance_directory::{OperationRef, TitleKind, TitleRef};
     use crate::application::ports::partner_directory::PartnerRef;
-    use crate::application::ports::ticket_directory::WeighedTicket;
-    use crate::application::repositories::traits::invoice_repository::{
-        NoteTicket, ReceivedDetails,
-    };
+    use crate::application::repositories::traits::invoice_repository::ReceivedDetails;
     use crate::application::usecases::fixtures::{
         FARMER_CPF, date, document, owner, received_data,
     };
     use crate::application::usecases::invoice::detail::{Duplicatas, Protocol, TitleView};
-    use crate::application::usecases::invoice::ticket::TicketView;
     use crate::enterprise::value_objects::invoice::{InvoiceOperation, OperationKind};
 
     fn details(kept_by: Option<Uuid>) -> ReceivedDetails {
@@ -358,7 +343,6 @@ mod tests {
         finance: FakeFinanceDirectory,
         partners: Partners,
         members: FakeMemberDirectory,
-        tickets: FakeTicketDirectory,
         retention_purge: bool,
     }
 
@@ -369,7 +353,6 @@ mod tests {
                 finance: FakeFinanceDirectory::default(),
                 partners: Partners::default(),
                 members: FakeMemberDirectory::default(),
-                tickets: FakeTicketDirectory::default(),
                 retention_purge: false,
             }
         }
@@ -381,83 +364,9 @@ mod tests {
                 Arc::new(self.finance),
                 Arc::new(self.partners),
                 Arc::new(self.members),
-                Arc::new(self.tickets),
                 self.retention_purge,
             )
         }
-    }
-
-    /// A note tied to the ticket "48213", read with these permissions.
-    async fn ticket_shown(
-        granted: &[&str],
-        weighed: impl FnOnce(NoteTicket) -> Option<WeighedTicket>,
-    ) -> Option<TicketView> {
-        let company_id = Uuid::now_v7();
-        let note = received(company_id, None);
-        let tied = NoteTicket {
-            id: Uuid::nil(),
-            code: "48213".to_string(),
-        };
-        let mut setup = Setup::new(
-            FakeInvoiceRepository::with(vec![note.clone()]).with_ticket(note.id(), tied.clone()),
-        );
-        if let Some(ticket) = weighed(tied) {
-            setup.tickets = FakeTicketDirectory::default().with_weighed(company_id, ticket);
-        }
-        setup
-            .usecase()
-            .handle(
-                &member(company_id, granted),
-                GetInvoiceRequest { id: note.id() },
-            )
-            .await
-            .unwrap()
-            .detail
-            .ticket
-    }
-
-    #[tokio::test]
-    async fn a_corrected_ticket_is_shown_as_it_is_now_and_only_to_who_reads_tickets() {
-        let corrected = |tied: NoteTicket| {
-            Some(WeighedTicket {
-                id: tied.id,
-                code: "48231".to_string(),
-                inbound: true,
-                weighed_at: Utc.with_ymd_and_hms(2026, 10, 28, 12, 0, 0).unwrap(),
-                final_weight_grams: Some(29_650_000),
-            })
-        };
-
-        let shown = ticket_shown(&["invoice:read", "ticket:read"], corrected).await;
-        let hidden = ticket_shown(&["invoice:read"], corrected).await;
-
-        assert_eq!(
-            shown,
-            Some(TicketView {
-                id: Uuid::nil(),
-                code: "48231".to_string(),
-                day: Some(date("2026-10-28")),
-                weight_grams: Some(29_650_000),
-                removed: false,
-            })
-        );
-        assert_eq!(hidden, None);
-    }
-
-    #[tokio::test]
-    async fn a_removed_ticket_stays_marked() {
-        let shown = ticket_shown(&["invoice:read", "ticket:read"], |_| None).await;
-
-        assert_eq!(
-            shown,
-            Some(TicketView {
-                id: Uuid::nil(),
-                code: "48213".to_string(),
-                day: None,
-                weight_grams: None,
-                removed: true,
-            })
-        );
     }
 
     #[tokio::test]
@@ -558,7 +467,6 @@ mod tests {
         let company_id = Uuid::now_v7();
         let old = received(company_id, None);
         let kept = received(company_id, None);
-        let bill = title(false);
         let mut setup = Setup::new(
             FakeInvoiceRepository::with(vec![old.clone(), kept.clone()])
                 .with_details(kept.id(), details(Some(Uuid::now_v7()))),
@@ -566,7 +474,7 @@ mod tests {
         setup.finance = FakeFinanceDirectory::default().with_title_from_note(
             company_id,
             old.id(),
-            bill.clone(),
+            title(false),
         );
         let usecase = setup.usecase();
         let actor = owner(company_id);
@@ -590,7 +498,7 @@ mod tests {
                 total: None
             })
         );
-        assert_eq!(old_detail.title, Some(TitleView::Visible(bill)));
+        assert_eq!(old_detail.title, None);
         assert_eq!(old_detail.protocol, None);
         assert_eq!(old_detail.signature_kept_by, None);
         assert!(kept_detail.signature_kept_by.is_some());
@@ -627,11 +535,8 @@ mod tests {
             setup.partners = Partners::default().with_ref(company_id, partner.clone());
             setup.usecase()
         };
-        let updater = member(
-            company_id,
-            &["invoice:read", "invoice:update", "purchase:read"],
-        );
-        let reader = member(company_id, &["invoice:read", "purchase:read"]);
+        let updater = member(company_id, &["invoice:read", "invoice:update"]);
+        let reader = member(company_id, &["invoice:read"]);
         let request = || GetInvoiceRequest { id: note.id() };
 
         let suggested = build(None)
@@ -657,76 +562,6 @@ mod tests {
         assert_eq!(to_reader.link_suggestion, None);
         assert_eq!(two_open.link_suggestion, None);
         assert_eq!(one_open.link_suggestion, Some(purchase));
-    }
-
-    #[tokio::test]
-    async fn a_note_that_made_a_bill_suggests_nothing() {
-        let company_id = Uuid::now_v7();
-        let partner_id = Uuid::now_v7();
-        let note = received(company_id, None);
-        let suggested = async |bill: Option<TitleRef>| {
-            let mut setup = Setup::new(
-                FakeInvoiceRepository::with(vec![note.clone()])
-                    .with_details(note.id(), details(None)),
-            );
-            setup.finance = FakeFinanceDirectory::default().with_candidate(
-                company_id,
-                partner_id,
-                2_196_000,
-                operation(OperationKind::Purchase),
-                false,
-            );
-            if let Some(bill) = bill {
-                setup.finance = setup
-                    .finance
-                    .with_title_from_note(company_id, note.id(), bill);
-            }
-            setup.partners = Partners::default().with_ref(
-                company_id,
-                PartnerRef {
-                    id: partner_id,
-                    name: "João da Silva".to_string(),
-                    document: document(FARMER_CPF),
-                    removed: false,
-                },
-            );
-            setup
-                .usecase()
-                .handle(&owner(company_id), GetInvoiceRequest { id: note.id() })
-                .await
-                .unwrap()
-                .detail
-                .link_suggestion
-        };
-
-        assert!(suggested(None).await.is_some());
-        assert_eq!(suggested(Some(title(false))).await, None);
-    }
-
-    #[tokio::test]
-    async fn a_failed_search_shows_the_note_without_a_suggestion() {
-        let company_id = Uuid::now_v7();
-        let note = received(company_id, None);
-        let mut setup = Setup::new(FakeInvoiceRepository::with(vec![note.clone()]));
-        setup.finance = FakeFinanceDirectory::failing_to_match();
-        setup.partners = Partners::default().with_ref(
-            company_id,
-            PartnerRef {
-                id: Uuid::now_v7(),
-                name: "João da Silva".to_string(),
-                document: document(FARMER_CPF),
-                removed: false,
-            },
-        );
-
-        let shown = setup
-            .usecase()
-            .handle(&owner(company_id), GetInvoiceRequest { id: note.id() })
-            .await
-            .unwrap();
-
-        assert_eq!(shown.data.id(), note.id());
-        assert_eq!(shown.detail.link_suggestion, None);
     }
 
     #[tokio::test]

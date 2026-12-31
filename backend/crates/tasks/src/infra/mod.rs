@@ -5,26 +5,18 @@ pub mod http;
 use std::sync::Arc;
 
 use shared_kernel::storage::UploadPrecheck;
-use shared_kernel::{Caller, RunFailures, UseCaseError};
 use sqlx::PgPool;
-use uuid::Uuid;
 
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::usecases::labels::Lookups;
-use crate::application::usecases::routine_run::create_due::{
-    CreateRoutineRunsRequest, CreateRoutineRunsUseCase,
-};
 use crate::application::usecases::task_file::precheck::TaskFilePrecheck;
 use crate::infra::database::area_repository::PgAreaRepository;
 use crate::infra::database::attachment_repository::PgAttachmentRepository;
-use crate::infra::database::routine_repository::PgRoutineRepository;
-use crate::infra::database::routine_run_repository::PgRoutineRunRepository;
 use crate::infra::database::sector_repository::PgSectorRepository;
 use crate::infra::database::task_file_repository::PgTaskFileRepository;
 use crate::infra::database::task_repository::PgTaskRepository;
 use crate::infra::database::task_step_repository::PgTaskStepRepository;
-use crate::infra::database::unit_of_work::PgUnitOfWork;
 
 fn lookups(
     pool: &PgPool,
@@ -37,28 +29,9 @@ fn lookups(
         tasks: Arc::new(PgTaskRepository::new(pool.clone())),
         attachments: Arc::new(PgAttachmentRepository::new(pool.clone())),
         steps: Arc::new(PgTaskStepRepository::new(pool.clone())),
-        routines: Arc::new(PgRoutineRepository::new(pool.clone())),
-        runs: Arc::new(PgRoutineRunRepository::new(pool.clone())),
         members,
         employees,
     }
-}
-
-/// Makes the runs due and not made yet of every company's routines, and answers how many.
-pub async fn create_routine_runs(
-    pool: PgPool,
-    request_id: Option<Uuid>,
-) -> Result<usize, UseCaseError> {
-    let usecase = CreateRoutineRunsUseCase::new(
-        Arc::new(PgRoutineRepository::new(pool.clone())),
-        Arc::new(PgRoutineRunRepository::new(pool.clone())),
-        Arc::new(PgUnitOfWork::new(pool)),
-    );
-    let response = usecase
-        .handle(&Caller::system(request_id), CreateRoutineRunsRequest)
-        .await?;
-    RunFailures::check(response.failures)?;
-    Ok(response.data)
 }
 
 /// The checks of `tasks_task_file`, for the uploads in parts.

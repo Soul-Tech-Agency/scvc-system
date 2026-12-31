@@ -5,9 +5,7 @@ use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::doc_type::DocType;
 use crate::infra::database::document_tests::{Docs, form, pdf};
 use crate::infra::database::payroll_queries::{find_payroll_titles, find_unlinked_payroll_titles};
-use crate::infra::database::queries::{
-    find_category_expenses, find_payroll_record_ids, find_planting_expenses,
-};
+use crate::infra::database::queries::{find_category_expenses, find_planting_expenses};
 
 const OVER: &str = "card_refund_over_purchase";
 
@@ -434,7 +432,7 @@ async fn ac_22_a_charge_is_an_expense_of_its_date_that_only_its_entry_undoes(poo
     assert_eq!(line["origin"], "manual");
     let uri = at("transactions", line);
     assert_eq!(
-        api.error(Method::DELETE, &uri, reversal()).await,
+        api.error(Method::DELETE, &uri, None).await,
         refused("transaction_on_card")
     );
     assert_eq!(
@@ -575,7 +573,7 @@ async fn ac_23_a_refund_lowers_the_expense_and_never_passes_the_purchase(pool: P
         .find(|line| line["origin"] == "card_refund")
         .unwrap();
     assert_eq!(
-        api.error(Method::DELETE, &at("transactions", line), reversal())
+        api.error(Method::DELETE, &at("transactions", line), None)
             .await,
         refused("transaction_on_card")
     );
@@ -1167,33 +1165,22 @@ async fn only_who_sees_the_payroll_refunds_a_payroll_purchase_or_charge(pool: Pg
     assert_eq!(restricted(None).await, false);
 }
 
+/// The manual transaction takes a payroll category from who has no payroll permission, and so
+/// does a refund without a purchase; neither shows an amount of the payroll.
 #[sqlx::test(migrations = false)]
-async fn a_payroll_category_is_unknown_on_a_card_to_who_does_not_see_the_payroll(pool: PgPool) {
+async fn a_refund_takes_a_payroll_category_as_a_transaction_does(pool: PgPool) {
     let (api, _, card) = with_card(&pool).await;
-    let payroll = api.category("Energia").await;
-    let ordinary = api.category("Impostos").await;
-    let unknown = Uuid::now_v7().to_string();
+    let category = api.category("Energia").await;
     api.make_energy_payroll().await;
-    let send = async |granted: Option<&[&str]>, route: &str, body: Value| {
-        let uri = format!("{}/{route}", at("cards", &card));
-        api.keyed(granted, &uri, Uuid::now_v7(), &body).await
-    };
-    let body = |route: &str, category: &str| match route {
-        "charges" => charge_body(category, 100, "2026-01-21"),
-        _ => json!({ "amount": 100, "refunded_on": "2026-01-21", "category_id": category }),
-    };
     let clerk: Option<&[&str]> = Some(&["transaction:create"]);
-    let sees_payroll: Option<&[&str]> = Some(&["transaction:create", "payroll:read"]);
+    let body = json!({ "amount": 100, "refunded_on": "2026-01-21", "category_id": category });
+    let uri = format!("{}/refunds", at("cards", &card));
 
-    for route in ["charges", "refunds"] {
-        let refused = send(clerk, route, body(route, &payroll)).await;
-        assert_eq!(refused, send(clerk, route, body(route, &unknown)).await);
-        assert_eq!(code(refused), not_found());
-        for (granted, category) in [(clerk, &ordinary), (sees_payroll, &payroll)] {
-            let (status, answer) = send(granted, route, body(route, category)).await;
-            assert_eq!(status, StatusCode::CREATED, "{route}: {answer}");
-        }
-    }
+    let (status, answer) = api.keyed(clerk, &uri, Uuid::now_v7(), &body).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let line = api.detail(&card, "2026-02-05").await["lines"][0].clone();
+    assert_eq!(line["description"], "Reembolso no cartão");
 }
 
 #[sqlx::test(migrations = false)]
@@ -1563,96 +1550,6 @@ async fn a_charge_or_a_refund_of_the_payroll_restricts_the_documents_of_its_bill
     let payroll_reader: Option<&[&str]> = Some(&["title:read", "settlement:read", "payroll:read"]);
     assert_eq!(shown(payroll_reader).await, [false; 4]);
     assert_eq!(opened(docs.owner()).await, [true; 4]);
-}
-
-/// The title of a payroll payment between companies, paid with the card, and its refund.
-#[sqlx::test(migrations = false)]
-async fn a_payroll_payment_between_companies_restricts_the_bills_that_paid_it(pool: PgPool) {
-    let (api, bank, card) = with_card(&pool).await;
-    let mut docs = Docs::new(&pool).await;
-    docs.kit.company_id = api.company_id;
-    let salary = api.bought(&card, 100, "2026-04-20", 1).await;
-    api.make_energy_payroll().await;
-    let ordinary = api.category("Impostos").await;
-    let owed = api
-        .created(
-            "/titles",
-            json!({
-                "kind": "payable", "description": "Outra conta", "category_id": ordinary,
-                "installments": [{ "due_on": "2026-04-10", "amount": 500 }]
-            }),
-        )
-        .await;
-    let bought = api
-        .created("/settlements", purchase(&owed, &card, 500, "2026-01-20", 1))
-        .await;
-    let entry = api.entry_of(&bought).await;
-    let refund = api.refund(&card, &entry, 10, "2026-02-20").await;
-    for on in ["2026-02-20", "2026-03-20"] {
-        let (status, answer) = api
-            .try_entry(&card, "charges", charge_body(&ordinary, 100, on))
-            .await;
-        assert_eq!(status, StatusCode::CREATED, "{answer}");
-    }
-    let mut receipts = Vec::new();
-    for due in ["2026-02-05", "2026-03-05", "2026-04-05"] {
-        let bill = api.bill_due(&card, due).await;
-        let open = bill["open_amount"].as_i64().unwrap();
-        let paid = api.pay(&bill, payment(&bank, open, open, due)).await;
-        let target = LinkTarget::CardBillPayment(id(&paid).parse().unwrap());
-        let receipt = docs
-            .attach(form(DocType::Comprovante, &[target]), pdf(due))
-            .await;
-        receipts.push((bill, receipt.view.document.id()));
-    }
-    let restricted = async || {
-        let mut flags = Vec::new();
-        for (bill, document) in &receipts {
-            let (_, answer) = api
-                .call(
-                    Some(&["title:read", "settlement:read"]),
-                    Method::GET,
-                    &at("card-bills", bill),
-                    None,
-                )
-                .await;
-            let opens = GetDocumentUseCase::new(docs.documents())
-                .handle(&docs.clerk(), *document)
-                .await
-                .is_ok();
-            let told = answer["data"]["payments"][0]["documents_restricted"] == true;
-            assert_eq!(told, !opens);
-            flags.push(told);
-        }
-        flags
-    };
-    let entries: [Uuid; 2] = [entry.parse().unwrap(), id(&refund).parse().unwrap()];
-    let hidden = async || {
-        let found = find_payroll_record_ids(&pool, api.company_id)
-            .await
-            .unwrap();
-        entries.map(|entry| found.contains(&entry))
-    };
-    assert_eq!(restricted().await, [false; 3]);
-    assert_eq!(hidden().await, [false; 2]);
-
-    sqlx::query(
-        "INSERT INTO finance.intercompany_payments
-           (id, expense_company_id, settlement_id, payable_title_id, expense_company_name,
-            account_company_name, account_name, description, net_amount, settled_on, created_by,
-            created_at)
-         VALUES ($1, $2, $3, $4, 'A', 'B', 'Caixa', 'Conta', 100, DATE '2026-04-20', $1, now())",
-    )
-    .bind(Uuid::now_v7())
-    .bind(api.company_id)
-    .bind(id(&salary).parse::<Uuid>().unwrap())
-    .bind(id(&owed).parse::<Uuid>().unwrap())
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    assert_eq!(restricted().await, [true, true, false]);
-    assert_eq!(hidden().await, [true; 2]);
 }
 
 #[path = "paid_by_other_tests.rs"]

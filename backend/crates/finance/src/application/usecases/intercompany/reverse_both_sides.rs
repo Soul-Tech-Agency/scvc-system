@@ -5,14 +5,13 @@ use std::sync::Arc;
 use chrono::Utc;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::both_sides::{require_there, save_both};
 use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::paid_by_other::{installment_marked, may_be_payroll};
+use crate::application::usecases::paid_by_other::installment_marked;
 use crate::application::usecases::period_lock::check_undone_accounts;
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::both_companies;
@@ -102,11 +101,6 @@ impl ReverseBothSidesUseCase {
         let own_name = pair.other_company_name(there.company_id);
         let other_name = pair.other_company_name(company_id);
         let companies = [(company_id, own_name), (there.company_id, other_name)];
-        let readers = if may_be_payroll(&self.repositories, actor, &own.title).await? {
-            PAYROLL_READ
-        } else {
-            "title:read"
-        };
         let mut changes = Changes {
             periods: companies
                 .iter()
@@ -115,24 +109,8 @@ impl ReverseBothSidesUseCase {
             intercompany_settlements: vec![Stored::Changed(pair.clone())],
             ..Changes::default()
         };
-        let own_copy = undo(
-            actor,
-            own,
-            &reason,
-            &pair,
-            other_name,
-            readers,
-            &mut changes,
-        )?;
-        let other_copy = undo(
-            actor,
-            other,
-            &reason,
-            &pair,
-            own_name,
-            readers,
-            &mut changes,
-        )?;
+        let own_copy = undo(actor, own, &reason, &pair, other_name, &mut changes)?;
+        let other_copy = undo(actor, other, &reason, &pair, own_name, &mut changes)?;
         changes.actions = both_companies(actor, there.company_id, own_copy, other_copy);
         check_undone_accounts(&self.repositories, &changes).await?;
         save_both(&self.repositories, companies, pair.settled_on, changes).await?;
@@ -179,7 +157,6 @@ fn undo(
     reason: &str,
     pair: &IntercompanySettlement,
     other_company_name: &str,
-    readers: &str,
     changes: &mut Changes,
 ) -> Result<ActionPerformed, UseCaseError> {
     let Half {
@@ -204,8 +181,7 @@ fn undo(
         "intercompany_settlement_id": pair.id,
         "other_company_name": other_company_name,
     }))
-    .personal_fields(["/reversal_reason"])
-    .read_permission(readers);
+    .personal_fields(["/reversal_reason"]);
     changes.titles.push(Stored::Changed(title));
     changes.settlements.push(Stored::Changed(settlement));
     if let Some(mut transaction) = transaction {

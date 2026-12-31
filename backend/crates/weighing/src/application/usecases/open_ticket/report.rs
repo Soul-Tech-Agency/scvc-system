@@ -6,7 +6,6 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::open_ticket_repository::OpenTicketRepository;
-use crate::application::usecases::require_scale_sender;
 use crate::enterprise::value_objects::open_ticket::{OpenTicket, OpenTicketDraft};
 use crate::enterprise::value_objects::weights::moment;
 
@@ -40,7 +39,7 @@ impl ReportOpenTicketsUseCase {
         actor: &Actor,
         request: ReportOpenTicketsRequest,
     ) -> Result<(), UseCaseError> {
-        require_scale_sender(actor)?;
+        actor.require("ticket:create")?;
         if request.tickets.len() > MAX_OPEN_TICKETS {
             return Err(invalid_list(
                 "Envie no máximo 200 tickets em andamento por balança.",
@@ -82,8 +81,7 @@ mod tests {
     use shared_kernel::PageRequest;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, integration, member, owner};
-    use crate::application::usecases::ticket::decide_manual::APPROVE_MANUAL_PERMISSION;
+    use crate::application::usecases::fixtures::{World, integration};
 
     fn usecase(world: &World) -> ReportOpenTicketsUseCase {
         ReportOpenTicketsUseCase::new(world.store.clone())
@@ -181,39 +179,6 @@ mod tests {
             report(&world, Uuid::now_v7(), &["1"]).await,
             Err(UseCaseError::NotFound("scale"))
         ));
-        assert!(stored(&world).await.is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_person_sends_the_list_only_with_the_approver_s_permission() {
-        let world = World::new();
-        report(&world, world.company_id, &["1"]).await.unwrap();
-        let sent_by = async |actor: Actor| {
-            usecase(&world)
-                .handle(
-                    &actor,
-                    ReportOpenTicketsRequest {
-                        scale_id: world.scale.id(),
-                        tickets: Vec::new(),
-                    },
-                )
-                .await
-        };
-
-        assert!(matches!(
-            sent_by(member(world.company_id, &["ticket:create"])).await,
-            Err(UseCaseError::Forbidden(APPROVE_MANUAL_PERMISSION))
-        ));
-        assert_eq!(stored(&world).await, ["1"]);
-        assert!(sent_by(owner(world.company_id)).await.is_ok());
-        assert!(
-            sent_by(member(
-                world.company_id,
-                &["ticket:create", APPROVE_MANUAL_PERMISSION]
-            ))
-            .await
-            .is_ok()
-        );
         assert!(stored(&world).await.is_empty());
     }
 }

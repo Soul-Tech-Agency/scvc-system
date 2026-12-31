@@ -33,11 +33,6 @@ impl CompanyDataRepository for FakeFinance {
             purchases: count!(state.purchases, company_id),
             sales: count!(state.sales, company_id),
             withdrawals: count!(state.withdrawals, company_id),
-            company_withdrawals: state
-                .company_withdrawals
-                .iter()
-                .filter(|row| row.company_id == company_id)
-                .count() as i64,
             input_purchases: count!(state.input_purchases, company_id),
             board_prices: count!(state.board_prices, company_id),
             freights: count!(state.freights, company_id),
@@ -155,15 +150,6 @@ impl CompanyDataRepository for FakeFinance {
             .retain(|item| item.company_id() != company_id);
         state.titles.retain(|item| item.company_id() != company_id);
         state
-            .contract_advance_moves
-            .retain(|entry| entry.company_id != company_id);
-        state
-            .contract_advances
-            .retain(|advance| advance.company_id != company_id);
-        state
-            .partner_credit_moves
-            .retain(|entry| entry.company_id != company_id);
-        state
             .partner_credits
             .retain(|credit| credit.company_id != company_id);
         state
@@ -187,9 +173,6 @@ impl CompanyDataRepository for FakeFinance {
         state
             .withdrawals
             .retain(|item| item.company_id() != company_id);
-        state
-            .company_withdrawals
-            .retain(|row| row.company_id != company_id);
         state
             .service_links
             .retain(|item| item.company_id() != company_id);
@@ -244,9 +227,6 @@ impl CompanyDataRepository for FakeFinance {
         state
             .brokerages
             .retain(|item| item.company_id() != company_id);
-        state
-            .broker_debit_events
-            .retain(|item| item.company_id != company_id);
         state
             .broker_debit_proposals
             .retain(|item| item.company_id() != company_id);

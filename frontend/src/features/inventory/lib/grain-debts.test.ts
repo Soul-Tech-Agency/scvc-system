@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { aGrainDebt, aHistoryEntry } from "../test/grain-debts";
 import {
-  HISTORY_ACTION_OPTIONS,
   chargedStatusText,
   debtLine,
   debtName,
@@ -13,8 +12,6 @@ import {
   openTabLabel,
   openTabName,
   productHarvestText,
-  waiveLimitText,
-  waivedDoneText,
 } from "./grain-debts";
 
 function plain(text: string): string {
@@ -63,44 +60,10 @@ describe("grain debt texts", () => {
   });
 });
 
-describe("a debt given up", () => {
-  const residue = aGrainDebt({
-    owner_name: "João",
-    product_name: "Quirera",
-    category: "cracked_corn",
-    is_residue: true,
-    open_quantity: 1_200_000,
-  });
-
-  it("is a donation when the product is quirera", () => {
-    expect(plain(waiveLimitText(residue))).toBe("No máximo 1.200 kg (20,00 sc).");
-    expect(plain(waivedDoneText(residue, 1_200_000, null))).toBe(
-      "Doação de 1.200 kg de quirera a João registrada. A dívida foi encerrada.",
-    );
-    expect(plain(waivedDoneText(residue, 600_000, null))).toBe(
-      "Doação de 600 kg de quirera a João registrada. Ficam 600 kg em aberto.",
-    );
-  });
-
-  it("keeps its words for grain", () => {
-    expect(plain(waiveLimitText(aGrainDebt()))).toBe("No máximo 300,00 sc.");
-    expect(plain(waivedDoneText(aGrainDebt(), 18_000_000, null))).toBe(
-      "300,00 sc de P1 não serão cobrados. A dívida foi encerrada.",
-    );
-  });
-
-  it("is found by one filter, whatever the product", () => {
-    expect(HISTORY_ACTION_OPTIONS).toContainEqual({ value: "waived", label: "Não cobrado ou doação" });
-  });
-});
-
 describe("historyBadge", () => {
   it("follows the source, never a free choice", () => {
     expect(historyBadge(aHistoryEntry({ action: "charged" })).label).toBe("Cobrada");
     expect(historyBadge(aHistoryEntry({ action: "waived" })).label).toBe("Não cobrado");
-    expect(historyBadge(aHistoryEntry({ action: "waived", is_residue: undefined })).label).toBe("Não cobrado");
-    expect(historyBadge(aHistoryEntry({ action: "waived", is_residue: true })).label).toBe("Doação");
-    expect(historyBadge(aHistoryEntry({ action: "charged", is_residue: true })).label).toBe("Cobrada");
     expect(historyBadge(aHistoryEntry({ action: "paid_with_grain", source: "offset" })).label).toBe("Quitada com grão");
     expect(historyBadge(aHistoryEntry({ action: "paid_with_grain", source: "delivery" })).label).toBe(
       "Quitada com grão",

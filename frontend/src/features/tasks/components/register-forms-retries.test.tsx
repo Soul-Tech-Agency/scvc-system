@@ -8,11 +8,10 @@ import { resetNavigation } from "@/test/navigation";
 import { describeRegisterRetries, formAlert, lose, open, press, serveRegister, type } from "@/test/register-retries";
 
 import { tasksKeys } from "../api/keys";
-import { OBSERVATION_ID, SECTOR_ID, TASK_ID, aRoutine, aSector, aTask, anArea, anObservation } from "../test/factories";
+import { OBSERVATION_ID, SECTOR_ID, TASK_ID, aSector, aTask, anArea, anObservation } from "../test/factories";
 import { serveAreas, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
 import { serveTask } from "../test/render-page";
 import { NewObservationPage } from "./observation-form";
-import { RoutineCreatePage } from "./routine-form";
 import { TaskCreatePage } from "./task-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -63,26 +62,6 @@ const fillTask = async () => {
 
 const raisePriority = async () => userEvent.click(screen.getByRole("radio", { name: "Alta" }));
 
-const fillRoutine = async () => {
-  while ((await screen.findByRole("heading", { level: 2 })).textContent !== "A rotina") await press("Voltar");
-  await type("Rotina", "Tratar as galinhas");
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Área" })).toHaveTextContent("Silos e Armazenagem"));
-  await press("Continuar");
-  const people = await screen.findByRole("combobox", { name: "Responsáveis" });
-  if (!screen.queryByRole("button", { name: /^Remover .* dos responsáveis$/ })) {
-    await userEvent.click(people);
-    await userEvent.click(await screen.findByRole("option", { name: "João Silva" }));
-    await userEvent.keyboard("{Escape}");
-  }
-  await press("Continuar");
-  await screen.findByRole("button", { name: "Adicionar item" });
-};
-
-const addItem = async () => {
-  await press("Adicionar item");
-  await userEvent.type(await screen.findByRole("textbox", { name: "Item 1" }), "Ração");
-};
-
 describeRegisterRetries([
   {
     path: "/tasks",
@@ -99,22 +78,6 @@ describeRegisterRetries([
     serve,
     fill: fillTask,
     edit: raisePriority,
-  },
-  {
-    path: "/routines",
-    data: wire({ data: aRoutine() }) as never,
-    page: <RoutineCreatePage />,
-    submit: "Cadastrar rotina",
-    done: "Rotina cadastrada.",
-    link: { name: "Ver rotinas (abre em outra aba)", href: "/tarefas/rotinas" },
-    detail: "/tarefas/rotinas",
-    list: "/tarefas/rotinas",
-    another: "Cadastrar e adicionar outra",
-    steps: true,
-    refreshed: [tasksKeys.all],
-    serve,
-    fill: fillRoutine,
-    edit: addItem,
   },
   {
     path: "/observations",

@@ -2,9 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Info } from "lucide-react";
+import { ChevronDown, CircleAlert, Info } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -19,11 +19,13 @@ import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { StepForm, type StepDefinition, type StepSubmitContext } from "@/components/shared/step-form";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import {
@@ -43,11 +45,11 @@ import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
-import { fetchAreas, fetchSectors, AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE } from "../api/areas";
+import { fetchAreas, fetchSectors, AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, useAreas } from "../api/areas";
 import { areaKeys, sectorKeys } from "../api/keys";
 import { isCurrent, refKey, type Responsible } from "../api/people";
 import { REGISTER_TASK_PATH, taskQueryOptions, useRegisterTask, useTask, useUpdateTask, type Person, type Task } from "../api/tasks";
-import { MY_TASKS_PATH, TASKS_PATH, TEXT_MAX, editTaskHref, taskHref } from "../lib/labels";
+import { AREAS_PATH, MY_TASKS_PATH, TASKS_PATH, TEXT_MAX, editTaskHref, taskHref } from "../lib/labels";
 import {
   MAX_RESPONSIBLES,
   PRIORITIES,
@@ -60,7 +62,7 @@ import {
   type TaskInput,
   type TaskValues,
 } from "../schemas/task-schema";
-import { AreaAndSectorFields, FormSkeleton, TopAlert } from "./form-parts";
+import { AreaSelect, SectorSelect } from "./area-select";
 import { RadioField } from "@/components/shared/radio-field";
 import { ResponsibleCombobox } from "./responsible-combobox";
 import { TaskStatusBadge } from "./task-badges";
@@ -71,6 +73,10 @@ export const TASK_FORM_TEXTS = {
   stepTask: "A tarefa",
   stepWho: "Quem e quando",
   title: "Tarefa",
+  area: "Área",
+  sector: "Setor",
+  sectorFirst: "Escolha a área primeiro.",
+  sectorCleared: "O setor foi limpo.",
   description: "Descrição",
   responsibles: "Responsáveis",
   responsiblesHelp: "Quem tem acesso vê a tarefa em Minhas tarefas. Quem está sem acesso não recebe aviso: combine com a pessoa.",
@@ -84,6 +90,8 @@ export const TASK_FORM_TEXTS = {
   notes: "Anotações",
   consequence: "A tarefa recebe o próximo número e aparece em Minhas tarefas dos responsáveis com acesso.",
   noAreas: "A companhia ainda não tem áreas. Cadastre as áreas para registrar tarefas.",
+  registerAreas: "Cadastrar áreas",
+  askOwner: "Peça a um dono para cadastrar as áreas.",
   refreshLists: "Atualizar listas",
   register: "Registrar tarefa",
   registering: "Registrando…",
@@ -123,7 +131,48 @@ function choiceOf(person: Person): MemberChoice {
   return { user_id: person.user_id, name: person.name ?? "", former: !person.member };
 }
 
+function TopAlert({ message, action }: { message: string; action?: { label: string; onClick: () => void } }) {
+  return (
+    <Alert variant="destructive" role="alert">
+      <CircleAlert aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p>{message}</p>
+        {action ? (
+          <Button type="button" variant="outline" className="text-foreground" onClick={action.onClick}>
+            {action.label}
+          </Button>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function NoAreas() {
+  const canCreate = useCan("sector:create");
+  const owner = useIsOwner();
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p>{TASK_FORM_TEXTS.noAreas}</p>
+        {canCreate || owner ? (
+          <Button asChild variant="outline" className="text-foreground">
+            <Link href={AREAS_PATH}>{TASK_FORM_TEXTS.registerAreas}</Link>
+          </Button>
+        ) : (
+          <p>{TASK_FORM_TEXTS.askOwner}</p>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function TaskStepFields({ form, current }: { form: TaskForm; current: Task | null }) {
+  const areas = useAreas();
+  const [cleared, setCleared] = useState("");
+  const areaId = useWatch({ control: form.control, name: "area_id" });
+  const noAreas = areas.data !== undefined && areas.data.data.length === 0 && current === null;
+
   return (
     <>
       <FormField
@@ -134,7 +183,58 @@ function TaskStepFields({ form, current }: { form: TaskForm; current: Task | nul
           <Input {...controlProps} {...field} maxLength={TEXT_MAX} autoComplete="off" enterKeyHint="next" className="max-md:h-11" />
         )}
       />
-      <AreaAndSectorFields current={current} noAreasText={TASK_FORM_TEXTS.noAreas} />
+      <div className="grid gap-4 md:grid-cols-2">
+        {noAreas ? (
+          <NoAreas />
+        ) : (
+          <FormField
+            control={form.control}
+            name="area_id"
+            label={TASK_FORM_TEXTS.area}
+            optional={current !== null && current.area === null}
+            render={({ field, controlProps }) => (
+              <AreaSelect
+                {...controlProps}
+                ref={field.ref}
+                value={field.value}
+                current={current?.area ?? null}
+                onBlur={field.onBlur}
+                onChange={(next) => {
+                  field.onChange(next);
+                  if (next !== field.value && form.getValues("sector_id") !== null) {
+                    form.setValue("sector_id", null, { shouldDirty: true });
+                    setCleared(TASK_FORM_TEXTS.sectorCleared);
+                  }
+                }}
+              />
+            )}
+          />
+        )}
+        <FormField
+          control={form.control}
+          name="sector_id"
+          label={TASK_FORM_TEXTS.sector}
+          optional
+          description={areaId ? undefined : TASK_FORM_TEXTS.sectorFirst}
+          render={({ field, controlProps }) => (
+            <SectorSelect
+              {...controlProps}
+              ref={field.ref}
+              areaId={areaId}
+              value={field.value}
+              current={current?.sector ?? null}
+              onBlur={field.onBlur}
+              onChange={(next) => {
+                setCleared("");
+                field.onChange(next);
+              }}
+            />
+          )}
+        />
+      </div>
+      <p role="status" aria-live="polite" className="sr-only">
+        {cleared}
+      </p>
       <FormField
         control={form.control}
         name="description"
@@ -306,6 +406,7 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
   const cleared = useRef("");
+  const areas = useAreas();
   const [top, setTop] = useState<{ message: string; missing: boolean } | null>(null);
   const [names, setNames] = useState<Names>({ responsibles: [], requester: { user_id: me.id, name: me.name } });
   const form = useForm<TaskInput, unknown, TaskValues>({
@@ -314,6 +415,11 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
     defaultValues: emptyTask(me.id),
   });
   const refreshLists = useRefreshLists(form);
+  const onlyArea = areas.data?.data.length === 1 ? areas.data.data[0] : undefined;
+
+  useEffect(() => {
+    if (onlyArea && form.getValues("area_id") === null) form.setValue("area_id", onlyArea.id);
+  }, [onlyArea, form]);
 
   const onSubmit = async (values: TaskValues, context: StepSubmitContext) => {
     setTop(null);
@@ -507,6 +613,20 @@ function TaskEditForm({ task }: { task: Task }) {
         onCancel={leave}
         apiErrors={EDIT_API_ERRORS}
       />
+    </div>
+  );
+}
+
+function FormSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-4">
+      <span className="sr-only">Carregando…</span>
+      <Skeleton className="h-6 w-40" />
+      <Skeleton className="h-10" />
+      <Skeleton className="h-10" />
+      <Skeleton className="h-20" />
+      <Skeleton className="h-6 w-40" />
+      <Skeleton className="h-10" />
     </div>
   );
 }

@@ -9,11 +9,10 @@ pub mod cash_forecast_reader;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
-pub mod company_withdrawal_repository;
-pub mod competence;
 #[cfg(test)]
-mod contract_advance_tests;
-mod contract_advances;
+mod company_withdrawal_tests;
+mod company_withdrawals;
+pub mod competence;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_print;
@@ -44,7 +43,6 @@ pub mod partner_contract_repository;
 mod partner_credit_tests;
 mod partner_credits;
 pub mod payroll_queries;
-mod payroll_records;
 pub mod period_close_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
@@ -53,7 +51,6 @@ mod qa_payroll_queries_tests;
 pub mod quality_standard_repository;
 pub mod queries;
 mod salary_lines;
-pub mod sale_contracts;
 pub mod sale_repository;
 pub mod service_contract_attachment_repository;
 pub mod service_contract_repository;
@@ -63,8 +60,6 @@ pub mod shareholder_repository;
 pub mod sharing_repository;
 pub mod shortfall_charges;
 pub mod statement_retention_repository;
-#[cfg(test)]
-mod stored_values_tests;
 pub mod ticket_links;
 pub mod title_repository;
 pub mod transaction_repository;
@@ -123,9 +118,6 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         )),
         purchases: Arc::new(purchase_repository::PgPurchaseRepository::new(pool.clone())),
         sales: Arc::new(sale_repository::PgSaleRepository::new(pool.clone())),
-        company_withdrawals: Arc::new(
-            company_withdrawal_repository::PgCompanyWithdrawalRepository::new(pool.clone()),
-        ),
         withdrawals: Arc::new(withdrawal_repository::PgWithdrawalRepository::new(
             pool.clone(),
         )),
@@ -204,8 +196,6 @@ fn conflict(table: &str) -> RepositoryError {
 #[cfg(test)]
 mod account_opening_tests;
 #[cfg(test)]
-mod broker_load_back_tests;
-#[cfg(test)]
 mod card_account_migration_tests;
 #[cfg(test)]
 mod card_bill_explain_tests;
@@ -219,8 +209,6 @@ mod card_label_migration_tests;
 mod card_tests;
 #[cfg(test)]
 mod commission_reversal_tests;
-#[cfg(test)]
-mod company_withdrawal_tests;
 #[cfg(test)]
 mod competence_tests;
 #[cfg(test)]
@@ -273,8 +261,6 @@ mod partner_open_items_tests;
 mod payable_payment_tests;
 #[cfg(test)]
 mod period_lock_tests;
-#[cfg(test)]
-mod purchase_balance_tests;
 #[cfg(test)]
 mod purchase_request_expense_tests;
 #[cfg(test)]

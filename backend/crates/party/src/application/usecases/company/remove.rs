@@ -176,10 +176,12 @@ mod tests {
             .unwrap();
 
         assert!(
-            repository
-                .register(&company_owned_by(Uuid::now_v7()), &repository.actions()[0])
-                .await
-                .is_ok()
+            !crate::application::repositories::traits::company_repository::CompanyRepository::document_taken(
+                repository.as_ref(),
+                company.document()
+            )
+            .await
+            .unwrap()
         );
     }
 }

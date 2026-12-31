@@ -11,7 +11,6 @@ use super::{Inbox, paginate};
 use crate::application::repositories::traits::session_repository::SessionRepository;
 use crate::enterprise::entities::login_code::LoginCode;
 use crate::enterprise::entities::session::Session;
-use crate::enterprise::value_objects::secret::SecretHash;
 
 #[derive(Default)]
 pub struct FakeSessionRepository {
@@ -117,17 +116,6 @@ impl SessionRepository for FakeSessionRepository {
         now: DateTime<Utc>,
     ) -> Result<Vec<Session>, RepositoryError> {
         Ok(self.active(user_id, now))
-    }
-
-    async fn knows_device(
-        &self,
-        user_id: Uuid,
-        device: &SecretHash,
-    ) -> Result<bool, RepositoryError> {
-        Ok(self
-            .all()
-            .iter()
-            .any(|session| session.user_id() == user_id && session.device_hash() == Some(device)))
     }
 
     async fn open(

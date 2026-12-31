@@ -141,7 +141,7 @@ mod tests {
         assert_eq!(code, "product_is_residue_product");
         assert_eq!(
             message,
-            "Este produto é o resíduo da limpeza de Milho. Tire-o da página Resíduo da limpeza antes de remover."
+            "Este produto é o resíduo da limpeza de Milho. Tire-o da configuração antes de remover."
         );
         assert!(!repository.stored(product.id()).unwrap().is_removed());
         assert!(repository.actions().is_empty());

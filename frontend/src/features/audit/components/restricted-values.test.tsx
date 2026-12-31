@@ -54,29 +54,12 @@ describe("ChangeRecordPage with restricted values", () => {
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
       "NomeConta Bradesco",
-      "Chave PIXDado restrito",
-      "Titular · DocumentoDado restrito",
+      "pix_keyDado restrito",
+      "holder · DocumentoDado restrito",
     ]);
     expect(within(rows[1]).getByText("Dado restrito")).toHaveAttribute("title", RESTRICTED_TITLE);
     expect(table).not.toHaveTextContent("[restricted]");
     expect(screen.getByRole("region", { name: "Quem e quando" })).toHaveTextContent("RegistroParceiro · Conta Bradesco");
-  });
-
-  it("says, even to the owner, that the ids of the other line of a transfer are the other company's", async () => {
-    serveChangeRecord(
-      aChangeRecord({
-        action: "inventory.movement.register",
-        before: null,
-        after: { lines: [{ owner_id: "o1" }, { owner_id: "[restricted]" }], notes: "[restricted]" },
-      }),
-    );
-    renderPage(<ChangeRecordPage id="cr1" />);
-
-    const rows = await rowsOf("Dados cadastrados");
-    expect(rows).toHaveLength(3);
-    expect(within(rows[0]).queryByText("Dado restrito")).toBeNull();
-    expect(within(rows[1]).getByText("Dado restrito")).toHaveAttribute("title", "Este dado é da outra companhia.");
-    expect(within(rows[2]).getByText("Dado restrito")).toHaveAttribute("title", RESTRICTED_TITLE);
   });
 
   it("shows a purge with restricted values as the last data", async () => {
@@ -92,7 +75,7 @@ describe("ChangeRecordPage with restricted values", () => {
     const rows = await rowsOf("Dados apagados");
     expect(rows.map((row) => row.textContent)).toEqual([
       "NomeDado restrito",
-      "Chave PIXDado restrito",
+      "pix_keyDado restrito",
       "TiposProdutor",
     ]);
     expect(screen.getByRole("region", { name: "Quem e quando" })).toHaveTextContent("RegistroParceiro · Dado restrito");
@@ -108,7 +91,7 @@ describe("ChangeRecordPage with restricted values", () => {
     const { unmount } = renderPage(<ChangeRecordPage id="cr1" />);
 
     const rows = await rowsOf("O que mudou");
-    expect(rows.map((row) => row.textContent)).toEqual(["Chave PIXchave-antigaDado restrito"]);
+    expect(rows.map((row) => row.textContent)).toEqual(["pix_keychave-antigaDado restrito"]);
     unmount();
 
     serveChangeRecord(
@@ -120,7 +103,7 @@ describe("ChangeRecordPage with restricted values", () => {
     renderPage(<ChangeRecordPage id="cr1" />);
 
     const reverse = await rowsOf("O que mudou");
-    expect(reverse.map((row) => row.textContent)).toEqual(["Chave PIXDado restrito—não informado"]);
+    expect(reverse.map((row) => row.textContent)).toEqual(["pix_keyDado restrito—não informado"]);
   });
 
   it("keeps the restricted rows out of the muted style when the unchanged ones are shown", async () => {
@@ -134,7 +117,7 @@ describe("ChangeRecordPage with restricted values", () => {
 
     const changedOnly = await rowsOf("O que mudou");
     expect(changedOnly).toHaveLength(1);
-    expect(changedOnly[0]).toHaveTextContent("Chave PIXDado restritoDado restrito");
+    expect(changedOnly[0]).toHaveTextContent("pix_keyDado restritoDado restrito");
     expect(screen.queryByText("Nenhum campo mudou.")).toBeNull();
 
     await userEvent.click(screen.getByRole("checkbox", { name: "Mostrar o que não mudou" }));
@@ -143,9 +126,9 @@ describe("ChangeRecordPage with restricted values", () => {
     expect(all).toHaveLength(3);
     expect(all[0]).toHaveTextContent("Nome");
     expect(all[0]).toHaveClass("text-muted-foreground");
-    expect(all[1]).toHaveTextContent("Chave PIX");
+    expect(all[1]).toHaveTextContent("pix_key");
     expect(all[1]).not.toHaveClass("text-muted-foreground");
-    expect(all[2]).toHaveTextContent("Dados bancários");
+    expect(all[2]).toHaveTextContent("bank");
     expect(all[2]).toHaveClass("text-muted-foreground");
     expect(screen.getByText("3 campos mostrados")).toBeInTheDocument();
   });
@@ -278,7 +261,7 @@ describe("ChangeRecordPage with restricted values", () => {
     const list = await screen.findByRole("list", { name: "O que mudou" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(1);
-    expect(within(items[0]).getByRole("heading", { level: 3, name: "Chave PIX" })).toBeInTheDocument();
+    expect(within(items[0]).getByRole("heading", { level: 3, name: "pix_key" })).toBeInTheDocument();
     expect(items[0]).toHaveTextContent("AntesDado restritoDepoisDado restrito");
     expect(items[0]).not.toHaveClass("text-muted-foreground");
     within(items[0])

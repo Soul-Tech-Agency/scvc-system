@@ -12,8 +12,6 @@ type ObservationData = components["schemas"]["ObservationData"];
 type ObservationListBody = components["schemas"]["ObservationListBody"];
 type SectorData = components["schemas"]["SectorData"];
 type SectorListBody = components["schemas"]["SectorListBody"];
-type RoutineData = components["schemas"]["RoutineData"];
-type RoutineListBody = components["schemas"]["RoutineListBody"];
 type OpenedTaskData = components["schemas"]["OpenedTaskData"];
 
 const taskExtras = z.object({
@@ -42,19 +40,6 @@ export function toSector(raw: SectorData): Sector {
 
 export function toSectorPage(raw: SectorListBody): SectorPage {
   return { ...raw, data: raw.data.map(toSector) };
-}
-
-export type Routine = Omit<RoutineData, "responsibles"> & { responsibles: Responsible[] };
-export type RoutinePage = Omit<RoutineListBody, "data"> & { data: Routine[] };
-
-const routineExtras = z.object({ responsibles: z.array(responsibleSchema) });
-
-export function toRoutine(raw: RoutineData): Routine {
-  return { ...raw, ...routineExtras.parse(raw) };
-}
-
-export function toRoutinePage(raw: RoutineListBody): RoutinePage {
-  return { ...raw, data: raw.data.map(toRoutine) };
 }
 
 export function toTask(raw: TaskData): Task {

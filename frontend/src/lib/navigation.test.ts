@@ -26,17 +26,10 @@ function labels(sections: ReturnType<typeof visibleNavigation>) {
 }
 
 describe("visibleNavigation", () => {
-  const STOCK = [
-    "Estoque",
-    ["Saldos", "Dívidas de grão", "Movimentos", "Saídas na cerealista", "Produtos", "Safras"],
-  ];
-  const MERCHANT_STOCK = [
-    "Estoque",
-    ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Resíduo da limpeza", "Safras"],
-  ];
+  const STOCK = ["Estoque", ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Safras"]];
   const COMMERCIAL = [
     "Comercial",
-    ["Contratos", "Compras", "Vendas", "Retiradas", "Posição da safra"],
+    ["Contratos", "Compras", "Vendas", "Posição da safra"],
   ];
   const MERCHANT_COMMERCIAL = [
     "Comercial",
@@ -89,10 +82,10 @@ describe("visibleNavigation", () => {
     ["Notas", "Regras fiscais", "Perfis de cliente", "NCM dos produtos", "Perfil fiscal"],
   ];
   const REST = [
-    ["Tarefas", ["Minhas tarefas", "Tarefas", "Observações", "Rotinas", "Áreas e setores"]],
+    ["Tarefas", ["Minhas tarefas", "Tarefas", "Observações", "Áreas e setores"]],
     ["Fichas e formulários", ["Modelos", "Formulários emitidos"]],
     ["Equipe", ["Funcionários", "Ponto"]],
-    ["Folha", ["Folhas", "Encargos", "Provisões", "Conciliação", "Rateio", "Custo por setor", "Configurações"]],
+    ["Folha", ["Folhas", "Encargos", "Provisões", "Conciliação", "Configurações"]],
     ["Cadastros", ["Parceiros"]],
     ["Companhia", ["Dados da companhia", "Membros", "Chaves de integração", "Assistentes conectados"]],
     ["Auditoria", ["Alterações", "Requisições"]],
@@ -111,7 +104,7 @@ describe("visibleNavigation", () => {
     expect(labels(visibleNavigation("grain_merchant", owner))).toEqual([
       ["Geral", ["Dashboard"]],
       ["Balança", ["Tickets", "Para revisar", "Códigos da balança", "Balanças"]],
-      MERCHANT_STOCK,
+      STOCK,
       MERCHANT_COMMERCIAL,
       FINANCE,
       FISCAL,
@@ -145,7 +138,6 @@ describe("visibleNavigation", () => {
       ["/estoque/dividas-de-grao", "stock_balance:read"],
       ["/estoque/movimentos", "movement:read"],
       ["/estoque/produtos", "product:read"],
-      ["/estoque/residuo-da-limpeza", "product:read"],
       ["/estoque/safras", ["harvest:read", "finance_report:read"]],
       ["/comercial/contratos", ["contract:read", "service_contract:read"]],
       ["/comercial/lousa", "board_price:read"],
@@ -174,7 +166,6 @@ describe("visibleNavigation", () => {
       ["/tarefas/minhas", null],
       ["/tarefas", "task:read"],
       ["/tarefas/observacoes", "observation:read"],
-      ["/tarefas/rotinas", "routine:read"],
       ["/tarefas/areas", ["sector:create", "sector:update", "sector:delete"]],
       ["/formularios/modelos", ["printable_form:read", "printable_form:issue", "printable_form_template:manage"]],
       ["/formularios/emitidos", ["printable_form:read", "printable_form:issue"]],
@@ -184,8 +175,6 @@ describe("visibleNavigation", () => {
       ["/folha/encargos", ["payroll:read", "payroll_guide:manage"]],
       ["/folha/provisoes", "payroll:read"],
       ["/folha/conciliacao", "payroll:read"],
-      ["/folha/rateio", "payroll:read"],
-      ["/folha/relatorios/centros-de-custo", "payroll:read"],
       ["/folha/configuracoes", "payroll:read"],
       ["/parceiros", "partner:read"],
       ["/companhia", null],
@@ -301,7 +290,7 @@ describe("visibleNavigation", () => {
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("farm", restricted("withdrawal:read", "sale:read")))).toEqual([
-      ["Comercial", ["Vendas", "Retiradas"]],
+      ["Comercial", ["Vendas"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
@@ -342,7 +331,7 @@ describe("visibleNavigation", () => {
         ),
       ),
     ).toEqual([
-      ["Estoque", ["Movimentos", "Saídas na cerealista", "Safras"]],
+      ["Estoque", ["Movimentos", "Safras"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
       ["Auditoria", ["Requisições"]],
@@ -428,7 +417,7 @@ describe("the group Folha", () => {
       ?.items.map((item) => item.label);
 
   it.each(["farm", "grain_merchant"] as const)("shows whole to whoever reads the payroll of a %s, and to nobody else", (kind) => {
-    expect(payroll(kind, "payroll:read")).toEqual(["Folhas", "Encargos", "Provisões", "Conciliação", "Rateio", "Custo por setor", "Configurações"]);
+    expect(payroll(kind, "payroll:read")).toEqual(["Folhas", "Encargos", "Provisões", "Conciliação", "Configurações"]);
     expect(
       payroll(kind, "payroll_summary:read", "finance_report:read", "title:read", "employee:read", "employee_payment:read"),
     ).toBeUndefined();
@@ -448,7 +437,6 @@ describe("the group Folha", () => {
     ["/folha/encargos", "/folha/encargos"],
     ["/folha/provisoes", "/folha/provisoes"],
     ["/folha/configuracoes/rubricas", "/folha/configuracoes"],
-    ["/folha/configuracoes/setores", "/folha/configuracoes"],
   ])("marks %s under %s", (pathname, href) => {
     expect(activeNavHref(pathname, NAV_ITEMS)).toBe(href);
   });

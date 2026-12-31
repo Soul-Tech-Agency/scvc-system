@@ -40,7 +40,7 @@ impl PurgeCompanyDataUseCase {
         actor: &Actor,
         request: PurgeCompanyDataRequest,
     ) -> Result<PurgeCompanyDataResponse, UseCaseError> {
-        require_system(actor.caller())?;
+        require_system(actor)?;
 
         self.file_storage
             .delete_prefix(&company_folder(actor.company_id()))
@@ -68,8 +68,6 @@ impl PurgeCompanyDataUseCase {
                     "comments": counts.comments,
                     "task_events": counts.task_events,
                     "files": counts.files,
-                    "routines": counts.routines,
-                    "routine_runs": counts.routine_runs,
                     "write_idempotency": counts.write_idempotency,
                 }));
         let purged = self
@@ -90,7 +88,6 @@ mod tests {
     use crate::enterprise::entities::task_step::TaskStep;
     use crate::enterprise::value_objects::brasilia::today;
     use crate::enterprise::value_objects::observation_situation::ObservationSituation;
-    use crate::enterprise::value_objects::person_ref::PersonRef;
     use uuid::Uuid;
 
     fn usecase(world: &World) -> PurgeCompanyDataUseCase {
@@ -108,8 +105,6 @@ mod tests {
         );
         let observation = world.observation(&sector, today(), ObservationSituation::Ok);
         let photo = world.photo(&observation, world.ana);
-        let routine = world.routine(&area, &[PersonRef::Member(world.joao)], &[]);
-        world.run(&routine, today());
         let other = World::new();
         let other_key = format!("tasks/{}/{}", other.company_id, Uuid::now_v7());
         world.storage.insert(&other_key, b"other");
@@ -144,14 +139,10 @@ mod tests {
                 comments: 0,
                 task_events: 0,
                 files: 0,
-                routines: 1,
-                routine_runs: 1,
                 write_idempotency: 0,
             })
         );
         assert!(world.store.steps().is_empty());
-        assert!(world.store.routines().is_empty());
-        assert!(world.store.runs().is_empty());
         assert!(world.store.attachments().is_empty());
         assert!(world.storage.object(&photo.key()).is_none());
         assert_eq!(world.storage.keys(), [other_key]);

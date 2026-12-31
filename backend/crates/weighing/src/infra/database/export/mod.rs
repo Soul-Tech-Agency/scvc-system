@@ -157,9 +157,6 @@ struct TicketRow {
     without_harvest: bool,
     weight_checked_at: Option<DateTime<Utc>>,
     weight_checked_by_user_id: Option<Uuid>,
-    approval_decided_at: Option<DateTime<Utc>>,
-    approval_decided_by_user_id: Option<Uuid>,
-    approval_refusal_reason: Option<String>,
 }
 
 const MANUAL_SCALE: &str = "Ticket manual";
@@ -186,8 +183,7 @@ async fn tickets(
                 t.removed_by_user_id, t.single_discount_approved_at,
                 t.single_discount_approved_by_user_id, t.single_discount_reason,
                 (k.without_harvest AND k.harvest_id IS NULL) AS without_harvest,
-                t.weight_checked_at, t.weight_checked_by_user_id, m.approval_decided_at,
-                m.approval_decided_by_user_id, m.approval_refusal_reason
+                t.weight_checked_at, t.weight_checked_by_user_id
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
          LEFT JOIN weighing.ticket_products p ON p.ticket_id = t.id
@@ -246,9 +242,6 @@ async fn tickets(
         "Escolhido sem safra",
         "Peso conferido em",
         "Peso conferido por",
-        "Aprovado ou recusado em",
-        "Aprovado ou recusado por",
-        "Motivo da recusa na aprovação",
     ]);
     for row in rows {
         let direction: Direction = row.direction.parse().map_err(corrupt)?;
@@ -285,7 +278,7 @@ async fn tickets(
             row.product_alias_id.map(CsvField::uuid).unwrap_or_default(),
             row.product_name.map(CsvField::text).unwrap_or_default(),
             CsvField::boolean(row.third_party),
-            CsvField::text(labels::stock_status(status, row.stock_rejection.as_deref())),
+            CsvField::text(labels::stock_status(status)),
             row.stock_movement_id
                 .map(CsvField::uuid)
                 .unwrap_or_default(),
@@ -348,15 +341,6 @@ async fn tickets(
                 .unwrap_or_default(),
             row.weight_checked_by_user_id
                 .map(CsvField::uuid)
-                .unwrap_or_default(),
-            row.approval_decided_at
-                .map(CsvField::date_time)
-                .unwrap_or_default(),
-            row.approval_decided_by_user_id
-                .map(CsvField::uuid)
-                .unwrap_or_default(),
-            row.approval_refusal_reason
-                .map(CsvField::text)
                 .unwrap_or_default(),
         ]);
     }
@@ -801,7 +785,6 @@ struct CodeRow {
     no_stock: Option<bool>,
     impurity: Option<bool>,
     created_at: DateTime<Utc>,
-    moisture_before: Option<String>,
     manual: bool,
 }
 
@@ -809,30 +792,21 @@ async fn codes(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
     let rows: Vec<CodeRow> = sqlx::query_as(
         "SELECT codes.kind, codes.id, codes.scale_id, codes.partner_type, codes.external_id,
                 codes.name, codes.partner_id, codes.own_stock, codes.product_id, codes.moisture,
-                codes.no_stock, codes.impurity, codes.created_at, codes.moisture_before,
-                s.kind = 'manual' AS manual
+                codes.no_stock, codes.impurity, codes.created_at, s.kind = 'manual' AS manual
          FROM (
            SELECT 1 AS kind_order, 'participant' AS kind, id, scale_id, partner_type, external_id,
                   name, partner_id, own_stock, NULL::uuid AS product_id, NULL::boolean AS moisture,
-                  NULL::boolean AS no_stock, NULL::boolean AS impurity, created_at,
-                  NULL::text AS moisture_before
+                  NULL::boolean AS no_stock, NULL::boolean AS impurity, created_at
            FROM weighing.participant_aliases
            WHERE company_id = $1
            UNION ALL
            SELECT 2, 'product', id, scale_id, NULL, external_id, name, NULL, NULL, product_id,
-                  NULL, no_stock, NULL, created_at, NULL
+                  NULL, no_stock, NULL, created_at
            FROM weighing.product_aliases
            WHERE company_id = $1
            UNION ALL
            SELECT 3, 'discount', id, scale_id, NULL, external_id, name, NULL, NULL, NULL,
-                  moisture, NULL, impurity, created_at,
-                  (SELECT string_agg(
-                            CASE WHEN c.moisture_before THEN 'Sim' ELSE 'Não' END || ' até ' ||
-                              to_char(c.changed_at AT TIME ZONE 'America/Sao_Paulo',
-                                      'DD/MM/YYYY HH24:MI'),
-                            ', ' ORDER BY c.changed_at)
-                   FROM weighing.discount_moisture_changes c
-                   WHERE c.alias_id = discount_aliases.id)
+                  moisture, NULL, impurity, created_at
            FROM weighing.discount_aliases
            WHERE company_id = $1
          ) codes
@@ -857,7 +831,6 @@ async fn codes(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
         "Umidade",
         "Não vai ao estoque",
         "Impureza",
-        "Umidade antes",
     ]);
     for row in rows {
         let kind = labels::code_kind(&row.kind).ok_or_else(|| {
@@ -904,7 +877,6 @@ async fn codes(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
             } else {
                 CsvField::default()
             },
-            row.moisture_before.map(CsvField::text).unwrap_or_default(),
         ]);
     }
     csv.finish(CODES).map_err(corrupt)
@@ -1239,7 +1211,7 @@ mod tests {
         former: Uuid,
         ana: Uuid,
         bruno: Uuid,
-        marcos_partner: Uuid,
+        magno_partner: Uuid,
         buyer_partner: Uuid,
         soy_product: Uuid,
         corn_product: Uuid,
@@ -1248,7 +1220,7 @@ mod tests {
         matriz: Uuid,
         old_scale: Uuid,
         other_scale: Uuid,
-        marcos: Uuid,
+        magno: Uuid,
         own: Uuid,
         driver: Uuid,
         buyer: Uuid,
@@ -1272,7 +1244,7 @@ mod tests {
         let (company, other) = (Uuid::now_v7(), Uuid::now_v7());
         let (responsible, former) = (Uuid::now_v7(), Uuid::now_v7());
         let (ana, bruno) = (Uuid::now_v7(), Uuid::now_v7());
-        let (marcos_partner, buyer_partner) = (Uuid::now_v7(), Uuid::now_v7());
+        let (magno_partner, buyer_partner) = (Uuid::now_v7(), Uuid::now_v7());
         let (soy_product, corn_product) = (Uuid::now_v7(), Uuid::now_v7());
         let (movement, harvest) = (Uuid::now_v7(), Uuid::now_v7());
 
@@ -1308,14 +1280,14 @@ mod tests {
         let moisture = seed
             .discount_code(here, ("1", Some("Umidade")), "2026-03-02T11:00:00Z")
             .await;
-        let marcos = seed
+        let magno = seed
             .participant_code(
                 here,
                 ParticipantCode {
                     partner_type: "producer",
                     external_id: "15",
-                    name: Some("Marcos"),
-                    partner_id: Some(marcos_partner),
+                    name: Some("Magno"),
+                    partner_id: Some(magno_partner),
                     own_stock: false,
                 },
                 "2026-03-02T12:00:00Z",
@@ -1395,7 +1367,7 @@ mod tests {
                 ParticipantCode {
                     partner_type: "producer",
                     external_id: "15",
-                    name: Some("Marcos"),
+                    name: Some("Magno"),
                     partner_id: None,
                     own_stock: false,
                 },
@@ -1424,7 +1396,7 @@ mod tests {
                 ..TicketSeed::default()
             })
             .await;
-        seed.participant(foreign, "producer", Some("Marcos"), other_producer)
+        seed.participant(foreign, "producer", Some("Magno"), other_producer)
             .await;
         seed.discount(
             (foreign, other_discount, 0),
@@ -1463,7 +1435,7 @@ mod tests {
             })
             .await;
         seed.participant(posted, "driver", None, driver).await;
-        seed.participant(posted, "producer", Some("Marcos"), marcos)
+        seed.participant(posted, "producer", Some("Magno"), magno)
             .await;
         seed.discount((posted, nameless_discount, 1), None, (None, None), 0)
             .await;
@@ -1546,7 +1518,7 @@ mod tests {
                 ..TicketSeed::default()
             })
             .await;
-        seed.participant(reverted, "producer", Some("Marcos"), marcos)
+        seed.participant(reverted, "producer", Some("Magno"), magno)
             .await;
 
         let awaiting = seed
@@ -1589,7 +1561,7 @@ mod tests {
             former,
             ana,
             bruno,
-            marcos_partner,
+            magno_partner,
             buyer_partner,
             soy_product,
             corn_product,
@@ -1598,7 +1570,7 @@ mod tests {
             matriz,
             old_scale,
             other_scale,
-            marcos,
+            magno,
             own,
             driver,
             buyer,
@@ -1694,37 +1666,36 @@ mod tests {
                  Lançado mesmo assim para;Motivo da remoção;Removido por;\
                  Desconto único conferido em;Desconto único conferido por;\
                  Motivo do desconto único;Escolhido sem safra;\
-                 Peso conferido em;Peso conferido por;Aprovado ou recusado em;\
-                 Aprovado ou recusado por;Motivo da recusa na aprovação"
+                 Peso conferido em;Peso conferido por"
                     .to_string(),
                 format!(
                     "{};{m};1001;48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;32500;14500;\
                      18000;540,5;17459,5;17459,5;ABC1D23;DEF2G34, HIJ3K45;{};SOJA;Não;No estoque;\
-                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;;;;;;;Não;;;;;",
+                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;;;;;;;Não;;",
                     s.posted, s.soy, s.movement, s.harvest
                 ),
                 format!(
                     "{};{m};1002;48214;Saída;04/03/2026 23:10;04/03/2026 23:30;22000;10000;\
                      12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;;\
-                     Balança;;;;;;;;;;;;;;;;;Não;;;;;",
+                     Balança;;;;;;;;;;;;;;;;;Não;;",
                     s.third
                 ),
                 format!(
                     "{};{m};1003;48215;Saída;06/03/2026 09:00;06/03/2026 09:30;45000;15000;\
                      30000;0;30000;30000;GHI3H45;;{};SOJA;Não;Recusado pelo estoque;;\
-                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;;;;;;;;;;;;;;Não;;;;;",
+                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;;;;;;;;;;;;;;Não;;",
                     s.rejected, s.soy
                 ),
                 format!(
                     "{};{m};1004;48216;Entrada;07/03/2026 09:00;07/03/2026 09:20;30000;14000;\
                      16000;0;16000;;;;{};SOJA;Não;Lançamento desfeito;;;;;Não;07/03/2026 09:21;\
-                     08/03/2026 09:00;Balança;;;;;;;;;;;;;;;;;Não;;;;;",
+                     08/03/2026 09:00;Balança;;;;;;;;;;;;;;;;;Não;;",
                     s.reverted, s.soy
                 ),
                 format!(
                     "{};{m};1005;48217;Entrada;09/03/2026 09:00;09/03/2026 09:40;40000;12000;\
                      28000;0;28000;;;;{};;Não;Aguardando vínculo;;;;10/03/2026 10:00;Sim;\
-                     09/03/2026 09:41;;Balança;;;;;;;;;;;;;;;;;Não;;;;;",
+                     09/03/2026 09:41;;Balança;;;;;;;;;;;;;;;;;Não;;",
                     s.awaiting, s.nameless_product
                 ),
             ])
@@ -1741,11 +1712,11 @@ mod tests {
             file(&files, "balanca/participantes_dos_tickets.csv"),
             csv(&[
                 "Id do ticket;Papel;Id do código do participante;Nome".to_string(),
-                format!("{};Produtor;{};Marcos", s.posted, s.marcos),
+                format!("{};Produtor;{};Magno", s.posted, s.magno),
                 format!("{};Motorista;{};", s.posted, s.driver),
                 format!("{};Produtor;{};Armazém próprio", s.rejected, s.own),
                 format!("{};Cliente;{};\"Cerealista; Beta\"", s.rejected, s.buyer),
-                format!("{};Produtor;{};Marcos", s.reverted, s.marcos),
+                format!("{};Produtor;{};Magno", s.reverted, s.magno),
             ])
         );
     }
@@ -1801,14 +1772,6 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn exports_the_participant_product_and_discount_codes_with_their_links(pool: PgPool) {
         let s = scenario(&pool).await;
-        sqlx::query(
-            "INSERT INTO weighing.discount_moisture_changes (alias_id, changed_at, moisture_before)
-             VALUES ($1, '2026-03-02T14:30:00Z', true), ($1, '2026-03-02T13:00:00Z', false)",
-        )
-        .bind(s.moisture)
-        .execute(&pool)
-        .await
-        .unwrap();
         sqlx::query("UPDATE weighing.discount_aliases SET moisture = true WHERE id = $1")
             .bind(s.moisture)
             .execute(&pool)
@@ -1827,43 +1790,42 @@ mod tests {
             file(&files, "balanca/codigos_da_balanca.csv"),
             csv(&[
                 "Id;Id da balança;Tipo;Papel;Código;Nome;Id do parceiro;Estoque da companhia;\
-                 Id do produto;Criado em;Umidade;Não vai ao estoque;Impureza;Umidade antes"
+                 Id do produto;Criado em;Umidade;Não vai ao estoque;Impureza"
                     .to_string(),
                 format!(
-                    "{};{m};Participante;Produtor;15;Marcos;{};Não;;02/03/2026 09:00;;;;",
-                    s.marcos, s.marcos_partner
+                    "{};{m};Participante;Produtor;15;Magno;{};Não;;02/03/2026 09:00;;;",
+                    s.magno, s.magno_partner
                 ),
                 format!(
-                    "{};{m};Participante;Produtor;1;Armazém próprio;;Sim;;02/03/2026 09:01;;;;",
+                    "{};{m};Participante;Produtor;1;Armazém próprio;;Sim;;02/03/2026 09:01;;;",
                     s.own
                 ),
                 format!(
-                    "{};{m};Participante;Motorista;41;;;Não;;02/03/2026 09:02;;;;",
+                    "{};{m};Participante;Motorista;41;;;Não;;02/03/2026 09:02;;;",
                     s.driver
                 ),
                 format!(
-                    "{};{m};Participante;Cliente;7;\"Cerealista; Beta\";{};Não;;02/03/2026 09:03;;;;",
+                    "{};{m};Participante;Cliente;7;\"Cerealista; Beta\";{};Não;;02/03/2026 09:03;;;",
                     s.buyer, s.buyer_partner
                 ),
                 format!(
-                    "{};{};Produto;;3;'=MILHO;;;{};01/03/2026 10:00;;;;",
+                    "{};{};Produto;;3;'=MILHO;;;{};01/03/2026 10:00;;;",
                     s.corn, s.old_scale, s.corn_product
                 ),
                 format!(
-                    "{};{m};Produto;;3;SOJA;;;{};02/03/2026 09:04;;;;",
+                    "{};{m};Produto;;3;SOJA;;;{};02/03/2026 09:04;;;",
                     s.soy, s.soy_product
                 ),
                 format!(
-                    "{};{m};Produto;;9;;;;;02/03/2026 09:05;;Sim;;",
+                    "{};{m};Produto;;9;;;;;02/03/2026 09:05;;Sim;",
                     s.nameless_product
                 ),
                 format!(
-                    "{};{m};Desconto;;1;Umidade;;;;02/03/2026 08:00;Umidade;;;\
-                     Não até 02/03/2026 10:00, Sim até 02/03/2026 11:30",
+                    "{};{m};Desconto;;1;Umidade;;;;02/03/2026 08:00;Umidade;;",
                     s.moisture
                 ),
                 format!(
-                    "{};{m};Desconto;;2;;;;;02/03/2026 09:07;;;Impureza;",
+                    "{};{m};Desconto;;2;;;;;02/03/2026 09:07;;;Impureza",
                     s.nameless_discount
                 ),
             ])
@@ -1957,8 +1919,6 @@ mod tests {
             )
             .await;
         let cases = [
-            ("rejected", "awaiting_approval", "Esperando aprovação"),
-            ("rejected", "approval_refused", "Recusado na aprovação"),
             ("rejected", "insufficient_stock", "Saldo insuficiente"),
             ("rejected", "product_not_found", "Produto não encontrado"),
             ("rejected", "owner_not_found", "Dono não encontrado"),
@@ -2006,11 +1966,11 @@ mod tests {
             .collect();
         let expected: Vec<(String, String)> = cases
             .iter()
-            .map(|(status, code, word)| {
-                let situation = match (*status, *code) {
-                    ("posted", _) => "No estoque",
-                    (_, "awaiting_approval" | "approval_refused") => *word,
-                    _ => "Recusado pelo estoque",
+            .map(|(status, _, word)| {
+                let situation = if *status == "posted" {
+                    "No estoque"
+                } else {
+                    "Recusado pelo estoque"
                 };
                 (situation.to_string(), word.to_string())
             })
@@ -2039,7 +1999,7 @@ mod tests {
                 ParticipantCode {
                     partner_type: "producer",
                     external_id: "+15",
-                    name: Some("\tMarcos"),
+                    name: Some("\tMagno"),
                     partner_id: None,
                     own_stock: false,
                 },
@@ -2069,7 +2029,7 @@ mod tests {
                 ..TicketSeed::default()
             })
             .await;
-        seed.participant(ticket, "producer", Some("@Marcos"), producer)
+        seed.participant(ticket, "producer", Some("@Magno"), producer)
             .await;
         seed.discount(
             (ticket, moisture, 0),
@@ -2111,14 +2071,14 @@ mod tests {
             format!(
                 "{ticket};{scale};'-1001;'+48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;\
                  32500;14500;18000;540;17460;;'@ABC1D23;'=DEF2G34, HIJ3K45;{soy};'=SOJA;Não;\
-                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;;;;;;;Não;;;;;"
+                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;;;;;;;Não;;"
             )
         );
         assert_eq!(
             file(&files, "balanca/participantes_dos_tickets.csv"),
             csv(&[
                 "Id do ticket;Papel;Id do código do participante;Nome".to_string(),
-                format!("{ticket};Produtor;{producer};'@Marcos"),
+                format!("{ticket};Produtor;{producer};'@Magno"),
             ])
         );
         assert_eq!(
@@ -2141,13 +2101,13 @@ mod tests {
             file(&files, "balanca/codigos_da_balanca.csv"),
             csv(&[
                 "Id;Id da balança;Tipo;Papel;Código;Nome;Id do parceiro;Estoque da companhia;\
-                 Id do produto;Criado em;Umidade;Não vai ao estoque;Impureza;Umidade antes"
+                 Id do produto;Criado em;Umidade;Não vai ao estoque;Impureza"
                     .to_string(),
                 format!(
-                    "{producer};{scale};Participante;Produtor;'+15;'\tMarcos;;Não;;02/03/2026 09:00;;;;"
+                    "{producer};{scale};Participante;Produtor;'+15;'\tMagno;;Não;;02/03/2026 09:00;;;"
                 ),
-                format!("{soy};{scale};Produto;;'-3;'@SOJA;;;;02/03/2026 09:01;;;;"),
-                format!("{moisture};{scale};Desconto;;'=1;\"'=A1;B1\";;;;02/03/2026 09:02;;;;"),
+                format!("{soy};{scale};Produto;;'-3;'@SOJA;;;;02/03/2026 09:01;;;"),
+                format!("{moisture};{scale};Desconto;;'=1;\"'=A1;B1\";;;;02/03/2026 09:02;;;"),
             ])
         );
     }
@@ -2221,7 +2181,7 @@ mod tests {
             format!(
                 "{ticket};{scale};1;1;Entrada;03/03/2026 08:41;03/03/2026 09:12;2147483647;1;\
                  2147483646;2147483645,999;0,001;2147483646;;;;;Não;Fora do estoque;;;;;Não;\
-                 03/03/2026 09:13;;Balança;;;;;;;;;;;;;;;;;Não;;;;;"
+                 03/03/2026 09:13;;Balança;;;;;;;;;;;;;;;;;Não;;"
             )
         );
         assert_eq!(
@@ -2285,7 +2245,7 @@ mod tests {
                 ..TicketSeed::default()
             })
             .await;
-        seed.participant(late, "producer", Some("Novo"), s.marcos)
+        seed.participant(late, "producer", Some("Novo"), s.magno)
             .await;
         seed.correction(
             s.posted,

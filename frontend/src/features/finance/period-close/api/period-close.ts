@@ -1,15 +1,13 @@
-import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { FINANCE_SCOPE, financeAccountKeys } from "@/features/finance/api/keys";
 import { fetchTransactions, type TransactionPage } from "@/features/finance/api/transactions";
-import { useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { singleUpload, uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
-import { CHANGED_MONTHS_KEY } from "@/lib/records/changed-months";
 
-import { previewFunrural, type FunruralPreview, type RecomputePlan, type RecomputeTarget } from "../lib/funrural";
+import { previewFunrural, type FunruralPreview, type RecomputePlan } from "../lib/funrural";
 import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
 import { periodCloseKeys } from "./keys";
 import type {
@@ -201,21 +199,6 @@ export function useCloseMonths(year: number, { enabled = true }: { enabled?: boo
   });
 }
 
-export function useClosedMonths(months: readonly string[]): (month: string) => boolean | undefined {
-  const canRead = useCan("account:read");
-  const years = canRead ? [...new Set(months.map((month) => Number(month.slice(0, 4))))] : [];
-  const reads = useQueries({
-    queries: years.map((year) => ({
-      queryKey: periodCloseKeys.monthsOfYear(year),
-      queryFn: ({ signal }: { signal: AbortSignal }) => fetchCloseMonths(year, signal),
-    })),
-  });
-  return (month) =>
-    reads[years.indexOf(Number(month.slice(0, 4)))]?.data?.some(
-      (row) => row.month === month.slice(0, 7) && row.state === "closed",
-    );
-}
-
 export function useCloseMonth(month: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: periodCloseKeys.month(month),
@@ -268,7 +251,6 @@ function refreshEverything(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: periodCloseKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
-    queryClient.invalidateQueries({ queryKey: CHANGED_MONTHS_KEY }),
   ]);
 }
 
@@ -365,7 +347,6 @@ function useMonthWrite<TInput>(
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.months() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.reconciliations() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.lastClosedAll() }),
-        queryClient.invalidateQueries({ queryKey: CHANGED_MONTHS_KEY }),
       ]);
     },
   });
@@ -396,9 +377,9 @@ export type FunruralSimulation = FunruralPreview & { companyId?: string };
 
 export function useSimulateFunrural() {
   return useMutation({
-    mutationFn: async (target: RecomputeTarget): Promise<FunruralSimulation> => {
+    mutationFn: async (month: string): Promise<FunruralSimulation> => {
       const companyId = getActiveCompanyId() ?? undefined;
-      const preview = await previewFunrural(target, (purchaseIds) =>
+      const preview = await previewFunrural(month, (purchaseIds) =>
         recomputeFunrural({ mode: "dry_run", purchase_ids: purchaseIds }, companyId),
       );
       return { ...preview, companyId };
@@ -414,10 +395,7 @@ export function useApplyFunrural() {
       if (planDigest === null || purchaseIds.length === 0) return null;
       return recomputeFunrural({ mode: "apply", purchase_ids: purchaseIds, plan_digest: planDigest }, companyId);
     },
-    onSettled: (_plan, error) => {
-      const reading = queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
-      return error ? undefined : reading;
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] }),
   });
 }
 

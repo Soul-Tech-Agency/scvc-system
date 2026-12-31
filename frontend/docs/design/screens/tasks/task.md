@@ -50,7 +50,7 @@ The person who is only a responsible sees only what the menu lets him: Concluir,
 | Prazo | date, or "Sem prazo" | `deadline` |
 | Concluída em | date; only when Concluída | `concluded_on` |
 | Motivo do cancelamento | text; only when Cancelada | `cancel_reason` |
-| Área | name; a removed area keeps showing its name; "Sem área" for a task without one | `area.name` |
+| Área | name; a removed area keeps showing its name | `area.name` |
 | Setor | name, or "—" | `sector` |
 | Quem pediu | the name; "{nome} (não é mais membro)" when `member` is false; "—" when the user was purged (name `null`) | `requester` |
 | Responsáveis | the names separated by commas, each with its mark when it applies: "(não é mais membro)" (AC-8), and for employees "(sem acesso)", "(desligado)", or "Funcionário removido" (#77, the marks table of `employee-responsibles.md`) | `responsibles` |
@@ -99,7 +99,6 @@ The task's comments, observations and changes of status together, newest first (
 | A Concluída task | the badges "Concluída" and "No prazo" or "Com atraso · 1 dia"; "Concluída em 16/10/2026"; the primary slot empty; the menu offers "Reabrir" to who may |
 | A Cancelada task | the badge "Cancelada"; "Motivo do cancelamento"; no situation; the menu offers "Reabrir" |
 | A task of a removed area or sector | the names still show |
-| A task new to the person (`is_new`) | opening this page marks it as seen (`POST /tasks/{id}/seen`), once, with no message; in a hidden tab, only when the tab is shown; when that fails the page stays as it is and the next opening tries again. A list, a prefetch or the edit page never marks it |
 | 403 | `ForbiddenState`: "Sem permissão para ver esta página" (the API answers 403 also for an id that does not exist, so the page never says which) |
 | Error loading | `Alert` (destructive) with the API's message and "Tentar de novo" |
 | 409 `conflict` after a change | the dialog's `Alert` and "Atualizar" (`task-status-dialogs.md`) |

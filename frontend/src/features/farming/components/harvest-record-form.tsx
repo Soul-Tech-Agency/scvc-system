@@ -102,18 +102,14 @@ export const HARVEST_FORM_TEXTS = {
   stepPlace: "De onde e para onde",
   stepLoad: "A carga",
   ticket: "Código do ticket",
-  ticketHelp:
-    "O número que está no ticket da cerealista. Um ticket que ela digitou à mão tem número próprio, que começa com M, diferente do papel.",
+  ticketHelp: "O número que está no ticket da cerealista.",
   net: "Peso líquido",
   netHelp: "Antes dos descontos.",
   final: "Peso final",
   finalHelp: "Depois dos descontos. É por ele que contamos as sacas.",
   netUnit: "Unidade do peso líquido",
   finalUnit: "Unidade do peso final",
-  fixedField: (canRedo: boolean) =>
-    `O talhão e a safra não podem ser trocados. Para isso, ${
-      canRedo ? "remova a colheita e registre outra" : "peça a quem pode remover a colheita e registrar outra"
-    }.`,
+  fixedField: "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra.",
   readOnly: "Você pode ver estes dados, mas não pode alterá-los.",
   back: "Voltar",
   refresh: "Atualizar listas",
@@ -266,6 +262,17 @@ function linkedTicketText(ticket: ChosenTicket): string {
     .join(" · ");
 }
 
+function isSameTicket(one: ChosenTicket | null, other: ChosenTicket | null): boolean {
+  if (one === null || other === null) return one === other;
+  return (
+    one.id === other.id &&
+    one.code === other.code &&
+    one.weighed_on === other.weighed_on &&
+    one.net_grams === other.net_grams &&
+    one.final_grams === other.final_grams
+  );
+}
+
 function remainderNote({ uses, net }: TicketRemainder): string | null {
   if (uses.length === 0) return net === null ? HARVEST_FORM_TEXTS.ticketUsedUnknown : null;
   return net === null ? HARVEST_FORM_TEXTS.ticketAllUsed : HARVEST_FORM_TEXTS.ticketPartlyUsed;
@@ -284,6 +291,7 @@ function TicketStateAlert({ ticket }: { ticket: HarvestRecordTicket | null }) {
 }
 
 function TicketLink({ form, record }: { form: HarvestRecordForm; record?: HarvestRecord }) {
+  const saved = record?.ticket ?? null;
   const [remainder, setRemainder] = useState<TicketRemainder | null>(null);
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("");
@@ -334,7 +342,7 @@ function TicketLink({ form, record }: { form: HarvestRecordForm; record?: Harves
               </AlertDescription>
             </Alert>
           ) : null}
-          {ticket.id ? null : <TicketStateAlert ticket={record?.ticket ?? null} />}
+          {isSameTicket(ticket, saved) ? <TicketStateAlert ticket={saved} /> : null}
           <Button type="button" variant="outline" size="sm" onClick={unlink}>
             {HARVEST_FORM_TEXTS.unlink}
           </Button>
@@ -405,8 +413,8 @@ function PartnerPicker({
   );
 }
 
-function ticketBody({ grain_merchant_id, id }: ChosenTicket) {
-  return id ? { grain_merchant_id, id } : undefined;
+function ticketBody(ticket: ChosenTicket) {
+  return { grain_merchant_id: ticket.grain_merchant_id, id: ticket.id };
 }
 
 function CreateBody() {
@@ -713,37 +721,30 @@ export function HarvestRecordCreatePage() {
 }
 
 function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): UpdateHarvestRecordBody {
-  const chosen = Boolean(valid.ticket?.id);
   return {
-    ...(chosen || valid.harvested_on !== record.harvested_on ? { harvested_on: valid.harvested_on } : {}),
+    ...(valid.harvested_on !== record.harvested_on ? { harvested_on: valid.harvested_on } : {}),
     ...(valid.destination_id !== record.destination_id ? { destination_id: valid.destination_id } : {}),
-    ...(chosen || valid.ticket_code !== record.ticket_code ? { ticket_code: valid.ticket_code } : {}),
-    ...(chosen || (!valid.ticket && record.ticket)
-      ? { ticket: valid.ticket ? ticketBody(valid.ticket) : null }
-      : {}),
-    ...(chosen || valid.net_grams !== record.net_grams ? { net_grams: valid.net_grams } : {}),
-    ...(chosen || valid.final_grams !== record.final_grams ? { final_grams: valid.final_grams } : {}),
+    ...(valid.ticket_code !== record.ticket_code ? { ticket_code: valid.ticket_code } : {}),
+    ...(isSameTicket(valid.ticket, record.ticket)
+      ? {}
+      : { ticket: valid.ticket ? ticketBody(valid.ticket) : null }),
+    ...(valid.net_grams !== record.net_grams ? { net_grams: valid.net_grams } : {}),
+    ...(valid.final_grams !== record.final_grams ? { final_grams: valid.final_grams } : {}),
     ...(valid.notes !== record.notes ? { notes: valid.notes } : {}),
   };
 }
 
 function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () => void }) {
   const router = useFormRouter();
-  const canDelete = useCan("field_harvest:delete");
-  const canCreate = useCan("field_harvest:create");
-  const canReadHarvests = useCan("harvest:read");
-  const canReadFields = useCan("field:read");
-  const canRedo = canDelete && canCreate && canReadHarvests && canReadFields;
   const [today] = useState(() => todayInBrasilia());
-  const [opened] = useState(record);
   const schema = useMemo(
-    () => harvestRecordFormSchema(today, { savedNetGrams: opened.net_grams }),
-    [today, opened.net_grams],
+    () => harvestRecordFormSchema(today, { savedNetGrams: record.net_grams }),
+    [today, record.net_grams],
   );
   const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
-    defaultValues: recordDefaults(opened),
+    defaultValues: recordDefaults(record),
   });
   const update = useUpdateHarvestRecord(record.id);
   const confirmation = useHarvestConfirm(HARVEST_FORM_TEXTS.confirmSave);
@@ -757,8 +758,8 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
       await confirmation.save({
         typed: JSON.stringify(valid),
         netGrams: valid.net_grams,
-        netChanged: valid.net_grams !== opened.net_grams,
-        send: (confirmations) => update.mutateAsync({ ...changedBody(opened, valid), ...confirmations }),
+        netChanged: valid.net_grams !== record.net_grams,
+        send: (confirmations) => update.mutateAsync({ ...changedBody(record, valid), ...confirmations }),
       });
     } catch (error) {
       if (isApiError(error) && error.status === 409) setConflict(error.message);
@@ -782,7 +783,7 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
             <LabeledValue label="Safra" value={harvestSeasonName(record)} />
             <LabeledValue label="Talhão" value={harvestFieldName(record)} />
           </LabeledValueList>
-          <p className="text-sm text-muted-foreground">{HARVEST_FORM_TEXTS.fixedField(canRedo)}</p>
+          <p className="text-sm text-muted-foreground">{HARVEST_FORM_TEXTS.fixedField}</p>
           <FormField
             control={form.control}
             name="harvestedOn"
@@ -806,7 +807,7 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
       id: "carga",
       title: HARVEST_FORM_TEXTS.stepLoad,
       fields: ["ticketCode", "netWeight", "finalWeight", "notes"],
-      render: () => <CargoFields form={form} record={opened} />,
+      render: () => <CargoFields form={form} record={record} />,
     },
   ];
 

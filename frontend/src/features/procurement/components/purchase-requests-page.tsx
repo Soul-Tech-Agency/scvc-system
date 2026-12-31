@@ -57,7 +57,6 @@ import { NEW_REQUEST_PATH, SETTINGS_PATH, editRequestHref, historyHref, requestH
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { freePurchase, rulesFor } from "../lib/approval";
 import { boughtText, expenseState, launchHref, launchKind } from "../lib/expense";
-import type { RenderCategory } from "./bill-fields";
 import { ExpenseBadge, RequestStatusBadge, useSeesExpense } from "./request-badges";
 import { useExpenseRights } from "./request-expense";
 import { RowDialogs, type OpenedRowAction, type RowAction } from "./row-dialogs";
@@ -251,7 +250,7 @@ function PersonFilter({ value, onChange, me }: { value: string | null; onChange:
   );
 }
 
-function RequestsList({ renderCategory }: { renderCategory: RenderCategory | undefined }) {
+function RequestsList() {
   const canCreate = useCan("purchase_request:create");
   const canSeePrices = useCan("quote:read");
   const canProduct = useCan("product:read");
@@ -611,12 +610,12 @@ function RequestsList({ renderCategory }: { renderCategory: RenderCategory | und
           }}
         />
       )}
-      <RowDialogs action={action} renderCategory={renderCategory} onClose={() => setAction(null)} />
+      <RowDialogs action={action} onClose={() => setAction(null)} />
     </div>
   );
 }
 
-export function PurchaseRequestsPage({ renderCategory }: { renderCategory?: RenderCategory }) {
+export function PurchaseRequestsPage() {
   const canRead = useCan("purchase_request:read");
-  return canRead ? <RequestsList renderCategory={renderCategory} /> : <ForbiddenState />;
+  return canRead ? <RequestsList /> : <ForbiddenState />;
 }

@@ -8,8 +8,7 @@ use uuid::Uuid;
 
 use super::scope::{HarvestScope, OwnerScope};
 use crate::application::ports::undo_check::UndoAccounts;
-use crate::enterprise::entities::movement::{BalanceKey, Movement};
-use crate::enterprise::value_objects::movement::entry_reversal_acceptance::EntryReversalAcceptance;
+use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 use crate::enterprise::value_objects::period::Period;
 
@@ -166,14 +165,6 @@ pub enum Checked {
     Refused(Registration),
 }
 
-/// EST-12: what took grain out of a balance since a ticket's entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Taken {
-    pub page: Page<Movement>,
-    /// The grams bought, of every page together.
-    pub purchased: i64,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UsedItem {
     pub product_id: Uuid,
@@ -196,38 +187,6 @@ pub trait MovementRepository: Send + Sync {
         company_id: Uuid,
         origin: MovementOrigin,
     ) -> Result<Vec<Movement>, RepositoryError>;
-
-    /// The corrections in force that moved the grain of this ticket's entry to another harvest or
-    /// to none, the last first.
-    async fn find_moves_of(
-        &self,
-        company_id: Uuid,
-        entry_id: Uuid,
-    ) -> Result<Vec<Movement>, RepositoryError>;
-
-    /// The movements in force, the last first, that took from `balance` since this ticket's entry:
-    /// registered after it, or dated on its day in Brasília or later. The corrections that moved
-    /// the entry itself are not among them.
-    async fn taken_since(
-        &self,
-        entry: &Movement,
-        balance: BalanceKey,
-        page: &PageRequest,
-    ) -> Result<Taken, RepositoryError>;
-
-    /// A person's later acceptance of the same entry replaces the earlier one.
-    async fn accept_entry_reversal(
-        &self,
-        acceptance: &EntryReversalAcceptance,
-        action: ActionPerformed,
-    ) -> Result<(), RepositoryError>;
-
-    async fn find_entry_reversal_acceptance(
-        &self,
-        company_id: Uuid,
-        movement_id: Uuid,
-        accepted_by: Uuid,
-    ) -> Result<Option<EntryReversalAcceptance>, RepositoryError>;
 
     async fn list(
         &self,

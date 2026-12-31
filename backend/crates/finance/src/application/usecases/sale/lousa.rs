@@ -10,8 +10,8 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
     Book, brokers, price, sale_delivery, settle_books, write_books,
 };
-use crate::application::usecases::commercial::sale_title_due_on;
-use crate::application::usecases::period_lock::{due_months, first_closed_month};
+use crate::application::usecases::commercial::sale_title;
+use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::{Ports, Repositories, invalid, product_name, system_category};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
@@ -82,13 +82,7 @@ async fn price_loads(
             .ok_or(UseCaseError::NotFound("contract"))?;
         let mut sale = stored.clone();
         price_load(&mut sale, contract, &lousa, actor.user_id())?;
-        let title = sale_title_due_on(
-            &sale,
-            Some(contract),
-            contract.due_date(sale.sold_on()),
-            name.as_deref(),
-            category.id(),
-        )?;
+        let title = sale_title(&sale, Some(contract), name.as_deref(), category.id())?;
         priced.push((stored, sale, title));
     }
     let deliveries: Vec<_> = priced
@@ -115,7 +109,6 @@ async fn price_loads(
                 .subject_ids(sale.buyer_id().into_iter().chain(brokers(&own))),
         );
         if let Some(title) = title {
-            changes.periods.extend(due_months(&title));
             changes.titles.push(Stored::New(title));
         }
         changes.sales.push(Stored::Changed(sale));
@@ -127,8 +120,8 @@ async fn price_loads(
 
 /// Prices the loads waiting while a lousa is in effect at their moment: the one just registered, or
 /// an earlier one that couldn't price them. Each load is its own transaction, and one that fails
-/// keeps waiting: what the caller did is already saved. A load of a closed month, or with a bill due
-/// in one, waits for the reopen, untouched.
+/// keeps waiting: what the caller did is already saved. A load of a closed month waits for the
+/// reopen, untouched.
 pub async fn price_left_behind(
     repositories: &Repositories,
     ports: &Ports,
@@ -196,10 +189,15 @@ async fn price_one(
     let Some(lousa) = in_effect(repositories, &sale).await? else {
         return Ok(false);
     };
+    let month = PeriodTouch::month(sale.company_id(), sale.sold_on());
+    if !closed_months(repositories, sale.company_id(), &[month.month])
+        .await?
+        .is_empty()
+    {
+        return Ok(false);
+    }
     let mut changes = Changes::default();
-    changes
-        .periods
-        .push(PeriodTouch::month(sale.company_id(), sale.sold_on()));
+    changes.periods.push(month);
     price_loads(
         repositories,
         ports,
@@ -208,8 +206,5 @@ async fn price_one(
         &mut changes,
     )
     .await?;
-    if first_closed_month(repositories, &changes).await?.is_some() {
-        return Ok(false);
-    }
     Ok(repositories.unit_of_work.commit(changes).await?)
 }

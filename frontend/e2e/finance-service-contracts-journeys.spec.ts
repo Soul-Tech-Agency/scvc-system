@@ -62,7 +62,7 @@ test.describe("Contratos de serviço: jornadas", () => {
     await expectAccessible(page);
 
     await continueTo(page, /Estimativa e observações/);
-    await expect(page.getByText(/^Taxa de secagem e limpeza: as retiradas de Soja deste cliente/)).toBeVisible();
+    await expect(page.getByText(/^Taxa de retirada: as retiradas de Soja deste cliente/)).toBeVisible();
     await expectAccessible(page);
 
     await continueTo(page, "Conferir");
@@ -165,7 +165,7 @@ test.describe("Contratos de serviço: jornadas", () => {
     const dialog = page.getByRole("alertdialog", { name: "Estornar a medição de 24/11/2026, de R$ 3.012,00?" });
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(
-      "A conta a receber de R$ 3.012,00 e a medição ficam no histórico como Estornadas. O ticket volta a poder ser cobrado. Esta ação não pode ser desfeita.",
+      "A conta a receber de R$ 3.012,00 é removida e a medição fica no histórico como Estornada. O ticket volta a poder ser cobrado. Esta ação não pode ser desfeita.",
     );
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
     await expectAccessible(page);
@@ -173,7 +173,7 @@ test.describe("Contratos de serviço: jornadas", () => {
 
     await expect(page.getByText("Medição estornada.")).toBeVisible();
     await expect(page.getByText(/Esta medição foi estornada em 25\/11\/2026 14:05\. O ticket está livre para uma nova medição\./)).toBeVisible();
-    await expect(page.getByText("Desfeita com o estorno.")).toBeVisible();
+    await expect(page.getByText("Removida com o estorno.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Estornar medição" })).toHaveCount(0);
     await expectAccessible(page);
   });

@@ -7,24 +7,11 @@ use super::fiscal_pending_ports::not_integrated;
 
 pub struct FinanceOperationDirectory {
     pool: PgPool,
-    search_pool: PgPool,
 }
 
 impl FinanceOperationDirectory {
     pub fn new(pool: PgPool) -> Self {
-        Self {
-            search_pool: pool.clone(),
-            pool,
-        }
-    }
-
-    /// No write asks what a note matches, and that search may take long: on `search_pool` it
-    /// leaves the few connections of `pool` to the writes that wait for them.
-    pub fn searching_on(self, search_pool: PgPool) -> Self {
-        Self {
-            search_pool,
-            ..self
-        }
+        Self { pool }
     }
 }
 
@@ -37,19 +24,6 @@ fn operation_kind(kind: fiscal::OperationKind) -> Result<finance::OperationKind,
         fiscal::OperationKind::Title => {
             Err(not_integrated("FinanceDirectory::operation_ids(title)"))
         }
-    }
-}
-
-/// The kind and its name without the date, which the screens write next to it.
-fn matched_kind(kind: finance::OperationKind) -> (fiscal::OperationKind, &'static str) {
-    match kind {
-        finance::OperationKind::Purchase => (fiscal::OperationKind::Purchase, "Compra"),
-        finance::OperationKind::InputPurchase => {
-            (fiscal::OperationKind::InputPurchase, "Compra de insumos")
-        }
-        finance::OperationKind::Sale => (fiscal::OperationKind::Sale, "Venda"),
-        finance::OperationKind::Freight => (fiscal::OperationKind::Freight, "Frete"),
-        finance::OperationKind::Title => (fiscal::OperationKind::Title, "Conta"),
     }
 }
 
@@ -150,41 +124,11 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
 
     async fn matching_operations(
         &self,
-        company_id: Uuid,
-        queries: &[fiscal::MatchQuery],
-        visibility: fiscal::Visibility,
+        _company_id: Uuid,
+        _queries: &[fiscal::MatchQuery],
+        _visibility: fiscal::Visibility,
     ) -> Result<Vec<fiscal::OperationMatch>, UseCaseError> {
-        let queries: Vec<finance::MatchQuery> = queries
-            .iter()
-            .map(|query| finance::MatchQuery {
-                partner_id: query.partner_id,
-                total: query.total,
-                role: query.role,
-                issued_on: query.issued_on,
-            })
-            .collect();
-        let visibility = finance::MatchVisibility {
-            titles: visibility.titles,
-            payroll: visibility.payroll,
-        };
-        let found =
-            finance::find_matching_operations(&self.search_pool, company_id, &queries, visibility)
-                .await?;
-        Ok(found
-            .into_iter()
-            .map(|found| {
-                let (kind, label) = matched_kind(found.kind);
-                fiscal::OperationMatch {
-                    query: found.query,
-                    operation: fiscal::OperationRef {
-                        kind,
-                        id: found.id,
-                        date: found.date,
-                        label: label.to_string(),
-                    },
-                }
-            })
-            .collect())
+        Ok(Vec::new())
     }
 
     async fn title_by_fiscal_invoice(
@@ -216,12 +160,8 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use chrono::NaiveDate;
     use fiscal::FinanceDirectory;
-    use shared_kernel::nfe::CompanyRole;
-    use sqlx::postgres::PgPoolOptions;
 
     use super::*;
     use crate::adapters::fiscal_pending_ports::refused_by;
@@ -356,148 +296,27 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn what_a_note_matches_is_named_without_its_date() {
-        for (kind, named) in [
-            (
-                finance::OperationKind::Purchase,
-                (fiscal::OperationKind::Purchase, "Compra"),
-            ),
-            (
-                finance::OperationKind::InputPurchase,
-                (fiscal::OperationKind::InputPurchase, "Compra de insumos"),
-            ),
-            (
-                finance::OperationKind::Sale,
-                (fiscal::OperationKind::Sale, "Venda"),
-            ),
-            (
-                finance::OperationKind::Freight,
-                (fiscal::OperationKind::Freight, "Frete"),
-            ),
-        ] {
-            assert_eq!(matched_kind(kind), named);
-        }
-    }
-
     #[sqlx::test]
-    async fn a_note_matches_the_companys_operations_and_no_bill_that_was_not_asked_for(
-        pool: PgPool,
-    ) {
-        let seeded = seeded(&pool).await;
-        let (supplier, buyer) = (Uuid::now_v7(), Uuid::now_v7());
-        let purchase = input_purchase(&pool, &seeded, supplier).await;
-        let sale = sale_row(&pool, seeded.company_id, "priced", None, Some(buyer)).await;
-        priced_item(&pool, sale).await;
-        let bill = manual_payable(&pool, seeded.company_id, false, None).await;
-        sqlx::query("UPDATE finance.titles SET partner_id = $2 WHERE id = $1")
-            .bind(bill)
-            .bind(supplier)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let day = NaiveDate::from_ymd_opt(2026, 10, 13).unwrap();
-        let note = |partner_id, total, role| fiscal::MatchQuery {
-            partner_id,
-            total,
-            role,
-            issued_on: day,
-        };
-        let notes = [
-            note(buyer, 6_625_000, CompanyRole::Issuer),
-            note(supplier, 150_000, CompanyRole::Recipient),
-        ];
-        let no_bills = fiscal::Visibility {
-            titles: false,
-            payroll: false,
-        };
+    async fn matching_operations_answer_no_suggestion(pool: PgPool) {
         let directory = FinanceOperationDirectory::new(pool);
 
-        let found = directory
-            .matching_operations(seeded.company_id, &notes, no_bills)
-            .await
-            .unwrap();
-        let elsewhere = directory
-            .matching_operations(Uuid::now_v7(), &notes, no_bills)
-            .await
-            .unwrap();
-
-        let matched = |query, kind, id, label: &str| fiscal::OperationMatch {
-            query,
-            operation: fiscal::OperationRef {
-                kind,
-                id,
-                date: day,
-                label: label.to_string(),
-            },
-        };
-        assert_eq!(
-            found,
-            [
-                matched(0, fiscal::OperationKind::Sale, sale, "Venda"),
-                matched(
-                    1,
-                    fiscal::OperationKind::InputPurchase,
-                    purchase,
-                    "Compra de insumos"
-                ),
-            ]
-        );
-        assert!(elsewhere.is_empty());
-    }
-
-    #[sqlx::test]
-    async fn the_search_waits_for_no_connection_of_the_writes(pool: PgPool) {
-        finance::migrate(&pool).await.unwrap();
-        let of_the_writes = PgPoolOptions::new()
-            .max_connections(1)
-            .acquire_timeout(Duration::from_secs(2))
-            .connect_lazy_with(pool.connect_options().as_ref().clone());
-        let _taken = of_the_writes.acquire().await.unwrap();
-        let directory = FinanceOperationDirectory::new(of_the_writes.clone()).searching_on(pool);
-        let note = fiscal::MatchQuery {
-            partner_id: Uuid::now_v7(),
-            total: 150_000,
-            role: CompanyRole::Recipient,
-            issued_on: NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
-        };
-        let no_bills = fiscal::Visibility {
-            titles: false,
-            payroll: false,
-        };
-
-        let found = directory
-            .matching_operations(Uuid::now_v7(), &[note], no_bills)
+        let answer = directory
+            .matching_operations(
+                Uuid::now_v7(),
+                &[fiscal::MatchQuery {
+                    partner_id: Uuid::now_v7(),
+                    total: 6_625_000,
+                    role: shared_kernel::nfe::CompanyRole::Recipient,
+                    issued_on: NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
+                }],
+                fiscal::Visibility {
+                    titles: true,
+                    payroll: true,
+                },
+            )
             .await;
 
-        assert!(found.unwrap().is_empty());
-    }
-
-    async fn input_purchase(pool: &PgPool, seeded: &Seeded, supplier_id: Uuid) -> Uuid {
-        let id = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO finance.input_purchases
-               (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
-             VALUES ($1, $2, $3, DATE '2026-10-13', $4, 'registered', now())",
-        )
-        .bind(id)
-        .bind(seeded.company_id)
-        .bind(supplier_id)
-        .bind(seeded.category_id)
-        .execute(pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO finance.input_purchase_items
-               (input_purchase_id, line, product_id, quantity, cost)
-             VALUES ($1, 1, $2, 10, 150000)",
-        )
-        .bind(id)
-        .bind(Uuid::now_v7())
-        .execute(pool)
-        .await
-        .unwrap();
-        id
+        assert!(answer.unwrap().is_empty());
     }
 
     async fn manual_payable(

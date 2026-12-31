@@ -16,7 +16,7 @@ import {
   aTicketParticipant,
   aTicketProduct,
 } from "../test/factories";
-import { confirmUndo, renderPage, serveLinks, serveTicket } from "../test/helpers";
+import { confirmUndo, renderPage, serveTicket } from "../test/helpers";
 import { TicketPage } from "./ticket-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -217,6 +217,7 @@ describe("TicketPage", () => {
     serveTicket(
       aTicket({
         stock_status: "awaiting_links",
+        alerted_at: "2026-10-15T13:00:00Z",
         product: aTicketProduct({ product_id: null, product_name: null }),
         participants: [aTicketParticipant({ name: null, partner_id: null, partner_name: null })],
       }),
@@ -226,8 +227,8 @@ describe("TicketPage", () => {
     const block = await findStatus("Aguardando vínculo");
     expect(within(block).getByRole("list")).toHaveTextContent("Vincular o produto «MILHO EM GRAO» (código 3)");
     expect(within(block).getByRole("list")).toHaveTextContent("Vincular o produtor do código 15");
-    expect(block).toHaveTextContent("o ticket aparece no sininho do sistema, para quem pode ver os tickets.");
-    expect(block).not.toHaveTextContent("WhatsApp");
+    expect(block).toHaveTextContent("para o responsável da balança, Ana Souza.");
+    expect(block).toHaveTextContent("Último aviso: 15/10/2026 10:00.");
     expect(within(block).getByRole("button", { name: "Vincular produto MILHO EM GRAO" })).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Vincular produtor código 15" })).toBeInTheDocument();
   });
@@ -236,6 +237,7 @@ describe("TicketPage", () => {
     serveTicket(
       aTicket({
         stock_status: "awaiting_links",
+        scale_responsible_name: null,
         participants: [aTicketParticipant({ partner_id: null, partner_name: null })],
       }),
     );
@@ -243,6 +245,7 @@ describe("TicketPage", () => {
 
     const block = await findStatus("Aguardando vínculo");
     expect(block).toHaveTextContent("Peça a quem cuida dos códigos da balança para vincular.");
+    expect(block).toHaveTextContent("geram um aviso por WhatsApp para o responsável da balança.");
     expect(within(block).queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -316,7 +319,7 @@ describe("TicketPage", () => {
     });
     expect(dialog).toHaveTextContent("O estoque desfaz a saída de 17.460 kg");
     expect(dialog).toHaveTextContent(
-      "O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada também continua, como Estornada.",
+      "O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada é removida.",
     );
     await confirmUndo(dialog);
 
@@ -350,27 +353,15 @@ describe("TicketPage", () => {
   it("shows what is linked and asks to agree, with a reason, before undoing", async () => {
     const bodies: unknown[] = [];
     serveTicket(aTicket({ direction: "outbound" }));
-    serveLinks([
-      {
-        kind: "nfe",
-        reference: "1234",
-        record_id: "n1",
-        detail: {
-          contract_id: null,
-          contract_number: null,
-          fixation_ids: [],
-          number: "1234",
-          series: "1",
-          status: "authorized",
-          title_amount_cents: null,
-          title_id: null,
-          title_role: null,
-          title_settled_cents: null,
-        },
-      },
-      { kind: "freight", reference: null, record_id: "f1", detail: null },
-    ]);
     server.use(
+      http.get("/tickets/{id}/links", ({ response }) =>
+        response(200).json({
+          data: [
+            { kind: "nfe", reference: "1234", record_id: "n1", detail: null },
+            { kind: "freight", reference: null, record_id: "f1", detail: null },
+          ],
+        }),
+      ),
       http.post("/tickets/{id}/revert", async ({ request, response }) => {
         bodies.push(await request.json());
         return response(200).json({ data: aTicket({ stock_status: "reversal_requested" }) });
@@ -381,7 +372,6 @@ describe("TicketPage", () => {
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(await within(dialog).findByText("NF-e 1234")).toBeInTheDocument();
-    expect(within(dialog).queryByText("A nota continua ligada ao ticket.")).not.toBeInTheDocument();
     const agree = await within(dialog).findByRole("button", { name: "Eu concordo, desfazer" });
     await userEvent.click(agree);
     expect(within(dialog).getByText("Escreva por que o lançamento está sendo desfeito.")).toBeInTheDocument();
@@ -392,9 +382,14 @@ describe("TicketPage", () => {
   });
 
   it("does not undo while it can't show what is linked", async () => {
+    let fail = true;
     serveTicket(aTicket());
     server.use(
-      http.get("/tickets/{id}/links", ({ response }) => response(500).json(errorBody("internal", "Erro inesperado."))),
+      http.get("/tickets/{id}/links", ({ response }) =>
+        fail
+          ? response(500).json(errorBody("internal", "Erro inesperado."))
+          : response(200).json({ data: [] }),
+      ),
     );
     renderPage(<TicketPage id={TICKET_ID} />);
 
@@ -402,7 +397,7 @@ describe("TicketPage", () => {
     const dialog = await screen.findByRole("alertdialog");
     const retry = await within(dialog).findByRole("button", { name: "Tentar de novo" });
     expect(within(dialog).getByRole("button", { name: "Desfazer lançamento" })).toBeDisabled();
-    serveLinks([]);
+    fail = false;
     await userEvent.click(retry);
     expect(await within(dialog).findByText("Nada está ligado a este ticket.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Desfazer lançamento" })).toBeEnabled();
@@ -468,7 +463,7 @@ describe("TicketPage", () => {
 
     await userEvent.click(within(await findStatus("Recusado pelo estoque")).getByRole("button", { name: "Relançar no estoque" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: o saldo do parceiro não podia ficar negativo (regra antiga).");
+    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.");
     expect(within(dialog).queryByText("Safra")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
 

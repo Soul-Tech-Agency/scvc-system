@@ -873,34 +873,6 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
   };
 }
 
-export function aPurchaseAboveContract(overrides: Partial<PurchaseData> = {}): PurchaseData {
-  return aPurchase({
-    contract_number: "015",
-    contract_price_per_sack: 11_000,
-    quantity: sacks(400),
-    value: 4_500_000,
-    items: [
-      {
-        quantity: sacks(400),
-        price_per_sack: 11_250,
-        value: 4_500_000,
-        board_price: null,
-        board_price_effective_at: null,
-        board_price_id: null,
-      },
-    ],
-    gross_value: 4_500_000,
-    net_value: 4_500_000,
-    over_contract: {
-      contract_price_per_sack: 11_000,
-      price_per_sack: 12_000,
-      quantity: sacks(100),
-      value: 1_200_000,
-    },
-    ...overrides,
-  });
-}
-
 export function aSale(overrides: Partial<SaleData> = {}): SaleData {
   return {
     ...NO_CONTRACT,
@@ -1047,39 +1019,8 @@ export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): Withdrawal
     waived_by_service_contract: null,
     waived_quantity: 0,
     charged_quantity: overrides.quantity ?? sacks(300),
-    uncovered_quantity: 0,
     waiver_allocations: [],
     title_has_settlements: false,
-    ...overrides,
-  };
-}
-
-type CompanyWithdrawalData = components["schemas"]["CompanyWithdrawalData"];
-
-export const COMPANY_WITHDRAWAL_ID = "01960000-0000-7000-8000-0000000003c1";
-
-export function aCompanyWithdrawal(overrides: Partial<CompanyWithdrawalData> = {}): CompanyWithdrawalData {
-  return {
-    id: COMPANY_WITHDRAWAL_ID,
-    movement_id: MOVEMENT_ID,
-    ticket_id: TICKET_ID,
-    ticket_scale_code: "48213",
-    product_id: CORN_ID,
-    product_name: "Milho",
-    harvest_id: HARVEST_ID,
-    harvest_name: "Milho 2026",
-    quantity: sacks(40),
-    withdrawn_on: "2026-10-05",
-    status: "answered",
-    purpose: "donation",
-    reason: "Festa da comunidade",
-    recipient_id: PRODUCER_ID,
-    recipient_name: "Maria",
-    answered_by_name: "Ana",
-    answered_at: "2026-10-06T13:00:00Z",
-    can_become_sale: false,
-    cost: 472_000,
-    version: 3,
     ...overrides,
   };
 }

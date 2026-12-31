@@ -6,7 +6,6 @@ import { CircleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useForm, useWatch, type Control } from "react-hook-form";
 
-import { ClosedHarvestHint } from "@/components/shared/closed-harvest-hint";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
@@ -26,7 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isNetworkError, NETWORK_ERROR_CODE } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -54,7 +53,6 @@ import {
   manualReverseSuccess,
   manualReverseTitle,
   negativeConfirmText,
-  negativeTitle,
   quantityDirection,
   type CoveredTicket,
 } from "../lib/manual-reversal";
@@ -181,7 +179,10 @@ function RefusalAlert({
   kind: ManualReversal;
   line: MovementLine | null;
 }) {
+  const canReadHarvests = useCan("harvest:read");
+  const canReadReports = useCan("finance_report:read");
   const canReadTickets = useCan("ticket:read");
+  const owner = useIsOwner();
   if (refusal.kind === "network") {
     return (
       <Alert variant="destructive" role="alert">
@@ -209,7 +210,16 @@ function RefusalAlert({
             {refusal.numbers ? <p className="tabular-nums">{refusal.numbers}</p> : null}
           </>
         ) : null}
-        {refusal.kind === "closing" ? <ClosedHarvestHint harvestId={refusal.harvestId} /> : null}
+        {refusal.kind === "closing" ? (
+          <>
+            {owner ? null : <p>{TEXTS.ownerReopens}</p>}
+            {canReadHarvests && canReadReports && refusal.harvestId ? (
+              <TextLink href={`/estoque/safras/${encodeURIComponent(refusal.harvestId)}`}>
+                {TEXTS.closingLink}
+              </TextLink>
+            ) : null}
+          </>
+        ) : null}
       </AlertDescription>
     </Alert>
   );
@@ -235,7 +245,6 @@ export function ManualReverseDialog({
   onCloseAutoFocus,
 }: ManualReverseDialogProps) {
   const queryClient = useQueryClient();
-  const isFarm = useActiveCompany()?.company.kind === "farm";
   const reverse = useReverseManualMovement(movement.id);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -387,7 +396,7 @@ export function ManualReverseDialog({
         {negative ? (
           <>
             <DialogHeader>
-              <DialogTitle>{negativeTitle(line)}</DialogTitle>
+              <DialogTitle>{TEXTS.negativeTitle}</DialogTitle>
               <DialogDescription className="tabular-nums">{negative.text}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -416,7 +425,7 @@ export function ManualReverseDialog({
               <DialogTitle>{manualReverseTitle(kind, productName)}</DialogTitle>
               <DialogDescription asChild>
                 <div className="flex flex-col gap-2">
-                  {manualReverseSentences(kind, movement, line, isFarm).map((sentence) => (
+                  {manualReverseSentences(kind, movement, line).map((sentence) => (
                     <p key={sentence}>{sentence}</p>
                   ))}
                 </div>

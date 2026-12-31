@@ -107,47 +107,11 @@ describe("MyTasksPage", () => {
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
-  it("marks a new task, names a task without an area and draws the notice of the deadlines, without marking anything as seen (AC-30, AC-31)", async () => {
-    let seen = 0;
-    serveMine(() => [{ ...late, is_new: true, area: null }, today]);
-    server.use(
-      http.get("/tasks/mine/notice", ({ response }) =>
-        response(200).json({ data: { new: 1, due_today: 1, overdue: 1, total: 2 } }),
-      ),
-      http.post("/tasks/{id}/seen", ({ response }) => {
-        seen += 1;
-        return response(204).empty();
-      }),
-    );
-    const { container } = renderPage(<MyTasksPage />, restrictedTo());
-
-    const lateList = await screen.findByRole("list", { name: "Atrasadas (1)" });
-    expect(within(lateList).getByText("Nova")).toBeInTheDocument();
-    expect(within(lateList).getByText("nº 1 · Sem área")).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "Vencem hoje (1)" })).queryByText("Nova")).not.toBeInTheDocument();
-    expect(await screen.findByRole("heading", { level: 2, name: "Tarefas que precisam de você" })).toBeInTheDocument();
-    expect(screen.queryByText(/nova para você/)).not.toBeInTheDocument();
-    expect(screen.getByText("1 tarefa sua vence hoje")).toBeInTheDocument();
-    expect(screen.getByText("1 tarefa sua está atrasada")).toBeInTheDocument();
-    expect(await seriousAxeViolations(container)).toEqual([]);
-    expect(seen).toBe(0);
-  });
-
-  it("keeps the list when the notice fails", async () => {
-    let calls = 0;
-    serveMine(() => [late]);
-    server.use(
-      http.get("/tasks/mine/notice", ({ response }) => {
-        calls += 1;
-        return response.untyped(Response.error());
-      }),
-    );
+  it("names a task without an area", async () => {
+    serveMine(() => [{ ...late, area: null }]);
     renderPage(<MyTasksPage />, restrictedTo());
 
-    expect(await screen.findByRole("heading", { level: 2, name: "Atrasadas (1)" })).toBeInTheDocument();
-    await waitFor(() => expect(calls).toBe(1));
-    expect(screen.queryByText("Tarefas que precisam de você")).not.toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(await screen.findByText("nº 1 · Sem área")).toBeInTheDocument();
   });
 
   it("starts a task with one tap and a confirmation", async () => {

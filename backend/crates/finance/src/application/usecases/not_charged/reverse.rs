@@ -7,7 +7,6 @@ use uuid::Uuid;
 use super::{READ_PERMISSION, offset_summary, require_owner_on_screen, title_summary};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::paid_by_other::check_reversal;
-use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::title::{TitleView, check_version, label_ids};
@@ -41,7 +40,6 @@ pub struct ReverseOffsetUseCase {
     repositories: Repositories,
     ports: Ports,
     title_id: Option<Uuid>,
-    load: Option<Uuid>,
 }
 
 impl ReverseOffsetUseCase {
@@ -50,14 +48,7 @@ impl ReverseOffsetUseCase {
             repositories,
             ports,
             title_id: None,
-            load: None,
         }
-    }
-
-    /// The load it was for, on a fixation's bill more than one load shares.
-    pub fn of_load(mut self, sale_id: Option<Uuid>) -> Self {
-        self.load = sale_id;
-        self
     }
 
     /// The account the owner acts from: required for an encontro, which has two.
@@ -205,19 +196,13 @@ impl ReverseOffsetUseCase {
         changes
             .settlements
             .extend(settlements.into_iter().map(Stored::Changed));
-        retire_undone(
-            &self.repositories,
-            actor,
-            PaidLoad::Named(self.load),
-            &mut changes,
-        )
-        .await?;
+        retire_undone(&self.repositories, actor, &mut changes).await?;
         period_lock::commit(&self.repositories, changes).await?;
 
         let title = self
             .repositories
             .titles
-            .find_any(company_id, title_id)
+            .find(company_id, title_id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
         let settlements = self

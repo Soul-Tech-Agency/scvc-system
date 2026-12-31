@@ -14,23 +14,17 @@ use crate::application::repositories::traits::commission_repository::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
-use crate::application::usecases::broker_load_back_tests::{DAYS, Scene};
-use crate::application::usecases::commission::views;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
-use crate::application::usecases::fixtures::{Kit, inbox, moment};
-use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
+use crate::application::usecases::fixtures::{Kit, inbox};
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
-use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
-use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::period::DatePeriod;
-use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE: &str = "20270108140100";
@@ -41,9 +35,6 @@ const KEY_DROP_UP: &str =
     include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.up.sql");
 const KEY_DROP_DOWN: &str =
     include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.down.sql");
-const BEFORE_DEBIT_EVENTS: &str = "20270310100000";
-const DEBIT_EVENTS_DOWN: &str =
-    include_str!("../../../migrations/20270311100000_create_broker_debit_events.down.sql");
 const UP: &str = include_str!("../../../migrations/20270109120000_add_commission_reversals.up.sql");
 const DOWN: &str =
     include_str!("../../../migrations/20270109120000_add_commission_reversals.down.sql");
@@ -153,23 +144,6 @@ impl Broker {
                (title_id, company_id, number, due_on, amount, settled)
              VALUES ('{title}', '{0}', 1, '2026-05-10', 3000, 0);",
             self.company, self.broker
-        )
-    }
-
-    fn reversal_that_found(&self, id: Uuid, had_payment: bool) -> String {
-        self.reversal(id, self.company)
-            .replace("created_at)", "created_at, had_payment)")
-            .replace("now());", &format!("now(), {had_payment});"))
-    }
-
-    /// What became of the debit; `change` is its kind, cause, amount, title, reason and author.
-    fn event(&self, proposal: Uuid, seq: i16, change: &str) -> String {
-        format!(
-            "INSERT INTO finance.broker_debit_events
-               (id, company_id, proposal_id, seq, kind, cause, amount, title_id, reason, created_by,
-                created_at)
-             VALUES (gen_random_uuid(), '{}', '{proposal}', {seq}, {change}, now());",
-            self.company
         )
     }
 
@@ -438,316 +412,7 @@ async fn the_reads_know_a_reversed_commission_and_a_broker_debit(pool: PgPool) {
     assert_eq!(titles[0].open_amount(), 3_000);
 }
 
-#[sqlx::test(migrations = false)]
-async fn a_load_was_last_undone_with_its_debit_or_with_the_reversal_that_proposed_none(
-    pool: PgPool,
-) {
-    migrate(&pool).await;
-    let repositories = pg_repositories(&pool);
-    let broker = Broker::new(&pool, Uuid::now_v7()).await;
-    Broker::new(&pool, broker.company)
-        .await
-        .reverse(&pool)
-        .await;
-    let last = async |company_id| {
-        repositories
-            .commissions
-            .last_undone_at(company_id, broker.brokerage)
-            .await
-            .unwrap()
-    };
-    assert_eq!(last(broker.company).await, None);
-    let (reversed, proposed) = ("2026-04-02T12:00:00Z", "2026-04-02T11:00:00Z");
-    let at = |sql: String, when: &str| sql.replace("now()", &format!("'{when}'"));
-    let reversal = Uuid::now_v7();
-
-    let sql = [
-        at(broker.reversal(reversal, broker.company), reversed),
-        broker.mark(),
-    ]
-    .concat();
-    run(&pool, sql).await.unwrap();
-    assert_eq!(last(broker.company).await, Some(moment(reversed)));
-
-    let proposal = broker.proposal(Uuid::now_v7(), reversal, broker.broker);
-    run(&pool, at(proposal, proposed)).await.unwrap();
-    assert_eq!(last(broker.company).await, Some(moment(proposed)));
-    assert_eq!(last(Uuid::now_v7()).await, None);
-
-    let paid = "2026-04-04T12:00:00Z";
-    for (undone, had_payment, expected) in [
-        ("2026-04-03T12:00:00Z", false, proposed),
-        (paid, true, paid),
-    ] {
-        let next = Broker {
-            commission: Uuid::now_v7(),
-            sale: Uuid::now_v7(),
-            ..broker
-        };
-        let sql = [
-            next.earn(next.commission),
-            at(
-                next.reversal_that_found(Uuid::now_v7(), had_payment),
-                undone,
-            ),
-            next.mark(),
-        ]
-        .concat();
-        run(&pool, sql).await.unwrap();
-        assert_eq!(last(broker.company).await, Some(moment(expected)));
-    }
-}
-
-const LOWERED: &str = "'reduced', 'payment_undone', 2000, NULL, NULL, NULL";
-const DECLINED: &str = "'declined', NULL, 2000, NULL, 'Acertado por fora', gen_random_uuid()";
-
-#[sqlx::test(migrations = false)]
-async fn each_change_of_a_debit_says_only_what_it_means_and_stays_in_its_company(pool: PgPool) {
-    migrate(&pool).await;
-    let broker = Broker::new(&pool, Uuid::now_v7()).await;
-    let another = Broker::new(&pool, Uuid::now_v7()).await;
-    let (_, proposal) = broker.reverse(&pool).await;
-    let (_, foreign) = another.reverse(&pool).await;
-    let confirmed = |proposal: Uuid| {
-        format!(
-            "'confirmed', NULL, 2000, (SELECT id FROM finance.titles WHERE origin_id = '{proposal}'),
-             NULL, gen_random_uuid()"
-        )
-    };
-    let own = confirmed(proposal);
-    let kept = [
-        LOWERED,
-        DECLINED,
-        own.as_str(),
-        "'to_check', 'payment_undone', 2000, NULL, NULL, NULL",
-        "'to_check', 'load_back', 0, NULL, NULL, NULL",
-        "'canceled', 'load_back', 0, NULL, NULL, NULL",
-        "'checked', NULL, 0, NULL, NULL, gen_random_uuid()",
-        "'reopened', NULL, 2000, NULL, repeat('x', 10000), gen_random_uuid()",
-    ];
-    for (seq, change) in (1..).zip(kept) {
-        run(&pool, broker.event(proposal, seq, change))
-            .await
-            .unwrap();
-    }
-
-    for change in [
-        "'canceled', 'payment_undone', 1, NULL, NULL, NULL",
-        "'reduced', 'payment_undone', 0, NULL, NULL, NULL",
-        "'reduced', NULL, 2000, NULL, NULL, gen_random_uuid()",
-        "'confirmed', NULL, 2000, NULL, NULL, gen_random_uuid()",
-        "'declined', NULL, 2000, NULL, NULL, gen_random_uuid()",
-        "'declined', NULL, 2000, NULL, 'Acertado por fora', NULL",
-        "'to_check', 'payment_undone', 2000, NULL, 'Acertado por fora', NULL",
-        "'checked', 'payment_undone', 0, NULL, NULL, NULL",
-        "'reopened', NULL, 0, NULL, NULL, gen_random_uuid()",
-    ] {
-        let event = broker.event(proposal, 9, change);
-        refused(&pool, event, "broker_debit_events_shape_check").await;
-    }
-    let endless = "'checked', NULL, 0, NULL, repeat('x', 10001), gen_random_uuid()";
-    let endless = broker.event(proposal, 9, endless);
-    refused(&pool, endless, "broker_debit_events_reason_check").await;
-    let twice = broker.event(proposal, 5, LOWERED);
-    refused(&pool, twice, "broker_debit_events_seq_key").await;
-    let of_another = another.event(proposal, 9, LOWERED);
-    refused(&pool, of_another, "broker_debit_events_proposal_fkey").await;
-    let with_its_bill = broker.event(proposal, 9, &confirmed(foreign));
-    refused(&pool, with_its_bill, "broker_debit_events_title_fkey").await;
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_debit_is_read_as_its_last_change_left_it_and_only_in_its_company(pool: PgPool) {
-    migrate(&pool).await;
-    let broker = Broker::new(&pool, Uuid::now_v7()).await;
-    let (_, proposal) = broker.reverse(&pool).await;
-    let commissions = pg_repositories(&pool).commissions;
-    let read = async || {
-        let debits = commissions
-            .broker_debits(broker.company, broker.brokerage)
-            .await
-            .unwrap();
-        assert_eq!(debits.len(), 1);
-        assert_eq!(debits[0].proposal_id, proposal);
-        assert_eq!(debits[0].commission_id, broker.commission);
-        let debit = &debits[0];
-        (debit.seq, debit.amount, debit.declined, debit.to_check)
-    };
-    assert_eq!(read().await, (0, 3_000, false, false));
-
-    for (change, expected) in [
-        (LOWERED, (1, 2_000, false, false)),
-        (DECLINED, (2, 2_000, true, false)),
-        (
-            "'to_check', 'load_back', 500, NULL, NULL, NULL",
-            (3, 500, true, true),
-        ),
-        (
-            "'reopened', NULL, 500, NULL, NULL, gen_random_uuid()",
-            (4, 500, false, false),
-        ),
-    ] {
-        run(&pool, broker.event(proposal, expected.0, change))
-            .await
-            .unwrap();
-        assert_eq!(read().await, expected);
-    }
-
-    let another = Uuid::now_v7();
-    let foreign = commissions.broker_debits(another, broker.brokerage).await;
-    assert!(foreign.unwrap().is_empty());
-    for (company, expected) in [(broker.company, Some(broker.brokerage)), (another, None)] {
-        let found = commissions.brokerage_of_debit(company, proposal).await;
-        assert_eq!(found.unwrap(), expected);
-    }
-}
-
-/// The purge of the version before knows only the proposals.
-#[sqlx::test(migrations = false)]
-async fn the_debits_history_leaves_with_its_proposal(pool: PgPool) {
-    migrate(&pool).await;
-    let broker = Broker::new(&pool, Uuid::now_v7()).await;
-    let (_, proposal) = broker.reverse(&pool).await;
-    run(&pool, broker.event(proposal, 1, LOWERED))
-        .await
-        .unwrap();
-
-    let purge = format!(
-        "SELECT set_config('finance.purging_company', '{0}:' || txid_current(), true);
-         DELETE FROM finance.broker_debit_proposals WHERE company_id = '{0}';",
-        broker.company
-    );
-    run(&pool, purge).await.unwrap();
-
-    assert!(rows(&pool, "broker_debit_events").await.is_empty());
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_forgotten_broker_keeps_the_debit_without_the_typed_reason(pool: PgPool) {
-    migrate(&pool).await;
-    let kit = Kit::new();
-    let his = Broker::new(&pool, kit.company_id).await;
-    let anothers = Broker::new(&pool, kit.company_id).await;
-    for broker in [&his, &anothers] {
-        let (reversal, proposal) = (Uuid::now_v7(), Uuid::now_v7());
-        let sql = [
-            broker.reversal(reversal, broker.company),
-            broker.mark(),
-            broker.proposal(proposal, reversal, broker.broker),
-            broker.event(proposal, 1, LOWERED),
-            broker.event(proposal, 2, DECLINED),
-        ]
-        .concat();
-        run(&pool, sql).await.unwrap();
-    }
-
-    ForgetEncontroReasonsUseCase::new(pg_repositories(&pool))
-        .handle(&kit.system(), his.broker, inbox("finance.PartnerPurged"))
-        .await
-        .unwrap();
-
-    for (broker, expected) in [
-        (&his, "Removido a pedido do titular"),
-        (&anothers, "Acertado por fora"),
-    ] {
-        let reasons: Vec<Option<String>> = sqlx::query_scalar(
-            "SELECT e.reason FROM finance.broker_debit_events e
-             JOIN finance.broker_debit_proposals p ON p.id = e.proposal_id
-             WHERE p.broker_id = $1 ORDER BY e.seq",
-        )
-        .bind(broker.broker)
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-        assert_eq!(reasons, [None, Some(expected.to_string())]);
-    }
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_export_lists_every_change_of_the_companys_debits(pool: PgPool) {
-    migrate(&pool).await;
-    let broker = Broker::new(&pool, Uuid::now_v7()).await;
-    let another = Broker::new(&pool, Uuid::now_v7()).await;
-    let (_, foreign) = another.reverse(&pool).await;
-    run(&pool, another.event(foreign, 1, LOWERED))
-        .await
-        .unwrap();
-    let (_, proposal) = broker.reverse(&pool).await;
-    let paid = Broker::new(&pool, broker.company).await;
-    let found = Uuid::now_v7();
-    let sql = [
-        broker.event(proposal, 1, LOWERED),
-        broker.event(proposal, 2, DECLINED),
-        paid.reversal_that_found(found, true),
-        paid.mark(),
-    ]
-    .concat();
-    run(&pool, sql).await.unwrap();
-
-    let files = export_company(&pool, broker.company).await.unwrap();
-
-    let texts: Vec<(String, String)> = files
-        .into_iter()
-        .map(|entry| entry.into_parts())
-        .filter(|(path, _)| path.ends_with("_dos_corretores.csv") || path.contains("estornos_das"))
-        .map(|(path, bytes)| (path, String::from_utf8(bytes).unwrap()))
-        .collect();
-    let text = |name: &str| {
-        let path = format!("financeiro/{name}.csv");
-        let found = texts.iter().find(|(file, _)| *file == path);
-        found.unwrap_or_else(|| panic!("{path}")).1.as_str()
-    };
-    let history = text("historico_dos_debitos_dos_corretores");
-    assert_eq!(history.lines().count(), 3, "{history}");
-    for line in [
-        format!(";{proposal};1;Reduzido;Pagamento ao corretor estornado;20,00;;;;"),
-        format!(";{proposal};2;Recusado;;20,00;;Acertado por fora;"),
-    ] {
-        assert!(history.contains(&line), "{history}");
-    }
-    let reversals = text("estornos_das_comissoes");
-    let line = reversals
-        .lines()
-        .find(|line| line.starts_with(&found.to_string()));
-    assert!(
-        line.is_some_and(|line| line.ends_with(";Sim")),
-        "{reversals}"
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_debits_history_goes_back_and_comes_again_only_while_unused(pool: PgPool) {
-    migrate(&pool).await;
-    let broker = Broker::new(&pool, Uuid::now_v7()).await;
-    let (_, proposal) = broker.reverse(&pool).await;
-    let stored = async || {
-        [
-            rows(&pool, "commission_reversals").await,
-            rows(&pool, "broker_debit_proposals").await,
-        ]
-    };
-    let before = stored().await;
-
-    revert_after(&pool, BEFORE_DEBIT_EVENTS).await;
-    reapply_after(&pool, BEFORE_DEBIT_EVENTS).await;
-
-    assert_eq!(stored().await, before);
-    run(&pool, broker.event(proposal, 1, LOWERED))
-        .await
-        .unwrap();
-    refused(&pool, DEBIT_EVENTS_DOWN.to_string(), "would be lost").await;
-    let later = Broker::new(&pool, broker.company).await;
-    let sql = [
-        "DELETE FROM finance.broker_debit_events;".to_string(),
-        later.reversal_that_found(Uuid::now_v7(), false),
-        later.mark(),
-    ]
-    .concat();
-    run(&pool, sql).await.unwrap();
-    refused(&pool, DEBIT_EVENTS_DOWN.to_string(), "would be lost").await;
-}
-
-/// Of the 5,000 settled, an encontro paid 3,000, proposed as a debit; the broker forgave the rest.
+/// Of the 5,000 settled, 3,000 were paid and proposed as a debit; the broker forgave the rest.
 #[sqlx::test(migrations = false)]
 async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid(pool: PgPool) {
     migrate(&pool).await;
@@ -755,7 +420,7 @@ async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid(poo
     let repositories = pg_repositories(&pool);
     let broker = Broker::new(&pool, kit.company_id).await;
     broker.reverse(&pool).await;
-    let (category, title, encontro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let (category, title) = (Uuid::now_v7(), Uuid::now_v7());
     let payable = format!(
         "UPDATE finance.brokerages SET due_on = '2026-06-30' WHERE id = '{1}';
          INSERT INTO finance.categories (id, company_id, name, kind, created_at)
@@ -766,40 +431,19 @@ async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid(poo
          VALUES ('{title}', '{0}', 'payable', '{2}', 'Corretagem', '{category}', 'brokerage',
                  '{1}', now());
          INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
-         VALUES ('{title}', '{0}', 1, '2026-06-30', 10000, 5000);
-         INSERT INTO finance.offsets
-           (id, company_id, amount, settled_on, created_at, purpose, reason, created_by)
-         VALUES ('{encontro}', '{0}', 3000, '2026-04-01', now(), 'encontro',
-                 'Encontro de contas', gen_random_uuid());
-         INSERT INTO finance.settlements
-           (id, company_id, title_id, installment_number, amount, interest, discount,
-            settled_on, created_at, kind, offset_id)
-         VALUES (gen_random_uuid(), '{0}', '{title}', 1, 3000, 0, 0, '2026-04-01', now(),
-                 'offset', '{encontro}');",
+         VALUES ('{title}', '{0}', 1, '2026-06-30', 10000, 5000);",
         broker.company, broker.brokerage, broker.broker
     );
-    let later = Uuid::now_v7();
-    run(&pool, [broker.earn(later), payable].concat())
+    run(&pool, [broker.earn(Uuid::now_v7()), payable].concat())
         .await
         .unwrap();
 
-    let page = list(&repositories, kit.company_id, None).await;
+    let totals = list(&repositories, kit.company_id, None).await.totals;
 
-    let totals = page.totals;
     assert_eq!(
         (totals.earned, totals.settled, totals.open),
         (5_000, 0, 5_000)
     );
-    assert_eq!(totals.settled_by_encontro, 0);
-    let (listed, _) = views(&repositories, &kit.ports, kit.company_id, page.items)
-        .await
-        .unwrap();
-    let open: Vec<(Uuid, Option<i64>)> = listed
-        .iter()
-        .filter(|view| view.commission.status().counts())
-        .map(|view| (view.commission.id(), view.open))
-        .collect();
-    assert_eq!(open, [(later, Some(5_000))]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -857,18 +501,12 @@ async fn a_reversal_and_a_proposal_stay_inside_their_company_and_brokerage(pool:
 async fn the_company_purge_removes_reversals_and_proposals_and_keeps_another_ones(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
-    let gone = Broker::new(&pool, kit.company_id).await;
+    Broker::new(&pool, kit.company_id)
+        .await
+        .reverse(&pool)
+        .await;
     let kept = Broker::new(&pool, Uuid::now_v7()).await;
-    for broker in [&gone, &kept] {
-        let (_, proposal) = broker.reverse(&pool).await;
-        let confirmed = format!(
-            "'confirmed', NULL, 3000, (SELECT id FROM finance.titles WHERE origin_id = '{proposal}'),
-             NULL, gen_random_uuid()"
-        );
-        run(&pool, broker.event(proposal, 1, &confirmed))
-            .await
-            .unwrap();
-    }
+    kept.reverse(&pool).await;
 
     PurgeCompanyFinanceUseCase::new(
         Arc::new(PgCompanyDataRepository::new(pool.clone())),
@@ -885,7 +523,6 @@ async fn the_company_purge_removes_reversals_and_proposals_and_keeps_another_one
     .unwrap();
 
     for table in [
-        "broker_debit_events",
         "broker_debit_proposals",
         "commission_reversals",
         "commissions",
@@ -1144,68 +781,4 @@ async fn the_not_charged_reason_goes_back_and_comes_again_while_unused(pool: PgP
     reapply_after(&pool, BEFORE_NOT_CHARGED).await;
 
     assert_eq!(rows(&pool, "commission_reversals").await.len(), 1);
-}
-
-const BEFORE_FIXATION_RELEASED: &str = "20270306100000";
-const FIXATION_RELEASED_DOWN: &str = include_str!(
-    "../../../migrations/20270307100000_add_commission_reversals_fixation_released.down.sql"
-);
-
-#[sqlx::test(migrations = false)]
-async fn a_removed_fixation_takes_back_the_percentage_commissions_of_its_loads(pool: PgPool) {
-    migrate(&pool).await;
-    let (kind, rate) = (ContractKind::Sale, CommissionRate::Percentage(10));
-    let repositories = Some(pg_repositories(&pool));
-    let scene = Scene::empty(repositories, kind, Pricing::ToBeFixed, rate).await;
-    scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
-    let fixation = scene.fix().await;
-    assert_eq!(scene.owed().await, (5_000, 0));
-
-    scene.unfix(fixation).await;
-
-    assert_eq!(scene.owed().await, (0, 0));
-    let reversals: Vec<(String, i64)> =
-        sqlx::query_as("SELECT reason_code, amount FROM finance.commission_reversals")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-    assert_eq!(reversals, [("fixation_released".to_string(), 5_000)]);
-    refused(
-        &pool,
-        FIXATION_RELEASED_DOWN.to_string(),
-        "would lose their reason",
-    )
-    .await;
-
-    scene.fix().await;
-    assert_eq!(scene.owed().await, (5_000, 0));
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_reason_of_a_removed_fixation_goes_back_and_comes_again_while_unused(pool: PgPool) {
-    migrate(&pool).await;
-    let old = Broker::new(&pool, Uuid::now_v7()).await;
-    old.reverse(&pool).await;
-    let broker = Broker::new(&pool, Uuid::now_v7()).await;
-
-    revert_after(&pool, BEFORE_FIXATION_RELEASED).await;
-    refused(
-        &pool,
-        broker.reversal_with("fixation_released", None),
-        "commission_reversals_reason_check",
-    )
-    .await;
-    reapply_after(&pool, BEFORE_FIXATION_RELEASED).await;
-
-    run(
-        &pool,
-        [
-            broker.reversal_with("fixation_released", None),
-            broker.mark(),
-        ]
-        .concat(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(rows(&pool, "commission_reversals").await.len(), 2);
 }

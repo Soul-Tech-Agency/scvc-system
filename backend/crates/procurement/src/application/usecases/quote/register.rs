@@ -119,7 +119,7 @@ impl RegisterQuoteUseCase {
                     .save_attempt(&purchase_request, &action, attempt, quote_id)
                     .await?
             }
-            None => requests.save(&purchase_request, &action).await?,
+            None => requests.save(&purchase_request, &action, &[]).await?,
         }
         purchase_request.saved();
         Ok(purchase_request)
@@ -396,7 +396,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_quote_is_audited_with_the_request_before_and_after() {
+    async fn the_quote_is_audited_with_the_request_before_and_after_and_publishes_no_event() {
         let kit = Kit::new();
         let stored = kit.waiting();
 
@@ -416,6 +416,7 @@ mod tests {
             "Casa do Construtor"
         );
         assert!(action.subject_ids.is_empty());
+        assert!(kit.store.events().is_empty());
     }
 
     fn invalid(result: Result<RegisterQuoteResponse, UseCaseError>) -> (&'static str, String) {

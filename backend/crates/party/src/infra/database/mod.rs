@@ -7,8 +7,6 @@ pub mod partner_document_repository;
 pub mod partner_repository;
 pub mod payment_account_repository;
 pub mod queries;
-#[cfg(test)]
-mod stored_values_tests;
 pub mod user_repository;
 pub mod write_idempotency;
 
@@ -456,7 +454,6 @@ mod tests {
             name: name.to_string(),
             phones: partner.phones().clone(),
             document: Some(Document::new(document).unwrap()),
-            several_cnpjs: false,
             person_kind: None,
             types: vec![PartnerType::Producer],
             state_registration: None,

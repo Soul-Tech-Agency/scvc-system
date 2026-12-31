@@ -12,7 +12,6 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { serveOpenItems } from "../test/partner-open-items";
 import { PartnerEditPage, PartnerNewPage } from "./partner-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -484,7 +483,7 @@ describe("PartnerNewPage, saving another and failing", { timeout: 20_000 }, () =
     await waitFor(() =>
       expect(group).toHaveAccessibleDescription("Escolha pelo menos um tipo."),
     );
-    expect(within(group).getAllByRole("checkbox")).toHaveLength(8);
+    expect(within(group).getAllByRole("checkbox")).toHaveLength(6);
   });
 });
 
@@ -624,14 +623,11 @@ describe("PartnerEditPage, changes", { timeout: 20_000 }, () => {
         ),
       ),
     );
-    serveOpenItems();
     renderEdit();
 
     await userEvent.click(await screen.findByRole("button", { name: "Remover parceiro" }));
     const dialog = screen.getByRole("alertdialog", { name: "Remover o parceiro João da Silva?" });
-    const confirm = within(dialog).getByRole("button", { name: "Remover" });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    await userEvent.click(confirm);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
     await waitFor(() =>
       expect(error).toHaveBeenCalledWith(

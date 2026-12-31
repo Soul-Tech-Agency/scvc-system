@@ -10,7 +10,6 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
-import { isYearMonth } from "@/lib/month";
 
 import {
   cardBillKeys,
@@ -144,7 +143,6 @@ export function useMonthSalaries(month: string | null) {
     queryKey: [...employeePaymentKeys.all, "month-salaries", month] as const,
     queryFn: ({ signal }) => fetchMonthSalaries(month ?? "", signal),
     enabled: month !== null,
-    staleTime: 0,
   });
 }
 
@@ -172,29 +170,10 @@ export function scheduledSalaryOutcome(items: readonly Pick<EmployeePayment, "am
   return items.some((item) => item.open_amount === null || item.open_amount >= item.amount) ? "canceled" : "warning";
 }
 
-export type OpenSalary = { title_id: string; amount: number; open_amount: number; installments: number | null };
-
-export function openSalaryOf(items: readonly EmployeePayment[]): OpenSalary | null {
-  const open = items.flatMap(({ title_id, amount, open_amount, title_installments_count: installments }) =>
-    title_id && open_amount ? [{ title_id, amount, open_amount, installments }] : [],
-  );
-  return open.length === 1 ? open[0] : null;
-}
-
-export function isPartlyPaid({ amount, open_amount }: OpenSalary): boolean {
-  return open_amount < amount;
-}
-
-export function mayBePart(salary: OpenSalary | null | undefined, amount: number): boolean {
-  return salary != null && amount <= salary.open_amount && amount < salary.amount;
-}
-
-export function scheduledSalaryQueryOptions(employeeId: string, month: string) {
-  return queryOptions({
-    queryKey: [...employeePaymentKeys.all, "scheduled-salary", employeeId, month] as const,
-    queryFn: ({ signal }) =>
-      fetchEmployeePayments(
-        {
+export function useScheduledSalaryLaunched(employeeId: string | null, month: string | null, { enabled = true }: { enabled?: boolean } = {}) {
+  const params: EmployeePaymentListParams | null =
+    employeeId && month && /^\d{4}-\d{2}$/.test(month)
+      ? {
           employee_id: employeeId,
           kind: "salary",
           status: "registered",
@@ -202,33 +181,15 @@ export function scheduledSalaryQueryOptions(employeeId: string, month: string) {
           to_month: month,
           origin: "scheduled_salary",
           per_page: 50,
-        },
-        signal,
-      ),
-    retry: false,
-    networkMode: "always",
-  });
-}
-
-function useScheduledSalary<T>(
-  employeeId: string | null,
-  month: string | null,
-  enabled: boolean,
-  select: (page: EmployeePaymentPage) => T,
-) {
+        }
+      : null;
   return useQuery({
-    ...scheduledSalaryQueryOptions(employeeId ?? "", month ?? ""),
-    enabled: enabled && Boolean(employeeId) && isYearMonth(month),
-    select,
+    queryKey: [...employeePaymentKeys.all, "scheduled-salary", employeeId, month] as const,
+    queryFn: ({ signal }) => fetchEmployeePayments(params as EmployeePaymentListParams, signal),
+    enabled: enabled && params !== null,
+    retry: false,
+    select: (page) => scheduledSalaryOutcome(page.data),
   });
-}
-
-export function useScheduledSalaryLaunched(employeeId: string | null, month: string | null, { enabled = true }: { enabled?: boolean } = {}) {
-  return useScheduledSalary(employeeId, month, enabled, (page) => scheduledSalaryOutcome(page.data));
-}
-
-export function useOpenScheduledSalary(employeeId: string | null, month: string | null, { enabled }: { enabled: boolean }) {
-  return useScheduledSalary(employeeId, month, enabled, (page) => openSalaryOf(page.data));
 }
 
 function refreshAfterChange(queryClient: ReturnType<typeof useQueryClient>) {

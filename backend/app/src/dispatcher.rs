@@ -111,7 +111,7 @@ impl Dispatcher {
             let wake = tokio::select! {
                 _ = shutdown.cancelled() => Wake::Shutdown,
                 _ = tokio::time::sleep(POLL_INTERVAL) => Wake::Timer,
-                received = self.next_notification(&mut listener) => {
+                received = next_notification(&mut listener) => {
                     if received { Wake::Notification } else { Wake::ListenerLost }
                 }
             };
@@ -139,28 +139,6 @@ impl Dispatcher {
             Err(error) => {
                 tracing::warn!(error = %error, "could not listen to the outbox channel; polling only");
                 None
-            }
-        }
-    }
-
-    /// Waits for a notice of an event this dispatcher delivers, or for one without a type, which
-    /// is for every dispatcher.
-    async fn next_notification(&self, listener: &mut Option<PgListener>) -> bool {
-        let Some(listener) = listener else {
-            return std::future::pending().await;
-        };
-        loop {
-            match listener.recv().await {
-                Ok(notice) => {
-                    let event_type = notice.payload();
-                    if event_type.is_empty() || self.subscribers.contains_key(event_type) {
-                        return true;
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(error = %error, "lost the outbox channel");
-                    return false;
-                }
             }
         }
     }
@@ -254,6 +232,19 @@ impl Dispatcher {
     }
 }
 
+async fn next_notification(listener: &mut Option<PgListener>) -> bool {
+    match listener {
+        Some(listener) => match listener.recv().await {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(error = %error, "lost the outbox channel");
+                false
+            }
+        },
+        None => std::future::pending().await,
+    }
+}
+
 async fn has_failed(conn: &mut PgConnection, id: Uuid) -> Result<bool, RepositoryError> {
     let failed =
         sqlx::query_scalar("SELECT failed_at IS NOT NULL FROM outbox.events WHERE id = $1")
@@ -282,11 +273,6 @@ mod tests {
     use shared_kernel::events::{PartnerPurged, UserPurged};
 
     use super::*;
-
-    fn party_subscribers(pool: &PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-        let links = crate::adapters::StaffEmployeeLinks::new(pool.clone());
-        party::subscribers(pool.clone(), Arc::new(links))
-    }
 
     #[derive(Clone, Copy)]
     enum Behavior {
@@ -593,37 +579,6 @@ mod tests {
         );
     }
 
-    async fn woken_within(
-        dispatcher: &Dispatcher,
-        listener: &mut Option<PgListener>,
-        wait: Duration,
-    ) -> bool {
-        tokio::time::timeout(wait, dispatcher.next_notification(listener))
-            .await
-            .unwrap_or(false)
-    }
-
-    #[sqlx::test]
-    async fn a_dispatcher_wakes_for_its_own_events_and_for_a_notice_without_a_type(pool: PgPool) {
-        let codes = Recorder::new(
-            "notification.LoginCodeRequested",
-            "LoginCodeRequested",
-            Behavior::Succeed,
-        );
-        let codes = dispatcher(&pool, &[codes]);
-        let mut listener = codes.listen().await;
-        let (short, long) = (Duration::from_millis(300), Duration::from_secs(3));
-
-        publish(&pool, user_purged()).await;
-        assert!(!woken_within(&codes, &mut listener, short).await);
-        publish(&pool, login_code_requested()).await;
-        assert!(woken_within(&codes, &mut listener, long).await);
-        requeue_failed(&pool, Some(Uuid::now_v7()), None)
-            .await
-            .unwrap();
-        assert!(woken_within(&codes, &mut listener, long).await);
-    }
-
     async fn first_received_by(subscriber: &Recorder) -> Vec<Uuid> {
         let _ = tokio::time::timeout(Duration::from_secs(3), async {
             while subscriber.received().is_empty() {
@@ -831,41 +786,6 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn an_event_of_a_type_the_code_no_longer_has_waits_and_stops_nobody(pool: PgPool) {
-        let retired = "PurchaseApprovalRequested";
-        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
-        let old = publish(
-            &pool,
-            EventEnvelope {
-                event_type: retired.to_string(),
-                ..user_purged()
-            },
-        )
-        .await;
-        let next = publish(&pool, user_purged()).await;
-        let dispatcher = dispatcher(&pool, std::slice::from_ref(&auth));
-
-        let waiting = requeue_failed(&pool, Some(old), Some(retired))
-            .await
-            .unwrap();
-        dispatcher.dispatch_batch().await.unwrap();
-        let untouched = stored(&pool, old).await.unwrap();
-        sqlx::query("UPDATE outbox.events SET attempts = 10, failed_at = now() WHERE id = $1")
-            .bind(old)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let failed = requeue_failed(&pool, None, Some(retired)).await.unwrap();
-        dispatcher.dispatch_batch().await.unwrap();
-        let requeued = stored(&pool, old).await.unwrap();
-
-        assert_eq!(auth.received(), [next]);
-        assert_eq!((waiting, failed), (0, 1));
-        assert_eq!((untouched.attempts, untouched.failed), (0, false));
-        assert_eq!((requeued.attempts, requeued.failed), (0, false));
-    }
-
-    #[sqlx::test]
     async fn an_event_waits_in_the_outbox_until_a_subscriber_for_it_exists(pool: PgPool) {
         let other = Recorder::new("audit.PartnerPurged", "PartnerPurged", Behavior::Succeed);
         let late = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
@@ -978,7 +898,7 @@ mod tests {
         let occurred_at = event.occurred_at;
         let id = publish(&pool, event).await;
 
-        let dispatched = Dispatcher::new(pool.clone(), party_subscribers(&pool))
+        let dispatched = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()))
             .dispatch_batch()
             .await
             .unwrap();
@@ -1006,7 +926,7 @@ mod tests {
                 channel: None,
             },
         );
-        let dispatcher = Dispatcher::new(pool.clone(), party_subscribers(&pool));
+        let dispatcher = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()));
 
         publish(&pool, event.clone()).await;
         dispatcher.dispatch_batch().await.unwrap();
@@ -1043,7 +963,7 @@ mod tests {
         party::migrate(&pool).await.unwrap();
         let id = publish(&pool, user_purged()).await;
 
-        let dispatched = Dispatcher::new(pool.clone(), party_subscribers(&pool))
+        let dispatched = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()))
             .dispatch_batch()
             .await
             .unwrap();

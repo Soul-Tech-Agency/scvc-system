@@ -28,7 +28,7 @@ pub async fn audit_purged_links(
     }
     let payroll = repositories
         .documents
-        .title_documents(actor.company_id(), &[title.id()], &[], true)
+        .title_documents(actor.company_id(), &[title.id()])
         .await?
         .get(&title.id())
         .is_some_and(|summary| summary.payroll);

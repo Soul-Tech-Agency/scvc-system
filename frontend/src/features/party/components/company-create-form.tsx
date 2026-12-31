@@ -36,12 +36,7 @@ import { RadioChoice } from "./radio-choice";
 const FIXED_FOR_LIFE = "Não pode ser alterado depois.";
 
 const API_ERRORS: ApiErrorOptions<CompanyCreateInput> = {
-  codes: {
-    company_document_in_use: "document",
-    company_day_limit: "alert",
-    company_limit: "alert",
-    network: "alert",
-  },
+  codes: { company_document_in_use: "document", network: "alert" },
 };
 
 export function CompanyCreateForm({ returnPath }: { returnPath: string | null }) {

@@ -91,7 +91,6 @@ describe("the sócio permissions and the generic permission helpers", () => {
       "camera:read",
       "camera:watch",
       "shared_account:use",
-      "withdrawal:read",
       "unknown",
       "new_thing:read",
     ]);

@@ -3,14 +3,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use reqwest::header::HeaderValue;
-use reqwest::{Client, Response, StatusCode, Url, redirect};
+use reqwest::{Client, Url, redirect};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use shared_kernel::value_objects::Channel;
 use shared_kernel::{DomainError, UseCaseError};
 
 use super::{TIMEOUT, failed};
-use crate::application::gateways::message_gateway::{Message, MessageGateway, SendFailure};
+use crate::application::gateways::message_gateway::{Message, MessageGateway};
 
 const SERVICE: &str = "evolution";
 
@@ -112,15 +111,6 @@ fn invalid(field: &'static str, message: &str) -> UseCaseError {
     })
 }
 
-/// The Evolution API answers 400 to other failures too, such as an instance connecting again: only
-/// this answer says that the number isn't on WhatsApp.
-async fn not_on_whatsapp(response: Response) -> bool {
-    response
-        .json::<Value>()
-        .await
-        .is_ok_and(|body| body["response"]["message"][0]["exists"] == false)
-}
-
 #[async_trait]
 impl MessageGateway for EvolutionGateway {
     async fn send(&self, message: &Message) -> Result<Option<String>, UseCaseError> {
@@ -145,24 +135,16 @@ impl MessageGateway for EvolutionGateway {
                     connect = error.is_connect(),
                     "WhatsApp not sent"
                 );
-                if error.is_timeout() {
-                    return failed(SERVICE, SendFailure::TimedOut);
-                }
                 failed(SERVICE, error.without_url())
             })?;
 
         let status = response.status();
         if !status.is_success() {
-            let refused = status == StatusCode::BAD_REQUEST && not_on_whatsapp(response).await;
             tracing::warn!(
                 service = SERVICE,
                 status = status.as_u16(),
-                refused,
                 "WhatsApp not sent"
             );
-            if refused {
-                return Err(failed(SERVICE, SendFailure::Refused));
-            }
             return Err(failed(SERVICE, format!("answered {status}")));
         }
 
@@ -317,43 +299,13 @@ mod tests {
         .await;
         let gateway = EvolutionGateway::new(settings(address, "fazenda")).unwrap();
 
-        let error = gateway.send(&message()).await.unwrap_err();
-
         assert!(matches!(
-            error,
-            UseCaseError::Gateway {
+            gateway.send(&message()).await,
+            Err(UseCaseError::Gateway {
                 service: "evolution",
                 ..
-            }
+            })
         ));
-        assert_eq!(SendFailure::of(&error), None);
-    }
-
-    #[tokio::test]
-    async fn only_a_number_that_is_not_on_whatsapp_is_refused_for_good() {
-        type Case = (fn() -> Response, Option<SendFailure>);
-        let unknown = || {
-            let body = json!({ "status": 400, "error": "Bad Request", "response": { "message": [
-                { "jid": "5514999999999@s.whatsapp.net", "exists": false, "number": "5514999999999" },
-            ] } });
-            (StatusCode::BAD_REQUEST, Json(body)).into_response()
-        };
-        let connecting = || {
-            let body = json!({ "status": 400, "error": "Bad Request", "response": {
-                "message": ["Error: Connection Closed"],
-            } });
-            (StatusCode::BAD_REQUEST, Json(body)).into_response()
-        };
-        let cases: [Case; 2] = [(unknown, Some(SendFailure::Refused)), (connecting, None)];
-        for (answer, failure) in cases {
-            let (address, _) = fake_evolution(answer).await;
-            let gateway = EvolutionGateway::new(settings(address, "fazenda")).unwrap();
-
-            let error = gateway.send(&message()).await.unwrap_err();
-
-            assert_eq!(SendFailure::of(&error), failure);
-            assert!(!whole_chain(&error).contains("5514999999999"));
-        }
     }
 
     #[tokio::test]
@@ -403,9 +355,9 @@ mod tests {
                 .unwrap();
 
         let started = std::time::Instant::now();
-        let error = gateway.send(&message()).await.unwrap_err();
+        let result = gateway.send(&message()).await;
 
-        assert_eq!(SendFailure::of(&error), Some(SendFailure::TimedOut));
+        assert!(matches!(result, Err(UseCaseError::Gateway { .. })));
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 

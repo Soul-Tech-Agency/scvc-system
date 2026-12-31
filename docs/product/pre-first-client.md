@@ -22,7 +22,7 @@ What must be in place before the first real customer, in tiers, with the backlog
 
 ## Tier 2: before the first harvest closes
 
-#15 (if the client sells a fixar; waits on the accountant), #86 NFS-e, #31, #21 slice 2, #32, #101, #104.
+#15 (if the client sells a fixar; waits on the accountant), #86 NFS-e, #31, #21 slice 2, #32, #101, #100, #104.
 
 ## Tier 3: soon after
 

@@ -53,8 +53,8 @@ describe("the contracts totals and the farm's position follow the contracts", ()
         { wrapper },
       );
       expect(stale(client)).toBe(false);
-      if (run === "close") await result.current.close.mutateAsync({ id: CONTRACT_ID });
-      if (run === "remove") await result.current.remove.mutateAsync({ id: CONTRACT_ID, reason: "Digitado duas vezes." });
+      if (run === "close") await result.current.close.mutateAsync(CONTRACT_ID);
+      if (run === "remove") await result.current.remove.mutateAsync(CONTRACT_ID);
       if (run === "update") await result.current.update.mutateAsync({ notes: "x" });
       if (run === "register") {
         await result.current.register.mutateAsync({

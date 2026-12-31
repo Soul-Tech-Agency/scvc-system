@@ -159,7 +159,7 @@ const FLAG_TEXTS: Record<string, { badge: string; text: string; variant: "destru
   },
   ticket_without_moisture: {
     badge: "Sem umidade",
-    text: "Este ticket não tem umidade medida, ou o desconto não estava marcado como umidade quando ele chegou. Marque o código em Descontos da balança, valendo também para os já recebidos, ou corrija o ticket na balança.",
+    text: "Este ticket não tem umidade medida. Corrija o ticket, ou marque o código de umidade da balança, para cobrar a secagem.",
     variant: "warning",
     icon: TriangleAlert,
   },

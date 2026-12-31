@@ -199,8 +199,8 @@ describe("ChangeRecordPage", () => {
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
       "NomeDado restritoDado restrito",
-      "Chave PIXDado restritoDado restrito",
-      "Titular · DocumentoDado restritoDado restrito",
+      "pix_keyDado restritoDado restrito",
+      "holder · DocumentoDado restritoDado restrito",
       "documentsDado restritoDado restrito",
     ]);
     rows.forEach((row) => expect(row).not.toHaveClass("text-muted-foreground"));
@@ -307,7 +307,7 @@ describe("ChangeRecordPage", () => {
     renderPage(<ChangeRecordPage id="cr1" />);
 
     const table = await screen.findByRole("table", { name: "Dados cadastrados" });
-    expect(table).toHaveTextContent("Quando2026-02-30T10:00:00Z");
+    expect(table).toHaveTextContent("at2026-02-30T10:00:00Z");
     expect(table).toHaveTextContent("on2026-13-45");
   });
 

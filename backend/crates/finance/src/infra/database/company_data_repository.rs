@@ -46,7 +46,7 @@ const PAYMENT_PAYROLL_KEPT: &str = "UPDATE finance.intercompany_payments pay SET
      WHERE pay.expense_company_id = $1 AND s.company_id = $1 AND s.id = pay.settlement_id
        AND pay.payroll IS FALSE";
 
-const PURGE_ORDER: [&str; 119] = [
+const PURGE_ORDER: [&str; 115] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -83,13 +83,9 @@ const PURGE_ORDER: [&str; 119] = [
      WHERE p.closing_id = c.id AND c.company_id = $1",
     "DELETE FROM finance.harvest_closings WHERE company_id = $1",
     "DELETE FROM finance.settlement_commissions WHERE company_id = $1",
-    "DELETE FROM finance.partner_credit_moves WHERE company_id = $1",
     "DELETE FROM finance.partner_credits WHERE company_id = $1",
-    "DELETE FROM finance.contract_advance_moves WHERE company_id = $1",
-    "DELETE FROM finance.contract_advances WHERE company_id = $1",
     "DELETE FROM finance.settlements WHERE company_id = $1",
     "DELETE FROM finance.offset_card_labels WHERE company_id = $1",
-    "DELETE FROM finance.broker_debit_events WHERE company_id = $1",
     "DELETE FROM finance.broker_debit_proposals WHERE company_id = $1",
     "DELETE FROM finance.commission_reversals WHERE company_id = $1",
     "DELETE FROM finance.offsets WHERE company_id = $1",
@@ -229,7 +225,6 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             i64,
             i64,
             i64,
-            i64,
         ) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.accounts WHERE company_id = $1),
@@ -246,8 +241,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM finance.input_purchases WHERE company_id = $1),
                (SELECT count(*) FROM finance.board_prices WHERE company_id = $1),
                (SELECT count(*) FROM finance.freights WHERE company_id = $1),
-               (SELECT count(*) FROM finance.settings WHERE company_id = $1),
-               (SELECT count(*) FROM finance.company_withdrawals WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.settings WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -426,7 +420,6 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             board_prices: row.12,
             freights: row.13,
             settings: row.14,
-            company_withdrawals: row.15,
         })
     }
 

@@ -24,13 +24,6 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
-/// What leaves an unpaid guide is written on it as a reversal, and its amount stays. While `false`
-/// the guide shrinks in place, as before.
-pub const GUIDE_REVERSAL_ACTIVE: bool = false;
-/// A purchase of a month whose guide has a payment opens another guide. While `false` that guide
-/// grows, as before.
-pub const SECOND_GUIDE_ACTIVE: bool = false;
-
 pub async fn choose_taxes(
     repositories: &Repositories,
     company_id: Uuid,

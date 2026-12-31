@@ -546,7 +546,7 @@ async fn serve(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such contract or attachment in the company (a removed contract still answers), the attachment was removed, or it is another contract's (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such contract or attachment in the company, the contract or the attachment was removed, or the attachment is another contract's (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),
     )
@@ -576,7 +576,7 @@ pub async fn file(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such contract or attachment (a removed contract still answers), the attachment was removed, another contract's, or a PDF, which has no preview (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such contract or attachment, removed, another contract's, or a PDF, which has no preview (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),
     )
@@ -605,7 +605,7 @@ pub async fn preview(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:update` (`forbidden`), or an integration key", body = ErrorBody),
-        (status = 404, description = "With `contract:update`, no such contract or attachment in the company (a removed contract still answers), or the attachment was already removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "With `contract:update`, no such contract or attachment in the company, or already removed (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

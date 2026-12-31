@@ -17,7 +17,6 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
-import { formatMoney } from "@/lib/formatters";
 import { currentMonthInBrasilia, formatYearMonth, isYearMonth } from "@/lib/month";
 import { usePartnerChipName } from "@/lib/record-chip-names";
 
@@ -39,7 +38,6 @@ export const MONTH_SALARIES_TEXTS = {
   repeat: "Todo mês",
   repeatOf: (name: string) => `Todo mês: acréscimos e descontos de ${name}`,
   paid: "Já tem pagamento: não muda",
-  partlyPaid: (paid: number, left: number) => `Pago ${formatMoney(paid)}, falta ${formatMoney(left)}`,
   manual: "Registrado à mão",
   emptyTitle: "Nenhum salário neste mês",
   emptyText: "Escolha outro mês. O salário aparece aqui depois de lançado.",
@@ -61,12 +59,9 @@ function SalaryRow({
   const name = payment.employee_name ?? REMOVED_EMPLOYEE_LABEL;
   const parts = salaryParts(payment);
   const manual = payment.origin !== "scheduled_salary";
-  const left = payment.open_amount ?? 0;
-  const paid = payment.amount - left;
-  const partlyPaid = paid > 0 && left > 0;
   let action: ReactNode = null;
   if (manual) action = MONTH_SALARIES_TEXTS.manual;
-  else if (payment.title_has_settlements) action = partlyPaid ? null : MONTH_SALARIES_TEXTS.paid;
+  else if (payment.title_has_settlements) action = MONTH_SALARIES_TEXTS.paid;
   else if (canWrite) {
     action = (
       <Button type="button" variant="outline" className="max-md:h-11" aria-label={MONTH_SALARIES_TEXTS.edit(name)} onClick={onEdit}>
@@ -86,11 +81,6 @@ function SalaryRow({
       ))}
       <TableCell className="px-3 text-right font-semibold tabular-nums">
         <Money value={parts.net} />
-        {partlyPaid ? (
-          <span className="block text-sm font-normal text-muted-foreground">
-            {MONTH_SALARIES_TEXTS.partlyPaid(paid, left)}
-          </span>
-        ) : null}
       </TableCell>
       <TableCell className="px-3 text-sm text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">

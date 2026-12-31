@@ -262,7 +262,7 @@ async fn ac_26_a_lancamento_on_a_credit_card_is_a_purchase_of_its_own(pool: PgPo
 
     let entry = api.entry_of_transaction(&saved).await;
     assert_eq!(
-        api.error(Method::DELETE, &at("transactions", &saved), reversal())
+        api.error(Method::DELETE, &at("transactions", &saved), None)
             .await,
         refused("transaction_on_card")
     );

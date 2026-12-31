@@ -62,7 +62,6 @@ An `Alert` (`warning`, `role="status"`) between the page header and the filters,
 - A failed count draws no strip; the list works.
 - The strip never says a message was delivered, and never decides anything: it only says where to look.
 - Also used by the list of purchase requests (`screens/procurement/purchase-requests.md`), where each line is drawn only for the member who can act on it (approve, buy, launch the expense).
-- Also used by the list of integration keys (`screens/auth/integration-keys.md`), only for the owner: one line per key that shows salaries, with the button that opens it, and a last line that says why.
 
 ### 6.21 Quality items (`QualityItemsField` and `QualityItemsList`)
 

@@ -21,7 +21,6 @@ pub struct Partner {
     normalized_name: NormalizedName,
     phones: PartnerPhones,
     document: Option<Document>,
-    several_cnpjs: bool,
     person_kind: PersonKind,
     types: Vec<PartnerType>,
     state_registration: Option<StateRegistration>,
@@ -36,8 +35,6 @@ pub struct PartnerRecord {
     pub name: String,
     pub phones: PartnerPhones,
     pub document: Option<Document>,
-    /// He has more than one CNPJ: they are in his fiscal documents, and `document` is empty.
-    pub several_cnpjs: bool,
     pub person_kind: Option<PersonKind>,
     pub types: Vec<PartnerType>,
     pub state_registration: Option<StateRegistration>,
@@ -69,7 +66,6 @@ impl Partner {
             name,
             phones,
             document,
-            several_cnpjs: false,
             person_kind,
             types,
             state_registration,
@@ -94,7 +90,6 @@ impl Partner {
             name,
             phones: record.phones,
             document: record.document,
-            several_cnpjs: record.several_cnpjs,
             person_kind,
             types: record.types,
             state_registration: record.state_registration,
@@ -149,7 +144,7 @@ impl Partner {
 
     pub fn missing_fields(&self) -> Vec<MissingField> {
         let mut missing = Vec::new();
-        if self.document.is_none() && !self.several_cnpjs {
+        if self.document.is_none() {
             missing.push(MissingField::Document);
         }
         if self.phone().is_none() {
@@ -448,7 +443,6 @@ mod tests {
             name: source.name().to_string(),
             phones: source.phones().clone(),
             document: source.document().cloned(),
-            several_cnpjs: false,
             person_kind: None,
             types: source.types().to_vec(),
             state_registration: None,
@@ -472,7 +466,6 @@ mod tests {
                 name: source.name().to_string(),
                 phones: source.phones().clone(),
                 document: source.document().cloned(),
-                several_cnpjs: false,
                 person_kind: None,
                 types: vec![],
                 state_registration: None,
@@ -601,7 +594,6 @@ mod tests {
             name: source.name().to_string(),
             phones: PartnerPhones::empty(),
             document,
-            several_cnpjs: false,
             person_kind,
             types: vec![PartnerType::Producer],
             state_registration: None,
@@ -621,38 +613,6 @@ mod tests {
         let without = Partner::restore(record(None, Some(PersonKind::Company))).unwrap();
         assert_eq!(without.person_kind(), PersonKind::Company);
         assert!(Partner::restore(record(None, None)).is_err());
-    }
-
-    #[test]
-    fn a_partner_with_several_cnpjs_misses_no_document() {
-        let restored = |several_cnpjs, phones| {
-            Partner::restore(PartnerRecord {
-                id: Uuid::now_v7(),
-                company_id: Uuid::now_v7(),
-                name: "Cerealista Exemplo".to_string(),
-                phones,
-                document: None,
-                several_cnpjs,
-                person_kind: Some(PersonKind::Company),
-                types: vec![PartnerType::Customer],
-                state_registration: None,
-                address: None,
-                created_at: Utc::now(),
-                deleted_at: None,
-            })
-            .unwrap()
-        };
-        let phone = PartnerPhones::single(Phone::new("+5514999999999").unwrap());
-
-        assert!(!restored(true, phone.clone()).incomplete());
-        assert_eq!(
-            restored(true, PartnerPhones::empty()).missing_fields(),
-            [MissingField::Phone]
-        );
-        assert_eq!(
-            restored(false, phone).missing_fields(),
-            [MissingField::Document]
-        );
     }
 
     #[test]

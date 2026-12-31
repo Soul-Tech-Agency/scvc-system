@@ -67,7 +67,7 @@ pub trait UploadPrecheck: Send + Sync {
 
 ## Word and Excel
 
-`office_turn()` waits for one of the 2 checks the process runs at once: take it before reading the file. `office_type(&turn, bytes)` (feature `office`) then answers `Docx`, `Xlsx`, or `None` for anything else, a file with macros included. It reads the archive's directory and `[Content_Types].xml` only (ADR 0054 D5): at most 2,000 entries, a 1 MB directory and 1 MB of that part once open; no ZIP64, no encryption, no repeated name, no data around the archive. It proves the type, not that the file is harmless, so these files are only downloaded. The payroll import alone reads an Excel's cells, each part under a size cap and `nfe::depth::within_spreadsheet_limits`.
+`office_turn()` waits for one of the 2 checks the process runs at once: take it before reading the file. `office_type(&turn, bytes)` (feature `office`) then answers `Docx`, `Xlsx`, or `None` for anything else, a file with macros included. It reads the archive's directory and `[Content_Types].xml` only (ADR 0054 D5): at most 2,000 entries, a 1 MB directory and 1 MB of that part once open; no ZIP64, no encryption, no repeated name, no data around the archive. It proves the type, not that the file is harmless, so these files are only downloaded.
 
 ## Keys
 
@@ -82,7 +82,7 @@ Built by `app` (`app/src/gateways/`) from the `S3_*` variables (see Environment 
 
 | Implementation | Where | What it does |
 |---|---|---|
-| `S3FileStorage` | production, and development with every `S3_*` set | `rusty-s3` with path-style URLs (`<endpoint>/<bucket>/<key>`) signed for one hour, over `reqwest` without redirects. `put` is a multipart upload in 8 MiB parts (up to 10,000 parts, 80 GB), completed only after the whole body arrives and aborted on any failure; a completion answered with an `<Error>` body is a failure. `delete_prefix` lists the prefix (`ListObjectsV2`) and deletes in batches of up to 1,000 (`DeleteObjects`). Timeouts: 10 s to connect, 60 s between reads, 30 s per control request, 5 min per part; a download waits up to 5 s for its answer to start, and its body has no total limit |
+| `S3FileStorage` | production, and development with every `S3_*` set | `rusty-s3` with path-style URLs (`<endpoint>/<bucket>/<key>`) signed for one hour, over `reqwest` without redirects. `put` is a multipart upload in 8 MiB parts (up to 10,000 parts, 80 GB), completed only after the whole body arrives and aborted on any failure; a completion answered with an `<Error>` body is a failure. `delete_prefix` lists the prefix (`ListObjectsV2`) and deletes in batches of up to 1,000 (`DeleteObjects`). Timeouts: 10 s to connect, 60 s between reads, 30 s per control request, 5 min per part; a download has no total limit |
 | the folder storage | development with no `S3_*` set | the gitignored folder `backend/.local-storage/`; a warning is logged |
 
 - Server-side encryption: with `S3_SERVER_SIDE_ENCRYPTION` on, the upload asks for `x-amz-server-side-encryption: AES256` (signed). It is off by default, because not every S3-compatible provider takes the header (some, like R2, encrypt every object at rest on their own). Turn it on only for a provider whose documentation says it supports SSE-S3 (`AES256`).

@@ -3,7 +3,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::TimeDelta;
 use shared_kernel::value_objects::{Channel, Email, LoginCodePurpose, Permission, Phone};
 use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -20,7 +20,6 @@ use crate::enterprise::entities::assistant_connection::{
     AssistantConnection, AssistantToken, ConnectionCompany, TokenKind,
 };
 use crate::enterprise::entities::integration_key::IntegrationKey;
-use crate::enterprise::entities::login_activity::LoginActivity;
 use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 use crate::enterprise::value_objects::assistant_scope::AssistantScope;
 use crate::enterprise::value_objects::contact::Contact;
@@ -56,11 +55,6 @@ pub fn permissions(values: &[&str]) -> BTreeSet<Permission> {
 
 pub fn code_secret() -> CodeSecret {
     CodeSecret::new(&[7; 32]).unwrap()
-}
-
-pub fn login_try(user_id: Uuid, at: DateTime<Utc>) -> LoginActivity {
-    let contact = Contact::parse("ana@example.com").unwrap();
-    LoginActivity::login_try(&code_secret(), &contact, Some(user_id), None, at)
 }
 
 pub fn sent_hours_ago(user_id: Uuid, hours: i64) -> LoginCode {

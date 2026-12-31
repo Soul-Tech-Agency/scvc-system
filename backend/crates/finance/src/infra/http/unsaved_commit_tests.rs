@@ -42,19 +42,19 @@ const TABLES: [&str; 4] = [
 
 const BOUNDARY: &str = "scvc-boundary";
 
-pub(super) struct Target {
-    pub(super) uri: String,
-    pub(super) parts: Vec<(&'static str, String)>,
+struct Target {
+    uri: String,
+    parts: Vec<(&'static str, String)>,
 }
 
-pub(super) struct Http {
-    pub(super) docs: Docs,
+struct Http {
+    docs: Docs,
     router: Router,
     actor: Actor,
 }
 
 impl Http {
-    pub(super) async fn new(pool: &PgPool) -> Self {
+    async fn new(pool: &PgPool) -> Self {
         let docs = Docs::new(pool).await;
         let ports = docs.kit.ports.clone();
         let router = router(
@@ -103,7 +103,7 @@ impl Http {
         }
     }
 
-    pub(super) async fn send(&self, mut request: Request<Body>) -> (StatusCode, Value) {
+    async fn send(&self, mut request: Request<Body>) -> (StatusCode, Value) {
         let extensions = request.extensions_mut();
         extensions.insert(Caller::new(
             None,
@@ -121,7 +121,7 @@ impl Http {
         )
     }
 
-    pub(super) async fn send_file(&self, target: &Target, bytes: &[u8]) -> (StatusCode, Value) {
+    async fn send_file(&self, target: &Target, bytes: &[u8]) -> (StatusCode, Value) {
         let mut form = String::new();
         for (name, value) in &target.parts {
             form.push_str(&format!(
@@ -150,7 +150,7 @@ impl Http {
         .await
     }
 
-    pub(super) async fn created(&self, uri: &str, body: Value) -> Uuid {
+    async fn created(&self, uri: &str, body: Value) -> Uuid {
         let (status, body) = self
             .send(
                 Request::post(uri)

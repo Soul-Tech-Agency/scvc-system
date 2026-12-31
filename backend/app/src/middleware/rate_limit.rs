@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -10,7 +10,6 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use sha2::{Digest, Sha256};
-use shared_kernel::client_key;
 use shared_kernel::http::error_response;
 use subtle::ConstantTimeEq;
 
@@ -19,6 +18,7 @@ use crate::middleware::client_ip;
 
 const LIMIT: usize = 20;
 const WINDOW: Duration = Duration::from_secs(60);
+const IPV6_NETWORK_MASK: u128 = u128::MAX << 64;
 const MAX_KEYS: usize = 100_000;
 const PRUNE_BACKOFF: Duration = Duration::from_secs(1);
 const INTROSPECT_LIMIT: usize = 600;
@@ -117,14 +117,6 @@ impl<K: Eq + Hash> RateLimiter<K> {
                 .filter(|hit| now.saturating_duration_since(**hit) < self.window);
             recent.count() < self.limit
         })
-    }
-
-    /// Counts a refunded hit again, at the moment it was made, even above the limit.
-    pub fn restore(&self, key: K, at: Instant) {
-        let mut hits = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let times = hits.by_key.entry(key).or_default();
-        let index = times.partition_point(|hit| *hit <= at);
-        times.insert(index, at);
     }
 
     pub fn refund(&self, key: &K, at: Instant) {
@@ -241,6 +233,13 @@ fn is_limited(method: &Method, path: &str) -> bool {
                 || is_company_purge(path)))
 }
 
+fn client_key(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(address) => IpAddr::V6(Ipv6Addr::from(u128::from(address) & IPV6_NETWORK_MASK)),
+        address => address,
+    }
+}
+
 fn is_company_purge(path: &str) -> bool {
     path == "/company/purge"
         || path
@@ -305,8 +304,6 @@ pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: 
 
 #[cfg(test)]
 mod tests {
-    use std::net::Ipv6Addr;
-
     use super::*;
 
     fn ip(value: &str) -> IpAddr {
@@ -423,6 +420,37 @@ mod tests {
         let hits = limiter.state.lock().unwrap();
         assert!(!hits.by_key.contains_key(&ip("203.0.113.7")));
         assert!(hits.by_key.contains_key(&ip("198.51.100.4")));
+    }
+
+    #[test]
+    fn an_ipv6_client_is_counted_by_its_64_network() {
+        assert_eq!(
+            client_key(ip("2001:db8:aa:bb:1:2:3:4")),
+            ip("2001:db8:aa:bb::")
+        );
+        assert_eq!(
+            client_key(ip("2001:db8:aa:bb:ffff:ffff:ffff:ffff")),
+            client_key(ip("2001:db8:aa:bb::1"))
+        );
+        assert_ne!(
+            client_key(ip("2001:db8:aa:bb::1")),
+            client_key(ip("2001:db8:aa:bc::1"))
+        );
+    }
+
+    #[test]
+    fn an_ipv4_client_is_counted_by_its_full_address() {
+        assert_eq!(client_key(ip("203.0.113.7")), ip("203.0.113.7"));
+        assert_ne!(client_key(ip("203.0.113.7")), client_key(ip("203.0.113.8")));
+    }
+
+    #[test]
+    fn an_ipv4_mapped_ipv6_client_is_counted_as_its_ipv4_address() {
+        assert_eq!(client_key(ip("::ffff:203.0.113.7")), ip("203.0.113.7"));
+        assert_ne!(
+            client_key(ip("::ffff:203.0.113.7")),
+            client_key(ip("::ffff:203.0.113.8"))
+        );
     }
 
     #[test]

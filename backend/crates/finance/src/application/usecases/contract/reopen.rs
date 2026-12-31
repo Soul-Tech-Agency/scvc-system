@@ -73,14 +73,6 @@ impl ReopenContractUseCase {
                 ));
             }
             contract.reopen();
-            let broker_ids: Vec<Uuid> = self
-                .repositories
-                .brokerages
-                .current_of(company_id, &[contract.id()])
-                .await?
-                .iter()
-                .map(|brokerage| brokerage.broker_id())
-                .collect();
             let mut before = contract_json(&stored);
             if let Some(title) = &title {
                 before["shortfall_title_id"] = json!(title.id());
@@ -103,8 +95,7 @@ impl ReopenContractUseCase {
                     .before(before)
                     .after(after)
                     .personal_fields(["/notes", "/reopen_reason"])
-                    .read_permission("contract:read")
-                    .subject_ids(contract.buyer_ids().into_iter().chain(broker_ids));
+                    .subject_ids([contract.partner_id()]);
             changes.actions.push(action);
             changes.reopenings.push(ContractReopening {
                 contract: contract.clone(),

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
@@ -6,7 +6,6 @@ use uuid::Uuid;
 
 use shared_kernel::{Page, PageRequest};
 
-use super::shareholder_repository::is_payroll;
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::sharing_repository::{
     BothSidesLabel, DifferingBalance, ExpenseView, LiveOffer, NamedOffer, OfferState,
@@ -17,8 +16,6 @@ use crate::enterprise::entities::intercompany_payment::{IntercompanyPayment, Pay
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 use crate::enterprise::entities::intercompany_settlement::{IntercompanySettlement, PairKind};
 use crate::enterprise::entities::sharing_link::{SharingLink, pair};
-use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 impl FakeFinance {
     fn payment_view(&self, company_id: Uuid, payment: &IntercompanyPayment) -> Option<PaymentView> {
@@ -275,71 +272,6 @@ impl SharingRepository for FakeFinance {
         id: Uuid,
     ) -> Result<Option<PaymentView>, RepositoryError> {
         Ok(self.intercompany_views_of(company_id, &[id]).await?.pop())
-    }
-
-    async fn intercompany_payroll(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<HashSet<Uuid>, RepositoryError> {
-        let state = self.state();
-        let title_paid = |settlement_id: Uuid| -> Option<&Title> {
-            let settlement = state
-                .settlements
-                .iter()
-                .find(|settlement| settlement.id() == settlement_id)?;
-            state
-                .titles
-                .iter()
-                .find(|title| title.id() == settlement.title_id())
-        };
-        let payments: HashSet<Uuid> = state
-            .intercompany_payments
-            .iter()
-            .filter(|payment| payment.side_of(company_id).is_some())
-            .filter(|payment| {
-                payment.payroll() != Some(false)
-                    || payment
-                        .expense()
-                        .and_then(|expense| title_paid(expense.settlement_id))
-                        .is_none_or(|title| is_payroll(&state, title))
-            })
-            .map(IntercompanyPayment::id)
-            .collect();
-        let of_payroll = |title: &Title| {
-            let origin = title.origin();
-            origin
-                .intercompany_payment_id()
-                .or_else(|| {
-                    let refund_id = origin.intercompany_refund_id()?;
-                    state
-                        .intercompany_refunds
-                        .iter()
-                        .find(|refund| refund.id == refund_id)
-                        .map(|refund| refund.payment_id)
-                })
-                .is_some_and(|payment_id| payments.contains(&payment_id))
-        };
-        let titles = state
-            .titles
-            .iter()
-            .filter(|title| title.company_id() == company_id && of_payroll(title))
-            .map(Title::id);
-        let transactions = state
-            .transactions
-            .iter()
-            .filter(|transaction| transaction.company_id() == company_id)
-            .filter(|transaction| match transaction.origin() {
-                TransactionOrigin::Intercompany(id) => payments.contains(&id),
-                TransactionOrigin::Settlement(id) => title_paid(id).is_some_and(of_payroll),
-                _ => false,
-            })
-            .map(|transaction| transaction.id());
-        Ok(titles
-            .chain(transactions)
-            .chain(payments.iter().copied())
-            .filter(|id| ids.contains(id))
-            .collect())
     }
 
     async fn intercompany_views(

@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
 import { setViewportWidth } from "@/test/match-media";
@@ -27,14 +27,6 @@ const ROWS = [
 ];
 
 describe("MonthsPage", () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-10T12:00:00Z") });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("lists the months with their states and the last closed month (AC-29)", async () => {
     serveMonths((year) => (year === 2026 ? ROWS : []));
     renderPage(<MonthsPage />, { searchParams: "?ano=2026" });

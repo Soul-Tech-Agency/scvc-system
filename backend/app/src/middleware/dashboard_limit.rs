@@ -40,26 +40,26 @@ struct ChartSlots {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Evaluation {
+enum Evaluation {
     Numbers,
     Chart,
 }
 
 #[derive(Clone)]
-pub(super) struct Slots {
+struct Slots {
     cap: usize,
     by_key: Arc<Mutex<HashMap<Uuid, Arc<Semaphore>>>>,
 }
 
 impl Slots {
-    pub(super) fn new(cap: usize) -> Self {
+    fn new(cap: usize) -> Self {
         Self {
             cap,
             by_key: Arc::default(),
         }
     }
 
-    pub(super) fn of(&self, key: Uuid) -> Arc<Semaphore> {
+    fn of(&self, key: Uuid) -> Arc<Semaphore> {
         let mut by_key = self.by_key.lock().unwrap_or_else(PoisonError::into_inner);
         by_key.retain(|_, slots| Arc::strong_count(slots) > 1);
         Arc::clone(
@@ -68,23 +68,6 @@ impl Slots {
                 .or_insert_with(|| Arc::new(Semaphore::new(self.cap))),
         )
     }
-}
-
-/// Takes one slot of each, in this order, waiting at most `wait` in all; or answers the name of
-/// the one that was full.
-pub(super) async fn take_in_turn(
-    wanted: Vec<(&'static str, Arc<Semaphore>)>,
-    wait: Duration,
-) -> Result<Vec<OwnedSemaphorePermit>, &'static str> {
-    let deadline = Instant::now() + wait;
-    let mut held = Vec::with_capacity(wanted.len());
-    for (cap, slots) in wanted {
-        match timeout_at(deadline, slots.acquire_owned()).await {
-            Ok(Ok(slot)) => held.push(slot),
-            _ => return Err(cap),
-        }
-    }
-    Ok(held)
 }
 
 impl DashboardLimit {
@@ -108,6 +91,7 @@ impl DashboardLimit {
         user_id: Uuid,
         company_id: Uuid,
     ) -> Result<Vec<OwnedSemaphorePermit>, &'static str> {
+        let deadline = Instant::now() + SLOT_WAIT;
         let mut wanted = match evaluation {
             Evaluation::Numbers => vec![
                 ("member", self.members.of(user_id)),
@@ -120,11 +104,19 @@ impl DashboardLimit {
             ],
         };
         wanted.push(("server", Arc::clone(&self.server)));
-        take_in_turn(wanted, SLOT_WAIT).await
+
+        let mut held = Vec::with_capacity(wanted.len());
+        for (cap, slots) in wanted {
+            match timeout_at(deadline, slots.acquire_owned()).await {
+                Ok(Ok(slot)) => held.push(slot),
+                _ => return Err(cap),
+            }
+        }
+        Ok(held)
     }
 }
 
-pub(super) fn evaluation(method: &Method, path: &str) -> Option<Evaluation> {
+fn evaluation(method: &Method, path: &str) -> Option<Evaluation> {
     let numbers = match path {
         "/dashboard/charts/preview" => {
             return (method == Method::POST).then_some(Evaluation::Chart);
@@ -160,7 +152,7 @@ pub async fn limit(
     };
     let request = Request::from_parts(parts, Body::from(body));
     match dashboard_limit.enter(evaluation, user_id, company_id).await {
-        Ok(held) => run_to_the_end(held, EVALUATION_LIMIT, request, next).await,
+        Ok(held) => run_to_the_end(held, request, next).await,
         Err(cap) => {
             tracing::warn!(%company_id, cap, "dashboard busy");
             busy()
@@ -168,20 +160,13 @@ pub async fn limit(
     }
 }
 
-/// Runs the request in a task of its own, which keeps the slots until it ends, or for `at_most`,
-/// also when the request is dropped.
-pub(super) async fn run_to_the_end(
-    held: Vec<OwnedSemaphorePermit>,
-    at_most: Duration,
-    request: Request,
-    next: Next,
-) -> Response {
-    let run = async move {
-        let answer = timeout(at_most, next.run(request)).await;
+async fn run_to_the_end(held: Vec<OwnedSemaphorePermit>, request: Request, next: Next) -> Response {
+    let evaluation = async move {
+        let answer = timeout(EVALUATION_LIMIT, next.run(request)).await;
         drop(held);
-        answer.unwrap_or_else(|_| timed_out(at_most))
+        answer.unwrap_or_else(|_| timed_out(EVALUATION_LIMIT))
     };
-    match tokio::spawn(run.in_current_span()).await {
+    match tokio::spawn(evaluation.in_current_span()).await {
         Ok(response) => response,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         Err(_) => busy(),

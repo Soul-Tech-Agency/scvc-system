@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::api::{Identity, ToolFailure};
 use crate::enrichers::{Enriched, brl};
-use crate::privacy::{self, Employees};
+use crate::privacy;
 use crate::tools::Assistant;
 
 const CHANGED: &str = "O lote mudou depois da análise. Gere uma nova prévia.";
@@ -14,21 +14,7 @@ const CHECK_PDF: &str = "Confira os dados do PDF na página de envio.";
 const UNKNOWN_FILE: &str = "Há um item para um arquivo que não está no lote.";
 const MAX_TEXT: usize = 120;
 
-fn is_invisible(character: char) -> bool {
-    matches!(
-        character,
-        '\u{ad}'
-            | '\u{61c}'
-            | '\u{180e}'
-            | '\u{200b}'..='\u{200d}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{206a}'..='\u{206f}'
-            | '\u{feff}'
-            | '\u{e0000}'..='\u{e007f}'
-    )
-}
-
-/// A free text as shown: control, bidi and invisible characters dropped, at most
+/// A free text as shown: control and bidi characters dropped, at most
 /// `MAX_TEXT` characters, ending in "…" when cut.
 pub(crate) fn clean(value: &Value) -> String {
     let kept: Vec<char> = value
@@ -37,7 +23,6 @@ pub(crate) fn clean(value: &Value) -> String {
         .chars()
         .filter(|character| {
             !character.is_control()
-                && !is_invisible(*character)
                 && !matches!(
                     character,
                     '\u{061c}'
@@ -184,7 +169,6 @@ impl Assistant {
     pub(crate) async fn import_confirm(
         &self,
         identity: &Identity,
-        employees: &Employees,
         path_id: &Value,
         body: &Value,
     ) -> Result<Enriched, ToolFailure> {
@@ -197,7 +181,6 @@ impl Assistant {
             .api
             .get_json(identity, &format!("/invoice-imports/{id}"))
             .await?;
-        employees.mask(&mut response);
         privacy::apply_full("fiscal_invoice_import_get", &mut response)
             .map_err(ToolFailure::new)?;
         describe(&response["data"], body)
@@ -331,25 +314,5 @@ mod tests {
         assert!(clean(&json!(long)).ends_with('…'));
         assert_eq!(clean(&json!("a".repeat(MAX_TEXT))), "a".repeat(MAX_TEXT));
         assert!(clean(&json!("x\u{2067}y\n")).eq("xy"));
-        for hidden in [
-            '\u{ad}',
-            '\u{61c}',
-            '\u{180e}',
-            '\u{200b}',
-            '\u{200c}',
-            '\u{200d}',
-            '\u{2060}',
-            '\u{2061}',
-            '\u{2064}',
-            '\u{206a}',
-            '\u{206f}',
-            '\u{feff}',
-            '\u{e0000}',
-            '\u{e0041}',
-            '\u{e007f}',
-        ] {
-            assert_eq!(clean(&json!(format!("São{hidden} João"))), "São João");
-        }
-        assert_eq!(clean(&json!("Sa\u{303}o")), "Sa\u{303}o");
     }
 }

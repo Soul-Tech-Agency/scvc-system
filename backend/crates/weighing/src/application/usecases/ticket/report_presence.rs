@@ -11,7 +11,6 @@ use super::{
 use crate::application::repositories::traits::ticket_repository::{
     PresenceVerdict, TicketRepository,
 };
-use crate::application::usecases::require_scale_sender;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::presence::PresenceReport;
@@ -161,7 +160,7 @@ impl ReportScalePresenceUseCase {
         actor: &Actor,
         request: ReportScalePresenceRequest,
     ) -> Result<ReportScalePresenceResponse, UseCaseError> {
-        require_scale_sender(actor)?;
+        actor.require("ticket:create")?;
         let company_id = actor.company_id();
         let scale_id = request.scale_id;
 
@@ -297,7 +296,6 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{World, integration, member, owner};
-    use crate::application::usecases::ticket::decide_manual::APPROVE_MANUAL_PERMISSION;
     use crate::enterprise::value_objects::deletion_reason::DeletionReason;
     use crate::enterprise::value_objects::scale_review::{
         RemovalOutcome, ReviewReason, ScaleRemovalStatus,
@@ -538,7 +536,6 @@ mod tests {
                     reference: None,
                     record_id: None,
                     detail: None,
-                    allocated: false,
                 }],
                 Utc::now(),
             );
@@ -888,42 +885,6 @@ mod tests {
                 .is_ok()
         );
         assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
-    }
-
-    #[tokio::test]
-    async fn a_person_sends_the_scale_s_notice_only_with_the_approver_s_permission() {
-        let (world, id) = imported().await;
-        let clerk = member(
-            world.company_id,
-            &["ticket:create", "ticket:read", "ticket:update"],
-        );
-        let approver = member(
-            world.company_id,
-            &["ticket:create", APPROVE_MANUAL_PERMISSION],
-        );
-
-        let deleted = usecase(&world)
-            .handle(&clerk, request(&world, false, 50))
-            .await;
-        assert_eq!(pending(&world, id), None);
-        send(&world, false, 40).await.unwrap();
-        let back = usecase(&world)
-            .handle(&clerk, request(&world, true, 30))
-            .await;
-
-        for refused in [deleted, back] {
-            assert!(matches!(
-                refused,
-                Err(UseCaseError::Forbidden(APPROVE_MANUAL_PERMISSION))
-            ));
-        }
-        assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
-
-        usecase(&world)
-            .handle(&approver, request(&world, true, 20))
-            .await
-            .unwrap();
-        assert_eq!(pending(&world, id), None);
     }
 
     #[tokio::test]

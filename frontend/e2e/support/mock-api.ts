@@ -39,14 +39,8 @@ const notFound: Reply = { status: 404, body: errorBody("not_found", "Registro nÃ
 
 const noticeLists: Handlers = {
   "GET /contracts/notices": () => notFound,
-  "GET /movements/at-grain-merchants": () => notFound,
   "GET /movements/changes": () => notFound,
-  "GET /payment-account-changes": () => notFound,
   "GET /time-sheets/notices": () => notFound,
-};
-
-const noDefaultTerm: Handlers = {
-  "GET /finance/default-due": () => ({ status: 200, body: { data: { sale: null, purchase: null } } }),
 };
 
 export async function mockApi(page: Page, handlers: Handlers): Promise<string[]> {
@@ -67,8 +61,7 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
     const path = new URL(request.url()).pathname;
     calls.push(`${request.method()} ${path}`);
     let reply = notFound;
-    const answers = { ...noticeLists, ...noDefaultTerm, ...payablesFrom(handlers["GET /titles"]), ...handlers };
-    for (const [key, handler] of Object.entries(answers)) {
+    for (const [key, handler] of Object.entries({ ...noticeLists, ...payablesFrom(handlers["GET /titles"]), ...handlers })) {
       const [method, pattern] = key.split(" ");
       const params = method === request.method() ? matches(pattern, path) : null;
       if (params) {
@@ -84,22 +77,6 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
   });
   return calls;
 }
-
-const emptyList: Handler = () => ({
-  status: 200,
-  body: { data: [], meta: { page: 1, per_page: 1, total: 0, totals: { open_amount: 0, overdue_amount: 0 } } },
-});
-
-export const nothingOpen: Handlers = {
-  "GET /stock-balances": emptyList,
-  "GET /purchases": emptyList,
-  "GET /sales": emptyList,
-  "GET /withdrawals": emptyList,
-  "GET /titles": emptyList,
-  "GET /contracts": emptyList,
-  "GET /service-contracts": emptyList,
-  "GET /partner-contracts": emptyList,
-};
 
 export const owner = aCompany({ id: "c1" });
 export const farm = aCompany({

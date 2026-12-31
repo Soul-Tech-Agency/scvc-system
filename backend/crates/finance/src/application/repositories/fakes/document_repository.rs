@@ -39,12 +39,7 @@ impl DocumentRepository for NoDocuments {
         Ok(Vec::new())
     }
 
-    async fn views(
-        &self,
-        _: Uuid,
-        _: &[Uuid],
-        _: &[Uuid],
-    ) -> Result<Vec<DocumentView>, RepositoryError> {
+    async fn views(&self, _: Uuid, _: &[Uuid]) -> Result<Vec<DocumentView>, RepositoryError> {
         Ok(Vec::new())
     }
 
@@ -53,7 +48,6 @@ impl DocumentRepository for NoDocuments {
         _: Uuid,
         _: &DocumentFilter,
         _: Visibility,
-        _: &[Uuid],
         _: &PageRequest,
     ) -> Result<(Vec<Uuid>, i64), RepositoryError> {
         Ok((Vec::new(), 0))
@@ -97,17 +91,11 @@ impl DocumentRepository for NoDocuments {
         _: &str,
         _: &[LinkTarget],
         _: bool,
-        _: &[Uuid],
     ) -> Result<Option<Uuid>, RepositoryError> {
         Ok(None)
     }
 
-    async fn by_access_key(
-        &self,
-        _: Uuid,
-        _: &str,
-        _: &[Uuid],
-    ) -> Result<Option<KeyHolder>, RepositoryError> {
+    async fn by_access_key(&self, _: Uuid, _: &str) -> Result<Option<KeyHolder>, RepositoryError> {
         Ok(None)
     }
 
@@ -190,8 +178,6 @@ impl DocumentRepository for NoDocuments {
         &self,
         _: Uuid,
         title_ids: &[Uuid],
-        _: &[Uuid],
-        _: bool,
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError> {
         Ok(title_ids
             .iter()

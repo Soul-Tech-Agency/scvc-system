@@ -14,12 +14,10 @@ use crate::application::usecases::not_charged::origin_guard::settled_refusal;
 use crate::application::usecases::period_lock::refuse_closed;
 use crate::application::usecases::reversal::{asked_by, reverse_title};
 use crate::application::usecases::{Ports, Repositories};
-use crate::enterprise::entities::commission::{Commission, Delivery};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::{Title, title_has_settlements};
-use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
@@ -145,7 +143,6 @@ impl RemoveFixationUseCase {
                 }))
                 .after(after)
                 .personal_fields(["/reason"])
-                .read_permission("fixation:read")
                 .subject_ids(
                     contract
                         .as_ref()
@@ -202,8 +199,16 @@ impl RemoveFixationUseCase {
         fixation: &Fixation,
     ) -> Result<(Vec<Sale>, Vec<Book>), UseCaseError> {
         let company_id = actor.company_id();
+        let on_value = self
+            .repositories
+            .brokerages
+            .current_of(company_id, &[contract.id()])
+            .await?
+            .iter()
+            .any(|brokerage| matches!(brokerage.rate(), CommissionRate::Percentage(_)));
         let mut released = Vec::new();
-        let mut deliveries = Vec::new();
+        let mut origins = Vec::new();
+        let mut earned = Vec::new();
         for mut sale in self
             .repositories
             .sales
@@ -217,34 +222,17 @@ impl RemoveFixationUseCase {
                 continue;
             }
             sale.release_fixation(fixation.id());
-            deliveries.push(contract_sale_delivery(&sale, contract.id()));
+            if on_value {
+                let delivery = contract_sale_delivery(&sale, contract.id());
+                origins.extend(std::iter::once(delivery.origin).chain(delivery.alternate));
+                earned.push((contract.clone(), delivery));
+            }
             released.push(sale);
         }
         refuse_closed(&self.repositories, &load_months(&released)).await?;
-        let of = |delivery: &Delivery| std::iter::once(delivery.origin).chain(delivery.alternate);
-        let origins: Vec<CommissionOrigin> = self
-            .repositories
-            .commissions
-            .of_deliveries(
-                company_id,
-                &deliveries.iter().flat_map(of).collect::<Vec<_>>(),
-            )
-            .await?
-            .iter()
-            .filter(|commission| {
-                commission.status().is_active()
-                    && matches!(commission.rate(), CommissionRate::Percentage(_))
-            })
-            .map(Commission::origin)
-            .collect();
         if origins.is_empty() {
             return Ok((released, Vec::new()));
         }
-        let earned: Vec<(Contract, Delivery)> = deliveries
-            .into_iter()
-            .filter(|delivery| of(delivery).any(|origin| origins.contains(&origin)))
-            .map(|delivery| (contract.clone(), delivery))
-            .collect();
         let cause = asked_by(actor, ReversalReason::FixationReleased);
         let mut books = move_deliveries(
             &self.repositories,
@@ -477,7 +465,6 @@ mod tests {
             Some(serde_json::json!({ "reason": "Preço digitado errado." }))
         );
         assert_eq!(removal.personal_fields, ["/reason"]);
-        assert_eq!(removal.read_permission.as_deref(), Some("fixation:read"));
     }
 
     #[tokio::test]

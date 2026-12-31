@@ -59,7 +59,7 @@ pub struct ClosingSurplus {
 
 impl ClosingSurplus {
     pub fn quantity_of(tickets_quantity: i64, company_stock: i64) -> i64 {
-        tickets_quantity.saturating_sub(company_stock).max(0)
+        tickets_quantity.saturating_sub(company_stock.max(0)).max(0)
     }
 
     pub fn new(quantity: i64, price_per_sack: Option<i64>) -> Result<Self, DomainError> {
@@ -95,8 +95,8 @@ pub struct ClosingProduct {
     pub carried_surplus_quantity: i64,
     pub carried_surplus_value: i64,
     pub surplus: ClosingSurplus,
-    /// Grams beyond the company's stock left waiting for an entry; `None` when they were taken as
-    /// sobra técnica.
+    /// Grams of the included refused loads beyond the company's stock, only for a grain without
+    /// sobra.
     pub missing_quantity: Option<i64>,
 }
 
@@ -132,7 +132,7 @@ pub struct ClosingTicket {
     pub quantity: i64,
     pub second_weighing_at: DateTime<Utc>,
     pub customer_id: Option<Uuid>,
-    /// Why the load stayed refused; `None` when posted again.
+    /// Why the load stayed refused, only for a grain without sobra; `None` when posted again.
     pub refused: Option<RefusedLoad>,
 }
 
@@ -423,12 +423,6 @@ pub(crate) mod tests {
         );
         assert_eq!(ClosingSurplus::quantity_of(5_000_000, 6_000_000), 0);
         assert_eq!(ClosingSurplus::quantity_of(0, 0), 0);
-        assert_eq!(
-            ClosingSurplus::quantity_of(20_799_000, -6_000_000),
-            26_799_000,
-            "the company's own negative also went out beyond what there was"
-        );
-        assert_eq!(ClosingSurplus::quantity_of(0, -6_000_000), 6_000_000);
     }
 
     #[test]
