@@ -1,3 +1,4 @@
+pub mod absence_kind;
 pub mod adjustment_kind;
 pub mod calendar;
 pub mod collation;

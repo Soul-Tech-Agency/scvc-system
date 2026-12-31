@@ -2,9 +2,12 @@ use std::collections::BTreeSet;
 
 use chrono::{Datelike, NaiveDate};
 use shared_kernel::calendar::national_holidays;
+use uuid::Uuid;
 
+use crate::enterprise::entities::absence::Absence;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::work_schedule::WorkSchedule;
+use crate::enterprise::value_objects::absence_kind::AbsenceKind;
 use crate::enterprise::value_objects::month::Month;
 
 /// What one day expects; the default is a day with nothing to compare.
@@ -12,20 +15,29 @@ use crate::enterprise::value_objects::month::Month;
 pub struct ExpectedDay {
     pub minutes: Option<i64>,
     pub holiday: bool,
+    /// The one that covers the day, with or without a schedule.
+    pub absence: Option<(Uuid, AbsenceKind)>,
 }
 
-/// The hours expected of an employee: his schedules, within his employment.
+/// The hours expected of an employee: his schedules, within his employment, less the days he was
+/// free.
 pub struct ExpectedHours<'a> {
     employee: &'a Employee,
     schedules: Vec<WorkSchedule>,
+    absences: &'a [Absence],
 }
 
 impl<'a> ExpectedHours<'a> {
-    pub fn new(employee: &'a Employee, mut schedules: Vec<WorkSchedule>) -> Self {
+    pub fn new(
+        employee: &'a Employee,
+        mut schedules: Vec<WorkSchedule>,
+        absences: &'a [Absence],
+    ) -> Self {
         schedules.sort_by_key(WorkSchedule::starts_on);
         Self {
             employee,
             schedules,
+            absences,
         }
     }
 
@@ -36,6 +48,11 @@ impl<'a> ExpectedHours<'a> {
     }
 
     fn on(&self, date: NaiveDate, holidays: &BTreeSet<NaiveDate>) -> ExpectedDay {
+        let absence = self
+            .absences
+            .iter()
+            .find(|absence| absence.covers(date))
+            .map(|absence| (absence.id(), absence.kind()));
         let in_force = self
             .schedules
             .iter()
@@ -43,26 +60,26 @@ impl<'a> ExpectedHours<'a> {
             .find(|schedule| schedule.starts_on() <= date)
             .filter(|schedule| !schedule.ends_the_hours() && self.employee.works_on(date));
         let Some(schedule) = in_force else {
-            return ExpectedDay::default();
+            return ExpectedDay {
+                absence,
+                ..ExpectedDay::default()
+            };
         };
         let holiday = holidays.contains(&date);
-        let minutes = if holiday {
-            0
-        } else {
-            schedule.minutes_on(date)
-        };
+        let free = holiday || absence.is_some_and(|(_, kind)| kind.expects_nothing());
+        let minutes = if free { 0 } else { schedule.minutes_on(date) };
         ExpectedDay {
             minutes: Some(minutes),
             holiday,
+            absence,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
+    use crate::enterprise::entities::absence::NewAbsence;
     use crate::enterprise::entities::employee::NewEmployee;
 
     const FULL_WEEK: [i32; 7] = [480, 480, 480, 480, 480, 240, 0];
@@ -93,7 +110,7 @@ mod tests {
         schedules: Vec<WorkSchedule>,
         month: &str,
     ) -> Vec<ExpectedDay> {
-        ExpectedHours::new(employee, schedules).of_month(Month::parse(month).unwrap())
+        ExpectedHours::new(employee, schedules, &[]).of_month(Month::parse(month).unwrap())
     }
 
     fn minutes(expected: &[ExpectedDay], day: usize) -> Option<i64> {
@@ -147,6 +164,45 @@ mod tests {
         );
 
         assert_eq!(november, vec![ExpectedDay::default(); 30]);
+    }
+
+    #[test]
+    fn vacation_and_a_day_off_expect_nothing_and_the_two_absences_keep_the_hours() {
+        let rita = employee("2024-03-01");
+        for (kind, expected) in [
+            (AbsenceKind::Vacation, [Some(0), Some(0)]),
+            (AbsenceKind::DayOff, [Some(0), Some(0)]),
+            (AbsenceKind::JustifiedAbsence, [Some(0), Some(480)]),
+            (AbsenceKind::Absence, [Some(0), Some(480)]),
+        ] {
+            let absences = [Absence::new(NewAbsence {
+                company_id: Uuid::nil(),
+                employee_id: rita.id(),
+                kind: Some(kind),
+                starts_on: Some(date("2026-10-12")),
+                ends_on: Some(date("2026-10-13")),
+            })
+            .unwrap()];
+            let covered = Some((absences[0].id(), kind));
+            let month = Month::parse("2026-10").unwrap();
+
+            let october =
+                ExpectedHours::new(&rita, vec![schedule("2026-10-01", &FULL_WEEK)], &absences)
+                    .of_month(month);
+            let without_a_schedule =
+                ExpectedHours::new(&rita, Vec::new(), &absences).of_month(month);
+
+            assert_eq!([minutes(&october, 12), minutes(&october, 13)], expected);
+            assert_eq!((october[10].absence, october[11].absence), (None, covered));
+            assert_eq!((october[12].absence, october[13].absence), (covered, None));
+            assert_eq!(
+                without_a_schedule[12],
+                ExpectedDay {
+                    absence: covered,
+                    ..ExpectedDay::default()
+                }
+            );
+        }
     }
 
     #[test]

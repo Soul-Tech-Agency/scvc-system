@@ -24,6 +24,8 @@ configure({ asyncUtilTimeout: 5_000 });
 type Access = components["schemas"]["TimeClockAccessData"];
 
 const PHONE = "+5514999999999";
+const OTHER_PHONE = "+5514988887777";
+const INVITER = ["employee:read", "employee:update", "time_punch:update", "member:create"];
 const INVITED: Access = { state: "invited", phone: PHONE, invited_at: "2026-10-16T12:00:00Z", ready_from: null };
 const REGISTERED: Access = { ...INVITED, state: "registered" };
 const NOT_INVITED: Access = { state: "not_invited", phone: null, invited_at: null, ready_from: null };
@@ -151,7 +153,40 @@ describe("the time clock invitation on the employee's page", () => {
       await screen.findByText("Este celular é diferente do que está no cadastro de José da Silva. Confira antes de enviar. O cadastro não muda."),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
-    await waitFor(() => expect(phones).toEqual(["+5514988887777"]));
+    await waitFor(() => expect(phones).toEqual([OTHER_PHONE]));
+  });
+
+  it("comes with the phone of the register when the last invitation went to another, and says where it went", async () => {
+    serveEmployee(anEmployee());
+    const phones = serveInvitation(serveAccess({ ...INVITED, phone: OTHER_PHONE }));
+    openTabs(aTab());
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Convidar de novo" }));
+    const field = await screen.findByLabelText("Celular do funcionário");
+
+    await waitFor(() => expect(field).toHaveValue("(14) 99999-9999"));
+    expect(field).toHaveAccessibleDescription(
+      /^O último convite foi para o celular \(14\)\s98888-7777, diferente do que está no cadastro\.$/,
+    );
+    await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
+    await waitFor(() => expect(phones).toEqual([PHONE]));
+  });
+
+  it.each([
+    ["has none", null, undefined],
+    ["can't be read", PHONE, restrictedTo(...INVITER)],
+  ])("comes with the phone of the last invitation when the register %s", async (_why, registered, membership) => {
+    serveEmployee(anEmployee());
+    servePartner(registered);
+    serveAccess({ ...INVITED, phone: OTHER_PHONE });
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />, membership ? { membership } : undefined);
+    await user.click(await screen.findByRole("button", { name: "Convidar de novo" }));
+    const field = await screen.findByLabelText("Celular do funcionário");
+
+    await waitFor(() => expect(field).toHaveValue("(14) 98888-7777"));
+    expect(field).not.toHaveAccessibleDescription();
   });
 
   it("opens no tab for an invalid phone, and closes it when the invitation is refused", async () => {
@@ -645,13 +680,26 @@ describe("the time clock invitation on the employee's page", () => {
     expect(await screen.findByText("Pronto a partir de 02/11/2026, com o celular (14) 99999-9999.")).toBeInTheDocument();
   });
 
-  it.each([
-    ["without one of the permissions", {}, restrictedTo("employee:read", "employee:update", "time_punch:update")],
-    ["for a terminated employee", { status: "terminated" as const, terminated_on: "2026-10-01" }, undefined],
-  ])("keeps the old text and reads no state %s", async (_case, overrides, membership) => {
+  it.each(INVITER)("offers no invitation and reads no state without %s", async (missing) => {
+    serveEmployee(anEmployee());
+    const current = serveAccess(REGISTERED);
+    renderPage(<EmployeePage id={anEmployee().id} />, {
+      membership: restrictedTo(...INVITER.filter((permission) => permission !== missing)),
+    });
+    const text =
+      missing === "employee:read" ? "Sem permissão para ver esta página" : "Sem acesso. Este funcionário não usa o sistema.";
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Convidar/ })).toBeNull();
+    expect(current.reads).toBe(0);
+  });
+
+  it.each<[string, Parameters<typeof anEmployee>[0]]>([
+    ["a terminated employee", { status: "terminated", terminated_on: "2026-10-01" }],
+    ["a person who was erased", { partner_name: null }],
+  ])("keeps the old text and reads no state for %s", async (_who, overrides) => {
     serveEmployee(anEmployee(overrides));
     const current = serveAccess(REGISTERED);
-    renderPage(<EmployeePage id={anEmployee().id} />, membership ? { membership } : undefined);
+    renderPage(<EmployeePage id={anEmployee().id} />);
     expect(await screen.findByText("Sem acesso. Este funcionário não usa o sistema.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Convidar/ })).toBeNull();
     expect(current.reads).toBe(0);
@@ -662,7 +710,7 @@ describe("invitationHref", () => {
   it("writes the message of the invitation", () => {
     const href = invitationHref(PHONE, "José da Silva", "Cerealista Boa Safra", "https://app.example/cadastro");
     expect(decodeURIComponent(href)).toBe(
-      "https://wa.me/5514999999999?text=Olá, José! Para bater o ponto da Cerealista Boa Safra no celular, abra https://app.example/cadastro, toque em «Criar conta» e use este número. O código chega por WhatsApp. Quando terminar, me avise.",
+      "https://wa.me/5514999999999?text=Olá, José! Para bater o ponto da Cerealista Boa Safra no celular, abra https://app.example/cadastro, toque em «Criar conta» e use este número. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim. Quando terminar, me avise.",
     );
   });
 });

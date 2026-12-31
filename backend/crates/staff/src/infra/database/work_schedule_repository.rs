@@ -5,9 +5,9 @@ use shared_kernel::{RepositoryError, outbox};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::{check_closed_months, conflict, corrupt, lock_employee};
+use super::{absence_repository, check_closed_months, conflict, corrupt, lock_employee};
 use crate::application::repositories::traits::work_schedule_repository::{
-    SchedulesRead, WorkScheduleRepository,
+    ExpectedHoursRead, WorkScheduleRepository,
 };
 use crate::enterprise::entities::work_schedule::WorkSchedule;
 
@@ -42,16 +42,21 @@ async fn of_employees(
     .collect()
 }
 
-async fn lock_and_check(
+/// For a change of his schedules or of his absences.
+pub(super) async fn lock_and_check(
     conn: &mut PgConnection,
-    schedule: &WorkSchedule,
-    read: &SchedulesRead,
+    company_id: Uuid,
+    employee_id: Uuid,
+    read: &ExpectedHoursRead,
 ) -> Result<(), RepositoryError> {
-    let (company_id, employee_id) = (schedule.company_id(), schedule.employee_id());
     lock_employee(conn, company_id, employee_id).await?;
     check_closed_months(conn, company_id, employee_id, &read.closed_months).await?;
-    if of_employees(&mut *conn, company_id, &[employee_id]).await? != read.schedules {
+    let ids = [employee_id];
+    if of_employees(&mut *conn, company_id, &ids).await? != read.schedules {
         return Err(conflict("staff.work_schedules"));
+    }
+    if absence_repository::of_employees(&mut *conn, company_id, &ids).await? != read.absences {
+        return Err(conflict("staff.absences"));
     }
     Ok(())
 }
@@ -70,11 +75,11 @@ impl WorkScheduleRepository for PgWorkScheduleRepository {
         &self,
         schedule: &WorkSchedule,
         saved_by: Uuid,
-        read: &SchedulesRead,
+        read: &ExpectedHoursRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        lock_and_check(&mut tx, schedule, read).await?;
+        lock_and_check(&mut tx, schedule.company_id(), schedule.employee_id(), read).await?;
         sqlx::query(
             "INSERT INTO staff.work_schedules
                (employee_id, company_id, starts_on, minutes, saved_by, saved_at)
@@ -100,11 +105,11 @@ impl WorkScheduleRepository for PgWorkScheduleRepository {
         &self,
         schedule: &WorkSchedule,
         removed_by: Uuid,
-        read: &SchedulesRead,
+        read: &ExpectedHoursRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        lock_and_check(&mut tx, schedule, read).await?;
+        lock_and_check(&mut tx, schedule.company_id(), schedule.employee_id(), read).await?;
         let removed = sqlx::query(
             "UPDATE staff.work_schedules SET removed_by = $4, removed_at = $5
              WHERE employee_id = $1 AND company_id = $2 AND starts_on = $3
@@ -170,14 +175,14 @@ mod tests {
                 .unwrap()
         }
 
-        async fn read(&self, employee: &Employee) -> SchedulesRead {
-            SchedulesRead {
+        async fn read(&self, employee: &Employee) -> ExpectedHoursRead {
+            ExpectedHoursRead {
                 schedules: self.of(employee).await,
-                closed_months: Vec::new(),
+                ..ExpectedHoursRead::default()
             }
         }
 
-        async fn save(&self, schedule: &WorkSchedule, read: &SchedulesRead) -> bool {
+        async fn save(&self, schedule: &WorkSchedule, read: &ExpectedHoursRead) -> bool {
             self.schedules
                 .save(
                     schedule,
@@ -189,7 +194,7 @@ mod tests {
                 .is_ok()
         }
 
-        async fn remove(&self, schedule: &WorkSchedule, read: &SchedulesRead) -> bool {
+        async fn remove(&self, schedule: &WorkSchedule, read: &ExpectedHoursRead) -> bool {
             self.schedules
                 .remove(
                     schedule,
@@ -278,7 +283,7 @@ mod tests {
             .unwrap();
         assert!(!pg.save(&november, &open).await);
         assert!(!pg.remove(&october, &open).await);
-        let closed = SchedulesRead {
+        let closed = ExpectedHoursRead {
             closed_months: vec![closing.month()],
             ..open
         };
@@ -294,9 +299,12 @@ mod tests {
         let from_another =
             WorkSchedule::new(Uuid::now_v7(), jose.id(), october.starts_on(), &SHORT_WEEK).unwrap();
 
-        assert!(!pg.save(&from_another, &SchedulesRead::default()).await);
-        assert!(pg.save(&october, &SchedulesRead::default()).await);
-        assert!(!pg.remove(&from_another, &SchedulesRead::default()).await);
+        assert!(!pg.save(&from_another, &ExpectedHoursRead::default()).await);
+        assert!(pg.save(&october, &ExpectedHoursRead::default()).await);
+        assert!(
+            !pg.remove(&from_another, &ExpectedHoursRead::default())
+                .await
+        );
         assert_eq!(pg.of(jose).await, [october]);
 
         PgEmployeeRepository::new(pool.clone())

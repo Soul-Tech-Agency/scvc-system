@@ -11,7 +11,8 @@ use super::reverse::{ReverseOffsetRequest, ReverseOffsetUseCase};
 use super::token::PreviewKey;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::brokerage::{
-    BrokerageInput, BrokeragePatch, RateInput, RateValueInput, change_brokerage, undo, write_books,
+    BrokerageInput, BrokeragePatch, Leftover, RateInput, RateValueInput, change_brokerage, undo,
+    write_books,
 };
 use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
 use crate::application::usecases::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase};
@@ -21,7 +22,7 @@ use crate::application::usecases::sale::set_allocations::{
     SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
 };
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
-use crate::enterprise::entities::brokerage::{Brokerage, BrokerageRecord};
+use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::{Commission, CommissionRecord};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
@@ -201,7 +202,10 @@ impl Sold {
             &self.owner,
             &contract,
             &BrokeragePatch::Set(input),
-            keeps,
+            keeps.map(|keeps| Leftover {
+                keeps,
+                passes: None,
+            }),
         )
         .await
         .unwrap();
@@ -655,24 +659,8 @@ async fn replaced_after_part_of_a_fixed_amount(sold: &Sold, kind: &str, cents: i
         Some(50_000),
     )
     .await;
-    sold.kit.store.seed(|state| {
-        let old = state
-            .brokerages
-            .iter_mut()
-            .find(|brokerage| brokerage.id() == sold.brokerage.id())
-            .unwrap();
-        *old = Brokerage::restore(BrokerageRecord {
-            id: old.id(),
-            company_id: old.company_id(),
-            contract_id: old.contract_id(),
-            broker_id: old.broker_id(),
-            rate: old.rate(),
-            due_on: old.due_on(),
-            ended_at: Some("2026-04-01T15:00:00Z".parse().unwrap()),
-            created_at: old.created_at(),
-            on_net: old.on_net(),
-        });
-    });
+    sold.kit
+        .end_brokerage(sold.brokerage.id(), "2026-04-01T15:00:00Z");
     sold.kit
         .brokerages()
         .into_iter()
@@ -756,15 +744,16 @@ async fn a_commission_not_charged_before_or_after_the_replacement_returns_to_nei
 }
 
 #[tokio::test]
-async fn today_a_load_entered_after_the_replacement_with_an_earlier_date_pays_both_brokers() {
+async fn a_load_of_before_the_replacement_is_already_paid_by_the_old_fixed_amount() {
     let sold = sold().await;
     let next = replaced_after_part_of_a_fixed_amount(&sold, "per_sack", 10).await;
 
-    deliver(&sold, "2026-03-12T15:00:00Z").await;
+    deliver(&sold, "2026-03-31T15:00:00Z").await;
+    deliver(&sold, "2026-04-01T15:00:00Z").await;
 
     assert_eq!(
         active_of(&sold.kit, next),
-        [(date("2026-03-12"), Some(5_000))]
+        [(date("2026-04-01"), Some(5_000))]
     );
     assert_eq!(values_of(&sold.kit, sold.brokerage.id()), [Some(50_000)]);
 }

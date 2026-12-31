@@ -720,6 +720,7 @@ mod tests {
                 assert!(
                     exempt
                         || ![
+                            "/absences",
                             "/employees",
                             "/time-punches",
                             "/time-sheets",

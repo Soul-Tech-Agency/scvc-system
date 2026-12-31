@@ -5457,7 +5457,7 @@ mod brokerages {
     use crate::application::repositories::traits::contract_repository::ContractFilter;
     use crate::application::repositories::traits::unit_of_work::UnitOfWork;
     use crate::application::usecases::brokerage::{
-        BrokerageInput, BrokeragePatch, RateInput, RateValueInput,
+        BrokerageInput, BrokeragePatch, Leftover, RateInput, RateValueInput,
     };
     use crate::application::usecases::contract::register::{
         RegisterContractRequest, RegisterContractUseCase,
@@ -5490,7 +5490,13 @@ mod brokerages {
         keeps: Option<i64>,
     ) -> Result<(), UseCaseError> {
         UpdateContractUseCase::new(pg.repositories.clone(), pg.ports())
-            .with_broker_leftover(keeps.map(|keeps| (keeps, "Troca de corretor.".to_string())))
+            .with_broker_leftover(keeps.map(|keeps| {
+                let leftover = Leftover {
+                    keeps,
+                    passes: None,
+                };
+                (leftover, "Troca de corretor.".to_string())
+            }))
             .handle(
                 &pg.owner(),
                 UpdateContractRequest {
@@ -5748,6 +5754,34 @@ mod brokerages {
             contract,
             other_broker,
         }
+    }
+
+    const LEFTOVER_UP: &str =
+        include_str!("../../../migrations/20270306100000_add_brokerages_leftover.up.sql");
+    const LEFTOVER_DOWN: &str =
+        include_str!("../../../migrations/20270306100000_add_brokerages_leftover.down.sql");
+
+    #[sqlx::test(migrations = false)]
+    async fn what_was_decided_about_a_broker_who_left_is_never_lost_on_the_way_back(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        seed(&pg).await;
+        let run = async |sql: &'static str| sqlx::raw_sql(sql).execute(&pool).await;
+
+        run("UPDATE finance.brokerages SET leftover = 'dropped' WHERE ended_at IS NOT NULL")
+            .await
+            .unwrap();
+        assert!(run(LEFTOVER_DOWN).await.is_err());
+        assert!(
+            run("UPDATE finance.brokerages SET leftover = 'kept'")
+                .await
+                .is_err()
+        );
+        run("UPDATE finance.brokerages SET leftover = NULL")
+            .await
+            .unwrap();
+
+        run(LEFTOVER_DOWN).await.unwrap();
+        run(LEFTOVER_UP).await.unwrap();
     }
 
     fn ids(page: &CommissionPage) -> Vec<Uuid> {

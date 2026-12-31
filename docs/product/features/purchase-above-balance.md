@@ -1,6 +1,6 @@
 # A purchase never passes what the producer has (backlog #157, number proposed)
 
-**Status:** slices 1 and 3 built in code, not verified (2026-12-30); next: slice 2 (the form); Q1 and Q2 open, built on their defaults, (a) in both, and slice 4 waits for Q2 · **Track:** Full (money, stock) · **Modules:** `finance` (owner), `mcp`, frontend (`finance`) · **Company kinds:** grain merchant, the only one that buys grain · **Input:** user, 2026-12-29 (CVR-13) and 2026-12-30 (question 3) · **Replaces:** for purchases only, the confirmation of 2026-11-04 ([ADR 0013](../../adr/0013-negative-producer-balance.md), D1.3 and D7; [negative-producer-balance](negative-producer-balance.md), AC-3 and AC-3a) · **Rules:** [Registering a purchase](../../../backend/crates/finance/docs/stock-and-pricing.md), [Negative balances](../../../backend/crates/inventory/docs/stock-balances.md)
+**Status:** slices 1 to 3 built in code, not verified (2026-12-30); Q1 and Q2 open, built on their defaults, (a) in both, and slice 4 waits for Q2 · **Track:** Full (money, stock) · **Modules:** `finance` (owner), `mcp`, frontend (`finance`) · **Company kinds:** grain merchant, the only one that buys grain · **Input:** user, 2026-12-29 (CVR-13) and 2026-12-30 (question 3) · **Replaces:** for purchases only, the confirmation of 2026-11-04 ([ADR 0013](../../adr/0013-negative-producer-balance.md), D1.3 and D7; [negative-producer-balance](negative-producer-balance.md), AC-3 and AC-3a) · **Rules:** [Registering a purchase](../../../backend/crates/finance/docs/stock-and-pricing.md), [Negative balances](../../../backend/crates/inventory/docs/stock-balances.md)
 
 All names and figures here are invented.
 
@@ -63,7 +63,7 @@ João has 100,00 sc (6.000 kg) of Milho in Milho 2026 and 50,00 sc without harve
   |---|---|
   | he has some in this harvest | "Comprar 100,00 sc", which fills the exact balance |
   | he has the same product elsewhere | "Ele também tem 50,00 sc sem safra. Faça uma compra para cada saldo." |
-  | always | "Falta entrar algum ticket dele?" with "Ver tickets", and "O grão ainda vai chegar? Registre um contrato de compra." |
+  | always | "Falta entrar algum ticket dele?" with "Ver tickets", and "O grão ainda vai chegar? Registre um contrato de compra." (not in a purchase already under a contract) |
   | he has less than zero | "Ele deve 20,00 sc nesta safra." with "Ver dívidas de grão" |
 
 - **AC-6** Given a contract of 300,00 sc and a purchase of 150,00 sc under it, then it is refused as in AC-1, and the contract stays open and unchanged. One of 100,00 sc is accepted, and the contract shows 200,00 sc left.
@@ -92,11 +92,9 @@ Each is at most a day and can go live alone. None has a migration.
 | # | What goes live | Module | Depends on | With the others |
 |---|---|---|---|---|
 | 1 | **Built.** The refusal, in the API and in the assistant's preview (AC-1 to AC-4, AC-6, AC-9 to AC-12) | `finance`, `mcp` | nothing | yes, except with `finance` |
-| 2 | The form: what to do, the exact balance; the dialog stays only for withdrawals (AC-5, AC-7) | frontend | 1 | yes |
+| 2 | **Built.** The form: what to do, the exact balance; the dialog stays only for withdrawals (AC-5, AC-7) | frontend | 1 | yes |
 | 3 | **Built.** Two purchases at once (AC-8) | `finance` | 1 | yes, except with `finance` |
 | 4 | Only if Q2 is (b): what he took out since the day of the purchase counts as his | `finance`, `inventory` (one query) | 1 and Q2 | yes, except with these two |
-
-Until slice 2, the form shows the message of AC-1 on "Quantidade", as any refusal, without the offers of AC-5.
 
 ## Out of scope
 

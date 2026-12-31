@@ -1,3 +1,4 @@
+pub mod absence;
 pub mod company_data;
 pub mod employee;
 #[cfg(test)]

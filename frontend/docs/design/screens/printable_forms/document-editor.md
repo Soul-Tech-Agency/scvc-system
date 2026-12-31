@@ -43,7 +43,7 @@ At 1440 px and up, three panes under the toolbar row; each scrolls inside itself
 | 768–1023 px | one pane with `Tabs` "Texto", "Dados e campos", "Prévia"; the toolbar row wraps |
 | < 768 px (phone) | the same three tabs, a sticky bottom bar (`border-t`, safe area) with `SaveStatus` and **Publicar** (`lg`, 44 px); the editor toolbar is described below; the dismissible `Alert` `info` of `builder.md` says "O construtor é mais confortável no computador. Você pode editar daqui, mas a página fica pequena." (the same text: it is about the workbench) |
 
-The toolbar row, "Mais ações do modelo" (Renomear modelo, Copiar modelo, then Descartar rascunho or Excluir modelo), the badges, `SaveStatus`, the status of a published template without a draft, the archived state and the 404/403 states are those of `builder.md`. New in the row: the badge **"Documento"** (`outline`, `FileText`) before the status badge, so the kind is visible in the page itself.
+The toolbar row, "Mais ações do modelo" (Renomear modelo, Copiar modelo, then Descartar rascunho or Remover modelo), the badges, `SaveStatus`, the status of a published template without a draft, the archived state and the 404/403 states are those of `builder.md`. New in the row: the badge **"Documento"** (`outline`, `FileText`) before the status badge, so the kind is visible in the page itself.
 
 ## The text (AC-52)
 

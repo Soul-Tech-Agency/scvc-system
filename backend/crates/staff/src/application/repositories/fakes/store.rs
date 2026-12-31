@@ -6,6 +6,7 @@ use shared_kernel::idempotency::Attempt;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::enterprise::entities::absence::Absence;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::entities::time_punch::TimePunch;
@@ -24,6 +25,7 @@ pub struct FakeStore {
     pub(super) attempts: Mutex<Vec<(Attempt, Uuid)>>,
     pub(super) closings: Mutex<Vec<TimeSheetClosing>>,
     pub(super) schedules: Mutex<Vec<WorkSchedule>>,
+    pub(super) absences: Mutex<Vec<Absence>>,
     pub(super) launches: Mutex<Vec<SalaryLaunch>>,
     pub(super) histories: Mutex<std::collections::HashMap<Uuid, SalaryHistory>>,
     pub(super) stops: Mutex<std::collections::HashMap<Uuid, SalaryStops>>,
@@ -77,6 +79,10 @@ impl FakeStore {
 
     pub fn add_schedule(&self, schedule: WorkSchedule) {
         self.schedules.lock().unwrap().push(schedule);
+    }
+
+    pub fn add_absence(&self, absence: Absence) {
+        self.absences.lock().unwrap().push(absence);
     }
 
     pub fn update_employee(&self, id: Uuid, change: impl FnOnce(&mut Employee)) {
@@ -135,6 +141,10 @@ impl FakeStore {
 
     pub fn schedules(&self) -> Vec<WorkSchedule> {
         self.schedules.lock().unwrap().clone()
+    }
+
+    pub fn absences(&self) -> Vec<Absence> {
+        self.absences.lock().unwrap().clone()
     }
 
     pub fn update_launch(&self, id: Uuid, change: impl FnOnce(&mut SalaryLaunch)) {

@@ -2490,6 +2490,7 @@ struct BrokerageRow {
     ended_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     on_net: bool,
+    leftover: Option<String>,
 }
 
 async fn brokerages(
@@ -2506,11 +2507,12 @@ async fn brokerages(
         "Encerrada em",
         "Criada em",
         "Percentual sobre",
+        "O que faltava pagar",
     ]);
     each_row(
         conn,
         "SELECT id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at, created_at,
-                on_net
+                on_net, leftover
          FROM finance.brokerages
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -2520,6 +2522,10 @@ async fn brokerages(
         |row: &BrokerageRow| row.id,
         |row: BrokerageRow| {
             let (kind, value) = rate(&row.rate_kind, row.rate_value)?;
+            let leftover = match &row.leftover {
+                Some(leftover) => labels::broker_leftover(leftover.parse().map_err(corrupt)?),
+                None => "",
+            };
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.contract_id),
@@ -2534,6 +2540,7 @@ async fn brokerages(
                     ("percentage", false) => "Valor bruto",
                     _ => "",
                 }),
+                CsvField::text(leftover),
             ]);
             Ok(())
         },

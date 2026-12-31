@@ -8,28 +8,32 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{closed_months_of, rule, subjects};
+use crate::application::repositories::traits::absence_repository::AbsenceRepository;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
 use crate::application::repositories::traits::work_schedule_repository::{
-    SchedulesRead, WorkScheduleRepository,
+    ExpectedHoursRead, WorkScheduleRepository,
 };
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::work_schedule::WorkSchedule;
+use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::expected_hours::ExpectedHours;
 
-async fn read_for_change(
+pub(super) async fn read_for_change(
     actor: &Actor,
     employees: &dyn EmployeeRepository,
     schedules: &dyn WorkScheduleRepository,
+    absences: &dyn AbsenceRepository,
     closings: &dyn TimeSheetClosingRepository,
     employee_id: Uuid,
-) -> Result<(Employee, SchedulesRead), UseCaseError> {
+) -> Result<(Employee, ExpectedHoursRead), UseCaseError> {
     let company_id = actor.company_id();
     let employee = employees
         .find_by_id(company_id, employee_id)
         .await?
         .ok_or(UseCaseError::NotFound("employee"))?;
     let schedules = schedules.of_employees(company_id, &[employee_id]).await?;
+    let absences = absences.of_employees(company_id, &[employee_id]).await?;
     let closed_months = closed_months_of(closings, company_id, &[employee_id])
         .await?
         .remove(&employee_id)
@@ -37,10 +41,21 @@ async fn read_for_change(
         .months();
     Ok((
         employee,
-        SchedulesRead {
+        ExpectedHoursRead {
             schedules,
+            absences,
             closed_months,
         },
+    ))
+}
+
+pub(super) fn only_registered(employee: &Employee) -> Result<(), UseCaseError> {
+    if employee.kind() == EmploymentKind::Registered {
+        return Ok(());
+    }
+    Err(rule(
+        "only_registered",
+        "Só funcionário registrado tem horário previsto e ausências.",
     ))
 }
 
@@ -48,11 +63,11 @@ async fn read_for_change(
 /// else.
 fn keep_closed_months(
     employee: &Employee,
-    read: &SchedulesRead,
+    read: &ExpectedHoursRead,
     after: Vec<WorkSchedule>,
 ) -> Result<(), UseCaseError> {
-    let before = ExpectedHours::new(employee, read.schedules.clone());
-    let after = ExpectedHours::new(employee, after);
+    let before = ExpectedHours::new(employee, read.schedules.clone(), &read.absences);
+    let after = ExpectedHours::new(employee, after, &read.absences);
     let closed = || read.closed_months.iter().copied();
     let changed = closed()
         .filter(|month| before.of_month(*month) != after.of_month(*month))

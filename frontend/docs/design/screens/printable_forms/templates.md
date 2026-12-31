@@ -88,9 +88,9 @@ Archived rows are `text-muted-foreground` apart from the badge. The API's order 
 | Reativar | `manage`, archived | `POST .../reactivate`; no confirmation; a conflict opens the dialog below |
 | Descartar rascunho… | `manage`, published **with** a new draft | the discard confirmation |
 | separator | | |
-| Excluir modelo… | `manage`, **never published** and `issued_count` 0 | the delete confirmation; `text-destructive` |
+| Remover modelo… | `manage`, **never published** and `issued_count` 0 | the delete confirmation; `text-destructive` |
 
-"Descartar rascunho" is **not offered** for a template that was never published (D-33): there the item is "Excluir modelo". If a stale screen still calls it, the API's 422 message shows in a toast: "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo." and the list reloads.
+"Descartar rascunho" is **not offered** for a template that was never published (D-33): there the item is "Remover modelo". If a stale screen still calls it, the API's 422 message shows in a toast: "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo." and the list reloads.
 
 An archived template shows no "Preencher", no "Editar", no "Imprimir em branco" (AC-30: refused with `template_archived`; the screens do not offer them).
 
@@ -132,9 +132,9 @@ Title "Arquivar o modelo {nome}?" · body "Ele sai da lista de modelos para pree
 
 Title "Descartar o rascunho da versão {n}?" · body "A versão {n−1} publicada continua a mesma. O que você mudou no rascunho será perdido. Esta ação não pode ser desfeita." · "Cancelar" and "Descartar" (pending "Descartando…") · `DELETE .../draft` → 204, toast "Rascunho descartado."
 
-### Excluir modelo (`ConfirmDialog` simple)
+### Remover modelo (`ConfirmDialog` simple)
 
-Title "Excluir o modelo {nome}?" · body "O modelo e o rascunho saem do sistema. Esta ação não pode ser desfeita." · "Cancelar" and "Excluir" (`destructive`; pending "Excluindo…") · `DELETE /printable-forms/templates/{id}` → 204, toast "Modelo excluído." A 422 `invalid` (it was published or has issued forms meanwhile) shows its message in an `Alert` inside the dialog, which stays open.
+Title "Remover o modelo {nome}?" · body "O modelo e o rascunho saem do sistema. Esta ação não pode ser desfeita." · "Cancelar" and "Remover" (`destructive`; pending "Removendo…") · `DELETE /printable-forms/templates/{id}` → 204, toast "Modelo removido." A 422 `invalid` (it was published or has issued forms meanwhile) shows its message in an `Alert` inside the dialog, which stays open.
 
 ### Reativar com o nome em uso (AC-4, AC-50, D-34)
 
@@ -177,7 +177,7 @@ Rules: AC-1, AC-51, AC-66 of the v6 spec; M-1, M-16. Technical names are ADR 003
 | "Editar" / "Continuar rascunho" | goes to the **document editor** (`document-editor.md`) | the builder |
 | "Imprimir em branco" | **not offered in slice 1** (AC-74 is slice 2) | offered |
 | "Ver formulários emitidos" | offered (the list says "Formulários emitidos" for both kinds) | offered |
-| The rest (Copiar, Renomear, Arquivar, Reativar, Descartar, Excluir) | the same, with the document variants of the texts below | |
+| The rest (Copiar, Renomear, Arquivar, Reativar, Descartar, Remover) | the same, with the document variants of the texts below | |
 
 The list's members who only fill see "Emitir documento" on a document row even when they can't see the records it needs; the issue screen explains it (AC-67, `document-issue.md`).
 
@@ -217,7 +217,7 @@ Discard and delete texts have no ficha-only word and stay.
 | Open the page | `GET /printable-forms/templates?search=&status=&page=` (`printable_forms_template_list`) |
 | Novo modelo | `POST /printable-forms/templates` |
 | Editar / Continuar rascunho | `POST /printable-forms/templates/{id}/draft` (only to start a new version), then the builder |
-| Copiar, Renomear, Arquivar, Reativar, Descartar, Excluir | as the dialogs above |
+| Copiar, Renomear, Arquivar, Reativar, Descartar, Remover | as the dialogs above |
 | Imprimir em branco | `GET /printable-forms/templates/{id}/blank` |
 
 ## States and texts
@@ -243,7 +243,7 @@ From 768 px the table; below, the rows described in "Layout". The "Novo modelo" 
 
 - `h1` "Modelos"; the table has the hidden caption "Lista de modelos de formulário" and an "Ações" hidden header.
 - The name link: the name (a list of links, 6.1). The row menu button: "Ações do modelo {nome}". The "Preencher" button: visible "Preencher", accessible name "Preencher {nome}" (the visible word starts the name).
-- The badges are words with icons. A polite status after an action: "Modelo arquivado." etc. (the toast is the live region); after "Reativar" in the dialog, focus returns to the row's menu button; after "Excluir", to the "Novo modelo" button or the first row.
+- The badges are words with icons. A polite status after an action: "Modelo arquivado." etc. (the toast is the live region); after "Reativar" in the dialog, focus returns to the row's menu button; after "Remover", to the "Novo modelo" button or the first row.
 - The two steps of the reactivate dialog follow 6.4: focus to the first control of each step, the polite "Passo 2 de 2".
 - The count under the title is plain text.
 

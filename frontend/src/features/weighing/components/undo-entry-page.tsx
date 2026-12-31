@@ -391,7 +391,7 @@ function UndoEntryDetail({ id }: { id: string }) {
   if (data?.direction === "outbound" || (ticket.isLoadingError && isNotFound(ticket.error))) {
     return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
   }
-  if (data) return <UndoEntry ticket={data} onReread={() => void ticket.refetch()} />;
+  if (data) return <UndoEntry key={data.id} ticket={data} onReread={() => void ticket.refetch()} />;
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col">
       <PageHeader

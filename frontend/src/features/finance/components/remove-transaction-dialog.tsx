@@ -9,6 +9,7 @@ import { REMOVED_ACCOUNT_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { titlePath } from "../lib/paths";
 import { EXPLAINED_REVERSAL_REASON } from "../lib/reversal-reason";
+import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_TRANSACTION_TEXTS = {
@@ -85,6 +86,7 @@ export function RemoveTransactionDialog({
         "transaction_on_card",
         "transaction_of_card_bill",
         "transaction_of_contract_advance",
+        PERIOD_CLOSED,
       ]}
       codeHints={{
         transaction_from_settlement: target ? <SettlementHint transaction={target} /> : null,

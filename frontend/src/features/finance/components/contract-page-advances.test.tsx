@@ -423,8 +423,10 @@ describe("undoing an advance", () => {
       "O lançamento de 05/03/2026 sai da conta Sicredi Principal. O adiantamento fica no histórico como Estornado.",
     );
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
+    const reason = within(dialog).getByRole("textbox", { name: "Motivo do estorno" });
+    expect(reason).toHaveAccessibleDescription("Obrigatório, pelo menos 10 caracteres.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar adiantamento" }));
-    expect(await within(dialog).findByText("Informe o motivo do estorno.")).toBeInTheDocument();
+    expect(reason).toHaveAccessibleDescription("Escreva o motivo do estorno (pelo menos 10 caracteres).");
     expect(sent).toEqual([]);
 
     await undo(dialog);

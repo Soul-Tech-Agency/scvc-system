@@ -1,4 +1,4 @@
-import { formatCalendarDate } from "@/lib/formatters";
+import { formatCalendarDate, formatPhone } from "@/lib/formatters";
 
 import type { Employee, EmploymentKind } from "../api/employees";
 
@@ -86,4 +86,8 @@ export function employeeCountText(total: number): string {
 
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
+}
+
+export function phoneText(phone: string | null | undefined): string {
+  return formatPhone(phone).replaceAll(" ", "\u00a0");
 }

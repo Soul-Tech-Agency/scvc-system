@@ -1294,6 +1294,7 @@ mod tests {
         use crate::enterprise::entities::time_sheet_closing::{
             TimeSheetClosing, TimeSheetClosingRecord,
         };
+        use crate::infra::database::absence_repository::PgAbsenceRepository;
         use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
         use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
@@ -1339,6 +1340,7 @@ mod tests {
                     punches: repository.clone(),
                     closings: closings.clone(),
                     schedules: Arc::new(PgWorkScheduleRepository::new(pool.clone())),
+                    absences: Arc::new(PgAbsenceRepository::new(pool.clone())),
                     partners: Arc::new(pg.world.partners()),
                     memberships: Arc::new(pg.world.memberships()),
                     companies: Arc::new(pg.world.companies()),

@@ -187,6 +187,17 @@ describe("a payment of another company typed by mistake", () => {
     ]);
   });
 
+  it("keeps a refusal of the choice inside the window", async () => {
+    const message = "Escolha uma opção ou a outra. Nada foi estornado.";
+    serveDelete(() => failure(422, "invalid", message, "no_money_moved"));
+    const error = vi.spyOn(notify, "error");
+    renderSide("account");
+    await giveReason();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar pagamento" }));
+    expect(await within(screen.getByRole("alertdialog")).findByRole("alert")).toHaveTextContent(message);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("is one of the two choices in the company of the expense, and needs no proof", async () => {
     const bodies = keepBodies();
     const settlement = {

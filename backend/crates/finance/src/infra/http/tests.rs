@@ -6310,6 +6310,92 @@ async fn a_contract_patch_changes_its_broker_rate_and_date_and_null_removes_him(
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_paid_per_sack_broker_who_is_replaced_passes_on_what_he_does_not_keep(pool: PgPool) {
+    let api = api(&pool).await;
+    let (broker, other) = (Uuid::now_v7(), Uuid::now_v7());
+    api.partners.set(api.company_id, broker, "João");
+    api.partners.set(api.company_id, other, "Ana");
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    let contract = api
+        .created(
+            "/contracts",
+            json!({
+                "kind": "purchase", "partner_id": api.producer, "product_id": api.soybean,
+                "harvest_id": api.harvest, "quantity": 1_000 * SACK, "pricing": "fixed",
+                "price_per_sack": 6_000, "payment_modality": "on_delivery",
+                "delivery_from": "2026-01-01", "delivery_until": "2026-06-30",
+                "brokerage": {
+                    "broker_id": broker, "rate": { "kind": "per_sack", "value": 10 },
+                    "due_on": "2026-06-30"
+                }
+            }),
+        )
+        .await;
+    let uri = format!("/contracts/{}", id(&contract));
+    api.created(
+        "/purchases",
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 500 * SACK, "purchased_on": "2026-03-10", "withholding_tax_ids": [],
+            "contract": { "contract_id": contract["id"] }
+        }),
+    )
+    .await;
+    let owed = api.ok(Method::GET, &uri, None).await;
+    let bill = owed["data"]["brokerage"]["title_id"].as_str().unwrap();
+    let title = api.ok(Method::GET, &format!("/titles/{bill}"), None).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": bill, "version": title["data"]["version"], "installment_number": 1,
+            "account_id": cash["id"], "amount": 2_000, "settled_on": "2026-03-12"
+        }),
+    )
+    .await;
+    let replaced = |passes: i64| {
+        json!({
+            "brokerage": { "broker_id": other, "applies_to": "new_loads" },
+            "brokerage_leftover": {
+                "keeps": 2_000, "passes": passes, "reason": "O outro terminou o contrato"
+            }
+        })
+    };
+
+    let (status, body) = api.owner(Method::PATCH, &uri, Some(replaced(3_001))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["error"],
+        json!({
+            "code": "invalid", "field": "passes",
+            "message": "Só dá para passar ao novo corretor o que o atual deixa de receber."
+        })
+    );
+    let after = api.ok(Method::PATCH, &uri, Some(replaced(3_000))).await;
+
+    assert_eq!(after["data"]["brokerage"]["broker_id"], other.to_string());
+    assert_eq!(
+        after["data"]["brokerage"]["rate"],
+        json!({ "kind": "per_sack", "value": 10 })
+    );
+    assert_eq!(after["data"]["brokerage"]["title_amount"], 3_000);
+    let old = api.ok(Method::GET, &format!("/titles/{bill}"), None).await;
+    assert_eq!(old["data"]["amount"], 2_000);
+    assert_eq!(old["data"]["status"], "settled");
+}
+
+#[sqlx::test(migrations = false)]
 async fn commissions_are_only_read_and_their_errors_are_the_kernels(pool: PgPool) {
     let api = api(&pool).await;
     let unknown = format!("/commissions/{}", Uuid::now_v7());

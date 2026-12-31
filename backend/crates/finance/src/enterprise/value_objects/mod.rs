@@ -63,6 +63,7 @@ pub mod allocation;
 pub mod bill_state;
 pub mod billing_basis;
 pub mod boleto_line;
+pub mod broker_leftover;
 pub mod calendar;
 pub mod card_entry_kind;
 pub mod card_kind;

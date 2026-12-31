@@ -105,6 +105,7 @@ export function ReverseIntercompanyDialog({
       codes={[
         "forbidden",
         "conflict",
+        "invalid",
         "intercompany_title_has_settlements",
         "installment_marked_for_reimbursement",
         PERIOD_CLOSED,

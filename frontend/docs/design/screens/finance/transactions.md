@@ -100,8 +100,8 @@ The menu button is named "Ações do lançamento {descrição}".
 
 - A manual lançamento: title "Estornar o lançamento «{descrição}»?"; text "O saldo da conta volta ao que era, e o lançamento continua no extrato, marcado como Estornado. Esta ação não pode ser desfeita."
 - A transfer: title "Estornar a transferência?"; text "Os dois lados são estornados: a saída de {conta de origem} e a entrada em {conta de destino}. Os dois saldos voltam ao que eram, e os dois lançamentos continuam no extrato, marcados como Estornado. Esta ação não pode ser desfeita."
-- "Motivo do estorno": the required `Textarea` of `ConfirmDialog`, sent trimmed as `reason`. Empty: "Escreva o motivo do estorno (pelo menos 10 caracteres)." under it, and nothing is sent; the API refuses a shorter one with the same sentence (422 `invalid` on `reason`), under the field too.
-- Buttons "Cancelar" and "Estornar". Success: toast "Lançamento estornado." ("Transferência estornada.") and the list reloads. If the API refuses with `transaction_from_settlement`, its message shows in an `Alert` inside the dialog, with the line "Para desfazer este lançamento, estorne a baixa na página da conta." and the link "Ver a conta". `transaction_of_contract_advance` shows its message the same way, with nothing else.
+- "Motivo do estorno": the required `Textarea` of `ConfirmDialog`, with "Obrigatório, pelo menos 10 caracteres." under it, sent trimmed as `reason`. Empty: "Escreva o motivo do estorno (pelo menos 10 caracteres)." under it, and nothing is sent; the API refuses a shorter one with the same sentence (422 `invalid` on `reason`), under the field too.
+- Buttons "Cancelar" and "Estornar". Success: toast "Lançamento estornado." ("Transferência estornada.") and the list reloads. If the API refuses with `transaction_from_settlement`, its message shows in an `Alert` inside the dialog, with the line "Para desfazer este lançamento, estorne a baixa na página da conta." and the link "Ver a conta". `transaction_of_contract_advance` and `period_closed` (the month is closed) show their message the same way, with nothing else.
 
 ## Actions
 

@@ -2726,8 +2726,8 @@ async fn write_brokerage(
             sqlx::query(
                 "INSERT INTO finance.brokerages
                    (id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at,
-                    created_at, on_net)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                    created_at, on_net, leftover)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
             )
             .bind(brokerage.id())
             .bind(brokerage.company_id())
@@ -2739,6 +2739,7 @@ async fn write_brokerage(
             .bind(brokerage.ended_at())
             .bind(brokerage.created_at())
             .bind(brokerage.on_net())
+            .bind(brokerage.leftover().map(|leftover| leftover.as_str()))
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2747,7 +2748,7 @@ async fn write_brokerage(
             let updated = sqlx::query(
                 "UPDATE finance.brokerages
                  SET broker_id = $3, rate_kind = $4, rate_value = $5, due_on = $6, ended_at = $7,
-                     on_net = $8
+                     on_net = $8, leftover = $9
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(brokerage.id())
@@ -2758,6 +2759,7 @@ async fn write_brokerage(
             .bind(brokerage.due_on())
             .bind(brokerage.ended_at())
             .bind(brokerage.on_net())
+            .bind(brokerage.leftover().map(|leftover| leftover.as_str()))
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "brokerages")?;

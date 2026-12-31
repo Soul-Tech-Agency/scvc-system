@@ -341,31 +341,51 @@ test("refuses a purchase above what the producer has and accepts what he has", a
   const world = await newWorld(page, "saldo");
   const soy = await grain(world);
   const producer = await newPartner(world, "Produtor E2E", "producer");
-  await api(world, "post", "/movements", {
-    kind: "entry",
-    lines: [{ product_id: soy.productId, harvest_id: soy.harvestId, owner_id: producer.id, quantity: sacks(100) }],
-  });
-  const purchases = () => api<{ quantity: number }[]>(world, "get", "/purchases");
-
-  await open(page, `/comercial/compras/nova?produtor=${producer.id}&produto=${soy.productId}&safra=${soy.harvestId}`);
+  const reads557And38 = 33_442_500;
+  const entry = (harvest_id: string | null, quantity: number) =>
+    api(world, "post", "/movements", {
+      kind: "entry",
+      lines: [{ product_id: soy.productId, harvest_id, owner_id: producer.id, quantity }],
+    });
+  await entry(soy.harvestId, sacks(100));
+  await entry(null, reads557And38);
+  const purchases = async () => {
+    const saved = await api<{ quantity: number }[]>(world, "get", "/purchases");
+    return saved.map((purchase) => purchase.quantity).sort((a, b) => a - b);
+  };
   const quantity = page.getByRole("textbox", { name: "Quantidade", exact: true });
-  await quantity.fill("150");
-  await page.getByRole("radio", { name: "Definir depois" }).check();
-  await page.getByRole("radio", { name: "Sim, a nota já está aqui" }).check();
   const submit = page.getByRole("button", { name: "Registrar compra", exact: true });
+  const start = async (harvest: string) => {
+    await open(page, `/comercial/compras/nova?produtor=${producer.id}&produto=${soy.productId}&safra=${harvest}`);
+    await page.getByRole("radio", { name: "Definir depois" }).check();
+    await page.getByRole("radio", { name: "Sim, a nota já está aqui" }).check();
+  };
+
+  await start(soy.harvestId);
+  await quantity.fill("150");
   await submit.click();
   await expect(
     page.getByText("O produtor tem 100,00 sc (6.000 kg) nesta safra. A compra não pode passar disso.").first(),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Lançar assim" })).toHaveCount(0);
-  expect(await purchases()).toHaveLength(0);
+  await expect(
+    page.getByText(/^Ele também tem 557,38\ssc sem safra\. Faça uma compra para cada saldo\.$/),
+  ).toBeVisible();
+  expect(await purchases()).toEqual([]);
   await checkAccessible(page);
   await picture(page, "compra-acima-do-saldo");
 
-  await quantity.fill("100");
+  await page.getByRole("button", { name: /^Comprar 100,00\ssc$/ }).click();
+  await expect(quantity).toHaveValue("100,00");
   await submit.click();
   await expect(page).toHaveURL(/\/comercial\/compras\/[0-9a-f-]{36}$/);
-  expect(await purchases()).toEqual([expect.objectContaining({ quantity: sacks(100) })]);
+  expect(await purchases()).toEqual([sacks(100)]);
+
+  await start("sem");
+  await expect(page.getByText(/^Disponível: 557,38\ssc$/)).toBeVisible();
+  await quantity.fill("557,38");
+  await submit.click();
+  await expect(page).toHaveURL(/\/comercial\/compras\/[0-9a-f-]{36}$/);
+  expect(await purchases()).toEqual([sacks(100), reads557And38]);
 });
 
 test("reverses an entry and a payment with their reasons: the balance goes back and both stay, marked", async ({ page }) => {

@@ -23,7 +23,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { usePartnerOf, type Employee } from "../api/employees";
 import { useInviteToTimeClock } from "../api/time-clock-access";
 import { invitationHref, signUpAddress } from "../lib/invitation";
-import { nameOf } from "../lib/labels";
+import { nameOf, phoneText } from "../lib/labels";
 import { accessSchema, type AccessInput, type AccessValues } from "../schemas/staff-schemas";
 import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 
@@ -60,11 +60,14 @@ function InviteForm({
   const form = useForm<AccessInput, unknown, AccessValues>({
     resolver: zodResolver(accessSchema),
     mode: "onTouched",
-    values: { contact: invitedPhone ?? registered ?? "" },
+    values: { contact: registered ?? invitedPhone ?? "" },
     resetOptions: { keepDirtyValues: true },
   });
   const typed = accessSchema.safeParse({ contact: useWatch({ control: form.control, name: "contact" }) });
-  const differs = registered !== null && typed.success && typed.data.contact !== registered;
+  const contact = typed.success ? typed.data.contact : null;
+  const differs = registered !== null && contact !== null && contact !== registered;
+  const sentElsewhere =
+    registered !== null && invitedPhone !== null && invitedPhone !== registered && invitedPhone !== contact;
 
   const submit = (event: FormEvent) => {
     if (blockedHref) return event.preventDefault();
@@ -107,6 +110,11 @@ function InviteForm({
           control={form.control}
           name="contact"
           label="Celular do funcionário"
+          description={
+            sentElsewhere
+              ? `O último convite foi para o celular ${phoneText(invitedPhone)}, diferente do que está no cadastro.`
+              : undefined
+          }
           render={({ field, controlProps }) => (
             <PhoneInput
               {...controlProps}

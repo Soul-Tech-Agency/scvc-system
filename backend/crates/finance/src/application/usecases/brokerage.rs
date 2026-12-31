@@ -2,22 +2,25 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 use serde_json::json;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::{GeneratedTitle, generated, title_of};
 use super::contract_advance::has_live_advance;
-use super::period_lock::{due_months, refuse_closed};
+use super::period_lock::{closed_months, due_months, refuse_closed};
 use super::{Ports, Repositories, invalid, product_name, require_partner, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms, describe};
-use crate::enterprise::entities::commission::{Commission, Delivery};
+use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms, describe, earner};
+use crate::enterprise::entities::commission::{Commission, Delivery, paid_shares};
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::{Sale, SaleAllocation};
-use crate::enterprise::entities::title::{InstallmentDraft, Title, title_has_settlements};
-use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::entities::title::{
+    Installment, InstallmentDraft, Title, title_has_settlements,
+};
+use crate::enterprise::value_objects::broker_leftover::BrokerLeftover;
+use crate::enterprise::value_objects::calendar::{add_months, date_of, first_of_month, today};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::{CommissionRate, RateValue, missing_rate};
@@ -50,6 +53,17 @@ pub const NO_LEFTOVER: &str = "Só há sobra quando um corretor já pago sai ou 
 pub const LEFTOVER_REQUIRED: &str = "O corretor atual já recebeu parte. Escolha o que fazer com o que falta. Se a pergunta não apareceu, atualize a página.";
 pub const LEFTOVER_NEEDS_BILLS: &str = "O corretor atual já recebeu parte. Quem tem acesso às contas e às comissões precisa decidir o que fazer com o que falta.";
 pub const LEFTOVER_ON_SCREEN: &str = "O corretor atual já recebeu parte. Essa decisão é feita na tela: abra o contrato e troque o corretor por lá.";
+const KEEPS_OUT_OF_RANGE: &str =
+    "O corretor fica com no mínimo o que já recebeu e no máximo o valor combinado.";
+const PASSES_OUT_OF_RANGE: &str =
+    "Só dá para passar ao novo corretor o que o atual deixa de receber.";
+
+/// What a paid broker who leaves keeps, in cents, and how much of the rest the new one receives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Leftover {
+    pub keeps: i64,
+    pub passes: Option<i64>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RateInput {
@@ -288,6 +302,7 @@ pub struct Book {
     contract: Contract,
     brokerage: Brokerage,
     broker_before: Uuid,
+    due_before: Option<NaiveDate>,
     state: State,
     commissions: Vec<Commission>,
     stored: HashSet<Uuid>,
@@ -303,6 +318,8 @@ pub struct Book {
     overpaid: Vec<CommissionOrigin>,
     reversals: Vec<CommissionReversal>,
     proposals: Vec<BrokerDebitProposal>,
+    /// When what a load adds to a bill of a closed month is due.
+    raises_on: Option<NaiveDate>,
 }
 
 impl Book {
@@ -311,6 +328,7 @@ impl Book {
         let mut book = Self {
             contract: contract.clone(),
             broker_before: brokerage.broker_id(),
+            due_before: brokerage.due_on(),
             brokerage,
             state: State::New,
             commissions: Vec::new(),
@@ -324,6 +342,7 @@ impl Book {
             overpaid: Vec::new(),
             reversals: Vec::new(),
             proposals: Vec::new(),
+            raises_on: None,
         };
         if let Some(fixed) = Commission::fixed(&book.brokerage) {
             book.add(fixed);
@@ -361,6 +380,7 @@ impl Book {
             stored: commissions.iter().map(Commission::id).collect(),
             commissions,
             broker_before: brokerage.broker_id(),
+            due_before: brokerage.due_on(),
             brokerage,
             state: State::Unchanged,
             changed: HashSet::new(),
@@ -372,6 +392,7 @@ impl Book {
             overpaid: Vec::new(),
             reversals: Vec::new(),
             proposals: Vec::new(),
+            raises_on: None,
         })
     }
 
@@ -425,12 +446,16 @@ impl Book {
 
     /// A fixed amount partly paid: what is left is decided by a person when its broker leaves.
     pub fn owes_a_choice(&self) -> bool {
-        matches!(self.brokerage.rate(), CommissionRate::Fixed(total)
-            if self.has_settlements() && self.paid() < total)
+        self.brokerage.rate().is_fixed() && self.has_settlements() && self.paid() < self.agreed()
     }
 
     pub fn total(&self) -> i64 {
         self.commissions.iter().map(Commission::counted).sum()
+    }
+
+    /// What the payable is of: the live commissions, and what is kept only because it was paid.
+    fn agreed(&self) -> i64 {
+        self.total() + self.carried
     }
 
     fn add(&mut self, commission: Commission) {
@@ -470,13 +495,17 @@ impl Book {
         }
     }
 
-    /// The taxes of a priced purchase changed: a net commission follows them. When that would
-    /// leave the brokerage below what was paid, nothing changes and the new total is returned.
+    /// The taxes of a priced purchase changed: a net commission follows them, unless what its broker
+    /// keeps was decided when he left. When that would leave the brokerage below what was paid,
+    /// nothing changes and the new total is returned.
     pub fn restate(&mut self, delivery: &Delivery) -> Result<Option<i64>, UseCaseError> {
         let Some(index) = self.delivery_index(delivery) else {
             return Ok(None);
         };
-        if !self.brokerage.on_net() || self.commissions[index].is_pending() {
+        if !self.brokerage.on_net()
+            || self.brokerage.leftover().is_some()
+            || self.commissions[index].is_pending()
+        {
             return Ok(None);
         }
         let delivery = self.based(delivery);
@@ -524,7 +553,7 @@ impl Book {
         if value <= 0 {
             return true;
         }
-        let after = self.total() + self.carried - value;
+        let after = self.agreed() - value;
         match payable.settled() {
             0 => after >= 0,
             paid => after >= paid,
@@ -593,33 +622,71 @@ impl Book {
         self.overpaid.contains(&origin)
     }
 
-    /// Before a paid broker of a fixed amount leaves: what stays with him, never below what was
-    /// paid; the rest is no longer owed to him.
+    /// Before a paid broker leaves: what stays with him, never below what was paid. It covers his
+    /// commissions as a payment does, first what payments marked and then the oldest; the rest is no
+    /// longer owed to him. The ones still waiting for a price stay his.
     async fn keep(
         &mut self,
         repositories: &Repositories,
         ports: &Ports,
         actor: &Actor,
-        amount: i64,
+        leftover: Leftover,
+        replaced: bool,
     ) -> Result<(), UseCaseError> {
-        let CommissionRate::Fixed(total) = self.brokerage.rate() else {
-            return Err(invalid(
-                "brokerage_leftover",
-                "Só a comissão de valor fixo pode ser reduzida.",
-            ));
-        };
-        if amount < self.paid() || amount > total {
-            return Err(invalid(
-                "keeps",
-                "O corretor fica com no mínimo o que já recebeu e no máximo o valor combinado.",
-            ));
+        let rest = self.agreed() - leftover.keeps;
+        if leftover.keeps < self.paid() || rest < 0 {
+            return Err(invalid("keeps", KEEPS_OUT_OF_RANGE));
         }
-        let terms = BrokerageTerms {
-            rate: CommissionRate::Fixed(amount),
-            ..self.brokerage.terms()
-        };
-        self.retune(repositories, terms).await?;
+        if let Some(passes) = leftover.passes
+            && !(replaced && passes > 0 && passes <= rest)
+        {
+            return Err(invalid("passes", PASSES_OUT_OF_RANGE));
+        }
+        if rest > 0 {
+            self.brokerage.leave(match leftover.passes {
+                Some(_) => BrokerLeftover::Passed,
+                None => BrokerLeftover::Dropped,
+            });
+        }
+        let id = self.brokerage.id();
+        let own = self.own_fixed(self.brokerage.rate());
+        let marks = repositories
+            .commissions
+            .paid_marks(self.contract.company_id(), &[id])
+            .await?;
+        let shares = paid_shares(
+            &self.commissions,
+            &HashMap::from([(id, leftover.keeps - self.carried)]),
+            &marks,
+        );
+        for commission in &mut self.commissions {
+            let share = shares.get(&commission.id()).copied().unwrap_or(0);
+            if commission.keep(share) {
+                self.changed.insert(commission.id());
+            }
+        }
+        let lowered = self
+            .commissions
+            .iter()
+            .find(|commission| Some(commission.id()) == own)
+            .map(Commission::rate);
+        if let Some(rate) = lowered {
+            self.set_terms(BrokerageTerms {
+                rate,
+                ..self.brokerage.terms()
+            });
+        }
         self.settle(repositories, ports, actor).await
+    }
+
+    /// The fixed commission the brokerage's own rate made. Any other fixed one was passed on to it.
+    fn own_fixed(&self, rate: CommissionRate) -> Option<Uuid> {
+        self.commissions
+            .iter()
+            .find(|commission| {
+                rate.is_fixed() && commission.status().is_active() && commission.rate() == rate
+            })
+            .map(Commission::id)
     }
 
     fn has_live_commissions(&self) -> bool {
@@ -652,7 +719,8 @@ impl Book {
             .iter()
             .any(|commission| commission.status() == CommissionStatus::Reversed)
         {
-            self.drop_live();
+            self.drop_live(|_| true);
+            self.brokerage.leave(BrokerLeftover::Dropped);
             self.end();
         } else {
             self.state = State::Deleted;
@@ -669,11 +737,11 @@ impl Book {
         }
     }
 
-    fn drop_live(&mut self) {
+    fn drop_live(&mut self, goes: impl Fn(&Commission) -> bool) {
         let (live, ended): (Vec<Commission>, Vec<Commission>) =
             std::mem::take(&mut self.commissions)
                 .into_iter()
-                .partition(|commission| commission.status().is_active());
+                .partition(|commission| commission.status().is_active() && goes(commission));
         self.commissions = ended;
         for commission in live {
             self.changed.remove(&commission.id());
@@ -700,8 +768,12 @@ impl Book {
         if old == rate && same_basis {
             return Ok(());
         }
+        let own = self.own_fixed(old);
+        let passed_on = |commission: &Commission| {
+            commission.origin() == CommissionOrigin::Fixed && Some(commission.id()) != own
+        };
         if old.is_fixed() != rate.is_fixed() {
-            self.drop_live();
+            self.drop_live(|commission| !passed_on(commission));
             if rate.is_fixed() {
                 if let Some(fixed) = Commission::fixed(&self.brokerage) {
                     self.add(fixed);
@@ -729,7 +801,7 @@ impl Book {
         };
         for index in 0..self.commissions.len() {
             let commission = &self.commissions[index];
-            if !commission.status().is_active() {
+            if !commission.status().is_active() || passed_on(commission) {
                 continue;
             }
             let delivery = match commission.origin() {
@@ -758,7 +830,7 @@ impl Book {
         if self.state == State::Deleted {
             return Ok(None);
         }
-        let target = self.total() + self.carried;
+        let target = self.agreed();
         let broker_id = self.brokerage.broker_id();
         match (self.brokerage.due_on(), self.payable.take()) {
             (Some(due_on), Some(mut payable)) => {
@@ -771,15 +843,15 @@ impl Book {
                     payable.reassign(broker_id)?;
                 }
                 let delta = target - payable.amount();
-                let moved = payable
-                    .installments()
-                    .iter()
-                    .any(|installment| installment.due_on() != due_on);
-                if moved && !payable.has_settlements() {
+                if self.due_before != Some(due_on) && !payable.has_settlements() {
                     payable.revalue(vec![InstallmentDraft {
                         due_on,
                         amount: target,
                     }])?;
+                } else if let Some(raises_on) = self.raises_on.filter(|_| delta > 0) {
+                    payable.grow_due(raises_on, delta)?;
+                } else if delta < 0 && payable.installments().len() > 1 {
+                    take_off(&mut payable, -delta)?;
                 } else if delta != 0 {
                     payable.adjust(delta)?;
                 }
@@ -811,10 +883,33 @@ impl Book {
         actor: &Actor,
     ) -> Result<(), UseCaseError> {
         if let Some((due_on, amount)) = self.reconcile()? {
+            let due_on = self.raises_on.unwrap_or(due_on);
             self.payable = Some(
                 self.new_payable(repositories, ports, actor, due_on, amount)
                     .await?,
             );
+        }
+        Ok(())
+    }
+
+    /// A load never raises a bill of a closed month (user, 2026-12-30): the difference is due apart,
+    /// on the last day of the current month.
+    async fn raise_apart(&mut self, repositories: &Repositories) -> Result<(), UseCaseError> {
+        let billed = self.payable.as_ref().map_or(0, Title::amount);
+        let last = self
+            .payable
+            .as_ref()
+            .and_then(|payable| payable.installments().last());
+        let Some(due_on) = last.map(Installment::due_on).or(self.brokerage.due_on()) else {
+            return Ok(());
+        };
+        if self.agreed() <= billed {
+            return Ok(());
+        }
+        let month = first_of_month(due_on);
+        let closed = closed_months(repositories, self.contract.company_id(), &[month]).await?;
+        if !closed.is_empty() {
+            self.raises_on = add_months(first_of_month(today()), 1).pred_opt();
         }
         Ok(())
     }
@@ -861,27 +956,23 @@ impl Book {
             || self.payable_changed()
     }
 
-    /// The due months of the broker's bill when an act on a delivery lowers it, moves it or takes it
-    /// away. One that only raises it is still accepted in a closed month (open with the user).
+    /// The due months of the unpaid installments of the broker's bill that an act on a delivery
+    /// lowers, moves or takes away. One that only raises it touches none: see
+    /// [`raise_apart`](Self::raise_apart).
     fn lowered_bill_months(&self) -> Vec<PeriodTouch> {
-        let Some(before) = &self.payable_before else {
-            return Vec::new();
+        let after = self.payable.as_ref().map_or(&[][..], Title::installments);
+        let stays = |old: &Installment| {
+            after.iter().any(|new| {
+                new.number() == old.number()
+                    && new.due_on() == old.due_on()
+                    && new.amount() >= old.amount()
+            })
         };
-        let due_dates = |title: &Title| -> Vec<NaiveDate> {
-            title
-                .installments()
-                .iter()
-                .map(|installment| installment.due_on())
-                .collect()
-        };
-        if self.payable.as_ref().is_some_and(|after| {
-            after.amount() >= before.amount() && due_dates(after) == due_dates(before)
-        }) {
-            return Vec::new();
-        }
-        std::iter::once(before)
-            .chain(&self.payable)
-            .flat_map(due_months)
+        self.payable_before
+            .iter()
+            .flat_map(Title::installments)
+            .filter(|old| old.settled() == 0 && !stays(old))
+            .map(|old| PeriodTouch::month(self.contract.company_id(), old.due_on()))
             .collect()
     }
 
@@ -984,6 +1075,13 @@ impl Book {
         }
     }
 
+    /// What the broker before still had to receive and was passed on to this one.
+    fn receive(&mut self, passed_on: Option<i64>) {
+        if let Some(amount) = passed_on {
+            self.add(Commission::passed_on(&self.brokerage, amount));
+        }
+    }
+
     fn payable_json(&self) -> serde_json::Value {
         let after = self.payable.as_ref();
         let Some(title) = after
@@ -993,13 +1091,17 @@ impl Book {
             return serde_json::Value::Null;
         };
         let before = self.payable_before.as_ref();
-        json!({
+        let mut value = json!({
             "title_id": title.id(),
             "amount_before": before.map(Title::amount),
             "amount_after": after.map(Title::amount),
             "due_on_before": before.and_then(first_due_on),
             "due_on_after": after.and_then(first_due_on),
-        })
+        });
+        if let Some(raises_on) = self.raises_on.filter(|_| before.is_some()) {
+            value["difference_due_on"] = json!(raises_on);
+        }
+        value
     }
 
     pub fn json(&self) -> serde_json::Value {
@@ -1027,6 +1129,15 @@ impl Book {
             "broker_debit_proposals": self.proposals.iter().map(proposal_json).collect::<Vec<_>>(),
         })
     }
+}
+
+/// Takes `value` off the open part of a bill in several installments, the newest first: what was
+/// added after a month closed goes before the closed month's.
+fn take_off(payable: &mut Title, value: i64) -> Result<(), DomainError> {
+    if payable.is_reimbursed() || payable.force_shrink(value, &[])? > 0 {
+        return Err(payable.settled_refusal());
+    }
+    Ok(())
 }
 
 /// The book's payable refusal: `title_has_settlements`, with the NC-19 text when its payable has a
@@ -1066,6 +1177,7 @@ pub fn write_books(books: &[Book], changes: &mut Changes) {
     }
 }
 
+/// The bills after what deliveries changed.
 pub async fn settle_books(
     books: &mut [Book],
     repositories: &Repositories,
@@ -1073,6 +1185,7 @@ pub async fn settle_books(
     actor: &Actor,
 ) -> Result<(), UseCaseError> {
     for book in books.iter_mut() {
+        book.raise_apart(repositories).await?;
         book.settle(repositories, ports, actor).await?;
     }
     Ok(())
@@ -1113,7 +1226,8 @@ async fn contract_deliveries(
     })
 }
 
-/// The contract's deliveries another brokerage doesn't cover. A delivery still active whose own
+/// The contract's deliveries this brokerage earns and another doesn't cover, not even with a
+/// commission given up or passed on when its broker left. A delivery still active whose own
 /// commission was reversed had it taken back by a "Não cobrar", for good: it earns no other. The
 /// commission of a load older than its parts is under the load, so there only a "Não cobrar"
 /// counts: a load split again has the one of the load reversed too, and owes its part's.
@@ -1164,18 +1278,30 @@ async fn uncovered_deliveries(
             commission.brokerage_id() != brokerage_id && commission.status().is_active()
         })
         .collect();
+    let left = |id: Uuid| {
+        others
+            .iter()
+            .any(|other| other.id() == id && other.leftover().is_some())
+    };
     let covered: HashSet<CommissionOrigin> = active
         .iter()
-        .map(|commission| commission.origin())
+        .copied()
+        .chain(
+            commissions
+                .iter()
+                .filter(|commission| left(commission.brokerage_id())),
+        )
+        .map(Commission::origin)
         .collect();
     // A fixed amount paid for every load up to the day its brokerage ended.
     let fixed_until = others
         .iter()
         .filter(|other| {
-            active.iter().any(|commission| {
-                commission.brokerage_id() == other.id()
-                    && commission.origin() == CommissionOrigin::Fixed
-            })
+            other.rate().is_fixed()
+                && active.iter().any(|commission| {
+                    commission.brokerage_id() == other.id()
+                        && commission.origin() == CommissionOrigin::Fixed
+                })
         })
         .filter_map(|other| other.ended_at().map(date_of))
         .max();
@@ -1184,6 +1310,8 @@ async fn uncovered_deliveries(
         .into_iter()
         .filter(|(delivery, stands)| {
             *stands
+                && earner(&brokerages, delivery.date)
+                    .is_some_and(|earner| earner.id() == brokerage_id)
                 && fixed_until.is_none_or(|until| delivery.date > until)
                 && !covered.contains(&delivery.origin)
                 && !reversed.contains(&delivery.origin)
@@ -1211,14 +1339,28 @@ pub async fn current_book(
     }
 }
 
+/// The brokerage a load of that day is of: see [`earner`].
+async fn earner_of(
+    repositories: &Repositories,
+    contract: &Contract,
+    date: NaiveDate,
+) -> Result<Option<Brokerage>, UseCaseError> {
+    let brokerages = repositories
+        .brokerages
+        .of_contract(contract.company_id(), contract.id())
+        .await?;
+    Ok(earner(&brokerages, date).cloned())
+}
+
 pub async fn earn(
     repositories: &Repositories,
     contract: &Contract,
     delivery: &Delivery,
 ) -> Result<Option<Book>, UseCaseError> {
-    let Some(mut book) = current_book(repositories, contract).await? else {
+    let Some(brokerage) = earner_of(repositories, contract, delivery.date).await? else {
         return Ok(None);
     };
+    let mut book = Book::load(repositories, contract, brokerage).await?;
     Ok(book.earn(delivery)?.map(|_| book))
 }
 
@@ -1379,13 +1521,7 @@ pub async fn move_deliveries(
     let mut books = books_of_deliveries(repositories, company_id, &ended).await?;
     take_back(repositories, company_id, &mut books, &ended, cause).await?;
     for (contract, delivery) in earned {
-        let Some(brokerage) = repositories
-            .brokerages
-            .current_of(company_id, &[contract.id()])
-            .await?
-            .into_iter()
-            .next()
-        else {
+        let Some(brokerage) = earner_of(repositories, contract, delivery.date).await? else {
             continue;
         };
         match books
@@ -1431,30 +1567,32 @@ pub async fn change_brokerage(
     actor: &Actor,
     contract: &Contract,
     patch: &BrokeragePatch,
-    keeps: Option<i64>,
+    leftover: Option<Leftover>,
 ) -> Result<Vec<Book>, UseCaseError> {
     let mut current = current_book(repositories, contract).await?;
     if current
         .as_ref()
-        .is_some_and(|book| (keeps.is_some() || book.owes_a_choice()) && leaves(book, patch))
+        .is_some_and(|book| (leftover.is_some() || book.owes_a_choice()) && leaves(book, patch))
     {
         let refused = if actor.caller().assistant_connection_id().is_some() {
             Some(LEFTOVER_ON_SCREEN)
         } else if !(actor.has("title:read") && actor.has("commission:read")) {
             Some(LEFTOVER_NEEDS_BILLS)
         } else {
-            keeps.is_none().then_some(LEFTOVER_REQUIRED)
+            leftover.is_none().then_some(LEFTOVER_REQUIRED)
         };
         if let Some(message) = refused {
             return Err(invalid("brokerage_leftover", message));
         }
     }
-    if let Some(keeps) = keeps {
+    if let Some(leftover) = leftover {
         let book = current
             .as_mut()
             .filter(|book| book.has_settlements() && leaves(book, patch))
             .ok_or_else(|| invalid("brokerage_leftover", NO_LEFTOVER))?;
-        book.keep(repositories, ports, actor, keeps).await?;
+        let replaced = matches!(patch, BrokeragePatch::Set(_));
+        book.keep(repositories, ports, actor, leftover, replaced)
+            .await?;
     }
     let (input, mut book) = match (patch, current) {
         (BrokeragePatch::Remove, None) => return Ok(Vec::new()),
@@ -1523,9 +1661,10 @@ pub async fn change_brokerage(
         return Err(invalid("brokerage_applies_to", ONLY_NEW_LOADS));
     }
     if book.has_settlements()
-        && let (CommissionRate::Fixed(_), CommissionRate::Fixed(amount)) = (before.rate, terms.rate)
+        && let (CommissionRate::Fixed(old), CommissionRate::Fixed(new)) = (before.rate, terms.rate)
         && terms.broker_id == before.broker_id
     {
+        let amount = book.agreed() - old + new;
         if terms.due_on != before.due_on {
             let months: Vec<PeriodTouch> = [before.due_on, terms.due_on]
                 .into_iter()
@@ -1562,6 +1701,7 @@ pub async fn change_brokerage(
     }
     book.end();
     let mut next = Book::start(contract, terms);
+    next.receive(leftover.and_then(|leftover| leftover.passes));
     next.settle(repositories, ports, actor).await?;
     Ok(vec![book, next])
 }
