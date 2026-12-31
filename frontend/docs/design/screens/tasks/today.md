@@ -102,9 +102,9 @@ This is the screen's only primary button, and it appears only for who does the r
 | State | What the user sees |
 |---|---|
 | Loading, first | the real header with today's date; a skeleton of 2 cards under each heading; 3 cards without a heading while only the round is left to know |
-| The day turns with the page open | the new date and the skeletons again: what was read yesterday never shows as today's |
+| The day turns with the page open | by itself, within a minute of midnight in Brasília or as soon as the person comes back to the page (`useToday`, `lib/use-now.ts`): the new date, and every block is read again from the skeleton; what was read yesterday never shows as today's |
 | Empty (no routine, no open task, no round) | `Empty` with icon `Sun`, title "Nada para você hoje", text "Quando houver uma rotina ou uma tarefa para você, ela aparece aqui." |
-| A block failed | `Alert` (destructive) inside that block with the API's message and "Tentar de novo"; the other blocks stay |
+| A block failed | `Alert` (destructive) inside that block with the API's message and "Tentar de novo"; the other blocks stay. In "Vistoria de hoje" the button "Fazer a vistoria" stays under the alert, because the page of the round works without the count |
 | Offline | the shell's banner; a block with nothing read today shows "Sem conexão com o servidor. Confira a internet e tente de novo." with "Tentar de novo" |
 | No permission | not possible for the page; the third block is simply absent without `observation:create` |
 

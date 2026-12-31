@@ -259,12 +259,60 @@ fn an_odd_item_never_refuses_the_note_nor_makes_it_a_future_delivery() {
     }
 }
 
-fn names(inside_ide: &str) -> Vec<String> {
-    let xml = processed(&the_key()).replace("</ide>", &format!("{inside_ide}</ide>"));
+#[test]
+fn a_complementary_note_is_neither_note_of_a_future_delivery() {
+    let trip = Some(FutureDelivery::Trip);
+    let invoice = Some(FutureDelivery::Invoice);
+    for (purpose, code, expected) in [
+        (1, "5922", invoice),
+        (1, "5117", trip),
+        (2, "5922", None),
+        (2, "5117", None),
+        (6, "5922", invoice),
+    ] {
+        let xml = processed(&the_key())
+            .replace("</ide>", &format!("<finNFe>{purpose}</finNFe></ide>"))
+            .replace(
+                "<total>",
+                &format!("<det><prod><CFOP>{code}</CFOP></prod></det><total>"),
+            );
+
+        let data = read(xml.as_bytes()).unwrap();
+
+        assert_eq!(data.future_delivery, expected, "finNFe {purpose}, {code}");
+    }
+}
+
+fn names_of(purpose: &str, inside_ide: &str) -> Vec<String> {
+    let xml = processed(&the_key()).replace("</ide>", &format!("{purpose}{inside_ide}</ide>"));
     named_notes(xml.as_bytes())
         .iter()
         .map(|key| key.as_str().to_string())
         .collect()
+}
+
+fn names(inside_ide: &str) -> Vec<String> {
+    names_of("<finNFe>1</finNFe>", inside_ide)
+}
+
+#[test]
+fn only_a_normal_note_tells_the_notes_it_names() {
+    let key = nfe_key(ISSUER_CNPJ, 11);
+    let named = format!("<NFref><refNFe>{key}</refNFe></NFref>");
+
+    assert_eq!(names(&named), [key]);
+    for purpose in [
+        "",
+        "<finNFe/>",
+        "<finNFe>2</finNFe>",
+        "<finNFe>3</finNFe>",
+        "<finNFe>4</finNFe>",
+        "<finNFe>5</finNFe>",
+        "<finNFe>6</finNFe>",
+        "<finNFe>1</finNFe><finNFe>1</finNFe>",
+    ] {
+        assert!(names_of(purpose, &named).is_empty(), "{purpose}");
+    }
 }
 
 #[test]

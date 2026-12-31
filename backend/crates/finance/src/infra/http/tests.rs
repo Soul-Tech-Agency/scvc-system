@@ -5281,6 +5281,28 @@ async fn an_inactive_tax_is_never_withheld_for_a_producer_and_the_withheld_list_
     );
     let defaulted = api.created("/purchases", purchase("2026-03-27")).await;
     assert_eq!(defaulted["withholdings"], json!([]));
+    let unused = api
+        .created(
+            "/withholding-taxes",
+            json!({
+                "name": "Taxa Exemplo", "rate": "0.10", "withheld_by_default": false,
+                "active": true, "payee_id": api.supplier, "due_day": 25
+            }),
+        )
+        .await;
+    let unused_uri = format!("/withholding-taxes/{}", id(&unused));
+    for body in [None, Some(json!({}))] {
+        let (status, refused) = api.owner(Method::DELETE, &unused_uri, body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["field"], "reason");
+        assert_eq!(
+            refused["error"]["message"],
+            "Diga por que o imposto está sendo removido."
+        );
+    }
+    let reason = json!({ "reason": "Cadastrado em dobro" });
+    let removed = api.ok(Method::DELETE, &unused_uri, Some(reason)).await;
+    assert_eq!(removed["data"]["id"], unused["id"]);
     let kept = api
         .ok(
             Method::PATCH,

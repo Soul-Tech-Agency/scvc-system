@@ -105,6 +105,8 @@ function ObservationView({ observation }: { observation: Observation }) {
   const canSeeHistory = useCan("change_record:read");
   const canRecord = useCan("observation:create");
   const round = useSearchParams();
+  const cameFromRound = round.has("setor");
+  const editHref = `${editObservationHref(observation.id)}${cameFromRound ? `?${round}` : ""}`;
   const title = observationTitle(observation);
   const taskParent = observation.record_of.kind === "task" ? observation.record_of.id : null;
   const runParent = observation.record_of.kind === "routine_run" ? observation.record_of.id : null;
@@ -119,7 +121,7 @@ function ObservationView({ observation }: { observation: Observation }) {
   ) : undefined;
   const place = placeText(observation);
   const entries: MenuEntry[] = [
-    ...(canUpdate ? [{ kind: "link" as const, label: "Editar", href: editObservationHref(observation.id) }] : []),
+    ...(canUpdate ? [{ kind: "link" as const, label: "Editar", href: editHref }] : []),
     ...(canRead && observation.sector
       ? [{ kind: "link" as const, label: "Ver no relatório do dia", href: dailyReportHref(observation.date) }]
       : []),
@@ -141,7 +143,7 @@ function ObservationView({ observation }: { observation: Observation }) {
           <span className="flex items-center gap-2">
             {canUpdate ? (
               <Button asChild variant="outline" className="max-md:hidden">
-                <Link href={editObservationHref(observation.id)}>
+                <Link href={editHref}>
                   <Pencil aria-hidden="true" data-icon="inline-start" />
                   Editar
                 </Link>
@@ -170,7 +172,7 @@ function ObservationView({ observation }: { observation: Observation }) {
             <p>{SEVERE_WITHOUT_TASK}</p>
             {canUpdate ? (
               <Button asChild variant="outline" className="text-foreground">
-                <Link href={`${editObservationHref(observation.id)}#tarefa`}>Abrir tarefa</Link>
+                <Link href={`${editHref}#tarefa`}>Abrir tarefa</Link>
               </Button>
             ) : null}
           </AlertDescription>
@@ -178,7 +180,7 @@ function ObservationView({ observation }: { observation: Observation }) {
       ) : null}
       <OpenedTask observation={observation} />
       <ObservationFiles key={observation.id} observation={observation} />
-      {canRecord && round.has("setor") ? (
+      {canRecord && cameFromRound ? (
         <Button asChild variant="outline" className="md:self-start">
           <Link href={`${INSPECTION_PATH}?${round}`}>{BACK_TO_ROUND}</Link>
         </Button>

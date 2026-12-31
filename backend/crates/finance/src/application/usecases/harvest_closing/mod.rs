@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
+use shared_kernel::text::harvest_text;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
@@ -244,7 +245,7 @@ fn taken_as_surplus(
     if !actor.is_owner() {
         return Err(UseCaseError::ForbiddenBecause {
             permission: "owner",
-            message: "Só o dono pode escolher «Sobra técnica»: ela entra no resultado da safra sem entrada de dinheiro nem de grão.".to_string(),
+            message: "Só o dono pode escolher “Sobra técnica”: ela entra no resultado da safra sem entrada de dinheiro nem de grão.".to_string(),
         });
     }
     let price = input.and_then(|(_, input)| input.surplus_price_per_sack);
@@ -291,8 +292,8 @@ pub async fn prepare(
         return Err(rule(
             "harvest_already_closed",
             &format!(
-                "A safra {} já foi fechada em {}. Reabra o fechamento para fechar de novo.",
-                harvest.name,
+                "A {} já foi fechada em {}. Reabra o fechamento para fechar de novo.",
+                harvest_text(&harvest.name),
                 format_date(date_of(closed.closed_at()))
             ),
         ));
@@ -425,7 +426,7 @@ pub async fn prepare(
                         return Err(UseCaseError::Domain(DomainError::Invalid {
                             field: product_field(input.map(|(index, _)| index), BEYOND_STOCK),
                             message: format!(
-                                "Escolha «Sobra técnica» ou «Cobrir com entrada» para {}.",
+                                "Escolha “Sobra técnica” ou “Cobrir com entrada” para {}.",
                                 line.product_name.as_deref().unwrap_or("o produto")
                             ),
                         }));

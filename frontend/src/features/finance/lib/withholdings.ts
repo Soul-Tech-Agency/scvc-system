@@ -16,6 +16,7 @@ export const WITHHOLDING_MESSAGES = {
   leftOut: "Diga por que esta compra fica sem o imposto.",
   rateChanged: "Diga por que o percentual mudou.",
   taxStopped: "Diga por que o imposto deixa de ser retido.",
+  taxRemoved: "Diga por que o imposto está sendo removido.",
   producerStopped: "Diga por que este produtor fica sem o imposto.",
   reasonLength: "Escreva o motivo com pelo menos 10 caracteres.",
 };

@@ -841,6 +841,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   tax_regime: "Regime tributário",
   tax_rule_id: "Regra fiscal",
   taxes: "Impostos",
+  taxes_not_withheld: "Impostos habituais não retidos",
   temperature_names: "Nomes dos termômetros",
   temperatures: "Temperaturas",
   template: "Mensagem",

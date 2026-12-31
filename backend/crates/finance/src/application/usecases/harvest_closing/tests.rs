@@ -1010,7 +1010,7 @@ async fn the_close_permission_previews_and_closes_but_reading_needs_the_report()
             assert_eq!(permission, "owner");
             assert_eq!(
                 message,
-                "Só o dono pode escolher «Sobra técnica»: ela entra no resultado da safra sem entrada de dinheiro nem de grão."
+                "Só o dono pode escolher “Sobra técnica”: ela entra no resultado da safra sem entrada de dinheiro nem de grão."
             );
         }
         other => panic!(
@@ -2175,7 +2175,7 @@ async fn grain_beyond_the_stock_without_a_choice_does_not_close() {
                     assert_eq!(
                         message,
                         format!(
-                            "Escolha «Sobra técnica» ou «Cobrir com entrada» para {}.",
+                            "Escolha “Sobra técnica” ou “Cobrir com entrada” para {}.",
                             kit.soybean.name
                         )
                     );

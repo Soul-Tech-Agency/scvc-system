@@ -22179,6 +22179,13 @@ export interface components {
              */
             reason: string;
         };
+        RemoveWithholdingTaxBody: {
+            /**
+             * @description Trimmed, 10 to 5,000 characters
+             * @example Cadastrado em dobro
+             */
+            reason: string;
+        };
         RemovedAccountData: components["schemas"]["AccountData"] & {
             /**
              * @description Whether it was offered to another company when it was removed; the restore withdraws that
@@ -92865,7 +92872,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Why it is removed, kept in the history; without it, 422 on `reason` */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RemoveWithholdingTaxBody"] | null;
+            };
+        };
         responses: {
             /** @description The tax, removed (with `payee_name` null), and the producers' settings for it */
             200: {
@@ -92876,7 +92888,7 @@ export interface operations {
                     "application/json": components["schemas"]["WithholdingTaxBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id or body, or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -92921,7 +92933,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`) */
+            /** @description Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`); or no reason, or one shorter than 10 characters (`invalid`, `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;

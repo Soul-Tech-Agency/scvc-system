@@ -16,6 +16,7 @@ import { isForbidden } from "@/lib/account/refresh-permissions";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCount } from "@/lib/formatters";
 import { todayInBrasilia } from "@/lib/period";
+import { useToday } from "@/lib/use-now";
 
 import { sectorListQueryOptions } from "../api/areas";
 import { useDailyReport } from "../api/daily-report";
@@ -91,11 +92,13 @@ function Block({
   title,
   count,
   query,
+  action,
   children,
 }: {
   title: string;
   count?: string;
   query: { data: unknown; error: unknown; isLoading: boolean; refetch: () => unknown };
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const headingId = useId();
@@ -113,20 +116,24 @@ function Block({
           <Skeleton className="h-28 rounded-lg" />
           <Skeleton className="h-28 rounded-lg" />
         </div>
-      ) : query.data === undefined ? (
-        <ErrorAlert
-          message={query.error ? errorMessage(query.error) : NETWORK_TEXT}
-          onRetry={() => void query.refetch()}
-        />
       ) : (
-        children
+        <>
+          {query.data === undefined ? (
+            <ErrorAlert
+              message={query.error ? errorMessage(query.error) : NETWORK_TEXT}
+              onRetry={() => void query.refetch()}
+            />
+          ) : (
+            children
+          )}
+          {action}
+        </>
       )}
     </section>
   );
 }
 
-export function TodayPage() {
-  const today = todayInBrasilia();
+function Today({ today }: { today: string }) {
   const runs = readOn(today, useMyRoutineRuns());
   const tasks = readOn(today, useMyTasks());
   const round = useRound(today);
@@ -187,16 +194,26 @@ export function TodayPage() {
           </Block>
         )}
         {round.isShown ? (
-          <Block title={ROUND_TITLE} query={round.query}>
+          <Block
+            title={ROUND_TITLE}
+            query={round.query}
+            action={
+              <Button asChild variant={round.missing === 0 ? "outline" : "default"} className="md:self-start">
+                <Link href={INSPECTION_PATH}>
+                  {round.missing === 0 ? TODAY_TEXTS.seeRound : TODAY_TEXTS.doRound}
+                </Link>
+              </Button>
+            }
+          >
             <p>{roundText(round.missing)}</p>
-            <Button asChild variant={round.missing === 0 ? "outline" : "default"} className="md:self-start">
-              <Link href={INSPECTION_PATH}>
-                {round.missing === 0 ? TODAY_TEXTS.seeRound : TODAY_TEXTS.doRound}
-              </Link>
-            </Button>
           </Block>
         ) : null}
       </div>
     </div>
   );
+}
+
+export function TodayPage() {
+  const today = useToday();
+  return <Today key={today} today={today} />;
 }

@@ -22,14 +22,23 @@ import { isForbidden } from "@/lib/account/refresh-permissions";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatCount, formatDate, formatDateTimeText, formatTime } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
-import { addDays, todayInBrasilia } from "@/lib/period";
+import { addDays } from "@/lib/period";
+import { useToday } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useDailyReport, type DailyReport } from "../api/daily-report";
 import { numberOf, viewerItems } from "../lib/attachment-viewer";
 import { ofKind } from "../lib/chosen-media";
-import { TASK_STATUS_LABELS, observationHref, personName, routineRunHref, scoreText, taskHref } from "../lib/labels";
+import {
+  NETWORK_TEXT,
+  TASK_STATUS_LABELS,
+  observationHref,
+  personName,
+  routineRunHref,
+  scoreText,
+  taskHref,
+} from "../lib/labels";
 import { longDay } from "../lib/routines";
 import { canOpenTask } from "../lib/task-access";
 import { OBSERVATION_MESSAGES } from "../schemas/observation-schema";
@@ -391,11 +400,12 @@ function ReportBody({ report }: { report: DailyReport }) {
 }
 
 function Report() {
-  const today = todayInBrasilia();
+  const today = useToday();
   const [chosen, setChosen] = useQueryState("dia", dayParser);
   const day = chosen !== null && chosen < today ? chosen : today;
   const report = useDailyReport(day);
-  const { data, error, isPending, isPlaceholderData } = report;
+  const { data, error, isLoading, isPaused, isPlaceholderData } = report;
+  const isUnread = isPaused && (data === undefined || isPlaceholderData);
 
   if (isForbidden(usePageError(report))) return <ForbiddenState />;
 
@@ -406,9 +416,13 @@ function Report() {
       <p role="status" className="sr-only">
         {data ? `Relatório de ${formatCalendarDate(data.date)}` : null}
       </p>
-      {isPending ? <LoadingState rows={6} mobileRows={6} /> : null}
-      {error ? (
-        <ErrorAlert message={errorMessage(error)} onRetry={() => void report.refetch()} className="mb-6" />
+      {isLoading ? <LoadingState rows={6} mobileRows={6} /> : null}
+      {error || isUnread ? (
+        <ErrorAlert
+          message={error ? errorMessage(error) : NETWORK_TEXT}
+          onRetry={() => void report.refetch()}
+          className="mb-6"
+        />
       ) : null}
       {data ? (
         <div

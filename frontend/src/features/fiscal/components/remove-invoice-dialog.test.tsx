@@ -20,6 +20,8 @@ type Note = ReturnType<typeof anInvoice>;
 const LEAVES = "Ela sai da lista e fica sem vínculo.";
 const COMES_BACK =
   "Os arquivos ficam guardados até 31/12/2031. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha";
+const WITHOUT_KEY =
+  "Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes.";
 const ENDED = `${LEAVES} O prazo de guarda desta nota terminou em 31/12/2024`;
 const NO_WAY_BACK = "não pode ser desfeita";
 
@@ -71,6 +73,13 @@ describe("what the question says of the files (AC-36)", () => {
     expect(await within(dialog).findByText(`${LEAVES} ${COMES_BACK}, sem vínculo.`)).toBeInTheDocument();
   });
 
+  it("never promises that a note without an access key comes back", () => {
+    const dialog = ask({ ...carried, kind: "other", access_key: null });
+
+    expect(dialog).toHaveAccessibleDescription(`${LEAVES} Os arquivos ficam guardados até 31/12/2031. ${WITHOUT_KEY}`);
+    expect(dialog).not.toHaveTextContent("traz de volta");
+  });
+
   it("says only that the note leaves the list when the date isn't known", () => {
     expect(ask({ ...carried, retained_until: null, retention_ended: null })).toHaveAccessibleDescription(LEAVES);
   });
@@ -101,6 +110,15 @@ describe("the question once the period is over", () => {
 
     expect(await within(dialog).findByText(text)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Remover" })).toBeEnabled();
+  });
+
+  it("tells who removes an old note without an access key to download the files first", async () => {
+    const paper = { ...old, kind: "other", access_key: null };
+    const dialog = ask(paper, () => Response.json({ data: { ...paper, purge_on_removal: false } }));
+
+    expect(
+      await within(dialog).findByText(`${ENDED}; os arquivos continuam guardados. ${WITHOUT_KEY}`),
+    ).toBeInTheDocument();
   });
 
   it("still asks when the note can't be read, and tells the person to download the files first", async () => {

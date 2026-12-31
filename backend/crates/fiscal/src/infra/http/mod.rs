@@ -282,8 +282,13 @@ pub fn router_with_history(
 pub fn invoice_tickets_router(pool: PgPool, ports: FiscalPorts) -> Router {
     let invoices = Arc::new(PgInvoiceRepository::new(pool).with_closed_months(ports.closed_months));
     let usecases = invoice_ticket::TicketUseCases {
-        tie: TieTicketUseCase::new(invoices.clone(), ports.companies, ports.tickets),
-        untie: UntieTicketUseCase::new(invoices),
+        tie: TieTicketUseCase::new(
+            invoices.clone(),
+            ports.finance.clone(),
+            ports.companies,
+            ports.tickets,
+        ),
+        untie: UntieTicketUseCase::new(invoices, ports.finance),
     };
     Router::new()
         .route(
@@ -435,7 +440,7 @@ fn router_with(
             ports.finance.clone(),
         ),
         update_invoice: UpdateInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
-        remove_invoice: RemoveInvoiceUseCase::new(invoices.clone()),
+        remove_invoice: RemoveInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
         purge_invoice: PurgeInvoiceUseCase::new(invoices.clone()),
         future_delivery: FutureDeliveryUseCase::new(
             invoices.clone(),

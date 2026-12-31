@@ -480,7 +480,10 @@ mod tests {
             None,
         )
         .unwrap();
-        let named = format!("<NFref><refNFe>{}</refNFe></NFref></ide>", key.as_str());
+        let named = format!(
+            "<finNFe>1</finNFe><NFref><refNFe>{}</refNFe></NFref></ide>",
+            key.as_str()
+        );
         let named = String::from_utf8(note_xml(CORN))
             .unwrap()
             .replace("</ide>", &named);

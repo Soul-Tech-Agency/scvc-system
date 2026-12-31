@@ -324,10 +324,10 @@ describe("InspectionRoundPage", () => {
     serveSectors(EVERY);
     serveReport(HALFWAY);
     open();
-    const every = await screen.findByRole("tab", { name: "Todos, 4" });
+    await screen.findByRole("tab", { name: "Todos, 4" });
     act(() => onlineManager.setOnline(false));
     vi.setSystemTime(new Date(`${TOMORROW}T10:00:00Z`));
-    await userEvent.click(every);
+    comeBackToTheTab();
     expect(await screen.findByText(UNREAD)).toBeInTheDocument();
     expect(headings(3)).toEqual(["Galinheiro", "Oficina", "Garagem", "Horta"]);
     expect(screen.queryByText("Visitado hoje")).not.toBeInTheDocument();

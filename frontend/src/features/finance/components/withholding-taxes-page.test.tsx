@@ -196,30 +196,79 @@ describe("WithholdingTaxesPage", () => {
     const menu = await openMenu("Funrural");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o imposto Funrural?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Cadastrado em dobro");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    const reason = within(dialog).getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" });
+    expect(reason).toHaveValue("Cadastrado em dobro");
+    expect(reason).toHaveAccessibleDescription(
+      "Pelo menos 10 caracteres. Os donos da companhia recebem um aviso com este motivo.",
+    );
+    await userEvent.clear(reason);
     await userEvent.click(within(dialog).getByRole("button", { name: "Desativar em vez de remover" }));
     expect(within(dialog).getByText("Diga por que o imposto deixa de ser retido.")).toBeInTheDocument();
     expect(bodies).toEqual([]);
-    await userEvent.type(
-      within(dialog).getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }),
-      "Lei nova dispensou",
-    );
+    await userEvent.type(reason, "Lei nova dispensou");
     await userEvent.click(within(dialog).getByRole("button", { name: "Desativar em vez de remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Imposto desativado."));
     expect(bodies).toEqual([{ active: false, withholding_reason: "Lei nova dispensou" }]);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   });
 
-  it("removes a tax no purchase withheld", async () => {
+  it("asks why a tax no purchase withheld is removed, and sends the reason", async () => {
     serveWithholdingTaxes([funrural]);
-    server.use(http.delete("/withholding-taxes/{id}", ({ response }) => response(200).json({ data: funrural })));
+    const bodies: unknown[] = [];
+    server.use(
+      http.delete("/withholding-taxes/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: funrural });
+      }),
+    );
     const success = vi.spyOn(notify, "success");
     renderPage(<WithholdingTaxesPage />);
     const menu = await openMenu("Funrural");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    const reason = within(dialog).getByRole("textbox", { name: "Motivo" });
+    const confirm = within(dialog).getByRole("button", { name: "Remover" });
+    expect(reason).toHaveAccessibleDescription("Pelo menos 10 caracteres. Fica guardado no histórico.");
+
+    await userEvent.click(confirm);
+    expect(within(dialog).getByText("Diga por que o imposto está sendo removido.")).toBeInTheDocument();
+    expect(reason).toHaveFocus();
+
+    await userEvent.type(reason, "Em dobro");
+    await userEvent.click(confirm);
+    expect(within(dialog).getByText("Escreva o motivo com pelo menos 10 caracteres.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await userEvent.clear(reason);
+    await userEvent.type(reason, " Cadastrado em dobro ");
+    await userEvent.click(confirm);
     await waitFor(() => expect(success).toHaveBeenCalledWith("Imposto removido."));
+    expect(bodies).toEqual([{ reason: "Cadastrado em dobro" }]);
+  });
+
+  it("puts the server's refusal of the reason under the field, and keeps what was typed", async () => {
+    serveWithholdingTaxes([funrural]);
+    const refusal = "Diga por que o imposto está sendo removido.";
+    server.use(
+      http.delete("/withholding-taxes/{id}", ({ response }) =>
+        response(422).json(errorBody("invalid", refusal, "reason")),
+      ),
+    );
+    const error = vi.spyOn(notify, "error");
+    renderPage(<WithholdingTaxesPage />);
+    const menu = await openMenu("Funrural");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const reason = within(dialog).getByRole("textbox", { name: "Motivo" });
+    await userEvent.type(reason, "Cadastrado em dobro");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+
+    expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
+    expect(reason).toHaveFocus();
+    expect(reason).toHaveValue("Cadastrado em dobro");
+    expect(error).not.toHaveBeenCalled();
   });
 });

@@ -158,7 +158,8 @@ pub struct NfeData {
     /// Its "natureza da operação"; `None` too when it is odd.
     pub nature: Option<String>,
     pub items: NoteItems,
-    /// From the CFOP of its items; `None` too when a code is missing or odd.
+    /// From the CFOP of its items; `None` too when a code is missing or odd, and for a
+    /// complementary note.
     pub future_delivery: Option<FutureDelivery>,
     pub protocol: Option<Protocol>,
     /// The digest of the canonical signed `infNFe`, **computed** by `read_verified` and set only

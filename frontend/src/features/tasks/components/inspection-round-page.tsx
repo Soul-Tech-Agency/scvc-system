@@ -21,7 +21,7 @@ import { isForbidden } from "@/lib/account/refresh-permissions";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
-import { todayInBrasilia } from "@/lib/period";
+import { useToday } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 
 import { useEverySector, type Sector } from "../api/areas";
@@ -164,7 +164,7 @@ function SectorList({ rows, view }: { rows: Row[]; view: RoundView | null }) {
 function Round() {
   const canRead = useCan("observation:read");
   const canRegisterSector = useCan("sector:create");
-  const today = todayInBrasilia();
+  const today = useToday();
   const sectors = useEverySector();
   const report = useDailyReport(today, { enabled: canRead });
   const [{ setor: from, ver }, setUrl] = useQueryStates(roundParams);

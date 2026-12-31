@@ -276,12 +276,9 @@ describe("WithholdingTaxEditPage: more than the rate", () => {
     renderPage(<WithholdingTaxEditPage id={FUNRURAL_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover imposto" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o imposto Funrural?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Lei nova dispensou");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
-    await userEvent.type(
-      within(dialog).getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }),
-      "Lei nova dispensou",
-    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Desativar em vez de remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Imposto desativado."));
     expect(bodies).toEqual([{ active: false, withholding_reason: "Lei nova dispensou" }]);

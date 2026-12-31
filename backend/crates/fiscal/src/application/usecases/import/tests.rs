@@ -1920,7 +1920,7 @@ async fn a_members_hand_attach_restores_a_removed_note_and_says_what_it_ignored(
 async fn removed_with(world: &World, bytes: Vec<u8>, operation: InvoiceOperation) -> Uuid {
     let note = imported(world, bytes).await;
     link(world, note, operation).await;
-    RemoveInvoiceUseCase::new(world.deps.invoices.clone())
+    RemoveInvoiceUseCase::new(world.deps.invoices.clone(), world.deps.finance.clone())
         .handle(
             &member(world.company_id, &["invoice:delete"]),
             RemoveInvoiceRequest { id: note },

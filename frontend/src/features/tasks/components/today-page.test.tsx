@@ -27,6 +27,7 @@ type ReportData = components["schemas"]["DailyReportData"];
 
 const TODAY = "2026-10-17";
 const DOES_THE_ROUND = ["observation:create", "observation:read"];
+const NO_CONNECTION = "Sem conexão com o servidor. Confira a internet e tente de novo.";
 const SHED = { id: AREA_ID, name: "Barracão" };
 const VISITED: ReportData["areas"] = [
   { ...SHED, sectors: [{ id: SECTOR_ID, name: "Oficina", score: 5, points: [] }] },
@@ -217,15 +218,38 @@ describe("TodayPage", () => {
     expect(await screen.findByRole("link", { name: "Limpar o pátio" })).toBeInTheDocument();
   });
 
+  it("turns the day by itself with the page open, and reads both lists again", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-10-18T02:59:30Z"));
+    serveToday([watered], [dueToday]);
+    open();
+    await screen.findByText("1 de 1 feita");
+    await screen.findByText("Vence hoje");
+
+    const calls = serveToday([fed], [later]);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText("Domingo, 18/10/2026")).toBeInTheDocument();
+    expect(screen.queryByText("1 de 1 feita")).not.toBeInTheDocument();
+    expect(screen.queryByText(NO_CONNECTION)).not.toBeInTheDocument();
+    expect(await screen.findByText("0 de 1 feita")).toBeInTheDocument();
+    expect(await screen.findByText("Nenhuma tarefa atrasada nem para hoje.")).toBeInTheDocument();
+    expect(calls).toEqual({ runs: 1, tasks: 1 });
+  });
+
   it("says that there is no connection when the day turns without signal", async () => {
     serveToday([watered], [dueToday]);
-    const { rerender } = open();
+    open();
     await screen.findByText("1 de 1 feita");
     await screen.findByText("Vence hoje");
     onlineManager.setOnline(false);
     vi.setSystemTime(new Date("2026-10-18T10:00:00Z"));
-    rerender(<TodayPage />);
-    expect(screen.getAllByText("Sem conexão com o servidor. Confira a internet e tente de novo.")).toHaveLength(2);
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(await screen.findAllByText(NO_CONNECTION)).toHaveLength(2);
     expect(screen.queryByText("Vence hoje")).not.toBeInTheDocument();
     expect(screen.queryByText("1 de 1 feita")).not.toBeInTheDocument();
   });
@@ -297,13 +321,14 @@ describe("the round on the page Hoje", () => {
     expect(screen.queryByText("Erro inesperado.")).not.toBeInTheDocument();
   });
 
-  it("says in its own block that the day couldn't be read, and tries again", async () => {
+  it("says in its own block that the day couldn't be read, still leads to the round, and tries again", async () => {
     serveToday([], []);
     refuseReport(500);
     serveSectors([aSector()]);
     open(...DOES_THE_ROUND);
     const block = await round();
     expect(within(block).getByText("Erro inesperado.")).toBeInTheDocument();
+    expect(links(block)).toEqual([["Fazer a vistoria", "/tarefas/vistoria"]]);
     serveReport({ not_visited: toVisit(2) });
     await userEvent.click(within(block).getByRole("button", { name: "Tentar de novo" }));
     expect(await within(block).findByText("2 setores faltam visitar.")).toBeInTheDocument();
