@@ -19,6 +19,7 @@ export type SendAttachmentOptions = Pick<UploadOptions, "onProgress" | "onUpload
 export type SignedCopiesSource = {
   id: string;
   number: string | null;
+  closed?: boolean;
   attachments: ContractAttachment[];
   updatePermission: string;
   purpose: UploadPurpose;
@@ -33,6 +34,7 @@ export function contractSignedCopies(contract: Contract): SignedCopiesSource {
   return {
     id: contract.id,
     number: contract.number,
+    closed: contract.status === "closed",
     attachments: attachmentsOf(contract),
     updatePermission: "contract:update",
     purpose: "finance_contract_attachment",

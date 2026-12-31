@@ -977,7 +977,7 @@ pub async fn reopen(
         (status = 200, description = "The contract with `deleted_at`; its signed copies are removed with it. Names and figures are not read", body = ServiceContractBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `service_contract:delete` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `service_contract:delete` (`forbidden`), or, on a closed contract with signed copies, which are deleted with it, anyone but the owner in person", body = ErrorBody),
         (status = 404, description = "No such service contract in the company, already removed, or a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "A change at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The contract has linked tickets or statements, reversed ones included (`service_contract_in_use`)", body = ErrorBody),
@@ -1389,7 +1389,7 @@ pub async fn attachment_preview(
         (status = 204, description = "Removed for good: its file and preview are deleted; it stays in the contract's `attachments` with who removed it and when"),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `service_contract:update` (`forbidden`), or an integration key", body = ErrorBody),
+        (status = 403, description = "Missing `service_contract:update` (`forbidden`), an integration key, or, on a closed contract, anyone but the owner in person", body = ErrorBody),
         (status = 404, description = "No such contract or attachment in the company, already removed, or a farm (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

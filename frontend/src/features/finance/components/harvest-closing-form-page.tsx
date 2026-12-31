@@ -143,7 +143,7 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   emptyText: "Quando houver compras, vendas, contratos ou grão guardado nesta safra, você poderá fechá-la aqui.",
   reopenedTitle: "Esta safra já foi fechada e reaberta",
   reopenedText:
-    "A sobra e as vendas do fechamento anterior continuam como estão e entram no resultado total como «Sobra já lançada». Este fechamento guarda os números de agora e inclui as cargas recusadas depois do anterior e as que ficaram sem entrada ou de fora. Confira a lista.",
+    "A sobra e as vendas do fechamento anterior continuam como estão e entram no resultado total como “Sobra já lançada”. Este fechamento guarda os números de agora e inclui as cargas recusadas depois do anterior e as que ficaram sem entrada ou de fora. Confira a lista.",
   history: "Ver o histórico de fechamentos",
   accepted: CLOSED_HARVEST_REFUSES,
   reopenable:
@@ -379,7 +379,7 @@ function GrainOutside({ product, harvestName }: { product: PreviewProduct; harve
             <p>{HARVEST_CLOSING_FORM_TEXTS.outsideEarlier}</p>
             <p>
               {canCorrect
-                ? `No movimento, escolha «Correção de dono ou safra» e, em «Para», a ${harvestText(harvestName)}. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza.`
+                ? `No movimento, escolha “Correção de dono ou safra” e, em “Para”, a ${harvestText(harvestName)}. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza.`
                 : `Peça a quem pode corrigir o estoque para passar este grão para a ${harvestText(harvestName)}.`}
             </p>
             {canCorrect && earlier.some((place) => place.harvest_id !== null) ? (

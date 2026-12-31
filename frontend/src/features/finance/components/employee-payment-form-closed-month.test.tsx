@@ -130,7 +130,7 @@ describe("a payment of a closed month (#174)", () => {
     expect(screen.queryByRole("button", { name: "Lançar em 12/2026" })).not.toBeInTheDocument();
     expect(screen.getByText(MOVED, { selector: "[role=status]" })).toBeInTheDocument();
     expect(screen.getByText(MOVED, { ignore: "[role=status]" })).toBeVisible();
-    expect(screen.getByText(/descrita como «Prêmio 12\/2026»/, { ignore: "[role=status]" })).toBeInTheDocument();
+    expect(screen.getByText(/descrita como “Prêmio 12\/2026”/, { ignore: "[role=status]" })).toBeInTheDocument();
     expect(bodies).toHaveLength(1);
 
     await register();
@@ -208,7 +208,7 @@ describe("a payment of a closed month (#174)", () => {
     await register();
 
     await userEvent.click(await launchNow());
-    expect(screen.getByText(/descrita como «Prêmio 12\/2026»/, { ignore: "[role=status]" })).toBeInTheDocument();
+    expect(screen.getByText(/descrita como “Prêmio 12\/2026”/, { ignore: "[role=status]" })).toBeInTheDocument();
   });
 
   it.each([

@@ -107,7 +107,7 @@ describe("ContractsTotalsPanel", () => {
 
     expect(await screen.findByText("Nenhum contrato aberto.")).toBeInTheDocument();
     expect(
-      screen.getByText("Os contratos encerrados aparecem em «Situação: Todos» ou «Situação: Encerrados»."),
+      screen.getByText("Os contratos encerrados aparecem em “Situação: Todos” ou “Situação: Encerrados”."),
     ).toBeInTheDocument();
   });
 

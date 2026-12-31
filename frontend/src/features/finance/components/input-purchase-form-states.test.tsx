@@ -362,10 +362,10 @@ describe("InputPurchaseFormPage: the rules of the nota", () => {
     await userEvent.clear(date);
     await userEvent.type(date, "14102026");
 
-    expect(screen.getByText("A conta a pagar será descrita como «Compra de insumos em 14/10/2026».")).toBeInTheDocument();
+    expect(screen.getByText("A conta a pagar será descrita como “Compra de insumos em 14/10/2026”.")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Nota (opcional)" }), "123456");
     expect(
-      screen.getByText("A conta a pagar será descrita como «Compra de insumos (NF 123456) em 14/10/2026»."),
+      screen.getByText("A conta a pagar será descrita como “Compra de insumos (NF 123456) em 14/10/2026”."),
     ).toBeInTheDocument();
   });
 
@@ -490,7 +490,7 @@ describe("InputPurchaseFormPage: already paid", () => {
     });
     await userEvent.click(screen.getByRole("radio", { name: "Já foi pago" }));
 
-    expect(screen.getAllByText("Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver».").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Você não tem permissão para ver as contas. Peça a um dono a permissão “Contas e caixa: Ver”.").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Registrar compra de insumos" })).toBeDisabled();
   });
 });

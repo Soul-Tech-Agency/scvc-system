@@ -68,7 +68,7 @@ describe("PurchasePage: taxes withheld", () => {
       `/comercial/compras/${PURCHASE_ID}/impostos`,
     );
     expect(
-      screen.getByText(/Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa\.$/),
+      screen.getByText(/Para mudar só os impostos retidos, use “Mudar os impostos retidos” enquanto a conta a pagar não tem baixa\.$/),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));

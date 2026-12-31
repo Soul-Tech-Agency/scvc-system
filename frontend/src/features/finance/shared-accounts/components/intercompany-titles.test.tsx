@@ -98,7 +98,7 @@ describe("inter-company titles (AC-5, AC-11)", () => {
 
     expect(await screen.findByText(OTHER)).toBeInTheDocument();
     expect(screen.getByText("Outra companhia")).toBeInTheDocument();
-    expect(await screen.findByText("Pagamento de «Energia de setembro» com a conta Cartão SCVC da Fazenda São Carlos em 11/11/2026")).toBeInTheDocument();
+    expect(await screen.findByText("Pagamento de “Energia de setembro” com a conta Cartão SCVC da Fazenda São Carlos em 11/11/2026")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver a conta paga" })).toHaveAttribute("href", `/financeiro/contas-a-pagar/${EXPENSE_TITLE}`);
     expect(screen.getByText("Do sistema")).toBeInTheDocument();
   });
@@ -123,7 +123,7 @@ describe("inter-company titles (AC-5, AC-11)", () => {
     );
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
 
-    expect(await screen.findByText("Pagamento de «Energia de setembro» da Cerealista Pioneiro com a conta Cartão SCVC em 11/11/2026")).toBeInTheDocument();
+    expect(await screen.findByText("Pagamento de “Energia de setembro” da Cerealista Pioneiro com a conta Cartão SCVC em 11/11/2026")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver no extrato" })).toHaveAttribute("href", "/financeiro/lancamentos?conta=ac1");
   });
 

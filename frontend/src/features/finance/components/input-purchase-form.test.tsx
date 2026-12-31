@@ -98,7 +98,7 @@ describe("InputPurchaseFormPage", () => {
     expect(screen.getByRole("textbox", { name: "Valor da parcela 1" })).toHaveValue("12.000,00");
     expect(
       plain(screen.getByText(/^A conta a pagar será descrita/)),
-    ).toMatch(/^A conta a pagar será descrita como «Compra de insumos \(NF 123456\) em \d{2}\/\d{2}\/\d{4}»\.$/);
+    ).toMatch(/^A conta a pagar será descrita como “Compra de insumos \(NF 123456\) em \d{2}\/\d{2}\/\d{4}”\.$/);
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra de insumos" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/financeiro/compras-de-insumos/${INPUT_PURCHASE_ID}`));
@@ -154,7 +154,7 @@ describe("InputPurchaseFormPage", () => {
     expect(screen.getByRole("radio", { name: "Na mesma nota" })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "De uma transportadora" })).not.toBeInTheDocument();
     expect(
-      screen.getByText(/Para frete de transportadora, peça a um dono «Fretes: Criar»\.$/),
+      screen.getByText(/Para frete de transportadora, peça a um dono “Fretes: Criar”\.$/),
     ).toBeInTheDocument();
   });
 

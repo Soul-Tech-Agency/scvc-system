@@ -526,8 +526,8 @@ function SplitEditor({
         lines: [
           ...confirmed.over,
           confirmed.over.length > 1
-            ? "Eles passam a aparecer como «Acima do contrato»."
-            : "Ele passa a aparecer como «Acima do contrato».",
+            ? "Eles passam a aparecer como “Acima do contrato”."
+            : "Ele passa a aparecer como “Acima do contrato”.",
         ],
         confirmLabel: SALE_SPLIT_TEXTS.overConfirm,
       };

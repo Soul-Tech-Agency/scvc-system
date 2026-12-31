@@ -8,7 +8,9 @@ use super::attachment::removal_action;
 use super::{DELETE, ServiceContractView, ServiceFigures, audited, find_contract, in_use};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
-use crate::application::usecases::contract_attachment::{delete_objects, remover};
+use crate::application::usecases::contract_attachment::{
+    delete_objects, only_the_owner, remover, removes_from_closed,
+};
 
 pub struct RemoveServiceContractRequest {
     pub id: Uuid,
@@ -65,6 +67,11 @@ impl RemoveServiceContractUseCase {
             .cloned()
             .collect();
         if !kept.is_empty() {
+            if !stored.is_open() && !removes_from_closed(actor) {
+                return Err(only_the_owner(
+                    "Este contrato está encerrado e tem via assinada, que seria apagada de vez. Só o dono pode removê-lo, pela tela do contrato.",
+                ));
+            }
             let removed_by = remover(actor)?;
             for attachment in &kept {
                 let mut removed = attachment.clone();

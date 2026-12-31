@@ -22,7 +22,7 @@ The form has **10 questions** in its largest branch (employee, type, the days of
 | 2 | A conta | Como foi pago · Vencimento, or Pago com a conta and Data do pagamento · Categoria · Observações (opcional) | always | `due_on` or `paid_from`, `category_id`, `notes` |
 
 - **No `Conferir`.** Two data steps (6.20); the consequence is the line above the buttons of step 2.
-- **Consequence line** (an `Alert` `info`, `role="status"`, in step 2, updating as the answers change): with "A pagar", "A conta a pagar será descrita como «Salário 09/2026» e vence em 05/10/2026."; with "Já foi pago", "A conta a pagar nasce já paga: saem R$ 2.500,00 da conta Banco do Brasil em 05/10/2026." Both end with "Quem vê Contas a pagar vê este pagamento." The description follows the type: Salário, Diárias (followed by the days: «Diárias 09/2026 (4,5 dias)», «(1 dia)», «(0,5 dia)»), Adiantamento, Hora extra, Férias, 13º salário, Rescisão, Prêmio, and "Pagamento" for Outros.
+- **Consequence line** (an `Alert` `info`, `role="status"`, in step 2, updating as the answers change): with "A pagar", "A conta a pagar será descrita como “Salário 09/2026” e vence em 05/10/2026."; with "Já foi pago", "A conta a pagar nasce já paga: saem R$ 2.500,00 da conta Banco do Brasil em 05/10/2026." Both end with "Quem vê Contas a pagar vê este pagamento." The description follows the type: Salário, Diárias (followed by the days: “Diárias 09/2026 (4,5 dias)”, “(1 dia)”, “(0,5 dia)”), Adiantamento, Hora extra, Férias, 13º salário, Rescisão, Prêmio, and "Pagamento" for Outros.
 - **`formId`** `pagamento-a-funcionario`; **`draftVersion`** 1; **`sensitive`:** none (an amount, a month, and a chosen record are kept in the draft).
 - **`another`:** label "Registrar e adicionar outro", announcement "Pagamento registrado. Formulário limpo." It **keeps** the type, the month, how it was paid with its due date or account and date, and the category; it **clears** the employee, the days, the amount, and the notes, except the sentence of "Lançar em 12/2026" (below; the announcement then ends with "Formulário limpo, menos a observação do mês fechado."). The form reopens on step 1 (the employee is empty), so a day of salaries is: choose the employee, type the amount, Continuar, Registrar e adicionar outro.
 - **`apiErrors`:** `partner_not_employee` → `employee_id` (step 1); `invalid` with `field` `kind`, `days`, `reference_month`, `amount` → that field (step 1); `due_on`, `notes` → that field (step 2); `category_kind_mismatch` → `category_id` (step 2); `not_found` and `conflict` → `"alert"` (step 2); `period_closed` → by its `field` (see "Closed month"); `network` → `"toast"`.
@@ -67,7 +67,7 @@ Step 2, a payment still to pay:
 | Observações (opcional)                                           |
 | [                                                    ]           |
 |                                                                  |
-| (i) A conta a pagar será descrita como «Salário 09/2026» e vence|
+| (i) A conta a pagar será descrita como “Salário 09/2026” e vence|
 |     em 05/10/2026. Quem vê Contas a pagar vê este pagamento.     |
 |                                                                  |
 |        [ Voltar ] [ Registrar e adicionar outro ] [ Registrar pagamento ] |
@@ -227,7 +227,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 |---|---|
 | employee-pay AC-1 (Salário 09/2026, R$ 2.500,00, due 05/10/2026, in Salários: a payable described "Salário 09/2026") | the fields and the consequence line |
 | AC-2 (already paid from "Banco do Brasil" on 05/10/2026: the payable is settled in the same operation) | "Já foi pago" |
-| AC-2a (a "Diária" of 09/2026 for 4,5 days, R$ 450,00, already paid in cash on 12/09/2026: the conta «Diárias 09/2026 (4,5 dias)» is settled, R$ 100,00 per day; without days, with 4,3 days, or days on another type: `invalid` on `days`) | "Dias pagos", the value-of-a-day line, the consequence line, and the API's message under the field |
+| AC-2a (a "Diária" of 09/2026 for 4,5 days, R$ 450,00, already paid in cash on 12/09/2026: the conta “Diárias 09/2026 (4,5 dias)” is settled, R$ 100,00 per day; without days, with 4,3 days, or days on another type: `invalid` on `days`) | "Dias pagos", the value-of-a-day line, the consequence line, and the API's message under the field |
 | AC-3 (a partner without the type: `partner_not_employee`; a former employee can be paid) | the picker, the API's message under the field |
 | AC-4 (amount 0 or less, no type, no month: `invalid`; both or neither of `due_on` and "Já pago"; an Income category) | the validations and the states |
 | AC-8 (without `employee_payment:create` no recording) | the button and the route |

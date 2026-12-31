@@ -21,7 +21,8 @@ Decisions that shape the screen:
 |---|---|---|
 | See the section, open, download | owner or `contract:read` | the contract's own 403 state |
 | Attach | owner or `contract:update` (Q-D) | the "Adicionar" controls are not drawn |
-| Remove | owner or `contract:update` (Q-D, user decision); the person who sent the file does **not** remove it without `contract:update` | "Remover" is not in the row's menu |
+| Remove, contract open | owner or `contract:update` (Q-D, user decision); the person who sent the file does **not** remove it without `contract:update` | "Remover" is not in the row's menu |
+| Remove, contract closed, also when it was removed later | the owner only, on the screen (#120, `docs/product/features/signed-copy-owner.md`) | "Remover" is not in the row's menu, and who has `contract:update` reads, under the counter, "Contrato encerrado: só o dono remove uma via assinada." (when there is a copy left to remove) |
 
 A member who may read and not change sees the list and "Abrir" (photo and PDF)/"Baixar" only, with the line "Você pode ver as vias, mas não anexar nem remover." (muted) in place of the add controls. Another company's contract is a 404 and no session a 401 (the app's usual states).
 
@@ -66,7 +67,7 @@ Contratos assinados no papel: envie o PDF ou a foto. Até 10 arquivos de até 20
 - **Row (a file not removed):** a 56 px leading tile (the photo's 320 px preview, fetched when it scrolls into view as a blob; a PDF has a neutral tile with `FileText`), the system name (`file_name`, `font-medium`, truncated, full in `title`), then a muted line "{PDF|Foto} · {FileSize} · enviado por {nome} em {data e hora}" (`uploaded_by.name`, `uploaded_at`; the API sends `name: null` for a person who is no longer a member: the row reads "Usuário (não é mais membro)"). The name and the line are text, not a button.
 - **Buttons per row:** on desktop two visible buttons, **"Abrir"** (`outline`, `sm`, `ExternalLink`) and **"Baixar"** (`ghost`, `sm`, `Download`), then the menu `MoreHorizontal` (named "Ações da via contrato-004-2026-1.pdf") with "Abrir", "Baixar" and, for who may, after a `Separator`, "Remover" in `text-destructive`. On the phone only the menu button (44 px), with "Abrir", "Baixar" and "Remover"; the name and the line stay text, and the row is not a tap target (6.1).
 - **Removed file:** a line, not a row: `FileX2` and "Via removida por {nome} em {data}." (`removed_by`, `removed_at`), keeping its place in the order (AC-41).
-- **Counter and limit:** under the heading, a polite status "Vias: {n} de 10". At 10 the add button is `disabled` and the visible line says "Este contrato já tem 10 arquivos. Remova um para enviar outro." (the API's `attachment_limit` is "Este contrato já tem 10 arquivos.").
+- **Counter and limit:** under the heading, a polite status "Vias: {n} de 10". At 10 the add button is `disabled` and the visible line says "Este contrato já tem 10 arquivos. Remova um para enviar outro." (the API's `attachment_limit` is "Este contrato já tem 10 arquivos."). On a closed contract, for who isn't the owner, in the section and in the sheet: "Este contrato já tem 10 arquivos. Como está encerrado, só o dono remove um."
 - **Last file removed:** the mark goes back to "Sem via assinada" (the page is read again).
 
 ### Open and download (6.18, third case)
@@ -112,7 +113,7 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 
 ### Removing a file
 
-`ConfirmDialog` `simple` from the row's menu. Title "Remover esta via?"; text "O arquivo {file_name} é apagado de vez e não há como recuperá-lo. O contrato continua." (when it is the last: add "Sem ela, o contrato volta a ficar sem via assinada."; on a removed contract the end is only "O contrato continua removido."); buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Via removida."; the row becomes the line "Via removida por {nome} em {data}.". Error: a toast, the dialog stays open and a retry finishes it; 404 (already removed) closes it and reads the contract again; 403 "Você não tem permissão para esta ação.". Focus returns to the heading of the section. The audit records who, name, type, size and SHA-256, never the content (AC-41).
+`ConfirmDialog` `simple` from the row's menu. Title "Remover esta via?"; text "O arquivo {file_name} é apagado de vez e não há como recuperá-lo. O contrato continua." (when it is the last: add "Sem ela, o contrato volta a ficar sem via assinada."; on a closed contract the text starts with "O contrato está encerrado."; on a removed one it ends in "O contrato continua removido." and nothing more); buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Via removida."; the row becomes the line "Via removida por {nome} em {data}.". Error: a toast, the dialog stays open and a retry finishes it; 404 (already removed) closes it and reads the contract again; 403: the API's sentence in the dialog, where only "Fechar" is left, and the contract is read again ("Este contrato está encerrado. Só o dono pode remover a via assinada, pela tela do contrato." when it was closed after the page opened). Focus returns to the heading of the section. The audit records who, name, type, size and SHA-256, never the content (AC-41).
 
 ## The counter on the home
 
@@ -134,7 +135,7 @@ Group **"Geral"** (new, first in the sidebar, kinds: every), one entry **"Dashbo
 
 ## Closed and removed contracts
 
-Closed: the section and the sheet work as on an open one (a closed contract has no "Editar", yet "Adicionar vias" stays for `contract:update`); removal is also allowed (open point 3). Removed contract (#162, `contract-by-mistake.md`): its files are kept and shown on its page to open, download, and, for who may change contracts, remove (somebody's request to erase their data doesn't wait for the contract to come back, and it can't come back without its partner). None is added there, and there is no counter, limit, or removed files ("Nenhuma via guardada." when there is none). They come back with it; the counter of the list drops while it is removed.
+Closed: the section and the sheet work as on an open one (a closed contract has no "Editar", yet "Adicionar vias" stays for `contract:update`); only the owner removes a copy (Permissions). Removed contract (#162, `contract-by-mistake.md`): its files are kept and shown on its page to open, download, and, for who may change contracts (the owner only, when it was closed before being removed), remove (somebody's request to erase their data doesn't wait for the contract to come back, and it can't come back without its partner). None is added there, and there is no counter, limit, or removed files ("Nenhuma via guardada." when there is none). They come back with it; the counter of the list drops while it is removed.
 
 ## Printing
 
@@ -176,6 +177,6 @@ AC-37 (attach, several files, limit 10, 20 MB), AC-38 (type and size messages), 
 
 1. **The home.** `/` has no screen today. This spec proposes a minimal "Resumo" with one card; the PO/user must confirm it is acceptable that members who see a card now land there instead of on their first menu entry. Alternative that keeps the landing as it is: show the same card as a banner on the first screen each member lands on (Contratos list). The "Resumo" is now a menu entry (see below); the card page stays provisional until the PO confirms it.
 2. **Scope of the counter: decided** (user, `docs/delivery/decisions.md`): open contracts only. Closed contracts without a copy are on the list under "Situação: Todos".
-3. **Removal on a closed contract:** provisionally allowed (whoever has `contract:update`). **Removal by the uploader: decided** (user, Q-D): only the owner or `contract:update`; the API proposal's "or the uploader" is not used and the screen does not read `/me` for it.
+3. **Removal on a closed contract: decided** (user, 2026-11-27, P-114): the owner only. **Removal by the uploader: decided** (user, Q-D): only the owner or `contract:update`; the API proposal's "or the uploader" is not used and the screen does not read `/me` for it.
 4. **"Abrir" for PDFs: decided** (Security QA): kept, for a PDF only, with the blob type forced to `application/pdf` and a tab with no opener; other types only "Baixar".
 5. **Contract without a number:** the system name uses what the API sends in `file_name`; the Architect states the form for a contract with no number.

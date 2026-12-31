@@ -62,6 +62,7 @@ export function serviceSignedCopies(contract: ServiceContract): SignedCopiesSour
   return {
     id: contract.id,
     number: contract.number,
+    closed: contract.status === "closed",
     attachments: contract.attachments ?? [],
     updatePermission: "service_contract:update",
     purpose: "finance_service_contract_attachment",

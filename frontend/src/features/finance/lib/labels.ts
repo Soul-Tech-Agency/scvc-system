@@ -31,7 +31,7 @@ export const REMOVED_CATEGORY_LABEL = "Categoria removida";
 export const NOT_APPLICABLE_TEXT = "não se aplica";
 
 export const ACCOUNTS_NO_PERMISSION =
-  "Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver».";
+  "Você não tem permissão para ver as contas. Peça a um dono a permissão “Contas e caixa: Ver”.";
 export const CATEGORIES_NO_PERMISSION = "Você não tem permissão para ver as categorias.";
 
 export function isAccountKind(value: unknown): value is AccountKind {

@@ -38,7 +38,7 @@ export const LINES_TEXTS = {
   pricingFirst: "Escolha como cobrar primeiro.",
   base: "Umidade base",
   baseHelp: "Só a umidade acima desta conta. Exemplo: com base 14%, um ticket de 18% paga 4 pontos.",
-  dryingNote: "A umidade vem do ticket: o desconto marcado como «Umidade» nos códigos de desconto da balança.",
+  dryingNote: "A umidade vem do ticket: o desconto marcado como “Umidade” nos códigos de desconto da balança.",
   discountCodes: "Ver códigos de desconto",
 };
 

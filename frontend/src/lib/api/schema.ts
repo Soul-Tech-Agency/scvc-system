@@ -39016,7 +39016,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `contract:update` (`forbidden`), or an integration key */
+            /** @description Missing `contract:update` (`forbidden`), an integration key, or, on a closed contract, anyone but the owner in person */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -79831,7 +79831,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `service_contract:delete` (`forbidden`) */
+            /** @description Missing `service_contract:delete` (`forbidden`), or, on a closed contract with signed copies, which are deleted with it, anyone but the owner in person */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -80228,7 +80228,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `service_contract:update` (`forbidden`), or an integration key */
+            /** @description Missing `service_contract:update` (`forbidden`), an integration key, or, on a closed contract, anyone but the owner in person */
             403: {
                 headers: {
                     [name: string]: unknown;

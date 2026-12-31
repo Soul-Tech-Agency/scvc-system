@@ -164,7 +164,7 @@ The product's category, sub-item, and unit are not in the response (`product_nam
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone) |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, the company has no contract | `Empty` with icon `FileSignature`, title "Nenhum contrato cadastrado", text "Cadastre os contratos de compra e de venda de grão, cada um para uma safra. Eles definem o preço e quando cada entrega é paga ou cobrada.", button "Cadastrar contrato" (only with `contract:create`). Known when `Situação: Todos` also returns none |
-| Empty, default filters | `Empty` with icon `FileSignature`, title "Nenhum contrato aberto", text "Os contratos encerrados aparecem em «Situação: Todos».", button "Cadastrar contrato" (only with `contract:create`) |
+| Empty, default filters | `Empty` with icon `FileSignature`, title "Nenhum contrato aberto", text "Os contratos encerrados aparecem em “Situação: Todos”.", button "Cadastrar contrato" (only with `contract:create`) |
 | Empty, "Situação: Removidos" | `contract-by-mistake.md` |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum contrato corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Empty, a number searched | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum contrato com o número {número}. Digite o número inteiro, como 004/2026.", button "Limpar filtros" |

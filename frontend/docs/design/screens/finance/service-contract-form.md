@@ -147,7 +147,7 @@ Each block is a `FieldSet` with a `Checkbox` as its legend ("Limpeza", "Secagem"
 - At least one block is checked: otherwise "Escolha pelo menos um serviço." under the two blocks (`lines` empty).
 - Unchecking a block clears it (the model, the price, the base); checking it again starts empty. A polite status says "Campos da limpeza ocultos" / "Campos da secagem mostrados".
 - Choosing "Por ponto de umidade" for Secagem and then another model clears the base moisture.
-- The **Secagem** block adds a line under its legend: "A umidade vem do ticket: o desconto marcado como «Umidade» nos códigos de desconto da balança." with the link "Ver códigos de desconto" (`/balanca/codigos/descontos`, with `discount_alias:read`) — this is how the existing "Umidade" mark (#38) is announced here. Without a mark on the scale's codes the tickets are refused in the preview (`ticket_without_moisture`); the link is the one place the clerk is told where to fix it.
+- The **Secagem** block adds a line under its legend: "A umidade vem do ticket: o desconto marcado como “Umidade” nos códigos de desconto da balança." with the link "Ver códigos de desconto" (`/balanca/codigos/descontos`, with `discount_alias:read`) — this is how the existing "Umidade" mark (#38) is announced here. Without a mark on the scale's codes the tickets are refused in the preview (`ticket_without_moisture`); the link is the one place the clerk is told where to fix it.
 
 **Messages** (per block):
 

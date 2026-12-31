@@ -38,8 +38,8 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 | Como foi pago                                                    |
 | (•) A pagar    ( ) Já foi pago                                   |
 | Parcelas  (InstallmentsField)                                    |
-| A conta a pagar será descrita como «Compra de insumos (NF        |
-| 123456) em 14/10/2026».                                          |
+| A conta a pagar será descrita como “Compra de insumos (NF        |
+| 123456) em 14/10/2026”.                                          |
 |                                                                  |
 |        [ Cancelar ] [ Registrar e adicionar outra ] [ Registrar compra de insumos ] |
 +------------------------------------------------------------------+
@@ -97,7 +97,7 @@ desktop (the "Quantidade" cell)          phone (the item's block)
 
 - **At least one item,** and **the total must be above zero** ("O total da compra precisa ser maior que zero."); an item's cost may be zero (a free sample), but not all of them.
 - **The cost is the whole item's, not per unit.** The helper under "Custo total" says "O valor de toda a quantidade, não o preço de uma unidade." and the live line under the quantity shows "R$ 6,00 / L" (cost divided by quantity, display only, 7.1).
-- **The description of the conta is told before it is made** (`backend/crates/finance/docs/input-purchases.md`, Input purchases): "A conta a pagar será descrita como «Compra de insumos em 14/10/2026»", or with a nota "«Compra de insumos (NF 123456) em 14/10/2026»". It updates with the date and the nota.
+- **The description of the conta is told before it is made** (`backend/crates/finance/docs/input-purchases.md`, Input purchases): "A conta a pagar será descrita como “Compra de insumos em 14/10/2026”", or with a nota "“Compra de insumos (NF 123456) em 14/10/2026”". It updates with the date and the nota.
 - **The items table:** a row is added with "Adicionar item" and focus moves to its product; "Remover" (a `ghost` `sm` button, "Remover o item 2") exists while there is more than one row. Tab crosses product, quantity, and cost, then the next row; Enter inside a field still submits the form (6.3).
 - **Semente por embalagem** (AC-43 to AC-45). The quantity is always the kilos, and only the kilos are sent. "Embalagens de 20 kg" is a second way to fill the same number, with no mode or unit to choose, and only an item whose product has the weight of its package has it; every other item, a seed without the weight included, has nothing new.
   - Typing packages fills the kilos (40 gives 800 kg), and clearing them clears the kilos. Typing kilos shows the packages when they are whole; otherwise the field is empty, with no warning (310 kg is a valid quantity).
@@ -106,7 +106,7 @@ desktop (the "Quantidade" cell)          phone (the item's block)
   - Another product: the kilos that came from packages are cleared when the new product has another package, or none, so that 40 packages of 20 kg don't become 32 of 25 kg. Under the kilos: "Quantidade apagada. Digite de novo." Kilos typed as kilos stay, and so does a quantity whose package is the same.
   - The kilos that a purchase request fills, also when it changes with the form open, show their packages too and count as typed kilos. The package is the product's when it was chosen: changing it later on the product changes nothing on the open form.
 - **Already paid:** with "Já foi pago" the purchase has one parcela, due and settled on the date of the payment, and the payment leaves the chosen account in the same step. The payment's date can not be before the account's opening (the API says so).
-- **The freight** (2026-12-29) enters the cost of the products, divided by the value of each one. Under "Frete": "O frete entra no custo dos produtos, dividido pelo valor de cada um. Depois de registrada a compra, ele não muda." Without `freight:create` it adds "Para frete de transportadora, peça a um dono «Fretes: Criar»." With "Na mesma nota" it adds to what the supplier is paid, and the form says "A pagar ao fornecedor, com o frete: R$ 13.000,00." With "De uma transportadora", under the picker: "A transportadora ganha uma conta a pagar própria, separada da conta do fornecedor."
+- **The freight** (2026-12-29) enters the cost of the products, divided by the value of each one. Under "Frete": "O frete entra no custo dos produtos, dividido pelo valor de cada um. Depois de registrada a compra, ele não muda." Without `freight:create` it adds "Para frete de transportadora, peça a um dono “Fretes: Criar”." With "Na mesma nota" it adds to what the supplier is paid, and the form says "A pagar ao fornecedor, com o frete: R$ 13.000,00." With "De uma transportadora", under the picker: "A transportadora ganha uma conta a pagar própria, separada da conta do fornecedor."
 - **The total of the parcelas** must equal the items' total, plus the freight of the same nota: while the items change, the `InstallmentsField` keeps its single parcela in step with the total (automatic mode).
 
 ## From a purchase request (procurement, slice 2)

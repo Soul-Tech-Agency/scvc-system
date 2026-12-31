@@ -179,7 +179,7 @@ export const CONTRACT_FORM_TEXTS = {
   notes: "Observações",
   suggested: "Sugerida",
   productFirst: "Escolha o produto primeiro.",
-  modalityCleared: "A modalidade «Por fixação» só vale para preço a fixar. Escolha outra.",
+  modalityCleared: "A modalidade “Por fixação” só vale para preço a fixar. Escolha outra.",
   premiumShown: "Campo do adicional mostrado",
   neverChanges: "Não podem mudar depois do cadastro.",
   termsLocked: "Já há entregas ou fixações neste contrato.",

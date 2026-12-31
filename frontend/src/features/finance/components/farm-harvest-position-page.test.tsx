@@ -138,7 +138,7 @@ describe("FarmHarvestPositionPage", () => {
     expect(screen.getByText("Encerrado sem entregar: 500,00 sacas")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Cargas que saíram direto da cerealista só entram em «Entregue» quando a venda é lançada nesta fazenda.",
+        "Cargas que saíram direto da cerealista só entram em “Entregue” quando a venda é lançada nesta fazenda.",
       ),
     ).toBeInTheDocument();
     expect(

@@ -151,6 +151,7 @@ export function RemoveServiceContractDialog({
       confirmLabel={SERVICE_DIALOG_TEXTS.removeConfirm}
       pendingLabel={SERVICE_DIALOG_TEXTS.removePending}
       codes={["service_contract_in_use", "conflict"]}
+      blockingCodes={{ forbidden: null }}
       codeHints={{ conflict: <RefreshHint onRefresh={() => { onOpenChange(false); onRefresh(); }} /> }}
       onConfirm={async () => {
         if (!target) return;

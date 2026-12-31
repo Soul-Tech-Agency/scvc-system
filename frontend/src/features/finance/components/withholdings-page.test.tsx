@@ -122,7 +122,7 @@ describe("WithholdingsPage", () => {
       screen.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da guia do mês."),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("O que já foi retido de cada compra também está em Contas a pagar, na categoria «Impostos retidos»."),
+      screen.getByText("O que já foi retido de cada compra também está em Contas a pagar, na categoria “Impostos retidos”."),
     ).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Impostos retidos" });
     expect(within(nav).getByRole("link", { name: "Retenções" })).toHaveAttribute("aria-current", "page");

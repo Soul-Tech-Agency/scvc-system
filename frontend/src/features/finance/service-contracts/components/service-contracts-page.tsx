@@ -70,7 +70,7 @@ export const SERVICE_CONTRACTS_TEXTS = {
   noneText:
     "Cadastre aqui a limpeza e a secagem que a companhia faz no grão de um cliente. Você escolhe os serviços, digita os preços e cobra por medição.",
   noOpenTitle: "Nenhum contrato de serviço aberto",
-  noOpenText: "Os encerrados aparecem em «Situação: Todos».",
+  noOpenText: "Os encerrados aparecem em “Situação: Todos”.",
   filteredText:
     "Nenhum contrato de serviço corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   allSigned: "Todos os contratos desta lista têm via assinada.",

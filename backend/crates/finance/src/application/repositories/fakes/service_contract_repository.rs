@@ -564,8 +564,17 @@ impl ContractAttachmentRepository for FakeServiceAttachments {
         &self,
         attachment: &ContractAttachment,
         action: ActionPerformed,
-    ) -> Result<bool, RepositoryError> {
+        even_closed: bool,
+    ) -> Result<AttachmentRemoved, RepositoryError> {
         let mut state = self.0.state();
+        let closed = state.service_contracts.iter().any(|contract| {
+            contract.company_id() == attachment.company_id()
+                && contract.id() == attachment.contract_id()
+                && !contract.is_open()
+        });
+        if closed && !even_closed {
+            return Ok(AttachmentRemoved::ContractClosed);
+        }
         let Some(stored) = state
             .service_contract_attachments
             .iter_mut()
@@ -575,10 +584,10 @@ impl ContractAttachmentRepository for FakeServiceAttachments {
                     && !stored.is_removed()
             })
         else {
-            return Ok(false);
+            return Ok(AttachmentRemoved::Gone);
         };
         *stored = attachment.clone();
         state.actions.push(action);
-        Ok(true)
+        Ok(AttachmentRemoved::Removed)
     }
 }

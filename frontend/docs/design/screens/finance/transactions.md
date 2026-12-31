@@ -98,7 +98,7 @@ The menu button is named "Ações do lançamento {descrição}".
 
 **Estornar confirmation (`simple`, with a required reason; FIN-P6):**
 
-- A manual lançamento: title "Estornar o lançamento «{descrição}»?"; text "O saldo da conta volta ao que era, e o lançamento continua no extrato, marcado como Estornado. Esta ação não pode ser desfeita."
+- A manual lançamento: title "Estornar o lançamento “{descrição}”?"; text "O saldo da conta volta ao que era, e o lançamento continua no extrato, marcado como Estornado. Esta ação não pode ser desfeita."
 - A transfer: title "Estornar a transferência?"; text "Os dois lados são estornados: a saída de {conta de origem} e a entrada em {conta de destino}. Os dois saldos voltam ao que eram, e os dois lançamentos continuam no extrato, marcados como Estornado. Esta ação não pode ser desfeita."
 - "Motivo do estorno": the required `Textarea` of `ConfirmDialog`, with "Obrigatório, pelo menos 10 caracteres." under it, sent trimmed as `reason`. Empty: "Escreva o motivo do estorno (pelo menos 10 caracteres)." under it, and nothing is sent; the API refuses a shorter one with the same sentence (422 `invalid` on `reason`), under the field too.
 - Buttons "Cancelar" and "Estornar". Success: toast "Lançamento estornado." ("Transferência estornada.") and the list reloads. If the API refuses with `transaction_from_settlement`, its message shows in an `Alert` inside the dialog, with the line "Para desfazer este lançamento, estorne a baixa na página da conta." and the link "Ver a conta". `transaction_of_contract_advance` and `period_closed` (the month is closed) show their message the same way, with nothing else.
@@ -124,7 +124,7 @@ The menu button is named "Ações do lançamento {descrição}".
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
-| A picker without permission | the field is replaced by "Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver»." (or "Você não tem permissão para ver as categorias."); the other filters keep working |
+| A picker without permission | the field is replaced by "Você não tem permissão para ver as contas. Peça a um dono a permissão “Contas e caixa: Ver”." (or "Você não tem permissão para ver as categorias."); the other filters keep working |
 | Reversing | the dialog's confirm button "Estornando…" |
 | Success | the toasts above |
 

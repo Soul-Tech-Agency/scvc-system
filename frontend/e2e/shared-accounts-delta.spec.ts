@@ -115,7 +115,7 @@ test.describe("title page: Pagar a / Origem blocks, links end to end, category l
     );
     await expect(page.getByText("Outra companhia")).toBeVisible();
     await expect(page.getByText(OTHER).first()).toBeVisible();
-    await expect(page.getByText("Pagamento de «Energia de setembro» com a conta Cartão SCVC da Fazenda São Carlos em 11/11/2026")).toBeVisible();
+    await expect(page.getByText("Pagamento de “Energia de setembro” com a conta Cartão SCVC da Fazenda São Carlos em 11/11/2026")).toBeVisible();
     await clean(page);
     const see = page.getByRole("link", { name: "Ver a conta paga" });
     await expect(see).toHaveAttribute("href", `/financeiro/contas-a-pagar/${EXPENSE_TITLE}`);
