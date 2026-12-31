@@ -62,6 +62,7 @@ async fn purchases_of(
         .await?)
 }
 
+/// Without the bills nobody owes any more: no grain pays them, and they show nothing open.
 async fn payables_of(
     repositories: &Repositories,
     company_id: Uuid,
@@ -73,7 +74,12 @@ async fn payables_of(
         .map(TitleOrigin::InputPurchase)
         .collect();
     let mut payables = repositories.titles.by_origins(company_id, &origins).await?;
-    payables.retain(|title| !title.is_removed());
+    let owed_ids: Vec<Uuid> = payables.iter().map(Title::id).collect();
+    let undone = repositories
+        .titles
+        .undone_bills(company_id, &owed_ids)
+        .await?;
+    payables.retain(|title| !title.is_removed() && !undone.contains(&title.id()));
     payables.sort_by_key(Title::id);
     Ok(payables)
 }
@@ -1132,6 +1138,29 @@ mod tests {
                 .action_names()
                 .contains(&"finance.offset.register".to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn inputs_undone_after_a_payment_take_no_grain_only_with_the_switch_on() {
+        for (undone_left_zero, open, received) in
+            [(false, 7_000_000, 200_000), (true, 0, 7_200_000)]
+        {
+            let kit = Kit::new();
+            let (contract, purchase) = with_barter(&kit).await;
+            let origin = TitleOrigin::InputPurchase(purchase.id());
+            kit.pay(&title_of(&kit, origin), 5_000_000);
+            kit.store.seed(|state| {
+                state.undone_left_zero = undone_left_zero;
+                state.input_purchases[0].undo(true);
+            });
+            let view = view_of(&kit, &contract).await;
+            assert_eq!(view.purchases[0].payable_open_amount, open);
+
+            let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+
+            assert_eq!(receivable_of(&kit, sale.id()).open_amount(), received);
+            assert_eq!(kit.store.state().offsets.is_empty(), undone_left_zero);
+        }
     }
 
     #[tokio::test]
