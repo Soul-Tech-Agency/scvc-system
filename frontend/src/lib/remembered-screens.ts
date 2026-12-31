@@ -82,6 +82,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
   },
   "/comercial/lousa": { ...PERIOD, produto: "id" },
   "/comercial/retiradas": { ...TRADE, produtor: "id" },
+  "/comercial/vendas/retiradas": { ...PERIOD, produto: "id", safra: "id", situacao: "option" },
   "/comercial/vendas": { ...TRADE, comprador: "id" },
   "/estoque/dividas-de-grao": { ...PERIOD, produto: "id", dono: "id", safra: "id", acao: "option" },
   "/estoque/movimentos": {
