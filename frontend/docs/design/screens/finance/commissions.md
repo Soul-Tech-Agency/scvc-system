@@ -47,6 +47,8 @@ Desktop:
 
 The first column has two lines: the broker's name as a link to the partner and, below, the contract (the kind badge, the contract's number and its buyer or producer, "004/2026 · Empresa B", and "{produto} · {safra}"; a contract without a number shows the partner's name alone and "sem número", `contract.md`, "How a contract is named") as a link to the contract. "Entrega" is the word of the delivery (**Compra**, **Venda**, or **Valor fixo do contrato**) as a link to its page, with `earned_on` below. "Comissão" is the rate the commission was valued with (7.3, 7.1). "Situação / pagamento" is the badge of the commission and, under it, one line about its payment: "A pagar em 30/06/2026", "A pagar, sem data", "Parcial" or "Paga" with the conta's situation.
 
+With `title:read`, once the company has a broker's return, the header has the `outline` button "Devoluções", and a notice (`info`) stands above the filters while one waits for a decision ("2 devoluções de corretor para decidir. Ver") or has to be checked ("1 devolução de corretor a conferir. Ver"). They open `broker-debits.md`. All of it stays out while there is no return (also while the server has them off) or when that reading fails.
+
 The four figures above the table are the totals of the filtered list (`meta.totals`), a `dl` in one row (no cards): **Ganho**, **A pagar, sem data**, **Em aberto**, **Pago**. Each has a `title` that says what it counts (below).
 
 Phone (360 px): the period and the situation inline; "Corretor" in the "Filtros" sheet; the four totals are a 2×2 grid of pairs; each commission is a list item:

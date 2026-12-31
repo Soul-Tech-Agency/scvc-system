@@ -8,6 +8,7 @@ describe("bills from a service or a contract closing", () => {
     ["service_statement", "Medição de serviço", /estorne a medição/],
     ["waiver_shortfall_charge", "Isenção excedida", /não pode ser desfeita.*Não cobrar/],
     ["contract_shortfall", "Diferença de contrato", /reabrir o contrato.*Não cobrar/],
+    ["broker_debit", "Débito do corretor", /devolução de comissão confirmada.*Não cobrar/],
   ])("names %s and says what can be done", (origin, label, notice) => {
     expect(titleOriginLabel(origin)).toBe(label);
     expect(createdByNotice(origin)).toMatch(notice);

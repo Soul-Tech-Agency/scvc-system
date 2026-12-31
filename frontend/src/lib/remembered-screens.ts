@@ -109,6 +109,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
   },
   "/financeiro/categorias": { tipo: "option" },
   "/financeiro/comissoes": { ...PERIOD, corretor: "id", situacao: "option" },
+  "/financeiro/comissoes/devolucoes": { corretor: "id", situacao: "option" },
   "/financeiro/compras-de-insumos": {
     ...PERIOD,
     fornecedor: "id",

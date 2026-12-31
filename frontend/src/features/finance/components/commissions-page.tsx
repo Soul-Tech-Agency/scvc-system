@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { BadgePercent, CalendarX2 } from "lucide-react";
+import { BadgePercent, CalendarX2, Info } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState, type ReactNode } from "react";
@@ -18,6 +18,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
@@ -29,9 +30,11 @@ import { usePageError } from "@/lib/page-hold";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { cn } from "@/lib/utils";
 
+import { useBrokerDebits } from "../api/broker-debits";
 import { useCommissions, type Commission, type CommissionTotals } from "../api/commissions";
 import { contractQueryOptions } from "../api/contracts";
 import type { CommissionListParams } from "../api/keys";
+import { BROKER_DEBIT_TEXTS, debitsToCheckText, waitingDebitsText } from "../lib/broker-debits";
 import {
   COMMISSION_STATUSES,
   COMMISSION_STATUS_TEXTS,
@@ -43,7 +46,15 @@ import { NO_NUMBER_TEXT, contractShortName } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { MISSING_PARTNER_LABEL, useMissingPartner } from "../lib/missing-records";
 import { isForbidden } from "../lib/page-errors";
-import { COMMERCIAL_PATHS, contractPath, partnerPath, purchasePath, salePath, titleHref } from "../lib/paths";
+import {
+  BROKER_DEBITS_PATH,
+  COMMERCIAL_PATHS,
+  contractPath,
+  partnerPath,
+  purchasePath,
+  salePath,
+  titleHref,
+} from "../lib/paths";
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
 import { CommissionStatusBadge, ContractKindBadge, OverdueBadge } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
@@ -127,7 +138,12 @@ function contractOf(commission: Commission) {
   return { number: commission.contract_number, partner_name: commission.contract_partner_name };
 }
 
-function ContractLine({ commission }: { commission: Commission }) {
+type OfContract = Pick<
+  Commission,
+  "contract_id" | "contract_number" | "contract_kind" | "contract_partner_name" | "product_name" | "harvest_name"
+>;
+
+export function ContractLine({ commission }: { commission: OfContract }) {
   const canReadContracts = useCan("contract:read");
   const partner = commission.contract_partner_name ?? REMOVED_PARTNER_LABEL;
   const name = commission.contract_number ? `${commission.contract_number} · ${partner}` : partner;
@@ -197,6 +213,32 @@ function DeliveryCell({ commission }: { commission: Commission }) {
         <DateTime value={commission.earned_on} format="date" />
       </span>
     </span>
+  );
+}
+
+function DebitsNotice({
+  status,
+  text,
+  href,
+  which,
+}: {
+  status: "waiting" | "to_check";
+  text: (count: number) => string;
+  href: string;
+  which: string;
+}) {
+  const count = useBrokerDebits({ status, per_page: 1 }).data?.meta.total;
+  if (!count) return null;
+  return (
+    <Alert variant="info" role="status" className="mb-4">
+      <Info aria-hidden="true" />
+      <AlertDescription>
+        {text(count)}{" "}
+        <Link href={href} className="font-medium">
+          {BROKER_DEBIT_TEXTS.see} <span className="sr-only">{which}</span>
+        </Link>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -300,6 +342,8 @@ function useContractChip(contractId: string | null, listed: Commission | undefin
 
 function CommissionsList() {
   const canReadContracts = useCan("contract:read");
+  const canReadTitles = useCan("title:read");
+  const showsDebits = Boolean(useBrokerDebits({ per_page: 1 }, { enabled: canReadTitles }).data?.meta.total);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(commissionFilters);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
@@ -532,7 +576,24 @@ function CommissionsList() {
         title={COMMISSIONS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : commissionCountText(total)} />}
         description={COMMISSIONS_TEXTS.description}
+        links={showsDebits ? [{ label: BROKER_DEBIT_TEXTS.link, href: BROKER_DEBITS_PATH }] : []}
       />
+      {showsDebits ? (
+        <>
+          <DebitsNotice
+            status="waiting"
+            text={waitingDebitsText}
+            href={BROKER_DEBITS_PATH}
+            which="as devoluções de corretor"
+          />
+          <DebitsNotice
+            status="to_check"
+            text={debitsToCheckText}
+            href={`${BROKER_DEBITS_PATH}?situacao=to_check`}
+            which="as devoluções a conferir"
+          />
+        </>
+      ) : null}
       <div className="mb-4 flex flex-col gap-3">
         {filterArea}
       </div>

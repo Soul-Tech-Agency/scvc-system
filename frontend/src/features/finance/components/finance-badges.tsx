@@ -151,6 +151,14 @@ export function CommissionStatusBadge({ status }: { status: string }) {
   return <StatusBadge variant="outline" icon={CircleHelp} label={status} />;
 }
 
+export function BrokerDebitStatusBadge({ status }: { status: string }) {
+  if (status === "waiting") return <StatusBadge variant="warning" icon={Clock} label="Para decidir" />;
+  if (status === "confirmed") return <StatusBadge variant="success" icon={CircleCheck} label="Confirmada" />;
+  if (status === "declined") return <StatusBadge variant="secondary" icon={CircleSlash} label="Recusada" />;
+  if (status === "canceled") return <StatusBadge variant="outline" icon={Ban} label="Cancelada" />;
+  return <StatusBadge variant="outline" icon={CircleHelp} label={status} />;
+}
+
 export function OverdueBadge() {
   return <StatusBadge variant="destructive" icon={CalendarX2} label="Vencida" />;
 }
