@@ -58,7 +58,9 @@ export async function retryInvoice(id: string, secondNote: boolean): Promise<Inv
   return dataOf(await api.POST("/invoices/{id}/retry", { params: { path: { id } }, body })).data;
 }
 
-export function useRetryRecipient(invoice: Pick<Invoice, "id" | "operation_id" | "recipient_unit_name"> | undefined) {
+export function useRetryRecipient(
+  invoice: Pick<Invoice, "id" | "issue" | "operation_id" | "recipient_unit_name"> | undefined,
+) {
   const canCreate = useCan("invoice:create");
   const toBranch = invoice?.recipient_unit_name && issueStatusOf(invoice) === "rejected";
   const { data, isError } = useQuery({

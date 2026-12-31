@@ -69,8 +69,8 @@ export function AddressFields<TFieldValues extends FieldValues, TTransformed = T
     const previous = text(field);
     field.onChange(value);
     if (isTyped || previous === "" || previous === value) return;
-    setValue(`${name}.city`, "", { shouldDirty: true });
-    setValue(`${name}.city_code`, "", { shouldDirty: true });
+    setValue(`${name}.city`, "" as never, { shouldDirty: true });
+    setValue(`${name}.city_code`, "" as never, { shouldDirty: true });
   };
 
   const textInput =
