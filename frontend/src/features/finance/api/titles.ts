@@ -41,7 +41,10 @@ export type TitleWithPaymentAccount = TitleDetail & {
   customer_credits?: components["schemas"]["TitleCustomerCreditData"][];
   payment_loads?: PaymentLoad[];
   reversed_payments?: components["schemas"]["TitleReversedPaymentData"][];
+  reversals?: components["schemas"]["TitleReversalLineData"][];
   waiting_for_note?: components["schemas"]["TitleWaitingForNoteData"] | null;
+  guide_reversal_active?: boolean | null;
+  second_guide_active?: boolean | null;
 };
 export type TitlePage = components["schemas"]["TitleListBody"];
 export type TitleRow = components["schemas"]["PayableData"];

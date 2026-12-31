@@ -19,9 +19,11 @@ import {
   purchaseWithholdingKeys,
   titleKeys,
   waitingForNoteKeys,
+  withholdingGuideKeys,
   withholdingTaxKeys,
   type GuidesWaitingForNoteParams,
   type PurchaseWithholdingListParams,
+  type WithholdingGuideListParams,
   type WithholdingTaxListParams,
 } from "./keys";
 
@@ -33,6 +35,8 @@ export type WithholdingTaxUpdate = components["schemas"]["WithholdingTaxUpdateBo
 export type WithheldAmount = components["schemas"]["WithheldAmountData"];
 export type WithheldAmountPage = components["schemas"]["WithheldAmountListBody"];
 export type WithheldTotal = components["schemas"]["WithheldTotalData"];
+export type WithholdingGuide = components["schemas"]["WithholdingGuideData"];
+export type WithholdingGuideTotals = components["schemas"]["WithholdingGuideListMeta"];
 export type GuideWaitingForNote = components["schemas"]["GuideWaitingForNoteData"];
 export type PurchaseWaitingForNote = components["schemas"]["PurchaseWaitingForNoteData"];
 export type ProducerWithholdings = components["schemas"]["ProducerWithholdingsData"];
@@ -142,6 +146,15 @@ export function usePurchaseWithholdings(
   { enabled = true }: { enabled?: boolean } = {},
 ) {
   return useQuery({ ...purchaseWithholdingListQueryOptions(params), placeholderData: keepPreviousData, enabled });
+}
+
+export function useWithholdingGuides(params: WithholdingGuideListParams) {
+  return useQuery({
+    queryKey: withholdingGuideKeys.list(params),
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/purchase-withholdings/guides", { params: { query: params }, signal })),
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useGuidesWaitingForNote(params: GuidesWaitingForNoteParams) {

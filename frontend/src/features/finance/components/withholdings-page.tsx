@@ -49,6 +49,7 @@ import {
   type TaxMonthNotice,
 } from "../lib/withholdings";
 import { TitleBadges, WithholdingStatusBadge } from "./finance-badges";
+import { PeriodGuides } from "./period-guides";
 import { FilteredEmpty } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -151,12 +152,18 @@ function MonthGuide({
 }) {
   const canRead = useCan("title:read");
   const competence = competenceText(row.competence);
+  const number = row.title_number ?? 1;
   const sentence =
     row.due_on === null ? (
       <span className="whitespace-nowrap">{competence}</span>
     ) : (
       <>
         <span className="whitespace-nowrap">{`${competence} ·`}</span>{" "}
+        {number > 1 ? (
+          <>
+            <span className="whitespace-nowrap">{`guia ${number} ·`}</span>{" "}
+          </>
+        ) : null}
         <span className="whitespace-nowrap">
           {"vence "}
           <DateTime value={row.due_on} format="date" />
@@ -164,7 +171,7 @@ function MonthGuide({
       </>
     );
   const overdue =
-    row.title_status !== null && row.title_status !== "settled" && row.due_on !== null && row.due_on < today;
+    (row.title_status === "open" || row.title_status === "partial") && row.due_on !== null && row.due_on < today;
   return (
     <span className="flex flex-col items-start gap-1">
       <span className={phone ? "flex flex-wrap items-center gap-x-2 gap-y-1" : "flex flex-col items-start gap-1"}>
@@ -180,7 +187,12 @@ function MonthGuide({
           <span className="inline-flex flex-wrap items-center gap-x-1">{sentence}</span>
         )}
         {row.title_id !== null && row.title_status ? (
-          <TitleBadges status={row.title_status} overdue={overdue} kind="payable" />
+          <TitleBadges
+            status={row.title_status}
+            overdue={overdue}
+            difference={row.title_difference}
+            kind="payable"
+          />
         ) : null}
       </span>
       {notice ? <PendingMark notice={notice} phone={phone} /> : null}
@@ -315,13 +327,14 @@ function WithholdingsList() {
   const period = usePeriodParams({ defaultPreset: DEFAULT_PERIOD });
   const [today] = useState(() => todayInBrasilia());
   const [announce, setAnnounce] = useState(false);
-  const range = periodDateParams(period.value, today);
+  const { from = today, to = today } = periodDateParams(period.value, today);
+  const ofTax = filters.imposto ? { tax_id: filters.imposto } : {};
   const withholdings = usePurchaseWithholdings({
     ...pagination.apiParams,
-    from: range.from ?? today,
-    to: range.to ?? today,
+    from,
+    to,
     period: filters.por === "compra" ? "purchased_on" : "competence",
-    ...(filters.imposto ? { tax_id: filters.imposto } : {}),
+    ...ofTax,
     ...(filters.produtor ? { producer_id: filters.produtor } : {}),
     ...(filters.situacao ? { status: filters.situacao } : {}),
   });
@@ -568,6 +581,12 @@ function WithholdingsList() {
         {status}
       </p>
       <div className="mb-4 flex min-w-0 flex-col gap-3">{filterArea}</div>
+      {canReadTitles && filters.por !== "compra" ? (
+        <PeriodGuides
+          params={{ from, to, ...ofTax }}
+          listFiltered={filters.produtor !== null || filters.situacao !== null}
+        />
+      ) : null}
       {withholdings.isPending && !data ? <TotalsSkeleton /> : <TotalsBlock totals={totals} isDesktop={isDesktop} />}
       <DataTable<WithheldAmount>
         caption={WITHHOLDINGS_TEXTS.caption}

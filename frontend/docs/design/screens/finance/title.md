@@ -101,8 +101,9 @@ These notices come with the origins that grow, with a payment to an employee, an
 |---|---|---|
 | A broker's conta | `origin` is `brokerage` | "Esta conta soma as comissões do corretor neste contrato. Ela cresce a cada entrega do contrato e diminui se uma entrega for desfeita." and, for a member with `commission:read`, the link "Ver as comissões" (goes to `/financeiro/comissoes?corretagem={origin_id}&periodo=todos`). Then "A data desta conta vem do contrato." (FIN-08) with the link "Ver o contrato" (`/comercial/contratos/{contract_id}`), for a member with `commission:read` and `contract:read`: the conta does not carry its contract, so the page reads one commission (`GET /commissions?brokerage_id={origin_id}&per_page=1`) to find it. Without a permission, or when that reading fails, the sentence stays without the link |
 | Any other generated conta (FIN-09) | `origin` is none of `manual`, `brokerage`, `monthly_withholding`, `employee_payment`, and the operation is neither undone nor canceled (those have the notices above) | "Esta conta foi criada por {uma compra}. Para tirar, desfaça a operação." (between companies: "um acerto entre companhias", "um reembolso entre companhias") and, for a member who can open the origin (the same permission as "Origem"), the link "Ver a {compra}"; for a fixação it goes to the contract. Without the permission the text shows without the link |
-| A month's withheld tax | `origin` is `monthly_withholding` | "Esta é a guia do mês: ela soma o imposto retido nas compras do mês. Cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve." and, for a member with `purchase:read`, the link "Ver os impostos retidos" (goes to `/financeiro/impostos-retidos`). A line adds: "O vencimento pode ser mudado à mão enquanto não houver baixa." |
+| A month's withheld tax | `origin` is `monthly_withholding` | "Esta é a guia do mês: ela soma o imposto retido nas compras do mês. Cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve." and, for a member with `purchase:read`, the link "Ver os impostos retidos" (goes to `/financeiro/impostos-retidos`). A line adds: "O vencimento pode ser mudado à mão enquanto não houver baixa." The two texts change with what is switched on, and an Estornada guide has its own: `guides-history.md`, section 5 |
 | Purchases of that guide without the producer's note | `waiting_for_note` has at least one | "3 compras desta guia estão à espera de nota (R$ 586,80). Confira antes de pagar." and, for a member with `purchase:read`, "Ver as compras"; a `warning`, described in `missing-notes.md`, section 2 |
+| What that guide has a mais | `difference_amount` is above 0 | "R$ 163,00 desta guia são de compras desfeitas ou que deixaram de reter o imposto depois do pagamento. O sistema não cria crédito nem desconta de outra guia: confira com o contador."; a `warning`, described in `guides-history.md`, section 5 |
 | A payment to an employee | `origin` is `employee_payment` | "Esta conta é de um pagamento a funcionário. O valor não muda: para corrigir, cancele o pagamento e registre de novo. O vencimento pode ser mudado enquanto não houver baixa." and, for a member with `employee_payment:read`, the link "Ver o pagamento a funcionário" (goes to `/financeiro/pagamentos-a-funcionarios/{origin_id}`). Without that permission the notice has the first three sentences only. Who can't cancel the payment and register it again reads "… para corrigir, peça a quem pode cancelar o pagamento e registrar de novo. …" |
 
 ## Content
@@ -116,10 +117,12 @@ These notices come with the origins that grow, with a payment to an employee, an
 | Origem | "Manual" (plain text), or the kind of origin as a link: "Compra de grão" → `/comercial/compras/{origin_id}`; "Venda" → `/comercial/vendas/{origin_id}`; "Venda" for `sale_allocation` too (#121: the conta of one contract's part of a sale; its `origin_id` is the allocation's, so the link uses the sale's id the API answers with it, `origin_sale_id`, requested; plain text until it exists), and the row adds "· contrato {número}" taken from the conta's description; "Retirada" → `/comercial/retiradas/{origin_id}`; "Frete" → `/financeiro/fretes/{origin_id}`; "Compra de insumos" → `/financeiro/compras-de-insumos/{origin_id}`; "Comissão de corretagem" (`brokerage`) → `/financeiro/comissoes?corretagem={origin_id}&periodo=todos` (with `commission:read`); "Imposto retido" (`monthly_withholding`) is **plain text**: a month of a tax has no page of its own, and the notice above leads to the list. "Pagamento a funcionário" (`employee_payment`) → `/financeiro/pagamentos-a-funcionarios/{origin_id}`, with `employee_payment:read` (plain text without it). The API gives the kind and the id and no label or date, so the cell has no "de 14/10/2026". **"Fixação"** is a link to the contract: its `origin_id` is the fixação's, so the page reads `GET /fixations/{origin_id}` (needs `fixation:read`) once and links `/comercial/contratos/{contract_id}`; while that read loads, or without `fixation:read` or `contract:read`, it is plain text. Plain text, too, when the member may not read the target | `origin`, `origin_id` |
 | Pedido de compra | only when the conta is the expense of a purchase request (a manual payable; slice 2 of `purchase-requests-and-quotes.md`): "Pedido 012/2026" as a link to `/comercial/compras/pedidos/{purchase_request_id}` (with `purchase_request:read`; plain text otherwise); "Pedido não encontrado" when `purchase_request_number` is `null` and the id is not. Under it, in `text-muted-foreground`: "Esta conta é a despesa do pedido. Se ela for removida, o pedido volta para «Falta lançar»." | `purchase_request_id`, `purchase_request_number` |
 | Pago em nome do sócio | (#128 S0) only when `shareholder_mark` is not `null` (the API fills it only for the owner or `shareholder_account:read`): "{partner_name}, desde {dd/MM/yyyy}", with the link "Ver a posição" (`/financeiro/posicao-de-socios/{partner_id}`, with `shareholder_account:read`) and the button "Desmarcar" (`outline`, `sm`; name "Desmarcar a conta {descrição}") for whoever may mark. The conta's amount, category, payee, baixas and the reports do not change | `shareholder_mark` (`id`, `partner_id`, `partner_name`, `marked_at`) |
-| Total | `Money` | `amount` |
+| Total | `Money`; "Valor original" on a month's guide with an estorno or a difference | `amount` |
+| Estornado | only when `reversed_amount` is above 0, or on a guide with a difference: `Money`, what the estornos took back | `reversed_amount` |
 | Pago (or Recebido) | `Money`: the money settled, **never reduced** by a Não cobrado | `settled_amount` |
 | Não cobrado (a payable: Perdoado pelo credor) | only when `not_charged_amount` is above 0 (#140), between "Pago" and "Em aberto": `Money`, a link to the section "Não cobrado" | `not_charged_amount` |
-| Em aberto | `Money` | `open_amount` |
+| Em aberto | `Money`; "A pagar" on a month's guide with an estorno or a difference | `open_amount` |
+| A mais | only on a month's guide with a difference (`guides-history.md`): `Money` | `difference_amount` |
 
 ### Como pagar (a conta a pagar only)
 
@@ -151,15 +154,16 @@ Phone (360 px): the pairs stack and each "Copiar" is a full-width 44 px button u
 | Nº | the number | right | `installments[].number` |
 | Vencimento | date; in `text-destructive` when overdue | right, `tabular-nums` | `due_on` |
 | Valor | `Money` | right | `amount` |
+| Estornado | drawn only when a parcela has it; `Money`, "R$ 0,00" when none | right | `reversed` |
 | Recebido/Pago (the column's text, both kinds) | `Money`: the money only | right | `settled_money` (not `settled`, which also holds the Não cobrado) |
 | Não cobrado (a payable: Perdoado) | #140: drawn only when the conta's `not_charged_amount` is above 0; `Money`, "R$ 0,00" when none | right | `not_charged` |
 | Em aberto | `Money` | right | `open` |
-| Situação | the situation badge of the parcela and the mark Vencida; a parcela closed only by Não cobrado shows "Não cobrado" ("Perdoado pelo credor") | left | `status` (`open`, `partial`, `settled`), `overdue`, with `settled_money` and `not_charged` to choose the word |
+| Situação | the situation badge of the parcela and the mark Vencida; a parcela closed only by Não cobrado shows "Não cobrado" ("Perdoado pelo credor") | left | `status` (`open`, `partial`, `settled`, `reversed`), `overdue`, with `settled_money` and `not_charged` to choose the word |
 | (Ações) | "Dar baixa" (`outline`, `sm`) on a parcela not settled, with `settlement:create`; its name carries the number ("Dar baixa na parcela 2") | right | — |
 
 ### Baixas
 
-One row per baixa not removed, in the order the API sends (`settlements` of `GET /titles/{id}`: by date), **leaving out every row with `not_charged: true`** (a Não cobrado is not a baixa: its own section lists it). A baixa that was estornada is not in the table: it is in "Baixas estornadas", below. With none, the section shows the line "Nenhuma baixa nesta conta." in `text-muted-foreground` instead of an empty table.
+One row per baixa not removed, in the order the API sends (`settlements` of `GET /titles/{id}`: by date), **leaving out every row with `not_charged: true`** (a Não cobrado is not a baixa: its own section lists it) and every estorno of the conta (a row with `reversal`: "Estornos" lists it). While the API doesn't send `reversals`, an estorno stays here, as the line that undid the conta. A baixa that was estornada is not in the table: it is in "Baixas estornadas", below. With none, the section shows the line "Nenhuma baixa nesta conta." in `text-muted-foreground` instead of an empty table.
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
@@ -183,6 +187,10 @@ Under the table: "O que sai da conta é o valor, mais juros e multa, menos o des
 **Baixa nas duas companhias (SOC-22):** a baixa with `both_sides` reads "Baixada também na {companhia}", has no "Corrigir", and its estorno undoes both companies: `settle-both-sides.md`.
 
 **Troca por insumos (barter, #60 slice 1):** a baixa of kind "Compensado na troca" in this table, and its estorno is specified in `contract-barter.md`.
+
+### Estornos (#155, AC-36)
+
+After "Baixas", only on a conta the API sends `reversals` of: what undoing its operation (a canceled sale, a purchase that left the month's guide) took back, oldest first. Columns: Data, Valor, Motivo (as the API writes it), Quem ("Sistema" when no person did it) and, on a month's guide, Compra. No action on any row. All of it: `guides-history.md`, section 5.
 
 ### Não cobrado (#140)
 
@@ -208,7 +216,7 @@ A `ConfirmDialog` (`simple`, with a required reason; user, 2026-12-29). Describe
 | Dar baixa | opens the dialog | see `settlement-dialog.md` |
 | Estornar | the confirmation | `DELETE /settlements/{id}` (`finance_settlement_remove`) |
 | Corrigir a baixa | reverses with a reason and opens the new baixa filled; the URL's `?baixa={settlement_id}` starts it on load | see `settlement-edit-dialog.md` |
-| Editar | goes to the form | none |
+| Editar | goes to the form; not on an Estornada guide of a month | none |
 | Remover | `simple` `ConfirmDialog` as in `titles.md`; success: toast "Conta removida." and back to the list | `DELETE /titles/{id}` |
 | Desmarcar | `UnmarkBillDialog`, reason required | `POST /shareholder-bill-marks/{id}/unmark` (`finance_shareholder_bill_mark_unmark`) |
 | Ver a origem; Ver o histórico | navigate | none |
@@ -219,10 +227,10 @@ As built (flat names, Q34):
 
 | Part | Fields |
 |---|---|
-| Conta | `id`, `kind` (`payable` or `receivable`), `description`, `partner_id`, `partner_name`, `category_id`, `category_name`, `category_system_key`, `purchase_request_id`, `purchase_request_number`, `origin` (`manual`, `purchase`, `sale`, `sale_allocation` (#121), `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`), `origin_id`, `origin_status` (the operation's situation, `null` for a manual conta), `amount`, `settled_amount`, `open_amount`, `status`, `overdue`, `has_settlements`, `next_due_on`, `version`, `installments`, `settlements`, `created_at`, `deleted_at` |
+| Conta | `id`, `kind` (`payable` or `receivable`), `description`, `partner_id`, `partner_name`, `category_id`, `category_name`, `category_system_key`, `purchase_request_id`, `purchase_request_number`, `origin` (`manual`, `purchase`, `sale`, `sale_allocation` (#121), `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`), `origin_id`, `origin_status` (the operation's situation, `null` for a manual conta), `amount`, `settled_amount`, `reversed_amount`, `open_amount`, `status`, `overdue`, `has_settlements`, `next_due_on`, `version`, `installments`, `settlements`, `reversals` (absent without one), `created_at`, `deleted_at`; on a month's guide, `difference_amount`, `guide_reversal_active` and `second_guide_active` |
 | Payment account (the partner's principal) | `partner_payment_account`: the method, `pix` (`key_type`, `key`) or `bank_account` (`bank_code`, `branch`, `number`, `kind`), `holder` (`name`, `document`), `notes`; `null` without the permission or without an account. Only on `GET /titles/{id}`, never in the list |
 | Sócio's mark (#128 S0) | `shareholder_mark`: `{ id, partner_id, partner_name, marked_at }` or `null`; `null` also for a member without `shareholder_account:read`. Never in the list |
-| Parcela | `number`, `due_on`, `amount`, `settled`, `open`, `status`, `overdue` |
+| Parcela | `number`, `due_on`, `amount`, `settled`, `reversed`, `open`, `status`, `overdue` |
 | Baixa | `id`, `title_id`, `installment_number`, `account_id`, `account_name`, `amount`, `interest`, `discount`, `net`, `settled_on`, `created_at`, `deleted_at` |
 
 ## States and texts
@@ -246,7 +254,7 @@ As built (flat names, Q34):
 
 ## Accessibility
 
-- `h1` is the description (`<title>` "{descrição} · {APP_NAME}"); "A conta", "Parcelas", and "Baixas" are `h2`; the pairs are `dl`; the tables are real, with hidden `caption`s ("Parcelas da conta", "Baixas da conta").
+- `h1` is the description (`<title>` "{descrição} · {APP_NAME}"); "A conta", "Parcelas", "Baixas", and "Estornos" are `h2`; the pairs are `dl`; the tables are real, with hidden `caption`s ("Parcelas da conta", "Baixas da conta", "Estornos da conta").
 - The situation and the mark are words with icons; the due date in red is never the only signal.
 - Focus after a baixa goes to the parcelas table's heading; after an estorno, to the baixas heading.
 - Every row button names its parcela or its baixa.

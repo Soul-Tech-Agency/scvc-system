@@ -201,7 +201,7 @@ jobs:
       - name: Playwright (real-backend specs, desktop, this shard)
         working-directory: frontend
         env:
-          FILES: 'e2e/real-backend-money-gaps'
+          FILES: 'e2e/real-backend-new-release-2'
           OPTIONS: ${{ matrix.options }}
           E2E_PORT: "3100"
           E2E_ORIGIN: ${{ env.WEB_ORIGIN }}

@@ -373,3 +373,142 @@ test("shows the day of absence in last month's difference and closes the month w
   await page.getByRole("button", { name: "Mais ações", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: /^Registrar ausência/ })).toBeDisabled();
 });
+
+async function atBothWidths(page: Page, name: string, check: () => Promise<void>): Promise<void> {
+  for (const [width, height] of [[1280, 720], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await check();
+    await checkAccessible(page);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await picture(page, `${name}-${width}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+}
+
+const shown = (page: Page, row: string, text: string) =>
+  page.locator("tr, li").filter({ hasText: row }).getByText(text).filter({ visible: true }).first();
+
+test("shows what a paid guide holds of a purchase undone after the payment", async ({ page }) => {
+  test.setTimeout(240_000);
+  const world = await newWorld(page, "a-mais");
+  const government = await withholding(world);
+  const line = await producerGrain(world, sacks(200));
+  await api(world, "post", "/board-prices", { product_id: line.product_id, price_per_sack: 12_000 });
+  const purchase = await bought(world, { ...line, quantity: sacks(200), spot_price: {} });
+  const guides = () => titles(world, `kind=payable&partner_id=${government}`);
+  await expect.poll(async () => (await guides()).map((row) => row.amount), { timeout: 30_000 }).toEqual([39_120]);
+  const [guide] = await guides();
+  const till = await api<{ id: string }>(world, "post", "/accounts", {
+    name: "Caixa E2E",
+    kind: "cash",
+    opening_balance: 1_000_000,
+    opening_on: dayInBrasilia(-1),
+  });
+  await api(world, "post", "/settlements", {
+    title_id: guide.id,
+    installment_number: 1,
+    account_id: till.id,
+    amount: 39_120,
+    settled_on: dayInBrasilia(),
+  });
+  const { description } = await api<{ description: string }>(world, "get", `/titles/${guide.id}`);
+
+  await undoPurchase(page, world, purchase);
+
+  await expect
+    .poll(
+      () => api<{ difference_amount: number | null }>(world, "get", `/titles/${guide.id}`),
+      { timeout: 30_000 },
+    )
+    .toMatchObject({ status: "settled", amount: 39_120, difference_amount: 39_120 });
+
+  const month = monthsAgo(0);
+  const [year, number] = month.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  await open(page, `/financeiro/impostos-retidos?periodo=personalizado&de=${month}-01&ate=${month}-${lastDay}`);
+  await atBothWidths(page, "guias-01-impostos-retidos", async () => {
+    const block = page.getByRole("region", { name: "Guias do período" });
+    await expect(block.getByText("R$ 391,20 a mais")).toBeVisible();
+    await expect(shown(page, "Produtor E2E", "R$ 391,20 a mais")).toBeVisible();
+  });
+
+  await open(page, "/financeiro/contas-a-pagar?situacao=settled");
+  await atBothWidths(page, "guias-02-contas-a-pagar", async () => {
+    await expect(shown(page, description, "R$ 391,20 a mais")).toBeVisible();
+  });
+
+  await open(page, `/financeiro/contas-a-pagar/${guide.id}`);
+  await atBothWidths(page, "guias-03-conta-a-mais", async () => {
+    await expect(
+      page.getByRole("status").filter({ hasText: "desta guia são de compras desfeitas" }),
+    ).toContainText("R$ 391,20 desta guia");
+    await expect(page.getByText("R$ 391,20 a mais").filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Estornos" })).toHaveCount(0);
+  });
+});
+
+test("shows the reversal of a canceled sale on its bill, with the reason and who", async ({ page }) => {
+  test.setTimeout(240_000);
+  const world = await newWorld(page, "estornos");
+  const soy = await grain(world);
+  const buyer = await newPartner(world, "Compradora E2E", "customer");
+  const line = { product_id: soy.productId, harvest_id: soy.harvestId };
+  await api(world, "post", "/movements", { kind: "entry", lines: [{ ...line, quantity: sacks(1000) }] });
+  await api(world, "post", "/movements", {
+    kind: "exit",
+    counterparty_id: buyer.id,
+    lines: [{ ...line, quantity: sacks(100) }],
+  });
+  const sales = () => api<{ id: string }[]>(world, "get", `/sales?buyer_id=${buyer.id}`);
+  await expect.poll(async () => (await sales()).length, { timeout: 30_000 }).toBe(1);
+  const [{ id: saleId }] = await sales();
+  const contract = await api<{ id: string }>(world, "post", "/contracts", {
+    kind: "sale",
+    partner_id: buyer.id,
+    product_id: soy.productId,
+    harvest_id: soy.harvestId,
+    quantity: sacks(60),
+    pricing: "fixed",
+    price_per_sack: 13_000,
+    payment_modality: "on_delivery",
+    delivery_from: dayInBrasilia(-20),
+    delivery_until: dayInBrasilia(60),
+  });
+  const { version } = await api<{ version: number }>(world, "get", `/sales/${saleId}`);
+  await api(world, "put", `/sales/${saleId}/allocations`, {
+    version,
+    allocations: [{ contract_id: contract.id, quantity: sacks(60) }],
+  });
+  const receivables = () => titles(world, `kind=receivable&partner_id=${buyer.id}`);
+  await expect.poll(async () => (await receivables()).map((row) => row.amount), { timeout: 30_000 }).toEqual([780_000]);
+  const [bill] = await receivables();
+
+  await open(page, `/comercial/vendas/${saleId}`);
+  await page.getByRole("button", { name: "Mais ações" }).click();
+  await page.getByRole("menuitem", { name: "Cancelar venda" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cancelar esta venda?" });
+  await dialog.getByRole("radio", { name: "Doação" }).check();
+  await dialog.getByRole("textbox", { name: "Motivo" }).fill("Festa da comunidade");
+  await checkAccessible(page);
+  await dialog.getByRole("button", { name: "Cancelar venda", exact: true }).click();
+  await expect(page.getByText("Venda cancelada.").first()).toBeVisible();
+  await expect.poll(async () => (await title(world, bill.id)).status, { timeout: 30_000 }).toBe("reversed");
+
+  await open(page, `/financeiro/contas-a-receber/${bill.id}`);
+  await atBothWidths(page, "estornos-01-conta", async () => {
+    const reversals = page.getByRole("region", { name: "Estornos" });
+    await expect(reversals.getByText("Venda cancelada", { exact: true })).toBeVisible();
+    await expect(reversals.getByText("Pessoa de Teste")).toBeVisible();
+    await expect(reversals.getByText("R$ 7.800,00")).toBeVisible();
+    await expect(page.getByText("Estornada", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByText("Nenhuma baixa nesta conta.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(Estornar|Corrigir|Dar baixa)/ })).toHaveCount(0);
+  });
+
+  await open(page, "/financeiro/contas-a-receber?situacao=reversed");
+  await atBothWidths(page, "estornos-02-contas-a-receber", async () => {
+    await expect(shown(page, "Compradora E2E", "Estornado R$ 7.800,00")).toBeVisible();
+  });
+});

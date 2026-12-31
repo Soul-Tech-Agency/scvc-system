@@ -15,14 +15,17 @@ describe("request labels", () => {
   it("names the methods and keeps other verbs as they came", () => {
     expect(methodWord("GET")).toBe("Consulta");
     expect(methodWord("post")).toBe("Envio");
-    expect(methodWord("PUT")).toBe("PUT");
+    expect(methodWord("PUT")).toBe("Substituição");
+    expect(methodWord("HEAD")).toBe("HEAD");
     expect(methodType("PATCH")).toBe("Alteração (PATCH)");
+    expect(methodType("put")).toBe("Substituição (PUT)");
     expect(methodType("DELETE")).toBe("Remoção (DELETE)");
     expect(requestTitle("GET", "/partners")).toBe("Consulta de /partners");
     expect(METHOD_OPTIONS.map((option) => option.label)).toEqual([
       "Consulta (GET)",
       "Envio (POST)",
       "Alteração (PATCH)",
+      "Substituição (PUT)",
       "Remoção (DELETE)",
     ]);
   });
@@ -33,6 +36,8 @@ describe("request labels", () => {
     expect(statusLook(500)).toMatchObject({ variant: "destructive", label: "Com erro 500" });
     expect(statusLook(302)).toMatchObject({ variant: "outline", label: "Código 302" });
     expect(statusText(200)).toBe("Concluída (200)");
+    expect(statusText(204)).toBe("Concluída sem retorno (204)");
+    expect(statusText(503)).toBe("Sistema ocupado (503)");
     expect(statusText(403)).toBe("Sem permissão (403)");
     expect(statusText(418)).toBe("Recusada (418)");
     expect(statusText(302)).toBe("Código 302");
@@ -40,6 +45,7 @@ describe("request labels", () => {
       "Concluída (200)",
       "Criada (201)",
       "Aceita (202)",
+      "Concluída sem retorno (204)",
       "Pedido inválido (400)",
       "Sem login (401)",
       "Sem permissão (403)",
@@ -49,6 +55,7 @@ describe("request labels", () => {
       "Muitas tentativas (429)",
       "Erro interno (500)",
       "Serviço externo (502)",
+      "Sistema ocupado (503)",
     ]);
   });
 
