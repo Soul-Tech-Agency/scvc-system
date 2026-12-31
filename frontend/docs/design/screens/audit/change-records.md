@@ -311,7 +311,7 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `farming.application.apply_stock_result` | Resposta do estoque à aplicação |
 | `<module>.company_purged`, `<module>.partner_purged`, `<module>.product_purged` (a subscriber that erased or unlinked data) | one name per module: "Apagamento dos dados do estoque", "Dados do parceiro apagados dos tickets" |
 
-Every action, kind of record, and saved field of every module has a name. `features/audit/lib/server-names.test.ts` reads the modules' Rust files to keep it so: a new one without a name fails there, and the message says the file where the name goes. It leaves out what no company's history shows (signing in, a person's own account, clean-ups, the purge of a company). It can't see the codes inside a value: those are added by hand (`change-record.md`, "Codes in words").
+Every action, kind of record, and saved field of every module has a name. `features/audit/lib/server-names.test.ts` reads the Rust files that write the history (the use cases and services of each module, and what `infra/` and `app/` write) to keep it so: a new one without a name fails there, and the message says the file where the name goes. It leaves out what no company's history shows (signing in, a person's own account, clean-ups, the purge of a company). It can't see the codes inside a value: those are added by hand (`change-record.md`, "Codes in words").
 
 ## Columns
 

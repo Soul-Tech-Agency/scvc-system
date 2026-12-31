@@ -4,6 +4,7 @@ import { metricName } from "@/features/dashboard/lib/metrics";
 import { CHART_TITLES } from "@/features/dashboard/lib/texts";
 
 import {
+  FIELD_LABELS,
   VALUE_LABELS,
   diffRows,
   fieldDisplay,
@@ -131,7 +132,13 @@ describe("audit fields", () => {
     expect(fieldLabelText(["brokerage", "rate", "value"])).toBe("Corretagem · Comissão · Valor");
   });
 
-  it("shows a percentage saved in hundredths as a percentage, never as money", () => {
+  it("says (kg) in the name of every weight saved in kilograms", () => {
+    const weights = Object.entries(FIELD_LABELS).filter(([key]) => key.endsWith("weight_kg"));
+    expect(weights).toContainEqual(["net_weight_kg", "Peso líquido (kg)"]);
+    expect(weights.filter(([, label]) => !label.endsWith(" (kg)"))).toEqual([]);
+  });
+
+  it("shows a percentage saved in hundredths, or as text, as a percentage, never as money", () => {
     const [kind, percentage] = flattenState({ rate: { kind: "percentage", value: 150 } });
     expect(fieldDisplay(kind.path, kind.value)).toEqual({ type: "text", text: "Percentual" });
     expect(fieldDisplay(percentage.path, percentage.value)).toEqual({ type: "text", text: "1,50%" });
@@ -139,7 +146,8 @@ describe("audit fields", () => {
     expect(fieldDisplay(perSack.path, perSack.value)).toEqual({ type: "money", cents: 150 });
     expect(flattenState({ rate: { kind: "percentage", value: "[restricted]" } })[1].value).toBe("[restricted]");
     expect(fieldDisplay(["rate"], 163)).toEqual({ type: "text", text: "1,63%" });
-    expect(fieldDisplay(["rate"], "18.00")).toEqual({ type: "text", text: "18.00" });
+    expect(fieldDisplay(["periods", 0, "lines", 1, "rate"], "11.00")).toEqual({ type: "text", text: "11,00%" });
+    expect(fieldDisplay(["rate"], "a combinar")).toEqual({ type: "text", text: "a combinar" });
     expect(fieldDisplay(["payment", "rate"], 8_000)).toEqual({ type: "money", cents: 8_000 });
     expect(fieldDisplay(["lines", 0, "share"], 10_000)).toEqual({ type: "text", text: "100,00%" });
     expect(fieldDisplay(["fap_factor"], 10_500)).toEqual({ type: "text", text: "1,0500" });
@@ -164,7 +172,7 @@ describe("audit fields", () => {
     });
     expect(fieldDisplay(["scale_change", "fields"], ["gross_weight_kg", "participants.producer"])).toEqual({
       type: "text",
-      text: "Peso bruto, Produtor",
+      text: "Peso bruto (kg), Produtor",
     });
   });
 
@@ -172,6 +180,8 @@ describe("audit fields", () => {
     expect(fieldDisplay(["status"], "awaiting_approval")).toEqual({ type: "text", text: "Aguardando aprovação" });
     expect(fieldDisplay(["stock_status"], "rejected")).toEqual({ type: "text", text: "Recusado pelo estoque" });
     expect(fieldDisplay(["issue", "status"], "rejected")).toEqual({ type: "text", text: "Rejeitada" });
+    expect(fieldDisplay(["entry", "kind"], "charge")).toEqual({ type: "text", text: "Encargo" });
+    expect(fieldDisplay(["kind"], "charge")).toEqual({ type: "text", text: "Cobrança" });
     expect(fieldDisplay(["crop"], "soybean")).toEqual({ type: "text", text: "Soja" });
     expect(fieldDisplay(["method"], "bank_account")).toEqual({ type: "text", text: "Conta bancária (TED)" });
   });
