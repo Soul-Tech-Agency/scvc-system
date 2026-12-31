@@ -838,6 +838,9 @@ mod tests {
         let mut request = bench.world.request();
         request.external_id = "9002".to_string();
         let next = bench.world.import_request(request).await;
+        bench.world.store.update_ticket(next.id(), |ticket| {
+            ticket.record_posted(Uuid::now_v7(), None);
+        });
         bench.world.detect_open_removal(next.id());
         let last_tried = LastTried::default();
         let run = async || {

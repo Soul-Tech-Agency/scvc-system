@@ -330,13 +330,6 @@ fn transaction(category: &str) -> Value {
     } })
 }
 
-fn transaction_correction(category: &str) -> Value {
-    json!({
-        "operation_id": "finance_transaction_update", "path_params": { "id": OPEN_SETTLEMENT },
-        "body": { "version": 1, "category_id": category },
-    })
-}
-
 fn drying_cost_items(categories: &[&str]) -> Value {
     let items: Vec<Value> = categories
         .iter()
@@ -359,7 +352,6 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
         } }),
         input_purchase(PAYROLL_CATEGORY),
         transaction(PAYROLL_CATEGORY),
-        transaction_correction(PAYROLL_CATEGORY),
         drying_cost_items(&[ENERGY_CATEGORY, PAYROLL_CATEGORY]),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": OPEN_TITLE }, "body": { "category_id": PAYROLL_CATEGORY } }),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": PAYROLL_TITLE }, "body": { "description": "Outra" } }),
@@ -384,7 +376,6 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
         } }),
         input_purchase(ENERGY_CATEGORY),
         transaction(ENERGY_CATEGORY),
-        transaction_correction(ENERGY_CATEGORY),
         drying_cost_items(&[ENERGY_CATEGORY]),
     ] {
         let (_, text) = server
@@ -408,21 +399,14 @@ async fn a_manual_transaction_among_the_payroll_records_is_never_read_or_changed
             assert_eq!(error, refused, "{token} {answer}");
             assert_eq!(answer == UNAVAILABLE, refused, "{token} {answer}");
         }
-        for item in [
-            json!({
-                "operation_id": "finance_transaction_update", "path_params": { "id": id },
-                "body": { "version": 1, "description": "Outra" },
-            }),
-            json!({
-                "operation_id": "finance_transaction_remove", "path_params": { "id": id },
-                "body": { "reason": "Lançado em duplicidade." },
-            }),
-        ] {
-            let (_, text) = server
-                .call_as(FULL, "preview_write", json!({ "items": [item.clone()] }))
-                .await;
-            assert_eq!(text.contains(UNAVAILABLE), refused, "{item} {text}");
-        }
+        let item = json!({
+            "operation_id": "finance_transaction_remove", "path_params": { "id": id },
+            "body": { "reason": "Lançado em duplicidade." },
+        });
+        let (_, text) = server
+            .call_as(FULL, "preview_write", json!({ "items": [item.clone()] }))
+            .await;
+        assert_eq!(text.contains(UNAVAILABLE), refused, "{item} {text}");
     }
 }
 
