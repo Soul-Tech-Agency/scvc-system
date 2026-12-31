@@ -98,6 +98,39 @@ describe("the notice of a ticket that left a balance negative", () => {
     ]);
   });
 
+  it("offers the transfer that covers what is missing today, not what the ticket left", async () => {
+    serveBalanceNow(-1_000_000);
+    const ticket = load();
+    show(ticket);
+
+    const notice = await findNotice(PRODUCER_TITLE);
+    const address = `produto=${ticket.product?.product_id}&destino=${ticket.participants[0]?.partner_id}&safra=${HARVEST_ID}`;
+    await waitFor(() =>
+      expect(within(notice).getByRole("link", { name: "Registrar transferência" })).toHaveAttribute(
+        "href",
+        `/estoque/movimentos/novo?tipo=transfer&${address}&quantidade=1000000`,
+      ),
+    );
+  });
+
+  it("leaves the quantity out of the transfer when today's balance isn't known, and offers it only to who may", async () => {
+    const ticket = load({
+      participants: [own],
+      stock_negative_balance: { harvest_id: null, harvest_name: null, quantity_kg: null },
+    });
+    const allowed = show(ticket, { membership: restrictedTo("ticket:read", "movement:create") });
+    expect(
+      within(await findNotice(COMPANY_TITLE)).getByRole("link", { name: "Registrar transferência" }),
+    ).toHaveAttribute(
+      "href",
+      `/estoque/movimentos/novo?tipo=transfer&produto=${ticket.product?.product_id}&destino=companhia&safra=sem-safra`,
+    );
+    allowed.unmount();
+
+    show(ticket, { membership: restrictedTo("ticket:read", "stock_entry_exit:create") });
+    expect(within(await findNotice(COMPANY_TITLE)).queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("speaks of the company's own stock, and of a purchase only where grain is bought", async () => {
     const queries = serveBalanceNow(-2_540_500);
     const ticket = load({

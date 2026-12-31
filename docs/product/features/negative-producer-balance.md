@@ -149,7 +149,7 @@ Where: **Estoque › Saldos** (`/estoque`, the balances screen). Who: whoever ca
 | # | Slice | Contents | State |
 |---|---|---|---|
 | **H1** | **Hotfix: the rule + the Estoque warning + texts** | backend: AC-4, AC-4a, AC-4b, AC-4c (and the DB constraint the Architect names: it only widens, no data changes); frontend: AC-18 to AC-21 on Estoque › Saldos, AC-24 and the texts table on the ticket | **ready** on the defaults |
-| H2 | Ticket warning (AC-5), every product (the home card AC-7 was removed on 2026-11-26) | after H1 | ticket warning built 2026-12-31 |
+| H2 | Ticket warning (AC-5), every product (the home card AC-7 was removed on 2026-11-26) | after H1 | ticket warning built 2026-12-31, with the shortcut to the transfer that covers the balance (AC-8), also on the row of Estoque › Saldos |
 | H3 | Automatic re-send of the tickets already refused (AC-23) | after H1; q4 | ready on the default; may ship with H1 if it fits |
 | H4 | Confirmation on the **grain purchase form** (AC-3, AC-3a): the form answers `negative_balance_unconfirmed` with the same confirm dialog as AC-4a and resends with `confirm_negative_balance: true` | pre-existing gap since 2026-11-04 (not widened by the hotfix: a purchase is grain-only); design already in `negative-balance.md` §4; needs the S4 dialog reusable outside `inventory` (ownership: Architect/Maestro) | **proposed**, recommended right after H1, not in the hotfix; **the user decides** if it joins the hotfix |
 

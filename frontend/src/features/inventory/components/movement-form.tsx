@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { createParser, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
@@ -70,6 +70,7 @@ import {
   formatQuantity,
   PRODUCT_UNIT_SYMBOLS,
   isProductUnit,
+  parseQuantity,
   productUnitSymbol,
   type QuantityUnit,
 } from "@/lib/units";
@@ -249,6 +250,14 @@ const urlParsers = {
   dono: parseAsString,
   safra: parseAsString,
   usada_na_safra: parseAsString,
+  destino: parseAsString,
+  quantidade: createParser<number>({
+    parse: (text) => {
+      const typed = parseQuantity(text, "g");
+      return typed.status === "ok" ? typed.value : null;
+    },
+    serialize: String,
+  }),
 };
 
 function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementFormInput> {
@@ -285,8 +294,13 @@ function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementF
   };
 }
 
+type Preset = Record<"produto" | "dono" | "safra" | "usada_na_safra" | "destino", string | null> & {
+  tipo: ManualKind | null;
+  quantidade: number | null;
+};
+
 function defaultsFrom(
-  url: { tipo: ManualKind | null; produto: string | null; dono: string | null; safra: string | null; usada_na_safra: string | null },
+  url: Preset,
   now: Date,
   pricesSale: boolean,
   kinds: readonly ManualKind[],
@@ -297,9 +311,9 @@ function defaultsFrom(
     direction: null,
     product: url.produto,
     productCategory: null,
-    owner: url.dono ?? COMPANY_OWNER,
-    harvest: url.safra,
-    quantity: null,
+    owner: url.dono ?? (url.destino ? "" : COMPANY_OWNER),
+    harvest: url.destino ? null : url.safra,
+    quantity: url.quantidade,
     cost: null,
     pricesSale,
     salePrice: null,
@@ -559,6 +573,9 @@ function MovementForm() {
   const transferTypes: readonly TransferType[] = canEveryMovement ? TRANSFER_TYPES : ENTRY_EXIT_TRANSFERS;
   const [initial] = useState(() => defaultsFrom(url, new Date(), canPriceSale, kinds));
   const [hasPreset] = useState(() => Object.values(url).some((value) => value !== null));
+  const [covered, setCovered] = useState(() =>
+    url.destino ? { owner: url.destino, harvest: url.safra } : null,
+  );
   const register = useRegisterMovement();
   const { renew: renewKey } = useRegisterKey(REGISTER_MOVEMENT_PATH);
   const outcome = useRegisterOutcome();
@@ -668,7 +685,7 @@ function MovementForm() {
   const referencePrice =
     pricing && markup.data !== undefined && board.data ? board.data.price_per_sack + markup.data : null;
   const confirmable = changesOwner || (kind === "adjustment" && direction === "decrease");
-  const ownerId = ownerIdOf(owner);
+  const ownerId = ownerIdOf(owner) || null;
   const destinationOwnerId = changesOwner ? ownerIdOf(values.destinationOwner ?? COMPANY_OWNER) : null;
   const destinationBalances = useOwnerBalances(productId, values.destinationOwner ?? null, {
     enabled: changesOwner && stock.canSeeBalances && product !== undefined,
@@ -782,15 +799,25 @@ function MovementForm() {
   };
 
   const chooseTransferType = (next: string) => {
+    const oneHarvest = next === "sale" || next === "free";
+    const target = next === "correction" || (oneHarvest && covered?.owner !== COMPANY_OWNER) ? covered : null;
+    const destinationHarvest = next === "correction" ? (target?.harvest ?? null) : null;
     form.setValue("destinationCompany", null);
     form.setValue("destinationProduct", null);
-    form.setValue("destinationOwner", next === "sale" || next === "free" ? null : COMPANY_OWNER);
-    form.setValue("destinationHarvest", next === "company" ? WITHOUT_HARVEST : null);
-    setDestinationHarvestManual(false);
+    form.setValue("destinationOwner", target?.owner ?? (oneHarvest ? null : COMPANY_OWNER));
+    form.setValue("destinationHarvest", next === "company" ? WITHOUT_HARVEST : destinationHarvest);
+    setDestinationHarvestManual(destinationHarvest !== null);
+    if (covered) {
+      const bothSides = oneHarvest ? (target?.harvest ?? null) : null;
+      form.setValue("harvest", bothSides);
+      setHarvestManual(bothSides !== null);
+    }
     setDestinationProductTouched(false);
   };
 
   const chooseProduct = () => {
+    if (covered && correction) form.setValue("destinationHarvest", null);
+    setCovered(null);
     form.setValue("destinationProduct", null);
     setDestinationProductTouched(false);
     setHarvestManual(false);
@@ -962,14 +989,15 @@ function MovementForm() {
     cleared.current = `${alreadySaved ? ALREADY_SAVED_MESSAGE : done} Formulário limpo.`;
     form.reset({
       ...defaultsFrom(
-        { tipo: valid.kind, produto: null, dono: null, safra: null, usada_na_safra: null },
+        { tipo: valid.kind, produto: null, dono: null, safra: null, usada_na_safra: null, destino: null, quantidade: null },
         new Date(),
         canPriceSale,
         kinds,
       ),
-      owner: valid.owner,
+      owner: valid.owner || COMPANY_OWNER,
       usedInHarvest: valid.kind === "exit" || valid.kind === "loss" ? valid.usedInHarvest : null,
     });
+    setCovered(null);
     setHarvestManual(false);
     setDestinationHarvestManual(false);
     setDestinationProductTouched(false);
