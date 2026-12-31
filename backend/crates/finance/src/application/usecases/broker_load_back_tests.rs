@@ -70,7 +70,7 @@ pub struct Scene {
 }
 
 impl Scene {
-    async fn empty(
+    pub async fn empty(
         repositories: Option<Repositories>,
         kind: ContractKind,
         pricing: Pricing,
@@ -384,7 +384,7 @@ impl Scene {
     }
 
     /// Fixes the price of 500 sacks, and answers the fixation.
-    async fn fix(&self) -> Uuid {
+    pub async fn fix(&self) -> Uuid {
         RegisterFixationUseCase::new(self.repositories.clone(), self.kit.ports.clone())
             .handle(
                 &self.kit.owner(),
@@ -401,6 +401,19 @@ impl Scene {
             .data
             .fixation
             .id()
+    }
+
+    pub async fn unfix(&self, fixation: Uuid) {
+        RemoveFixationUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .handle(
+                &self.kit.owner(),
+                RemoveFixationRequest {
+                    id: fixation,
+                    reason: None,
+                },
+            )
+            .await
+            .unwrap();
     }
 }
 
@@ -676,16 +689,7 @@ async fn a_load_still_without_a_price_follows_the_choice_by_the_old_percentage()
 
         let fixation = scene.fix().await;
         assert_eq!(scene.owed().await, (2_000, priced));
-        RemoveFixationUseCase::new(scene.repositories.clone(), scene.kit.ports.clone())
-            .handle(
-                &scene.kit.owner(),
-                RemoveFixationRequest {
-                    id: fixation,
-                    reason: None,
-                },
-            )
-            .await
-            .unwrap();
+        scene.unfix(fixation).await;
         assert_eq!(scene.owed().await, unpriced);
         scene.fix().await;
 

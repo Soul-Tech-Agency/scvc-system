@@ -14,6 +14,7 @@ use crate::application::repositories::traits::commission_repository::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::broker_load_back_tests::{DAYS, Scene};
 use crate::application::usecases::commission::views;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
@@ -24,8 +25,11 @@ use crate::application::usecases::settlement::register::{
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::period::DatePeriod;
+use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE: &str = "20270108140100";
@@ -840,4 +844,68 @@ async fn the_not_charged_reason_goes_back_and_comes_again_while_unused(pool: PgP
     reapply_after(&pool, BEFORE_NOT_CHARGED).await;
 
     assert_eq!(rows(&pool, "commission_reversals").await.len(), 1);
+}
+
+const BEFORE_FIXATION_RELEASED: &str = "20270306100000";
+const FIXATION_RELEASED_DOWN: &str = include_str!(
+    "../../../migrations/20270307100000_add_commission_reversals_fixation_released.down.sql"
+);
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_fixation_takes_back_the_percentage_commissions_of_its_loads(pool: PgPool) {
+    migrate(&pool).await;
+    let (kind, rate) = (ContractKind::Sale, CommissionRate::Percentage(10));
+    let repositories = Some(pg_repositories(&pool));
+    let scene = Scene::empty(repositories, kind, Pricing::ToBeFixed, rate).await;
+    scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
+    let fixation = scene.fix().await;
+    assert_eq!(scene.owed().await, (5_000, 0));
+
+    scene.unfix(fixation).await;
+
+    assert_eq!(scene.owed().await, (0, 0));
+    let reversals: Vec<(String, i64)> =
+        sqlx::query_as("SELECT reason_code, amount FROM finance.commission_reversals")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(reversals, [("fixation_released".to_string(), 5_000)]);
+    refused(
+        &pool,
+        FIXATION_RELEASED_DOWN.to_string(),
+        "would lose their reason",
+    )
+    .await;
+
+    scene.fix().await;
+    assert_eq!(scene.owed().await, (5_000, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_reason_of_a_removed_fixation_goes_back_and_comes_again_while_unused(pool: PgPool) {
+    migrate(&pool).await;
+    let old = Broker::new(&pool, Uuid::now_v7()).await;
+    old.reverse(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+
+    revert_after(&pool, BEFORE_FIXATION_RELEASED).await;
+    refused(
+        &pool,
+        broker.reversal_with("fixation_released", None),
+        "commission_reversals_reason_check",
+    )
+    .await;
+    reapply_after(&pool, BEFORE_FIXATION_RELEASED).await;
+
+    run(
+        &pool,
+        [
+            broker.reversal_with("fixation_released", None),
+            broker.mark(),
+        ]
+        .concat(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows(&pool, "commission_reversals").await.len(), 2);
 }
