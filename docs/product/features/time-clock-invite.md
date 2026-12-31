@@ -90,7 +90,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 - **AC-14** Given a member without one of the four permissions, an integration key, or the assistant, then every route of the invitation answers 403 and the page shows today's text. An employee of another company answers 404.
 - **AC-15** Inviting is audited as `staff.employee.invite`, with the last 4 digits of the phone as a personal field; showing the name is audited with the employee and without the name. The invitation is deleted when the account is linked, when the employee is terminated, removed, or purged, when the partner is purged, and when the company is purged. The export doesn't carry it.
 - **AC-16** Given an employee terminated or removed, then he can't be invited.
-- **AC-17** Given the phone typed differs from the one in the employee's register, then the window shows T-11, the invitation is allowed, and the register doesn't change.
+- **AC-17** Given the phone typed differs from the one in the employee's register, then the window shows T-11, the invitation is allowed, and the register doesn't change. The server compares them too (security, 2026-12-30): the audit says that the phone differs from the register, never the number, and the state carries it (`differs_from_register`), so "Liberar o ponto" repeats the notice. A register without a phone has nothing to compare (`null`).
 - **AC-18** Over a limit of the table below, the answer is 429 `too_many_requests`.
 
 ## Rules of slice 2
@@ -117,7 +117,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 
 **The table:** `employee_id` is the primary key, and `company_id` is required and part of every query. A daily routine deletes the rows older than 30 days.
 
-**The audit:** `staff.employee.invite` keeps only the last 4 digits of the phone (`/phone_ending`, in the personal fields), the partner in `subject_ids`, and `employee:read` as its read permission. Showing the name has the partner and the account in `subject_ids`.
+**The audit:** `staff.employee.invite` keeps only the last 4 digits of the phone (`/phone_ending`, in the personal fields), whether it differs from the register (`differs_from_register`), the partner in `subject_ids`, and `employee:read` as its read permission. Showing the name has the partner and the account in `subject_ids`.
 
 **Tests the code brings**
 

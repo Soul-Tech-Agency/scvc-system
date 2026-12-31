@@ -61,6 +61,7 @@ impl GetTimeClockAccessUseCase {
         };
         let phone = invitation.phone().clone();
         let invited_at = invitation.invited_at();
+        let differs_from_register = self.ports.differs_from_register(&employee, &phone).await?;
         let registered = self
             .ports
             .memberships
@@ -69,9 +70,17 @@ impl GetTimeClockAccessUseCase {
             .is_some();
         Ok(GetTimeClockAccessResponse {
             data: if registered {
-                TimeClockAccess::Registered { phone, invited_at }
+                TimeClockAccess::Registered {
+                    phone,
+                    invited_at,
+                    differs_from_register,
+                }
             } else {
-                TimeClockAccess::Invited { phone, invited_at }
+                TimeClockAccess::Invited {
+                    phone,
+                    invited_at,
+                    differs_from_register,
+                }
             },
         })
     }

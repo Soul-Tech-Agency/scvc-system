@@ -24446,6 +24446,8 @@ export interface components {
             data: components["schemas"]["TimeClockAccessData"];
         };
         TimeClockAccessData: {
+            /** @description The invited phone isn't the main one of the employee's register; `null` when it has none. */
+            differs_from_register?: boolean | null;
             /** Format: date-time */
             invited_at?: string | null;
             phone?: string | null;

@@ -56,12 +56,14 @@ impl InviteToTimeClockUseCase {
             return Err(stale());
         }
 
+        let differs_from_register = self.ports.differs_from_register(&employee, &phone).await?;
         let invitation = TimeClockInvitation::new(&employee, phone, member_id, now);
         let action =
             ActionPerformed::new(actor, "staff.employee.invite", "employee", employee.id())
                 .after(json!({
                     "phone_ending": phone_ending(invitation.phone()),
                     "invited_at": invitation.invited_at(),
+                    "differs_from_register": differs_from_register,
                 }))
                 .personal_fields(["/phone_ending"])
                 .subject_ids(subjects(&employee))
@@ -75,6 +77,7 @@ impl InviteToTimeClockUseCase {
             data: TimeClockAccess::Invited {
                 phone: invitation.phone().clone(),
                 invited_at: invitation.invited_at(),
+                differs_from_register,
             },
         })
     }

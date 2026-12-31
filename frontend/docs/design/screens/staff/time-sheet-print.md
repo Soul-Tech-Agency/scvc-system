@@ -80,6 +80,22 @@ The sheet is drawn on the page as a white block with a `border` (no shadow), at 
 +------------------------------------------------------------------+
 ```
 
+With expected hours (`employee-time-sheet.md`), "Previsto" and "Diferença" stand beside "Horas" (16, 78, 17, 16, 18, and 35 mm of the 180), and the totals come before the legend. Without them, and with only absences, the columns are the four above:
+
+```
+| Dia      Marcações          Previsto   Horas  Diferença  Observação |
+| 12 seg   08:00 → 13:00          0h00    5h00      +5h00  Feriado    |
+| 13 ter   —                      8h00       —      −8h00  Sem marcação |
+| 19 seg   —                      0h00       —       0h00  Férias     |
+| Total do mês: 89h04 em 13 dias com marcação                         |
+|                                                                     |
+| Total até 31/10: Previsto 100h00 · Horas 89h04 · Diferença −10h56   |
+| 1 feriado, 1 folga, 12 dias de férias, 1 falta justificada, 1 dia   |
+| sem marcação                                                        |
+| A diferença é só a conta entre o previsto e o trabalhado. Não é     |
+| hora extra nem banco de horas, e não muda nenhum pagamento.         |
+```
+
 What each part holds (the data are the sheet's: company, employee, days, totals, closing):
 
 | Part | Content | API field (proposed) |
@@ -90,9 +106,10 @@ What each part holds (the data are the sheet's: company, employee, days, totals,
 | Running line | "José da Silva · 10/2026", the first row of the table's header, so every page names its owner | derived |
 | Days | one row for every day of the month: "dd weekday", the pairs, the hours (`8h04`), a note in words | `days[]` |
 | The pairs | "Entrada → Saída", joined by " · "; each adjusted time is followed by an asterisk (`*`); a Saída on another day by "(+1)"; an open Entrada by "→ sem saída"; a disregarded punch on a second line, "Desconsiderada: 12:41" | `pairs[]`, `disregarded[]` |
-| Observação | a word or phrase when it applies: **Ajustada** (a punch added or changed), **Incompleta** (an Entrada open for more than 24 hours), **Jornada com mais de 12 horas** (a pair over 12 hours; it counts in full), **Desconsid.** (a punch disregarded that day); it may hold more than one, separated by commas. The long phrase is written in full, so the employee who signs reads exactly what the system flagged; the row then takes two lines | marks |
+| Observação | a word or phrase when it applies: **Ajustada** (a punch added or changed), **Incompleta** (an Entrada open for more than 24 hours), **Jornada com mais de 12 horas** (a pair over 12 hours; it counts in full), **Desconsid.** (a punch disregarded that day); the day's word of `employee-time-sheet.md` (Feriado, Folga, Férias, Falta justificada, Falta, Sem marcação) comes first; it may hold more than one, separated by commas ("Feriado, Ajustada"). The long phrase is written in full, so the employee who signs reads exactly what the system flagged; the row then takes two lines | marks |
 | Day without punch | "—" in the pairs and hours | — |
 | Total | "Total do mês: 142h30 em 18 dias com marcação" (a diarista: "em 18 dias com marcação (dias trabalhados)"); a day without punch is "—" for him too, never "falta" | `totals` |
+| Expected hours | only with a schedule: "Total até 31/10: Previsto … · Horas … · Diferença …" ("Total de 05/10 até 31/10" when the hours start later), the days of each word, and the sentence that says what the difference is not | `expected_minutes`, `difference_minutes`, `situation` of `days[]`; `totals` |
 | Legend | the lines above (the asterisk, "(+1)", "Jornada com mais de 12 horas: conta inteira nas horas.", "Marcação desconsiderada: não conta nas horas."), printed only for the marks that appear in the month | — |
 | To check | in an open month, right above the declaration, in semibold: "Falta marcação em: 13/10/2026." with every day that has a pair without a Saída (or without an Entrada), then "Falta conferir a Entrada ou Saída escolhida pelo funcionário em: 16/10/2026." with every day that has a picked role not checked, each only when there is any, and "As horas ainda podem mudar." The night shift of the last day, printed before its Saída, is there; in a month not ended, a shift in progress is not. A closed month has no such line: its hours no longer change | `saida` and `to_check` of `pairs[]`, `incomplete` of `days[]` |
 | Declaration | the exact sentence "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês." | fixed text |
@@ -157,6 +174,7 @@ The sheet is for paper; on a phone it is readable (full width, the "Marcações"
 |---|---|
 | time-clock AC-4a (a pair over 12 hours is marked on the sheet and counted in full) | the "Observação" phrase and the legend line |
 | time-clock AC-11 (A4 pages, never cut mid-line, the company's name and document, the employee's name, CPF, function, and admission, every day with its pairs and hours, the adjusted and disregarded punches marked with a legend, the totals, the declaration, and the two signature lines) | the sheet and the print rules |
+| expected-hours AC-12 ("Previsto" and "Diferença" beside "Horas", the word in "Observação", the total and the sentence; the declaration and the signatures don't change) | the columns and the block before the legend |
 | time-clock AC-12d (a missing punch or a picked role not checked holds the closing) | the warning before the signatures |
 | Legal frame (not a REP-P; no claim of compliance) | "Purpose": no such word on the page |
 
@@ -164,5 +182,6 @@ The sheet is for paper; on a phone it is readable (full width, the "Marcações"
 
 - **Title (decided).** "Folha de ponto" is the screen's word (the module's glossary says "Espelho de ponto (folha mensal)"). "Espelho de ponto" is also the name of a document of the REP regime; to avoid suggesting it, the page says "Folha de ponto". To confirm with the accountant later, together with the declaration's text.
 - **The date line and the names (decided).** "Data da assinatura: ___" and the names under the signature lines are not in the feature spec; they stay, because they help the manager type the date in "Fechar mês" and tell the lines apart. To confirm with the accountant later.
+- **One page with expected hours** was not measured: the block that never splits grew by about four lines. Before the first sheet with a difference is signed, the accountant sees one (`docs/product/features/expected-hours.md`, slice 5).
 - **"Folha parcial"** needs the server's now (`meta.server_time`), the same as `employee-home.md`.
 - The sheet response must carry the company's name and document and the employee's name, CPF, function, and admission (the module's docs say the header does).

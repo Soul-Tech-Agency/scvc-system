@@ -288,6 +288,7 @@ impl World {
                 "71428793860",
                 &[PartnerType::Producer],
             )
+            .with_phone(self.company_id, self.maria.partner_id(), "+5514966665555")
     }
 
     pub fn memberships(&self) -> FakeMembershipDirectory {

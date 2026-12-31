@@ -19,19 +19,21 @@ Computed on each read (`TimeClockAccess`), never stored:
 | `state` | When | Other fields |
 |---|---|---|
 | `not_invited` | no valid invitation, or a terminated employee | |
-| `invited` | the invited phone has no confirmed account that proved it | `phone`, `invited_at` |
-| `registered` | it has one, not linked yet | `phone`, `invited_at` |
+| `invited` | the invited phone has no confirmed account that proved it | `phone`, `invited_at`, `differs_from_register` |
+| `registered` | it has one, not linked yet | `phone`, `invited_at`, `differs_from_register` |
 | `ready` | linked to a member | `phone` (the account's), `ready_from` while the admission is in the future |
 | `not_a_member` | linked to an account that isn't a member | |
 
 No state carries the account's name or its `user_id`.
+
+**A phone that isn't the register's.** The server compares the invited phone with the partner's main one: `differs_from_register` is `true` when they differ, and `null` when the register has none. Each read compares again, so the notice follows a register corrected later; the audit keeps the answer of the moment of the invitation, never the number. It refuses nothing: it lets the window that releases the access, and whoever reads the audit, see that a manager invited another phone, maybe his own.
 
 ## Usecases and routes
 
 | Usecase | Route | Rule |
 |---|---|---|
 | `GetTimeClockAccessUseCase` | `GET /employees/{id}/time-clock` | the state |
-| `InviteToTimeClockUseCase` | `POST /employees/{id}/time-clock/invitation` | `phone` in the body; 409 `conflict` when linked, terminated, or without a partner (removed or purged); audited as `staff.employee.invite`, with only the last 4 digits of the phone (`phone_ending`, a personal field) |
+| `InviteToTimeClockUseCase` | `POST /employees/{id}/time-clock/invitation` | `phone` in the body; 409 `conflict` when linked, terminated, or without a partner (removed or purged); audited as `staff.employee.invite`, with only the last 4 digits of the phone (`phone_ending`, a personal field) and `differs_from_register` |
 | `ShowAccountNameUseCase` | `POST /employees/{id}/time-clock/account-name` | the first name (at most 30 characters) and the initials of the surnames (`short_name`), the phone, and a `reference`; audited as `staff.employee.show_account_name`, without the name; the account is in `subject_ids`, which no screen or export shows, so the person can be told who saw his name |
 | `ReleaseTimeClockUseCase` | `POST /employees/{id}/time-clock/release` | takes the `reference`; links the account, audited as `staff.employee.update`, and publishes `TimeClockReleased` |
 

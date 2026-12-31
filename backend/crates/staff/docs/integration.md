@@ -13,7 +13,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `PartnerDirectory` | `find(company_id, ids)`: the `name`, `document`, and `types` of the partners that exist and aren't removed | `party::find_partners` and `party::find_partner_details` |
+| `PartnerDirectory` | `find(company_id, ids)`: the `name`, `document`, and `types` of the partners that exist and aren't removed; `phone(company_id, id)`: the main phone of one, to compare with the invited one | `party::find_partners`, `party::find_partner_details`, and `party::find_partners_for_print` |
 | `MembershipDirectory` | `is_member(company_id, user_id)`; `members(company_id, user_ids)`: each linked account's phone, whether it is an owner, and the Brasília day its current membership began, for the members among them; `account_with_phone(phone)`: the confirmed account that proved the phone, member or not, for the invitation to the time clock; `user_names(user_ids)`: the names of the users who adjusted, closed, or reopened (users not removed, members or not) | `party::find_membership`, `party::find_member_contacts`, `party::find_user_by_contact`, and `party::find_user_contacts` |
 | `CompanyDirectory` | `find(company_id)`: the company's `name` and `document`, for the sheet's header | `party::find_companies` |
 | `CostCenterDirectory` | `exists(company_id, cost_center_id)`: whether the company has that payroll cost center, not removed (a sector set on an employee) |

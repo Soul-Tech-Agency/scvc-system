@@ -18,10 +18,12 @@ import { documentTypeLabel, formatCalendarDate, formatDate, formatDocument, form
 import { formatYearMonth, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
 
 import { useTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
+import { DIFFERENCE_NOTE, SITUATION_LABELS, countsText, hasExpectedHours, periodText } from "../lib/expected-hours";
 import { EMPLOYEES_PATH, KIND_LABELS, employeeHref, employeeTimeHref, startLabel } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { closingChecks, dayLabel, instantDate, isClosed, monthEnded, pairText } from "../lib/time";
 import { daysOf, sheetName } from "./employee-time-sheet-page";
+import { Difference } from "./expected-hours";
 
 const PAPER_CLASS = "time-sheet-paper";
 const PRINT_CSS = `@page { size: A4 portrait; margin: 15mm; }
@@ -32,6 +34,7 @@ const PRINT_CSS = `@page { size: A4 portrait; margin: 15mm; }
   .${PAPER_CLASS} tr { break-inside: avoid; }
   .${PAPER_CLASS} thead { display: table-header-group; }
 }`;
+const COMPARED_WIDTHS = ["w-[16mm]", "w-[78mm]", "w-[17mm]", "w-[16mm]", "w-[18mm]", "w-[35mm]"];
 const DECLARATION = "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.";
 
 export type Note = "adjusted" | "incomplete" | "long" | "disregarded";
@@ -50,6 +53,10 @@ export function notesOf(day: SheetDay): Note[] {
   if (day.pairs.some((pair) => pair.long)) notes.push("long");
   if (day.disregarded.length > 0) notes.push("disregarded");
   return notes;
+}
+
+function observationOf(day: SheetDay): string {
+  return [...(day.situation ? [SITUATION_LABELS[day.situation]] : []), ...notesOf(day).map((note) => NOTE_TEXT[note])].join(", ");
 }
 
 function legendOf(days: readonly SheetDay[]): string[] {
@@ -83,6 +90,10 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
   const dayLaborer = sheet.employee_kind === "day_laborer";
   const closing = isClosed(sheet.closing) ? sheet.closing : null;
   const toCheck = toCheckText(sheet, monthEnded(sheet.month, serverTime));
+  const compared = hasExpectedHours(days);
+  const columns = compared ? 6 : 4;
+  const hours = sheet.totals?.hours;
+  const counts = countsText(sheet.totals?.situations ?? []);
   const total = `Total do mês: ${formatDuration(sheet.total_minutes)} em ${sheet.days_with_punches} dias com marcação${dayLaborer ? " (dias trabalhados)" : ""}`;
   return (
     <article className={`${PAPER_CLASS} mx-auto w-full max-w-[180mm] border bg-background p-6 text-sm text-foreground print:max-w-none`}>
@@ -113,9 +124,16 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
       </header>
       <table className="mt-4 w-full border-collapse text-[9pt]">
         <caption className="sr-only">{`Marcações de ${name} em ${spokenMonth(sheet.month)}`}</caption>
+        {compared ? (
+          <colgroup>
+            {COMPARED_WIDTHS.map((width, index) => (
+              <col key={index} className={width} />
+            ))}
+          </colgroup>
+        ) : null}
         <thead>
           <tr>
-            <th scope="colgroup" colSpan={4} className="border-b py-1 text-left font-normal">
+            <th scope="colgroup" colSpan={columns} className="border-b py-1 text-left font-normal">
               {`${name} · ${formatYearMonth(sheet.month)}`}
             </th>
           </tr>
@@ -126,9 +144,19 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
             <th scope="col" className="py-1 text-left">
               Marcações
             </th>
-            <th scope="col" className="py-1 text-right">
+            {compared ? (
+              <th scope="col" className="py-1 pl-2 text-right">
+                Previsto
+              </th>
+            ) : null}
+            <th scope="col" className="py-1 pl-2 text-right">
               Horas
             </th>
+            {compared ? (
+              <th scope="col" className="py-1 pl-2 text-right">
+                Diferença
+              </th>
+            ) : null}
             <th scope="col" className="py-1 pl-2 text-left">
               Observação
             </th>
@@ -144,20 +172,40 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
                   <span key={punch.punch_id} className="block">{`Desconsiderada: ${formatTime(punch.at)}`}</span>
                 ))}
               </td>
-              <td className="py-1 text-right tabular-nums">{day.pairs.length > 0 ? formatDuration(day.minutes) : "—"}</td>
-              <td className="py-1 pl-2">{notesOf(day).map((note) => NOTE_TEXT[note]).join(", ")}</td>
+              {compared ? (
+                <td className="py-1 pl-2 text-right tabular-nums">
+                  {day.expected_minutes != null ? formatDuration(day.expected_minutes) : "—"}
+                </td>
+              ) : null}
+              <td className="py-1 pl-2 text-right tabular-nums">{day.pairs.length > 0 ? formatDuration(day.minutes) : "—"}</td>
+              {compared ? (
+                <td className="py-1 pl-2 text-right">
+                  <Difference minutes={day.difference_minutes} />
+                </td>
+              ) : null}
+              <td className="py-1 pl-2">{observationOf(day)}</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={4} className="py-2 font-semibold">
+            <td colSpan={columns} className="py-2 font-semibold">
               {total}
             </td>
           </tr>
         </tfoot>
       </table>
       <section className="mt-4 flex break-inside-avoid flex-col gap-3">
+        {sheet.totals && hours ? (
+          <div className="flex flex-col gap-1">
+            <p className="font-semibold">
+              {`Total ${periodText(sheet.month, hours.from, sheet.totals.until)}: Previsto ${formatDuration(hours.expected_minutes)} · Horas ${formatDuration(hours.worked_minutes)} · Diferença `}
+              <Difference minutes={hours.difference_minutes} />
+            </p>
+            {counts ? <p>{counts}</p> : null}
+            <p>{DIFFERENCE_NOTE}</p>
+          </div>
+        ) : null}
         {legendOf(days).map((line) => (
           <p key={line}>{line}</p>
         ))}

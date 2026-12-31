@@ -52,7 +52,7 @@ The client turns `{ error: { code, message, field } }` into an `ApiError` (`stat
 | 422 `invalid_recipient` (tasks) | `Alert` above the list (`screens/tasks/recipients.md`) |
 | 422 `not_an_employee` (staff) | the employee's screens turn into the state "Você não está cadastrado como funcionário" (`screens/staff/employee-home.md`); on a punch, an `Alert` with the API's message |
 | 422 `month_closed`, `punch_disregarded` (staff) | `Alert` destructive inside the adjustment dialog with the API's message; the sheet is read again (`screens/staff/punch-adjustments.md`) |
-| 422 `month_closed`, `only_registered`, `absence_overlaps` on the expected hours and the absences (staff) | `Alert` destructive inside the dialog with the API's message; what was typed stays (`screens/staff/expected-hours-dialogs.md`) |
+| 422 `month_closed`, `only_registered`, `absence_overlaps` on the expected hours and the absences (staff); `month_closed` on the admission, the termination, and Mudar tipo | `Alert` destructive inside the dialog, or at the top of the employee's form, with the API's message; what was typed stays (`screens/staff/expected-hours-dialogs.md`) |
 | 422 `month_not_ended`; 409 `month_already_closed` (staff) | `Alert` destructive inside the closing dialog; the page reads the sheet again (`screens/staff/time-sheet-closing-dialogs.md`) |
 | 422 `employee_has_records` (staff) | `Alert` inside the removal dialog; its confirm button becomes "Desligar" (`screens/staff/employees.md`) |
 | 409 `employee_exists`, `employee_account_in_use`; 422 `not_a_member` (staff) | `Alert` destructive inside the form or the dialog (`screens/staff/employee-form.md`, `employee-access-dialog.md`) |

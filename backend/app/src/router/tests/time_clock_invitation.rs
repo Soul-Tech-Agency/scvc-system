@@ -182,6 +182,12 @@ async fn the_purge_of_the_partner_hides_the_invited_phone_in_the_audit(pool: PgP
         before.to_string().contains("\"phone_ending\":\"9999\""),
         "{before}"
     );
+    assert!(
+        before
+            .to_string()
+            .contains("\"differs_from_register\":true"),
+        "{before}"
+    );
     assert!(!before.to_string().contains("99999999"), "{before}");
 
     farm.post(&format!("/partners/{}/purge", farm.partner), None)

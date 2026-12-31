@@ -13,6 +13,7 @@ import {
 describe("audit fields", () => {
   it("names the fields from the registry and keeps unknown keys as they came", () => {
     expect(fieldLabelText(["phone"])).toBe("Telefone");
+    expect(fieldLabelText(["differs_from_register"])).toBe("Celular diferente do cadastro");
     expect(fieldLabelText(["participants", "producer"])).toBe("Produtor");
     expect(fieldLabelText(["lines", 0, "quantity"])).toBe("lines · 1 · quantity");
     expect(fieldLabelParts(["address", "landmark"])).toEqual([
@@ -110,6 +111,29 @@ describe("audit fields", () => {
     expect(fieldDisplay(["name"], null)).toEqual({ type: "empty" });
     expect(fieldDisplay(["types"], [])).toEqual({ type: "empty" });
     expect(fieldDisplay(["name"], undefined)).toEqual({ type: "empty" });
+  });
+
+  it("shows the time clock's hours, months, and codes in words", () => {
+    const week = [480, 480, 480, 480, 480, 240, 0];
+    expect(fieldDisplay(["minutes"], week)).toEqual({
+      type: "text",
+      text: "seg 8h00, ter 8h00, qua 8h00, qui 8h00, sex 8h00, sáb 4h00, dom 0h00",
+    });
+    expect(fieldLabelText(["long_nights", 0, "minutes"])).toBe("Jornadas com mais de 12 horas · 1 · Horas");
+    expect(fieldDisplay(["long_nights", 0, "minutes"], 805)).toEqual({ type: "text", text: "13h25" });
+    expect(fieldDisplay(["month"], "2026-10-01")).toEqual({ type: "text", text: "10/2026" });
+    expect(fieldDisplay(["starts_month"], "2027-01")).toEqual({ type: "text", text: "01/2027" });
+    expect(fieldDisplay(["history", 0, "until"], "2026-09")).toEqual({ type: "text", text: "09/2026" });
+    expect(fieldDisplay(["launched_months"], ["2026-10", "2026-11"])).toEqual({ type: "text", text: "10/2026, 11/2026" });
+    expect(fieldDisplay(["month"], "2026-10-15")).toEqual({ type: "date", value: "2026-10-15" });
+    expect(fieldDisplay(["kind"], "justified_absence")).toEqual({ type: "text", text: "Falta justificada" });
+    expect(fieldDisplay(["new_kind"], "contractor")).toEqual({ type: "text", text: "PJ" });
+    expect(fieldDisplay(["origin"], "manager")).toEqual({ type: "text", text: "Gestor" });
+    expect(fieldDisplay(["reason"], "Esqueceu de bater a saída")).toEqual({
+      type: "text",
+      text: "Esqueceu de bater a saída",
+    });
+    expect(fieldDisplay(["amount"], 250_000)).toEqual({ type: "money", cents: 250_000 });
   });
 
   it("finds the record's name in the saved data", () => {

@@ -176,6 +176,23 @@ describe("assistant connection actions", () => {
   });
 });
 
+describe("employees and the time clock", () => {
+  it("names the kinds of record and the actions, offered by kind", () => {
+    expect(entityLabel("time_sheet_closing")).toBe("Mês fechado");
+    expect(actionLabel("staff.employee.register")).toBe("Cadastro de funcionário");
+    expect(actionLabel("staff.employee.terminate")).toBe("Desligamento de funcionário");
+    expect(actionLabel("staff.time_sheet_closing.reopen")).toBe("Reabertura do mês");
+    expect(actionOptions("time_punch")).toEqual([
+      { value: "staff.time_punch.register", label: "Registro de ponto" },
+      { value: "staff.time_punch.change", label: "Alteração de marcação" },
+      { value: "staff.time_punch.disregard", label: "Marcação desconsiderada" },
+      { value: "staff.time_punch.check_role", label: "Entrada ou Saída conferida" },
+    ]);
+    expect(actionOptions("employee").every((option) => option.label !== option.value)).toBe(true);
+    expect(actionFitsEntity("staff.employee.invite", "employee")).toBe(true);
+  });
+});
+
 describe("camera records (CAM-AUD-01..06)", () => {
   it("names the camera kinds of record and actions", () => {
     expect(entityLabel("camera")).toBe("Câmera");

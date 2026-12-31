@@ -165,6 +165,7 @@ flowchart TD
 | 422 `invalid` | the API's message under the field in `field`, back to its step (6.20) |
 | 403 | `Alert` destructive in step 2: the API's message; when the cause is the partner part, the line "O cadastro de parceiros pede outra permissão. Fale com um dono da companhia." |
 | 404 `not_found` (the partner was removed meanwhile) | `Alert` destructive with the API's message; the search runs again |
+| 422 `month_closed` (edit: a date that would change what a closed month shows) | `Alert` destructive at the top with the API's message |
 | 409 `conflict` (edit: the employee was changed at the same time) | `Alert` destructive with the API's message and "Atualizar", which reads the employee again |
 | Network failure (edit, and the `POST /employees` and `PATCH /partners` of a register) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Lost answer on the `POST /partners` (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |

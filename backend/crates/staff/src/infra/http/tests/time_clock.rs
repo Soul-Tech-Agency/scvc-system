@@ -182,7 +182,10 @@ async fn goes_from_the_invitation_to_the_release(pool: PgPool) {
     let s = setup(&pool).await;
     assert_eq!(
         s.state().await,
-        json!({ "state": "not_invited", "phone": null, "invited_at": null, "ready_from": null })
+        json!({
+            "state": "not_invited", "phone": null, "invited_at": null,
+            "differs_from_register": null, "ready_from": null
+        })
     );
 
     let (status, invited) = s.invite("(14) 96666-5555").await;
@@ -206,7 +209,10 @@ async fn goes_from_the_invitation_to_the_release(pool: PgPool) {
     assert_eq!(status, StatusCode::OK, "{released}");
     assert_eq!(
         released["data"],
-        json!({ "state": "ready", "phone": PHONE, "invited_at": null, "ready_from": null })
+        json!({
+            "state": "ready", "phone": PHONE, "invited_at": null,
+            "differs_from_register": null, "ready_from": null
+        })
     );
     assert_eq!(
         events(&pool, "TimeClockReleased").await,
@@ -646,6 +652,37 @@ async fn the_audit_hides_the_phone_and_leaves_the_name_out(pool: PgPool) {
     assert_eq!(shown[0]["subject_ids"], json!([partner, s.account]));
     assert_eq!(shown[0]["after"], Value::Null);
     assert!(!shown[0].to_string().contains("Maria"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_phone_other_than_the_registers_is_told_in_the_state_and_in_the_audit(pool: PgPool) {
+    let s = setup(&pool).await;
+    for (phone, differs) in [(PHONE, false), (OTHER_PHONE, true)] {
+        let (_, invited) = s.invite(phone).await;
+        assert_eq!(invited["data"]["differs_from_register"], differs, "{phone}");
+        assert_eq!(s.state().await["differs_from_register"], differs, "{phone}");
+    }
+    s.memberships
+        .sign_up(OTHER_PHONE, s.account, "Maria de Souza Lima");
+    let registered = s.state().await;
+    sqlx::query("UPDATE staff.employees SET user_id = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let without_a_phone = format!("/employees/{}/time-clock/invitation", s.api.world.jose.id());
+    let body = Some(json!({ "phone": PHONE }));
+    let (status, unknown) = s.api.owner(Method::POST, &without_a_phone, body).await;
+
+    assert_eq!(registered["state"], "registered");
+    assert_eq!(registered["differs_from_register"], true);
+    assert_eq!(status, StatusCode::OK, "{unknown}");
+    assert_eq!(unknown["data"]["differs_from_register"], Value::Null);
+    let told: Vec<Value> = actions(&pool, "staff.employee.invite")
+        .await
+        .iter()
+        .map(|record| record["after"]["differs_from_register"].clone())
+        .collect();
+    assert_eq!(told, [json!(false), json!(true), Value::Null]);
 }
 
 #[sqlx::test(migrations = false)]

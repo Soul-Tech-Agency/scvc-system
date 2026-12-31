@@ -48,11 +48,13 @@ pub enum TimeClockAccess {
     Invited {
         phone: Phone,
         invited_at: DateTime<Utc>,
+        differs_from_register: Option<bool>,
     },
     /// The invited phone has a confirmed account, not released yet.
     Registered {
         phone: Phone,
         invited_at: DateTime<Utc>,
+        differs_from_register: Option<bool>,
     },
     /// `from`: the admission, while it is in the future.
     Ready {
@@ -111,5 +113,18 @@ impl TimeClockPorts {
             .find(employee.company_id(), employee.id())
             .await?
             .filter(|invitation| invitation.is_valid_at(now)))
+    }
+
+    /// `None`: the employee's register has no phone to compare with.
+    async fn differs_from_register(
+        &self,
+        employee: &Employee,
+        invited: &Phone,
+    ) -> Result<Option<bool>, UseCaseError> {
+        let registered = self
+            .partners
+            .phone(employee.company_id(), employee.partner_id())
+            .await?;
+        Ok(registered.map(|registered| registered != *invited))
     }
 }

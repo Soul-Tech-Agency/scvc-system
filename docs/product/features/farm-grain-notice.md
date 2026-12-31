@@ -1,6 +1,6 @@
 # The farm is told when its grain leaves the cerealista (backlog #161, number proposed)
 
-**Status:** specified (2026-12-30), no open question of its own · **Track:** Full (company isolation) · **Modules:** `inventory` (owner), `app` (one adapter), frontend (`inventory`, bell) · **Company kinds:** seen in a farm linked to a cerealista · **Input:** user, 2026-12-29 (FAZ-P1, FAZ-41) · **Widens:** what crosses between linked companies, today only a balance ([ADR 0002](../../adr/0002-company-links.md), Decision 3 and AC-14) · **Rules:** [company links](../../../backend/crates/party/docs/company-links.md), [Balance at a linked cerealista](../../../backend/crates/inventory/docs/stock-balances.md), [movements](../../../backend/crates/inventory/docs/movements.md)
+**Status:** specified (2026-12-30), no open question of its own · **Track:** Full (company isolation) · **Modules:** `inventory` (owner), `app` (one adapter), frontend (`inventory`, bell) · **Company kinds:** seen in a farm linked to a cerealista · **Input:** user, 2026-12-29 (FAZ-P1, FAZ-41) · **Widens:** what crosses between linked companies, today a balance and the inbound tickets the harvest record reads ([ADR 0002](../../adr/0002-company-links.md), Decision 3 and AC-14) · **Rules:** [company links](../../../backend/crates/party/docs/company-links.md), [Balance at a linked cerealista](../../../backend/crates/inventory/docs/stock-balances.md), [movements](../../../backend/crates/inventory/docs/movements.md)
 
 All names and figures here are invented.
 
@@ -43,7 +43,7 @@ Fazenda Exemplo keeps its soy at Cerealista Exemplo. A truck leaves from there s
 
 Maria has access to both companies; Pedro only to the farm.
 
-- **AC-1** Given ticket 4521 of 10/01/2027 takes 500,00 sc of soy out of the farm's balance, then Maria, working in the farm, has one card in the bell, in a new category "Fazenda": "Saídas de grão na cerealista", "1 carga da fazenda nos últimos 7 dias.", count 1. It rings as the others, opens no toast, and leads to the page "Saídas na cerealista".
+- **AC-1** Given ticket 4521 of 10/01/2027 takes 500,00 sc of soy out of the farm's balance, then Maria, working in the farm, has one card in the bell, in a new category "Fazenda": "Saídas de grão na cerealista", "1 carga da fazenda nos últimos 7 dias.", count 1. It rings and shows the toast as the others, and leads to the page "Saídas na cerealista".
 - **AC-2** The page opens on the last 30 days, with a period filter, one block per cerealista, newest first: "10/01/2027 · Soja · 30.000 kg (500,00 sc) · Ticket 4521", the total of the period, and at the top "Só para conferência: nada foi lançado na fazenda.".
 - **AC-3** Given a ticket that came out of two harvests there (300 and 200 sc), then it is one line of 500,00 sc.
 - **AC-4** Given an exit of 100,00 sc typed by hand, then its line says "Retirada sem ticket".
