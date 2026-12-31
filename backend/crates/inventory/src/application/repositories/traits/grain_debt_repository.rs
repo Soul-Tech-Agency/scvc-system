@@ -54,7 +54,7 @@ pub struct GrainDebtHistoryFilter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChargeOutcome {
     /// The movement, and the company's own balance it left below zero, if any.
-    Charged(Movement, Option<Box<NegativeBalance>>),
+    Charged(Box<Movement>, Option<Box<NegativeBalance>>),
     DebtNotFound,
     DebtChanged,
     DebtExceeded {
