@@ -1420,6 +1420,7 @@ pub(crate) mod tests {
     async fn cors_allows_only_the_documented_headers_and_methods(pool: PgPool) {
         let response = send(&router(&pool), preflight("https://app.example.com")).await;
 
+        assert_eq!(response.headers()["access-control-max-age"], "7200");
         let methods = response.headers()["access-control-allow-methods"]
             .to_str()
             .unwrap()
