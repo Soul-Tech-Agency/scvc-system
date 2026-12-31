@@ -18,7 +18,7 @@ use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::value_objects::brasilia::today;
 
 /// A company that takes longer than this waits for the next run, and the others go on.
-const COMPANY_AT_MOST: Duration = Duration::from_secs(30);
+const COMPANY_AT_MOST: Duration = Duration::from_secs(10);
 
 pub struct CreateRoutineRunsRequest;
 
@@ -261,12 +261,14 @@ mod tests {
             Arc::new(Stuck(world.company_id)),
             world.store.clone(),
         );
+        let started = tokio::time::Instant::now();
 
         let response = usecase
             .handle(&Caller::system(None), CreateRoutineRunsRequest)
             .await
             .unwrap();
 
+        assert_eq!(started.elapsed().as_secs(), 10);
         assert_eq!((response.data, response.failures.len()), (1, 1));
         let companies: Vec<Uuid> = world.store.runs().iter().map(|r| r.company_id).collect();
         assert_eq!(companies, [next.company_id]);
