@@ -514,6 +514,7 @@ function RequestView({
   launched,
   timedOut,
   renderCategory,
+  onLaunched,
   onArrived,
   onRefresh,
 }: {
@@ -521,6 +522,7 @@ function RequestView({
   launched: boolean;
   timedOut: boolean;
   renderCategory: RenderCategory | undefined;
+  onLaunched: () => void;
   onArrived: () => void;
   onRefresh: () => void;
 }) {
@@ -535,7 +537,8 @@ function RequestView({
   const blockHeading = useRef<HTMLHeadingElement>(null);
 
   const arrived = launched && !request.pending_expense;
-  const [cameFromLaunch] = useState(launched);
+  const [cameFromLaunch, setCameFromLaunch] = useState(launched);
+  if (launched && !cameFromLaunch) setCameFromLaunch(true);
   const recorded = request.status === "bought" && !request.pending_expense;
   const arrival = cameFromLaunch && recorded ? `${expenseState(request) ?? "Despesa lançada"}.` : "";
   useEffect(() => {
@@ -594,7 +597,7 @@ function RequestView({
         badges={
           <>
             <RequestStatusBadge status={request.status} />
-            <ExpenseBadge request={request} />
+            {launched && request.pending_expense ? null : <ExpenseBadge request={request} />}
           </>
         }
         description={`${request.requested_by} pediu em ${formatCalendarDate(request.requested_on)}`}
@@ -688,7 +691,10 @@ function RequestView({
         open={dialogOpen && opened?.kind === "buy"}
         renderCategory={renderCategory}
         onOpenChange={changeOpen}
-        onDone={() => afterAction()}
+        onDone={(saved, bill) => {
+          if (bill === "created" && saved.pending_expense) onLaunched();
+          afterAction();
+        }}
         onRefresh={refreshAll}
         onCloseAutoFocus={onCloseAutoFocus}
       />
@@ -771,6 +777,7 @@ export function PurchaseRequestPage({ id, renderCategory }: { id: string; render
       launched={launched}
       timedOut={timedOut}
       renderCategory={renderCategory}
+      onLaunched={() => void setExpense("lancada")}
       onArrived={onArrived}
       onRefresh={() => {
         restart();
