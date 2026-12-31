@@ -102,11 +102,12 @@ export function keptUntil(view: UploadView): string | null {
 }
 
 export function againView(view: UploadView): UploadView {
+  if (view.action === "restart") return plainView("waiting", view.sizeBytes);
   return { ...view, status: "waiting", message: null, hint: null, action: null, retryFrom: null, retry: null, inUse: false };
 }
 
 export function cancelingView(view: UploadView): UploadView {
-  return { ...againView(view), status: "canceling" };
+  return { ...againView({ ...view, action: null }), status: "canceling" };
 }
 
 export function isResumable(view: UploadView | null): boolean {

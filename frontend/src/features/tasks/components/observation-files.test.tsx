@@ -406,15 +406,22 @@ describe("ObservationFiles, sending", () => {
     const state = serve();
     const message = "Muitas tentativas. Tente novamente mais tarde.";
     state.uploads.failOpen = [{ status: 429, code: "too_many_requests", message }];
+    const letScreenLock = vi.fn(() => Promise.resolve());
+    const request = vi.fn(() => Promise.resolve({ release: letScreenLock }));
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } });
     keep(photo(), video());
     open();
-    expect(await screen.findByText(UPLOAD_TEXTS.tooManyOpens)).toBeInTheDocument();
+    expect(await within(await rowOf("Foto 1")).findByText(UPLOAD_TEXTS.tooManyOpens)).toBeInTheDocument();
     expect(await rowOf("Vídeo 1")).toHaveTextContent("Aguardando");
     expect(state.uploads.opens).toHaveLength(1);
+    expect(request).toHaveBeenCalledOnce();
+    expect(letScreenLock).not.toHaveBeenCalled();
     expect(await tile("foto 1 de 1")).toBeInTheDocument();
     expect(await tile("vídeo 1 de 1")).toBeInTheDocument();
     expect(state.uploads.opens).toHaveLength(3);
     expect(notify.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(letScreenLock).toHaveBeenCalled());
+    Reflect.deleteProperty(navigator, "wakeLock");
   });
 
   it("offers to cancel the uploads that stopped when they hold the 100 MB, and then goes on by itself", async () => {
@@ -477,6 +484,26 @@ describe("ObservationFiles, sending", () => {
     expect(await tile("vídeo 1 de 1")).toBeInTheDocument();
     expect(state.uploads.canceled).toHaveLength(1);
     expect(state.uploads.opens).toHaveLength(2);
+  });
+
+  it("never leaves two videos waiting for each other when one starts from zero and the other was cut", async () => {
+    room.bytes = 3 * PART_SIZE;
+    const state = serve();
+    const message = "O envio expirou. Selecione o arquivo de novo.";
+    let isCut = true;
+    state.uploads.failPart = ({ id, n }) => {
+      if (!isCut || n !== 2) return null;
+      return id.endsWith("1") ? { status: 410, code: "upload_expired", message } : "network";
+    };
+    keep(video(2 * PART_SIZE), video(2 * PART_SIZE, 2));
+    open();
+    const again = await button("Tentar de novo o envio de Vídeo 2");
+    isCut = false;
+    await userEvent.click(await button("Enviar Vídeo 1 de novo"));
+    expect(await rowOf("Vídeo 1")).toHaveTextContent("Aguardando os envios anteriores terminarem");
+    await userEvent.click(again);
+    expect(await count(2)).toBeInTheDocument();
+    await told("2 arquivos enviados.");
   });
 
   it("asks before leaving while something was not sent, and leaving drops it", async () => {

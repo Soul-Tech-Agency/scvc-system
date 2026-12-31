@@ -216,7 +216,7 @@ The app's shared viewer (`components/shared/media-viewer.tsx`; an item with no `
 ## Accessibility
 
 - Each of the three buttons is the visible label of a real `<input type="file">` kept in the tab order and visually hidden (6.17); the group is a `fieldset` with a legend. The choice is announced politely ("3 arquivos adicionados.").
-- The rows speak only when a file is interrupted, not sent or refused, never at every percent (`UploadAnnouncer`); the files that arrive are told by the toast at the end.
+- The rows speak only when a file is interrupted, not sent or refused, never at every percent (`UploadAnnouncer`); the wait after too many files is said once; the files that arrive are told by the toast at the end.
 - The row's buttons have the file in their names: "Tentar de novo o envio de Foto 2", "Enviar Foto 2 de novo", "Cancelar envio de Foto 2", "Remover da lista: Foto 2".
 - The viewer is a labelled `dialog`; arrow keys move between files; focus is trapped and returns to the thumbnail; the video's native controls are keyboard operable.
 - A failed preview is text, not an empty box.
