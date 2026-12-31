@@ -120,6 +120,12 @@ describe("audit labels", () => {
     ]);
   });
 
+  it("names what is decided about a broker's returned commission, a change of the broker", () => {
+    expect(actionLabel("finance.broker_debit.confirm")).toBe("Devolução de corretor confirmada");
+    expect(actionLabel("finance.broker_debit.decline")).toBe("Devolução de corretor recusada");
+    expect(actionFitsEntity("finance.broker_debit.confirm", "partner")).toBe(true);
+  });
+
   it("names the choice of a grain's residue product, offered with the product's own actions", () => {
     expect(actionLabel("inventory.residue_setting.update")).toBe("Alteração do produto do resíduo");
     expect(actionOptions("product").map((option) => option.value)).toEqual([
