@@ -236,7 +236,7 @@ pub struct AcceptEntryReversalBody {
         (status = 200, description = "What undoing the entry would do: the balance after it, below zero when its grain was used, what took from that balance since, and what forbids it. `page` and `per_page` go through `uses`. Nothing is written", body = EntryReversalPreviewBody),
         (status = 400, description = "Malformed id or query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No entry of a ticket with this id in the company (`not_found`)", body = ErrorBody),
         (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),

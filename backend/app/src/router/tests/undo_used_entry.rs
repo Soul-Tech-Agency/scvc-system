@@ -1,6 +1,7 @@
 //! EST-12: the entry of a ticket whose grain was already bought is undone only after a person reads
 //! what it does and accepts it. Black box through the router and the dispatcher, with the real
 //! `weighing` and `finance` around the stock.
+use super::qa_78_s1a::person;
 use super::*;
 
 const TICKET: i64 = 30_000_000;
@@ -17,6 +18,17 @@ async fn asked_to_undo(world: &NegativeStockWorld<'_>, ticket: &str) -> Value {
     assert!(status.is_success(), "{answer}");
     world.api.dispatcher.deliver_pending().await;
     world.get(&format!("/tickets/{ticket}")).await["data"].clone()
+}
+
+async fn accept(world: &NegativeStockWorld<'_>, movement: &str, preview: &Value) {
+    let (status, answer) = world
+        .call(
+            "POST",
+            &format!("/movements/{movement}/reversal-acceptance"),
+            Some(json!({ "preview_token": preview["preview_token"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
 }
 
 /// The purchase as the screen reads it, its bill and what was paid of it.
@@ -97,14 +109,7 @@ async fn an_entry_of_500_sacas_with_450_bought_is_undone_once_accepted_and_the_p
     assert_eq!(preview["blockers"], json!([]));
     assert_eq!(world.balance_of(Some(&joao)).await, TICKET - BOUGHT);
 
-    let (status, answer) = world
-        .call(
-            "POST",
-            &format!("/movements/{movement}/reversal-acceptance"),
-            Some(json!({ "preview_token": preview["preview_token"] })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    accept(&world, movement, &preview).await;
     assert_eq!(world.balance_of(Some(&joao)).await, TICKET - BOUGHT);
     let undone = asked_to_undo(&world, &ticket).await;
 
@@ -112,4 +117,63 @@ async fn an_entry_of_500_sacas_with_450_bought_is_undone_once_accepted_and_the_p
     assert_eq!(world.balance_of(Some(&joao)).await, -BOUGHT);
     assert_eq!(world.balance_of(None).await, BOUGHT);
     assert_eq!(money(&world, &purchase).await, before);
+}
+
+#[sqlx::test]
+async fn the_history_hides_the_accepted_balances_from_who_may_not_read_balances(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let joao = world
+        .producer("João", "(14) 98888-7777", "529.982.247-25")
+        .await;
+    let ticket = world
+        .ticket("9802", "inbound", 45_000, ("15", "João", &joao))
+        .await;
+    world.to_stock().await;
+    let ticket = world.get(&format!("/tickets/{ticket}")).await;
+    let movement = ticket["data"]["stock_movement_id"].as_str().unwrap();
+    let preview = world
+        .get(&format!("/movements/{movement}/reversal-preview"))
+        .await["data"]
+        .clone();
+    accept(&world, movement, &preview).await;
+    api.dispatcher.deliver_pending().await;
+    let maria = person(
+        &api,
+        "Maria",
+        "maria@example.com",
+        "(14) 97777-6666",
+        "111.444.777-35",
+    )
+    .await;
+    let member = json!({ "contact": "maria@example.com", "role": "restricted",
+        "permissions": ["change_record:read"] });
+    let (status, answer) = world.call("POST", "/members", Some(member)).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let history =
+        format!("/change-records?entity_id={movement}&action=inventory.movement.accept_reversal");
+
+    let (status, _, hidden) = api
+        .call(
+            "GET",
+            &history,
+            Some(&maria.token),
+            Some(&world.company),
+            None,
+        )
+        .await;
+    let shown = world.get(&history).await;
+
+    assert_eq!(status, StatusCode::OK, "{hidden}");
+    for (field, value) in [
+        ("quantity", TICKET),
+        ("balance_before", TICKET),
+        ("balance_after", 0),
+    ] {
+        assert_eq!(
+            hidden["data"][0]["after"][field], "[restricted]",
+            "{hidden}"
+        );
+        assert_eq!(shown["data"][0]["after"][field], value, "{shown}");
+    }
 }

@@ -56157,7 +56157,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:read` (`forbidden`) */
+            /** @description Missing `ticket:update` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
