@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::company_export::export_file::ExportFile;
 use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
+use crate::enterprise::value_objects::company_export::refusal::Refusal;
 
 pub const RETENTION_DAYS: i64 = 30;
 pub const FIRST_RETRY_MINUTES: i64 = 1;
@@ -214,6 +215,10 @@ impl CompanyExport {
         }
     }
 
+    pub fn refusal(&self) -> Option<Refusal> {
+        self.last_error().and_then(Refusal::of)
+    }
+
     pub fn next_attempt_at(&self) -> Option<DateTime<Utc>> {
         match &self.stage {
             Stage::Building { retry: Some(retry) } => Some(retry.next_attempt_at),
@@ -275,9 +280,12 @@ impl CompanyExport {
 
     pub fn is_due_for_build_at(&self, now: DateTime<Utc>) -> bool {
         match &self.stage {
-            Stage::Building { retry } => retry
-                .as_ref()
-                .is_none_or(|retry| retry.next_attempt_at <= now),
+            Stage::Building { retry } => {
+                self.refusal().is_none()
+                    && retry
+                        .as_ref()
+                        .is_none_or(|retry| retry.next_attempt_at <= now)
+            }
             _ => false,
         }
     }
@@ -625,6 +633,31 @@ pub(crate) mod tests {
         assert!(!export.is_due_for_build_at(now + TimeDelta::seconds(59)));
         assert!(export.is_due_for_build_at(now + TimeDelta::minutes(1)));
         assert!(!ready_at(now).is_due_for_build_at(now));
+    }
+
+    #[test]
+    fn a_refused_export_is_never_due_for_build() {
+        let now = Utc::now();
+        for refusal in Refusal::ALL {
+            let mut export = building();
+            export.record_failure(&refusal.key(), now).unwrap();
+
+            assert_eq!(export.refusal(), Some(refusal));
+            assert_eq!(export.status(), ExportStatus::Building);
+            assert!(!export.is_due_for_build_at(now + TimeDelta::days(365)));
+        }
+    }
+
+    #[test]
+    fn a_failure_and_the_refusal_of_another_ceiling_are_tried_again() {
+        let now = Utc::now();
+        for error in ["source:fiscal/unexpected", "refused_at_1/too_large"] {
+            let mut export = building();
+            export.record_failure(error, now).unwrap();
+
+            assert_eq!(export.refusal(), None);
+            assert!(export.is_due_for_build_at(now + TimeDelta::minutes(1)));
+        }
     }
 
     #[test]

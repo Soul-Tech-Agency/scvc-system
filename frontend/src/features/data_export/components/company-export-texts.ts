@@ -26,6 +26,7 @@ export const COMPANY_EXPORT_BADGE_LABELS = {
   building: "Preparando",
   ready: "Pronto",
   expired: "Expirado",
+  refused: "Não montado",
 } as const;
 
 export function expiredText(date: string): string {
