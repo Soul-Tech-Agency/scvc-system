@@ -249,9 +249,7 @@ impl WaiveGrainDebtUseCase {
             .await?;
         let negative_balance = match outcome {
             ChargeOutcome::Charged(_, negative) => negative.map(|negative| *negative),
-            ChargeOutcome::DebtNotFound | ChargeOutcome::Residue => {
-                return Err(UseCaseError::NotFound(GRAIN_DEBT));
-            }
+            ChargeOutcome::DebtNotFound => return Err(UseCaseError::NotFound(GRAIN_DEBT)),
             ChargeOutcome::DebtChanged => {
                 return Err(UseCaseError::Conflict {
                     code: "grain_debt_changed",
