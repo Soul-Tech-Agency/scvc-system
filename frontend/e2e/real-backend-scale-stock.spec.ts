@@ -251,6 +251,7 @@ test("puts the ticket in the harvest chosen on it, not in the newest one", async
   expect(await balances(world, soy.productId)).toEqual([
     expect.objectContaining({ harvest_id: older.id, quantity: 18_000_000 }),
   ]);
+  await open(page, `/balanca/tickets/${ticketId}`);
   await expect(page.getByText("Safra Anterior").locator("visible=true").first()).toBeVisible();
 });
 

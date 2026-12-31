@@ -163,8 +163,8 @@ test("lets the company's own grain go below zero, from the scale and from a conf
   const next = page.getByRole("button", { name: "Continuar", exact: true });
   await page.getByRole("radio", { name: "Venda", exact: true }).check();
   await next.click();
-  await choose(page, /^Safra/, /Safra E2E/);
   await page.getByRole("textbox", { name: "Quantidade" }).fill("6000");
+  await choose(page, /^Safra/, /Safra E2E/);
   await next.click();
   await choose(page, "Dono", /^Compradora E2E/);
   const price = page.getByRole("textbox", { name: "Preço por saca" });
