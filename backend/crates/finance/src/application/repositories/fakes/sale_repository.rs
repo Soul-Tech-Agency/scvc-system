@@ -8,9 +8,25 @@ use uuid::Uuid;
 
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::sale_repository::{SaleFilter, SaleRepository};
+use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::pricing::Pricing;
+
+fn awaits_contract(sale: &Sale, contracts: &[Contract]) -> bool {
+    sale.status() == CommercialStatus::Pending
+        && sale.movement_kind() == MovementKind::Exit
+        && sale.unallocated_quantity() == sale.quantity()
+        && contracts.iter().any(|contract| {
+            contract.company_id() == sale.company_id()
+                && contract.kind() == ContractKind::Sale
+                && contract.is_open()
+                && contract.product_id() == sale.product_id()
+                && sale.harvest_id() == Some(contract.harvest_id())
+                && sale.buyer_id().is_some_and(|id| contract.is_buyer(id))
+        })
+}
 
 #[async_trait]
 impl SaleRepository for FakeFinance {
@@ -42,8 +58,8 @@ impl SaleRepository for FakeFinance {
         filter: &SaleFilter,
         page: &PageRequest,
     ) -> Result<Page<Sale>, RepositoryError> {
-        let mut sales: Vec<Sale> = self
-            .state()
+        let state = self.state();
+        let mut sales: Vec<Sale> = state
             .sales
             .iter()
             .filter(|sale| sale.company_id() == company_id)
@@ -69,6 +85,9 @@ impl SaleRepository for FakeFinance {
                                 && sale.movement_kind() == MovementKind::Exit
                                 && sale.unallocated_quantity() > 0)
                     })
+                    && filter
+                        .awaiting_contract
+                        .is_none_or(|awaiting| awaiting == awaits_contract(sale, &state.contracts))
             })
             .cloned()
             .collect();

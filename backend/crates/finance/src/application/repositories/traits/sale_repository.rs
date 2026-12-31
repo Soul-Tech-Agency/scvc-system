@@ -22,6 +22,9 @@ pub struct SaleFilter {
     pub movement_id: Option<Uuid>,
     pub unallocated: Option<bool>,
     pub movement_kind: Option<MovementKind>,
+    /// The loads a person must put in a contract (#159): from the company's stock, without a price
+    /// and in no contract, of a buyer with an open sale contract of their product and harvest.
+    pub awaiting_contract: Option<bool>,
 }
 
 #[async_trait]

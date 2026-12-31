@@ -47,7 +47,21 @@ macro_rules! filter_sales {
                 SELECT 1 FROM finance.sale_items i
                 WHERE i.sale_id = s.id AND i.allocation_id IS NULL
                   AND i.price_per_sack IS NOT NULL))))
-            AND ($12::text IS NULL OR s.movement_kind = $12)"
+            AND ($12::text IS NULL OR s.movement_kind = $12)
+            AND ($13::boolean IS NULL OR $13 = (
+              s.status = 'pending' AND s.movement_kind = 'exit'
+              AND NOT EXISTS (
+                SELECT 1 FROM finance.sale_allocations a
+                WHERE a.sale_id = s.id AND a.company_id = s.company_id AND a.ended_at IS NULL)
+              AND EXISTS (
+                SELECT 1 FROM finance.contracts c
+                WHERE c.company_id = s.company_id AND c.kind = 'sale'
+                  AND c.deleted_at IS NULL AND c.closed_at IS NULL
+                  AND c.product_id = s.product_id AND c.harvest_id = s.harvest_id
+                  AND (c.partner_id = s.buyer_id OR EXISTS (
+                    SELECT 1 FROM finance.contract_buyers b
+                    WHERE b.contract_id = c.id AND b.company_id = c.company_id
+                      AND b.partner_id = s.buyer_id)))))"
     };
 }
 
@@ -218,7 +232,7 @@ impl SaleRepository for PgSaleRepository {
         let rows = sqlx::query_as::<_, SaleRow>(concat!(
             select_sales!(),
             filter_sales!(),
-            " ORDER BY s.sold_on DESC, s.created_at DESC, s.id DESC LIMIT $13 OFFSET $14"
+            " ORDER BY s.sold_on DESC, s.created_at DESC, s.id DESC LIMIT $14 OFFSET $15"
         ))
         .bind(company_id)
         .bind(filter.buyer_id)
@@ -232,6 +246,7 @@ impl SaleRepository for PgSaleRepository {
         .bind(filter.movement_id)
         .bind(filter.unallocated)
         .bind(filter.movement_kind.map(|kind| kind.as_str()))
+        .bind(filter.awaiting_contract)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&mut *conn)
@@ -252,6 +267,7 @@ impl SaleRepository for PgSaleRepository {
         .bind(filter.movement_id)
         .bind(filter.unallocated)
         .bind(filter.movement_kind.map(|kind| kind.as_str()))
+        .bind(filter.awaiting_contract)
         .fetch_one(&mut *conn)
         .await?;
         let items = assemble(&mut conn, rows).await?;

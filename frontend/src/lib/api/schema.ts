@@ -77562,6 +77562,8 @@ export interface operations {
                 movement_id?: string;
                 /** @example true */
                 unallocated?: boolean;
+                /** @example true */
+                awaiting_contract?: boolean;
                 /**
                  * @description `exit` (a sale from the company's stock) or `transfer` (a sale to a producer,
                  *     "Vendas a produtores")
@@ -77578,7 +77580,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled, other than sales to producers, with a quantity no contract takes (`unallocated_quantity` above 0, "Com saldo não alocado"), `unallocated=false` the others, before the page is cut; `movement_kind` is `exit` (sales from the company's stock) or `transfer` (sales to producers, "Vendas a produtores"), also before the page. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get` */
+            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled, other than sales to producers, with a quantity no contract takes (`unallocated_quantity` above 0, "Com saldo não alocado"), `unallocated=false` the others, before the page is cut; `awaiting_contract=true` keeps the loads a person must put in a contract (from the company's stock, without a price and in no contract, whose buyer has an open sale contract of their product and harvest), `awaiting_contract=false` the others, also before the page, and `meta.total` counts them; `movement_kind` is `exit` (sales from the company's stock) or `transfer` (sales to producers, "Vendas a produtores"), also before the page. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -77605,7 +77607,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `sale:read` (`forbidden`) */
+            /** @description Missing `sale:read`, or, with `awaiting_contract`, `sale:update` or `contract:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -77614,7 +77616,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page, status, period, `unallocated`, or `movement_kind` (`invalid`, with `field`) */
+            /** @description Invalid page, status, period, `unallocated`, `awaiting_contract`, or `movement_kind` (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
