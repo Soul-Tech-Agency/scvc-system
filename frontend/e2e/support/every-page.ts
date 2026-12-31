@@ -119,6 +119,7 @@ export const ACCEPTED: Record<string, RegExp[]> = {
   "/cameras/nova": [new RegExp(NOT_FOUND_PAGE)],
   "/assistentes": [/ 404 \/assistant-connections$/, /: error block: Endereço não encontrado\. Tentar de novo$/],
   "/comercial/contratos-de-socios/[id]/editar": [/ 404 \/partner-contracts\/[^/]+$/],
+  "/financeiro/contas/cartoes/[id]/faturas": [/ 404 \/cards\/[^/]+\/bills$/, /: heading "Registro não encontrado"$/],
 };
 
 export const OWN_RECORD: Record<string, string> = {
