@@ -1,5 +1,7 @@
 # Cargas recusadas pelo estoque
 
+The texts on the screen are the ones of [its screen doc](../../../frontend/docs/design/screens/weighing/refused-loads.md); where this spec differs from them, the screen doc is right.
+
 **Route:** `/balanca/tickets/recusados` (no new menu entry) · **Layout:** App · **Users:** clerk and owner (post again), scale operator (reads) · **Open:** owner or `ticket:read` · **Company:** grain merchant only (farm: "not available", 6.7, no call)
 
 API: `GET /tickets/refused?page=&per_page=`, `POST /tickets/{id}/repost` with `{}`. Patterns 6.1, 6.6, 6.13; parts of `tickets.md` and `ticket.md`. Opening the page posts nothing.
