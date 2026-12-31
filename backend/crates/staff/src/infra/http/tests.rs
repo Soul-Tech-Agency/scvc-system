@@ -1396,6 +1396,7 @@ async fn the_notices_answer_who_reads_and_edits_the_punches(pool: PgPool) {
     assert_eq!(view["data"]["incomplete"][0]["employee_id"], json!(jose));
     assert_eq!(view["data"]["own_adjustments"], json!([]));
     assert_eq!(view["data"]["own_closings"], json!([]));
+    assert_eq!(view["data"]["own_expected_changes"], json!([]));
     assert_eq!(reader, StatusCode::FORBIDDEN);
 }
 
@@ -1698,7 +1699,7 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
 #[test]
 fn always_present_nullable_fields_are_required_and_nullable() {
     let spec = spec();
-    let expected: [(&str, &[&str]); 7] = [
+    let expected: [(&str, &[&str]); 9] = [
         (
             "EmployeeData",
             &[
@@ -1740,6 +1741,8 @@ fn always_present_nullable_fields_are_required_and_nullable() {
             ],
         ),
         ("SheetTotalsData", &["hours"]),
+        ("DayEmployeeData", &["employee_name", "situation"]),
+        ("OwnExpectedChangeData", &["user_name", "ends_on"]),
         (
             "ClosingData",
             &[

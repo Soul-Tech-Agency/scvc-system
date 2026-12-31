@@ -159,7 +159,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 `GET /time-sheets/day?date=` answers, for the manager's screen:
 
-- **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Who punched that day always appears. Who didn't appears according to the choice made for the person (`expected_to_punch`, see `docs/employees.md`), so a missing one shows; without a choice, registered employees appear, and a PJ or a diarista doesn't, because a diarista who didn't come isn't missing. The choice decides only this list: the days to check, the notices, and the closing never read it. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
+- **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, its minutes, and what explains the day (`situation`: an absence, a holiday, or a missing punch, as in his sheet; `null` to an integration key; see `docs/expected-hours.md`). Who punched that day always appears. Who didn't appears according to the choice made for the person (`expected_to_punch`, see `docs/employees.md`), so a missing one shows; without a choice, registered employees appear, and a PJ or a diarista doesn't, because a diarista who didn't come isn't missing. The choice decides only this list: the days to check, the notices, and the closing never read it. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
 - **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, or a picked role not checked, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete" | "chosen_role"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore. A picked role not checked is the exception: it stays listed, closed month or older than 30 days, until someone checks it or the employee is removed.
 - Not paginated: a company's employees fit one answer. `meta.server_time` as above.
 
@@ -169,6 +169,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 - **`incomplete`:** the days to check above that are `incomplete`, one per employee and day. A day leaves by itself when it is corrected or its month closes.
 - **`own_adjustments` and `own_closings`:** what the user linked to an employee did to that employee's own punches or month in the last 7 days: who, before, after, and the reason. A disregarded punch has its time in `before`. The caller's own are left out, so with a single owner who adjusts his own punches nobody is told; the audit keeps it.
+- **`own_expected_changes`:** the same for his own schedule or absences (AC-15 of #170): who, which of the two, set or removed, and the days, never the kind of the absence. Only the last change of each one counts: one that somebody else corrected or removed after him is no longer told. Empty to an integration key.
 - No amount is there, and the assistant can't read it (`closed`).
 
 ## Errors

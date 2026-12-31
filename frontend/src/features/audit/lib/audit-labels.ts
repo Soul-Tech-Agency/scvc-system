@@ -41,6 +41,7 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   camera: "Câmera",
   camera_stream_event: "Evento da transmissão da câmera",
   user: "Conta de acesso",
+  employee: "Funcionário",
 };
 
 export const USECASE_NOUNS: Readonly<Record<string, string>> = {
@@ -112,6 +113,10 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "monitoring.company_removed": "Remoção das câmeras da companhia",
   "monitoring.company_purged": "Apagamento dos dados das câmeras",
   "tasks.task.seen": "Tarefa marcada como vista",
+  "staff.employee.work_schedule_set": "Alteração do horário previsto",
+  "staff.employee.work_schedule_remove": "Remoção do horário previsto",
+  "staff.employee.absence_register": "Registro de ausência",
+  "staff.employee.absence_remove": "Remoção de ausência",
 };
 
 const ACTION_ENTITIES: Readonly<Record<string, readonly string[]>> = {

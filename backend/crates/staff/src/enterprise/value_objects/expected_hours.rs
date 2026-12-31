@@ -48,6 +48,10 @@ impl<'a> ExpectedHours<'a> {
         month.days().map(|date| self.on(date, &holidays)).collect()
     }
 
+    pub fn of_day(&self, date: NaiveDate) -> ExpectedDay {
+        self.on(date, &national_holidays(date.year()).unwrap_or_default())
+    }
+
     /// The last of `months` that `other` expects differently.
     pub fn last_change(&self, other: &ExpectedHours<'_>, months: &[Month]) -> Option<Month> {
         months
@@ -287,6 +291,17 @@ mod tests {
             .filter(|day| october[day - 1].absence.is_some())
             .collect();
         assert_eq!(covered, [6, 19, 20, 21, 22, 23]);
+    }
+
+    #[test]
+    fn one_day_expects_what_it_expects_in_its_month() {
+        let rita = employee("2026-10-06");
+        let expected = ExpectedHours::new(&rita, vec![schedule("2026-01-01", &FULL_WEEK)], &[]);
+        let october = Month::parse("2026-10").unwrap();
+
+        let by_day: Vec<ExpectedDay> = october.days().map(|day| expected.of_day(day)).collect();
+
+        assert_eq!(by_day, expected.of_month(october));
     }
 
     #[test]

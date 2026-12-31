@@ -12,6 +12,7 @@ const DAYS_NAMED = 3;
 
 type Notices = TimeClockNotices["data"];
 type OwnAdjustment = Notices["own_adjustments"][number];
+type OwnExpectedChange = Notices["own_expected_changes"][number];
 
 function incompleteNotice(days: Notices["incomplete"]): AppNotice[] {
   if (days.length === 0) return [];
@@ -35,7 +36,20 @@ function changeText({ kind, before, after }: OwnAdjustment): string {
   return `mudou de ${formatDateTimeText(before)} para ${formatDateTimeText(after)}`;
 }
 
-function ownNotices({ own_adjustments, own_closings }: Notices): AppNotice[] {
+function expectedChangeTexts({ subject, removed, starts_on, ends_on }: OwnExpectedChange) {
+  const first = formatDate(starts_on);
+  if (subject === "schedule") {
+    return removed
+      ? { title: "Removeu o próprio horário previsto", days: `que valia a partir de ${first}` }
+      : { title: "Mudou o próprio horário previsto", days: `a partir de ${first}` };
+  }
+  return {
+    title: removed ? "Removeu a própria ausência" : "Registrou a própria ausência",
+    days: ends_on === null || ends_on === starts_on ? `em ${first}` : `de ${first} a ${formatDate(ends_on)}`,
+  };
+}
+
+function ownNotices({ own_adjustments, own_closings, own_expected_changes = [] }: Notices): AppNotice[] {
   return [
     ...own_adjustments.map((change) => ({
       id: `${OWN_ID}-${change.id}`,
@@ -51,6 +65,16 @@ function ownNotices({ own_adjustments, own_closings }: Notices): AppNotice[] {
       detail: `${closing.user_name ?? "Um funcionário"} fechou ${formatYearMonth(closing.month)} em ${formatDateTimeText(closing.closed_at)}.`,
       href: HREF,
     })),
+    ...own_expected_changes.map((change) => {
+      const { title, days } = expectedChangeTexts(change);
+      return {
+        id: `${OWN_ID}-${change.subject}-${change.changed_at}`,
+        category: "time_clock" as const,
+        title,
+        detail: `${change.user_name ?? "Um funcionário"} ${title.toLowerCase()}, ${days}.`,
+        href: HREF,
+      };
+    }),
   ];
 }
 

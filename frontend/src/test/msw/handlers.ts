@@ -53,7 +53,7 @@ export const handlers = [
   http.get("/intercompany-settlements/differing", ({ response }) => response(200).json({ data: [] })),
   http.get("/contracts/notices", ({ response }) => response(200).json({ data: [] })),
   http.get("/time-sheets/notices", ({ response }) =>
-    response(200).json({ data: { incomplete: [], own_adjustments: [], own_closings: [] } }),
+    response(200).json({ data: { incomplete: [], own_adjustments: [], own_closings: [], own_expected_changes: [] } }),
   ),
   http.get("/period-closes/reopened", ({ response }) => response(200).json({ data: [] })),
   http.get("/period-closes/changed", ({ response }) => response(200).json({ data: [] })),

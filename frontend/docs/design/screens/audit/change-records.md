@@ -207,6 +207,10 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `staff.employee.update` | Alteração de funcionário |
 | `staff.employee.terminate` | Desligamento de funcionário |
 | `staff.employee.remove` | Remoção de funcionário |
+| `staff.employee.work_schedule_set` | Alteração do horário previsto |
+| `staff.employee.work_schedule_remove` | Remoção do horário previsto |
+| `staff.employee.absence_register` | Registro de ausência |
+| `staff.employee.absence_remove` | Remoção de ausência |
 | `staff.time_punch.register` | Registro de ponto |
 | `staff.time_punch.change` | Alteração de marcação |
 | `staff.time_punch.disregard` | Marcação desconsiderada |

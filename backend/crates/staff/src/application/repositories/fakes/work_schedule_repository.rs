@@ -1,12 +1,14 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use super::store::{FakeStore, conflict};
 use crate::application::repositories::traits::absence_repository::AbsenceRepository;
+use crate::application::repositories::traits::time_punch_repository::OWN_CHANGES_MAX;
 use crate::application::repositories::traits::work_schedule_repository::{
-    ExpectedHoursRead, WorkScheduleRepository,
+    ExpectedHoursRead, OwnExpectedChange, WorkScheduleRepository,
 };
 use crate::enterprise::entities::work_schedule::WorkSchedule;
 
@@ -41,6 +43,20 @@ impl FakeStore {
                 || stored.starts_on() != schedule.starts_on()
         });
     }
+
+    fn schedule_changed(&self, schedule: &WorkSchedule, changed_by: Uuid, removed: bool) {
+        self.add_expected_change(
+            schedule.company_id(),
+            schedule.employee_id(),
+            OwnExpectedChange {
+                removed,
+                starts_on: schedule.starts_on(),
+                ends_on: None,
+                changed_by,
+                changed_at: Utc::now(),
+            },
+        );
+    }
 }
 
 #[async_trait]
@@ -65,10 +81,30 @@ impl WorkScheduleRepository for FakeStore {
         Ok(found)
     }
 
+    async fn own_changes(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<OwnExpectedChange>, RepositoryError> {
+        let changes = self.expected_changes.lock().unwrap().clone();
+        let mut own: Vec<OwnExpectedChange> = changes
+            .into_iter()
+            .filter(|(company, employee, change)| {
+                *company == company_id
+                    && change.changed_at >= since
+                    && self.is_user_of(*employee, change.changed_by)
+            })
+            .map(|(_, _, change)| change)
+            .collect();
+        own.sort_by_key(|change| std::cmp::Reverse(change.changed_at));
+        own.truncate(OWN_CHANGES_MAX);
+        Ok(own)
+    }
+
     async fn save(
         &self,
         schedule: &WorkSchedule,
-        _saved_by: Uuid,
+        saved_by: Uuid,
         read: &ExpectedHoursRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
@@ -76,6 +112,7 @@ impl WorkScheduleRepository for FakeStore {
             .await?;
         self.take_schedule(schedule);
         self.add_schedule(schedule.clone());
+        self.schedule_changed(schedule, saved_by, false);
         self.record(action);
         Ok(())
     }
@@ -83,13 +120,14 @@ impl WorkScheduleRepository for FakeStore {
     async fn remove(
         &self,
         schedule: &WorkSchedule,
-        _removed_by: Uuid,
+        removed_by: Uuid,
         read: &ExpectedHoursRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         self.check(schedule.company_id(), schedule.employee_id(), read)
             .await?;
         self.take_schedule(schedule);
+        self.schedule_changed(schedule, removed_by, true);
         self.record(action);
         Ok(())
     }

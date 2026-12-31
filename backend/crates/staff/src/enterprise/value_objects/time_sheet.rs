@@ -40,6 +40,7 @@ pub struct SheetDay {
     disregarded: Vec<PunchMark>,
     expected: ExpectedDay,
     over: bool,
+    hours_only: bool,
 }
 
 impl SheetDay {
@@ -50,15 +51,24 @@ impl SheetDay {
             disregarded: Vec::new(),
             expected: ExpectedDay::default(),
             over: false,
+            hours_only: false,
         }
     }
 
     /// Compared with what the day expects once it is over: before `today`, and with no pair in
     /// progress.
-    fn expecting(self, expected: ExpectedDay, today: NaiveDate) -> Self {
+    pub fn expecting(self, expected: ExpectedDay, today: NaiveDate) -> Self {
         Self {
             over: self.date < today && !self.pairs.iter().any(Pair::in_progress),
             expected,
+            ..self
+        }
+    }
+
+    /// Without what explains the day: an absence, a holiday, or a missing punch.
+    pub fn hours_only(self) -> Self {
+        Self {
+            hours_only: true,
             ..self
         }
     }
@@ -121,12 +131,18 @@ impl SheetDay {
     }
 
     pub fn absence_id(&self) -> Option<Uuid> {
-        self.expected.absence.map(|(id, _)| id)
+        self.expected
+            .absence
+            .filter(|_| !self.hours_only)
+            .map(|(id, _)| id)
     }
 
     /// An absence comes before a holiday: a person registered it. "Falta" and "Falta justificada"
     /// are said only of a day the person would work.
     pub fn situation(&self) -> Option<DaySituation> {
+        if self.hours_only {
+            return None;
+        }
         let expects = self.expected.minutes.is_some_and(|expected| expected > 0);
         let absence = self
             .expected
@@ -240,6 +256,13 @@ impl TimeSheet {
         Self {
             month: self.month,
             days,
+        }
+    }
+
+    pub fn hours_only(self) -> Self {
+        Self {
+            month: self.month,
+            days: self.days.into_iter().map(SheetDay::hours_only).collect(),
         }
     }
 
@@ -464,6 +487,30 @@ mod tests {
             totals.situations,
             BTreeMap::from([(DaySituation::Absence, 2)])
         );
+    }
+
+    #[test]
+    fn the_hours_alone_tell_no_absence_no_holiday_and_no_missing_punch() {
+        let absences = [absence(AbsenceKind::JustifiedAbsence, 14, 14)];
+        let read = "2026-10-20T09:00:00";
+        let whole = october_with(Some("2026-10-01"), &absences, &[], read);
+
+        let hours = whole.clone().hours_only();
+
+        let told = |sheet: &TimeSheet| {
+            sheet
+                .days()
+                .iter()
+                .any(|day| day.situation().is_some() || day.absence_id().is_some())
+        };
+        assert!(told(&whole));
+        assert!(!told(&hours));
+        assert_eq!(day(&hours, "2026-10-14").difference_minutes(), Some(-480));
+        let totals = hours.totals().unwrap();
+        assert_eq!(totals.hours, whole.totals().unwrap().hours);
+        assert!(totals.situations.is_empty());
+        let without_a_schedule = october_with(None, &absences, &[], read).hours_only();
+        assert_eq!(without_a_schedule.totals(), None);
     }
 
     #[test]

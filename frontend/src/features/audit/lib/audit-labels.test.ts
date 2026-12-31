@@ -105,6 +105,14 @@ describe("audit labels", () => {
     expect(actionLabel("tasks.task.seen")).toBe("Tarefa marcada como vista");
   });
 
+  it("names the changes of an employee's expected hours and absences", () => {
+    expect(entityLabel("employee")).toBe("Funcionário");
+    expect(actionLabel("staff.employee.work_schedule_set")).toBe("Alteração do horário previsto");
+    expect(actionLabel("staff.employee.work_schedule_remove")).toBe("Remoção do horário previsto");
+    expect(actionLabel("staff.employee.absence_register")).toBe("Registro de ausência");
+    expect(actionLabel("staff.employee.absence_remove")).toBe("Remoção de ausência");
+  });
+
   it("shows an unknown action as it came", () => {
     expect(actionLabel("weighing.partner_purged")).toBe("weighing.partner_purged");
     expect(actionLabel("fiscal.invoice.register")).toBe("fiscal.invoice.register");
