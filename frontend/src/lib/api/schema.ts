@@ -660,6 +660,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/broker-debits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_broker_debit_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/broker-debits/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_broker_debit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cameras": {
         parameters: {
             query?: never;
@@ -3354,6 +3386,38 @@ export interface paths {
         get: operations["finance_input_purchase_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/input-purchases/{id}/closings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_input_purchase_close_rest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/input-purchases/{id}/closings/{closing_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_input_purchase_reopen_rest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9245,6 +9309,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             by_name?: string | null;
+            /** @description Empty for an integration key and the assistant */
             reason: string;
         };
         AdvanceSplitBody: {
@@ -10033,6 +10098,154 @@ export interface components {
             bought_by: string;
             /** Format: date */
             bought_on: string;
+        };
+        BrokerDebitBody: {
+            data: components["schemas"]["BrokerDebitDetailData"];
+        };
+        BrokerDebitChangeData: {
+            /**
+             * Format: int64
+             * @example 3000
+             */
+            amount_after: number;
+            /**
+             * Format: int64
+             * @example 4000
+             */
+            amount_before: number;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description `payment_undone` or `load_back`
+             * @example payment_undone
+             */
+            cause: string;
+            /**
+             * @description `reduced`, `canceled` or `to_check`
+             * @example reduced
+             */
+            kind: string;
+        };
+        BrokerDebitData: {
+            /**
+             * Format: int64
+             * @description Cents he has to give back now; 0 once it left by itself
+             * @example 3000
+             */
+            amount: number;
+            /** Format: uuid */
+            broker_id: string;
+            /**
+             * @description `null` when the broker was removed: it can only be declined
+             * @example João
+             */
+            broker_name: string | null;
+            /**
+             * Format: int64
+             * @description Cents of the load's commission, before it was undone
+             * @example 5000
+             */
+            commission_amount: number;
+            /** Format: uuid */
+            contract_id: string;
+            /** @example sale */
+            contract_kind: string | null;
+            /** @example 004/2026 */
+            contract_number: string | null;
+            /** @example Empresa B */
+            contract_partner_name: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            decided_by_name: string | null;
+            /** @description `null` too for a caller who may not read reasons */
+            decline_reason: string | null;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /**
+             * Format: uuid
+             * @description The `origin_id` of its receivable
+             */
+            id: string;
+            last_change: components["schemas"]["BrokerDebitChangeData"] | null;
+            /** @example Soja */
+            product_name: string | null;
+            /**
+             * Format: int64
+             * @description Cents of that commission already paid to him when the load was undone
+             * @example 4000
+             */
+            proposed_amount: number;
+            /**
+             * Format: int64
+             * @description Grams of the load, only what was under this contract
+             * @example 30000000
+             */
+            quantity: number;
+            /** Format: uuid */
+            sale_id: string;
+            /** Format: date */
+            sold_on: string;
+            /**
+             * @description `waiting`, `confirmed`, `declined` or `canceled`
+             * @example waiting
+             */
+            status: string;
+            /**
+             * Format: int64
+             * @description Cents of its receivable, as it is now
+             * @example 3000
+             */
+            title_amount: number | null;
+            /**
+             * Format: uuid
+             * @description Its receivable; `null` until it is confirmed
+             */
+            title_id: string | null;
+            /**
+             * Format: int64
+             * @example 3000
+             */
+            title_open_amount: number | null;
+            /** Format: date */
+            undone_on: string;
+            /**
+             * @description `ticket_reversed`, `sale_canceled`, `allocation_ended`, `fixation_released` or `not_charged`
+             * @example sale_canceled
+             */
+            undone_reason: string;
+            /** Format: int64 */
+            version: number;
+        };
+        BrokerDebitDetailData: components["schemas"]["BrokerDebitData"] & {
+            /** @description Everything that happened to it, oldest first */
+            events: components["schemas"]["BrokerDebitEventData"][];
+        };
+        BrokerDebitEventData: {
+            /**
+             * Format: int64
+             * @example 4000
+             */
+            amount_after: number;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            amount_before: number;
+            /** Format: date-time */
+            at: string;
+            /** @description `null` when the system did it */
+            by_name: string | null;
+            /** @description `payment_undone` or `load_back`, only of what the system changed */
+            cause: string | null;
+            /**
+             * @description `proposed`, `reduced`, `canceled`, `to_check`, `confirmed` or `declined`
+             * @example proposed
+             */
+            kind: string;
+        };
+        BrokerDebitListBody: {
+            data: components["schemas"]["BrokerDebitData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         BrokerLeftoverBody: {
             /**
@@ -11219,6 +11432,21 @@ export interface components {
             harvest_id: string;
             products?: components["schemas"]["ClosingProductBody"][];
         };
+        CloseInputRestBody: {
+            /** @description The `line` of each item whose missing quantity won't come */
+            lines: number[];
+            /**
+             * @description Why, with line breaks if wanted
+             * @example O fornecedor não tem mais
+             */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The purchase's current `version`
+             * @example 0
+             */
+            version: number;
+        };
         CloseTimeSheetBody: {
             /** @description `true` once the caller checked the pairs over 12 hours that end on their own day */
             confirm_long_days?: boolean | null;
@@ -11958,6 +12186,7 @@ export interface components {
             /** @description The entry already existed: undoing leaves it in the account */
             linked: boolean;
             moves: components["schemas"]["ContractAdvanceMoveData"][];
+            /** @description Absent for an integration key and the assistant */
             notes?: string | null;
             /** Format: date */
             paid_on: string;
@@ -22769,6 +22998,19 @@ export interface components {
         ReopenHarvestClosingBody: {
             /** @example Compra de 200 sc registrada depois do fechamento */
             reason: string;
+        };
+        ReopenInputRestBody: {
+            /**
+             * @description Why, with line breaks if wanted
+             * @example O fornecedor achou o resto
+             */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The purchase's current `version`
+             * @example 0
+             */
+            version: number;
         };
         ReopenMonthBody: {
             /**
@@ -33805,6 +34047,158 @@ export interface operations {
             };
             /** @description A purchase or sale used it (`board_price_in_use`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_broker_debit_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /**
+                 * @description `waiting`, `confirmed`, `declined`, `canceled` or `to_check`, the confirmed ones to be checked
+                 * @example waiting
+                 */
+                status?: string;
+                broker_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What brokers have to give back of commissions already paid of loads undone, newest first; empty while the feature is off */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerDebitListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `commission:read` or `title:read`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unknown `status` or a page out of range (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_broker_debit_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The proposal's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The proposal, with everything that happened to it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerDebitBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `commission:read` or `title:read`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such proposal in the company, or the feature is off (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -52980,7 +53374,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`) */
+            /** @description Missing `input_purchase:read`, and `input_receipt:create` too, or with `in_barter` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -53229,6 +53623,196 @@ export interface operations {
             };
             /** @description No such input purchase in the company (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_input_purchase_close_rest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The input purchase's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseInputRestBody"];
+            };
+        };
+        responses: {
+            /** @description The purchase, with one more closing for each line; no stock and no money moves. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputPurchaseBody"];
+                };
+            };
+            /** @description Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `input_receipt:create`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such input purchase in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The purchase changed since `version`, or at the same time (`conflict`); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `lines` (none, or one with nothing missing) or on `reason`; nothing was written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_input_purchase_reopen_rest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The input purchase's id */
+                id: string;
+                /** @description The closing's id */
+                closing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReopenInputRestBody"];
+            };
+        };
+        responses: {
+            /** @description The purchase, with the closing `reopened` and its quantity missing again. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputPurchaseBody"];
+                };
+            };
+            /** @description Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `input_receipt:create`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such input purchase in the company, or no such closing in it (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The purchase changed since `version`, or at the same time (`conflict`); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `reason`; nothing was written */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

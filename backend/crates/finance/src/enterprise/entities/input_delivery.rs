@@ -148,6 +148,30 @@ impl Deliveries {
         }
     }
 
+    /// All that is missing of each of the `lines`, with its cost, to close as what won't come.
+    pub fn rest_of(
+        &self,
+        purchase: &InputPurchase,
+        lines: &[i16],
+    ) -> Result<Vec<(i16, DeliveredLine)>, DomainError> {
+        let refused = |message: &str| DomainError::Invalid {
+            field: "lines",
+            message: message.to_string(),
+        };
+        if lines.is_empty() {
+            return Err(refused("Escolha pelo menos um item."));
+        }
+        let mut missing: HashMap<i16, DeliveredLine> = (1_i16..)
+            .zip(Delivered::of(purchase, self).lines)
+            .filter(|(_, line)| line.missing > 0)
+            .collect();
+        lines
+            .iter()
+            .map(|line| Some((*line, missing.remove(line)?)))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| refused("Não falta nada deste item."))
+    }
+
     #[cfg(test)]
     pub fn forget_reasons(&mut self) {
         let receipts = self.receipts.iter_mut().flat_map(|receipt| {
@@ -448,6 +472,33 @@ mod tests {
 
         assert_eq!(half[0].cost, 166_666);
         assert_eq!(whole[0].cost, 333_333);
+    }
+
+    #[test]
+    fn the_rest_of_a_line_is_all_that_is_missing_of_it() {
+        let purchase = InputPurchase::restore(waiting(&TWO)).unwrap();
+        let mut deliveries = Deliveries {
+            receipts: vec![receipt(1, 1_800_000, 0, 396_000)],
+            closings: vec![],
+        };
+        let rest = |deliveries: &Deliveries, lines: &[i16]| {
+            deliveries.rest_of(&purchase, lines).map(|rest| {
+                rest.iter()
+                    .map(|(line, rest)| (*line, rest.missing, rest.missing_cost))
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(
+            rest(&deliveries, &[2, 1]).unwrap(),
+            [(2, 800_000, 440_000), (1, 1_200_000, 264_000)]
+        );
+
+        deliveries.closings.push(closing(1, 1_200_000, 264_000));
+        for lines in [&[][..], &[1], &[2, 1], &[2, 2], &[0], &[3]] {
+            assert!(rest(&deliveries, lines).is_err(), "{lines:?}");
+        }
+        deliveries.receipts[0].undone = Some(undo());
+        assert_eq!(rest(&deliveries, &[1]).unwrap(), [(1, 1_800_000, 396_000)]);
     }
 
     #[test]

@@ -632,6 +632,10 @@ function InputPurchaseView({
           timedOut={timedOut}
           onRefresh={onRefresh}
           onUndo={INPUT_PURCHASE_UNDO_ASKS_REASON && canReverse && canSeeMovements && standing ? undoReceipt : null}
+          onRestChanged={() => {
+            reversed.current = true;
+          }}
+          onCloseAutoFocus={focusStatus}
         />
       ) : null}
       {priced ? <OperationInvoices operation="input_purchase" operationId={purchase.id} /> : null}

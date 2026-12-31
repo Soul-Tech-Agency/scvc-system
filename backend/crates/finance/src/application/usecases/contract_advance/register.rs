@@ -152,6 +152,7 @@ impl RegisterAdvanceUseCase {
             "transaction": transaction_json(&transaction),
         }))
         .personal_fields(["/notes", "/transaction/description"])
+        .read_permission("title:read")
         .subject_ids(people);
         let mut changes = Changes::audited(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), advance.id));

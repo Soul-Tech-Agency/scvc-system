@@ -936,6 +936,38 @@ impl Book {
         Ok(Some(commission))
     }
 
+    /// A load that comes back worth `value` to the broker it was of is paid first with what he still
+    /// holds of it, which nobody asks back any more: only the rest raises his bill (user,
+    /// 2026-12-28).
+    async fn pay_with_debits(
+        &mut self,
+        repositories: &Repositories,
+        load: Option<Uuid>,
+        value: i64,
+    ) -> Result<(), UseCaseError> {
+        let value = value.min(self.carried);
+        let Some(load) = load.filter(|_| {
+            value > 0
+                && self.debits.worth() > 0
+                && repositories.commissions.pays_loads_with_debits()
+        }) else {
+            return Ok(());
+        };
+        let company_id = self.contract.company_id();
+        let same: HashSet<Uuid> = repositories
+            .commissions
+            .loads(company_id, &[self.brokerage.id()])
+            .await?
+            .into_iter()
+            .filter(|(_, undone)| undone.id == load)
+            .map(|(commission_id, _)| commission_id)
+            .collect();
+        let due = self.debits.due_months_of(&same);
+        let closed = closed_months(repositories, company_id, &due).await?;
+        self.carried -= self.debits.pay_load(value, &same, &closed)?;
+        Ok(())
+    }
+
     fn can_take_off(&self, value: i64) -> bool {
         let Some(payable) = &self.payable else {
             return true;
@@ -1840,7 +1872,11 @@ async fn assign(
     }
     if let Some(brokerage) = earner(&brokerages, delivery.date) {
         let index = open_book(repositories, contract, brokerage, books).await?;
-        books[index].earn(delivery)?;
+        if let Some(commission) = books[index].earn(delivery)? {
+            books[index]
+                .pay_with_debits(repositories, delivery.load, commission.counted())
+                .await?;
+        }
     }
     Ok(())
 }
@@ -1943,7 +1979,10 @@ pub async fn price(
     let mut books = books_of_deliveries(repositories, company_id, &origins).await?;
     for book in &mut books {
         for delivery in &priced {
-            book.price(delivery)?;
+            if let Some(commission) = book.price(delivery)? {
+                book.pay_with_debits(repositories, delivery.load, commission.counted())
+                    .await?;
+            }
         }
     }
     books.retain(Book::has_changes);

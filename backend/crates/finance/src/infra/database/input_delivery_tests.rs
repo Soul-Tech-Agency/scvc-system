@@ -16,6 +16,9 @@ use crate::application::usecases::company::purge::{
 };
 use crate::application::usecases::fixtures::{date, inbox, owner};
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
+use crate::application::usecases::input_purchase::close_rest::{
+    CloseInputRestRequest, CloseInputRestUseCase,
+};
 use crate::application::usecases::input_purchase::get::{
     GetInputPurchaseRequest, GetInputPurchaseResponse, GetInputPurchaseUseCase,
 };
@@ -25,6 +28,9 @@ use crate::application::usecases::input_purchase::receive::{
 };
 use crate::application::usecases::input_purchase::reject_receipt::{
     RejectInputReceiptRequest, RejectInputReceiptUseCase,
+};
+use crate::application::usecases::input_purchase::reopen_rest::{
+    ReopenInputRestRequest, ReopenInputRestUseCase,
 };
 use crate::application::usecases::input_purchase::undo::{
     UndoInputPurchaseRequest, UndoInputPurchaseUseCase,
@@ -813,4 +819,92 @@ async fn a_receipt_and_the_undo_of_its_purchase_never_both_go_through(pool: PgPo
     assert!(refused_as_changed(
         receive_by_id(&docs, &owner, first_undone, None).await
     ));
+}
+
+async fn close_by_id(
+    docs: &Docs,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<GetInputPurchaseResponse, UseCaseError> {
+    CloseInputRestUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+        .handle(
+            actor,
+            CloseInputRestRequest {
+                id,
+                version: 0,
+                lines: vec![1],
+                reason: "Não vem mais".to_string(),
+            },
+        )
+        .await
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_closings_at_the_same_time_one_is_saved(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    let owner = docs.owner();
+
+    let (first, second) = tokio::join!(
+        Box::pin(close_by_id(&docs, &owner, id)),
+        Box::pin(close_by_id(&docs, &owner, id))
+    );
+
+    assert_ne!(first.is_ok(), second.is_ok());
+    assert!(refused_as_changed(first) || refused_as_changed(second));
+    let answer = got(&docs, &owner, id).await;
+    assert_eq!(answer.data.version(), 1);
+    assert_eq!(answer.deliveries.closings.len(), 1);
+    let closing = &answer.deliveries.closings[0];
+    assert_eq!(
+        (closing.line, closing.quantity, closing.cost),
+        (1, 3_000_000, 1_000_000)
+    );
+    assert_eq!(closing.reason.as_deref(), Some("Não vem mais"));
+    assert_eq!(closing.closed_by, owner.user_id().unwrap());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_closing_and_a_receipt_of_the_same_line_never_both_go_through(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    let owner = docs.owner();
+
+    let (closed, received) = tokio::join!(
+        Box::pin(close_by_id(&docs, &owner, id)),
+        Box::pin(receive_by_id(&docs, &owner, id, None))
+    );
+
+    assert_ne!(closed.is_ok(), received.is_ok());
+    let deliveries = got(&docs, &owner, id).await.deliveries;
+    assert_eq!(deliveries.closings.len() + deliveries.receipts.len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_reopenings_at_the_same_time_one_is_saved(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    let owner = docs.owner();
+    let closed = close_by_id(&docs, &owner, id).await.unwrap();
+    let closing_id = closed.deliveries.closings[0].id;
+    let reopen = ReopenInputRestUseCase::new(docs.repositories.clone(), docs.kit.ports.clone());
+    let request = || ReopenInputRestRequest {
+        id,
+        closing_id,
+        version: 1,
+        reason: "Chegou".to_string(),
+    };
+
+    let (first, second) = tokio::join!(
+        Box::pin(reopen.handle(&owner, request())),
+        Box::pin(reopen.handle(&owner, request()))
+    );
+
+    assert_ne!(first.is_ok(), second.is_ok());
+    assert!(refused_as_changed(first) || refused_as_changed(second));
+    let answer = got(&docs, &owner, id).await;
+    assert_eq!(answer.data.version(), 2);
+    let undone = answer.deliveries.closings[0].reopened.as_ref().unwrap();
+    assert_eq!(undone.by, owner.user_id());
+    assert_eq!(undone.reason.as_deref(), Some("Chegou"));
 }

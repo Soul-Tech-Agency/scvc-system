@@ -34,8 +34,9 @@ const NEW_VERSION: [&str; 2] = [
 /// `Conflict` when one changed since, or is being changed now: it never waits for another
 /// transaction (`NOWAIT`), so it can't deadlock with a payment nor keep a load waiting for the
 /// stock rows this transaction holds. Before that it takes the keys of the months the purchases'
-/// Funrural is in, and of an input purchase undone whole, and answers `PeriodClosed` when one was closed: the event that takes the
-/// Funrural out can't be refused. An input purchase is held the same way, and its undo, or the one
+/// Funrural is in, of an input purchase undone whole, and of the contract advances' deductions the
+/// accounts have, and answers `PeriodClosed` when one was closed: the event that takes the Funrural
+/// out, and gives the deductions back, can't be refused. An input purchase is held the same way, and its undo, or the one
 /// of its receipt, is recorded here with its audit.
 pub async fn hold_undo(
     conn: &mut PgConnection,
@@ -56,7 +57,14 @@ pub async fn hold_undo(
          UNION
          SELECT date_trunc('month', purchased_on::timestamp)::date
          FROM finance.input_purchases
-         WHERE company_id = $1 AND id = $3",
+         WHERE company_id = $1 AND id = $3
+         UNION
+         SELECT date_trunc('month', s.settled_on::timestamp)::date
+         FROM finance.settlements s
+         JOIN finance.contract_advance_moves m
+           ON m.offset_id = s.offset_id AND m.company_id = s.company_id
+         WHERE s.company_id = $1 AND s.title_id = ANY($2) AND s.deleted_at IS NULL
+           AND m.reversed_at IS NULL",
     )
     .bind(company_id)
     .bind(&ids)

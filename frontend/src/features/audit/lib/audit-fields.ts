@@ -264,6 +264,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   closed_at: "Fechado em",
   closes_on: "Fechamento da fatura",
   closing_day: "Dia de fechamento",
+  closing_id: "Encerramento",
   cmp: "Comparação",
   codec: "Formato do vídeo",
   cofins: "COFINS",

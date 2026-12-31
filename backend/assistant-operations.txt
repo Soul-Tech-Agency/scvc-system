@@ -132,6 +132,8 @@ finance_board_price_get                    read       -        Consultar preço 
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
 finance_board_price_remove                 write      physical Remover preço da lousa
+finance_broker_debit_get                   closed     -        Consultar devolução de comissão
+finance_broker_debit_list                  closed     -        Listar devoluções de comissão
 finance_card_account_preview               closed     -        -
 finance_card_bill_carry                    closed     -        Levar saldo para a próxima fatura
 finance_card_bill_get                      read       -        Consultar fatura do cartão
@@ -237,9 +239,11 @@ finance_harvest_closing_reopen             write      -        Reabrir fechament
 finance_contracts_totals                  read       -        Totais dos contratos
 finance_harvest_position                   read       -        Posição da safra
 finance_input_purchase_alike               closed     -        -
+finance_input_purchase_close_rest          closed     -        Encerrar o que falta chegar de uma compra de insumos
 finance_input_purchase_get                 read       -        Consultar compra de insumos
 finance_input_purchase_list                read       -        Listar compras de insumos
 finance_input_purchase_register            write      -        Cadastrar compra de insumos
+finance_input_purchase_reopen_rest         closed     soft     Reabrir o que falta chegar de uma compra de insumos
 finance_input_purchase_undo                closed     soft     Estornar compra de insumos
 finance_input_receipt_register             closed     -        Registrar recebimento de insumos
 finance_intercompany_both_sides_register   closed     -        Baixar acerto nas duas companhias

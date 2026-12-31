@@ -6,15 +6,15 @@ use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InputPurchaseItem as EventItem, InputPurchaseRegistered,
 };
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::get::{GetInputPurchaseRequest, GetInputPurchaseResponse, GetInputPurchaseUseCase};
-use super::undo::purchase_changed;
+use super::{find_waiting, told_as_changed};
 use crate::application::repositories::traits::unit_of_work::{Changes, NewInputReceipt, Stored};
 use crate::application::usecases::undo_check::live_receipts;
 use crate::application::usecases::{
-    Ports, Repositories, attempt_of, invalid, period_lock, record_removed, require_on_screen, rule,
+    Ports, Repositories, attempt_of, invalid, period_lock, record_removed, require_on_screen,
 };
 use crate::enterprise::entities::input_delivery::{InputReceipt, InputReceiptItem};
 use crate::enterprise::entities::input_purchase::InputPurchase;
@@ -117,30 +117,8 @@ impl ReceiveInputPurchaseUseCase {
         attempt: Option<&Attempt>,
     ) -> Result<(), UseCaseError> {
         let company_id = actor.company_id();
-        let purchase = self
-            .repositories
-            .input_purchases
-            .find(company_id, request.id)
-            .await?
-            .ok_or(UseCaseError::NotFound("input_purchase"))?;
-        if purchase.version() != request.version {
-            return Err(purchase_changed());
-        }
-        if purchase.is_undone() || purchase.undone().is_some() {
-            return Err(not_waiting("Esta compra foi estornada."));
-        }
-        if !purchase.awaits_delivery() {
-            return Err(not_waiting(
-                "Esta compra entrou no estoque quando foi registrada.",
-            ));
-        }
-        let deliveries = self
-            .repositories
-            .input_purchases
-            .deliveries(company_id, &[purchase.id()])
-            .await?
-            .remove(&purchase.id())
-            .unwrap_or_default();
+        let (purchase, deliveries) =
+            find_waiting(&self.repositories, company_id, request.id, request.version).await?;
         let arrived: Vec<(i16, i64)> = request
             .items
             .iter()
@@ -239,15 +217,8 @@ impl ReceiveInputPurchaseUseCase {
             receipt,
         });
         changes.input_purchases.push(Stored::Changed(purchase));
-        match period_lock::commit(&self.repositories, changes).await {
-            Err(UseCaseError::Repository(RepositoryError::Conflict(_))) => Err(purchase_changed()),
-            outcome => outcome.map(|_| ()),
-        }
+        told_as_changed(period_lock::commit(&self.repositories, changes).await)
     }
-}
-
-fn not_waiting(message: &str) -> UseCaseError {
-    rule("input_purchase_not_waiting", message)
 }
 
 /// Each item of the receipt, with its product.
@@ -262,7 +233,7 @@ fn goods(purchase: &InputPurchase, items: &[InputReceiptItem]) -> Vec<(Uuid, Inp
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
     use chrono::Days;
@@ -278,13 +249,13 @@ mod tests {
         UndoInputPurchaseRequest, UndoInputPurchaseUseCase,
     };
     use crate::application::usecases::title::InstallmentInput;
-    use crate::enterprise::entities::input_delivery::InputUndo;
+    use crate::enterprise::entities::input_delivery::{InputPurchaseClosing, InputUndo};
 
     const TON: i64 = 1_000_000;
     const RECEIVER: &[&str] = &["input_receipt:create"];
 
     /// On 2026-02-20, 3.000 kg for R$ 10.000,00.
-    async fn bought(kit: &Kit, awaits_delivery: bool) -> InputPurchase {
+    pub async fn bought(kit: &Kit, awaits_delivery: bool) -> InputPurchase {
         RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .with_receipts()
             .handle(
@@ -316,7 +287,12 @@ mod tests {
             .data
     }
 
-    fn came(purchase: Uuid, version: i64, day: &str, quantity: i64) -> ReceiveInputPurchaseRequest {
+    pub fn came(
+        purchase: Uuid,
+        version: i64,
+        day: &str,
+        quantity: i64,
+    ) -> ReceiveInputPurchaseRequest {
         ReceiveInputPurchaseRequest {
             id: purchase,
             version,
@@ -327,7 +303,7 @@ mod tests {
         }
     }
 
-    async fn receive(
+    pub async fn receive(
         kit: &Kit,
         actor: &Actor,
         request: ReceiveInputPurchaseRequest,
@@ -338,7 +314,7 @@ mod tests {
     }
 
     /// The field or the code of the refusal.
-    fn refusal(result: Result<ReceiveInputPurchaseResponse, UseCaseError>) -> &'static str {
+    pub fn refusal<T>(result: Result<T, UseCaseError>) -> &'static str {
         match result {
             Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => field,
             Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => code,
@@ -485,6 +461,34 @@ mod tests {
         };
         assert_eq!(refusal(receive(&kit, &owner, nothing).await), "items");
         assert_eq!(kit.store.commits(), commits);
+    }
+
+    #[tokio::test]
+    async fn what_was_closed_is_not_received_before_it_is_reopened() {
+        let kit = Kit::new();
+        let id = bought(&kit, true).await.id();
+        kit.store.seed(|state| {
+            state
+                .input_deliveries
+                .entry(id)
+                .or_default()
+                .closings
+                .push(InputPurchaseClosing {
+                    id: Uuid::now_v7(),
+                    line: 1,
+                    quantity: 3 * TON,
+                    cost: 1_000_000,
+                    reason: Some("Não vem mais".to_string()),
+                    closed_by: Uuid::now_v7(),
+                    closed_at: Utc::now(),
+                    reopened: None,
+                });
+        });
+
+        assert_eq!(
+            refusal(receive(&kit, &kit.owner(), came(id, 0, "2026-03-05", TON)).await),
+            "input_item_closed"
+        );
     }
 
     #[tokio::test]

@@ -30,6 +30,10 @@ pub struct BrokerDebitEvent {
     pub cause: Option<BrokerDebitCause>,
     /// What the debit is worth after it.
     pub amount: i64,
+    /// What a person typed with it.
+    pub reason: Option<String>,
+    /// `None` when the system did it.
+    pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -52,6 +56,8 @@ impl BrokerDebit {
             },
             cause: Some(cause),
             amount: self.amount,
+            reason: None,
+            created_by: None,
             created_at: Utc::now(),
         }
     }

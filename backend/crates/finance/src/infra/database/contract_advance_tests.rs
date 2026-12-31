@@ -12,6 +12,7 @@ use super::dashboard_chart_queries::{find_categories_by_month, find_paid_by_part
 use super::document_tests::Docs;
 use super::export::export_company;
 use super::queries::{find_category_expenses, find_general_expenses};
+use super::undo_hold::hold_undo;
 use crate::application::repositories::traits::contract_repository::{
     AdvanceEntry, ContractAdvanceLine, ContractFilter,
 };
@@ -58,6 +59,7 @@ use crate::application::usecases::sale::set_allocations::{
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
+use crate::application::usecases::undo_check::UndoAccounts;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_advance::{AdvanceMoveTarget, ContractAdvanceMove};
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
@@ -65,7 +67,7 @@ use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
-use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::calendar::{first_of_month, today};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -1278,4 +1280,49 @@ async fn a_canceled_or_undone_sale_is_stored_with_its_deduction_given_back(pool:
         assert_eq!(lines[0].balance(), 100_000);
         assert!(!lines[0].moves[0].entry.is_live());
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_closed_after_the_check_holds_the_undo_of_a_load_deducted_in_it(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let line = advance(&docs, &contract, 50_000).await.unwrap();
+    let (title, _, move_id) = deduct(&docs, &line, 30_000).await;
+    let version: i64 = sqlx::query_scalar("SELECT version FROM finance.titles WHERE id = $1")
+        .bind(title.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let read = UndoAccounts::from([(title.id(), version)]);
+    let month = first_of_month(today());
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(docs.company_id())
+    .bind(month)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut tx = pool.begin().await.unwrap();
+    let refused = hold_undo(&mut tx, docs.company_id(), &read).await;
+    tx.rollback().await.unwrap();
+    assert!(matches!(
+        refused,
+        Err(RepositoryError::PeriodClosed { month: closed, .. }) if closed == month
+    ));
+
+    sqlx::query(
+        "UPDATE finance.contract_advance_moves
+         SET reversed_by = gen_random_uuid(), reversed_at = now(), reversal_reason = 'Desfeito'
+         WHERE id = $1",
+    )
+    .bind(move_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(hold_undo(&mut tx, docs.company_id(), &read).await.is_ok());
 }

@@ -180,3 +180,15 @@ AC-43 (typing), AC-44 (typing) and AC-45 of `docs/product/features/farm-input-re
 
 - The quantity unit of each product comes from the product picker (Q15); the purchase's own response carries each item's `product_unit`.
 - Attaching the nota's XML or PDF belongs to `fiscal` (#11) and is not in this form: it is done from the purchase's page, in the block "Notas fiscais" (`input-purchase.md`), or from the notes list.
+
+## "O insumo já chegou?" (hidden until the server's `input_receipts_active`)
+
+Only while `input_receipts_active` of `GET /finance/settings` is `true`; with it `false` or missing (an older server), the form and its body are the ones above.
+
+While the settings are being read, a submit waits for them. When their read fails, nothing is registered: "Não foi possível conferir se a compra pode ser registrada antes de o insumo chegar.", with "Tentar de novo", and the buttons that register are off until it is read.
+
+- `RadioField` after "Categoria", required, **nothing marked** on a new form, after "Registrar e adicionar outra" and from a pedido: "Informe se o insumo já chegou." Sent as `awaits_delivery`.
+  - "Já chegou": "Tudo o que está na compra entra no estoque agora, com a data da compra. Se chegou em outro dia, em partes ou com diferença, escolha “Ainda não chegou” e use “Receber”."
+  - "Ainda não chegou": "A conta a pagar é criada agora. O estoque só aumenta quando a chegada for registrada em “Receber”."
+- 422 `input_receipt_unavailable` (turned off meanwhile): the API's message in the alert; nothing is saved, what was typed stays, and the settings are read again. The question stays while "Ainda não chegou" is marked, so nobody enters the stock without choosing it.
+- "Ainda não chegou" and an answer without `awaits_delivery: true` (an older server): no success text, no other page, nothing cleared, and the buttons that register are off, so it isn't registered twice. A `warning` alert takes the focus: "Esta compra entrou no estoque agora. Se o insumo ainda não chegou, estorne a compra e registre de novo depois.", with "Ver compra". Who already left reads the same text in a notice.

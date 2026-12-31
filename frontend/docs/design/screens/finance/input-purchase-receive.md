@@ -23,7 +23,13 @@ After "Itens", only for a purchase that waited for its goods (`awaits_delivery`)
 - "Aguardando o estoque", with no button, while the receipt has no entry in the stock; the page reads again every 3 seconds and, after 40 tries, offers "Atualizar". It is said only when the whole list of entries came (up to 100). Past 100 entries in one purchase, "Estornar recebimento" is on the movement's page.
 - "Estornar recebimento" (its name says the date) opens the shared dialog "Estornar o recebimento de {data}?", with the required "Motivo do estorno". Afterwards the focus goes to the status heading.
 
-The acts "Encerrar o que falta" and "Reabrir o que falta" (part 8b) wait for the server's part 6.
+## "Encerrar o que falta" and "Reabrir o que falta"
+
+Owner or `input_receipt:create`, on a purchase Registrada and not undone. Who sees no price reads no value, no link to the conta, and nothing about the discount.
+
+- **"Encerrar o que falta"** (`outline`, under the items, while something is missing) opens "Encerrar o que falta?": "O que falta não vai mais chegar? A conta a pagar não muda. Se o fornecedor vai descontar, registre o desconto na conta. Encerrar não corrige compra digitada errada.", "Ver a conta a pagar" (`title:read`), the items with something missing as checkboxes ("{produto}", "Falta {quantidade} · {valor}"; none ticked, or the only one ticked), and the required "Motivo", which takes the first focus. Messages: "Escolha pelo menos um item." · "Informe o motivo." Call: `POST /input-purchases/{id}/closings` `{ version, lines, reason }`. Success: "O que faltava foi encerrado."
+- **"Reabrir o que falta"** (on each closing in force, after "O que faltava deste item foi encerrado em {data}. Se ele chegou, reabra antes, para entrar com o custo."; without the permission, neither shows) opens "Reabrir o que falta de {produto}?": "{quantidade} volta para “Falta receber”, com o custo de {valor}. O encerramento continua no histórico como “Estornado”.", with the required "Motivo do estorno". Call: `POST /input-purchases/{id}/closings/{closing_id}/reopen` `{ version, reason }`. Success: "Item reaberto."
+- `conflict`: "Esta compra mudou desde que você abriu. Atualize e tente de novo." and "Atualizar", which reads again and keeps the reason. `input_purchase_not_waiting`: the API's message and "Atualizar". 422 `invalid`: under the field. After a success the focus goes to the status heading.
 
 ## Who sees no price
 

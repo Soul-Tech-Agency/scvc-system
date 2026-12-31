@@ -1,15 +1,18 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
-use shared_kernel::{PageRequest, RepositoryError};
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::enterprise::entities::broker_debit::BrokerDebit;
+use crate::application::usecases::broker_debit::BROKER_DEBIT_ACTIVE;
+use crate::enterprise::entities::broker_debit::{BrokerDebit, BrokerDebitEvent};
 use crate::enterprise::entities::commission::{Commission, CommissionLoad, CommissionMark};
+use crate::enterprise::value_objects::broker_debit::BrokerDebitStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::period::DatePeriod;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommissionFilter {
@@ -35,6 +38,35 @@ pub struct CommissionPage {
     pub items: Vec<Commission>,
     pub total: i64,
     pub totals: CommissionTotals,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BrokerDebitFilter {
+    pub proposal_id: Option<Uuid>,
+    pub broker_id: Option<Uuid>,
+    pub status: Option<BrokerDebitStatus>,
+    /// Only the confirmed ones whose last change waits for a person to check.
+    pub to_check: bool,
+}
+
+/// A debit proposed to a broker, with the load it came from and all that happened to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrokerDebitLine {
+    pub proposal_id: Uuid,
+    pub status: BrokerDebitStatus,
+    pub broker_id: Uuid,
+    pub contract_id: Uuid,
+    pub sale_id: Uuid,
+    pub sold_on: NaiveDate,
+    /// Grams of the load under this contract.
+    pub quantity: i64,
+    pub undone_on: NaiveDate,
+    pub undone_reason: ReversalReason,
+    pub commission_amount: i64,
+    pub proposed_amount: i64,
+    pub created_at: DateTime<Utc>,
+    /// The oldest first.
+    pub events: Vec<BrokerDebitEvent>,
 }
 
 #[async_trait]
@@ -90,6 +122,19 @@ pub trait CommissionRepository: Send + Sync {
         company_id: Uuid,
         brokerage_id: Uuid,
     ) -> Result<Vec<BrokerDebit>, RepositoryError>;
+
+    /// Whether what a broker still holds of a load pays it when it comes back.
+    fn pays_loads_with_debits(&self) -> bool {
+        BROKER_DEBIT_ACTIVE
+    }
+
+    /// The debits proposed to the company's brokers, the newest first.
+    async fn list_broker_debits(
+        &self,
+        company_id: Uuid,
+        filter: &BrokerDebitFilter,
+        page: &PageRequest,
+    ) -> Result<Page<BrokerDebitLine>, RepositoryError>;
 
     async fn brokerage_of_debit(
         &self,

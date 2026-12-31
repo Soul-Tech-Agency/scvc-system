@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { Button } from "@/components/ui/button";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { useCan } from "@/lib/account/active-company-context";
@@ -22,6 +24,14 @@ import {
   type InputReceipt,
 } from "../lib/input-delivery";
 import { INPUT_DELIVERY_LABELS } from "../lib/labels";
+import {
+  CloseInputRestDialog,
+  INPUT_REST_TEXTS,
+  ReopenInputRestDialog,
+  hasMissing,
+  type ReopenTarget,
+} from "./input-rest-dialogs";
+import { RECEIVE_TEXTS } from "./receive-input-dialog";
 
 export const DELIVERY_TEXTS = {
   title: "Entrega",
@@ -46,7 +56,17 @@ function excessText(receipt: InputReceipt, lineOfItem: (line: number) => Line, s
   return `A mais: ${parts.join("; ")}.${receipt.excess_reason ? ` Motivo: ${receipt.excess_reason}` : ""}`;
 }
 
-function Closing({ closing, unit }: { closing: InputClosing; unit: string | null }) {
+function Closing({
+  closing,
+  name,
+  unit,
+  onReopen,
+}: {
+  closing: InputClosing;
+  name: string;
+  unit: string | null;
+  onReopen: ((target: ReopenTarget) => void) | null;
+}) {
   const priced = useCan("input_purchase:read");
   return (
     <li>
@@ -54,6 +74,19 @@ function Closing({ closing, unit }: { closing: InputClosing; unit: string | null
       <p className="whitespace-pre-line">{closedSentence(closing)}</p>
       {closing.reopened ? (
         <p className="whitespace-pre-line">{undoneSentence("Estornado", closing.reopened)}</p>
+      ) : onReopen ? (
+        <>
+          <p>{RECEIVE_TEXTS.closed(formatDate(closing.closed_at))}</p>
+          <Button
+            type="button"
+            variant="outline"
+            aria-label={`${INPUT_REST_TEXTS.reopen} de ${name}`}
+            className="mt-1 max-md:h-11 max-sm:w-full"
+            onClick={() => onReopen({ closing, name, unit })}
+          >
+            {INPUT_REST_TEXTS.reopen}
+          </Button>
+        </>
       ) : null}
     </li>
   );
@@ -109,13 +142,27 @@ export function DeliverySection({
   timedOut,
   onRefresh,
   onUndo,
+  onRestChanged,
+  onCloseAutoFocus,
 }: {
   purchase: InputPurchase;
   movements: MovementPage | undefined;
   timedOut: boolean;
   onRefresh: () => void;
   onUndo: UndoReceipt | null;
+  onRestChanged: () => void;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
+  const canReceive = useCan("input_receipt:create");
+  const canChangeRest =
+    canReceive && purchase.status === "registered" && !purchase.undone && purchase.version !== undefined;
+  const [closing, setClosing] = useState(false);
+  const [target, setTarget] = useState<ReopenTarget | null>(null);
+  const [reopening, setReopening] = useState(false);
+  const reopen = (next: ReopenTarget) => {
+    setTarget(next);
+    setReopening(true);
+  };
   const names = itemNames(purchase.items);
   const receipts = purchase.receipts ?? [];
   const closingsOf = (line: number) => (purchase.closings ?? []).filter((closing) => closing.line === line);
@@ -140,14 +187,45 @@ export function DeliverySection({
             ) : null}
             {closingsOf(lineOf(item, index)).length > 0 ? (
               <ul aria-label={`O que não veio de ${names[index]}`} className="flex flex-col gap-2">
-                {closingsOf(lineOf(item, index)).map((closing) => (
-                  <Closing key={closing.id} closing={closing} unit={item.product_unit} />
+                {closingsOf(lineOf(item, index)).map((each) => (
+                  <Closing
+                    key={each.id}
+                    closing={each}
+                    name={names[index]}
+                    unit={item.product_unit}
+                    onReopen={canChangeRest ? reopen : null}
+                  />
                 ))}
               </ul>
             ) : null}
           </li>
         ))}
       </ul>
+      {canChangeRest && hasMissing(purchase) ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start max-md:h-11 max-sm:w-full"
+          onClick={() => setClosing(true)}
+        >
+          {INPUT_REST_TEXTS.close}
+        </Button>
+      ) : null}
+      <CloseInputRestDialog
+        purchase={purchase}
+        open={closing}
+        onOpenChange={setClosing}
+        onDone={onRestChanged}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <ReopenInputRestDialog
+        purchase={purchase}
+        target={target}
+        open={reopening}
+        onOpenChange={setReopening}
+        onDone={onRestChanged}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
       <h3 id="recebimentos" className="font-semibold">
         {DELIVERY_TEXTS.receipts}
       </h3>
