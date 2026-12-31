@@ -78,7 +78,7 @@ export const OUTBOUND_REVIEW_FINANCE =
 export const INBOUND_REVIEW_FINANCE =
   "O estoque estorna a entrada; o financeiro não cria nem cancela cobrança por ela.";
 export const ALREADY_REVERSED_STOCK =
-  "O lançamento no estoque já foi desfeito: o ticket fica como «Lançamento desfeito» e alguém precisa relançá-lo no estoque.";
+  "O lançamento no estoque já foi desfeito: o ticket fica como “Lançamento desfeito” e alguém precisa relançá-lo no estoque.";
 
 function problemOf(error: unknown): Problem | null {
   if (!isApiError(error)) {

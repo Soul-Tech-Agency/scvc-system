@@ -1,6 +1,7 @@
 import { WITHOUT_HARVEST_LABEL } from "@/components/shared/harvest-select";
 import { formatCount } from "@/lib/formatters";
 import { closedMonthText } from "@/lib/month";
+import { harvestText } from "@/lib/records/harvests";
 
 import type { RefusedLoad } from "../api/refused-tickets";
 import type { Ticket } from "../api/tickets";
@@ -108,7 +109,7 @@ export function refusedText(ticket: Ticket): string {
 
 export function harvestLabel({ harvest_id, harvest_name }: { harvest_id: string | null; harvest_name: string | null }): string {
   if (harvest_id === null) return WITHOUT_HARVEST_LABEL;
-  return harvest_name === null ? "Safra não encontrada" : `Safra ${harvest_name}`;
+  return harvest_name === null ? "Safra não encontrada" : harvestText(harvest_name, "Safra");
 }
 
 export function harvestNames({ balance_harvests }: Pick<RefusedLoad, "balance_harvests">): string[] {

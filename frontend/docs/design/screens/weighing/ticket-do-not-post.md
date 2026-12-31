@@ -106,21 +106,21 @@ Two steps, nothing marked until the stock undoes the posting.
 
 ```
 | (!) Conferir duplicado                                   |
-| Possível duplicado do ticket 1234, marcado «Não lançar». |
+| Possível duplicado do ticket 1234, marcado “Não lançar”. |
 | Confira antes de lançar.                                 |
 | Ver ticket 1234                                          |
 | [ Não lançar ]                                           |
 | [ Lançar mesmo assim ]                                   |
 ```
 
-- One sentence per item of `possible_duplicates`; with `removed_at_scale`, "…marcado «Não lançar» e excluído na balança."
+- One sentence per item of `possible_duplicates`; with `removed_at_scale`, "…marcado “Não lançar” e excluído na balança."
 - **Lançar mesmo assim** opens the dialog "Relançar no estoque" of `ticket.md` (with "Safra"), titled "Lançar o ticket 1240 mesmo assim?". Above the footer, always visible: "O grão desta carga já saiu pela venda digitada. Se for a mesma carga, ele sai duas vezes. Lance só se for outra carga." Button `destructive` "Lançar mesmo assim"; initial focus on "Cancelar". Call `POST /tickets/{id}/repost` with `post_anyway: true`. 409 and 403 as in that dialog.
 - An item with `do_not_post` false on an unmarked ticket (typed by hand and weighed, user 2026-12-29): "Possível duplicado do ticket M-1, do mesmo caminhão e dia, já no estoque. Confira antes de lançar." Its "Lançar mesmo assim" says "O outro ticket deste caminhão já está no estoque. Se for a mesma carga, ela conta duas vezes. Lance só se for outra carga."
 - The bell has "Conferir duplicado" (category Tickets) with the count, leading to the list filtered by that situation.
 - `possible_duplicates` empty: "Possível duplicado de outro ticket. Confira antes de lançar."
 - A plain "Relançar no estoque" that the API answers with `possible_duplicate` becomes this same dialog, with the API's message.
 - "Relançar no estoque" (plain) is not offered for this ticket, anywhere.
-- **Already posted or on its way** (not waiting, `possible_duplicates` not empty): a `warning` `Alert` inside the status block. Unmarked: "Possível duplicado do ticket {código}, marcado «Não lançar». Se for a mesma carga, desfaça o lançamento." Marked: "O ticket {código}, da mesma carga, está indo ou já foi ao estoque. Se for a mesma carga, desfaça o lançamento dele." Each with the link to the ticket.
+- **Already posted or on its way** (not waiting, `possible_duplicates` not empty): a `warning` `Alert` inside the status block. Unmarked: "Possível duplicado do ticket {código}, marcado “Não lançar”. Se for a mesma carga, desfaça o lançamento." Marked: "O ticket {código}, da mesma carga, está indo ou já foi ao estoque. Se for a mesma carga, desfaça o lançamento dele." Each with the link to the ticket.
 
 ## 5. The marked ticket
 
@@ -142,7 +142,7 @@ Two steps, nothing marked until the stock undoes the posting.
 - "Marcado por": `user_name` ("Ex-membro" when null), `marked_at`.
 - "Diferença": `difference_kg`, only for a heavier ticket; absent when null; it follows a resend with other weights.
 - No "Relançar", no "Desfazer lançamento", no avulsa item. "Remover" adds to its confirmation: "A saída digitada continua e fica livre para outro ticket."
-- History (`ChangeHistory`) labels: "Marcado «Não lançar»", "«Não lançar» desfeito", "Saída passou para outro ticket", "Esperando conferência de duplicado".
+- History (`ChangeHistory`) labels: "Marcado “Não lançar”", "“Não lançar” desfeito", "Saída passou para outro ticket", "Esperando conferência de duplicado".
 
 ### Dialog "Desfazer o não lançar"
 
@@ -160,7 +160,7 @@ Buttons "Cancelar" (initial focus stays on "Motivo") and `destructive` "Desfazer
 - Badges "Não lançado" and "Conferir duplicado" replace the situation badge.
 - Filter "Situação" gains "Conferir duplicado" (URL `conferir_duplicado`, `possible_duplicate=true`) and "Não lançado" (URL `nao_lancado`, `do_not_post=true`). "Recusado pelo estoque" sends `stock_status=rejected&possible_duplicate=false`; "Fora do estoque" sends `stock_status=skipped&do_not_post=false`.
 - The rejected count, now in the bell (`scale-review-banner.md`), leaves out the possible duplicates. Attention strip: one line, "{n} tickets podem ser duplicados. Confira antes de lançar." ("1 ticket pode ser duplicado. …"), "Ver tickets".
-- Empty with "Não lançado": "Nenhum ticket marcado «Não lançar»."
+- Empty with "Não lançado": "Nenhum ticket marcado “Não lançar”."
 
 ## 7. The exit's refusal to be reversed (AC-10)
 

@@ -63,8 +63,8 @@ export function ReceivedTicketsDialog({
       variant="default"
       title={
         alias.moisture
-          ? `Marcar «${name}» como umidade também nos tickets já recebidos?`
-          : `Desmarcar «${name}» também nos tickets já recebidos?`
+          ? `Marcar “${name}” como umidade também nos tickets já recebidos?`
+          : `Desmarcar “${name}” também nos tickets já recebidos?`
       }
       description={receivedTicketsText(count)}
       cancelLabel="Só os próximos"

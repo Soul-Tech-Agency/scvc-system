@@ -48,12 +48,12 @@ describe("ThirdPartyDialog states", () => {
     const { dialog, reason } = await reasonBox();
     expect(dialog).toHaveAccessibleName("Marcar o ticket 48213 como pesagem avulsa?");
     expect(dialog).toHaveAccessibleDescription(
-      /Pesagem avulsa é o caminhão de terceiros que a balança pesa\. Não entra no estoque e não gera cobrança\..*Ao salvar, o ticket fica «Fora do estoque»\./,
+      /Pesagem avulsa é o caminhão de terceiros que a balança pesa\. Não entra no estoque e não gera cobrança\..*Ao salvar, o ticket fica “Fora do estoque”\./,
     );
     expect(reason).toHaveAccessibleDescription("Fica registrado com o seu nome, a data e o que mudou.");
     expect(reason).toHaveAttribute("rows", "3");
     expect(dialog).not.toHaveTextContent("/500");
-    expect(within(dialog).getByRole("status")).toHaveTextContent("Ao salvar, o ticket fica «Fora do estoque».");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Ao salvar, o ticket fica “Fora do estoque”.");
   });
 
   it("names the primary button for the action, never 'Salvar'", async () => {

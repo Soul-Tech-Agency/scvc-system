@@ -57,5 +57,5 @@ The screen has no switch of its own: it follows `actions.charge`, which the serv
 ## Choices
 
 - "Por enquanto … só em grão": "nunca" stopped being true (SOC-09), and the note names no date.
-- The pages of a movement keep "Dívida de grão não cobrada" and "este «Não cobrado»": a movement doesn't say that it is of residue.
+- The pages of a movement keep "Dívida de grão não cobrada" and "este “Não cobrado”": a movement doesn't say that it is of residue.
 - No "o estoque da companhia ficou em …" after a donation while the server refuses to leave the company's quirera below zero (Q1 of the feature).

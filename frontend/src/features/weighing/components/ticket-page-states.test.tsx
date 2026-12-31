@@ -418,11 +418,11 @@ describe("TicketPage status block by situation", () => {
   it.each([
     [
       "no_residue_product",
-      "Resíduo não lançado: defina o produto do resíduo de Milho na página «Resíduo da limpeza», em Estoque.",
+      "Resíduo não lançado: defina o produto do resíduo de Milho na página “Resíduo da limpeza”, em Estoque.",
     ],
     [
       "residue_product_unavailable",
-      "Resíduo não lançado: o produto do resíduo de Milho foi removido ou não é medido em quilos. Escolha outro na página «Resíduo da limpeza», em Estoque.",
+      "Resíduo não lançado: o produto do resíduo de Milho foi removido ou não é medido em quilos. Escolha outro na página “Resíduo da limpeza”, em Estoque.",
     ],
   ] as const)("says where to fix %s and links the page for who can open it", async (residue_skipped, text) => {
     const reader = show(aTicket({ residue_skipped }), { membership: restrictedTo("ticket:read", "product:read") });
@@ -726,7 +726,7 @@ describe("TicketPage refusals", () => {
 
     const block = await findStatus("Recusado pelo estoque");
     await userEvent.click(within(block).getByRole("button", { name: "Trocar o produto vinculado" }));
-    expect(await screen.findByRole("dialog", { name: "Trocar o vínculo de «MILHO EM GRAO»" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Trocar o vínculo de “MILHO EM GRAO”" })).toBeInTheDocument();
   });
 
   it("hides the sale link from a member without movement:create, keeping the relaunch", async () => {
@@ -769,7 +769,7 @@ describe("TicketPage awaiting links", () => {
 
     const block = await findStatus("Aguardando vínculo");
     const items = within(within(block).getByRole("list")).getAllByRole("listitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Vincular o produtor «Magno» (código 15)"]);
+    expect(items.map((item) => item.textContent)).toEqual([expect.stringMatching(/^Vincular o produtor “[^”]+” \(código 15\)$/)]);
     expect(within(block).getByRole("button", { name: "Vincular produtor Magno" })).toHaveAttribute("data-variant", "default");
   });
 
@@ -851,7 +851,7 @@ describe("TicketPage awaiting links", () => {
 
     const block = await findStatus("Aguardando vínculo");
     await userEvent.click(within(block).getByRole("button", { name: "Vincular produto MILHO EM GRAO" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular o produto «MILHO EM GRAO»" });
+    const dialog = await screen.findByRole("dialog", { name: "Vincular o produto “MILHO EM GRAO”" });
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Produto" }));
     await userEvent.click(await screen.findByRole("option", { name: /Milho/ }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
@@ -1221,7 +1221,7 @@ describe("TicketPage dialogs", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Marcar como avulsa" }));
     const dialog = await screen.findByRole("dialog", { name: "Marcar o ticket 48213 como pesagem avulsa?" });
-    expect(dialog).toHaveTextContent("Ao salvar, o ticket fica «Fora do estoque». O motivo da recusa do estoque deixa de aparecer.");
+    expect(dialog).toHaveTextContent("Ao salvar, o ticket fica “Fora do estoque”. O motivo da recusa do estoque deixa de aparecer.");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo da correção" }), "Caminhão do vizinho");
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar como avulsa" }));
 

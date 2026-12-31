@@ -64,9 +64,9 @@ The numbers and the `preview_token` always come from the same answer, and nothin
 | Preview failed | "Não foi possível calcular o que vai acontecer." with "Tentar de novo"; nothing can be accepted |
 | Balance changed (409 `balance_changed`) | the preview is read again; `Alert` `warning` at the top, focused: "O saldo mudou enquanto você lia: era 50,00 sc, agora é 20,00 sc. Confira de novo e aceite."; the reason stays typed. When the new answer has a blocker, only the blocker is shown |
 | "Aceitar" refused by something the preview knows (422 `period_closed`, `harvest_closing_in_force`, `insufficient_stock`, `movement_not_reversible`: a month or a harvest closed, or the entry undone in another tab, with the page open) | nothing was written; the preview is read again and its blocker (the rows below), focused, takes the place of the reason and of "Aceitar" |
-| `can_accept` false, no blockers | everything is read, without the reason and the buttons: "Só o dono, ou quem tem as permissões «…», «…» e «…», pode desfazer esta entrada. Peça a uma dessas pessoas." with the names of `who_can`, and "Voltar ao ticket" |
+| `can_accept` false, no blockers | everything is read, without the reason and the buttons: "Só o dono, ou quem tem as permissões “…”, “…” e “…”, pode desfazer esta entrada. Peça a uma dessas pessoas." with the names of `who_can`, and "Voltar ao ticket" |
 | Without `stock_balance:read` | no figure of the balance: "Parte deste grão já foi usada. Desfazer a entrada pode deixar o saldo negativo." |
-| Without `movement:read` | in place of the exits: "Só quem tem a permissão «Ver Movimentos» vê onde a entrada foi usada." |
+| Without `movement:read` | in place of the exits: "Só quem tem a permissão “Ver Movimentos” vê onde a entrada foi usada." |
 | `closed_month` | above all: "O mês {10/2026} está fechado no financeiro. Antes de desfazer, o dono precisa reabrir o mês."; no reason, no "Aceitar" |
 | `closed_harvest` | "A safra {nome} está fechada. Antes de desfazer, o dono precisa reabrir a safra." with "Ver fechamento da safra" (`harvest:read` and `finance_report:read`); no reason, no "Aceitar" |
 | Month and harvest | both sentences, the month first (the order of `blockers`) |

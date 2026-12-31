@@ -1,5 +1,6 @@
 import { formatCount } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
+import { harvestText } from "@/lib/records/harvests";
 import { REMOVED_HARVEST_LABEL } from "@/lib/records/plantings";
 import { formatQuantity } from "@/lib/units";
 
@@ -34,7 +35,7 @@ const REASONS: Record<KeptOldExit["reason"], (kept: KeptOldExit) => string | nul
   partial: ({ exit, fits }) =>
     `Só cabem ${formatQuantity(fits, "sc")} das ${formatQuantity(exit.quantity, "sc")} desta carga.`,
   contract: () => null,
-  closed_harvest: ({ closed_harvest_name }) => `A safra ${closed_harvest_name ?? "removida"} está fechada.`,
+  closed_harvest: ({ closed_harvest_name }) => `A ${harvestText(closed_harvest_name ?? "removida")} está fechada.`,
   closed_month: ({ closed_month }) => `O mês ${formatYearMonth(closed_month)} está fechado.`,
   stock_working: () => "O estoque ainda está registrando. Tente daqui a pouco.",
   harvest_fixed: () => "A safra está fixada no ticket.",
@@ -42,7 +43,7 @@ const REASONS: Record<KeptOldExit["reason"], (kept: KeptOldExit) => string | nul
 
 function contractText({ number, harvest_name }: KeptOldExit["contracts"][number]): string {
   const contract = number === null ? "num contrato" : `no contrato ${number},`;
-  return `A venda está ${contract} da safra ${harvest_name ?? "removida"}.`;
+  return `A venda está ${contract} da ${harvestText(harvest_name ?? "removida")}.`;
 }
 
 export function keptText(kept: KeptOldExit): string {

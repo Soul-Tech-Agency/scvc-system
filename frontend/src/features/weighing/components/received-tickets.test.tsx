@@ -26,7 +26,7 @@ const MARKED = "01960000-0000-7000-8000-000000000c01 true";
 const UNMARKED = "01960000-0000-7000-8000-000000000c01 false";
 const NONE: ReceivedTickets = { tickets: 0, with_two_moistures: 0 };
 const LATE_MARK: ReceivedTickets = { tickets: 200, with_two_moistures: 3 };
-const TITLE = "Marcar «Umidade» como umidade também nos tickets já recebidos?";
+const TITLE = "Marcar “Umidade” como umidade também nos tickets já recebidos?";
 const SWITCH = "É umidade: Umidade (código 1)";
 const ROW_BUTTON = "Valer para os já recebidos: Umidade (código 1)";
 const CONFIRM = { name: "Valer para os já recebidos" };
@@ -232,7 +232,7 @@ describe("DiscountAliasesPage, the tickets already received", () => {
     renderPage(<DiscountAliasesPage />, { searchParams: "?umidade=true" });
 
     await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desmarcar «Umidade» também nos tickets já recebidos?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Desmarcar “Umidade” também nos tickets já recebidos?" });
     expect(dialog).toHaveAccessibleDescription(
       "Isto muda a secagem e a taxa de 1 ticket já lançado. Medição já emitida não muda.",
     );

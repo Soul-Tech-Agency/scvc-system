@@ -29,7 +29,7 @@ export const CHECK_HINT = "Depois de baixar, confira se o SHA-256 do arquivo é 
 export const WINDOWS_NOTE =
   "Só para Windows 10 ou mais novo, de 64 bits. Instale no computador onde roda o programa da balança, não neste.";
 export const UNSIGNED_NOTE =
-  "Como o instalador ainda não é assinado, o Windows pode mostrar o aviso «O Windows protegeu o computador». Escolha «Mais informações» e «Executar assim mesmo» se o SHA-256 conferir.";
+  "Como o instalador ainda não é assinado, o Windows pode mostrar o aviso “O Windows protegeu o computador”. Escolha “Mais informações” e “Executar assim mesmo” se o SHA-256 conferir.";
 export const NOT_PUBLISHED_TITLE = "Ainda não há programa publicado";
 export const NOT_PUBLISHED_TEXT = "Peça ao suporte para publicar a primeira versão.";
 export const READ_ERROR_TITLE = "Não foi possível ver a versão do programa";

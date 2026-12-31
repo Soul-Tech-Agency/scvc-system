@@ -882,7 +882,7 @@ describe("TicketsPage states", () => {
     it("says there is no marked ticket", async () => {
       serveTickets(() => []);
       renderPage(<TicketsPage />, { searchParams: "?situacao=nao_lancado&periodo=todos" });
-      expect(await screen.findByText("Nenhum ticket marcado «Não lançar».")).toBeInTheDocument();
+      expect(await screen.findByText("Nenhum ticket marcado “Não lançar”.")).toBeInTheDocument();
     });
 
     it("counts the possible duplicates in the attention strip", async () => {

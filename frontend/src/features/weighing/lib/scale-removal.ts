@@ -1,5 +1,6 @@
 import { formatDateTime, formatMoney } from "@/lib/formatters";
 import { closedMonthText } from "@/lib/month";
+import { harvestText } from "@/lib/records/harvests";
 
 import { changeOf } from "../api/scale-changes";
 import {
@@ -102,7 +103,7 @@ export function canDecide(status: ScaleRemovalStatus): { revert: boolean; keep: 
 }
 
 export const CONSUMED_GUIDE =
-  "Use «Manter como está» e depois «Desfazer lançamento» neste ticket: o sistema mostra o que vai acontecer antes de desfazer.";
+  "Use “Manter como está” e depois “Desfazer lançamento” neste ticket: o sistema mostra o que vai acontecer antes de desfazer.";
 
 const REASON_SENTENCES: Readonly<Record<string, string>> = {
   linked: "Tem lançamentos ligados:",
@@ -160,11 +161,11 @@ export function linkChips(link: TicketLink): string[] {
     case "service_contract":
       return [`Contrato de serviço ${link.reference ?? ""}`.trim()];
     case "harvest_closing":
-      return [link.reference ? `Fechamento da safra ${link.reference}` : "Fechamento de safra"];
+      return [link.reference ? `Fechamento da ${harvestText(link.reference)}` : "Fechamento de safra"];
     case "title":
       return [`Título ${link.reference ?? ""}`.trim()];
     case "closed_harvest":
-      return [link.reference ? `Safra ${link.reference} fechada` : "Safra fechada"];
+      return [link.reference ? `${harvestText(link.reference, "Safra")} fechada` : "Safra fechada"];
     default:
       return [link.reference ? `${link.kind} ${link.reference}` : link.kind];
   }

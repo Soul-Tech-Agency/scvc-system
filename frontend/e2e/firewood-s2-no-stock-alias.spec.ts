@@ -46,8 +46,8 @@ test.describe("Códigos de produtos: não vai ao estoque", () => {
       },
     }));
     await page.getByRole("button", { name: "Ações de LENHA (código 50)" }).click();
-    await page.getByRole("menuitem", { name: "Marcar «não vai ao estoque»" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Marcar «LENHA» como «não vai ao estoque»?" });
+    await page.getByRole("menuitem", { name: "Marcar “não vai ao estoque”" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Marcar “LENHA” como “não vai ao estoque”?" });
     await expect(dialog).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     await dialog.getByRole("button", { name: "Marcar" }).click();
@@ -60,7 +60,7 @@ test.describe("Códigos de produtos: não vai ao estoque", () => {
       "GET /product-aliases": () => ({ status: 200, body: pageOf([linked], 20) }),
     }));
     await page.getByRole("button", { name: "Ações de SOJA (código 52)" }).click();
-    await expect(page.getByRole("menuitem", { name: /Marcar «não vai ao estoque»/ })).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByRole("menuitem", { name: /Marcar “não vai ao estoque”/ })).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByText("Desfaça o vínculo antes.")).toBeVisible();
   });
 
@@ -78,14 +78,14 @@ test.describe("Códigos de produtos: não vai ao estoque", () => {
     }));
     await page.getByRole("button", { name: "Ações de LENHA MARCADA (código 51)" }).click();
     await expect(page.getByRole("menuitem", { name: "Vincular" })).toHaveCount(0);
-    await page.getByRole("menuitem", { name: "Desmarcar «não vai ao estoque»" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Desmarcar «LENHA MARCADA» de «não vai ao estoque»?" });
+    await page.getByRole("menuitem", { name: "Desmarcar “não vai ao estoque”" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Desmarcar “LENHA MARCADA” de “não vai ao estoque”?" });
     await dialog.getByRole("button", { name: "Desmarcar" }).click();
     await expect(dialog.getByText("Um código ligado a produto não pode ser marcado.")).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     fail = false;
     await dialog.getByRole("button", { name: "Desmarcar" }).click();
-    await expect(page.getByText("Marca «não vai ao estoque» removida.")).toBeVisible();
+    await expect(page.getByText("Marca “não vai ao estoque” removida.")).toBeVisible();
     expect(patch).toEqual({ no_stock: false });
   });
 });

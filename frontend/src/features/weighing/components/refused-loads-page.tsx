@@ -152,7 +152,7 @@ function RepostNotice({ load, older }: { load: RefusedLoad; older: boolean }) {
       {month && lacksBalance(load) ? <p>Se ainda faltar saldo nesse dia, o estoque recusa de novo.</p> : null}
       <p>
         {`Já lançou esta carga à mão como ${leaves ? "saída" : "entrada"} no Estoque? Se sim, não relance${
-          canBeCovered(ticket) ? ": use «Não lançar» no ticket" : ""
+          canBeCovered(ticket) ? ": use “Não lançar” no ticket" : ""
         }, senão ela conta duas vezes. `}
         <TextLink href={link.href} className="max-md:py-2">
           {link.label}
@@ -387,7 +387,7 @@ function RefusedLoads() {
           rows.length > 0 ? (
             <>
               {canSeeBalances
-                ? "«Depois, só esta» não soma as outras cargas. "
+                ? "“Depois, só esta” não soma as outras cargas. "
                 : "Você não tem permissão para ver os saldos. "}
               {canRepost ? "Relance da mais antiga à mais nova." : "Peça a quem pode corrigir tickets para relançar."}
               {canRepost && total > page * REFUSED_PER_PAGE

@@ -3,6 +3,7 @@
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
+import { harvestText } from "@/lib/records/harvests";
 
 import { useRemoveHarvest } from "../api/harvests";
 import { useRemoveProduct } from "../api/products";
@@ -95,7 +96,7 @@ export function RemoveHarvestDialog({
     <ConfirmDialog
       open={open && target !== null}
       onOpenChange={onOpenChange}
-      title={`Remover a safra ${target?.name ?? ""}?`}
+      title={`Remover a ${harvestText(target?.name ?? "")}?`}
       description="Ela sai da lista de safras. A safra precisa estar sem estoque. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."
       confirmLabel="Remover"
       pendingLabel="Removendo…"

@@ -44,7 +44,7 @@ const FINANCE_SENTENCE: Record<ReversibleRecord, string> = {
   purchase:
     "O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
   sale:
-    "O financeiro cancela a venda, e a conta a receber dela fica no histórico como «Estornada». Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações, e só a parte desta venda é estornada na conta a receber de cada uma. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
+    "O financeiro cancela a venda, e a conta a receber dela fica no histórico como “Estornada”. Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações, e só a parte desta venda é estornada na conta a receber de cada uma. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
   input_purchase:
     "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
 };
@@ -53,7 +53,7 @@ const LINKED_NOTE_SENTENCE: Record<ReversibleRecord, string | null> = {
   purchase: "A nota ligada a esta compra, se houver, pode ser usada de novo: as opções ficam na página dela.",
   sale: null,
   input_purchase:
-    "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».",
+    "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em “Editar”.",
 };
 
 const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {

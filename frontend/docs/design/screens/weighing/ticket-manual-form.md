@@ -115,7 +115,7 @@ The same group open (Entrada of a grain product):
 | ( ) Pesado em outra balança                                                      |
 | ( ) Ticket antigo em papel                                                       |
 | ( ) Outro                                                                        |
-|     Explique o motivo   (só com «Outro»)                                         |
+|     Explique o motivo   (só com “Outro”)                                         |
 |     [ ______________________________________________ ]                          |
 | Nº do documento de origem (opcional)                                             |
 | [ 8841__________ ]  O número do ticket de papel ou da outra balança.             |
