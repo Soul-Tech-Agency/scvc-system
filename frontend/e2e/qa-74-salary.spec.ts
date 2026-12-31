@@ -1,14 +1,22 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { anEmployeePayment, EMPLOYEE_ID as PAY_EMPLOYEE } from "@/features/finance/test/employee-payments";
-import { aCategory, anAccount } from "@/features/finance/test/factories";
+import { TITLE_ID, aCategory, aSettlement, anAccount } from "@/features/finance/test/factories";
 import { anEmployee } from "@/features/staff/test/factories";
 import { aLaunch } from "@/features/staff/test/salary-helpers";
 import { aPartner, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
+import {
+  dialogOverflow,
+  horizontalOverflow,
+  mockApi,
+  owner,
+  signedIn,
+  storeActiveCompany,
+  type Handlers,
+} from "./support/mock-api";
 
 const CATEGORY = "01960000-0000-7000-8000-00000000ca01";
 const categories = pageOf([
@@ -300,7 +308,7 @@ test.describe("S1b: manual salary payment form", () => {
     await chooseEmployee(page);
     await expect(page.getByText(`Já existe um salário lançado automaticamente para ${prev.text}. Ao registrar este pagamento, ele será cancelado.`)).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
-    await page.getByRole("textbox", { name: "Valor" }).fill("2500");
+    await page.getByRole("textbox", { name: "Valor" }).fill("250000");
     await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.getByRole("radio", { name: "A pagar" })).toBeVisible();
     await expect(page.locator('[data-slot="alert-description"]').getByText(`O salário lançado automaticamente de ${prev.text} será cancelado.`)).toBeVisible();
@@ -318,7 +326,7 @@ test.describe("S1b: manual salary payment form", () => {
     }, [anEmployeePayment({ origin: "scheduled_salary", amount: 250000, open_amount: 100000 })]));
     await chooseEmployee(page);
     await expect(page.getByText(`Já existe um salário lançado para ${prev.text}. Ele já tem baixa e não será cancelado. Confira se este pagamento não fica repetido.`)).toBeVisible();
-    await page.getByRole("textbox", { name: "Valor" }).fill("2500");
+    await page.getByRole("textbox", { name: "Valor" }).fill("250000");
     await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByRole("button", { name: /^Registrar pagamento/ }).click();
     await expect(page.getByText(`Já existe um salário lançado para ${prev.text}. Ele já tem baixa e não foi cancelado.`).first()).toBeVisible();
@@ -331,6 +339,54 @@ test.describe("S1b: manual salary payment form", () => {
     await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.locator('[data-slot="alert-description"]').getByText(`Ao registrar, se houver um salário lançado automaticamente de ${prev.text} sem baixa, ele será cancelado.`)).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("a part of the automatic salary is asked about at 320 px and, by keyboard, becomes one baixa", { tag: "@visual" }, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const salary = anEmployeePayment({ origin: "scheduled_salary", reference_month: prev.yyyymm, amount: 300000, open_amount: 300000 });
+    const settlements: Record<string, unknown>[] = [];
+    const calls = await openForm(page, payApi({
+      "POST /settlements": (request) => {
+        const body = request.postDataJSON();
+        settlements.push(body);
+        salary.open_amount = 200000;
+        return { status: 201, body: { data: aSettlement({ amount: body.amount }) } };
+      },
+    }, [salary]));
+    await chooseEmployee(page);
+    await page.getByRole("textbox", { name: "Valor" }).fill("100000");
+    await expect(page.getByText(`Já existe um salário lançado automaticamente para ${prev.text}. Se este pagamento for uma parte dele, você escolhe ao registrar.`)).toBeVisible();
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("radio", { name: "Já foi pago" }).check();
+    await expect(page.getByRole("combobox", { name: "Pago com a conta" })).toContainText("Sicredi Principal");
+    const save = page.getByRole("button", { name: /^Registrar pagamento/ });
+    await save.focus();
+    await page.keyboard.press("Enter");
+
+    const dialog = page.getByRole("alertdialog", { name: NB(`O salário de ${prev.text} tem R$ 3.000,00 em aberto. Este pagamento é uma parte dele?`) });
+    const back = dialog.getByRole("button", { name: "Voltar" });
+    await expect(back).toBeFocused();
+    expect(await dialogOverflow(dialog)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+    const buttons = await dialog.getByRole("button").all();
+    expect(buttons).toHaveLength(3);
+    for (const button of buttons) {
+      expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(save).toBeFocused();
+    expect(settlements).toHaveLength(0);
+
+    await page.keyboard.press("Enter");
+    await expect(back).toBeFocused();
+    await dialog.getByRole("button", { name: "É uma parte" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/financeiro/contas-a-pagar/${TITLE_ID}$`));
+    await expect(page.getByText(`do salário de ${prev.text}.`)).toContainText(NB("Baixa feita. Faltam R$ 2.000,00"));
+    expect(settlements).toHaveLength(1);
+    expect(settlements[0]).toMatchObject({ title_id: TITLE_ID, installment_number: 1, amount: 100000 });
+    expect(calls).not.toContain("POST /employee-payments");
   });
 
   test("a Prêmio of a closed month moves to the current one, by keyboard, and only then is saved", { tag: "@visual" }, async ({ page }) => {
