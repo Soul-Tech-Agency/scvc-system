@@ -24804,6 +24804,7 @@ export interface components {
              */
             value: number | null;
         };
+        /** @description Without `ticket:read`, the answer to a write leaves out what the 201 of `POST /tickets` lists */
         TicketBody: {
             data: components["schemas"]["TicketData"];
         };
@@ -55521,7 +55522,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), waits for the approval of a responsible person (`rejected` with `awaiting_approval`), or never goes (`skipped`, final weight 0) */
+            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it waits for the approval of a responsible person (`rejected` with `awaiting_approval`), or never goes to the stock (`skipped`, final weight 0) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -84930,7 +84931,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 leave out what the sender didn't send: the names of the scale, the registry and people, who answers for the scale, and the linked product's category and unit come empty, so does the list of corrections of a corrected ticket, and no mark, decision, or change or deletion at the scale is shown */
+            /** @description The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 have no name of the scale, a participant, the linked product or a person, nor who answers for the scale or the linked product's category and unit; the list of corrections of a corrected ticket is empty, and no mark, decision, or change or deletion at the scale is shown */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -85348,7 +85349,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status */
+            /** @description The corrected ticket, with the new correction (without `ticket:read`, not shown). After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status */
             200: {
                 headers: {
                     [name: string]: unknown;

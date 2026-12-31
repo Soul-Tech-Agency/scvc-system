@@ -97,7 +97,17 @@ describe("WithdrawalsPage", () => {
     second.unmount();
 
     renderPage(<WithdrawalsPage />, { searchParams: "?situacao=pending" });
-    expect(await screen.findByText("Nenhuma retirada está sem taxa.")).toBeInTheDocument();
+    expect(await screen.findByText("Nenhuma retirada está sem taxa no período e nos filtros escolhidos.")).toBeInTheDocument();
+  });
+
+  it("looks for the ones without a fee in every period", async () => {
+    serveSettingsOf(300);
+    serveWithdrawals(() => []);
+    renderPage(<WithdrawalsPage />);
+    await userEvent.click(await screen.findByRole("combobox", { name: "Situação: Todas" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Sem taxa" }));
+    expect(await screen.findByText("Nenhuma retirada está sem taxa no período e nos filtros escolhidos.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Período: Todo o período" })).toBeInTheDocument();
   });
 
   it("points to the company's own grain only for who may see the sales", async () => {
@@ -239,7 +249,7 @@ describe("WithdrawalsPage on a farm", () => {
 
     renderPage(<WithdrawalsPage />, { company: farmCompany, searchParams: "?situacao=pending" });
     expect(await screen.findByText(/^Nenhuma retirada corresponde ao período/)).toBeInTheDocument();
-    expect(screen.queryByText("Nenhuma retirada está sem taxa.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma retirada está sem taxa no período e nos filtros escolhidos.")).not.toBeInTheDocument();
   });
 
   it("shows the same on a phone of 320 px", async () => {

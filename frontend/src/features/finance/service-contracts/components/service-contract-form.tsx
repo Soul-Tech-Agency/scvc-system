@@ -49,6 +49,7 @@ import { isCalendarDate } from "@/lib/validators";
 
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "../../components/detail-parts";
 import { SuggestedNumberInput } from "../../components/suggested-number-input";
+import { deliveryEndOf } from "../../lib/contracts";
 import { isForbidden, isNotFound } from "../../lib/page-errors";
 import { askToReverse } from "../../lib/settlement-advice";
 import { usePoliteText } from "../../lib/use-polite-text";
@@ -411,13 +412,15 @@ function useServiceSteps({
     suggestedFor.current = product;
     if (form.getValues("harvest") !== null) return;
     form.setValue("harvest", suggestion.id);
-    if (form.getValues("deliveryUntil") === "") form.setValue("deliveryUntil", suggestion.ends_on);
+    if (form.getValues("deliveryUntil") === "") {
+      form.setValue("deliveryUntil", deliveryEndOf(suggestion, form.getValues("deliveryFrom")));
+    }
   }, [editing, suggestion, product, harvests.isPending, form]);
 
   const chosenHarvest = (harvests.data?.data ?? []).find((each) => each.id === values.harvest) ?? null;
   useEffect(() => {
     if (editing || !chosenHarvest || form.getValues("deliveryUntil") !== "") return;
-    form.setValue("deliveryUntil", chosenHarvest.ends_on);
+    form.setValue("deliveryUntil", deliveryEndOf(chosenHarvest, form.getValues("deliveryFrom")));
   }, [editing, chosenHarvest, form]);
 
   useEffect(() => {
@@ -548,7 +551,7 @@ function useServiceSteps({
               setHarvestName(harvest?.name ?? null);
               field.onChange(id);
               if (harvest && !editing && form.getValues("deliveryUntil") === "") {
-                form.setValue("deliveryUntil", harvest.ends_on);
+                form.setValue("deliveryUntil", deliveryEndOf(harvest, form.getValues("deliveryFrom")));
               }
             }}
             onBlur={field.onBlur}

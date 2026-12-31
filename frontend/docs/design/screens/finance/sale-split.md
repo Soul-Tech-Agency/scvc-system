@@ -203,7 +203,7 @@ A sale with a payment but **no** note needs a reason only when a changed line a 
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the sale (allocations, titles, items), then the contracts for the picker and the sale's notes (lock state) | `GET /sales/{id}`; `GET /contracts?kind=sale&partner_id=&product_id=&harvest_id=&status=open`; `GET /invoices?operation=sale&operation_id={id}&direction=issued` (only to know Processando/Autorizada; with `invoice:read`, see API needs) |
+| Open the page | loads the sale (allocations, titles, items), then the contracts for the picker and the sale's notes (lock state) | `GET /sales/{id}`; `GET /contracts?kind=sale&partner_id=&product_id=&harvest_id=&status=open`; `GET /invoices?operation=sale&operation_id={id}` (only to know Processando/Autorizada: a note issued outside the system locks nothing; with `invoice:read`, see API needs) |
 | Salvar divisão (`default`; pending "Salvando…") | validates on the screen; opens "Lançar acima do contrato?" when needed; sends the whole list. On 200: toast "Divisão salva." ("Venda precificada." when the answer's status became `priced`), back to where it came from (the sale, or the contract with `voltar`) | `PUT /sales/{id}/allocations` with `{ version, allocations: [{ contract_id, quantity }], remainder_price_per_sack?, confirm_over_contract?, correction?: { note } }` (`[]` when every line was removed) |
 | Cancelar (`outline`) | back to the origin; with changes, the "leave a dirty form" confirmation of 6.3 ("Sair sem salvar?") | none |
 

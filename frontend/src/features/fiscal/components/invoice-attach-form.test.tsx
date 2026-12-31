@@ -340,6 +340,41 @@ describe("InvoiceEditPage", () => {
     expect(router.push).toHaveBeenCalledWith("/fiscal/notas/r1");
   });
 
+  it("opens with the purchase it came from already chosen, links it and goes back there", async () => {
+    const bodies = serveNote({ ...withXml, operation: null, operation_id: null });
+    renderPage(
+      <InvoiceEditPage id="r1" operation="purchase" operationId={purchase.id} returnPath="/comercial/compras/p1" />,
+    );
+
+    expect(await screen.findByText("Compra de Soja · Ana · 12/10/2026")).toBeInTheDocument();
+    expect(screen.getByText("Salve para ligar esta nota à compra.").closest("[role='status']")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/comercial/compras/p1"));
+    expect(bodies).toEqual([{ operation: "purchase", operation_id: purchase.id, expected_operation_id: null }]);
+  });
+
+  it("stops saying that saving links it once something else is chosen", async () => {
+    serveNote({ ...withXml, operation: null, operation_id: null });
+    renderPage(<InvoiceEditPage id="r1" operation="purchase" operationId={purchase.id} />);
+
+    expect(await screen.findByText("Salve para ligar esta nota à compra.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Trocar" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "A que a nota se refere (opcional)" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Sem vínculo" }));
+    expect(screen.queryByText("Salve para ligar esta nota à compra.")).not.toBeInTheDocument();
+  });
+
+  it("never changes the link a note already has because of the address", async () => {
+    serveNote(withXml);
+    renderPage(<InvoiceEditPage id="r1" operation="freight" operationId="f1" />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Compra de grão" })).toHaveTextContent("Compra de Soja · Ana"),
+    );
+    expect(screen.queryByText(/^Salve para ligar/)).not.toBeInTheDocument();
+  });
+
   it("edits the typed fields of a note without XML", async () => {
     const bodies = serveNote({ ...withXml, files: [{ kind: "received_pdf", content_type: "application/pdf", size: 9 }] });
     renderPage(<InvoiceEditPage id="r1" />);

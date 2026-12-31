@@ -69,7 +69,7 @@ The default view is the last 30 days, newest `sold_on` first (the API's order: `
 | Comprador | "Comprador: Todos" | `PartnerCombobox`, first option "Todos os compradores" | `comprador` (the id) | `buyer_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. No "Sem safra" option: the list takes `harvest_id` only (Q76) | `safra` (an id) | `harvest_id` |
-| Situação | "Situação: Todas" | Todas; Pendentes (`pending`); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
+| Situação | "Situação: Todas" | Todas; Pendentes (`pending`; choosing it changes the period to "Todo o período", unless another one is chosen with it: what waits is usually old); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
 | Com saldo não alocado (#121 AC-7) | in "Mais filtros" (6.26; until the list is migrated, a `Checkbox` at the end of the bar, inside the "Filtros" sheet on phones): `Checkbox` "Só com peso fora de contrato"; its chip "Com saldo não alocado" | off; on lists only sales with `unallocated_quantity` above 0, not Canceladas (the API's rule; the situation filter still applies) | `nao_alocado=1` | `unallocated=true` |
 | (chip) Um contrato | "Só deste contrato: {número}" ("{parceiro}" when it has no number: the short form of `contract.md`, "How a contract is named") with an `X`, when opened from a contract. It matches every sale with an active allocation to the contract (#121), so a split ticket shows in each of its contracts; the chip's name comes from the contract query (`GET /contracts/{id}`), never from the rows | none | `contrato` (the id) | `contract_id` |
 | (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
@@ -131,7 +131,7 @@ After a row action the list and the count are fetched again.
 | Empty (the default filters) | `Empty` with icon `BadgeDollarSign`, title "Nenhuma venda neste período", text "As vendas nascem sozinhas das saídas de grão do estoque da companhia: um ticket de saída da balança, uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais." (in a farm, which has no scale, without "um ticket de saída da balança"), buttons "Mudar o período" and (only with `movement:create`) "Registrar saída", which goes to `/estoque/movimentos/novo?tipo=exit` |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Empty, "Com saldo não alocado" | the filtered one with the text "Todas as vendas do período estão inteiras em contratos ou com preço próprio." |
-| Empty, "Pendentes" | the same as the filtered one, with the text "Nenhuma venda está pendente. Todas as saídas já têm comprador e preço." (a good result, said as such) |
+| Empty, "Pendentes" | the same as the filtered one, with the text "Nenhuma venda está pendente no período e nos filtros escolhidos." |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Error in the strip's count | the strip is not drawn; the list works |
 | No permission | `ForbiddenState` |
