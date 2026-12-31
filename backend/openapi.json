@@ -35185,7 +35185,7 @@
         },
         "responses": {
           "200": {
-            "description": "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`), and `data` has only the `id` for a caller without `invoice:read`, unless the note is as he sent it. Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved",
+            "description": "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved. For a caller without `invoice:read`, unless the note is as he sent it, `data` has only the `id`, and `ignored` never says `xml` nor `pdf`",
             "content": {
               "application/json": {
                 "schema": {
@@ -35255,7 +35255,7 @@
             }
           },
           "422": {
-            "description": "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`); the `Idempotency-Key` already saved another note, or one changed since for a caller without `invoice:read` (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`)",
+            "description": "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`); the `Idempotency-Key` already saved another note (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {

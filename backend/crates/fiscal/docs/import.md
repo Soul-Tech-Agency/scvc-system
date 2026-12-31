@@ -31,7 +31,7 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 
 - The same key, fields and files again answer 200 with the note the first request attached or restored, as it is now, always `restored: false` and `ignored: []`, and save nothing. Removed since: 422 `idempotency_record_removed`.
 - A refusal (`AttachRefusal` or any other error) keeps no key.
-- A caller without `invoice:read` gets the note only while its data and its operation are the ones he sent; otherwise 422 `idempotency_key_reused`. So a note he restored whose own data or operation differ from what he sent gets that answer too.
+- A caller without `invoice:read` gets the note only while its data and its operation are the ones he sent; otherwise `data` has only its `id`, as right after a restore (see Hand attach restore).
 
 ## Stored objects
 
@@ -46,7 +46,7 @@ The upload and the zip job store an object before its row. When the save answers
 
 ## Hand attach restore (A10, members only)
 
-The answer shows the restored note to a caller with `invoice:read`, or when its data and its operation are the ones he just sent. For anybody else `data` has only its `id`.
+The answer shows the restored note to a caller with `invoice:read`, or when its data and its operation are the ones he just sent. For anybody else `data` has only its `id`, and `ignored` never says `xml` nor `pdf`: it would tell what the removed note had.
 
 | Sent | Restored note has | Result |
 |---|---|---|
