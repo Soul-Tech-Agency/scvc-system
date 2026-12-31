@@ -21,12 +21,13 @@ use super::purchase::ContractInput;
 use super::purchase::update::{UpdatePurchaseRequest, UpdatePurchaseUseCase};
 use super::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms};
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::broker_debit::{BrokerDebitCause, BrokerDebitEventKind};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commission_rate::CommissionRate::{
@@ -35,6 +36,7 @@ use crate::enterprise::value_objects::commission_rate::CommissionRate::{
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// A sack of R$ 100,00: 500 of them earn R$ 50,00 at R$ 0,10 a sack or at 0,10%.
@@ -545,6 +547,179 @@ async fn the_debit_of_a_load_leaves_when_it_is_launched_again() {
             0
         )]
     );
+}
+
+/// R$ 100,00 earned and paid, and the first load of R$ 50,00 undone.
+async fn asked_back() -> Scene {
+    let scene = Scene::new(None, ContractKind::Sale, PerSack(10), 10_000).await;
+    scene
+        .kit
+        .store
+        .seed(|state| state.pays_loads_with_debits = true);
+    scene.undo(scene.loads[0]).await;
+    assert_eq!(scene.debits().await, [5_000]);
+    scene
+}
+
+impl Scene {
+    async fn billed(&self) -> i64 {
+        self.bill(self.old.id()).await.unwrap().amount()
+    }
+
+    fn debit_changes(&self) -> Vec<(BrokerDebitEventKind, Option<BrokerDebitCause>, i64)> {
+        let state = self.kit.store.state();
+        let events = state.broker_debit_events.iter();
+        events
+            .map(|event| (event.kind, event.cause, event.amount))
+            .collect()
+    }
+
+    /// The debit confirmed, with its bill due in April and `received` of it.
+    fn confirm_debit(&self, received: i64) {
+        let proposal = self.kit.store.state().broker_debit_proposals[0].clone();
+        let mut bill = Title::new(TitleDraft {
+            company_id: self.kit.company_id,
+            kind: TitleKind::Receivable,
+            partner_id: Some(self.kit.broker),
+            description: "Devolução de comissão",
+            category_id: self.kit.income().id(),
+            origin: TitleOrigin::BrokerDebit(proposal.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: proposal.amount(),
+            }],
+        })
+        .unwrap();
+        if received > 0 {
+            bill.settle(1, received).unwrap();
+        }
+        self.kit.store_title(&bill);
+        self.answer_debit(BrokerDebitEventKind::Confirmed);
+    }
+
+    fn answer_debit(&self, kind: BrokerDebitEventKind) {
+        self.kit.store.seed(|state| {
+            let proposal = &state.broker_debit_proposals[0];
+            let answer = BrokerDebitEvent {
+                id: Uuid::now_v7(),
+                company_id: proposal.company_id(),
+                proposal_id: proposal.id(),
+                seq: 1,
+                kind,
+                cause: None,
+                amount: proposal.amount(),
+                reason: None,
+                created_by: Some(Uuid::now_v7()),
+                created_at: Utc::now(),
+            };
+            state.broker_debit_events.push(answer);
+        });
+    }
+
+    /// The bill of the debit, while it stands.
+    async fn debit_bill(&self) -> Option<Title> {
+        let proposal_id = self.kit.store.state().broker_debit_proposals[0].id();
+        let origin = TitleOrigin::BrokerDebit(proposal_id);
+        let titles = &self.repositories.titles;
+        let found = titles.by_origins(self.kit.company_id, &[origin]).await;
+        found.unwrap().pop()
+    }
+}
+
+/// R$ 50,00 to give back, and the load comes back worth each value.
+#[tokio::test]
+async fn a_load_back_is_paid_first_with_what_the_broker_still_holds_of_it() {
+    for (sacks_count, debit, billed) in [(500, 0, 10_000), (300, 2_000, 10_000), (700, 0, 12_000)] {
+        let scene = asked_back().await;
+
+        scene
+            .launch(scene.loads[0].ticket, DAYS[0], sacks_count)
+            .await;
+
+        assert_eq!(scene.debits().await, [debit], "{sacks_count}");
+        assert_eq!(scene.billed().await, billed, "{sacks_count}");
+        let kind = match debit {
+            0 => BrokerDebitEventKind::Canceled,
+            _ => BrokerDebitEventKind::Reduced,
+        };
+        let change = (kind, Some(BrokerDebitCause::LoadBack), debit);
+        assert_eq!(scene.debit_changes(), [change]);
+    }
+}
+
+#[tokio::test]
+async fn another_ticket_a_refused_debit_and_a_release_with_it_off_owe_the_load_whole() {
+    for case in ["another ticket", "refused", "off"] {
+        let scene = asked_back().await;
+        let mut ticket = scene.loads[0].ticket;
+        match case {
+            "another ticket" => ticket = Uuid::now_v7(),
+            "refused" => scene.answer_debit(BrokerDebitEventKind::Declined),
+            _ => scene
+                .kit
+                .store
+                .seed(|state| state.pays_loads_with_debits = false),
+        }
+
+        scene.launch(ticket, DAYS[0], 500).await;
+
+        assert_eq!(scene.debits().await, [5_000], "{case}");
+        assert_eq!(scene.billed().await, 15_000, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn a_percentage_waits_for_the_price_to_take_its_debit() {
+    let (kind, rate) = (ContractKind::Sale, Percentage(10));
+    let scene = Scene::empty(None, kind, Pricing::ToBeFixed, rate).await;
+    scene
+        .kit
+        .store
+        .seed(|state| state.pays_loads_with_debits = true);
+    scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
+    let fixation = scene.fix().await;
+    scene.pay(5_000).await;
+    scene.unfix(fixation).await;
+    assert_eq!(scene.debits().await, [5_000]);
+
+    scene.fix().await;
+
+    assert_eq!(scene.debits().await, [0]);
+    assert_eq!(scene.billed().await, 5_000);
+}
+
+#[tokio::test]
+async fn a_confirmed_debit_not_received_leaves_with_its_bill() {
+    let scene = asked_back().await;
+    scene.confirm_debit(0);
+
+    scene.launch(scene.loads[0].ticket, DAYS[0], 500).await;
+
+    assert_eq!(scene.debits().await, [0]);
+    assert_eq!(scene.billed().await, 10_000);
+    assert_eq!(scene.debit_bill().await, None);
+}
+
+/// He gave R$ 10,00 back, or the bill is of a closed month: he is owed the load whole, and the debit
+/// stays for a person to check.
+#[tokio::test]
+async fn a_debit_received_or_of_a_closed_month_stays_whole_to_be_checked() {
+    for received in [1_000, 0] {
+        let scene = asked_back().await;
+        scene.confirm_debit(received);
+        if received == 0 {
+            let company_id = scene.kit.company_id;
+            scene.kit.store.close_month(company_id, date("2026-04-01"));
+        }
+
+        scene.launch(scene.loads[0].ticket, DAYS[0], 500).await;
+
+        assert_eq!(scene.billed().await, 15_000, "{received}");
+        assert_eq!(scene.debit_bill().await.unwrap().amount(), 5_000);
+        let checked = scene.debit_changes()[1];
+        let cause = Some(BrokerDebitCause::LoadBack);
+        assert_eq!(checked, (BrokerDebitEventKind::ToCheck, cause, 5_000));
+    }
 }
 
 /// The first load back pays itself with the R$ 40,00 he got for it. The second one, which he forgave,

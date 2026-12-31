@@ -1,18 +1,21 @@
 pub mod alike;
+pub mod close_rest;
 pub mod get;
 pub mod list;
 pub mod receive;
 pub mod register;
 pub mod reject_receipt;
+pub mod reopen_rest;
 pub mod undo;
 
 use std::collections::HashMap;
 
 use serde_json::json;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::{LabelIds, Repositories};
+use self::undo::purchase_changed;
+use crate::application::usecases::{LabelIds, Repositories, rule};
 use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -20,6 +23,45 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 /// Registering a purchase whose goods didn't come yet. Turned on one release after everything that
 /// reads such a purchase is live.
 pub const INPUT_RECEIPT_ACTIVE: bool = false;
+
+/// A purchase whose goods may still come, as the person saw it, and what came of it so far.
+async fn find_waiting(
+    repositories: &Repositories,
+    company_id: Uuid,
+    id: Uuid,
+    version: i64,
+) -> Result<(InputPurchase, Deliveries), UseCaseError> {
+    let purchase = repositories
+        .input_purchases
+        .find(company_id, id)
+        .await?
+        .ok_or(UseCaseError::NotFound("input_purchase"))?;
+    if purchase.version() != version {
+        return Err(purchase_changed());
+    }
+    let not_waiting = |message| Err(rule("input_purchase_not_waiting", message));
+    if purchase.is_undone() || purchase.undone().is_some() {
+        return not_waiting("Esta compra foi estornada.");
+    }
+    if !purchase.awaits_delivery() {
+        return not_waiting("Esta compra entrou no estoque quando foi registrada.");
+    }
+    let deliveries = repositories
+        .input_purchases
+        .deliveries(company_id, &[id])
+        .await?
+        .remove(&id)
+        .unwrap_or_default();
+    Ok((purchase, deliveries))
+}
+
+/// Who loses to somebody writing the same purchase at that moment reads what a late one reads.
+fn told_as_changed(saved: Result<bool, UseCaseError>) -> Result<(), UseCaseError> {
+    match saved {
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_))) => Err(purchase_changed()),
+        saved => saved.map(|_| ()),
+    }
+}
 
 pub fn input_purchase_json(purchase: &InputPurchase) -> serde_json::Value {
     json!({

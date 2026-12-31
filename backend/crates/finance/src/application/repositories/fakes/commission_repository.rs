@@ -2,20 +2,22 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::{PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::commission_repository::{
-    CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
+    BrokerDebitFilter, BrokerDebitLine, CommissionFilter, CommissionPage, CommissionRepository,
+    CommissionTotals,
 };
-use crate::enterprise::entities::broker_debit::BrokerDebit;
+use crate::enterprise::entities::broker_debit::{BrokerDebit, BrokerDebitEvent};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::{
     Commission, CommissionLoad, CommissionMark, paid_shares, settled_of_live,
 };
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::value_objects::broker_debit::{BrokerDebitEventKind, BrokerDebitStatus};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
@@ -175,6 +177,76 @@ fn load_of(state: &State, commission: &Commission) -> Option<CommissionLoad> {
             .filter_map(|offset_id| state.offsets.iter().find(|offset| offset.id() == offset_id))
             .map(|offset| offset.created_at())
             .max(),
+    })
+}
+
+fn debit_status(events: &[BrokerDebitEvent]) -> BrokerDebitStatus {
+    if events.last().map(|event| event.kind) == Some(BrokerDebitEventKind::Canceled) {
+        return BrokerDebitStatus::Canceled;
+    }
+    events
+        .iter()
+        .rev()
+        .find_map(|event| match event.kind {
+            BrokerDebitEventKind::Confirmed => Some(BrokerDebitStatus::Confirmed),
+            BrokerDebitEventKind::Declined => Some(BrokerDebitStatus::Declined),
+            BrokerDebitEventKind::Reopened => Some(BrokerDebitStatus::Waiting),
+            _ => None,
+        })
+        .unwrap_or(BrokerDebitStatus::Waiting)
+}
+
+fn debit_line(state: &State, proposal: &BrokerDebitProposal) -> Option<BrokerDebitLine> {
+    let reversal = state
+        .commission_reversals
+        .iter()
+        .find(|reversal| reversal.id() == proposal.commission_reversal_id())?;
+    let commission = state
+        .commissions
+        .iter()
+        .find(|commission| commission.id() == proposal.commission_id())?;
+    let brokerage = state
+        .brokerages
+        .iter()
+        .find(|brokerage| brokerage.id() == proposal.brokerage_id())?;
+    let part = match commission.origin() {
+        CommissionOrigin::SaleAllocation(id) => Some(id),
+        _ => None,
+    };
+    let held = |sale: &Sale| {
+        let active = sale.allocations().active();
+        let held = active
+            .iter()
+            .find(|allocation| Some(allocation.id()) == part);
+        held.map(|allocation| allocation.quantity())
+    };
+    let sale = state.sales.iter().find(|sale| match commission.origin() {
+        CommissionOrigin::Sale(id) => sale.id() == id,
+        CommissionOrigin::SaleAllocation(id) => {
+            held(sale).is_some() || state.allocation_sales.get(&id) == Some(&sale.id())
+        }
+        _ => false,
+    })?;
+    let events: Vec<BrokerDebitEvent> = state
+        .broker_debit_events
+        .iter()
+        .filter(|event| event.proposal_id == proposal.id())
+        .cloned()
+        .collect();
+    Some(BrokerDebitLine {
+        proposal_id: proposal.id(),
+        status: debit_status(&events),
+        broker_id: proposal.broker_id(),
+        contract_id: brokerage.contract_id(),
+        sale_id: sale.id(),
+        sold_on: commission.earned_on(),
+        quantity: held(sale).unwrap_or(sale.quantity()),
+        undone_on: reversal.reversed_on(),
+        undone_reason: reversal.reason_code(),
+        commission_amount: reversal.amount(),
+        proposed_amount: proposal.amount(),
+        created_at: proposal.created_at(),
+        events,
     })
 }
 
@@ -379,6 +451,36 @@ impl CommissionRepository for FakeFinance {
                 debit
             })
             .collect())
+    }
+
+    fn pays_loads_with_debits(&self) -> bool {
+        self.state().pays_loads_with_debits
+    }
+
+    async fn list_broker_debits(
+        &self,
+        company_id: Uuid,
+        filter: &BrokerDebitFilter,
+        page: &PageRequest,
+    ) -> Result<Page<BrokerDebitLine>, RepositoryError> {
+        let state = self.state();
+        let mut lines: Vec<BrokerDebitLine> = state
+            .broker_debit_proposals
+            .iter()
+            .filter(|proposal| proposal.company_id() == company_id)
+            .filter_map(|proposal| debit_line(&state, proposal))
+            .filter(|line| {
+                let last = line.events.last().map(|event| event.kind);
+                filter.proposal_id.is_none_or(|id| line.proposal_id == id)
+                    && filter.broker_id.is_none_or(|id| line.broker_id == id)
+                    && filter.status.is_none_or(|status| line.status == status)
+                    && (!filter.to_check
+                        || (line.status == BrokerDebitStatus::Confirmed
+                            && last == Some(BrokerDebitEventKind::ToCheck)))
+            })
+            .collect();
+        lines.sort_by_key(|line| std::cmp::Reverse((line.created_at, line.proposal_id)));
+        Ok(paginate(lines, page))
     }
 
     async fn brokerage_of_debit(

@@ -117,6 +117,7 @@ pub struct ContractAdvanceData {
     account_name: Option<String>,
     /// The entry already existed: undoing leaves it in the account
     linked: bool,
+    /// Absent for an integration key and the assistant
     #[serde(skip_serializing_if = "Option::is_none")]
     notes: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -156,6 +157,7 @@ pub struct AdvanceReversalData {
     at: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     by_name: Option<String>,
+    /// Empty for an integration key and the assistant
     reason: String,
 }
 

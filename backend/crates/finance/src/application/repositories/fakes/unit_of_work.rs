@@ -27,7 +27,7 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_NAME_IN_USE, AdvanceCarryChange, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE,
-    Changes, HARVEST_CLOSED, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE,
+    Changes, HARVEST_CLOSED, InputRestChange, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE,
     RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY,
     UnitOfWork, launches_salary,
 };
@@ -1571,6 +1571,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.input_purchases.is_empty()
             || !changes.undone_receipts.is_empty()
             || !changes.new_receipts.is_empty()
+            || !changes.input_rest.is_empty()
             || !changes.employee_payments.is_empty()
             || !changes.freights.is_empty()
             || !changes.brokerages.is_empty()
@@ -1647,6 +1648,7 @@ impl UnitOfWork for FakeFinance {
             input_purchases,
             undone_receipts,
             new_receipts,
+            input_rest,
             employee_payments,
             freights,
             withholding_taxes,
@@ -2062,6 +2064,39 @@ impl UnitOfWork for FakeFinance {
                 .receipts;
             receipts.push(new.receipt);
             receipts.sort_by_key(|receipt| (receipt.received_on, receipt.created_at, receipt.id));
+        }
+        for change in input_rest {
+            match change {
+                InputRestChange::Closed {
+                    input_purchase_id,
+                    closings,
+                    ..
+                } => state
+                    .input_deliveries
+                    .entry(input_purchase_id)
+                    .or_default()
+                    .closings
+                    .extend(closings),
+                InputRestChange::Reopened {
+                    input_purchase_id,
+                    closing_id,
+                    reopened,
+                    ..
+                } => {
+                    if let Some(closing) = state
+                        .input_deliveries
+                        .get_mut(&input_purchase_id)
+                        .and_then(|deliveries| {
+                            deliveries
+                                .closings
+                                .iter_mut()
+                                .find(|closing| closing.id == closing_id)
+                        })
+                    {
+                        closing.reopened = Some(reopened);
+                    }
+                }
+            }
         }
         for undone in undone_receipts {
             if let Some(receipt) = state

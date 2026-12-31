@@ -195,3 +195,42 @@ export function useReceiveInput() {
     },
   });
 }
+
+export type CloseInputRestBody = components["schemas"]["CloseInputRestBody"];
+export type ReopenInputRestBody = components["schemas"]["ReopenInputRestBody"];
+
+export async function closeInputRest(id: string, body: CloseInputRestBody): Promise<InputPurchase> {
+  return dataOf(await api.POST("/input-purchases/{id}/closings", { params: { path: { id } }, body })).data;
+}
+
+export async function reopenInputRest(
+  id: string,
+  closingId: string,
+  body: ReopenInputRestBody,
+): Promise<InputPurchase> {
+  const params = { path: { id, closing_id: closingId } };
+  return dataOf(await api.POST("/input-purchases/{id}/closings/{closing_id}/reopen", { params, body })).data;
+}
+
+function useInputRestMutation<TInput>(send: (input: TInput) => Promise<InputPurchase>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: send,
+    onSuccess: (purchase) => {
+      queryClient.setQueryData(inputPurchaseKeys.detail(purchase.id), purchase);
+      return queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() });
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useCloseInputRest() {
+  return useInputRestMutation(({ id, ...body }: CloseInputRestBody & { id: string }) => closeInputRest(id, body));
+}
+
+export function useReopenInputRest() {
+  return useInputRestMutation(
+    ({ id, closingId, ...body }: ReopenInputRestBody & { id: string; closingId: string }) =>
+      reopenInputRest(id, closingId, body),
+  );
+}

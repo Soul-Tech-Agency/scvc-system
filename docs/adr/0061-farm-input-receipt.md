@@ -1,6 +1,6 @@
 # ADR 0061: Receiving and checking farm inputs
 
-**Status:** proposed (2026-12-31). Built up to receiving, behind a switch that is off; closing and reopening (part 6 of the spec) are still to be built.
+**Status:** proposed (2026-12-31). Built, behind a switch that is off.
 **Backlog:** #107. **Decided by the user (2026-12-29 and 2026-12-30):** the rules under "By the user" in the spec. **Related:** [the spec](../product/features/farm-input-receipt.md), [input purchases](../../backend/crates/finance/docs/input-purchases.md), [reversals](../../backend/crates/inventory/docs/transfers-and-reversals.md), [period close](../../backend/crates/finance/docs/period-close.md), [events](../../backend/crates/shared_kernel/docs/events.md), [production data](../../backend/docs/production-data.md).
 
 ## Context
@@ -48,7 +48,7 @@ Rejected: a new event for a receipt. An older version would leave it in the queu
 
 ## D3. The purchase's row decides every race
 
-Receiving and undoing, and later closing and reopening, add 1 to `version` on the purchase's row, in the transaction that writes their own rows. The request brings the `version` the person saw; no row updated means 409 `conflict`.
+Receiving, closing, reopening, and undoing add 1 to `version` on the purchase's row, in the transaction that writes their own rows. The request brings the `version` the person saw; no row updated means 409 `conflict`.
 
 - **Two people receiving:** the first commit wins; the other gets 409.
 - **The same receipt sent twice:** the `Idempotency-Key` is read before the version and answers the saved receipt.

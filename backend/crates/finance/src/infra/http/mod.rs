@@ -1,6 +1,7 @@
 mod account;
 mod attach_targets;
 mod board_price;
+mod broker_debit;
 mod card;
 mod card_bill;
 mod card_entry;
@@ -431,6 +432,14 @@ pub fn router(
             post(input_purchase::receive),
         )
         .route(
+            "/input-purchases/{id}/closings",
+            post(input_purchase::close_rest),
+        )
+        .route(
+            "/input-purchases/{id}/closings/{closing_id}/reopen",
+            post(input_purchase::reopen_rest),
+        )
+        .route(
             "/employee-payments",
             post(employee_payment::register).get(employee_payment::list),
         )
@@ -463,6 +472,8 @@ pub fn router(
                 .patch(freight::update)
                 .delete(freight::remove),
         )
+        .route("/broker-debits", get(broker_debit::list))
+        .route("/broker-debits/{id}", get(broker_debit::get))
         .route("/commissions", get(commission::list))
         .route("/commissions/{id}", get(commission::get))
         .route("/quality-standards", get(quality_standard::list))
@@ -1201,6 +1212,8 @@ pub struct StatementsApiDoc;
         input_purchase::get,
         input_purchase::undo,
         input_purchase::receive,
+        input_purchase::close_rest,
+        input_purchase::reopen_rest,
         contracts_totals::totals,
         harvest_position::position,
         harvest_closing::preview,
@@ -1237,6 +1250,8 @@ pub struct StatementsApiDoc;
         withholding::guides,
         withholding::guides_waiting,
         withholding::purchases_waiting,
+        broker_debit::list,
+        broker_debit::get,
         commission::list,
         commission::get,
         quality_standard::list,
@@ -1569,6 +1584,8 @@ pub struct StatementsApiDoc;
         input_purchase::UndoInputPurchaseBody,
         input_purchase::RegisterInputReceiptItemBody,
         input_purchase::RegisterInputReceiptBody,
+        input_purchase::CloseInputRestBody,
+        input_purchase::ReopenInputRestBody,
         input_purchase::InputPurchaseItemData,
         input_purchase::InputUndoData,
         input_purchase::InputReceiptItemData,
@@ -1698,6 +1715,12 @@ pub struct StatementsApiDoc;
         withholding::PurchaseWaitingForNoteData,
         withholding::PurchaseWaitingForNoteListBody,
         purchase::CompetenceWarningData,
+        broker_debit::BrokerDebitChangeData,
+        broker_debit::BrokerDebitData,
+        broker_debit::BrokerDebitEventData,
+        broker_debit::BrokerDebitDetailData,
+        broker_debit::BrokerDebitBody,
+        broker_debit::BrokerDebitListBody,
         commission::CommissionData,
         commission::CommissionBody,
         commission::CommissionTotalsData,

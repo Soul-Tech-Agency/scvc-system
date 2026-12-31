@@ -14,6 +14,9 @@ use crate::application::usecases::Labels;
 use crate::application::usecases::input_purchase::alike::{
     AlikeInputPurchasesRequest, AlikeInputPurchasesUseCase,
 };
+use crate::application::usecases::input_purchase::close_rest::{
+    CloseInputRestRequest, CloseInputRestUseCase,
+};
 use crate::application::usecases::input_purchase::get::{
     GetInputPurchaseRequest, GetInputPurchaseUseCase,
 };
@@ -26,6 +29,9 @@ use crate::application::usecases::input_purchase::receive::{
 use crate::application::usecases::input_purchase::register::{
     InputItemInput, PaidFromInput, PurchaseFreightInput, RegisterInputPurchaseRequest,
     RegisterInputPurchaseUseCase,
+};
+use crate::application::usecases::input_purchase::reopen_rest::{
+    ReopenInputRestRequest, ReopenInputRestUseCase,
 };
 use crate::application::usecases::input_purchase::undo::{
     UndoInputPurchaseRequest, UndoInputPurchaseUseCase,
@@ -525,7 +531,7 @@ pub async fn register(
         (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, and that contract come empty", body = InputPurchaseListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too, or with `in_barter` (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid page, status, or period (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -762,6 +768,135 @@ pub async fn receive(
             .seen_by(&actor),
         }),
     ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CloseInputRestBody {
+    /// The purchase's current `version`
+    #[schema(example = 0)]
+    version: i64,
+    /// The `line` of each item whose missing quantity won't come
+    lines: Vec<i16>,
+    /// Why, with line breaks if wanted
+    #[schema(
+        example = "O fornecedor não tem mais",
+        min_length = 1,
+        max_length = 10000
+    )]
+    reason: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/input-purchases/{id}/closings",
+    operation_id = "finance_input_purchase_close_rest",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The input purchase's id")),
+    request_body = CloseInputRestBody,
+    responses(
+        (status = 200, description = "The purchase, with one more closing for each line; no stock and no money moves. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`", body = InputPurchaseBody),
+        (status = 400, description = "Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_receipt:create`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such input purchase in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The purchase changed since `version`, or at the same time (`conflict`); nothing was written", body = ErrorBody),
+        (status = 422, description = "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `lines` (none, or one with nothing missing) or on `reason`; nothing was written", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn close_rest(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CloseInputRestBody>,
+) -> Result<Json<InputPurchaseBody>, UseCaseError> {
+    let response = CloseInputRestUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            CloseInputRestRequest {
+                id,
+                lines: body.lines,
+                version: body.version,
+                reason: body.reason,
+            },
+        )
+        .await?;
+    Ok(Json(InputPurchaseBody {
+        data: InputPurchaseData::new(
+            &response.data,
+            &response.labels,
+            response.barter_contract_id,
+            &response.deliveries,
+        )
+        .seen_by(&actor),
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReopenInputRestBody {
+    /// The purchase's current `version`
+    #[schema(example = 0)]
+    version: i64,
+    /// Why, with line breaks if wanted
+    #[schema(
+        example = "O fornecedor achou o resto",
+        min_length = 1,
+        max_length = 10000
+    )]
+    reason: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/input-purchases/{id}/closings/{closing_id}/reopen",
+    operation_id = "finance_input_purchase_reopen_rest",
+    tag = "finance",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The input purchase's id"),
+        ("closing_id" = Uuid, Path, description = "The closing's id"),
+    ),
+    request_body = ReopenInputRestBody,
+    responses(
+        (status = 200, description = "The purchase, with the closing `reopened` and its quantity missing again. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`", body = InputPurchaseBody),
+        (status = 400, description = "Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_receipt:create`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such input purchase in the company, or no such closing in it (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The purchase changed since `version`, or at the same time (`conflict`); nothing was written", body = ErrorBody),
+        (status = 422, description = "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `reason`; nothing was written", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reopen_rest(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath((id, closing_id)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(body): ApiJson<ReopenInputRestBody>,
+) -> Result<Json<InputPurchaseBody>, UseCaseError> {
+    let response = ReopenInputRestUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            ReopenInputRestRequest {
+                id,
+                closing_id,
+                version: body.version,
+                reason: body.reason,
+            },
+        )
+        .await?;
+    Ok(Json(InputPurchaseBody {
+        data: InputPurchaseData::new(
+            &response.data,
+            &response.labels,
+            response.barter_contract_id,
+            &response.deliveries,
+        )
+        .seen_by(&actor),
+    }))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

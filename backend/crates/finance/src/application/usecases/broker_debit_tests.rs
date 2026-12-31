@@ -19,7 +19,7 @@ use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// The broker received R$ 100,00 for two loads, in `payments`, and the one of R$ 40,00 was undone.
-async fn overpaid(payments: &[i64]) -> (Brokered, Vec<Settlement>) {
+pub(super) async fn overpaid(payments: &[i64]) -> (Brokered, Vec<Settlement>) {
     let sold = brokered();
     let sale = delivered(&sold.kit, &sold.contract, 400).await;
     delivered(&sold.kit, &sold.contract, 600).await;
@@ -33,7 +33,7 @@ async fn overpaid(payments: &[i64]) -> (Brokered, Vec<Settlement>) {
 }
 
 /// The answer to the debit proposed at `index`.
-fn decided(sold: &Brokered, index: usize, kind: BrokerDebitEventKind) {
+pub(super) fn decided(sold: &Brokered, index: usize, kind: BrokerDebitEventKind) {
     sold.kit.store.seed(|state| {
         let proposal = &state.broker_debit_proposals[index];
         let answer = BrokerDebitEvent {
@@ -44,6 +44,8 @@ fn decided(sold: &Brokered, index: usize, kind: BrokerDebitEventKind) {
             kind,
             cause: None,
             amount: proposal.amount(),
+            reason: (kind == BrokerDebitEventKind::Declined).then(|| "Acertado por fora".into()),
+            created_by: Some(Uuid::now_v7()),
             created_at: Utc::now(),
         };
         state.broker_debit_events.push(answer);
@@ -51,7 +53,7 @@ fn decided(sold: &Brokered, index: usize, kind: BrokerDebitEventKind) {
 }
 
 /// The first debit, confirmed, with its bill in installments of `amounts`.
-fn confirmed(sold: &Brokered, amounts: &[i64]) -> Title {
+pub(super) fn confirmed(sold: &Brokered, amounts: &[i64]) -> Title {
     let proposal_id = sold.kit.store.state().broker_debit_proposals[0].id();
     let bill = Title::new(TitleDraft {
         company_id: sold.kit.company_id,

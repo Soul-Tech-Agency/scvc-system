@@ -3661,6 +3661,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
                 && path != "/input-purchases/{id}/undo"
+                && !path.starts_with("/input-purchases/{id}/closings")
                 && path != "/contract-advances/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
@@ -3807,7 +3808,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 240);
+    assert_eq!(total, 244);
 }
 
 impl Api {
@@ -4209,6 +4210,18 @@ fn routes() -> Vec<Route> {
         ),
         route(
             Method::POST,
+            "/input-purchases/{a}/closings",
+            Some(json!({ "version": 0, "lines": [1], "reason": "Não vem mais" })),
+            Some("input_receipt:create"),
+        ),
+        route(
+            Method::POST,
+            "/input-purchases/{a}/closings/{a}/reopen",
+            Some(json!({ "version": 0, "reason": "Chegou" })),
+            Some("input_receipt:create"),
+        ),
+        route(
+            Method::POST,
             "/input-purchases/{a}/receipts",
             Some(json!({
                 "version": 0, "received_on": "2026-03-12",
@@ -4438,7 +4451,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 114);
+    assert_eq!(routes.len(), 116);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -7318,6 +7331,33 @@ async fn a_paid_per_sack_broker_who_is_replaced_passes_on_what_he_does_not_keep(
     let old = api.ok(Method::GET, &format!("/titles/{bill}"), None).await;
     assert_eq!(old["data"]["amount"], 2_000);
     assert_eq!(old["data"]["status"], "settled");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_brokers_debits_are_empty_while_off_and_only_for_who_reads_them(pool: PgPool) {
+    let api = api(&pool).await;
+    let one = format!("/broker-debits/{}", Uuid::now_v7());
+
+    let empty = api.ok(Method::GET, "/broker-debits", None).await;
+    assert_eq!(empty["data"], json!([]));
+    assert_eq!(empty["meta"]["total"], 0);
+    let (status, code) = api.error(Method::GET, &one, None).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::NOT_FOUND, "not_found")
+    );
+    let unknown = "/broker-debits?status=paid";
+    let (status, code) = api.error(Method::GET, unknown, None).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
+    );
+    for uri in ["/broker-debits", one.as_str()] {
+        for lacking in [["commission:read"], ["title:read"]] {
+            let (status, _) = api.call(Some(&lacking), Method::GET, uri, None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri} {lacking:?}");
+        }
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -10,7 +10,7 @@ use super::export::export_company;
 use super::repositories as pg_repositories;
 use super::testing::{migrate, reapply_after, revert_after};
 use crate::application::repositories::traits::commission_repository::{
-    CommissionFilter, CommissionPage,
+    BrokerDebitFilter, CommissionFilter, CommissionPage,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
@@ -19,11 +19,12 @@ use crate::application::usecases::commission::views;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
-use crate::application::usecases::fixtures::{Kit, inbox, moment};
+use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
+use crate::enterprise::value_objects::broker_debit::BrokerDebitStatus;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
@@ -31,6 +32,7 @@ use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE: &str = "20270108140100";
@@ -599,6 +601,114 @@ async fn a_debit_is_read_as_its_last_change_left_it_and_only_in_its_company(pool
     for (company, expected) in [(broker.company, Some(broker.brokerage)), (another, None)] {
         let found = commissions.brokerage_of_debit(company, proposal).await;
         assert_eq!(found.unwrap(), expected);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_debit_is_listed_with_its_load_and_found_by_its_last_answer(pool: PgPool) {
+    migrate(&pool).await;
+    let rate = CommissionRate::PerSack(10);
+    let scene = Scene::new(
+        Some(pg_repositories(&pool)),
+        ContractKind::Sale,
+        rate,
+        10_000,
+    )
+    .await;
+    scene.undo(scene.loads[0]).await;
+    let (proposal, company): (Uuid, Uuid) =
+        sqlx::query_as("SELECT id, company_id FROM finance.broker_debit_proposals")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let commissions = pg_repositories(&pool).commissions;
+    let list = async |company: Uuid, filter: BrokerDebitFilter| {
+        let page = PageRequest::new(None, None).unwrap();
+        let listed = commissions
+            .list_broker_debits(company, &filter, &page)
+            .await;
+        let listed = listed.unwrap();
+        assert_eq!(listed.items.len() as i64, listed.total);
+        listed.items
+    };
+
+    let line = list(company, BrokerDebitFilter::default()).await.remove(0);
+    assert_eq!(line.proposal_id, proposal);
+    assert_eq!(
+        (line.commission_amount, line.proposed_amount),
+        (5_000, 5_000)
+    );
+    assert_eq!(
+        (line.sold_on, line.quantity),
+        (date("2026-03-07"), sacks(500))
+    );
+    assert_eq!(line.undone_reason, ReversalReason::TicketReversed);
+    assert!(line.events.is_empty());
+    let stranger = BrokerDebitFilter {
+        broker_id: Some(Uuid::now_v7()),
+        ..BrokerDebitFilter::default()
+    };
+    assert!(list(company, stranger).await.is_empty());
+    let another = list(Uuid::now_v7(), BrokerDebitFilter::default()).await;
+    assert!(another.is_empty());
+
+    let confirmed = format!(
+        "'confirmed', NULL, 2000,
+         (SELECT id FROM finance.titles WHERE company_id = '{company}' LIMIT 1), NULL,
+         gen_random_uuid()"
+    );
+    let (waiting, declined) = (BrokerDebitStatus::Waiting, BrokerDebitStatus::Declined);
+    let (yes, canceled) = (BrokerDebitStatus::Confirmed, BrokerDebitStatus::Canceled);
+    for (seq, change, status, to_check) in [
+        (1, LOWERED, waiting, false),
+        (2, DECLINED, declined, false),
+        (
+            3,
+            "'reopened', NULL, 2000, NULL, NULL, gen_random_uuid()",
+            waiting,
+            false,
+        ),
+        (4, confirmed.as_str(), yes, false),
+        (
+            5,
+            "'to_check', 'load_back', 500, NULL, NULL, NULL",
+            yes,
+            true,
+        ),
+        (
+            6,
+            "'canceled', 'payment_undone', 0, NULL, NULL, NULL",
+            canceled,
+            false,
+        ),
+    ] {
+        let event = format!(
+            "INSERT INTO finance.broker_debit_events
+               (id, company_id, proposal_id, seq, kind, cause, amount, title_id, reason, created_by,
+                created_at)
+             VALUES (gen_random_uuid(), '{company}', '{proposal}', {seq}, {change}, now());"
+        );
+        run(&pool, event).await.unwrap();
+        for wanted in BrokerDebitStatus::ALL {
+            let filter = BrokerDebitFilter {
+                proposal_id: Some(proposal),
+                status: Some(*wanted),
+                ..BrokerDebitFilter::default()
+            };
+            let found = list(company, filter).await;
+            assert_eq!(found.len(), usize::from(*wanted == status), "{change}");
+            for line in found {
+                assert_eq!(line.status, status);
+                assert_eq!(line.events.len(), seq);
+                let typed = line.events.iter().find_map(|event| event.reason.as_deref());
+                assert_eq!(typed, (seq > 1).then_some("Acertado por fora"));
+            }
+        }
+        let filter = BrokerDebitFilter {
+            to_check: true,
+            ..BrokerDebitFilter::default()
+        };
+        assert_eq!(list(company, filter).await.len(), usize::from(to_check));
     }
 }
 

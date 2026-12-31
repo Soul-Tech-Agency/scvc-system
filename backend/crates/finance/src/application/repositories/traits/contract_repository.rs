@@ -42,6 +42,18 @@ pub enum AdvanceEntry {
 }
 
 impl ContractAdvanceLine {
+    /// The note and why anything was undone.
+    pub fn hide_texts(&mut self) {
+        self.advance.notes = None;
+        let moves = self.moves.iter_mut().map(|used| &mut used.entry.reversed);
+        for reversal in std::iter::once(&mut self.advance.reversed)
+            .chain(moves)
+            .flatten()
+        {
+            reversal.reason.clear();
+        }
+    }
+
     /// What was deducted and what was returned, without what was undone.
     pub fn moved(&self) -> (i64, i64) {
         self.moves

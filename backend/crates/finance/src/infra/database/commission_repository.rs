@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::{PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -10,14 +10,19 @@ use super::brokerage_repository::rate_of;
 use super::corrupt;
 use super::figure_rules::{encontro_shares, reversed_shares};
 use crate::application::repositories::traits::commission_repository::{
-    CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
+    BrokerDebitFilter, BrokerDebitLine, CommissionFilter, CommissionPage, CommissionRepository,
+    CommissionTotals,
 };
-use crate::enterprise::entities::broker_debit::BrokerDebit;
+use crate::enterprise::entities::broker_debit::{BrokerDebit, BrokerDebitEvent};
 use crate::enterprise::entities::commission::{
     Commission, CommissionLoad, CommissionMark, CommissionRecord,
 };
+use crate::enterprise::value_objects::broker_debit::{
+    BrokerDebitCause, BrokerDebitEventKind, BrokerDebitStatus,
+};
 use crate::enterprise::value_objects::commission_origin::{CommissionOrigin, CommissionOriginKind};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 
 macro_rules! select_commissions {
     () => {
@@ -38,6 +43,87 @@ macro_rules! filter_commissions {
             AND ($6::date IS NULL OR c.earned_on >= $6)
             AND ($7::date IS NULL OR c.earned_on <= $7)"
     };
+}
+
+/// Only a sale's commission is ever asked back.
+macro_rules! filter_broker_debits {
+    () => {
+        " FROM finance.broker_debit_proposals p
+          JOIN finance.commission_reversals r
+            ON r.id = p.commission_reversal_id AND r.company_id = p.company_id
+          JOIN finance.brokerages b ON b.id = p.brokerage_id
+          JOIN finance.commissions c ON c.id = p.commission_id
+          LEFT JOIN finance.sale_allocations a
+            ON c.origin = 'sale_allocation' AND a.id = c.origin_id
+          JOIN finance.sales s
+            ON s.id = CASE c.origin WHEN 'sale' THEN c.origin_id ELSE a.sale_id END
+          LEFT JOIN LATERAL (SELECT e.kind FROM finance.broker_debit_events e
+                             WHERE e.proposal_id = p.id AND e.company_id = p.company_id
+                             ORDER BY e.seq DESC LIMIT 1) last ON true
+          LEFT JOIN LATERAL (SELECT e.kind FROM finance.broker_debit_events e
+                             WHERE e.proposal_id = p.id AND e.company_id = p.company_id
+                               AND e.kind IN ('confirmed', 'declined', 'reopened')
+                             ORDER BY e.seq DESC LIMIT 1) answer ON true
+          CROSS JOIN LATERAL (SELECT CASE
+                                WHEN last.kind = 'canceled' THEN 'canceled'
+                                WHEN answer.kind IN ('confirmed', 'declined') THEN answer.kind
+                                ELSE 'waiting' END AS status) state
+          WHERE p.company_id = $1
+            AND ($2::uuid IS NULL OR p.id = $2)
+            AND ($3::uuid IS NULL OR p.broker_id = $3)
+            AND ($4::text IS NULL OR state.status = $4)
+            AND (NOT $5::boolean OR (state.status = 'confirmed' AND last.kind = 'to_check'))"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct BrokerDebitLineRow {
+    id: Uuid,
+    status: String,
+    broker_id: Uuid,
+    contract_id: Uuid,
+    sale_id: Uuid,
+    sold_on: NaiveDate,
+    quantity: i64,
+    undone_on: NaiveDate,
+    undone_reason: String,
+    commission_amount: i64,
+    proposed_amount: i64,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct BrokerDebitEventRow {
+    id: Uuid,
+    proposal_id: Uuid,
+    seq: i16,
+    kind: String,
+    cause: Option<String>,
+    amount: i64,
+    reason: Option<String>,
+    created_by: Option<Uuid>,
+    created_at: DateTime<Utc>,
+}
+
+impl BrokerDebitEventRow {
+    fn into_event(self, company_id: Uuid) -> Result<BrokerDebitEvent, RepositoryError> {
+        Ok(BrokerDebitEvent {
+            id: self.id,
+            company_id,
+            proposal_id: self.proposal_id,
+            seq: self.seq,
+            kind: self.kind.parse::<BrokerDebitEventKind>().map_err(corrupt)?,
+            cause: self
+                .cause
+                .map(|cause| cause.parse::<BrokerDebitCause>())
+                .transpose()
+                .map_err(corrupt)?,
+            amount: self.amount,
+            reason: self.reason,
+            created_by: self.created_by,
+            created_at: self.created_at,
+        })
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -412,6 +498,83 @@ impl CommissionRepository for PgCommissionRepository {
                 to_check: row.to_check,
             })
             .collect())
+    }
+
+    async fn list_broker_debits(
+        &self,
+        company_id: Uuid,
+        filter: &BrokerDebitFilter,
+        page: &PageRequest,
+    ) -> Result<Page<BrokerDebitLine>, RepositoryError> {
+        let status = filter.status.map(|status| status.as_str());
+        let rows: Vec<BrokerDebitLineRow> = sqlx::query_as(concat!(
+            "SELECT p.id, state.status, p.broker_id, b.contract_id, s.id AS sale_id,
+                    c.earned_on AS sold_on, COALESCE(a.quantity, s.quantity) AS quantity,
+                    r.reversed_on AS undone_on, r.reason_code AS undone_reason,
+                    r.amount AS commission_amount, p.amount AS proposed_amount, p.created_at",
+            filter_broker_debits!(),
+            " ORDER BY p.created_at DESC, p.id DESC LIMIT $6 OFFSET $7"
+        ))
+        .bind(company_id)
+        .bind(filter.proposal_id)
+        .bind(filter.broker_id)
+        .bind(status)
+        .bind(filter.to_check)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?;
+        let total: i64 =
+            sqlx::query_scalar(concat!("SELECT count(*)::bigint", filter_broker_debits!()))
+                .bind(company_id)
+                .bind(filter.proposal_id)
+                .bind(filter.broker_id)
+                .bind(status)
+                .bind(filter.to_check)
+                .fetch_one(&self.pool)
+                .await?;
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let changes: Vec<BrokerDebitEventRow> = sqlx::query_as(
+            "SELECT id, proposal_id, seq, kind, cause, amount, reason, created_by, created_at
+             FROM finance.broker_debit_events
+             WHERE company_id = $1 AND proposal_id = ANY($2)
+             ORDER BY proposal_id, seq",
+        )
+        .bind(company_id)
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut events: HashMap<Uuid, Vec<BrokerDebitEvent>> = HashMap::new();
+        for change in changes {
+            events
+                .entry(change.proposal_id)
+                .or_default()
+                .push(change.into_event(company_id)?);
+        }
+        let items = rows
+            .into_iter()
+            .map(|row| {
+                Ok(BrokerDebitLine {
+                    proposal_id: row.id,
+                    status: row.status.parse::<BrokerDebitStatus>().map_err(corrupt)?,
+                    broker_id: row.broker_id,
+                    contract_id: row.contract_id,
+                    sale_id: row.sale_id,
+                    sold_on: row.sold_on,
+                    quantity: row.quantity,
+                    undone_on: row.undone_on,
+                    undone_reason: row
+                        .undone_reason
+                        .parse::<ReversalReason>()
+                        .map_err(corrupt)?,
+                    commission_amount: row.commission_amount,
+                    proposed_amount: row.proposed_amount,
+                    created_at: row.created_at,
+                    events: events.remove(&row.id).unwrap_or_default(),
+                })
+            })
+            .collect::<Result<_, RepositoryError>>()?;
+        Ok(Page { items, total })
     }
 
     async fn brokerage_of_debit(
