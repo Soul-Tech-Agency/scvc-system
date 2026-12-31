@@ -1,3 +1,4 @@
+import { formatCount } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
 import { REMOVED_HARVEST_LABEL } from "@/lib/records/plantings";
 import { formatQuantity } from "@/lib/units";
@@ -9,6 +10,11 @@ export const OLD_EXITS_PATH = "/estoque/safras/saidas-antigas";
 export const OLD_EXITS_TITLE = "Saídas antigas e a safra";
 
 const LIST = new Intl.ListFormat("pt-BR", { type: "conjunction" });
+
+export function changesText(count: number): string {
+  if (count === 0) return "Nenhuma saída antiga mudaria de safra.";
+  return count === 1 ? "1 saída mudaria de safra" : `${formatCount(count)} saídas mudariam de safra`;
+}
 
 export function placeText({ harvest_id, harvest_name }: Pick<OldExitBalance, "harvest_id" | "harvest_name">): string {
   return harvest_id === null ? WITHOUT_HARVEST_LABEL : (harvest_name ?? REMOVED_HARVEST_LABEL);
@@ -28,10 +34,8 @@ const REASONS: Record<KeptOldExit["reason"], (kept: KeptOldExit) => string | nul
   partial: ({ exit, fits }) =>
     `Só cabem ${formatQuantity(fits, "sc")} das ${formatQuantity(exit.quantity, "sc")} desta carga.`,
   contract: () => null,
-  closed_harvest: ({ closed_harvest_name }) =>
-    `A safra ${closed_harvest_name ?? "removida"} está fechada. Reabra o fechamento dela para mudar esta saída.`,
-  closed_month: ({ closed_month }) =>
-    `O mês ${formatYearMonth(closed_month)} está fechado. Reabra o mês para mudar esta saída.`,
+  closed_harvest: ({ closed_harvest_name }) => `A safra ${closed_harvest_name ?? "removida"} está fechada.`,
+  closed_month: ({ closed_month }) => `O mês ${formatYearMonth(closed_month)} está fechado.`,
   stock_working: () => "O estoque ainda está registrando. Tente daqui a pouco.",
   harvest_fixed: () => "A safra está fixada no ticket.",
 };

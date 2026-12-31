@@ -21,13 +21,12 @@ import { formatQuantity } from "@/lib/units";
 
 import { useOldExits, type KeptOldExit, type OldExit, type OldExitBalance, type OldExits } from "../api/old-exits";
 import { ownerText } from "../lib/labels";
-import { OLD_EXITS_TITLE, keptText, placeText, wouldLeaveText } from "../lib/old-exits";
+import { OLD_EXITS_TITLE, changesText, keptText, placeText, wouldLeaveText } from "../lib/old-exits";
 import { isForbidden } from "../lib/page-errors";
 
 const TEXTS = {
-  onlyShows: "Esta lista só mostra. Nenhuma saída foi mudada.",
+  onlyShows: "Esta lista só mostra. Nenhuma saída foi mudada. Ainda não dá para mudar por aqui.",
   counting: "Contando as saídas…",
-  none: "Nenhuma saída antiga mudaria de safra.",
   changes: "Saídas que mudariam de safra",
   today: "Hoje",
   after: "Passaria a ser",
@@ -113,6 +112,7 @@ const KEPT = keptHelper.columns([
     meta: WRAPS,
     cell: ({ row }) => ownerAndProduct(row.original.exit),
   }),
+  keptHelper.display({ id: "today", header: TEXTS.today, meta: WRAPS, cell: ({ row }) => placeText(row.original.exit) }),
   keptHelper.display({ id: "reason", header: TEXTS.reason, meta: WRAPS, cell: ({ row }) => keptText(row.original) }),
 ]);
 
@@ -168,15 +168,9 @@ function Report({ report }: { report: OldExits }) {
   const { change_count: changeCount, changes, balances, kept_count: keptCount, kept: staying } = report;
   return (
     <>
-      {changeCount === 0 ? (
-        <p>{TEXTS.none}</p>
-      ) : (
+      {changeCount > 0 ? (
         <>
-          <Section
-            title={
-              changeCount === 1 ? "1 saída mudaria de safra" : `${formatCount(changeCount)} saídas mudariam de safra`
-            }
-          >
+          <Section title={changesText(changeCount)}>
             <PagedTable<OldExit>
               param="pagina"
               caption={TEXTS.changes}
@@ -212,7 +206,7 @@ function Report({ report }: { report: OldExits }) {
             />
           </Section>
         </>
-      )}
+      ) : null}
       {keptCount > 0 ? (
         <Section title={`${TEXTS.kept} (${formatCount(keptCount)})`}>
           <PagedTable<KeptOldExit>
@@ -225,6 +219,7 @@ function Report({ report }: { report: OldExits }) {
               <Card>
                 <DayAndTicket exit={row.exit} />
                 <span>{ownerAndProduct(row.exit)}</span>
+                <span>{`${TEXTS.today}: ${placeText(row.exit)}`}</span>
                 <span>{keptText(row)}</span>
               </Card>
             )}
@@ -250,15 +245,15 @@ function OldExitsList() {
           <Info aria-hidden="true" />
           <AlertDescription>{TEXTS.onlyShows}</AlertDescription>
         </Alert>
+        <p role="status" className={error || data?.change_count ? "sr-only" : undefined}>
+          {error ? null : data ? changesText(data.change_count) : TEXTS.counting}
+        </p>
         {error ? (
           <ErrorAlert message={errorMessage(error)} onRetry={() => void refetch()} />
         ) : data ? (
           <Report report={data} />
         ) : (
-          <div className="flex flex-col gap-3">
-            <p>{TEXTS.counting}</p>
-            <LoadingState rows={4} mobileRows={3} />
-          </div>
+          <LoadingState rows={4} mobileRows={3} />
         )}
       </div>
     </div>

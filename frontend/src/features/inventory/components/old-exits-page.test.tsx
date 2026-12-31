@@ -131,15 +131,17 @@ describe("OldExitsPage", () => {
       ),
     ).toBeInTheDocument();
     expect(rowsIn(KEPT)).toEqual([
-      ["Dia · Ticket", "Dono · Produto", "Motivo"],
+      ["Dia · Ticket", "Dono · Produto", "Hoje", "Motivo"],
       [
         "10/11/2026 · Ticket 48120",
         "Estoque da companhia · Milho",
+        "Milho 2026",
         "Só cabem 400,00 sc das 500,00 sc desta carga.",
       ],
       [
         "12/11/2026 · Ticket 48130",
         "Estoque da companhia · Milho",
+        "Milho 2026",
         "A venda está no contrato 901/2026, da safra Milho 2026.",
       ],
     ]);
@@ -155,9 +157,23 @@ describe("OldExitsPage", () => {
     renderPage(<OldExitsPage />);
 
     await screen.findByRole("region", { name: CHANGES });
-    expect(screen.getByText("Esta lista só mostra. Nenhuma saída foi mudada.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Esta lista só mostra. Nenhuma saída foi mudada. Ainda não dá para mudar por aqui."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it.each([
+    ["how many would change", REPORT, CHANGES],
+    ["that none would", NOTHING, NONE],
+  ])("tells who listens to the screen, when the count arrives, %s", async (_what, report, said) => {
+    serve(report);
+    renderPage(<OldExitsPage />);
+
+    const status = screen.getByText("Contando as saídas…");
+    expect(status).toHaveAttribute("role", "status");
+    await waitFor(() => expect(status).toHaveTextContent(said));
   });
 
   it("speaks of one exit alone", async () => {
@@ -274,7 +290,7 @@ describe("OldExitsPage", () => {
       "Milho 2025João · Milho300,00 sc → 0,00 scde 300,00 sc para 0,00 sc",
     );
     expect(cardsIn("Ficam como estão")[0]).toBe(
-      "10/11/2026 · Ticket 48120Estoque da companhia · MilhoSó cabem 400,00 sc das 500,00 sc desta carga.",
+      "10/11/2026 · Ticket 48120Estoque da companhia · MilhoHoje: Milho 2026Só cabem 400,00 sc das 500,00 sc desta carga.",
     );
     expect(await seriousAxeViolations()).toEqual([]);
   });
