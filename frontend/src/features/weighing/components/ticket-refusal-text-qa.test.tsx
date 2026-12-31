@@ -15,11 +15,11 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
-const OWN = "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.";
+const OWN = "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, escolha no fechamento da safra: sobra técnica ou a entrada que faltou lançar.";
 const STALE =
   "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.";
-const STALE_SHORT = "recusado pela regra antiga de saldo; relance o ticket.";
-const OWN_SHORT = "o estoque da companhia não tem essa quantidade.";
+const STALE_SHORT = "o saldo do parceiro não podia ficar negativo (regra antiga).";
+const OWN_SHORT = "o estoque da companhia não tinha essa quantidade.";
 
 const own = aTicketParticipant({ partner_id: null, partner_name: null, own_stock: true });
 const partner = aTicketParticipant({ own_stock: false });
@@ -68,7 +68,7 @@ describe.each(cases)("insufficient_stock refusal: $name", ({ overrides, text, sh
 
     await userEvent.click(within(block).getByRole("button", { name: "Relançar no estoque" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("status")).toHaveTextContent(`O estoque recusou este ticket antes: ${short}`);
+    expect(within(dialog).getAllByRole("status")[0]).toHaveTextContent(`O estoque recusou este ticket antes: ${short}`);
   });
 
   it("shows its text on the correction page inside a status region", async () => {

@@ -99,6 +99,10 @@ export function ticketPath(id: string): string {
   return `/balanca/tickets/${id}`;
 }
 
+export function partnerTicketsPath(partnerId: string): string {
+  return `/balanca/tickets?parceiro=${partnerId}&periodo=todos`;
+}
+
 export function partnerPath(id: string): string {
   return `/parceiros/${id}`;
 }
@@ -141,9 +145,12 @@ export function contractEditPath(id: string): string {
   return `${contractPath(id)}/editar`;
 }
 
-export function newContractPath(prefill: { kind?: string; product?: string; harvest?: string } = {}): string {
+export function newContractPath(
+  prefill: { kind?: string; partner?: string; product?: string; harvest?: string } = {},
+): string {
   const query = new URLSearchParams();
   if (prefill.kind) query.set("tipo", prefill.kind);
+  if (prefill.partner) query.set("parceiro", prefill.partner);
   if (prefill.product) query.set("produto", prefill.product);
   if (prefill.harvest) query.set("safra", prefill.harvest);
   const text = query.toString();
@@ -237,6 +244,13 @@ export function productPurchasesPath(productId: string): string {
 }
 
 export const HARVESTS_PATH = "/estoque/safras";
+
+export const GRAIN_DEBT_HISTORY_PATH = "/estoque/dividas-de-grao?aba=historico";
+
+export function grainDebtsPath(ownerId: string, productId: string, harvestId: string | null): string {
+  const harvest = harvestId ? `&safra=${harvestId}` : "";
+  return `/estoque/dividas-de-grao?dono=${ownerId}&produto=${productId}${harvest}`;
+}
 
 export function harvestPath(id: string): string {
   return `${HARVESTS_PATH}/${id}`;

@@ -148,7 +148,7 @@ async fn lock_employee_of(
     conn: &mut PgConnection,
     punch: &TimePunch,
 ) -> Result<(), RepositoryError> {
-    let last_day = lock_employee(conn, punch.company_id(), punch.employee_id()).await?;
+    let (last_day, _) = lock_employee(conn, punch.company_id(), punch.employee_id()).await?;
     if punch.counts_after(last_day) {
         return Err(conflict("staff.employees"));
     }
@@ -1247,7 +1247,7 @@ mod tests {
         .unwrap();
         let closings = PgTimeSheetClosingRepository::new(pool.clone());
         let read = closings
-            .punches_read(pg.world.company_id, pg.world.jose.id())
+            .sheet_read(pg.world.company_id, pg.world.jose.id())
             .await
             .unwrap();
         closings
@@ -1294,7 +1294,9 @@ mod tests {
         use crate::enterprise::entities::time_sheet_closing::{
             TimeSheetClosing, TimeSheetClosingRecord,
         };
+        use crate::infra::database::absence_repository::PgAbsenceRepository;
         use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+        use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
         let pg = stored(&pool).await;
         let closings = Arc::new(PgTimeSheetClosingRepository::new(pool.clone()));
@@ -1315,7 +1317,7 @@ mod tests {
         })
         .unwrap();
         let read = closings
-            .punches_read(pg.world.company_id, pg.world.jose.id())
+            .sheet_read(pg.world.company_id, pg.world.jose.id())
             .await
             .unwrap();
         closings
@@ -1337,6 +1339,8 @@ mod tests {
                 SheetSources {
                     punches: repository.clone(),
                     closings: closings.clone(),
+                    schedules: Arc::new(PgWorkScheduleRepository::new(pool.clone())),
+                    absences: Arc::new(PgAbsenceRepository::new(pool.clone())),
                     partners: Arc::new(pg.world.partners()),
                     memberships: Arc::new(pg.world.memberships()),
                     companies: Arc::new(pg.world.companies()),

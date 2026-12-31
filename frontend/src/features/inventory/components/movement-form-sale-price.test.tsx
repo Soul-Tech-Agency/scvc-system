@@ -2,7 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { errorBody } from "@/test/factories";
+import { aCompany, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -206,5 +206,31 @@ describe("MovementFormPage, the price of a Venda of grain", () => {
     await submit();
     await waitFor(() => expect(harness.sent).toHaveLength(1));
     expect(harness.sent[0]).not.toHaveProperty("price_per_sack");
+  });
+
+  it("asks a farm for the price without naming or reading the lousa it doesn't have", async () => {
+    serveBoardPrice(6_000, "p1");
+    await reachGrainDestination({ company: aCompany({ kind: "farm" }) });
+
+    const price = await priceBox();
+    expect(price).toHaveDisplayValue("");
+    await userEvent.type(price, "12000");
+    expect(screen.queryByText(/lousa/i)).toBeNull();
+    expect(settingsReads).toBe(0);
+    await submit();
+
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).toMatchObject({ transfer_purpose: "sale", price_per_sack: 12_000 });
+  });
+
+  it("tells who may not price a farm's sale where the price goes", async () => {
+    await reachGrainDestination({
+      company: aCompany({ kind: "farm" }),
+      membership: restrictedTo("movement:create", "product:read", "harvest:read", "partner:read", "stock_balance:read"),
+    });
+
+    expect(buyerBox()).toHaveAccessibleDescription("A venda fica sem preço: peça a quem pode editar vendas que abra a venda e informe o preço.");
+    expect(screen.queryByText(/lousa/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: SETTINGS_LINK })).toBeNull();
   });
 });

@@ -1,5 +1,8 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use chrono::NaiveDate;
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -15,6 +18,7 @@ pub struct TaskFilter {
     pub statuses: Vec<TaskStatus>,
     pub situation: Option<TaskSituation>,
     pub area_id: Option<Uuid>,
+    pub without_area: bool,
     pub sector_id: Option<Uuid>,
     pub responsible_of: Option<Vec<PersonRef>>,
     pub requester_id: Option<Uuid>,
@@ -32,6 +36,7 @@ impl TaskFilter {
             statuses: Vec::new(),
             situation: None,
             area_id: None,
+            without_area: false,
             sector_id: None,
             responsible_of: None,
             requester_id: None,
@@ -42,6 +47,15 @@ impl TaskFilter {
             search: None,
         }
     }
+}
+
+/// What the open tasks of one person ask of him; `total` counts each task once.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TaskNotice {
+    pub new: i64,
+    pub due_today: i64,
+    pub overdue: i64,
+    pub total: i64,
 }
 
 #[async_trait]
@@ -79,4 +93,28 @@ pub trait TaskRepository: Send + Sync {
         company_id: Uuid,
         observation_ids: &[Uuid],
     ) -> Result<Vec<Task>, RepositoryError>;
+
+    async fn notice(
+        &self,
+        company_id: Uuid,
+        me: &Me,
+        today: NaiveDate,
+    ) -> Result<TaskNotice, RepositoryError>;
+
+    /// The open tasks among `ids` that someone else gave him and he hasn't opened yet.
+    async fn new_among(
+        &self,
+        company_id: Uuid,
+        me: &Me,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError>;
+
+    /// Marks his own place among the responsibles; writes nothing when there is nothing new.
+    async fn mark_seen(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        me: &Me,
+        action: ActionPerformed,
+    ) -> Result<(), RepositoryError>;
 }

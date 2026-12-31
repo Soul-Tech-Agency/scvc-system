@@ -9,7 +9,7 @@ import { hasReimbursement } from "../lib/paid-by-other";
 import { isPairOrigin } from "../lib/not-charged-texts";
 import { commissionKeys, contractKeys, financeKeys, settlementKeys } from "./keys";
 import type { Settlement } from "./settlements";
-import { refreshTitleQueries, type Installment, type Title, type TitleDetail } from "./titles";
+import { refreshTitleQueries, type Installment, type Title, type TitleDetail, type TitleWithPaymentAccount } from "./titles";
 
 type Schemas = components["schemas"];
 
@@ -19,7 +19,7 @@ export type ReverseOffsetBody = Schemas["ReverseOffsetBody"];
 export type NotChargedPreview = Schemas["NotChargedPreviewData"];
 export type PairPreview = Schemas["IntercompanySettlementPreviewData"];
 export type NotChargedEntry = Schemas["NotChargedData"];
-export type NotChargedTitle = TitleDetail;
+export type NotChargedTitle = TitleDetail & Pick<TitleWithPaymentAccount, "payment_loads">;
 
 export async function previewNotCharged(
   titleId: string,

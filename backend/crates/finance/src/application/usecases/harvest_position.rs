@@ -4,7 +4,6 @@ use shared_kernel::{Actor, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::harvest_catalog::HarvestInfo;
-use crate::application::ports::product_catalog::ProductInfo;
 use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::repositories::traits::partner_contract_repository::PartnerContractFilter;
 use crate::application::repositories::traits::purchase_repository::PurchaseFilter;
@@ -16,7 +15,7 @@ use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::harvest_position::{HarvestPosition, checked_sum};
-use crate::enterprise::value_objects::owner_group::OwnerGroup;
+use crate::enterprise::value_objects::owner_group::{OwnerGroup, is_owing};
 
 const PER_PAGE: u32 = 100;
 
@@ -37,7 +36,7 @@ pub struct OwnerBalances {
     pub owners: Vec<OwnerBalance>,
     pub house_total: i64,
     pub third_party_total: i64,
-    /// Sum of the negative balances (zero or less): grain that left beyond a producer's balance.
+    /// Sum of the partners' negative balances (zero or less). The company's own is in `house_total`.
     pub owing_total: i64,
     /// Net: `house_total + third_party_total + owing_total`.
     pub silo_total: i64,
@@ -47,7 +46,6 @@ pub struct OwnerBalances {
 pub struct ProductPosition {
     pub product_id: Uuid,
     pub product_name: Option<String>,
-    pub has_technical_surplus: bool,
     pub position: HarvestPosition,
     pub balances: Option<OwnerBalances>,
 }
@@ -389,7 +387,9 @@ pub async fn compute(
                     checked_sum(
                         owners
                             .iter()
-                            .filter(|owner| owner.group == group && owner.quantity > 0)
+                            .filter(|owner| {
+                                owner.group == group && !is_owing(owner.owner_id, owner.quantity)
+                            })
                             .map(|owner| owner.quantity),
                     )
                 };
@@ -398,7 +398,7 @@ pub async fn compute(
                 let owing_total = checked_sum(
                     owners
                         .iter()
-                        .filter(|owner| owner.quantity < 0)
+                        .filter(|owner| is_owing(owner.owner_id, owner.quantity))
                         .map(|owner| owner.quantity),
                 )?;
                 Some(OwnerBalances {
@@ -413,7 +413,6 @@ pub async fn compute(
         lines.push(ProductPosition {
             product_id,
             product_name: product.map(|product| product.name.clone()),
-            has_technical_surplus: product.is_none_or(ProductInfo::has_technical_surplus),
             position,
             balances,
         });
@@ -1184,6 +1183,33 @@ mod tests {
         assert_eq!(balances.silo_total, sacks(33_155));
         assert_eq!(response.owing_total, Some(-sacks(350)));
         assert_eq!(response.silo_total, Some(sacks(33_155)));
+    }
+
+    #[tokio::test]
+    async fn the_companys_own_negative_is_discounted_from_the_house_and_is_not_owing() {
+        let kit = Kit::new();
+        let (_magno, _clovito, pedro) = owners_example(&kit);
+        for (owner, quantity) in [(None, -sacks(400)), (Some(pedro), -sacks(300))] {
+            kit.stock.set(
+                kit.company_id,
+                kit.soybean.id,
+                owner,
+                Some(kit.harvest.id),
+                quantity,
+            );
+        }
+
+        let response = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
+
+        let balances = response.products[0].balances.clone().unwrap();
+        assert_eq!(balances.owners[0].owner_id, None);
+        assert_eq!(balances.owners[0].quantity, -sacks(400));
+        assert_eq!(balances.house_total, sacks(31_305));
+        assert_eq!(balances.third_party_total, sacks(800));
+        assert_eq!(balances.owing_total, -sacks(300));
+        assert_eq!(balances.silo_total, sacks(31_805));
+        assert_eq!(response.owing_total, Some(-sacks(300)));
+        assert_eq!(response.products[0].position.company_stock, -sacks(400));
     }
 
     #[tokio::test]

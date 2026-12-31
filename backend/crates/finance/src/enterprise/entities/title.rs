@@ -521,6 +521,15 @@ impl Title {
             .any(|installment| installment.reimbursement.is_some())
     }
 
+    /// What the title can't go below: its settled part, or all of it when it is owed to who paid.
+    pub fn held(&self) -> i64 {
+        if self.is_reimbursed() {
+            self.amount()
+        } else {
+            self.settled()
+        }
+    }
+
     /// Why a title that [`has_settlements`](Self::has_settlements) can't change.
     pub fn settled_refusal(&self) -> DomainError {
         if self.settled() > 0 {
@@ -796,8 +805,14 @@ impl Title {
     }
 
     /// Adds `value` to the unsettled installment due on `due_on`, or appends one. The others keep
-    /// their numbers, dates and amounts.
-    pub fn grow_due(&mut self, due_on: NaiveDate, value: i64) -> Result<(), DomainError> {
+    /// their numbers, dates and amounts. A new one is numbered after `named` too, the highest one a
+    /// reversed payment names, so no other takes its place in the history.
+    pub fn grow_due(
+        &mut self,
+        due_on: NaiveDate,
+        value: i64,
+        named: i16,
+    ) -> Result<(), DomainError> {
         if self.is_reimbursed() {
             return Err(title_has_reimbursement());
         }
@@ -816,6 +831,7 @@ impl Title {
             .map(Installment::number)
             .max()
             .unwrap_or(0)
+            .max(named)
             .checked_add(1)
             .ok_or_else(|| invalid_installments("Parcelas demais."))?;
         self.installments.push(Installment {
@@ -1488,6 +1504,35 @@ mod tests {
         receivable.shrink(300).unwrap();
         assert_eq!(receivable.amount(), 1_200);
         assert!(!receivable.can_shrink(1_200));
+    }
+
+    #[test]
+    fn a_later_load_never_changes_a_paid_installment_or_a_date_set_by_hand() {
+        let mut receivable = title(
+            TitleOrigin::Fixation(Uuid::now_v7()),
+            vec![
+                installment("2026-04-14", 1_000),
+                installment("2026-05-02", 700),
+            ],
+        );
+        receivable.settle(1, 400).unwrap();
+
+        receivable.grow_due(date("2026-04-14"), 500, 0).unwrap();
+        receivable.grow_due(date("2026-04-14"), 200, 0).unwrap();
+
+        let found: Vec<_> = receivable
+            .installments()
+            .iter()
+            .map(|each| (each.number(), each.due_on(), each.amount(), each.settled()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (1, date("2026-04-14"), 1_000, 400),
+                (2, date("2026-05-02"), 700, 0),
+                (3, date("2026-04-14"), 700, 0),
+            ]
+        );
     }
 
     #[test]

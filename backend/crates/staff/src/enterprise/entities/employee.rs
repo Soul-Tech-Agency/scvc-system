@@ -38,6 +38,7 @@ pub struct Employee {
     terminated_on: Option<NaiveDate>,
     notes: Option<String>,
     expected_to_punch: Option<bool>,
+    cost_center_id: Option<Uuid>,
     salary: Option<SalaryTerms>,
     version: i64,
     created_at: DateTime<Utc>,
@@ -65,6 +66,7 @@ pub struct EmployeeRecord {
     pub terminated_on: Option<NaiveDate>,
     pub notes: Option<String>,
     pub expected_to_punch: Option<bool>,
+    pub cost_center_id: Option<Uuid>,
     pub salary: Option<SalaryTerms>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
@@ -102,6 +104,7 @@ impl Employee {
             terminated_on: None,
             notes: NOTES.optional(input.notes)?,
             expected_to_punch: None,
+            cost_center_id: None,
             salary: None,
             version: 1,
             created_at: Utc::now(),
@@ -127,6 +130,7 @@ impl Employee {
             terminated_on: record.terminated_on,
             notes: record.notes,
             expected_to_punch: record.expected_to_punch,
+            cost_center_id: record.cost_center_id,
             salary: record.salary.filter(|_| record.kind.has_fixed_salary()),
             version: record.version,
             created_at: record.created_at,
@@ -177,6 +181,15 @@ impl Employee {
 
     pub fn change_expected_to_punch(&mut self, expected: Option<bool>) {
         self.expected_to_punch = expected;
+    }
+
+    /// The payroll cost center his cost goes to by default; `None` is no sector (FOL F14).
+    pub fn cost_center_id(&self) -> Option<Uuid> {
+        self.cost_center_id
+    }
+
+    pub fn change_cost_center(&mut self, cost_center_id: Option<Uuid>) {
+        self.cost_center_id = cost_center_id;
     }
 
     /// Whether the day view lists him on a day without a punch, so his absence shows.
@@ -655,6 +668,7 @@ mod tests {
             terminated_on: Some(date("2024-02-01")),
             notes: None,
             expected_to_punch: None,
+            cost_center_id: None,
             salary: None,
             version: 1,
             created_at: employee.created_at(),

@@ -77,17 +77,18 @@ ticket:create  ticket:read  ticket:update  ticket:delete
 participant_alias:read  participant_alias:update
 product_alias:read  product_alias:update
 discount_alias:read  discount_alias:update
-manual_ticket:create
+manual_ticket:create  manual_ticket:manage
+linked_ticket:manage
 ```
 
-`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Aceitar", "Manter como está", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. `manual_ticket:create` (owner-granted, people only): see `docs/manual-tickets.md`.
+`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Aceitar", "Manter como está", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. `manual_ticket:create` and `manual_ticket:manage` (approving; owner-granted, people only): see `docs/manual-tickets.md`. `linked_ticket:manage` (undoing a linked ticket, on top of `ticket:update`; owner-granted, people only) can be given; nothing checks it yet.
 
 ## Routes
 
 The standard routes (`/scales`, `/tickets`, `/participant-aliases`, `/product-aliases`, `/discount-aliases`), plus `POST /tickets/{id}/repost`, `POST /tickets/{id}/revert`, the routes of `docs/scale-removals.md`, and `GET /scale-program` (the scale app's installer, see `docs/scales-and-import.md`). Participant, product, and discount aliases have only `GET` (list and one) and `PATCH`.
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update of a scale or an alias that changes nothing writes nothing.
-- Scale names, codes, names, and searches are trimmed, and `invalid` when they hold a control character or exceed 200 characters. A plate keeps only its letters and digits, uppercase, and is `invalid` only above 200 of them; in a correction too, a plate left empty is absent (a blank `tractor_plate` clears it, a blank entry of `trailer_plates` is dropped). The correction's `reason` may have line breaks.
+- Scale names, codes, names, and searches are trimmed, and `invalid` when they hold a control character or exceed 200 characters. A plate keeps only its letters and digits, uppercase, and is `invalid` only above 200 of them; in a correction too, a plate left empty is absent (a blank `tractor_plate` clears it, except on a manual ticket; a blank entry of `trailer_plates` is dropped). The correction's `reason` may have line breaks.
 
 Each topic file lists the routes of its subject.
 
@@ -107,4 +108,4 @@ Each topic file lists the tables of its subject.
 
 ## Pending (do not implement until defined)
 
-- Manual ticket (#132), Q-16 (manual): who registers the discount kinds of manual tickets (blocks S2).
+- A manual ticket typed with only the net weight, when the paper has no gross weight and tare (BAL-43).

@@ -152,6 +152,80 @@ describe("ReverseIntercompanyDialog", () => {
   });
 });
 
+const MISTAKE = "Foi digitado por engano: nenhum dinheiro saiu nem entrou";
+
+function keepBodies(refusal?: string): unknown[] {
+  const bodies: unknown[] = [];
+  server.use(
+    sharedHttp.delete("/intercompany-payments/{id}", async ({ request, response }) => {
+      bodies.push(await request.json());
+      return response.untyped(
+        refusal && bodies.length === 1 ? failure(422, "refund_proof_required", refusal) : noContent(),
+      );
+    }),
+  );
+  return bodies;
+}
+
+describe("a payment of another company typed by mistake", () => {
+  it("is stated from the account's side only after the API asks for the proof", async () => {
+    const refusal = `Falta o comprovante de que o dinheiro foi devolvido. Anexe o comprovante na baixa, na companhia ${OTHER}, antes de estornar. Se a baixa foi digitada por engano e nenhum dinheiro saiu nem entrou, marque essa opção e escreva o motivo.`;
+    const bodies = keepBodies(refusal);
+    const { onReversed } = renderSide("account");
+    await giveReason("Pago em duplicidade.");
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar pagamento" }));
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+    expect(onReversed).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("radio", { name: MISTAKE }));
+    await userEvent.click(screen.getByRole("button", { name: "Estornar pagamento" }));
+    await waitFor(() => expect(onReversed).toHaveBeenCalledOnce());
+    expect(bodies).toEqual([
+      { reason: "Pago em duplicidade." },
+      { reason: "Pago em duplicidade.", no_money_moved: true },
+    ]);
+  });
+
+  it("keeps a refusal of the choice inside the window", async () => {
+    const message = "Escolha uma opção ou a outra. Nada foi estornado.";
+    serveDelete(() => failure(422, "invalid", message, "no_money_moved"));
+    const error = vi.spyOn(notify, "error");
+    renderSide("account");
+    await giveReason();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar pagamento" }));
+    expect(await within(screen.getByRole("alertdialog")).findByRole("alert")).toHaveTextContent(message);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("is one of the two choices in the company of the expense, and needs no proof", async () => {
+    const bodies = keepBodies();
+    const settlement = {
+      ...aSettlement({ account_id: null, kind: "intercompany", settled_on: "2026-11-11" }),
+      intercompany: { payment_id: PAYMENT_ID, account_name: "Cartão SCVC", company_name: OTHER },
+      refund_proof_required: true,
+    };
+    renderPage(
+      <ReverseSettlementDialog
+        settlement={settlement}
+        open
+        onOpenChange={vi.fn()}
+        undone={false}
+        onReversed={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByLabelText("Comprovante da devolução")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "O dinheiro foi devolvido" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: MISTAKE }));
+    expect(screen.queryByLabelText("Comprovante da devolução")).not.toBeInTheDocument();
+    await giveReason("Digitada na conta errada.");
+    await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));
+    await waitFor(() => expect(bodies).toEqual([{ reason: "Digitada na conta errada.", no_money_moved: true }]));
+  });
+});
+
 describe("ReverseSettlementDialog with an inter-company baixa", () => {
   it("uses the payment route, not DELETE /settlements (AC-10)", async () => {
     const calls = serveDelete(noContent);
@@ -205,7 +279,10 @@ describe("A's statement line (AC-11, AC-30)", () => {
 
     expect(await screen.findAllByText("Pagamento da Cerealista Pioneiro: Energia de setembro")).not.toHaveLength(0);
     expect(screen.getAllByText(/Pago para a Cerealista Pioneiro · cria uma conta a receber/).length).toBeGreaterThan(0);
-    expect(await screen.findByRole("menuitem", { name: /Remover/ })).toHaveAttribute("aria-disabled", "true");
+    expect(await screen.findByRole("menuitem", { name: /^Estornar\s*Vem de um pagamento/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByText("Vem de um pagamento da Cerealista Pioneiro: use Estornar pagamento.")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("menuitem", { name: "Estornar pagamento" }));

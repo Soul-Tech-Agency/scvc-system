@@ -127,6 +127,20 @@ describe("PayableCreateView", () => {
     expect(screen.queryByRole("textbox", { name: "Descrição" })).not.toBeInTheDocument();
   });
 
+  const recorded = (origin: string) =>
+    ({ origin, origin_id: "expense-1", amount: 208000, recorded: true, payment: "open" }) as const;
+  it.each([
+    ["who can remove the bill", recorded("title"), "title:delete", "desfaça-a e lance de novo."],
+    ["who can't remove the bill", recorded("title"), "movement:create", "peça a quem pode desfazê-la e lançar de novo."],
+    ["who can reverse the purchase", recorded("input_purchase"), "movement:create", "desfaça-a e lance de novo."],
+    ["who can't reverse the purchase", recorded("input_purchase"), "title:delete", "peça a quem pode desfazê-la e lançar de novo."],
+    ["who can't see which expense it is", null, "title:delete", "peça a quem pode desfazê-la e lançar de novo."],
+  ])("tells %s what to do about a wrong expense", async (_who, expense, permission, way) => {
+    serveRequest(bought({ pending_expense: false, expense }));
+    open(["purchase_request:read", "title:create", permission]);
+    expect(await screen.findByText(`Só pode haver uma despesa por pedido. Se ela foi lançada errado, ${way}`)).toBeInTheDocument();
+  });
+
   it.each([
     ["the same purchase in another version", () => HttpResponse.json({ data: bought({ version: 9 }) }), null],
     ["the expense recorded by someone else", () => HttpResponse.json({ data: bought({ version: 9, pending_expense: false }) }), "Este pedido já tem despesa lançada"],

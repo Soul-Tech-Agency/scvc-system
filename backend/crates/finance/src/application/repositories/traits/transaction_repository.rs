@@ -34,6 +34,8 @@ pub struct TransactionFilter {
     pub direction: Option<CashDirection>,
     pub category_id: Option<Uuid>,
     pub planting_id: Option<Uuid>,
+    /// Also the manual entries and the transfers that were reversed, each counting as zero.
+    pub reversed: bool,
 }
 
 #[async_trait]

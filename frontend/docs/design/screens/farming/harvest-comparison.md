@@ -36,8 +36,8 @@ Desktop:
 | | Total da safra 154,00 alq. R$ 988.400,00 R$ 6.418,18   21.620,00 sc   140,39 sc/alq.   R$ 45,72    | |
 | +--------------------------------------------------------------------------------------------------+ |
 | O custo é o que o talhão gastou na safra: os produtos das aplicações lançadas no estoque e as       |
-| despesas ligadas a ele, pagas ou não. A produtividade e o custo por saca usam o peso final, depois  |
-| dos descontos.                                                                                       |
+| despesas ligadas a ele, pagas ou não, menos os descontos e o que o fornecedor não cobrou. A          |
+| produtividade e o custo por saca usam o peso final, depois dos descontos.                            |
 +------------------------------------------------------------------------------------------------------+
 ```
 
@@ -80,15 +80,16 @@ Row actions: **Ver custos e aplicações** (goes to `/lavoura/plantios/{planting
 
 ## Outside the talhões
 
-A section after the notes, `h2` "Fora dos talhões", for whoever opens the page (user, 2026-12-29). Three labelled `Money` values, side by side from 768 px and one below the other on a phone:
+A section after the notes, `h2` "Fora dos talhões", for whoever opens the page (user, 2026-12-29). Four labelled `Money` values, two by two from 768 px, side by side from 1024 px, and one below the other on a phone:
 
 | Label | API field |
 |---|---|
 | "Produtos aplicados nos talhões" | `applications_total` |
 | "Usado na safra, fora dos talhões" | `used_outside_fields`; with the products applied, it is the cost Safras shows |
 | "Despesas gerais do período" | `general_expenses` |
+| "Juros e multas das contas dos talhões" | `interest_total` |
 
-Below them: "Estes valores não entram no custo por área nem no custo por saca. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas." The section is not shown in the empty states. Its texts are proposals.
+Below them: "Destes valores, só os produtos aplicados entram no custo dos talhões. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas." The section is not shown in the empty states. Its texts are proposals.
 
 With `payroll_hidden`, a line after the notes of the table says "Sem os gastos com pessoal: você não tem permissão para ver." (the dashboard's text).
 

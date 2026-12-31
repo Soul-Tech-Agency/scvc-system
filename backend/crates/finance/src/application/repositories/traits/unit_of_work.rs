@@ -19,6 +19,7 @@ use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::commission::CommissionMark;
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_advance::ContractAdvance;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
@@ -34,7 +35,7 @@ use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
 use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
-use crate::enterprise::entities::partner_credit::PartnerCredit;
+use crate::enterprise::entities::partner_credit::{PartnerCredit, PartnerCreditMove};
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
@@ -50,6 +51,7 @@ use crate::enterprise::entities::withholding_notice::WithholdingNotice;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
+use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonthPayable {
@@ -120,6 +122,14 @@ pub const TITLE_HAS_CARD_HISTORY: &str = "finance.title_has_card_history";
 /// The conflict a commit answers when, under the lock of the purchase request a new expense names,
 /// another live expense already names it.
 pub const PURCHASE_REQUEST_HAS_EXPENSE: &str = "finance.purchase_request_has_expense";
+
+/// The conflict a commit answers when, under the harvest's lock, a new purchase names a harvest
+/// with a closing in force.
+pub const HARVEST_CLOSED: &str = "finance.harvest_closed";
+
+/// The conflict a commit answers when, under the lock of one producer's grain, another purchase of
+/// it was saved after the use case read them. Not an HTTP code: the use case decides again.
+pub const PRODUCER_GRAIN_CHANGED: &str = "finance.producer_grain_changed";
 
 /// ADR 0045 D3: inside the unit of work, a refused period travels as this conflict, followed by
 /// the trigger's detail (`:account:<account id>:<yyyy-mm>` or `:month:<yyyy-mm>`). `commit` turns
@@ -387,6 +397,12 @@ pub struct Changes {
     pub refund_proofs: Vec<HeldRefundProof>,
     /// Insert only, each after the reversal of the payment it came from.
     pub partner_credits: Vec<PartnerCredit>,
+    /// Written under their credit's lock, which refuses what passes of its balance and a proof
+    /// another return already used.
+    pub partner_credit_moves: Vec<Stored<PartnerCreditMove>>,
+    /// A new one goes with its contract in `touched_contracts`, which refuses it on a contract
+    /// closed, removed or given a broker meanwhile.
+    pub contract_advances: Vec<Stored<ContractAdvance>>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,
@@ -405,6 +421,9 @@ pub struct Changes {
     pub links: Vec<Stored<ContractLink>>,
     pub deleted_links: Vec<ContractLink>,
     pub purchases: Vec<Stored<Purchase>>,
+    /// The grain a new purchase buys from and how many purchases of it the use case read: locked
+    /// after the harvest, another count refuses the commit (`PRODUCER_GRAIN_CHANGED`).
+    pub grain_bought: Option<(ProducerGrain, i64)>,
     pub sales: Vec<Stored<Sale>>,
     pub unsettled_titles: Option<UnsettledTitles>,
     pub withdrawals: Vec<Stored<Withdrawal>>,
@@ -521,6 +540,22 @@ impl Changes {
         named.sort();
         named.dedup();
         named
+    }
+
+    /// The (company, harvest) pairs of the new purchases, sorted: the unit of work refuses the
+    /// commit (`HARVEST_CLOSED`) when one has a closing in force.
+    pub fn harvests_bought(&self) -> Vec<(Uuid, Uuid)> {
+        let mut bought: Vec<(Uuid, Uuid)> = self
+            .purchases
+            .iter()
+            .filter_map(|change| match change {
+                Stored::New(purchase) => Some((purchase.company_id(), purchase.harvest_id()?)),
+                Stored::Changed(_) => None,
+            })
+            .collect();
+        bought.sort();
+        bought.dedup();
+        bought
     }
 
     /// The companies whose rows this commit writes or whose periods it touches, sorted.

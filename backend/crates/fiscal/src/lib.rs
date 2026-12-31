@@ -28,6 +28,7 @@ pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo, Tick
 pub use application::usecases::import::{
     IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
 };
+pub use enterprise::value_objects::import::is_verified;
 pub use enterprise::value_objects::invoice::{IssueStatus, OperationKind};
 pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
 pub use enterprise::value_objects::technical_supplier::{SupplierField, TechnicalSupplier};
@@ -36,7 +37,7 @@ pub use infra::database::export::export_company_page;
 pub use infra::database::public_queries::{
     ActiveIssuedInvoice, DuplicataRef, FiscalNoteRef, NoteForTitle, ProfilePrint,
     active_issued_invoices_for_sales, find_fiscal_notes_by_access_key, find_note_for_title,
-    find_profile_for_print,
+    find_note_reading, find_profile_for_print,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;

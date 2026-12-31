@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::document_repository::is_payroll_payment;
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunded_by_category};
 use super::figure_rules::{
-    is_charged, is_outside, is_own_category, is_payroll_title, reversed_shares,
+    is_charged, is_outside, is_own_category, is_payroll_title, reversed_shares, title_adjustments,
 };
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
@@ -359,8 +359,11 @@ type PlantingExpenseRow = (
     NaiveDate,
     i64,
     bool,
+    i64,
 );
 
+/// A title counts at what it costs (user, 2026-12-30): its total less the discounts and what was
+/// never charged, with the interest apart.
 pub async fn find_planting_expenses(
     pool: &PgPool,
     company_id: Uuid,
@@ -374,17 +377,20 @@ pub async fn find_planting_expenses(
         expense_refunds!(),
         "
          SELECT t.planting_id, 'title', t.id, t.description, c.name,
-                MIN(i.due_on), SUM(i.amount)::bigint, COALESCE(",
+                MIN(i.due_on), (SUM(i.amount) - adjusted.taken_off)::bigint, COALESCE(",
         is_payroll_title!(),
-        ", false)
+        ", false), adjusted.interest::bigint
          FROM finance.titles t
          JOIN finance.installments i ON i.title_id = t.id
          LEFT JOIN finance.categories c ON c.id = t.category_id
+         ",
+        title_adjustments!(),
+        "
          WHERE t.company_id = $1 AND t.planting_id = ANY($2) AND t.deleted_at IS NULL
-         GROUP BY t.planting_id, t.id, c.name, c.is_payroll
+         GROUP BY t.planting_id, t.id, c.name, c.is_payroll, adjusted.taken_off, adjusted.interest
          UNION ALL
          SELECT x.planting_id, 'transaction', x.id, x.description, c.name, x.occurred_on, x.amount,
-                COALESCE(c.is_payroll, false)
+                COALESCE(c.is_payroll, false), 0
          FROM finance.transactions x
          LEFT JOIN finance.categories c ON c.id = x.category_id
          WHERE x.company_id = $1 AND x.planting_id = ANY($2) AND x.deleted_at IS NULL
@@ -394,7 +400,7 @@ pub async fn find_planting_expenses(
                 COALESCE(x.description, 'Reembolso no cartão'), c.name, r.refunded_on, -r.amount,
                 COALESCE(",
         is_payroll_refund!(),
-        ", false)
+        ", false), 0
          FROM refunds r
          LEFT JOIN finance.transactions x
            ON x.origin = 'card_refund' AND x.origin_id = r.id AND x.company_id = $1
@@ -409,7 +415,17 @@ pub async fn find_planting_expenses(
     Ok(rows
         .into_iter()
         .map(
-            |(planting_id, kind, id, description, category_name, date, amount, payroll)| {
+            |(
+                planting_id,
+                kind,
+                id,
+                description,
+                category_name,
+                date,
+                amount,
+                payroll,
+                interest,
+            )| {
                 PlantingExpense {
                     planting_id,
                     kind,
@@ -418,6 +434,7 @@ pub async fn find_planting_expenses(
                     category_name,
                     date,
                     amount,
+                    interest,
                     payroll,
                 }
             },
@@ -710,7 +727,14 @@ pub async fn find_partner_open_items(
                       JOIN finance.installments i
                         ON i.title_id = r.title_id AND i.number = r.installment_number
                       WHERE r.company_id = $1 AND r.partner_id = $2 AND r.undone_at IS NULL
-                        AND t.deleted_at IS NULL AND i.settled < i.amount),
+                        AND t.deleted_at IS NULL AND i.settled < i.amount)
+           OR EXISTS (SELECT 1 FROM finance.brokerages b
+                      JOIN finance.commissions k
+                        ON k.brokerage_id = b.id AND k.company_id = b.company_id
+                      WHERE b.company_id = $1 AND b.broker_id = $2
+                        AND (k.status = 'pending'
+                             OR (b.due_on IS NULL AND k.status IN ('earned', 'reverted')
+                                 AND k.value > 0))),
            EXISTS (SELECT 1 FROM finance.contracts c
                    WHERE c.company_id = $1 AND c.closed_at IS NULL AND c.deleted_at IS NULL
                      AND (c.partner_id = $2
@@ -722,6 +746,12 @@ pub async fn find_partner_open_items(
                         AND $2 IN (c.seller_id, c.buyer_id))
            OR EXISTS (SELECT 1 FROM finance.service_contracts c
                       WHERE c.company_id = $1 AND c.partner_id = $2
+                        AND c.closed_at IS NULL AND c.deleted_at IS NULL)
+           OR EXISTS (SELECT 1 FROM finance.brokerages b
+                      JOIN finance.contracts c
+                        ON c.id = b.contract_id AND c.company_id = b.company_id
+                      WHERE b.company_id = $1 AND b.broker_id = $2 AND b.rate_kind <> 'fixed'
+                        AND b.leftover IS NULL
                         AND c.closed_at IS NULL AND c.deleted_at IS NULL)",
     )
     .bind(company_id)
@@ -1044,7 +1074,8 @@ pub async fn find_board_prices_in_effect(
 
 /// The live receivable of the sale each movement created (`sales.movement_id`), for
 /// `inventory`'s `SaleDirectory` (ADR 0046 D3.10, R2.7); a movement without a sale or without a
-/// live receivable (removed or reversed) is absent.
+/// live receivable (removed or reversed) is absent. A grain-debt charge keeps its reversed one, so
+/// the debt's history still leads to it.
 pub async fn find_sale_titles_by_movement(
     pool: &PgPool,
     company_id: Uuid,
@@ -1065,7 +1096,7 @@ pub async fn find_sale_titles_by_movement(
          JOIN finance.titles t
            ON t.company_id = s.company_id AND t.origin = o.origin AND t.origin_id = o.origin_id
          WHERE s.company_id = $1 AND s.movement_id = ANY($2) AND t.deleted_at IS NULL
-           AND t.reversed_by_offset_id IS NULL
+           AND (t.reversed_by_offset_id IS NULL OR s.grain_debt_action_id IS NOT NULL)
          ORDER BY s.movement_id, t.created_at DESC, t.id DESC",
     )
     .bind(company_id)

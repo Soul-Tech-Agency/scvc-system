@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { aMovement, errorBody } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -16,6 +17,7 @@ import {
   TITLE_ID,
   aBoardPrice,
   aPurchase,
+  aPurchaseAboveContract,
   sacks,
 } from "../test/factories";
 import { renderPage, serveBoardPrices, serveNoInvoices, servePurchase } from "../test/helpers";
@@ -129,6 +131,43 @@ describe("PurchasePage", () => {
       "Ver histórico",
       "Estornar compra",
     ]);
+  });
+
+  it("shows the contract's part, the part above it, and the total of a purchase with two prices", async () => {
+    serveNoInvoices();
+    servePurchase(() => aPurchaseAboveContract());
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    const values = await screen.findByRole("table", { name: "Valores da compra" });
+    const rows = within(values).getAllByRole("row").map(plain);
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toMatch(/^300,00 sc.*R\$ 110,00 \/ scPreço do contratoR\$ 33\.000,00$/);
+    expect(rows[2]).toBe("100,00 scR$ 120,00 / scAcima do contratoR$ 12.000,00");
+    expect(rows[3]).toBe("Valor da compraR$ 45.000,00");
+    expect(plain(values)).not.toContain("112,50");
+  });
+
+  it("keeps the two parts and the total readable on a phone", async () => {
+    setViewportWidth(320);
+    serveNoInvoices();
+    servePurchase(() => aPurchaseAboveContract());
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    const values = plain(await screen.findByRole("group", { name: "Valores da compra" }));
+    expect(values).toContain("Preço do contratoValorR$ 33.000,00");
+    expect(values).toContain("R$ 120,00 / scAcima do contratoValorR$ 12.000,00Valor da compraR$ 45.000,00");
+  });
+
+  it("calls the price an average, without what passed the contract, for who can't see contracts", async () => {
+    serveNoInvoices();
+    servePurchase(() =>
+      aPurchaseAboveContract({
+        over_contract: { contract_price_per_sack: 11_000, price_per_sack: 12_000, quantity: null, value: null },
+      }),
+    );
+    renderPage(<PurchasePage id={PURCHASE_ID} />, { membership: restrictedTo("purchase:read") });
+    const values = await screen.findByRole("table", { name: "Valores da compra" });
+    const rows = within(values).getAllByRole("row").map(plain);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatch(/^400,00 sc.*R\$ 112,50 \/ scPreço médioR\$ 45\.000,00$/);
   });
 
   it("waits for the stock and defines the price of a purchase without one", async () => {
@@ -279,7 +318,7 @@ describe("PurchasePage", () => {
       "href",
       expect.stringContaining(`/comercial/compras/nova?produtor=${PRODUCER_ID}`),
     );
-    expect(screen.getByText("Removida.")).toBeInTheDocument();
+    expect(screen.getByText("Nada a pagar: a compra foi cancelada.")).toBeInTheDocument();
     first.unmount();
 
     current = aPurchase({ ...pending, status: "canceled", rejection_code: "stock_closed" });
@@ -288,7 +327,7 @@ describe("PurchasePage", () => {
     expect(screen.getByText("Código: stock_closed")).toBeInTheDocument();
     second.unmount();
 
-    current = aPurchase({ ...fixation, status: "canceled" });
+    current = aPurchase({ ...fixation, status: "canceled", title_status: "reversed", title_next_due_on: null });
     const third = renderPage(<PurchasePage id={PURCHASE_ID} />);
     expect(
       await screen.findByText(
@@ -296,6 +335,12 @@ describe("PurchasePage", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir: esta compra não vale. Registre outra, se for o caso.")).toBeInTheDocument();
+    const money = screen.getByRole("region", { name: "No financeiro e no estoque" });
+    expect(within(money).getByRole("link", { name: "Compra de Soja em 10/03/2026" })).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-pagar/${TITLE_ID}`,
+    );
+    expect(within(money).getByText("Estornada")).toBeInTheDocument();
     third.unmount();
 
     current = aPurchase({ ...fixation, status: "reverted", title_has_settlements: true });
@@ -303,6 +348,33 @@ describe("PurchasePage", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Desfeita" })).toBeInTheDocument();
     expect(screen.getByText("Estorne as baixas da conta a pagar.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Estornar compra" })).not.toBeInTheDocument();
+  });
+
+  it("sends who can't reverse a baixa, set the price or undo the purchase to who can", async () => {
+    let current = aPurchase({ ...fixation, title_has_settlements: true });
+    servePurchase(() => current);
+    const membership = restrictedTo("purchase:read");
+    const priced = renderPage(<PurchasePage id={PURCHASE_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "A conta a pagar desta compra tem baixa. Peça a quem pode estornar a baixa antes: com baixa, a compra não é desfeita.",
+      ),
+    ).toBeInTheDocument();
+    priced.unmount();
+
+    current = aPurchase({ ...fixation, status: "reverted", title_has_settlements: true });
+    const undone = renderPage(<PurchasePage id={PURCHASE_ID} />, { membership });
+    expect(await screen.findByText(/Peça a quem pode estornar as baixas da conta para fechá-la\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Peça a quem pode estornar as baixas da conta a pagar.")).toBeInTheDocument();
+    undone.unmount();
+
+    current = pending;
+    renderPage(<PurchasePage id={PURCHASE_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "Peça a quem pode definir o preço para gerar a conta a pagar. Se a compra foi registrada por engano, peça a quem pode estornar.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("warns about a baixa before the estorno and reverses the movement", async () => {
@@ -353,6 +425,17 @@ describe("PurchasePage", () => {
 
     renderPage(<PurchasePage id={PURCHASE_ID} />, { membership: restrictedTo("sale:read") });
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+  });
+
+  it("sends who can't register the purchase again to who can", async () => {
+    serveNoInvoices();
+    servePurchase(() => fixation);
+    renderPage(<PurchasePage id={PURCHASE_ID} />, { membership: restrictedTo("purchase:read", "movement:create") });
+    expect(
+      await screen.findByText(
+        /Para mudar o preço ou a quantidade, peça a quem pode estornar e registrar a compra de novo\./,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows names as text to a member who may not open them", async () => {

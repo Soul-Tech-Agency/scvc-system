@@ -1,6 +1,11 @@
 pub mod csv;
 pub mod numbers;
 pub mod template;
+pub mod xlsx;
+
+use bytes::Bytes;
+use shared_kernel::storage::{MediaType, office_turn, office_type};
+use shared_kernel::{RepositoryError, UseCaseError};
 
 use crate::enterprise::entities::import::Problem;
 use crate::enterprise::value_objects::kinds::ImportFormat;
@@ -20,6 +25,14 @@ impl RunSourceParser for CsvTemplateParser {
     }
 }
 
+pub struct XlsxTemplateParser;
+
+impl RunSourceParser for XlsxTemplateParser {
+    fn parse(&self, bytes: &[u8]) -> Result<csv::Table, Problem> {
+        xlsx::parse(bytes)
+    }
+}
+
 pub fn detect_format(file_name: Option<&str>, bytes: &[u8]) -> Result<ImportFormat, Problem> {
     let extension = file_name
         .and_then(|name| name.rsplit_once('.'))
@@ -29,7 +42,8 @@ pub fn detect_format(file_name: Option<&str>, bytes: &[u8]) -> Result<ImportForm
             None,
             None,
             "xls_refused",
-            "Arquivos .xls não são aceitos. Salve como .xlsx ou .csv.".to_string(),
+            "Arquivos .xls ou com senha não são aceitos. Salve como .xlsx sem senha ou .csv."
+                .to_string(),
         ));
     }
     if bytes.starts_with(ZIP_MAGIC) || extension.as_deref() == Some("xlsx") {
@@ -41,13 +55,7 @@ pub fn detect_format(file_name: Option<&str>, bytes: &[u8]) -> Result<ImportForm
 pub fn parser_for(format: ImportFormat) -> Result<Box<dyn RunSourceParser>, Problem> {
     match format {
         ImportFormat::Csv => Ok(Box::new(CsvTemplateParser)),
-        ImportFormat::Xlsx => Err(Problem::error(
-            None,
-            None,
-            "xlsx_unavailable",
-            "A importação de .xlsx ainda não está disponível. Salve a planilha como CSV."
-                .to_string(),
-        )),
+        ImportFormat::Xlsx => Ok(Box::new(XlsxTemplateParser)),
         ImportFormat::AccountantLayout | ImportFormat::Pdf => Err(Problem::error(
             None,
             None,
@@ -55,6 +63,31 @@ pub fn parser_for(format: ImportFormat) -> Result<Box<dyn RunSourceParser>, Prob
             "Este formato de importação ainda não está disponível.".to_string(),
         )),
     }
+}
+
+/// An `.xlsx` is checked as an archive first and read off the async threads, two at a time.
+pub async fn read_table(
+    format: ImportFormat,
+    bytes: &[u8],
+) -> Result<Result<csv::Table, Problem>, UseCaseError> {
+    let parser = match parser_for(format) {
+        Ok(parser) => parser,
+        Err(problem) => return Ok(Err(problem)),
+    };
+    if format != ImportFormat::Xlsx {
+        return Ok(parser.parse(bytes));
+    }
+    let turn = office_turn().await?;
+    let bytes = Bytes::copy_from_slice(bytes);
+    if office_type(&turn, bytes.clone()).await? != Some(MediaType::Xlsx) {
+        return Ok(Err(xlsx::unreadable()));
+    }
+    Ok(tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        parser.parse(&bytes)
+    })
+    .await
+    .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?)
 }
 
 #[cfg(test)]
@@ -79,11 +112,12 @@ mod tests {
             detect_format(Some("folha.csv"), b"cpf;valor"),
             Ok(ImportFormat::Csv)
         );
+        assert!(parser_for(ImportFormat::Xlsx).is_ok());
         assert_eq!(
-            parser_for(ImportFormat::Xlsx)
+            parser_for(ImportFormat::Pdf)
                 .err()
                 .map(|problem| problem.code),
-            Some("xlsx_unavailable".to_string())
+            Some("format_unavailable".to_string())
         );
     }
 }

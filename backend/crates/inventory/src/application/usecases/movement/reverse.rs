@@ -6,10 +6,13 @@ use shared_kernel::{Actor, CallerKind, Detailed, DetailedStatus, PathMessage, Us
 use uuid::Uuid;
 
 use super::register::refusal;
-use super::{movement_action, movement_labels, movement_registered, registered, undone_operations};
+use super::{
+    movement_action, movement_labels, movement_registered, refuse_a_closed_harvest, registered,
+    undone_operations,
+};
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::ports::undo_check::UndoCheck;
+use crate::application::ports::undo_check::{UnappliedCharge, UndoCheck};
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
     ExitReversal, MovementRecords, MovementRepository, NegativeBalance, Registration,
@@ -18,18 +21,24 @@ use crate::application::repositories::traits::product_repository::ProductReposit
 use crate::application::usecases::Labels;
 use crate::enterprise::entities::movement::{Movement, NotReversible};
 use crate::enterprise::entities::product::Product;
+use crate::enterprise::value_objects::grain_debt_reason::{WAIVE_REVERSAL, grain_debt_reason};
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const MOVEMENT_NOT_REVERSIBLE: &str = "movement_not_reversible";
-pub const HARVEST_CLOSING_IN_FORCE: &str = "harvest_closing_in_force";
 pub const EXIT_COVERS_TICKET: &str = "exit_covers_ticket";
+
+/// SOC-08: turned on only after a release in which `finance` undoes a charge's sale, asks for the
+/// proof that the money went back and answers `UndoCheck::unapplied_charge`. Before that, the undo
+/// would leave the receivable in force, or one still to be born.
+pub const GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE: bool = false;
 
 pub struct ReverseMovementRequest {
     pub id: Uuid,
     /// ADR 0032 D2: stored on the reversal, under the movement reason rule.
     pub reason: Option<String>,
-    /// ADR 0032 D4: lets a manual reversal take a partner's balance below
-    /// zero; not honoured for an integration key or an assistant (D6).
+    /// ADR 0032 D4: lets a manual reversal, or a purchase's on the company's
+    /// own grain (EST-10), take a balance below zero; not honoured for an
+    /// integration key or an assistant (D6).
     pub confirm_negative_balance: bool,
 }
 
@@ -48,9 +57,10 @@ pub struct ReverseMovementUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     harvest_closings: Arc<dyn HarvestClosingDirectory>,
     undo_check: Arc<dyn UndoCheck>,
+    charge_reversal: bool,
 }
 
-fn not_reversible(why: NotReversible) -> UseCaseError {
+pub(in crate::application::usecases) fn not_reversible(why: NotReversible) -> UseCaseError {
     UseCaseError::Refused {
         code: MOVEMENT_NOT_REVERSIBLE,
         message: why.message().to_string(),
@@ -72,9 +82,24 @@ fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
     .into()
 }
 
+fn charge_pending(charge: UnappliedCharge) -> UseCaseError {
+    let message = match charge {
+        UnappliedCharge::Waiting => {
+            "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em alguns minutos."
+        }
+        UnappliedCharge::GaveUp => {
+            "O financeiro não conseguiu lançar a conta a receber desta cobrança. Fale com o suporte: depois que a conta for lançada, estorne de novo."
+        }
+    };
+    UseCaseError::Conflict {
+        code: "grain_debt_charge_pending",
+        message: message.to_string(),
+    }
+}
+
 /// ADR 0032 D6: only a session may confirm a negative balance on a reversal;
 /// an integration key (ADR 0031 L-2, "refuse") and an assistant may not.
-fn honours_confirmation(actor: &Actor) -> bool {
+pub(super) fn honours_confirmation(actor: &Actor) -> bool {
     let caller = actor.caller();
     !(matches!(caller.kind(), CallerKind::Integration(_))
         || caller.assistant_connection_id().is_some())
@@ -96,6 +121,7 @@ impl ReverseMovementUseCase {
             partner_directory,
             harvest_closings,
             undo_check,
+            charge_reversal: GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE,
         }
     }
 
@@ -114,9 +140,9 @@ impl ReverseMovementUseCase {
         if movement.company_id() != company_id {
             return Err(not_reversible(NotReversible::Other));
         }
-        if matches!(movement.origin(), MovementOrigin::GrainDebtAction(_))
-            && movement.transfer_purpose() == Some(TransferPurpose::Sale)
-        {
+        let charge = matches!(movement.origin(), MovementOrigin::GrainDebtAction(_))
+            && movement.transfer_purpose() == Some(TransferPurpose::Sale);
+        if charge && !self.charge_reversal {
             return Err(UseCaseError::Refused {
                 code: "grain_debt_charge_reversal_unavailable",
                 message: "Estornar a cobrança ainda não está disponível.".to_string(),
@@ -136,6 +162,12 @@ impl ReverseMovementUseCase {
             }
             _ => None,
         };
+        let reason = if charge {
+            let typed = request.reason.as_deref().unwrap_or_default();
+            Some(grain_debt_reason(typed, WAIVE_REVERSAL)?)
+        } else {
+            request.reason
+        };
         let manual = movement.is_manual_stock_change();
         let originals = match movement.origin() {
             MovementOrigin::InputPurchase(_) => self
@@ -149,15 +181,22 @@ impl ReverseMovementUseCase {
                 .collect(),
             _ => vec![movement.clone()],
         };
-        let confirm = manual && request.confirm_negative_balance && honours_confirmation(actor);
+        let confirm = (manual || matches!(movement.origin(), MovementOrigin::Purchase(_)))
+            && request.confirm_negative_balance
+            && honours_confirmation(actor);
         let reversals = originals
             .iter()
             .map(|original| {
                 Movement::reversal(original, original.occurred_at())?
-                    .with_reason(request.reason.as_deref())
+                    .with_reason(reason.as_deref())
                     .map(|reversal| {
+                        let own_stock = reversal
+                            .lines()
+                            .iter()
+                            .any(|line| line.owner_id().is_none() && line.quantity() < 0);
                         reversal
                             .confirming_negative_balance(confirm)
+                            .keeping_within_balance(own_stock && !honours_confirmation(actor))
                             .reversing_as(reverser)
                     })
             })
@@ -181,8 +220,28 @@ impl ReverseMovementUseCase {
                 })
                 .collect(),
         };
-        if manual {
-            self.refuse_a_closed_harvest(company_id, &movement).await?;
+        let typed = match movement.origin() {
+            MovementOrigin::Purchase(_) => Some("estornar esta compra"),
+            _ if manual => Some("estornar este movimento"),
+            _ => None,
+        };
+        if let Some(action) = typed {
+            refuse_a_closed_harvest(
+                self.harvest_closings.as_ref(),
+                self.harvest_repository.as_ref(),
+                company_id,
+                &movement,
+                action,
+            )
+            .await?;
+        }
+        if charge
+            && let Some(unapplied) = self
+                .undo_check
+                .unapplied_charge(company_id, movement.id())
+                .await?
+        {
+            return Err(charge_pending(unapplied));
         }
         let accounts = self
             .undo_check
@@ -203,7 +262,10 @@ impl ReverseMovementUseCase {
                 .await?
         };
         let (saved, negative_balances) = match registration {
-            Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) if manual => {
+            Registration::NegativeUnconfirmed(_) => {
+                return Err(refusal(actor, &products, registration, false));
+            }
+            Registration::InsufficientStock(_) if manual => {
                 return Err(refusal(actor, &products, registration, false));
             }
             other => registered(other)?,
@@ -218,6 +280,7 @@ impl ReverseMovementUseCase {
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             self.partner_directory.as_ref(),
+            None,
             company_id,
             std::slice::from_ref(&movement),
         )
@@ -254,39 +317,19 @@ impl ReverseMovementUseCase {
             .collect::<Option<Vec<_>>>()
             .ok_or(UseCaseError::NotFound("product"))
     }
+}
 
-    /// ADR 0032 D3.4: a manual reversal is refused while a harvest it touches
-    /// has a closing in force. Read just before the write; the race with a
-    /// closing committed in the same instant is accepted (D8).
-    async fn refuse_a_closed_harvest(
-        &self,
-        company_id: Uuid,
-        movement: &Movement,
-    ) -> Result<(), UseCaseError> {
-        let touched = movement.touched_harvests();
-        if touched.is_empty() {
-            return Ok(());
+#[cfg(test)]
+impl ReverseMovementUseCase {
+    pub(crate) fn undoing_charges(self) -> Self {
+        self.with_charge_reversal(true)
+    }
+
+    fn with_charge_reversal(self, charge_reversal: bool) -> Self {
+        Self {
+            charge_reversal,
+            ..self
         }
-        let closed = self.harvest_closings.in_force(company_id, &touched).await?;
-        let Some(harvest_id) = touched.into_iter().find(|id| closed.contains(id)) else {
-            return Ok(());
-        };
-        let name = self
-            .harvest_repository
-            .find_any(company_id, harvest_id)
-            .await?
-            .map_or_else(
-                || harvest_id.to_string(),
-                |harvest| harvest.name().to_string(),
-            );
-        Err(UseCaseError::Refused {
-            code: HARVEST_CLOSING_IN_FORCE,
-            message: format!(
-                "A safra {name} está fechada. Reabra o fechamento da safra antes de estornar este movimento."
-            ),
-            reason: None,
-            harvest_id: Some(harvest_id),
-        })
     }
 }
 
@@ -337,7 +380,7 @@ mod tests {
     fn checking(
         movements: Arc<FakeMovementRepository>,
         product: &Product,
-        undo_check: Arc<FakeUndoCheck>,
+        undo_check: Arc<dyn UndoCheck>,
     ) -> ReverseMovementUseCase {
         ReverseMovementUseCase::new(
             movements,
@@ -791,8 +834,27 @@ mod tests {
     #[tokio::test]
     async fn the_reversal_of_a_grain_debt_charge_is_unavailable_and_writes_nothing() {
         let product = soybean(Uuid::now_v7());
-        let manual = sale(&product, Uuid::now_v7(), 10);
-        let charge = Movement::restore(MovementRecord {
+        let charge = charge(&product, Uuid::now_v7(), 10);
+        let movements = Arc::new(FakeMovementRepository::default().with_movement(charge.clone()));
+
+        let result = usecase(movements.clone(), vec![product.clone()])
+            .with_charge_reversal(false)
+            .handle(&owner(product.company_id()), request(charge.id()))
+            .await;
+
+        let Err(UseCaseError::Refused { code, message, .. }) = result else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(code, "grain_debt_charge_reversal_unavailable");
+        assert_eq!(message, "Estornar a cobrança ainda não está disponível.");
+        assert!(movements.events().is_empty());
+    }
+
+    const UNDONE: &str = "Quantidade digitada errada";
+
+    fn charge(product: &Product, buyer: Uuid, quantity: i64) -> Movement {
+        let manual = sale(product, buyer, quantity);
+        Movement::restore(MovementRecord {
             id: manual.id(),
             company_id: manual.company_id(),
             kind: manual.kind(),
@@ -806,19 +868,253 @@ mod tests {
             lines: manual.lines().to_vec(),
             reversed_by_id: None,
         })
-        .unwrap();
-        let movements = Arc::new(FakeMovementRepository::default().with_movement(charge.clone()));
+        .unwrap()
+    }
 
-        let result = usecase(movements.clone(), vec![product.clone()])
-            .handle(&owner(product.company_id()), request(charge.id()))
+    fn undo_of(charge: &Movement, reason: &str) -> ReverseMovementRequest {
+        ReverseMovementRequest {
+            reason: Some(reason.to_string()),
+            ..request(charge.id())
+        }
+    }
+
+    fn charged(product: &Product, buyer: Uuid) -> (Movement, Arc<FakeMovementRepository>) {
+        let charge = charge(product, buyer, 600);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(product))
+                .with_movement(charge.clone())
+                .with_balance(
+                    (product.company_id(), product.id(), Some(buyer), None),
+                    0,
+                    0,
+                ),
+        );
+        (charge, movements)
+    }
+
+    #[tokio::test]
+    async fn the_owner_undoes_a_charge_with_a_reason_and_the_debt_in_sacks_returns() {
+        let product = soybean(Uuid::now_v7());
+        let buyer = Uuid::now_v7();
+        let (charge, movements) = charged(&product, buyer);
+        let check = Arc::new(FakeUndoCheck::default().with_account(Uuid::now_v7(), 3));
+        let actor = owner(product.company_id());
+
+        let undone = checking(movements.clone(), &product, check.clone())
+            .undoing_charges()
+            .handle(&actor, undo_of(&charge, &format!("  {UNDONE} ")))
+            .await
+            .unwrap();
+
+        let key = |owner_id| (product.company_id(), product.id(), owner_id, None);
+        assert_eq!(movements.balance(key(Some(buyer))), (-600, 0));
+        assert_eq!(movements.balance(key(None)).0, 600);
+        assert_eq!(movements.stored().len(), 2);
+        assert!(undone.data.reversed_by_id().is_some());
+        assert_eq!(check.asked()[0].movement_ids, [charge.id()]);
+        assert_eq!(movements.held(), [check.accounts().clone()]);
+        let event: MovementRegistered = decode(&movements.events()[0]);
+        assert_eq!(event.reverses_id, Some(charge.id()));
+        assert!(event.grain_debt_action_id.is_some());
+        assert_eq!(event.reverses_transfer_purpose, Some(TransferPurpose::Sale));
+        assert_eq!(event.actor_user_id, actor.user_id());
+        let after = movements.actions()[0].after.clone().unwrap();
+        assert_eq!(after["reason"], UNDONE);
+    }
+
+    #[tokio::test]
+    async fn undoing_a_charge_needs_a_reason_of_ten_characters() {
+        let product = soybean(Uuid::now_v7());
+        let (charge, movements) = charged(&product, Uuid::now_v7());
+
+        for reason in [None, Some("   erro    ".to_string())] {
+            let refused = usecase(movements.clone(), vec![product.clone()])
+                .undoing_charges()
+                .handle(
+                    &owner(product.company_id()),
+                    ReverseMovementRequest {
+                        reason,
+                        ..request(charge.id())
+                    },
+                )
+                .await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "reason",
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(movements.stored().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn only_the_owner_in_person_undoes_a_charge_of_his_company() {
+        let product = soybean(Uuid::now_v7());
+        let company_id = product.company_id();
+        let (charge, movements) = charged(&product, Uuid::now_v7());
+
+        for actor in [
+            member(company_id, &["movement:create"]),
+            integration(company_id, &["movement:create"]),
+            owner(company_id).with_assistant_connection(Uuid::now_v7()),
+        ] {
+            let refused = usecase(movements.clone(), vec![product.clone()])
+                .undoing_charges()
+                .handle(&actor, undo_of(&charge, UNDONE))
+                .await;
+
+            assert!(matches!(refused, Err(UseCaseError::Forbidden(_))));
+        }
+        let other = usecase(movements.clone(), vec![product.clone()])
+            .undoing_charges()
+            .handle(&owner(Uuid::now_v7()), undo_of(&charge, UNDONE))
             .await;
 
-        let Err(UseCaseError::Refused { code, message, .. }) = result else {
-            panic!("expected a refusal");
-        };
-        assert_eq!(code, "grain_debt_charge_reversal_unavailable");
-        assert_eq!(message, "Estornar a cobrança ainda não está disponível.");
+        assert!(matches!(other, Err(UseCaseError::NotFound("movement"))));
+        assert_eq!(movements.stored().len(), 1);
         assert!(movements.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_received_charge_is_not_undone_and_a_second_undo_is_refused() {
+        let product = soybean(Uuid::now_v7());
+        let (charge, movements) = charged(&product, Uuid::now_v7());
+        let actor = owner(product.company_id());
+        let paid = Arc::new(FakeUndoCheck::paid(Uuid::now_v7()));
+
+        let received = checking(movements.clone(), &product, paid)
+            .undoing_charges()
+            .handle(&actor, undo_of(&charge, UNDONE))
+            .await;
+
+        let Err(UseCaseError::Detailed(refusal)) = received else {
+            panic!("expected the received charge to be refused");
+        };
+        assert_eq!(refusal.code, "title_has_settlements");
+        assert_eq!(movements.stored().len(), 1);
+        assert!(movements.events().is_empty());
+
+        let usecase = usecase(movements.clone(), vec![product.clone()]).undoing_charges();
+        usecase
+            .handle(&actor, undo_of(&charge, UNDONE))
+            .await
+            .unwrap();
+        let again = usecase.handle(&actor, undo_of(&charge, UNDONE)).await;
+
+        assert!(matches!(
+            again,
+            Err(UseCaseError::Refused {
+                code: "movement_not_reversible",
+                ..
+            })
+        ));
+        assert_eq!(movements.stored().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_charge_is_undone_only_after_finance_applies_it() {
+        for (unapplied, message) in [
+            (
+                UnappliedCharge::Waiting,
+                "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em alguns minutos.",
+            ),
+            (
+                UnappliedCharge::GaveUp,
+                "O financeiro não conseguiu lançar a conta a receber desta cobrança. Fale com o suporte: depois que a conta for lançada, estorne de novo.",
+            ),
+        ] {
+            let product = soybean(Uuid::now_v7());
+            let (charge, movements) = charged(&product, Uuid::now_v7());
+            let check = Arc::new(
+                FakeUndoCheck::default()
+                    .with_account(Uuid::now_v7(), 0)
+                    .with_unapplied(product.company_id(), charge.id(), unapplied),
+            );
+            let usecase = checking(movements.clone(), &product, check.clone()).undoing_charges();
+            let actor = owner(product.company_id());
+
+            let refused = usecase.handle(&actor, undo_of(&charge, UNDONE)).await;
+
+            let Err(UseCaseError::Conflict {
+                code,
+                message: said,
+            }) = refused
+            else {
+                panic!("expected the unapplied charge to be refused");
+            };
+            assert_eq!(
+                (code, said.as_str()),
+                ("grain_debt_charge_pending", message)
+            );
+            assert_eq!(movements.stored().len(), 1);
+            assert!(movements.actions().is_empty());
+            assert!(movements.events().is_empty());
+            assert!(check.asked().is_empty());
+
+            check.apply_charges();
+            usecase
+                .handle(&actor, undo_of(&charge, UNDONE))
+                .await
+                .unwrap();
+
+            assert_eq!(movements.stored().len(), 2);
+            assert_eq!(movements.held(), [check.accounts().clone()]);
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_charge_waits_for_finance_to_apply_it() {
+        let product = soybean(Uuid::now_v7());
+        let (company_id, buyer) = (product.company_id(), Uuid::now_v7());
+        let sale = sale(&product, buyer, 600);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(sale.clone())
+                .with_balance((company_id, product.id(), Some(buyer), None), 600, 0),
+        );
+        let check = FakeUndoCheck::default().with_unapplied(
+            company_id,
+            sale.id(),
+            UnappliedCharge::Waiting,
+        );
+
+        checking(movements.clone(), &product, Arc::new(check))
+            .undoing_charges()
+            .handle(
+                &member(company_id, &["movement:create"]),
+                request(sale.id()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(movements.stored().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_closed_harvest_does_not_stop_the_undo_of_a_charge() {
+        let product = soybean(Uuid::now_v7());
+        let (charge, movements) = charged(&product, Uuid::now_v7());
+        let closings = Arc::new(FakeHarvestClosingDirectory::default());
+
+        ReverseMovementUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeHarvestRepository::default()),
+            Arc::new(FakePartnerDirectory::default()),
+            closings.clone(),
+            Arc::new(FakeUndoCheck::default()),
+        )
+        .undoing_charges()
+        .handle(&owner(product.company_id()), undo_of(&charge, UNDONE))
+        .await
+        .unwrap();
+
+        assert!(closings.asked().is_empty());
+        assert_eq!(movements.stored().len(), 2);
     }
 
     #[tokio::test]
@@ -1122,7 +1418,134 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac7_the_company_stock_never_goes_below_zero_even_confirmed() {
+    async fn an_assistant_or_a_key_never_takes_the_companys_grain_below_zero_undoing_an_increase() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let increase = manual(
+            &product,
+            MovementKind::Adjustment,
+            None,
+            None,
+            10_000,
+            0,
+            None,
+        );
+        let own = (company_id, product.id(), None, None);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&product))
+                .with_movement(increase.clone())
+                .with_balance(own, 4_000, 0),
+        );
+        let usecase = usecase(movements.clone(), vec![product]);
+        let request = || ReverseMovementRequest {
+            id: increase.id(),
+            reason: None,
+            confirm_negative_balance: true,
+        };
+
+        for refused in [
+            integration(company_id, &["movement:create"]),
+            member(company_id, &["movement:create"]).with_assistant_connection(Uuid::now_v7()),
+        ] {
+            assert!(matches!(
+                usecase.handle(&refused, request()).await.err(),
+                Some(UseCaseError::StockShortfall {
+                    code: "insufficient_stock",
+                    ..
+                })
+            ));
+        }
+        assert_eq!(movements.balance(own), (4_000, 0));
+
+        let person = member(company_id, &["movement:create"]);
+        assert!(usecase.handle(&person, request()).await.is_ok());
+        assert_eq!(movements.balance(own), (-6_000, 0));
+    }
+
+    #[tokio::test]
+    async fn undoing_a_purchase_whose_grain_left_asks_a_person_and_refuses_everyone_else() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let joao = Some(Uuid::now_v7());
+        let line = |owner_id, quantity| {
+            MovementLine::new(
+                company_id,
+                product.id(),
+                owner_id,
+                None,
+                quantity,
+                LineCost::Known(0),
+            )
+        };
+        let purchase = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Purchase(Uuid::now_v7()),
+            transfer_purpose: Some(TransferPurpose::Purchase),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![line(joao, -100), line(None, 100)],
+        })
+        .unwrap();
+        let own = (company_id, product.id(), None, None);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&product))
+                .with_movement(purchase.clone())
+                .with_balance(own, 20, 0),
+        );
+        let usecase = usecase(movements.clone(), vec![product.clone()]);
+        let request = |confirm_negative_balance| ReverseMovementRequest {
+            id: purchase.id(),
+            reason: None,
+            confirm_negative_balance,
+        };
+        let person = member(company_id, &["movement:create"]);
+
+        for refused in [
+            integration(company_id, &["movement:create"]),
+            member(company_id, &["movement:create"]).with_assistant_connection(Uuid::now_v7()),
+        ] {
+            assert!(matches!(
+                usecase.handle(&refused, request(true)).await.err(),
+                Some(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == "insufficient_stock"
+            ));
+        }
+        let elsewhere = member(Uuid::now_v7(), &["movement:create"]);
+        assert!(matches!(
+            usecase.handle(&elsewhere, request(true)).await.err(),
+            Some(UseCaseError::NotFound("movement"))
+        ));
+        match usecase.handle(&person, request(false)).await.err() {
+            Some(UseCaseError::StockShortfall {
+                code, shortfall, ..
+            }) => {
+                assert_eq!(code, "negative_balance_unconfirmed");
+                assert_eq!(shortfall.owner_id, None);
+                assert_eq!((shortfall.current, shortfall.resulting), (20, -80));
+            }
+            other => panic!("expected the unconfirmed balance, got {other:?}"),
+        }
+        assert_eq!(movements.balance(own), (20, 0));
+        assert!(movements.actions().is_empty());
+
+        let undone = usecase.handle(&person, request(true)).await.unwrap();
+
+        assert_eq!(movements.balance(own), (-80, 0));
+        assert_eq!(
+            movements.balance((company_id, product.id(), joao, None)),
+            (100, 0)
+        );
+        assert_eq!(undone.negative_balances.len(), 1);
+        let after = movements.actions()[0].after.clone().unwrap();
+        assert_eq!(after["negative_balance_confirmed"], true);
+    }
+
+    #[tokio::test]
+    async fn ac7_the_companys_diesel_never_goes_below_zero_even_confirmed() {
         let company_id = Uuid::now_v7();
         let product = diesel(company_id);
         let increase = manual(
@@ -1409,14 +1832,14 @@ mod tests {
         assert_eq!(movements.stored().len(), 1);
     }
 
-    fn purchased(product: &Product, purchase_id: Uuid) -> Movement {
+    fn purchased(product: &Product, purchase_id: Uuid, harvest_id: Option<Uuid>) -> Movement {
         let company_id = product.company_id();
         let line = |owner_id, quantity| {
             MovementLine::new(
                 company_id,
                 product.id(),
                 owner_id,
-                None,
+                harvest_id,
                 quantity,
                 LineCost::Known(0),
             )
@@ -1436,10 +1859,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_closed_harvest_refuses_the_undo_of_its_purchase_whoever_asks() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let harvest = crate::application::usecases::fixtures::soybean_harvest(company_id);
+        let movement = purchased(&product, Uuid::now_v7(), Some(harvest.id()));
+        let own = (company_id, product.id(), None, Some(harvest.id()));
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(movement.clone())
+                .with_balance(own, 600, 0),
+        );
+        let closing = |harvest_id| {
+            ReverseMovementUseCase::new(
+                movements.clone(),
+                Arc::new(FakeProductRepository::with(vec![product.clone()])),
+                Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
+                Arc::new(FakePartnerDirectory::default()),
+                Arc::new(FakeHarvestClosingDirectory::default().closed(company_id, harvest_id)),
+                Arc::new(FakeUndoCheck::default()),
+            )
+        };
+        let grants = ["movement:create"];
+
+        for actor in [
+            owner(company_id),
+            member(company_id, &grants),
+            integration(company_id, &grants),
+            member(company_id, &grants).with_assistant_connection(Uuid::now_v7()),
+        ] {
+            match closing(harvest.id())
+                .handle(&actor, request(movement.id()))
+                .await
+            {
+                Err(UseCaseError::Refused {
+                    code,
+                    message,
+                    harvest_id,
+                    ..
+                }) => {
+                    assert_eq!(code, "harvest_closing_in_force");
+                    assert_eq!(harvest_id, Some(harvest.id()));
+                    assert_eq!(
+                        message,
+                        "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de estornar esta compra."
+                    );
+                }
+                other => panic!("expected the closing refusal, got {:?}", other.err()),
+            }
+        }
+        assert_eq!(movements.stored().len(), 1);
+        assert!(movements.actions().is_empty());
+
+        closing(Uuid::now_v7())
+            .handle(&member(company_id, &grants), request(movement.id()))
+            .await
+            .unwrap();
+        assert_eq!(movements.balance(own).0, 0);
+    }
+
+    #[tokio::test]
     async fn an_operation_that_still_has_money_is_not_undone_and_writes_nothing() {
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);
-        let movement = purchased(&product, Uuid::now_v7());
+        let movement = purchased(&product, Uuid::now_v7(), None);
         let movements = Arc::new(FakeMovementRepository::default().with_movement(movement.clone()));
         let account = Uuid::now_v7();
 
@@ -1480,7 +1963,7 @@ mod tests {
             input_entry(&input, input_purchase_id, 40, 0),
             input_entry(&input, input_purchase_id, 60, 0),
         ];
-        let purchase = purchased(&product, purchase_id);
+        let purchase = purchased(&product, purchase_id, None);
 
         for (product, originals, asked) in [
             (

@@ -12,7 +12,7 @@ pub enum TransactionOrigin {
     CardBill(Uuid),
     /// ADR 0053 D8: the `In` on a credit card of an expense's refund.
     CardRefund(Uuid),
-    /// FIN-S3: the `Out` that gives a customer's credit back to him. Written by the next version.
+    /// FIN-S3: the `Out` that gives a customer's credit back to him.
     CreditReturn(Uuid),
 }
 

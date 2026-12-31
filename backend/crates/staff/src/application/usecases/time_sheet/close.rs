@@ -41,8 +41,8 @@ pub struct CloseTimeSheetUseCase {
 }
 
 /// Whether a role the employee picked and nobody checked refuses the closing, confirmed or not
-/// (question open with the user; `false` only asks for the confirmation).
-pub const ROLES_TO_CHECK_REFUSE: bool = false;
+/// (user, 2026-12-30: it does; `false` only asks for the confirmation).
+pub const ROLES_TO_CHECK_REFUSE: bool = true;
 
 fn check_roles(
     pending: usize,
@@ -157,6 +157,11 @@ impl CloseTimeSheetUseCase {
         let user_id = actor.caller().require_user()?;
 
         let month = Month::parse(&request.month)?;
+        let read = self
+            .sources
+            .closings
+            .sheet_read(actor.company_id(), request.employee_id)
+            .await?;
         let employee = self
             .employee_repository
             .find_by_id(actor.company_id(), request.employee_id)
@@ -172,11 +177,6 @@ impl CloseTimeSheetUseCase {
             },
             today(),
         )?;
-        let read = self
-            .sources
-            .closings
-            .punches_read(actor.company_id(), employee.id())
-            .await?;
         let view = time_sheet(
             &self.sources,
             employee,
@@ -237,16 +237,17 @@ mod tests {
     use shared_kernel::RepositoryError;
 
     use super::*;
-    use crate::application::repositories::fakes::store::FakeStore;
     use crate::application::repositories::traits::time_sheet_closing_repository::{
-        PunchesRead, TimeSheetClosingRepository,
+        SheetRead, TimeSheetClosingRepository,
     };
     use crate::application::usecases::fixtures::{
-        World, at, conflict_code, days_ago, integration, invalid_field, member, owner, rule_code,
+        FULL_WEEK, World, at, conflict_code, days_ago, integration, invalid_field, member, owner,
+        rule_code,
     };
-    use crate::enterprise::entities::time_punch::TimePunch;
+    use crate::application::usecases::time_punch::check_role::{
+        CheckRoleRequest, CheckRoleUseCase,
+    };
     use crate::enterprise::value_objects::pairing::PunchRole;
-    use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
     fn usecase(world: &World) -> CloseTimeSheetUseCase {
         CloseTimeSheetUseCase::new(world.store.clone(), world.sources())
@@ -321,9 +322,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_picked_role_not_checked_asks_for_a_confirmation_with_the_count() {
+    async fn a_picked_role_not_checked_holds_the_month_until_someone_checks_it() {
         let world = World::new();
-        world.punch_choosing(&world.jose, at(day(10), "07:00"), PunchRole::Entrada);
+        let picked = world.punch_choosing(&world.jose, at(day(10), "07:00"), PunchRole::Entrada);
         world.punch(&world.jose, at(day(10), "11:00"));
         let close = |confirm_roles_to_check| {
             let request = CloseTimeSheetRequest {
@@ -335,16 +336,37 @@ mod tests {
             async move { usecase.handle(&manager, request).await }
         };
 
-        let asked = message(close(false).await);
-        let closed = close(true).await;
+        for confirmed in [false, true] {
+            let refused = message(close(confirmed).await);
+            assert!(
+                refused.starts_with("José da Silva tem 1 marcação com")
+                    && refused.ends_with("Confira antes de fechar o mês."),
+                "{refused}"
+            );
+        }
+        assert!(world.store.closings().is_empty());
+        assert!(world.store.actions().is_empty());
 
-        assert!(
-            asked.starts_with("José da Silva tem 1 marcação com"),
-            "{asked}"
-        );
-        assert!(closed.is_ok());
-        let action = &world.store.actions()[0];
-        assert_eq!(action.after.as_ref().unwrap()["roles_to_check"], 1);
+        CheckRoleUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &world.manager(&["time_punch:update"]),
+            CheckRoleRequest {
+                id: picked.id(),
+                accept: true,
+                reason: None,
+                version: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(close(false).await.is_ok());
+        assert_eq!(world.store.closings().len(), 1);
     }
 
     #[test]
@@ -478,20 +500,20 @@ mod tests {
         );
     }
 
-    /// A punch committed right after the closing started reading.
-    struct PunchedMeanwhile {
-        store: Arc<FakeStore>,
-        punch: TimePunch,
+    /// A change committed right after the closing started reading.
+    struct ChangedMeanwhile {
+        world: Arc<World>,
+        change: fn(&World),
     }
 
     #[async_trait]
-    impl TimeSheetClosingRepository for PunchedMeanwhile {
+    impl TimeSheetClosingRepository for ChangedMeanwhile {
         async fn open_of(
             &self,
             company_id: Uuid,
             employee_ids: &[Uuid],
         ) -> Result<Vec<TimeSheetClosing>, RepositoryError> {
-            self.store.open_of(company_id, employee_ids).await
+            self.world.store.open_of(company_id, employee_ids).await
         }
 
         async fn find_open(
@@ -500,7 +522,10 @@ mod tests {
             employee_id: Uuid,
             month: Month,
         ) -> Result<Option<TimeSheetClosing>, RepositoryError> {
-            self.store.find_open(company_id, employee_id, month).await
+            self.world
+                .store
+                .find_open(company_id, employee_id, month)
+                .await
         }
 
         async fn own_closings(
@@ -508,26 +533,26 @@ mod tests {
             company_id: Uuid,
             since: chrono::DateTime<chrono::Utc>,
         ) -> Result<Vec<TimeSheetClosing>, RepositoryError> {
-            self.store.own_closings(company_id, since).await
+            self.world.store.own_closings(company_id, since).await
         }
 
-        async fn punches_read(
+        async fn sheet_read(
             &self,
             company_id: Uuid,
             employee_id: Uuid,
-        ) -> Result<PunchesRead, RepositoryError> {
-            let read = self.store.punches_read(company_id, employee_id).await;
-            self.store.add_punch(self.punch.clone());
+        ) -> Result<SheetRead, RepositoryError> {
+            let read = self.world.store.sheet_read(company_id, employee_id).await;
+            (self.change)(&self.world);
             read
         }
 
         async fn register(
             &self,
             closing: &TimeSheetClosing,
-            read: PunchesRead,
+            read: SheetRead,
             action: &ActionPerformed,
         ) -> Result<(), RepositoryError> {
-            TimeSheetClosingRepository::register(&*self.store, closing, read, action).await
+            TimeSheetClosingRepository::register(&*self.world.store, closing, read, action).await
         }
 
         async fn save(
@@ -535,42 +560,56 @@ mod tests {
             closing: &TimeSheetClosing,
             action: &ActionPerformed,
         ) -> Result<(), RepositoryError> {
-            TimeSheetClosingRepository::save(&*self.store, closing, action).await
+            TimeSheetClosingRepository::save(&*self.world.store, closing, action).await
         }
     }
 
     #[tokio::test]
-    async fn a_punch_recorded_while_the_month_is_closing_makes_the_closing_retry() {
-        let world = World::new();
-        let punch = TimePunch::new(
-            &world.jose,
-            PunchOrigin::Employee,
-            None,
-            at(days_ago(1), "12:00"),
-        )
-        .unwrap();
-        let sources = SheetSources {
-            closings: Arc::new(PunchedMeanwhile {
-                store: world.store.clone(),
-                punch,
+    async fn a_change_of_what_makes_the_sheet_while_the_month_is_closing_makes_the_closing_retry() {
+        type Change = (&'static str, fn(&World));
+        let changes: [Change; 4] = [
+            ("a punch", |world| {
+                world.punch(&world.jose, at(days_ago(0), "12:00"));
             }),
-            ..world.sources()
-        };
+            ("a schedule", |world| {
+                world.schedule(&world.jose, "2026-01-01", FULL_WEEK);
+            }),
+            ("an absence", |world| {
+                world.absence(&world.jose, "day_off", "2026-01-05", "2026-01-05");
+            }),
+            ("a dismissal", |world| {
+                world.store.update_employee(world.jose.id(), |jose| {
+                    jose.change_termination(Some(days_ago(0)));
+                    jose.mark_saved();
+                });
+            }),
+        ];
+        for (changed, change) in changes {
+            let world = Arc::new(World::new());
+            let sources = SheetSources {
+                closings: Arc::new(ChangedMeanwhile {
+                    world: world.clone(),
+                    change,
+                }),
+                ..world.sources()
+            };
 
-        let result = CloseTimeSheetUseCase::new(world.store.clone(), sources)
-            .handle(
-                &owner(world.company_id),
-                request(&world, last_month(), days_ago(0)),
-            )
-            .await;
+            let result = CloseTimeSheetUseCase::new(world.store.clone(), sources)
+                .handle(
+                    &owner(world.company_id),
+                    request(&world, last_month(), days_ago(0)),
+                )
+                .await;
 
-        assert!(matches!(
-            result,
-            Err(UseCaseError::Repository(
-                shared_kernel::RepositoryError::Conflict(_)
-            ))
-        ));
-        assert!(world.store.closings().is_empty());
+            assert!(
+                matches!(
+                    result,
+                    Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+                ),
+                "{changed}"
+            );
+            assert!(world.store.closings().is_empty(), "{changed}");
+        }
     }
 
     #[tokio::test]

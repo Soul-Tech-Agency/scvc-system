@@ -310,6 +310,17 @@ describe("TitleEditPage", () => {
     expect(screen.getByRole("table", { name: "Parcelas" })).toBeInTheDocument();
   });
 
+  it("sends who can't reverse a baixa to who can", async () => {
+    setup();
+    serveTitle(() => aTitle({ has_settlements: true, status: "partial", settlements: [aSettlement({ amount: 1_000 })] }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "title:update", "category:read"),
+    });
+    expect(
+      await screen.findByText(/Para mudá-las, peça a quem pode estornar as baixas na página da conta\.$/),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the total of a generated conta and lets the parcelas be moved", async () => {
     const bodies = setup();
     serveTitle(() =>

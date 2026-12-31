@@ -80,6 +80,7 @@ const PAID_BY_OTHER: &str = "Pago com cartão de outra pessoa.";
 const PAID_BY_OTHER_UNDONE: &str = "Pagamento com cartão de outra pessoa desfeito.";
 const REFUNDED: &str = "Reembolso entre companhias.";
 const REFUND_UNDONE: &str = "Reembolso entre companhias estornado.";
+const CREDIT_USED: &str = "Crédito do cliente usado nesta conta.";
 
 pub struct ReversalDraft {
     pub settled_on: NaiveDate,
@@ -556,6 +557,28 @@ impl Offset {
         })
     }
 
+    /// FIN-S3: takes a customer's credit off what his bill still owes, earliest due first, with no
+    /// account and no transaction: the money came in with the payment the credit was kept from.
+    pub fn use_credit(
+        title: &mut Title,
+        amount: i64,
+        used_on: NaiveDate,
+        created_by: Uuid,
+    ) -> Result<PlannedOffset, DomainError> {
+        let mut planned = Self::refund(title, amount, used_on, created_by)?;
+        planned.offset.purpose = OffsetPurpose::CreditUse;
+        planned.offset.reason = Some(CREDIT_USED.to_string());
+        Ok(planned)
+    }
+
+    pub fn undo_credit_use(&mut self, by: Uuid, reason: &str) {
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(Utc::now());
+            self.reversed_by = Some(by);
+            self.reversal_reason = Some(reason.to_string());
+        }
+    }
+
     pub fn undo_refund(&mut self, by: Uuid) {
         if self.deleted_at.is_none() {
             self.deleted_at = Some(Utc::now());
@@ -826,6 +849,7 @@ mod tests {
             OffsetPurpose::NotCharged,
             OffsetPurpose::CreditorForgave,
             OffsetPurpose::IntercompanyNotCharged,
+            OffsetPurpose::ContractAdvance,
             OffsetPurpose::Reversal,
         ] {
             let offset = Offset::restore(record(purpose, None, None)).unwrap();

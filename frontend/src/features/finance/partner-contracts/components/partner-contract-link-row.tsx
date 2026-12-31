@@ -5,7 +5,7 @@ import { useState } from "react";
 import { LabeledValue } from "@/components/shared/labeled-value";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 
 import { PARTNER_CONTRACT_LABEL, partnerContractPath } from "../lib/names";
 import { isLinkable, partnerContractOf } from "../lib/withdrawal-fields";
@@ -14,7 +14,8 @@ import { PartnerContractLinkDialog, UnlinkPartnerContractDialog } from "./partne
 export function useCanLinkPartnerContract(): boolean {
   const update = useCan("partner_contract:update");
   const withdrawalUpdate = useCan("withdrawal:update");
-  return update || withdrawalUpdate;
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  return !isFarm && (update || withdrawalUpdate);
 }
 
 type Withdrawal = { id: string; producer_name?: string | null; producer_id?: string | null; product_id?: string | null; product_name?: string | null };

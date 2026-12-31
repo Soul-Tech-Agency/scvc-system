@@ -35,6 +35,7 @@ import {
   ToBeFixedBadge,
   UnpricedMarginBadge,
 } from "./finance-badges";
+import { PurchasePrice } from "./operation-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -469,7 +470,7 @@ export function DeliveriesSection({
           },
         ]
       : []),
-    { header: "Preço", align: "right", cell: (row) => <Money value={row.items[0]?.price_per_sack ?? null} per="sc" /> },
+    { header: "Preço", align: "right", cell: (row) => <PurchasePrice purchase={row} /> },
     { header: "Valor", align: "right", cell: (row) => <Money value={row.value} /> },
     { header: "Situação", cell: (row) => <CommercialStatusBadge status={row.status} record="purchase" /> },
   ];
@@ -509,7 +510,7 @@ export function DeliveriesSection({
                       { label: "Adicional", value: <Money value={purchasePremium(row)} per="sc" /> },
                     ]
                   : []),
-                { label: "Preço", value: <Money value={row.items[0]?.price_per_sack ?? null} per="sc" /> },
+                { label: "Preço", value: <PurchasePrice purchase={row} /> },
                 { label: "Valor", value: <Money value={row.value} /> },
               ]}
             />

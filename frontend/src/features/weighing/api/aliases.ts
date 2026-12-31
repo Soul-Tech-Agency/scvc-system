@@ -26,6 +26,7 @@ export type ProductAlias = components["schemas"]["ProductAliasData"];
 export type ProductAliasPage = components["schemas"]["ProductAliasListBody"];
 export type DiscountAlias = components["schemas"]["DiscountAliasData"];
 export type DiscountAliasPage = components["schemas"]["DiscountAliasListBody"];
+export type ReceivedTickets = components["schemas"]["ReceivedTicketsData"];
 export type UpdateParticipantAliasBody = components["schemas"]["UpdateParticipantAliasBody"];
 export type UpdateDiscountAliasBody = components["schemas"]["UpdateDiscountAliasBody"];
 export type DiscountMark = { moisture: boolean } | { impurity: boolean };
@@ -81,6 +82,15 @@ export async function updateDiscountAlias(id: string, body: UpdateDiscountAliasB
   return dataOf(await api.PATCH("/discount-aliases/{id}", { params: { path: { id } }, body })).data;
 }
 
+export async function fetchReceivedTickets(
+  { id, moisture }: DiscountAlias,
+  signal?: AbortSignal,
+): Promise<ReceivedTickets> {
+  return dataOf(
+    await api.GET("/discount-aliases/{id}/received-tickets", { params: { path: { id }, query: { moisture } }, signal }),
+  ).data;
+}
+
 export function participantAliasListQueryOptions(params: ParticipantAliasListParams) {
   return queryOptions({
     queryKey: participantAliasKeys.list(params),
@@ -123,6 +133,13 @@ export function discountAliasQueryOptions(id: string) {
   });
 }
 
+export function receivedTicketsQueryOptions(alias: DiscountAlias) {
+  return queryOptions({
+    queryKey: discountAliasKeys.receivedWith(alias.id, alias.moisture),
+    queryFn: ({ signal }) => fetchReceivedTickets(alias, signal),
+  });
+}
+
 export function useParticipantAliases(params: ParticipantAliasListParams) {
   return useQuery({ ...participantAliasListQueryOptions(params), placeholderData: keepPreviousData });
 }
@@ -133,6 +150,15 @@ export function useProductAliases(params: ProductAliasListParams) {
 
 export function useDiscountAliases(params: DiscountAliasListParams) {
   return useQuery({ ...discountAliasListQueryOptions(params), placeholderData: keepPreviousData });
+}
+
+export function useReceivedTickets(alias: DiscountAlias, enabled: boolean) {
+  return useQuery({ ...receivedTicketsQueryOptions(alias), enabled });
+}
+
+export function useReadReceivedTickets() {
+  const queryClient = useQueryClient();
+  return (alias: DiscountAlias) => queryClient.fetchQuery({ ...receivedTicketsQueryOptions(alias), staleTime: 0 });
 }
 
 export function useUpdateParticipantAlias() {
@@ -177,6 +203,7 @@ export function useUpdateDiscountAlias() {
     mutationKey: discountAliasKeys.all,
     mutationFn: ({ id, body }: { id: string; body: DiscountMark }) => updateDiscountAlias(id, body),
     onMutate: async ({ id, body }) => {
+      if ("moisture" in body) void queryClient.cancelQueries({ queryKey: discountAliasKeys.received(id) });
       await queryClient.cancelQueries({ queryKey: discountAliasKeys.lists() });
       queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
         withMarks(page, id, body),
@@ -197,6 +224,21 @@ export function useUpdateDiscountAlias() {
       if (queryClient.isMutating({ mutationKey: discountAliasKeys.all }) === 1) {
         void queryClient.invalidateQueries({ queryKey: discountAliasKeys.lists() });
       }
+    },
+  });
+}
+
+export function useApplyMarkToReceived() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ alias, count }: { alias: DiscountAlias; count: ReceivedTickets }) =>
+      updateDiscountAlias(alias.id, {
+        moisture: alias.moisture,
+        received_tickets: count.tickets,
+        received_with_two_moistures: count.with_two_moistures,
+      }),
+    onSuccess: (_updated, { alias }) => {
+      queryClient.setQueryData(receivedTicketsQueryOptions(alias).queryKey, { tickets: 0, with_two_moistures: 0 });
     },
   });
 }

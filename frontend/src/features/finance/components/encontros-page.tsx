@@ -86,7 +86,11 @@ function Accounts({ row }: { row: EncontroRow }) {
   return (
     <span className="flex flex-col items-start gap-0.5 text-sm">
       {(["payable", "receivable"] as const).map((kind) => (
-        <TextLink key={kind} href={titleHref(row[kind].title_id, kind)} className="wrap-anywhere">
+        <TextLink
+          key={kind}
+          href={titleHref(row[kind].title_id, kind)}
+          className="flex min-h-6 items-center wrap-anywhere max-md:min-h-11"
+        >
           {TEXTS.account(kind, row[kind].description, row[kind].installment_number)}
         </TextLink>
       ))}

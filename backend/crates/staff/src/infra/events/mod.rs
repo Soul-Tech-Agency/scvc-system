@@ -244,6 +244,69 @@ mod tests {
             assert_eq!(records[0]["after"]["employees"], 1);
         }
 
+        async fn a_schedule_and_an_absence(
+            pool: &PgPool,
+            employee_id: Uuid,
+            day: &str,
+            removed: bool,
+        ) {
+            for statement in [
+                "INSERT INTO staff.work_schedules
+                   (employee_id, company_id, starts_on, minutes, saved_by, saved_at, removed_by,
+                    removed_at)
+                 SELECT id, company_id, $2::date, '{480,480,480,480,480,240,0}'::int[], id, now(),
+                        CASE WHEN $3 THEN id END, CASE WHEN $3 THEN now() END
+                 FROM staff.employees WHERE id = $1",
+                "INSERT INTO staff.absences
+                   (id, company_id, employee_id, kind, starts_on, ends_on, created_by, created_at,
+                    removed_by, removed_at)
+                 SELECT gen_random_uuid(), company_id, id, 'day_off', $2::date, $2::date, id, now(),
+                        CASE WHEN $3 THEN id END, CASE WHEN $3 THEN now() END
+                 FROM staff.employees WHERE id = $1",
+            ] {
+                sqlx::query(statement)
+                    .bind(employee_id)
+                    .bind(date(day))
+                    .bind(removed)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+            }
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_partner_purge_takes_his_removed_schedules_and_absences_and_no_other(
+            pool: PgPool,
+        ) {
+            migrate(&pool).await;
+            let world = World::new();
+            seeded(&pool, &world).await;
+            for id in [world.jose.id(), world.maria.id()] {
+                a_schedule_and_an_absence(&pool, id, "2026-10-01", false).await;
+                a_schedule_and_an_absence(&pool, id, "2026-11-01", true).await;
+            }
+
+            deliver(
+                &pool,
+                &PartnerPurged {
+                    partner_id: world.jose.partner_id(),
+                    company_id: world.company_id,
+                },
+            )
+            .await;
+
+            for table in ["work_schedules", "absences"] {
+                let left: Vec<(Uuid, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                    "SELECT employee_id, removed_at IS NOT NULL FROM staff.{table}"
+                )))
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+                assert_eq!(left.len(), 3, "{table}");
+                assert!(!left.contains(&(world.jose.id(), true)), "{table}");
+            }
+        }
+
         #[sqlx::test(migrations = false)]
         async fn a_company_purge_delivered_twice_erases_the_company_once(pool: PgPool) {
             migrate(&pool).await;
@@ -251,6 +314,9 @@ mod tests {
             let other = World::new();
             seeded(&pool, &world).await;
             seeded(&pool, &other).await;
+            for id in [world.jose.id(), other.jose.id()] {
+                a_schedule_and_an_absence(&pool, id, "2026-10-01", false).await;
+            }
 
             deliver(
                 &pool,
@@ -260,7 +326,7 @@ mod tests {
             )
             .await;
 
-            for table in ["employees", "time_punches"] {
+            for table in ["employees", "time_punches", "work_schedules", "absences"] {
                 assert_eq!(count(&pool, table, world.company_id).await, 0, "{table}");
                 assert!(count(&pool, table, other.company_id).await > 0, "{table}");
             }
@@ -268,6 +334,8 @@ mod tests {
             assert_eq!(records.len(), 1);
             assert_eq!(records[0]["after"]["employees"], 2);
             assert_eq!(records[0]["after"]["time_punches"], 1);
+            assert_eq!(records[0]["after"]["work_schedules"], 1);
+            assert_eq!(records[0]["after"]["absences"], 1);
         }
     }
 }

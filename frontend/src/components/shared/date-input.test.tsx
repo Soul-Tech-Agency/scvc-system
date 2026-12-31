@@ -50,6 +50,16 @@ describe("DateInput", () => {
     expect(field()).toHaveValue("01/10/2026");
   });
 
+  it("keeps the same calendar while the form changes around it", async () => {
+    const { rerender } = render(<DateInput aria-label="Vencimento" value="2026-10-08" onChange={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Abrir calendário" }));
+    const day = within(screen.getByRole("grid")).getByRole("button", { name: /, 8 de outubro/ });
+
+    rerender(<DateInput aria-label="Vencimento" value="2026-10-08" onChange={() => {}} className="w-full" />);
+
+    expect(day).toBeInTheDocument();
+  });
+
   it("chooses a day in the calendar, in pt-BR, with today marked", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-14T15:00:00Z"));

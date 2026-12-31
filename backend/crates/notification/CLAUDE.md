@@ -21,6 +21,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 ## How a message is sent
 
+**Warnings live only in the bell (user, 2026-12-29).** A warning whose card is in the bell is no longer sent by e-mail or WhatsApp: the subscribers of `TicketsAwaitingStockDetected`, `TicketAwaitingLinkDetected`, `TicketsAwaitingLinkSummarized`, `TicketScaleRemovalToReview`, `CertificateExpiryDetected`, and `PartnerPaymentAccountChanged` get a `RecipientDirectory` that answers nobody (`Nobody`, in `infra/events/mod.rs`), so each event, the ones already waiting in the outbox included, is only recorded in the inbox. Past deliveries, templates, and usecases stay. The recipients and texts below for these events say what a release before this one sent. Still sent: the codes, the member added, the purge and the export of a company, and the withheld tax's payment, which has no card yet.
+
 1. If the event is already in the inbox, the usecase stops.
 2. It finds the recipients:
    - **Code** (`LoginCodeRequested`): the user, at the event's `destination`, by the event's `channel`, with the template of the event's `purpose` (`Login`: `LoginCode`; `SignUp`: `SignUpCode`; `ContactChange`: `ContactChangeCode`; `CompanyPurge`: `CompanyPurgeCode`). If `expires_at` has passed, it stops without writing anything.
@@ -173,18 +175,18 @@ Every delivery saved records an `ActionPerformed` (`notification.delivery.regist
 | Event | Source module | What it does |
 |---|---|---|
 | `LoginCodeRequested` | `auth` | sends the code; a sensitive event |
-| `TicketsAwaitingStockDetected` | `weighing` | sends the alert about the scale's tickets |
-| `TicketAwaitingLinkDetected` | `weighing` | sends the alert about one ticket awaiting a link; a sensitive event |
-| `TicketsAwaitingLinkSummarized` | `weighing` | sends the summary of tickets awaiting a link (catch-up, night, or ceiling) |
-| `TicketScaleRemovalToReview` | `weighing` | tells the scale's responsible (else the owners) that a ticket deleted or changed at the scale needs review |
+| `TicketsAwaitingStockDetected` | `weighing` | recorded as handled; nothing is sent, the bell shows it |
+| `TicketAwaitingLinkDetected` | `weighing` | recorded as handled; nothing is sent, the bell shows it; a sensitive event |
+| `TicketsAwaitingLinkSummarized` | `weighing` | recorded as handled; nothing is sent, the bell shows it |
+| `TicketScaleRemovalToReview` | `weighing` | recorded as handled; nothing is sent, the bell shows it |
 | `ScaleAutoReversalCapReached` | `weighing` | tells the owners that a scale reached its daily cap of automatic reversals |
 | `ScaleAutoReversalsSummarized` | `weighing` | sends the scale's responsible (else the owners) the previous day's automatic reversals |
-| `CertificateExpiryDetected` | `fiscal` | sends the certificate warning to the company's owners |
+| `CertificateExpiryDetected` | `fiscal` | recorded as handled; nothing is sent, the bell shows it |
 | `MemberAdded` | `party` | tells the person they were added |
 | `CompanyPurgeScheduled` | `party` | tells the owners the company will be purged, and when |
 | `CompanyPurgeCanceled` | `party` | tells the owners the purge was canceled |
 | `CompanyExportReady` | `data_export` | tells the owner who asked that the .zip is ready, and the other owners that the company was purged |
-| `PartnerPaymentAccountChanged` | `party` | tells the company's owners that a partner's payment account was added or changed |
+| `PartnerPaymentAccountChanged` | `party` | recorded as handled; nothing is sent, the bell shows it |
 | `WithholdingTaxPaymentChanged` | `finance` | tells the company's owners that a withheld tax's payee, due day, or due day adjustment changed |
 | `AccountPeriodReopened` | `finance` | recorded as handled; nothing is sent since 2026-12-29 |
 | `DailyReportReady` | `tasks` | sends the day's report to the recipients the company chose |

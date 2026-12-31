@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { QueryClient } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { useForm } from "react-hook-form";
@@ -10,6 +10,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { accountKeys } from "@/lib/account/keys";
+import { draftKey } from "@/lib/drafts";
 import { aCompany, aUser } from "@/test/factories";
 import { createTestQueryClient, renderInCompany } from "@/test/render";
 
@@ -30,6 +31,7 @@ function Harness({ mode = "steps", announcement }: { mode?: "steps" | "page"; an
       id: "um",
       title: "Primeira",
       fields: ["first"],
+      sensitive: [{ name: "first", label: "Primeiro" }],
       render: () => (
         <FormField
           control={form.control}
@@ -43,8 +45,9 @@ function Harness({ mode = "steps", announcement }: { mode?: "steps" | "page"; an
       id: "dois",
       title: "Segunda",
       fields: ["second"],
-      render: ({ goToStep }) => (
+      render: ({ goToStep, omitted }) => (
         <>
+          <p>{`Não guardado: ${omitted.join(", ") || "nada"}`}</p>
           <FormField
             control={form.control}
             name="second"
@@ -119,6 +122,43 @@ describe("StepForm render context: goToStep", () => {
     await screen.findByRole("heading", { level: 2, name: "Segunda" });
     await userEvent.click(screen.getByRole("button", { name: "Corrigir o primeiro" }));
     expect(screen.getByRole("textbox", { name: "Primeiro" })).toHaveFocus();
+  });
+});
+
+describe("StepForm render context: omitted", () => {
+  async function restoreWithoutTheFirst() {
+    window.sessionStorage.setItem(
+      draftKey(aUser().id, aCompany().id, "contexto"),
+      JSON.stringify({
+        version: 1,
+        savedAt: new Date().toISOString(),
+        step: "dois",
+        furthest: "dois",
+        values: { second: "dois" },
+        omitted: ["first"],
+      }),
+    );
+    renderHarness({ announcement: "Feito." });
+    expect(await screen.findByText("Não guardado: first")).toBeInTheDocument();
+  }
+
+  it("names the sensitive fields the restored draft left out, until the person starts again", async () => {
+    await restoreWithoutTheFirst();
+    await userEvent.click(screen.getByRole("button", { name: "Começar de novo" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Começar de novo?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Começar de novo" }));
+    expect(await screen.findByText("Não guardado: nada")).toBeInTheDocument();
+  });
+
+  it("names none of them in the next record", async () => {
+    await restoreWithoutTheFirst();
+    await userEvent.click(screen.getAllByRole("button", { name: "Salvar e outro" })[0]);
+    expect(await screen.findByText("Não guardado: nada")).toBeInTheDocument();
+  });
+
+  it("is empty on the edit page", async () => {
+    renderHarness({ mode: "page", announcement: "Feito." });
+    expect(await screen.findByText("Não guardado: nada")).toBeInTheDocument();
   });
 });
 

@@ -53,11 +53,14 @@ macro_rules! settled_amount {
     };
 }
 
+/// An advance on a contract moved its money, and counts, on its own day: what it takes off a bill
+/// later is not money again.
 macro_rules! is_charged {
     () => {
         "o.purpose IS DISTINCT FROM 'creditor_forgave'
               AND o.purpose IS DISTINCT FROM 'not_charged'
               AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'
+              AND o.purpose IS DISTINCT FROM 'contract_advance'
               AND o.purpose IS DISTINCT FROM 'reversal'"
     };
 }
@@ -84,6 +87,25 @@ macro_rules! encontro_shares {
           WHERE o.company_id = $1 AND o.purpose = 'encontro'
             AND o.deleted_at IS NULL AND s.deleted_at IS NULL
           GROUP BY s.title_id, s.installment_number)"
+    };
+}
+
+/// Of the title `t`, what it never costs (its discounts and what was forgiven, not charged or
+/// reversed) and, apart, the interest paid on it. One row per title: joined to the installments,
+/// the settlements would repeat. An encontro, a barter, a credit or an advance is how the title was
+/// paid, so it takes nothing off.
+macro_rules! title_adjustments {
+    () => {
+        "CROSS JOIN LATERAL (
+           SELECT COALESCE(SUM(s.discount), 0)
+                  + COALESCE(SUM(s.amount) FILTER (WHERE o.purpose IN
+                      ('not_charged', 'creditor_forgave', 'intercompany_not_charged',
+                       'reversal')), 0) AS taken_off,
+                  COALESCE(SUM(s.interest), 0) AS interest
+           FROM finance.settlements s
+           LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+           WHERE s.company_id = $1 AND s.title_id = t.id AND s.deleted_at IS NULL
+         ) adjusted"
     };
 }
 
@@ -184,5 +206,5 @@ pub(super) use {
     account_balance, counted_accounts, counted_purchases, counted_sales, encontro_shares,
     is_card_with_bills, is_charged, is_open, is_outside, is_own_category, is_past_due,
     is_payroll_title, left_value, manual_entries_by_category, open_amount, open_titles_by_category,
-    reversed_shares, settled_amount, settlements_by_category,
+    reversed_shares, settled_amount, settlements_by_category, title_adjustments,
 };

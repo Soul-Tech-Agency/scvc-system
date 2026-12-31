@@ -4,6 +4,8 @@
 
 Rules: [fiscal, Certificate expiry warning](../../../backend/crates/fiscal/docs/profile-and-certificate.md#certificate-expiry-warning), [notification, How a message is sent](../../../backend/crates/notification/CLAUDE.md#how-a-message-is-sent) and [Templates](../../../backend/crates/notification/CLAUDE.md#templates), [shared_kernel, Catalog](../../../backend/crates/shared_kernel/docs/events.md#catalog).
 
+**Replaced (user, 2026-12-29):** the owners are warned only in the bell. No e-mail or WhatsApp is sent; the stories and criteria below about messages describe the releases before this one.
+
 ## Problem
 
 The A1 certificate lasts one year. When it expires, the company can't issue notes, and a truck can't leave without its NF-e. The user decided: "Sim, é bom avisar".

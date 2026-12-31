@@ -67,7 +67,7 @@ pub trait UploadPrecheck: Send + Sync {
 
 ## Word and Excel
 
-`office_turn()` waits for one of the 2 checks the process runs at once: take it before reading the file. `office_type(&turn, bytes)` (feature `office`) then answers `Docx`, `Xlsx`, or `None` for anything else, a file with macros included. It reads the archive's directory and `[Content_Types].xml` only (ADR 0054 D5): at most 2,000 entries, a 1 MB directory and 1 MB of that part once open; no ZIP64, no encryption, no repeated name, no data around the archive. It proves the type, not that the file is harmless, so these files are only downloaded.
+`office_turn()` waits for one of the 2 checks the process runs at once: take it before reading the file. `office_type(&turn, bytes)` (feature `office`) then answers `Docx`, `Xlsx`, or `None` for anything else, a file with macros included. It reads the archive's directory and `[Content_Types].xml` only (ADR 0054 D5): at most 2,000 entries, a 1 MB directory and 1 MB of that part once open; no ZIP64, no encryption, no repeated name, no data around the archive. It proves the type, not that the file is harmless, so these files are only downloaded. The payroll import alone reads an Excel's cells, each part under a size cap and `nfe::depth::within_spreadsheet_limits`.
 
 ## Keys
 

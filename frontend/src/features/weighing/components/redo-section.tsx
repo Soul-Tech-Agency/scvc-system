@@ -85,7 +85,6 @@ export function RedoSection({
         actions={{
           onConfirm: confirm,
           onReject: (redo) => void rejectPair(redo),
-          onChoose: () => openReason({ ticketId: ticket.id, preset: { reason: "wrong_weight_redone" } }),
           rejecting: reject.isPending ? (reject.variables ?? null) : null,
         }}
       />

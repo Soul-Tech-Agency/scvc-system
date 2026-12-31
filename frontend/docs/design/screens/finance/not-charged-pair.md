@@ -107,7 +107,7 @@ A `Dialog` (a field), `sm:max-w-md`, opened by "Estornar" on a line of purpose `
 
 ```
 +--------------------------------------------------------------+
-| Estornar o Não cobrar nas duas companhias?                [x]|
+| Estornar o Não cobrado nas duas companhias?               [x]|
 | Acerto entre companhias · R$ 8.000,00 · 14/12/2026           |
 |                                                              |
 | As duas contas voltam a ficar em aberto em R$ 8.000,00: a    |

@@ -19,6 +19,7 @@ const CATALOG = [
   "member:read",
   "member:update",
   "partner:read",
+  "product:read",
   "tax_rule:create",
   "tax_rule:read",
   "tax_rule:update",

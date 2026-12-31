@@ -307,6 +307,9 @@ pub struct SaleData {
     movement_id: Uuid,
     #[schema(example = "exit")]
     movement_kind: String,
+    /// Charges a grain debt: undone only in the debts' history, never here
+    #[schema(required = false)]
+    grain_debt_charge: bool,
     #[schema(required = true)]
     ticket_id: Option<Uuid>,
     #[schema(required = true, example = "000123")]
@@ -374,6 +377,7 @@ impl SaleData {
             id: sale.id(),
             movement_id: sale.movement_id(),
             movement_kind: sale.movement_kind().as_str().to_string(),
+            grain_debt_charge: sale.grain_debt_action_id().is_some(),
             ticket_id: sale.ticket_id(),
             ticket_scale_code: sale
                 .ticket_id()
@@ -745,6 +749,22 @@ mod tests {
     }
 
     #[test]
+    fn only_the_sale_of_a_grain_debt_charge_says_so() {
+        let mut sale = Sale::new(SaleDraft {
+            movement_kind: MovementKind::Transfer,
+            ..draft()
+        })
+        .unwrap();
+        let answer =
+            |sale: &Sale| serde_json::to_value(SaleData::new(sale, &Labels::default())).unwrap();
+        assert_eq!(answer(&sale)["grain_debt_charge"], false);
+
+        sale.mark_grain_debt_charge(Uuid::now_v7());
+
+        assert_eq!(answer(&sale)["grain_debt_charge"], true);
+    }
+
+    #[test]
     fn a_whole_allocation_is_answered_with_the_flat_contract_and_its_figures() {
         let mut sale = Sale::new(draft()).unwrap();
         let contract_id = Uuid::now_v7();
@@ -878,6 +898,7 @@ mod tests {
                 gross: sale.value(),
                 alternate: None,
                 withheld: 0,
+                load: None,
             },
         )
         .unwrap()

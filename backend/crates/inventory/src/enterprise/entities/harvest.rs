@@ -137,6 +137,18 @@ impl Harvest {
             && other.starts_on <= self.ends_on
     }
 
+    /// Whether a harvest of another company is the same safra: same crop, dates that overlap, and
+    /// the same season when both have one.
+    pub fn matches_in_another_company(&self, other: &Harvest) -> bool {
+        self.crop == other.crop
+            && self.starts_on <= other.ends_on
+            && other.starts_on <= self.ends_on
+            && match (self.season, other.season) {
+                (Some(season), Some(other)) => season == other,
+                _ => true,
+            }
+    }
+
     pub fn overlap_error(&self) -> DomainError {
         DomainError::Rule {
             code: "harvest_overlap",
@@ -184,6 +196,29 @@ mod tests {
 
     fn harvest(company_id: Uuid, crop: Crop, starts_on: &str, ends_on: &str) -> Harvest {
         Harvest::new(company_id, "Safra", crop, date(starts_on), date(ends_on)).unwrap()
+    }
+
+    #[test]
+    fn a_harvest_of_another_company_matches_by_crop_dates_and_season_when_both_have_one() {
+        let farm = harvest(Uuid::now_v7(), Crop::Corn, "2026-01-01", "2026-06-30");
+        let merchant = Uuid::now_v7();
+        let touching = harvest(merchant, Crop::Corn, "2026-06-30", "2026-12-31");
+        let after = harvest(merchant, Crop::Corn, "2026-07-01", "2026-12-31");
+        let soybean = harvest(merchant, Crop::Soybean, "2026-01-01", "2026-06-30");
+        let with = |record: &Harvest, season| {
+            let mut record = record.clone();
+            record.change_season(Some(season));
+            record
+        };
+        let second = with(&farm, HarvestSeason::Second);
+
+        assert!(farm.matches_in_another_company(&touching));
+        assert!(!farm.matches_in_another_company(&after));
+        assert!(!farm.matches_in_another_company(&soybean));
+        assert!(second.matches_in_another_company(&touching));
+        assert!(farm.matches_in_another_company(&with(&touching, HarvestSeason::First)));
+        assert!(second.matches_in_another_company(&with(&touching, HarvestSeason::Second)));
+        assert!(!second.matches_in_another_company(&with(&touching, HarvestSeason::First)));
     }
 
     #[test]

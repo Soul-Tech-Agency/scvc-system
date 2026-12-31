@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "@/lib/api/schema";
 import { anEmployeePayment } from "@/features/finance/test/employee-payments";
 import { seriousAxeViolations } from "@/test/axe";
+import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderPayrollPage } from "@/test/payroll/render";
@@ -103,6 +104,29 @@ describe("ReconciliationPage", () => {
 
     expect(await within(dialog).findByText("O salário mudou enquanto você conferia. Confira os valores de novo.")).toBeInTheDocument();
     expect(bodies).toEqual([]);
+  });
+
+  it.each([
+    ["the owner", undefined, "cancele o pagamento e registre de novo com o valor certo."],
+    [
+      "who can't cancel it",
+      restrictedTo("payroll:read", "employee_payment:read", "employee_payment:create", "partner:read", "category:read"),
+      "peça a quem pode cancelar o pagamento e registrar de novo com o valor certo.",
+    ],
+  ])("tells %s what to do about a salary registered by hand", async (_who, membership, way) => {
+    serve([aRow("Ana Souza", 270_000, 300_000)]);
+    server.use(
+      http.put("/employee-payments/{id}/salary-lines", ({ response }) =>
+        response(422).json(errorBody("not_scheduled_salary", "Só o salário automático pode ser ajustado.")),
+      ),
+    );
+    renderPayrollPage(<ReconciliationPage />, membership ? { membership } : undefined);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Usar o líquido do contador para Ana Souza" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Usar o líquido do contador" }));
+
+    expect(await within(dialog).findByText(`Este salário foi registrado à mão: ${way}`)).toBeInTheDocument();
   });
 
   it("only shows the difference to who can't register employee payments", async () => {

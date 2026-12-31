@@ -36,15 +36,18 @@ export function useHarvestClosingEntry(harvestId: string): HarvestClosingEntry {
   };
 }
 
-export function useHarvestClosingLinks(): (harvestId: string) => { viewHref: string | null; closeHref: string | null } {
+export type HarvestClosingLinks = { viewHref: string | null; closeHref: string | null; outdated: boolean };
+
+export function useHarvestClosingLinks(): (harvestId: string) => HarvestClosingLinks {
   const { canRead, canClose } = useClosingAccess();
   const closings = useQuery({ ...closingsInForceQueryOptions(), enabled: canRead });
-  const inForce = new Map(closings.data?.map((closing) => [closing.harvest_id, closing.id]));
+  const inForce = new Map(closings.data?.map((closing) => [closing.harvest_id, closing]));
   return (harvestId) => {
-    const id = inForce.get(harvestId);
+    const closing = inForce.get(harvestId);
     return {
-      viewHref: id === undefined ? null : harvestClosingPath(id),
-      closeHref: canClose && closings.data !== undefined && id === undefined ? newHarvestClosingPath(harvestId) : null,
+      viewHref: closing === undefined ? null : harvestClosingPath(closing.id),
+      closeHref: canClose && closings.data !== undefined && closing === undefined ? newHarvestClosingPath(harvestId) : null,
+      outdated: closing?.outdated ?? false,
     };
   };
 }

@@ -115,6 +115,14 @@ impl<K: Eq + Hash> RateLimiter<K> {
         })
     }
 
+    /// Counts a refunded hit again, at the moment it was made, even above the limit.
+    pub fn restore(&self, key: K, at: Instant) {
+        let mut hits = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let times = hits.by_key.entry(key).or_default();
+        let index = times.partition_point(|hit| *hit <= at);
+        times.insert(index, at);
+    }
+
     pub fn refund(&self, key: &K, at: Instant) {
         let mut hits = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(times) = hits.by_key.get_mut(key)

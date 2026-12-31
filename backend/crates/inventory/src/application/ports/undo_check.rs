@@ -16,6 +16,15 @@ pub struct UndoneOperations {
 /// The accounts of the operations by id, each with the version the check read.
 pub type UndoAccounts = BTreeMap<Uuid, i64>;
 
+/// Where the message of a grain-debt charge that finance hasn't applied is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnappliedCharge {
+    /// In the queue, to be delivered or tried again.
+    Waiting,
+    /// Failed for good: only an operator puts it back in the queue.
+    GaveUp,
+}
+
 /// User, 2026-12-29: an operation that still has money isn't undone. Finance's answer, read by
 /// inventory through the composition root.
 #[async_trait]
@@ -26,4 +35,13 @@ pub trait UndoCheck: Send + Sync {
         actor: &Actor,
         operations: &UndoneOperations,
     ) -> Result<UndoAccounts, UseCaseError>;
+
+    /// The message that can still open the bill of the charge of this movement: undone before it is
+    /// applied, the charge would get a bill with the grain already back. `None` once finance has
+    /// the sale, or with no such message left.
+    async fn unapplied_charge(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<Option<UnappliedCharge>, UseCaseError>;
 }

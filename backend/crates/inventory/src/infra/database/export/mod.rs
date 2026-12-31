@@ -51,6 +51,7 @@ struct ProductRow {
     unit: String,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    residue_product_id: Option<Uuid>,
 }
 
 async fn products(
@@ -58,7 +59,7 @@ async fn products(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<ProductRow> = sqlx::query_as(
-        "SELECT id, name, category, subcategory, unit, created_at, deleted_at
+        "SELECT id, name, category, subcategory, unit, created_at, deleted_at, residue_product_id
          FROM inventory.products
          WHERE company_id = $1
          ORDER BY created_at, id",
@@ -75,6 +76,7 @@ async fn products(
         "Unidade",
         "Criado em",
         "Removido em",
+        "Id do produto do resíduo",
     ]);
     for row in rows {
         let category =
@@ -90,6 +92,9 @@ async fn products(
             CsvField::text(labels::unit(unit)),
             CsvField::date_time(row.created_at),
             row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+            row.residue_product_id
+                .map(CsvField::uuid)
+                .unwrap_or_default(),
         ]);
     }
     csv.finish(PRODUCTS).map_err(corrupt)
@@ -402,10 +407,13 @@ async fn grain_debt_actions(
         "SELECT a.id, a.kind, a.owner_id, a.product_id, a.harvest_id, a.from_harvest_id,
                 a.quantity, a.price_per_sack, a.due_on, a.reference_price_per_sack, a.reason,
                 a.movement_id, a.created_by, a.created_at, a.reversal_movement_id,
-                a.reversed_by, a.reversed_at, a.reversal_reason,
+                a.reversed_by, a.reversed_at,
+                COALESCE(a.reversal_reason, r.reason) AS reversal_reason,
                 p.category, p.subcategory, p.unit
          FROM inventory.grain_debt_actions a
          LEFT JOIN inventory.products p ON p.id = a.product_id AND p.company_id = a.company_id
+         LEFT JOIN inventory.movements r
+           ON r.id = a.reversal_movement_id AND r.company_id = a.company_id
          WHERE a.company_id = $1
          ORDER BY a.created_at, a.id",
     )
@@ -983,24 +991,31 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn exports_the_products_with_the_removed_ones_and_their_words(pool: PgPool) {
         let s = scenario(&pool).await;
+        sqlx::query("UPDATE inventory.products SET residue_product_id = $1 WHERE id = $2")
+            .bind(s.tarp)
+            .bind(s.soy)
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let files = export_company(&pool, s.company).await.unwrap();
 
         assert_eq!(
             file(&files, "estoque/produtos.csv"),
             csv(&[
-                "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em".to_string(),
-                format!("{};Soja;Grãos;Soja;kg;01/03/2026 09:00;", s.soy),
+                "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo"
+                    .to_string(),
+                format!("{};Soja;Grãos;Soja;kg;01/03/2026 09:00;;{}", s.soy, s.tarp),
                 format!(
-                    "{};Diesel S10;Combustíveis;Diesel S10;L;01/03/2026 09:01;",
+                    "{};Diesel S10;Combustíveis;Diesel S10;L;01/03/2026 09:01;;",
                     s.diesel
                 ),
                 format!(
                     "{};Parafuso 10mm;Peças e manutenção;Parafusos e fixadores;un;\
-                     01/03/2026 09:02;12/03/2026 12:30",
+                     01/03/2026 09:02;12/03/2026 12:30;",
                     s.bolt
                 ),
-                format!("{};'=Lona velha;Outros;;un;01/03/2026 09:03;", s.tarp),
+                format!("{};'=Lona velha;Outros;;un;01/03/2026 09:03;;", s.tarp),
             ])
         );
     }
@@ -1137,6 +1152,34 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn exports_the_companys_grain_below_zero_with_its_sign_and_no_value(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company = Uuid::now_v7();
+        let corn = seed
+            .product(
+                company,
+                "Milho",
+                ("grain", Some("corn"), "kilogram"),
+                "2026-03-01T12:00:00Z",
+                None,
+            )
+            .await;
+        seed.balance(company, corn, None, None, -1_500, 0).await;
+
+        let files = export_company(&pool, company).await.unwrap();
+
+        assert_eq!(
+            file(&files, "estoque/saldos.csv"),
+            csv(&[
+                "Id do produto;Id do dono;Id da safra;Unidade;Quantidade;Valor;Custo médio"
+                    .to_string(),
+                format!("{corn};;;kg;-1,5;;"),
+            ])
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn never_exports_another_company_data(pool: PgPool) {
         let s = scenario(&pool).await;
 
@@ -1265,7 +1308,7 @@ mod tests {
             [
                 (
                     "estoque/produtos.csv",
-                    "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em",
+                    "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo",
                 ),
                 (
                     "estoque/safras.csv",
@@ -1530,13 +1573,15 @@ mod tests {
 
         let files = export_company(&pool, company).await.unwrap();
 
-        let mut expected_products =
-            vec!["Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em".to_string()];
+        let mut expected_products = vec![
+            "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo"
+                .to_string(),
+        ];
         let mut expected_harvests =
             vec!["Id;Nome;Cultura;Tipo;Início;Fim;Criada em;Removida em".to_string()];
         for (index, (_, written)) in names.iter().enumerate() {
             expected_products.push(format!(
-                "{};{written};Outros;;un;01/03/2026 09:0{index};",
+                "{};{written};Outros;;un;01/03/2026 09:0{index};;",
                 products[index]
             ));
             let year = 2000 + index;
@@ -1819,6 +1864,34 @@ mod tests {
         .await
         .unwrap();
 
+        let charge_reversal = seed
+            .movement(MovementSeed {
+                company_id: company,
+                kind: "reversal",
+                origin: "reversal",
+                origin_id: Some(movements[0]),
+                reason: Some("+Preço digitado errado"),
+                occurred_at: "2026-03-05T12:00:00Z",
+                lines: vec![
+                    (company, soy, None, Some(harvest), 600_000, 0),
+                    (company, soy, Some(partner), Some(harvest), -600_000, 0),
+                ],
+                ..MovementSeed::default()
+            })
+            .await;
+        sqlx::query(
+            "UPDATE inventory.grain_debt_actions
+             SET reversal_movement_id = $2, reversed_by = $3,
+                 reversed_at = '2026-03-08T12:01:00Z'
+             WHERE id = $1",
+        )
+        .bind(charge_action)
+        .bind(charge_reversal)
+        .bind(reverser)
+        .execute(&pool)
+        .await
+        .unwrap();
+
         let files = export_company(&pool, company).await.unwrap();
         let foreign_files = export_company(&pool, other).await.unwrap();
 
@@ -1832,7 +1905,8 @@ mod tests {
                     .to_string(),
                 format!(
                     "{charge_action};Cobrada;{partner};{soy};{harvest};;kg;600;60,00;\
-                     10/04/2026;65,00;;{user};05/03/2026 09:01;{};;;;",
+                     10/04/2026;65,00;;{user};05/03/2026 09:01;{};{charge_reversal};\
+                     {reverser};08/03/2026 09:01;'+Preço digitado errado",
                     movements[0]
                 ),
                 format!(

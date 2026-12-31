@@ -23,13 +23,20 @@ describe("the resources of the batch 1 in the permission matrix", () => {
     expect(servesKind("partner_payment_account", "grain_merchant")).toBe(true);
   });
 
-  it.each(["board_price", "purchase", "withdrawal", "withholding_tax", "receiving_capacity", "harvest_closing"])(
+  it.each(["board_price", "purchase", "withholding_tax", "receiving_capacity", "harvest_closing"])(
     "serves %s to a grain merchant only",
     (resource) => {
       expect(servesKind(resource, "farm")).toBe(false);
       expect(servesKind(resource, "grain_merchant")).toBe(true);
     },
   );
+
+  it("offers a farm to see its withdrawals, but not to change their fee", () => {
+    const catalog = ["withdrawal:read", "withdrawal:update"];
+
+    expect(permissionsForKind(catalog, "farm")).toEqual(["withdrawal:read"]);
+    expect(permissionsForKind(catalog, "grain_merchant")).toEqual(catalog);
+  });
 
   it("writes the lines of a member's permissions with the action words of the matrix", () => {
     expect(

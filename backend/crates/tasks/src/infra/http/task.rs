@@ -14,13 +14,16 @@ use super::{
     TaskSituationData, TaskStatusData, TasksState, area_ref, bad_query, created_or, parsed,
     parsed_enum, present, references, sector_ref,
 };
+use crate::application::repositories::traits::task_repository::TaskNotice;
 use crate::application::usecases::labels::Labels;
 use crate::application::usecases::people::{ListPeopleRequest, PickablePerson};
 use crate::application::usecases::task::change_status::ChangeTaskStatusRequest;
 use crate::application::usecases::task::get::GetTaskRequest;
 use crate::application::usecases::task::list::ListTasksRequest;
 use crate::application::usecases::task::list_mine::ListMyTasksRequest;
+use crate::application::usecases::task::notice::GetTaskNoticeRequest;
 use crate::application::usecases::task::register::RegisterTaskRequest;
+use crate::application::usecases::task::seen::MarkTaskSeenRequest;
 use crate::application::usecases::task::summary::{SummarizeTasksRequest, TaskSummary};
 use crate::application::usecases::task::update::UpdateTaskRequest;
 use crate::enterprise::entities::task::Task;
@@ -53,7 +56,9 @@ pub struct UpdateTaskBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     notes: Option<Option<String>>,
-    area_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    area_id: Option<Option<Uuid>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>)]
     sector_id: Option<Option<Uuid>>,
@@ -99,6 +104,8 @@ pub struct TaskData {
     requester: PersonData,
     responsibles: Vec<ResponsibleData>,
     caller_is_responsible: bool,
+    /// Someone else gave the caller this open task and he hasn't opened it (`POST /tasks/{id}/seen`).
+    is_new: bool,
     priority: PriorityData,
     #[schema(required = true)]
     deadline: Option<NaiveDate>,
@@ -131,6 +138,7 @@ impl TaskData {
             requester: PersonData::new(task.requester_id(), labels),
             responsibles: ResponsibleData::of(task, labels),
             caller_is_responsible: labels.caller_is_responsible(task),
+            is_new: labels.is_new(task),
             priority: task.priority().into(),
             deadline: task.deadline(),
             status: task.status().into(),
@@ -192,6 +200,7 @@ pub struct TaskListQuery {
     status: Option<Vec<TaskStatusData>>,
     situation: Option<TaskSituationData>,
     area_id: Option<Uuid>,
+    without_area: Option<bool>,
     sector_id: Option<Uuid>,
     responsible_kind: Option<PersonKindData>,
     responsible_id: Option<Uuid>,
@@ -217,6 +226,7 @@ impl TaskListQuery {
                     .push(parsed_enum(&value)?),
                 "situation" => query.situation = Some(parsed_enum(&value)?),
                 "area_id" => query.area_id = Some(parsed(&value)?),
+                "without_area" => query.without_area = Some(parsed(&value)?),
                 "sector_id" => query.sector_id = Some(parsed(&value)?),
                 "responsible_kind" => query.responsible_kind = Some(parsed_enum(&value)?),
                 "responsible_id" => query.responsible_id = Some(parsed(&value)?),
@@ -240,6 +250,31 @@ pub struct MyTasksQuery {
     page: Option<u32>,
     #[param(minimum = 1, maximum = 100, example = 20)]
     per_page: Option<u32>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaskNoticeData {
+    new: i64,
+    due_today: i64,
+    overdue: i64,
+    /// Each task once, even when it is new and late.
+    total: i64,
+}
+
+impl From<TaskNotice> for TaskNoticeData {
+    fn from(notice: TaskNotice) -> Self {
+        Self {
+            new: notice.new,
+            due_today: notice.due_today,
+            overdue: notice.overdue,
+            total: notice.total,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaskNoticeBody {
+    data: TaskNoticeData,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -404,7 +439,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TaskListQuery),
     responses(
-        (status = 200, description = "The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `from` and `to` are on the created date; `search` is the number or a part of the title", body = TaskListBody),
+        (status = 200, description = "The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `without_area=true` keeps the tasks without an area; `from` and `to` are on the created date; `search` is the number or a part of the title", body = TaskListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `task:read` (`forbidden`)", body = ErrorBody),
@@ -434,6 +469,7 @@ pub async fn list(
                     .collect(),
                 situation: query.situation.map(Into::into),
                 area_id: query.area_id,
+                without_area: query.without_area.unwrap_or(false),
                 sector_id: query.sector_id,
                 responsible_id: query.responsible_id,
                 responsible_employee: query.responsible_kind == Some(PersonKindData::Employee),
@@ -494,13 +530,40 @@ pub async fn list_mine(
 
 #[utoipa::path(
     get,
+    path = "/tasks/mine/notice",
+    operation_id = "tasks_task_notice",
+    tag = "tasks",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "How many of the calling user's open tasks are new (someone else gave him the task and he hasn't opened it), due today, and overdue, with today in Brasília time; `total` counts each task once", body = TaskNoticeBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "An integration key has no tasks of its own (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn notice(
+    State(usecases): TasksState,
+    actor: Actor,
+) -> Result<Json<TaskNoticeBody>, UseCaseError> {
+    let response = usecases
+        .get_task_notice
+        .handle(&actor, GetTaskNoticeRequest)
+        .await?;
+    Ok(Json(TaskNoticeBody {
+        data: response.data.into(),
+    }))
+}
+
+#[utoipa::path(
+    get,
     path = "/tasks/summary",
     operation_id = "tasks_task_summary",
     tag = "tasks",
     security(("session" = []), ("integration_key" = [])),
     params(SummaryQuery),
     responses(
-        (status = 200, description = "The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline", body = TaskSummaryBody),
+        (status = 200, description = "The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name, the tasks without an area last, with `id` and `name` `null`), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline", body = TaskSummaryBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `task:read` (`forbidden`)", body = ErrorBody),
@@ -559,7 +622,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The task's id")),
     request_body(
         content = UpdateTaskBody,
-        description = "Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`; any other field answers 400; the status changes only through `POST /tasks/{id}/status`"
+        description = "Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`, and is refused on `area_id`; any other field answers 400; the status changes only through `POST /tasks/{id}/status`"
     ),
     responses(
         (status = 200, description = "The task with the changes", body = TaskBody),
@@ -568,7 +631,7 @@ pub async fn get(
         (status = 403, description = "Missing `task:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such task in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The task was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed area, or a sector not active in the area", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed or `null` area, or a sector not active in the area", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -641,6 +704,34 @@ pub async fn change_status(
         )
         .await?;
     Ok(Json(TaskBody::new(&response.data, &response.labels)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tasks/{id}/seen",
+    operation_id = "tasks_task_seen",
+    tag = "tasks",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The task's id")),
+    responses(
+        (status = 204, description = "The task is no longer new to the calling user; nothing changes when it wasn't, or when he isn't responsible for it"),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Without `task:read`, a task he isn't responsible for, or one that doesn't exist (`forbidden`); an integration key", body = ErrorBody),
+        (status = 404, description = "With `task:read`, no such task in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn seen(
+    State(usecases): TasksState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<StatusCode, UseCaseError> {
+    usecases
+        .mark_task_seen
+        .handle(&actor, MarkTaskSeenRequest { id })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Default, Deserialize, IntoParams)]

@@ -143,7 +143,7 @@ export function ReopenHarvestClosingDialog({
             Você poderá fechar a safra de novo, com os números de então. A sobra já lançada entra no resultado do novo
             fechamento; só as cargas recusadas depois formam sobra nova.
           </li>
-          <li>Compras, vendas, retiradas e tickets continuam sendo aceitos, como antes.</li>
+          <li>Compras e retiradas digitadas à mão voltam a ser aceitas. Vendas e tickets da balança continuam como antes.</li>
         </ul>
         <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
           {refusal ? (

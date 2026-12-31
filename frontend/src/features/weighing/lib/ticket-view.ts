@@ -1,10 +1,11 @@
+import { closedMonthText } from "@/lib/month";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { kgDecimalToGrams } from "@/lib/units";
 
-import { MONTH_REOPENED } from "./closed-month";
+import { MONTH_REOPENED, PERIOD_CLOSED } from "./closed-month";
 import { isManualTicket } from "./manual-ticket";
 import type { Ticket, TicketParticipant } from "../api/tickets";
-import { IN_STOCK_STATUSES, type PartnerType } from "./labels";
+import { IN_STOCK_STATUSES, missingStockText, type PartnerType } from "./labels";
 
 export type RejectionFix = "product" | "producer" | "correct" | "manual" | null;
 
@@ -18,27 +19,27 @@ export type RejectionCause = {
 const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
   insufficient_stock: {
     text: "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.",
-    short: "recusado pela regra antiga de saldo; relance o ticket.",
+    short: "o saldo do parceiro não podia ficar negativo (regra antiga).",
     fix: null,
   },
   product_not_found: {
     text: "O produto vinculado não existe mais no estoque. Vincule o código da balança a outro produto e relance o ticket.",
-    short: "o produto vinculado não existe mais no estoque.",
+    short: "o produto vinculado não existia mais no estoque.",
     fix: "product",
   },
   product_unit_not_kilogram: {
     text: "O produto vinculado não é medido em quilos, e a balança pesa em quilos. Vincule o código a um produto em quilos e relance o ticket.",
-    short: "o produto vinculado não é medido em quilos, e a balança pesa em quilos.",
+    short: "o produto vinculado não era medido em quilos, e a balança pesa em quilos.",
     fix: "product",
   },
   owner_not_found: {
     text: "O produtor vinculado não existe mais no sistema. Vincule o código do produtor a outro parceiro e relance o ticket.",
-    short: "o produtor vinculado não existe mais no sistema.",
+    short: "o produtor vinculado não existia mais no sistema.",
     fix: "producer",
   },
   harvest_not_found: {
     text: "A safra escolhida para o ticket não existe mais. Relance o ticket e escolha outra safra.",
-    short: "a safra escolhida para o ticket não existe mais.",
+    short: "a safra escolhida para o ticket não existia mais.",
     fix: null,
   },
   period_closed: {
@@ -64,8 +65,8 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
 };
 
 const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
-  text: "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.",
-  short: "o estoque da companhia não tem essa quantidade.",
+  text: "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, escolha no fechamento da safra: sobra técnica ou a entrada que faltou lançar.",
+  short: "o estoque da companhia não tinha essa quantidade.",
   fix: null,
 };
 
@@ -77,28 +78,18 @@ const MANUAL_REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> 
   },
   product_not_found: {
     text: "O produto do ticket não existe mais no estoque. Corrija o ticket, escolha outro produto e relance.",
-    short: "o produto do ticket não existe mais no estoque.",
+    short: "o produto do ticket não existia mais no estoque.",
     fix: "manual",
   },
   product_unit_not_kilogram: {
     text: "O produto do ticket não é medido em quilos. Corrija o ticket, escolha um produto em quilos e relance.",
-    short: "o produto do ticket não é medido em quilos.",
+    short: "o produto do ticket não era medido em quilos.",
     fix: "manual",
   },
   owner_not_found: {
     text: "O produtor do ticket não existe mais no sistema. Corrija o ticket, escolha outro produtor e relance.",
-    short: "o produtor do ticket não existe mais no sistema.",
+    short: "o produtor do ticket não existia mais no sistema.",
     fix: "manual",
-  },
-  awaiting_approval: {
-    text: "Este ticket manual espera a aprovação de um responsável. Por enquanto, ele não pode ser aprovado nem relançado.",
-    short: "o ticket espera a aprovação de um responsável.",
-    fix: null,
-  },
-  approval_refused: {
-    text: "Um responsável recusou este ticket manual. Por enquanto, ele não pode ser aprovado nem relançado.",
-    short: "um responsável recusou o ticket.",
-    fix: null,
   },
 };
 
@@ -106,10 +97,8 @@ const UNKNOWN_REJECTION =
   "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema.";
 
 const REVERSAL_REJECTIONS: Readonly<Record<string, string>> = {
-  insufficient_stock:
-    "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo.",
-  period_closed:
-    "O mês deste lançamento está fechado no financeiro. Peça a um dono para reabrir o mês e tente de novo.",
+  [PERIOD_CLOSED]:
+    "O mês deste lançamento estava fechado no financeiro. Se já foi reaberto, tente de novo.",
   product_not_found: "O produto deste ticket não existe mais no estoque.",
   movement_not_found: "O estoque não achou o movimento deste ticket. Avise quem cuida do sistema.",
   title_has_settlements:
@@ -135,7 +124,20 @@ export function rejectionCause(
   return { text: UNKNOWN_REJECTION, short: null, fix: null, code };
 }
 
-export function reversalRejection(code: string): { text: string; code: string | null } {
+export function reversalRejection(
+  code: string,
+  closedMonth: string | null = null,
+  canRegister = true,
+): { text: string; code: string | null } {
+  if (code === "insufficient_stock") {
+    return {
+      text: `O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. ${missingStockText(canRegister)}`,
+      code: null,
+    };
+  }
+  if (code === PERIOD_CLOSED && closedMonth) {
+    return { text: `${closedMonthText(closedMonth)} Depois, tente de novo.`, code: null };
+  }
   const known = Object.hasOwn(REVERSAL_REJECTIONS, code) ? REVERSAL_REJECTIONS[code] : undefined;
   return known ? { text: known, code: null } : { text: UNKNOWN_REVERSAL_REJECTION, code };
 }
@@ -184,6 +186,10 @@ export function decimalWithComma(value: string | null): string | null {
 
 export function discountsTotal(ticket: Pick<Ticket, "discounts">): number {
   return ticket.discounts.reduce((sum, discount) => sum + (kgDecimalToGrams(discount.weight_kg) ?? 0), 0);
+}
+
+export function hasNoDiscount(ticket: Pick<Ticket, "discounts">): boolean {
+  return discountsTotal(ticket) === 0;
 }
 
 export const SENT_BEFORE_RULE = "Lançado pelo peso líquido (regra anterior).";

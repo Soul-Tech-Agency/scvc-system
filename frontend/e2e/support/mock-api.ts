@@ -40,6 +40,7 @@ const notFound: Reply = { status: 404, body: errorBody("not_found", "Registro nÃ
 const noticeLists: Handlers = {
   "GET /contracts/notices": () => notFound,
   "GET /movements/changes": () => notFound,
+  "GET /payment-account-changes": () => notFound,
   "GET /time-sheets/notices": () => notFound,
 };
 
@@ -77,6 +78,22 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
   });
   return calls;
 }
+
+const emptyList: Handler = () => ({
+  status: 200,
+  body: { data: [], meta: { page: 1, per_page: 1, total: 0, totals: { open_amount: 0, overdue_amount: 0 } } },
+});
+
+export const nothingOpen: Handlers = {
+  "GET /stock-balances": emptyList,
+  "GET /purchases": emptyList,
+  "GET /sales": emptyList,
+  "GET /withdrawals": emptyList,
+  "GET /titles": emptyList,
+  "GET /contracts": emptyList,
+  "GET /service-contracts": emptyList,
+  "GET /partner-contracts": emptyList,
+};
 
 export const owner = aCompany({ id: "c1" });
 export const farm = aCompany({

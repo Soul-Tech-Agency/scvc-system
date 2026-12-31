@@ -18,7 +18,7 @@ use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
 };
-use crate::enterprise::entities::commission::{CommissionMark, paid_shares};
+use crate::enterprise::entities::commission::{CommissionMark, paid_shares, settled_of_live};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
@@ -276,7 +276,7 @@ impl RegisterSettlementUseCase {
             .await?;
         let paid = paid_shares(
             &commissions,
-            &HashMap::from([(brokerage_id, title.settled())]),
+            &HashMap::from([(brokerage_id, settled_of_live(title, &commissions))]),
             &marked,
         );
         let mut marks: Vec<CommissionMark> = Vec::new();

@@ -23,8 +23,8 @@ export const PARTNER_PAGE_LABELS = {
 
 export function PartnerSectionNav({ partnerId, current }: { partnerId: string; current?: "position" }) {
   const canReadAccounts = useCan("partner_payment_account:read");
-  const canReadWithholdings = useCan("withholding_tax:read");
   const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
+  const canReadWithholdings = useCan("withholding_tax:read") && isGrainMerchant;
   const canReadPosition = useCan(SHAREHOLDER_ACCOUNT_READ) && isGrainMerchant;
   const onPosition = current === "position";
   const isShareholder = useIsShareholder(partnerId, { enabled: canReadPosition && !onPosition });

@@ -35,3 +35,10 @@ export const thirdPartySchema = z.object({ reason: reasonSchema });
 
 export type ThirdPartyInput = z.input<typeof thirdPartySchema>;
 export type ThirdPartyValues = z.output<typeof thirdPartySchema>;
+
+export const UNDO_REASON_REQUIRED = "Escreva por que o lançamento está sendo desfeito.";
+
+export const undoReasonSchema = z.object({ reason: z.string().trim().min(1, UNDO_REASON_REQUIRED) });
+
+export type UndoReasonInput = z.input<typeof undoReasonSchema>;
+export type UndoReasonValues = z.output<typeof undoReasonSchema>;

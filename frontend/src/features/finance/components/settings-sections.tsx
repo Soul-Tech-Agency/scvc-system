@@ -55,7 +55,7 @@ export const SETTINGS_SECTION_TEXTS = {
   producerHelp: "Quantos dias úteis a companhia leva para pagar o produtor.",
   shortfall: "Prazo da cobrança de isenção",
   shortfallHelp:
-    "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação.",
+    "Proposto como vencimento quando o financeiro aprova uma taxa de secagem e limpeza a cobrar (isenção excedida). Em branco, vence no dia da aprovação.",
   clearHelp: "Deixe em branco para limpar.",
   termsNote:
     "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas.",

@@ -7,12 +7,13 @@ use uuid::Uuid;
 use super::corrupt;
 use crate::application::repositories::traits::brokerage_repository::BrokerageRepository;
 use crate::enterprise::entities::brokerage::{Brokerage, BrokerageRecord};
+use crate::enterprise::value_objects::broker_leftover::BrokerLeftover;
 use crate::enterprise::value_objects::commission_rate::{CommissionRate, CommissionRateKind};
 
 macro_rules! select_brokerages {
     () => {
         "SELECT id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at,
-                created_at, on_net
+                created_at, on_net, leftover
          FROM finance.brokerages"
     };
 }
@@ -29,6 +30,7 @@ pub(super) struct BrokerageRow {
     ended_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     on_net: bool,
+    leftover: Option<String>,
 }
 
 pub(super) fn rate_of(kind: &str, value: i64) -> Result<CommissionRate, RepositoryError> {
@@ -48,6 +50,10 @@ impl BrokerageRow {
             ended_at: self.ended_at,
             created_at: self.created_at,
             on_net: self.on_net,
+            leftover: self
+                .leftover
+                .map(|leftover| leftover.parse::<BrokerLeftover>().map_err(corrupt))
+                .transpose()?,
         }))
     }
 }

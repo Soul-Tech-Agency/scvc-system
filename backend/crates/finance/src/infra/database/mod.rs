@@ -10,6 +10,9 @@ pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
 pub mod competence;
+#[cfg(test)]
+mod contract_advance_tests;
+mod contract_advances;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_print;
@@ -193,6 +196,8 @@ fn conflict(table: &str) -> RepositoryError {
 #[cfg(test)]
 mod account_opening_tests;
 #[cfg(test)]
+mod broker_load_back_tests;
+#[cfg(test)]
 mod card_account_migration_tests;
 #[cfg(test)]
 mod card_bill_explain_tests;
@@ -258,6 +263,8 @@ mod partner_open_items_tests;
 mod payable_payment_tests;
 #[cfg(test)]
 mod period_lock_tests;
+#[cfg(test)]
+mod purchase_balance_tests;
 #[cfg(test)]
 mod purchase_request_expense_tests;
 #[cfg(test)]

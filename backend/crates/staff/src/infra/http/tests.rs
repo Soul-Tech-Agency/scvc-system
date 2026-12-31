@@ -4,18 +4,25 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
-use shared_kernel::{Actor, Caller, CallerKind};
+use shared_kernel::{Actor, AssistantReach, Caller, CallerKind};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::*;
+
+mod absence;
+mod time_clock;
+mod work_schedule;
+use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
+use crate::application::ports::fakes::time_clock_limits::FakeTimeClockLimits;
 use crate::application::ports::finance_directory::{
     DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
 };
 use crate::application::usecases::fixtures::{World, at, date, days_ago};
-use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
+use crate::enterprise::entities::time_punch::{RoleChoice, TimePunch, TimePunchRecord};
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::pairing::PunchRole;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 use crate::infra::database::testing::{action, actions, migrate};
 
@@ -80,6 +87,8 @@ fn router(
         memberships,
         companies,
         Arc::new(UnwiredFinanceDirectory),
+        Arc::new(FakeCostCenterDirectory::default()),
+        Arc::new(FakeTimeClockLimits::default()),
     )
 }
 
@@ -87,6 +96,7 @@ enum As {
     Owner,
     Member(&'static [&'static str]),
     Key(&'static [&'static str]),
+    Assistant(&'static [&'static str]),
     User(Uuid),
     Stranger,
 }
@@ -151,6 +161,22 @@ impl Api {
                     Actor::user(None, user_id, company_id, false, granted(permissions)),
                 )
             }
+            As::Assistant(permissions) => {
+                let (user_id, connection_id) = (self.world.manager_user, Uuid::now_v7());
+                (
+                    Caller::new(None, CallerKind::User(user_id))
+                        .with_assistant_connection(connection_id),
+                    Actor::assistant(
+                        None,
+                        user_id,
+                        company_id,
+                        false,
+                        granted(permissions),
+                        AssistantReach::Member,
+                        connection_id,
+                    ),
+                )
+            }
             As::Key(permissions) => {
                 let key_id = Uuid::now_v7();
                 (
@@ -183,6 +209,15 @@ impl Api {
     }
 
     async fn store_punch(&self, employee_id: Uuid, moment: chrono::DateTime<Utc>) -> Uuid {
+        self.store_punch_choosing(employee_id, moment, None).await
+    }
+
+    async fn store_punch_choosing(
+        &self,
+        employee_id: Uuid,
+        moment: chrono::DateTime<Utc>,
+        role: Option<PunchRole>,
+    ) -> Uuid {
         let punch = TimePunch::restore(TimePunchRecord {
             id: Uuid::now_v7(),
             company_id: self.world.company_id,
@@ -190,7 +225,7 @@ impl Api {
             punched_at: moment,
             origin: PunchOrigin::Employee,
             disregarded: false,
-            choice: None,
+            choice: role.map(|role| RoleChoice { role, check: None }),
             version: 1,
             created_at: moment,
         })
@@ -519,6 +554,11 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
 async fn the_employee_sees_his_own_record_and_nobody_elses(pool: PgPool) {
     let api = api(&pool).await;
     let jose = As::User(api.world.jose_user);
+    sqlx::query("UPDATE staff.employees SET notes = 'Turno da noite' WHERE id = $1")
+        .bind(api.world.jose.id())
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let (status, own) = api.call(jose, Method::GET, "/employees/me", None).await;
     let (other, _) = api
@@ -550,6 +590,7 @@ async fn the_employee_sees_his_own_record_and_nobody_elses(pool: PgPool) {
     assert_eq!(own["data"]["id"], json!(api.world.jose.id()));
     assert_eq!(own["data"]["partner_name"], "José da Silva");
     assert_eq!(own["data"]["job_title"], "Operador de secador");
+    assert_eq!(own["data"].get("notes"), Some(&Value::Null));
     assert_eq!(other, StatusCode::NOT_FOUND);
     assert_eq!(listing, StatusCode::FORBIDDEN);
     assert_eq!(key, StatusCode::NOT_FOUND);
@@ -876,10 +917,64 @@ async fn the_employee_punches_and_reads_his_punches_and_sheet(pool: PgPool) {
     assert_eq!(sheet["data"]["company_name"], "Cerealista Magno");
     assert_eq!(sheet["data"]["employee_document"], "52998224725");
     assert_eq!(sheet["data"]["days_with_punches"], 1);
-    assert_eq!(sheet["data"]["roles_to_check_refuse"], json!(false));
+    assert_eq!(sheet["data"]["roles_to_check_refuse"], json!(true));
     assert_eq!(manager_status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(forbidden, StatusCode::NOT_FOUND);
     assert_eq!(actions(&pool, "staff.time_punch.register").await.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_picked_role_holds_the_month_until_it_is_checked_even_of_a_former_employee(pool: PgPool) {
+    let api = api(&pool).await;
+    let day = last_month().first_day() + Duration::days(9);
+    let (jose, maria) = (api.world.jose.id(), api.world.maria.id());
+    let (left, former) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{maria}/terminate"),
+            Some(json!({ "terminated_on": day })),
+        )
+        .await;
+    assert_eq!(left, StatusCode::OK, "{former}");
+
+    for (closed_before, employee) in [jose, maria].into_iter().enumerate() {
+        let picked = api
+            .store_punch_choosing(employee, at(day, "07:00"), Some(PunchRole::Entrada))
+            .await;
+        api.store_punch(employee, at(day, "11:00")).await;
+        let uri = format!(
+            "/employees/{employee}/time-sheets/{}/close",
+            last_month().label()
+        );
+        let close = async || {
+            api.call(
+                As::Member(&["time_punch:update"]),
+                Method::POST,
+                &uri,
+                Some(json!({ "signed_on": days_ago(0), "confirm_roles_to_check": true })),
+            )
+            .await
+        };
+
+        let (refused, error) = close().await;
+        let closings = actions(&pool, "staff.time_sheet_closing.register").await;
+        let (checked, punch) = api
+            .call(
+                As::Member(&["time_punch:update"]),
+                Method::POST,
+                &format!("/time-punches/{picked}/check-role"),
+                Some(json!({ "accept": true })),
+            )
+            .await;
+        let (closed, closing) = close().await;
+
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["error"]["code"], "roles_to_check_unconfirmed");
+        assert_eq!(closings.len(), closed_before);
+        assert_eq!(checked, StatusCode::OK, "{punch}");
+        assert_eq!(closed, StatusCode::OK, "{closing}");
+        assert_eq!(closing["data"]["month"], last_month().label());
+    }
 }
 
 #[sqlx::test(migrations = false)]
@@ -1301,6 +1396,7 @@ async fn the_notices_answer_who_reads_and_edits_the_punches(pool: PgPool) {
     assert_eq!(view["data"]["incomplete"][0]["employee_id"], json!(jose));
     assert_eq!(view["data"]["own_adjustments"], json!([]));
     assert_eq!(view["data"]["own_closings"], json!([]));
+    assert_eq!(view["data"]["own_expected_changes"], json!([]));
     assert_eq!(reader, StatusCode::FORBIDDEN);
 }
 
@@ -1325,6 +1421,11 @@ async fn the_employee_never_adjusts_closes_or_reopens_not_even_his_own(pool: PgP
             Method::POST,
             format!("/time-punches/{punch}/disregard"),
             json!({ "reason": "Duplicada" }),
+        ),
+        (
+            Method::POST,
+            format!("/time-punches/{punch}/check-role"),
+            json!({ "accept": true }),
         ),
         (
             Method::POST,
@@ -1592,13 +1693,13 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 27);
+    assert_eq!(ids.len(), 36);
 }
 
 #[test]
 fn always_present_nullable_fields_are_required_and_nullable() {
     let spec = spec();
-    let expected: [(&str, &[&str]); 5] = [
+    let expected: [(&str, &[&str]); 9] = [
         (
             "EmployeeData",
             &[
@@ -1613,6 +1714,7 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "user_rehired",
                 "notes",
                 "expected_to_punch",
+                "cost_center_id",
                 "deleted_at",
             ],
         ),
@@ -1626,8 +1728,21 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "employee_name",
                 "employee_document",
                 "closing",
+                "totals",
             ],
         ),
+        (
+            "SheetDayData",
+            &[
+                "expected_minutes",
+                "difference_minutes",
+                "situation",
+                "absence_id",
+            ],
+        ),
+        ("SheetTotalsData", &["hours"]),
+        ("DayEmployeeData", &["employee_name", "situation"]),
+        ("OwnExpectedChangeData", &["user_name", "ends_on"]),
         (
             "ClosingData",
             &[
@@ -1670,6 +1785,10 @@ fn own_routes_adjustments_and_closings_need_a_session() {
         ("/time-punches/{id}/check-role", "post"),
         ("/employees/{id}/time-sheets/{month}/close", "post"),
         ("/employees/{id}/time-sheets/{month}/reopen", "post"),
+        ("/employees/{id}/work-schedules/{starts_on}", "put"),
+        ("/employees/{id}/work-schedules/{starts_on}", "delete"),
+        ("/employees/{id}/absences", "post"),
+        ("/absences/{id}", "delete"),
         ("/employees/{id}/purge", "post"),
     ] {
         assert_eq!(
@@ -1680,6 +1799,8 @@ fn own_routes_adjustments_and_closings_need_a_session() {
     }
 }
 
+const SECTOR: Uuid = Uuid::from_u128(0x5ec7);
+
 async fn salary_api(pool: &PgPool) -> Api {
     let mut api = api(pool).await;
     api.router = router_with_finance(
@@ -1688,6 +1809,11 @@ async fn salary_api(pool: &PgPool) -> Api {
         Arc::new(api.world.memberships()),
         Arc::new(api.world.companies()),
         Arc::new(api.world.finance()),
+        Arc::new(FakeCostCenterDirectory(vec![(
+            api.world.company_id,
+            SECTOR,
+        )])),
+        Arc::new(FakeTimeClockLimits::default()),
     );
     api
 }
@@ -1958,6 +2084,27 @@ async fn the_choice_of_showing_without_punches_is_set_and_cleared(pool: PgPool) 
     );
     assert_eq!(kept["data"]["expected_to_punch"], true);
     assert_eq!(cleared["data"]["expected_to_punch"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_sector_is_set_kept_and_cleared_and_an_unknown_one_is_404(pool: PgPool) {
+    let api = salary_api(&pool).await;
+    let path = format!("/employees/{}", api.world.antonio.id());
+    let patch = async |body: Value| api.owner(Method::PATCH, &path, Some(body)).await;
+
+    let (_, before) = api.owner(Method::GET, &path, None).await;
+    let (status, chosen) = patch(json!({ "cost_center_id": SECTOR })).await;
+    let (_, kept) = patch(json!({ "job_title": "Colheita" })).await;
+    let (unknown, body) = patch(json!({ "cost_center_id": Uuid::now_v7() })).await;
+    let (_, cleared) = patch(json!({ "cost_center_id": null })).await;
+
+    assert_eq!(before["data"]["cost_center_id"], Value::Null);
+    assert_eq!(status, StatusCode::OK, "{chosen}");
+    assert_eq!(chosen["data"]["cost_center_id"], json!(SECTOR));
+    assert_eq!(kept["data"]["cost_center_id"], json!(SECTOR));
+    assert_eq!(unknown, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "not_found");
+    assert_eq!(cleared["data"]["cost_center_id"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]
@@ -2579,6 +2726,8 @@ async fn the_preview_with_a_partner_shows_the_salary_already_paid(pool: PgPool) 
             api.world.carlos_partner,
             reference.first_day(),
         )),
+        Arc::new(FakeCostCenterDirectory::default()),
+        Arc::new(FakeTimeClockLimits::default()),
     );
 
     let (status, preview) = api

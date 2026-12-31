@@ -75,7 +75,7 @@ The order is the API's. A cost shown as zero is "R$ 0,00" (a product entered wit
 |---|---|
 | Loading | the breadcrumb and the title, then a skeleton for the total and 4 rows |
 | Loaded | as in the layout |
-| Empty (no supplies used) | `Empty` with icon `Receipt`, title "Nenhum insumo usado nesta safra", text "Quando você registrar uma saída ou uma perda de insumo dizendo que foi usado nesta safra, o custo aparece aqui.", button "Registrar uso" (only with `stock_entry_exit:create`) |
+| Empty (no supplies used) | `Empty` with icon `Receipt`, title "Nenhum insumo usado nesta safra", text "Quando você registrar uma saída ou uma perda de insumo dizendo que foi usado nesta safra, o custo aparece aqui.", button "Registrar uso" (only with `stock_entry_exit:create`). On a farm, where defensivo and fertilizante leave only by an application, the text is "Quando você registrar uma aplicação no talhão, ou uma saída ou perda de outro insumo dizendo que foi usado nesta safra, o custo aparece aqui." and, with `field_application:create`, `field:read` and `product:read` (what its form needs), the button is "Registrar aplicação" (`outline`, `/lavoura/aplicacoes/nova`); "Registrar uso" stays in the header |
 | Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para safras" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |

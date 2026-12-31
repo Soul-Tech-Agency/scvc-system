@@ -22,11 +22,11 @@ export function ConflictAlert({ message, onRefresh }: { message: string; onRefre
   );
 }
 
-export function ReadOnlyNotice() {
+export function ReadOnlyNotice({ text = READ_ONLY_TEXT }: { text?: string }) {
   return (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />
-      <AlertDescription>{READ_ONLY_TEXT}</AlertDescription>
+      <AlertDescription>{text}</AlertDescription>
     </Alert>
   );
 }

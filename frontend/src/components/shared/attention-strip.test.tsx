@@ -41,6 +41,12 @@ describe("AttentionStrip", () => {
     expect(show).toHaveBeenCalledOnce();
   });
 
+  it("leaves no empty space for a line without actions", () => {
+    render(<AttentionStrip title="Tarefas que precisam de você" lines={[{ id: "new", text: "1 tarefa nova para você", actions: null }]} />);
+
+    expect(screen.getByRole("listitem").children).toHaveLength(1);
+  });
+
   it("is not drawn when no case needs a person", () => {
     const { container } = render(<AttentionStrip title="Compras que precisam de você" lines={[]} />);
 

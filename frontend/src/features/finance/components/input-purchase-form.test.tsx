@@ -153,6 +153,9 @@ describe("InputPurchaseFormPage", () => {
     renderPage(<InputPurchaseFormPage />, { membership: restrictedTo("input_purchase:create") });
     expect(screen.getByRole("radio", { name: "Na mesma nota" })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "De uma transportadora" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Para frete de transportadora, peça a um dono «Fretes: Criar»\.$/),
+    ).toBeInTheDocument();
   });
 
   it("registers a purchase already paid from an account", async () => {

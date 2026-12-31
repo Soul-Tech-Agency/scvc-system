@@ -11,7 +11,14 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate } from "@/lib/formatters";
 
 import type { Contract, ContractBrokerage } from "../api/contracts";
-import { COMMISSIONS_NO_PERMISSION, NO_DATE_BADGE, deliveryCommissionText, rateText } from "../lib/brokerage";
+import {
+  COMMISSIONS_NO_PERMISSION,
+  FIXED_PAID,
+  FIXED_PAID_UNKNOWN,
+  NO_DATE_BADGE,
+  deliveryCommissionText,
+  rateText,
+} from "../lib/brokerage";
 import { NOT_BY_VALUE_TEXT } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { contractCommissionsPath, partnerPath, titleHref } from "../lib/paths";
@@ -33,9 +40,9 @@ export const BROKERAGE_SECTION_TEXTS = {
   noPayableYet: "Ainda não há: ela nasce quando houver uma comissão ganha.",
   noPayableNoDate: "Ainda não há: ela nasce quando você definir a data.",
   seeCommissions: "Ver as comissões deste contrato",
-  paid: "A conta do corretor já tem pagamento. Se o corretor, o valor ou a data mudarem, a mudança vale só para as entregas daqui em diante.",
+  paid: "A conta do corretor já tem pagamento. Se o corretor, o valor ou a data mudarem, a mudança vale só para as cargas com data a partir de hoje.",
   unknownPaid:
-    "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as entregas daqui em diante.",
+    "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as cargas com data a partir de hoje.",
 };
 
 export const DELIVERY_COMMISSION_LABEL = "Comissão do corretor";
@@ -114,12 +121,17 @@ export function BrokerageSection({
     </span>
   );
 
+  const fixed = brokerage.rate.kind === "fixed";
   const paidLine = canReadCommissions
     ? brokerage.title_has_settlements
-      ? BROKERAGE_SECTION_TEXTS.paid
+      ? fixed
+        ? FIXED_PAID
+        : BROKERAGE_SECTION_TEXTS.paid
       : null
     : canUpdate
-      ? BROKERAGE_SECTION_TEXTS.unknownPaid
+      ? fixed
+        ? FIXED_PAID_UNKNOWN
+        : BROKERAGE_SECTION_TEXTS.unknownPaid
       : null;
 
   return (

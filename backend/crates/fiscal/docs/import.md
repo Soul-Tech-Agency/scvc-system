@@ -55,6 +55,14 @@ The upload and the zip job store an object before its row. When the save answers
 | typed fields | any | `ignored: ["fields"]` |
 | `operation` + `operation_id` | no link | applied with `invoice_has_title`; a refusal restores nothing |
 
+## The account from the duplicatas
+
+Importing or linking a note never creates an account. On the page of a received note whose XML has duplicatas, a person may start one already filled in, "Criar conta a pagar a partir das duplicatas" ("a receber" when the company is the note's issuer). Nothing is saved before the confirmation; then the note has one account, with one installment per duplicata, and confirming again answers that same account.
+
+- **Who:** the owner, or whoever has both `title:create` and `invoice:read`, a member or an integration key. Not the assistant: the two operations are `closed` to it.
+- **Before:** the note is not an entry one (`tpNF` 0: its issuer's purchase, be it the company or a customer) nor one of a sale for future delivery (backlog #109), its other side is a registered partner, it is linked to no operation, and the months of the note and of the installments are open. The routes (`GET /fiscal-notes/{invoice_id}/title-draft` and `POST /titles/from-fiscal-note`), the refusals and the warnings are `finance`'s, in `crates/finance/docs/titles-from-fiscal-notes.md`; it reads the note through `find_note_for_title` and `find_note_reading` (`docs/integration.md`).
+- **After:** `title` in `GET /invoices/{id}` is that account, and linking the note to an operation answers 422 `invoice_has_title` while the account lives.
+
 ## Jobs (bodies here, scheduled by `app`)
 
 - `expand_invoice_import_zips`: opens staged zips under the Amendment 1 M4 caps, one per run, fewest failed attempts first (`expand_attempts`), so a failing zip never blocks other zips of any company. A failed expansion releases the objects it stored that have no row (see Stored objects), counts an attempt and tries the next candidate (up to 3 per run); after 5 attempts the zip is refused `zip_invalid` and its object released (SEC-M2).

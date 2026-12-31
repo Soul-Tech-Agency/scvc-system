@@ -17,6 +17,7 @@ use crate::application::usecases::require_system;
 use crate::enterprise::entities::ticket::RemovalChange;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
+use crate::enterprise::value_objects::residue::ResidueAnswer;
 use crate::enterprise::value_objects::scale_review::ScaleChangeStatus;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,7 @@ pub enum StockResult {
         movement_id: Uuid,
         negative_balance: Option<NegativeBalance>,
         harvest: Option<Option<Uuid>>,
+        residue: Option<ResidueAnswer>,
     },
     Rejected {
         code: String,
@@ -48,6 +50,8 @@ pub struct ApplyStockResultRequest {
 
 pub struct ApplyStockResultResponse {
     pub data: Option<Ticket>,
+    /// The entry of residue the ticket had when the answer came.
+    pub residue_movement_id: Option<Uuid>,
 }
 
 pub struct ApplyStockResultUseCase {
@@ -82,9 +86,13 @@ impl ApplyStockResultUseCase {
             .await?
         else {
             self.ticket_repository.answer(&request.inbox, None).await?;
-            return Ok(ApplyStockResultResponse { data: None });
+            return Ok(ApplyStockResultResponse {
+                data: None,
+                residue_movement_id: None,
+            });
         };
         let before = stock_json(&ticket);
+        let residue_movement_id = ticket.stock().residue_movement_id();
         let changed = match &request.result {
             StockResult::Posted {
                 movement_id,
@@ -94,7 +102,14 @@ impl ApplyStockResultUseCase {
                 movement_id,
                 negative_balance,
                 harvest,
-            } => ticket.record_posted_in(*movement_id, *negative_balance, *harvest),
+                residue,
+            } => {
+                let posted = ticket.record_posted_in(*movement_id, *negative_balance, *harvest);
+                if posted {
+                    ticket.record_residue(*residue);
+                }
+                posted
+            }
             StockResult::Rejected { code } => ticket.record_rejected(code),
             StockResult::Reversed => ticket.record_reversed(),
             StockResult::ReversalRejected { code, title_id } => {
@@ -103,7 +118,10 @@ impl ApplyStockResultUseCase {
         };
         if !changed {
             self.ticket_repository.answer(&request.inbox, None).await?;
-            return Ok(ApplyStockResultResponse { data: None });
+            return Ok(ApplyStockResultResponse {
+                data: None,
+                residue_movement_id,
+            });
         }
 
         let action = ActionPerformed::new(
@@ -229,6 +247,7 @@ impl ApplyStockResultUseCase {
 
         Ok(ApplyStockResultResponse {
             data: applied.then_some(ticket),
+            residue_movement_id,
         })
     }
 }
@@ -253,6 +272,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{World, inbox, owner, system};
+    use crate::enterprise::value_objects::residue::TicketResidue;
     use crate::enterprise::value_objects::scale_review::{
         RemovalEventKind, ReviewReason, ScaleRemovalStatus,
     };
@@ -502,6 +522,66 @@ mod tests {
         assert!(ignored.is_none());
         assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
         assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_undo_answered_without_the_residue_still_undoes_and_names_the_entry_left_behind() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let residue = TicketResidue::new(Uuid::now_v7(), Uuid::now_v7(), 600_000).unwrap();
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_residue(Some(ResidueAnswer::Recorded(residue)));
+            ticket.revert().unwrap();
+        });
+
+        let response = usecase(&world)
+            .handle(
+                &system(world.company_id),
+                ApplyStockResultRequest {
+                    ticket_id: ticket.id(),
+                    result: StockResult::Reversed,
+                    inbox: inbox("weighing.TicketStockReversed"),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.residue_movement_id, Some(residue.movement_id()));
+        let undone = response.data.unwrap();
+        assert_eq!(undone.stock().status(), StockStatus::Reverted);
+        assert_eq!(undone.stock().residue_answer(), None);
+    }
+
+    #[tokio::test]
+    async fn the_residue_of_the_load_is_kept_and_audited_with_its_posting() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+        let residue = TicketResidue::new(Uuid::now_v7(), Uuid::now_v7(), 600_000).unwrap();
+
+        let posted = apply(
+            &world,
+            &ticket,
+            StockResult::PostedIn {
+                movement_id: Uuid::now_v7(),
+                negative_balance: None,
+                harvest: Some(None),
+                residue: Some(ResidueAnswer::Recorded(residue)),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(posted.stock().residue(), Some(residue));
+        let action = &world.store.actions()[0];
+        assert!(action.before.as_ref().unwrap().get("residue").is_none());
+        assert_eq!(
+            action.after.as_ref().unwrap()["residue"],
+            json!({
+                "movement_id": residue.movement_id(),
+                "product_id": residue.product_id(),
+                "weight_kg": "600",
+            })
+        );
     }
 
     #[tokio::test]

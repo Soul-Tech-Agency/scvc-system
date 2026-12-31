@@ -11,7 +11,7 @@ The extrato: every entrada and saída of money in the company's accounts, newest
 - **Manual:** typed by the clerk (a deposit, a bank fee, a payment with no conta), with a category.
 - **Baixa:** made by a baixa on a conta a pagar or a receber; it is read here, never typed, and leaves with the estorno of the baixa.
 - **Transferência:** one side of a move between two accounts of the company; the other side is in the other account.
-- **Cartão de crédito:** "Pagamento de fatura" (`card_bill`) and "Reembolso no cartão" (`card_refund`), read here and undone on the bill (`card-bills.md`). They have no "Editar", and "Remover" is disabled with "É de uma fatura de cartão. Estorne pela fatura.". A charge is a manual lançamento on the card's own account: it has neither "Editar" nor "Remover". All three have "Ver faturas", to the bills of the card, with `title:read` and `account:read`; the card is found by its `credit.account_id`, only while `CREDIT_CARDS_OFFERED` is on. Without `account:read`, or with the card removed, a charge isn't recognised and the API refuses to change it (422 `transaction_on_card`); the interest of a bill's payment is refused the same way (422 `transaction_of_card_bill`).
+- **Cartão de crédito:** "Pagamento de fatura" (`card_bill`) and "Reembolso no cartão" (`card_refund`), read here and undone on the bill (`card-bills.md`). They have no "Editar", and "Estornar" is disabled with "É de uma fatura de cartão. Estorne pela fatura.". A charge is a manual lançamento on the card's own account: it has neither "Editar" nor "Estornar". All three have "Ver faturas", to the bills of the card, with `title:read` and `account:read`; the card is found by its `credit.account_id`, only while `CREDIT_CARDS_OFFERED` is on. Without `account:read`, or with the card removed, a charge isn't recognised and the API refuses to change it (422 `transaction_on_card`); the interest of a bill's payment is refused the same way (422 `transaction_of_card_bill`).
 
 With the filter "Conta" set, the page is the extrato of that account, and its header says the account's balance now.
 
@@ -41,7 +41,9 @@ With the filter "Conta" set, the page is the extrato of that account, and its he
 +------------------------------------------------------------------------------------------+
 ```
 
-The first column of the table is the date; the description is plain text because a lançamento has no page of its own. Under the description, in `text-muted-foreground`, the origin: "Baixa de conta a pagar" or "Baixa de conta a receber" (a link to the conta, `/financeiro/contas-a-pagar/{title_id}` for a saída and `/financeiro/contas-a-receber/{title_id}` for an entrada; the API gives the conta's id, not its description), "Transferência para {conta}" or "Transferência de {conta}" (a link to the extrato of that account; an account removed since reads "Transferência para uma conta removida" or "Transferência de uma conta removida", as plain text), or "Manual · {categoria}" ("Manual · Categoria removida" when the category is gone). A lançamento of origin `intercompany` (#78) reads "Pagamento da {companhia}: {descrição}", its origin line "Pago para a {companhia} · cria uma conta a receber" with "Ver a conta a receber", and its menu has "Estornar pagamento" for an owner instead of "Remover" (`intercompany-payment.md` section 4). An entrada kept as the customer's credit (`customer_credit`) adds " · ficou como crédito do cliente" and is found by no category.
+The first column of the table is the date; the description is plain text because a lançamento has no page of its own. Under the description, in `text-muted-foreground`, the origin: "Baixa de conta a pagar" or "Baixa de conta a receber" (a link to the conta, `/financeiro/contas-a-pagar/{title_id}` for a saída and `/financeiro/contas-a-receber/{title_id}` for an entrada; the API gives the conta's id, not its description), "Transferência para {conta}" or "Transferência de {conta}" (a link to the extrato of that account; an account removed since reads "Transferência para uma conta removida" or "Transferência de uma conta removida", as plain text), or "Manual · {categoria}" ("Manual · Categoria removida" when the category is gone). A lançamento of origin `intercompany` (#78) reads "Pagamento da {companhia}: {descrição}", its origin line "Pago para a {companhia} · cria uma conta a receber" with "Ver a conta a receber", and its menu has "Estornar pagamento" for an owner, with "Estornar" disabled (`intercompany-payment.md` section 4). An entrada kept as the customer's credit (`customer_credit`) adds " · ficou como crédito do cliente" and is found by no category. A credit given back (origin `credit_return`) reads "Devolução a cliente", has no "Editar", and its "Estornar" is disabled with "É a devolução do crédito de um cliente. Desfaça a devolução na conta a receber." (without `settlement:delete` and `title:read`: "…Peça a quem pode desfazer a devolução na conta a receber.")
+
+**Estornado (FIN-P6; user, 2026-12-29).** A manual lançamento or a transfer that was reversed (`deleted_at`) stays in its place in the list: the value struck through, in `text-muted-foreground`, and, under the origin, the badge "Estornado" with "em {data}. Motivo: {motivo}". Without `reversal_reason` (the member can't read it, or nobody said it) only the date shows. It counts in the number of lançamentos, never in a balance: "Saldo" is the one without it. Its menu has neither "Editar" nor "Estornar". A lançamento of a baixa, a card's bill, a credit or another company leaves the list with the estorno of its origin; an estornada baixa is on its conta (`title.md`).
 
 **The extrato.** With the filter "Conta" set, a column "Saldo" (the account's balance after each lançamento, `balance_after`) is drawn at the right of "Saída", `Money`, `tabular-nums`, negative with the minus sign and `text-destructive`; on phones it is the last line of the item ("Saldo R$ 120.000,00"). Without a chosen account the column is not drawn: `balance_after` is the balance of the row's own account, and a column of balances of different accounts would be read as one. Rows come newest first, so the balance of a row is the balance after that row and before the one above it. The balance is the account's real one, counted over all its lançamentos: a period, a direction, or a category that hides rows does not change it, so the numbers may jump between two visible rows. "Entrada" and "Saída" are two columns, so the extrato reads as a bank's does; the amount sits in one of them and the other has "—" with the hidden text "não se aplica". Neither is red or green: the column carries the meaning (the stock screens do the same, 6.9).
 
@@ -64,7 +66,7 @@ The default view is the current month, all accounts, newest first (the API's ord
 | Talhão | "Safra: {safra}" and "Talhão: Todos" | `PlantingPicker` (6.12): a `HarvestSelect` "Safra" (default the safra in progress; its clear option "Limpar safra"; changing or clearing it clears the talhão, with the polite status of 6.12) then the talhão combobox, first option "Todos"; a farm company and a member with `field:read` | `plantio` (the id) | `planting_id` |
 | (chip) Um talhão | "Só deste talhão" with an `X` (`aria-hidden`); one `secondary` button named "Só deste talhão (remover filtro)" (6.2); when the page is opened with `plantio` from a link (a plantio's "Despesas") | none | `plantio` | `planting_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" clears them and puts the period back to Este mês. With one account in the company the "Conta" filter is not drawn.
+The screen always asks for the reversed ones too (`include_reversed=true`); no filter hides them. A change in any filter goes back to page 1. "Limpar filtros" clears them and puts the period back to Este mês. With one account in the company the "Conta" filter is not drawn.
 
 ## Columns
 
@@ -84,20 +86,22 @@ The API gives no total of the period (no `meta.totals` on this list): the header
 
 | Item | Visible when | What it does |
 |---|---|---|
-| Editar | owner or `transaction:update`. Disabled with the second line "Vem de uma baixa: corrija a baixa na conta." for a baixa's lançamento | goes to `/financeiro/lancamentos/{id}/editar` (`transaction-edit.md`); a transfer's side opens the whole transfer |
+| Editar | owner or `transaction:update`, never on a reversed lançamento. On a baixa's lançamento, only for who doesn't have "Corrigir a baixa" (below), disabled with the second line "Vem de uma baixa: peça a quem pode corrigir a baixa." | goes to `/financeiro/lancamentos/{id}/editar` (`transaction-edit.md`); a transfer's side opens the whole transfer |
 | Ver a conta | the origin is a baixa and the member may read it | goes to the conta's page |
-| Corrigir a baixa | the origin is a baixa, owner or `settlement:delete` with `settlement:create`, and the item gives the baixa's id | goes to the conta's page with `?baixa={settlement_id}`, which starts `settlement-edit-dialog.md` |
+| Ver o contrato | the lançamento is of a contract's advance (`contract-advances.md`, section 10) and the member has `contract:read` | goes to the contract's page |
+| Corrigir a baixa | the origin is a baixa, owner or `settlement:delete` with `settlement:create` and `account:read`, and the item gives the baixa's id | goes to the conta's page with `?baixa={settlement_id}`, which starts `settlement-edit-dialog.md` |
 | Ver o extrato de {conta} | the origin is a transfer | sets `conta` to the other account |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=transaction&registro={id}` |
-| Remover | owner or `transaction:delete`; separated by a `Separator`, `text-destructive`. Disabled with the second line "Vem de uma baixa: estorne a baixa na conta." for a baixa's lançamento | the confirmation below |
+| Estornar | owner or `transaction:delete`, never on a reversed lançamento; separated by a `Separator`, `text-destructive`. Disabled with the second line "Vem de uma baixa: estorne a baixa na conta." for a baixa's lançamento (without `settlement:delete` and `title:read`: "Vem de uma baixa: peça a quem pode estornar a baixa."), and with the sentence of `contract-advances.md`, section 10, for one of an advance | the confirmation below |
 
 The menu button is named "Ações do lançamento {descrição}".
 
-**Remover confirmation (`simple`):**
+**Estornar confirmation (`simple`, with a required reason; FIN-P6):**
 
-- A manual lançamento: title "Remover o lançamento «{descrição}»?"; text "Ele sai do extrato e o saldo da conta volta ao que era. Esta ação não pode ser desfeita."
-- A transfer: title "Remover a transferência?"; text "Os dois lados saem: a saída de {conta de origem} e a entrada em {conta de destino}. Os dois saldos voltam ao que eram. Esta ação não pode ser desfeita."
-- Buttons "Cancelar" and "Remover". Success: toast "Lançamento removido." ("Transferência removida.") and the list reloads. If the API refuses with `transaction_from_settlement`, its message shows in an `Alert` inside the dialog, with the line "Para desfazer este lançamento, estorne a baixa na página da conta." and the link "Ver a conta".
+- A manual lançamento: title "Estornar o lançamento «{descrição}»?"; text "O saldo da conta volta ao que era, e o lançamento continua no extrato, marcado como Estornado. Esta ação não pode ser desfeita."
+- A transfer: title "Estornar a transferência?"; text "Os dois lados são estornados: a saída de {conta de origem} e a entrada em {conta de destino}. Os dois saldos voltam ao que eram, e os dois lançamentos continuam no extrato, marcados como Estornado. Esta ação não pode ser desfeita."
+- "Motivo do estorno": the required `Textarea` of `ConfirmDialog`, with "Obrigatório, pelo menos 10 caracteres." under it, sent trimmed as `reason`. Empty: "Escreva o motivo do estorno (pelo menos 10 caracteres)." under it, and nothing is sent; the API refuses a shorter one with the same sentence (422 `invalid` on `reason`), under the field too.
+- Buttons "Cancelar" and "Estornar". Success: toast "Lançamento estornado." ("Transferência estornada.") and the list reloads. If the API refuses with `transaction_from_settlement`, its message shows in an `Alert` inside the dialog, with the line "Para desfazer este lançamento, estorne a baixa na página da conta." and the link "Ver a conta". `transaction_of_contract_advance` and `period_closed` (the month is closed) show their message the same way, with nothing else.
 
 ## Actions
 
@@ -105,9 +109,9 @@ The menu button is named "Ações do lançamento {descrição}".
 |---|---|---|
 | Novo lançamento (`transaction:create`) | goes to `/financeiro/lancamentos/novo` (with `conta` when one is chosen) | none |
 | Transferir (`transaction:create`, two or more accounts) | goes to `/financeiro/lancamentos/novo?tipo=transferencia` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /transactions?page=&per_page=&account_id=&from=&to=&direction=&category_id=` (`finance_transaction_list`) |
+| Open the list; filter; page | changes the URL, then the query | `GET /transactions?include_reversed=true&page=&per_page=&account_id=&from=&to=&direction=&category_id=` (`finance_transaction_list`) |
 | The account's header line | the name and the balance of the chosen account | `GET /accounts/{id}` (`finance_account_get`) |
-| Remover | the confirmation above; a transfer's side removes both sides | `DELETE /transactions/{id}` (`finance_transaction_remove`; 422 `transaction_from_settlement` for a baixa's lançamento) |
+| Estornar | the confirmation above; a transfer's side reverses both sides | `DELETE /transactions/{id}` with `reason` (`finance_transaction_remove`; 422 `transaction_from_settlement` for a baixa's lançamento) |
 | Limpar filtros | as above | same list call |
 
 ## States and texts
@@ -120,8 +124,8 @@ The menu button is named "Ações do lançamento {descrição}".
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
-| A picker without permission | the field is replaced by "Você não tem permissão para ver as contas." (or "as categorias"); the other filters keep working |
-| Removing | the dialog's confirm button "Removendo…" |
+| A picker without permission | the field is replaced by "Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver»." (or "Você não tem permissão para ver as categorias."); the other filters keep working |
+| Reversing | the dialog's confirm button "Estornando…" |
 | Success | the toasts above |
 
 ## Responsive
@@ -132,13 +136,14 @@ The menu button is named "Ações do lançamento {descrição}".
 
 - Table `caption` "Lançamentos das contas"; the entrada and saída columns have headers, and the cell with no amount has the hidden text "não se aplica"; on phones the sign is written ("+" and "−", U+2212).
 - The origin is text and a link, never an icon alone. The result count is announced politely after a filter changes.
-- Focus after a removal goes to the page heading.
+- "Estornado" is a badge with its text and the date, never only the struck value.
+- Focus after a reversal goes to the page heading.
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from Transaction: `list` is ordered by `occurred_on DESC, created_at DESC, id DESC` and filters by `account_id`, a period, `direction`, and `category_id`; a manual lançamento and a transfer's side can be removed (a transfer removes both sides); one from a baixa only with the baixa (`transaction_from_settlement`); no lançamento is before its account's opening date.
+None (no feature spec). Derived from Transaction: `list` is ordered by `occurred_on DESC, created_at DESC, id DESC` and filters by `account_id`, a period, `direction`, and `category_id`; a manual lançamento and a transfer's side can be reversed (a transfer reverses both sides) and stay in the list; one from a baixa only with the baixa (`transaction_from_settlement`); no lançamento is before its account's opening date.
 
 ## Open points
 
 - Answered by the API as built: `balance_after` (the running balance, Q35), flat names (`account_name`, `category_name`, `counterpart_account_name`; Q34), and the category filter finds a baixa's lançamento too (a settlement's transaction carries its conta's category). The totals of the period (entradas and saídas) are not offered; Q35 stays open for them.
-- A lançamento removed does not come back in the list; `deleted_at` is always `null` in the list.
+- The API still takes a reversal without a reason (`REVERSAL_REASON_REQUIRED` is off, for the integrations); this screen always asks for it.

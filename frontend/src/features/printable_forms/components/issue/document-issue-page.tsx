@@ -34,7 +34,7 @@ import { fetchPartners } from "@/lib/records/partners";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
-import { ISSUE_DOCUMENT_PATH, fetchContractPicks, fetchIssuePreview, useIssueDocument } from "../../api/issued";
+import { ISSUE_DOCUMENT_PATH, fetchContractPicks, fetchIssuePreview, useIsContractByValue, useIssueDocument } from "../../api/issued";
 import { formsKeys } from "../../api/keys";
 import { reactivateTemplate, useTemplate, useTemplateAction, useCatalog, useLimits } from "../../api/templates";
 import type { DocumentDefinition, DocumentLimits, FreeField, PartnerRole, Template } from "../../api/types";
@@ -73,6 +73,7 @@ export const ISSUE_PAGE_TEXTS = {
   fix: (n: number) => (n === 1 ? "Corrija 1 campo para emitir." : `Corrija ${n} campos para emitir.`),
   blanks: (n: number) => (n === 1 ? "1 dado em branco no cadastro." : `${n} dados em branco no cadastro.`),
   see: "Ver",
+  byValue: "Este contrato é por valor. A quantidade de sacas vai sair como «—».",
   invalid: "Corrija os campos marcados.",
   versionChanged: "O modelo foi atualizado. Confira a prévia e emita de novo.",
   dropped: (fields: string) => `Mudaram no modelo e não foram mantidos: ${fields}.`,
@@ -236,6 +237,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   }
 
 
+  const byValue = useIsContractByValue(recordId, { enabled: isContract && template.uses_quantity === true });
   const missing = preview.data?.missing ?? [];
   const tooLong = preview.data?.too_long ?? false;
   const errorCount = Object.keys(form.formState.errors).length + (recordError ? 1 : 0);
@@ -477,7 +479,13 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   );
 
   const actions = noRecords ? null : (
-    <div data-bottom-actions className="sticky bottom-0 z-10 flex flex-col gap-2 border-t bg-background py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:flex-row lg:items-center lg:justify-between">
+    <div data-bottom-actions className="sticky bottom-0 z-10 flex flex-col gap-2 border-t bg-background py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+      {byValue ? (
+        <Alert id={`${id}-by-value`} variant="warning" role="status">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>{ISSUE_PAGE_TEXTS.byValue}</AlertDescription>
+        </Alert>
+      ) : null}
       <Button asChild variant="outline" className="max-lg:hidden">
         <Link href={TEMPLATES_PATH}>{CANCEL_LABEL}</Link>
       </Button>
@@ -494,7 +502,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
       <SubmitButton
         pendingLabel={ISSUE_PAGE_TEXTS.issuing}
         aria-disabled={tooLong || undefined}
-        aria-describedby={tooLong ? `${id}-too-long` : undefined}
+        aria-describedby={tooLong ? `${id}-too-long` : byValue ? `${id}-by-value` : undefined}
         className="max-lg:w-full"
       >
         {ISSUE_PAGE_TEXTS.issue}

@@ -382,6 +382,32 @@ describe("HarvestRecordPage", () => {
     expect(router.push).toHaveBeenCalledWith("/lavoura/colheitas");
   });
 
+  it("says how to change the talhão or the safra, by who can remove the record and register another", async () => {
+    serveRecord();
+    const { unmount } = renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+    expect(
+      await screen.findByText(
+        "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra.",
+      ),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />, {
+      membership: restrictedTo(
+        "field_harvest:read",
+        "field_harvest:update",
+        "field_harvest:create",
+        "harvest:read",
+        "field:read",
+      ),
+    });
+    expect(
+      await screen.findByText(
+        "O talhão e a safra não podem ser trocados. Para isso, peça a quem pode remover a colheita e registrar outra.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("edits the notes of an old heavy record without asking about its weight", async () => {
     const patches = serveRecord(aHarvestRecord({ net_grams: 110_000_000, final_grams: 104_000_000 }));
     renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
@@ -542,7 +568,11 @@ describe("the ticket of the cerealista", () => {
 
     await userEvent.click(screen.getByRole("button", OPEN));
     const choice = await screen.findByRole("button", { name: /^Ticket 4521 · 10\/03\/2026 · Soja/ });
-    expect(screen.getByText("Você não tem permissão para ver os tickets desta cerealista.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Você não tem permissão para ver os tickets desta cerealista. Peça ao dono da cerealista, ou preencha a colheita à mão.",
+      ),
+    ).toBeInTheDocument();
     expect(queries[0]).toMatch(/weighed_from=\d{4}-\d{2}-\d{2}&weighed_to=\d{4}-\d{2}-\d{2}/);
     await userEvent.click(choice);
 

@@ -105,6 +105,82 @@ describe("TimeClockDayPage", () => {
     await waitFor(() => expect(dates.at(-1)).toBe("2026-10-13"));
   });
 
+  it("says a registered absence in place of a missing punch, and doesn't count it as one", async () => {
+    const away = (employee_id: string, employee_name: string, situation: Day["employees"][number]["situation"]) =>
+      aDayEmployee({ employee_id, employee_name, situation, pairs: [] });
+    serveDay({
+      employees: [
+        away("e1", "João Lima", "vacation"),
+        away("e2", "Maria Souza", "day_off"),
+        away("e3", "Ana Souza", "holiday"),
+        away("e4", "Rui Alves", "justified_absence"),
+        away("e5", "Caio Reis", "absence"),
+        aDayEmployee({ situation: "vacation" }),
+      ],
+    });
+    serveEmployees([]);
+    renderPage(<TimeClockDayPage />);
+
+    const table = await screen.findByRole("table", { name: "Ponto de 16/10/2026" });
+    const items = screen.getAllByRole("listitem");
+    for (const [name, word] of [
+      ["João Lima", "Férias"],
+      ["Maria Souza", "Folga"],
+      ["Rui Alves", "Falta justificada"],
+      ["Caio Reis", "Falta"],
+    ]) {
+      const row = within(table).getByRole("row", { name: new RegExp(name) });
+      expect(row).toHaveTextContent(word);
+      expect(row).not.toHaveTextContent("Sem marcação");
+      const item = items.find((element) => element.textContent?.includes(name));
+      expect(item).toHaveTextContent(word);
+      expect(item).not.toHaveTextContent(/sem marcação/i);
+    }
+    expect(within(table).getByRole("row", { name: /Ana Souza/ })).toHaveTextContent("Sem marcação ainda");
+    const worked = within(table).getByRole("row", { name: /José da Silva/ });
+    expect(worked).toHaveTextContent("8h04");
+    expect(worked).not.toHaveTextContent("Férias");
+    expect(screen.getByText("6 funcionários · 0 em andamento · 1 sem marcação")).toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("says every reason a day is to check", async () => {
+    serveDay({
+      days_to_check: [
+        { employee_id: jose.employee_id, employee_name: "José da Silva", date: "2026-10-13", reasons: ["long_pair", "chosen_role"] },
+      ],
+    });
+    renderPage(<TimeClockDayPage />);
+
+    expect(
+      await screen.findByText("José da Silva · 13/10/2026 · jornada com mais de 12 horas · o funcionário escolheu Entrada ou Saída"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Confira se faltou uma Saída · Aceite a escolha ou volte à ordem do sistema")).toBeInTheDocument();
+  });
+
+  it("shows a diarista who must punch as absent, out of the group of who did not come", async () => {
+    serveDay({ employees: [aDayEmployee({ employee_id: "e8", employee_name: "Luís Diarista", kind: "day_laborer", pairs: [] })] });
+    serveEmployees([
+      anEmployee({ id: "e8", partner_name: "Luís Diarista", kind: "day_laborer", admitted_on: "2026-05-01", expected_to_punch: true }),
+      anEmployee({ id: "e9", partner_name: "Rui Diarista", kind: "day_laborer", admitted_on: "2026-05-01" }),
+    ]);
+    renderPage(<TimeClockDayPage />);
+
+    const table = await screen.findByRole("table", { name: "Ponto de 16/10/2026" });
+    const row = within(table).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("Luís Diarista");
+    expect(row).toHaveTextContent("Sem marcação ainda");
+    expect(await screen.findByRole("button", { name: "Mostrar os diaristas sem marcação neste dia (1)" })).toBeInTheDocument();
+  });
+
+  it("does not say nobody worked when nobody had to punch", async () => {
+    serveDay();
+    serveEmployees([]);
+    renderPage(<TimeClockDayPage />);
+
+    expect(await screen.findByText("Ninguém bateu o ponto nem precisava bater em 16/10/2026.")).toBeInTheDocument();
+  });
+
   it("closes the page without time_punch:read", async () => {
     serveDay();
     renderPage(<TimeClockDayPage />, { membership: restrictedTo("employee:read") });

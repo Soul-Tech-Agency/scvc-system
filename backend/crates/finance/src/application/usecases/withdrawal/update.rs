@@ -171,7 +171,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 
     fn request(id: Uuid, fee: i64) -> UpdateWithdrawalRequest {
@@ -211,6 +211,33 @@ mod tests {
             .await
             .unwrap();
         assert!(kit.store.live_titles().is_empty());
+    }
+
+    /// The release before the covered part charges the whole withdrawal when it changes a fee.
+    #[tokio::test]
+    async fn saving_the_same_fee_puts_a_bill_out_of_step_right() {
+        for (covered, charged) in [(200, Some(70_000)), (0, None)] {
+            let kit = Kit::new();
+            let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+            let usecase = UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone());
+            usecase
+                .handle(&kit.owner(), request(withdrawal.id(), 350))
+                .await
+                .unwrap();
+            assert_eq!(kit.store.live_titles()[0].amount(), 105_000);
+            kit.store
+                .seed(|state| state.withdrawals[0].cover(Some(sacks(covered))));
+
+            let saved = usecase
+                .handle(&kit.owner(), request(withdrawal.id(), 350))
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(saved.charge().unwrap().value(), charged.unwrap_or(0));
+            let bills = kit.store.live_titles();
+            assert_eq!(bills.first().map(|bill| bill.amount()), charged);
+        }
     }
 
     #[tokio::test]

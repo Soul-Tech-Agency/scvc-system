@@ -56,6 +56,13 @@ describe("permissionsForKind (Q66)", () => {
     expect(servesKind("ticket", "grain_merchant")).toBe(true);
   });
 
+  it("shows each contract of sócio or service only to a grain merchant, and the fields only to a farm", () => {
+    const merchant = ["partner_contract:read", "service_contract:read", "service_statement:read"];
+    const farm = ["field:read", "field_application:read", "field_harvest:read", "field_cost:read"];
+    expect(permissionsForKind([...merchant, ...farm], "grain_merchant")).toEqual(merchant);
+    expect(permissionsForKind([...merchant, ...farm], "farm")).toEqual(farm);
+  });
+
   it("hides the receiving capacity from a farm, although finance serves both kinds", () => {
     expect(servesKind("receiving_capacity", "farm")).toBe(false);
     expect(servesKind("receiving_capacity", "grain_merchant")).toBe(true);
@@ -139,6 +146,9 @@ describe("resource labels of the design system (6.10)", () => {
     ["title", "Contas a pagar e a receber"],
     ["settlement", "Baixas"],
     ["contract", "Contratos"],
+    ["partner_contract", "Contratos de sócios"],
+    ["service_contract", "Contratos de prestação de serviço"],
+    ["service_statement", "Medições dos contratos de serviço"],
     ["fixation", "Fixações"],
     ["contract_link", "Ligações entre contratos"],
     ["purchase", "Compras de grão"],
@@ -164,6 +174,11 @@ describe("resource labels of the design system (6.10)", () => {
     ["product_tax", "Dados fiscais dos produtos"],
     ["fiscal_profile", "Perfil fiscal"],
     ["payroll", "Folha"],
+    ["payroll_summary", "Custos de pessoal (totais)"],
+    ["field", "Talhões, propriedades e plantios"],
+    ["field_application", "Aplicações nos talhões"],
+    ["field_harvest", "Colheitas dos talhões"],
+    ["field_cost", "Custos dos talhões"],
   ])("names the resource %s as %s", (resource, label) => {
     expect(resourceLabel(resource)).toBe(label);
   });
@@ -175,9 +190,10 @@ describe("resource labels of the design system (6.10)", () => {
     );
   });
 
-  it("gives the accountant no removal, no partner data and nothing outside the fiscal module", () => {
-    expect(ACCOUNTANT_PERMISSIONS).toHaveLength(9);
-    for (const code of ACCOUNTANT_PERMISSIONS) {
+  it("gives the accountant no removal, no partner data and, outside the fiscal module, only the list of products", () => {
+    expect(ACCOUNTANT_PERMISSIONS).toHaveLength(10);
+    expect(ACCOUNTANT_PERMISSIONS).toContain("product:read");
+    for (const code of ACCOUNTANT_PERMISSIONS.filter((held) => held !== "product:read")) {
       const parsed = parsePermission(code);
       expect(parsed && RESOURCE_MODULES[parsed.resource]).toBe("fiscal");
       expect(parsed?.action).not.toBe("delete");
@@ -214,11 +230,56 @@ describe("Criar ticket manual", () => {
   });
 });
 
+describe("Aprovar ticket manual", () => {
+  it("is owner-granted, with its own label and line", () => {
+    expect(isOwnerGrantedPermission("manual_ticket:manage")).toBe(true);
+    expect(permissionLabel("manual_ticket:manage")).toBe("Aprovar ticket manual");
+    expect(permissionLines(["manual_ticket:manage", "manual_ticket:create"])).toEqual([
+      "Criar ticket manual",
+      "Aprovar ticket manual",
+    ]);
+  });
+});
+
+describe("Desfazer ticket ligado a nota, contrato ou conta (#173)", () => {
+  const code = "linked_ticket:manage";
+
+  it("is owner-granted, with its own label, and its line comes after Aprovar ticket manual", () => {
+    expect(isOwnerGrantedPermission(code)).toBe(true);
+    expect(permissionLabel(code)).toBe("Desfazer ticket ligado a nota, contrato ou conta");
+    expect(permissionLines(["payroll_guide:manage", code, "manual_ticket:manage"])).toEqual([
+      "Aprovar ticket manual",
+      "Desfazer ticket ligado a nota, contrato ou conta",
+      "Registrar as guias de encargos da folha",
+    ]);
+  });
+
+  it("is kept only for a grain merchant, whose kind the scale serves", () => {
+    expect(permissionsForKind([code], "grain_merchant")).toEqual([code]);
+    expect(permissionsForKind([code], "farm")).toEqual([]);
+  });
+});
+
 describe("Registrar as guias de encargos da folha", () => {
   it("is owner-granted, with its own label and line", () => {
     expect(isOwnerGrantedPermission("payroll_guide:manage")).toBe(true);
     expect(permissionLabel("payroll_guide:manage")).toBe("Registrar as guias de encargos da folha");
     expect(permissionLines(["payroll_guide:manage"])).toEqual(["Registrar as guias de encargos da folha"]);
+  });
+});
+
+describe("Enviar extrato and Conciliar extrato (PER-09)", () => {
+  it("are owner-granted, each with its own label and line, on both kinds", () => {
+    const codes = ["bank_statement:create", "bank_statement:reconcile"];
+    for (const code of codes) expect(isOwnerGrantedPermission(code)).toBe(true);
+    expect(codes.map(permissionLabel)).toEqual(["Enviar extrato", "Conciliar extrato"]);
+    expect(permissionLines(["bank_statement:reconcile", "account:read", "bank_statement:create"])).toEqual([
+      "Contas e caixa: Ver",
+      "Enviar extrato",
+      "Conciliar extrato",
+    ]);
+    expect(permissionsForKind(codes, "farm")).toEqual(codes);
+    expect(permissionsForKind(codes, "grain_merchant")).toEqual(codes);
   });
 });
 

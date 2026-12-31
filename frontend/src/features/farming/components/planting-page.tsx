@@ -77,7 +77,9 @@ export const PLANTING_PAGE_TEXTS = {
   applicationsEmpty: "Nenhuma aplicação lançada neste talhão ainda.",
   expenses: "Despesas",
   expensesTotal: "Total das despesas",
-  expensesNote: "Entra o valor total de cada conta, paga ou não, na data do primeiro vencimento.",
+  expensesNote:
+    "Entra o valor de cada conta, paga ou não, menos os descontos e o que o fornecedor não cobrou, na data do primeiro vencimento. Os juros e as multas não entram no custo.",
+  interest: "Juros e multas pagos, fora do custo:",
   expensesEmpty:
     "Nenhuma despesa ligada a este talhão. Ao registrar uma conta a pagar ou um lançamento de saída, escolha o talhão para ela aparecer aqui.",
   payrollHidden: "Sem os gastos com pessoal: você não tem permissão para ver.",
@@ -581,6 +583,11 @@ function ExpensesSection({ costs }: { costs: PlantingCosts }) {
       </h2>
       {body}
       {expenses.length > 0 ? <p className="text-sm text-muted-foreground">{PLANTING_PAGE_TEXTS.expensesNote}</p> : null}
+      {costs.interest_total > 0 ? (
+        <p className="text-sm">
+          {PLANTING_PAGE_TEXTS.interest} <Money value={costs.interest_total} />
+        </p>
+      ) : null}
       {costs.payroll_hidden ? (
         <p className="text-sm text-muted-foreground">{PLANTING_PAGE_TEXTS.payrollHidden}</p>
       ) : null}

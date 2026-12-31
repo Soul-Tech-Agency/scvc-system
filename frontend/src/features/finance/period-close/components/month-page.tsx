@@ -153,11 +153,32 @@ function AccountAction({
       </Button>
     ) : null;
 
+  const uploadLabel = row.statement ? MONTH_TEXTS.replaceStatement : MONTH_TEXTS.sendStatement;
+  const uploadButton = canUpload ? (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className={buttonClass}
+      aria-label={MONTH_TEXTS.rowAction(uploadLabel, name, month)}
+      onClick={() => onOpen({ kind: "upload", row })}
+    >
+      {uploadLabel}
+    </Button>
+  ) : null;
+
   if (row.state === "closed") return pageLink(MONTH_TEXTS.view);
   if (row.statement_mode === "without_statement") return pageLink(MONTH_TEXTS.checkBalance);
 
   if (row.state === "reconciled" || (row.state === "reopened" && row.can_close?.ok === true)) {
-    if (!isOwner) return <span className="text-sm text-muted-foreground">{MONTH_TEXTS.ownerCloses}</span>;
+    if (!isOwner) {
+      return (
+        <span className="flex flex-col items-end gap-1 max-md:items-stretch">
+          <span className="text-sm text-muted-foreground">{MONTH_TEXTS.ownerCloses}</span>
+          {canOpenPage ? null : uploadButton}
+        </span>
+      );
+    }
     const check = row.can_close;
     const blocked = check !== null && !check.ok;
     const reason = blocked ? closeReason(check, { differences: 0, differenceCents: row.difference_cents }) : null;
@@ -213,20 +234,8 @@ function AccountAction({
     );
   }
 
-  if (row.statement || row.state === "reopened") return pageLink(MONTH_TEXTS.reconcile);
-  if (!canUpload) return null;
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      className={buttonClass}
-      aria-label={MONTH_TEXTS.rowAction(MONTH_TEXTS.sendStatement, name, month)}
-      onClick={() => onOpen({ kind: "upload", row })}
-    >
-      {MONTH_TEXTS.sendStatement}
-    </Button>
-  );
+  if (canOpenPage && (row.statement || row.state === "reopened")) return pageLink(MONTH_TEXTS.reconcile);
+  return uploadButton;
 }
 
 function useRowActions(month: string, onOpen: (state: DialogState) => void) {
@@ -554,7 +563,9 @@ function MonthView({ month }: { month: string }) {
           )}
         />
       </section>
-      {isOwner && withFunrural && detail.state === "reopened" ? <FunruralRecompute key={month} month={month} /> : null}
+      {isOwner && withFunrural && detail.state !== "closed" ? (
+        <FunruralRecompute key={month} month={month} reopened={detail.state === "reopened"} />
+      ) : null}
       <LocksList detail={detail} withFunrural={withFunrural} />
       <History detail={detail} />
 
