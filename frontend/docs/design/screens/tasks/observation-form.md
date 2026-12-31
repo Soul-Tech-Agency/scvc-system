@@ -1,6 +1,6 @@
 # Registrar ou editar observação
 
-**Route:** `/tarefas/observacoes/nova` (new, in steps; the link parameters `setor`, `tarefa`, `execucao`, `situacao`, `fiz` answer what they can) and `/tarefas/observacoes/{id}/editar` (edit, one page) · **Layout:** App · **Phone-first** (6.22) for the new one; the edit page is desktop-first · **Users:** who does the round, the responsible of a task or of a routine's run, the manager · **Permission to open:** new, owner or `observation:create`; with `tarefa` or `execucao`, also a responsible of that task or run (no permission); edit, owner or `observation:update`
+**Route:** `/tarefas/observacoes/nova` (new, in steps; the link parameters `setor`, `tarefa`, `execucao`, `situacao`, `fiz` answer what they can; `ver` is the view of the round to go back to) and `/tarefas/observacoes/{id}/editar` (edit, one page) · **Layout:** App · **Phone-first** (6.22) for the new one; the edit page is desktop-first · **Users:** who does the round, the responsible of a task or of a routine's run, the manager · **Permission to open:** new, owner or `observation:create`; with `tarefa` or `execucao`, also a responsible of that task or run (no permission); edit, owner or `observation:update`
 
 Rules: `backend/crates/tasks/docs/observations.md` (Observation, A finding opens a task, The sector's score, Usecases), `backend/crates/tasks/docs/attachments.md`, `backend/crates/tasks/docs/routines.md` (Concluding a run), tasks-and-routines **AC-14**, **AC-17**, **AC-20**, decision 11. Patterns: `design-system.md` 6.20, 6.3, 6.9 (inspection), 6.12, 7.5, 8, 9, 6.17 (`attachments.md`).
 
@@ -14,16 +14,16 @@ One form serves three places: the **inspection** (a sector of the round), a **ta
 
 | Link | Context | Sector | Default situation | Where it goes after saving, without files |
 |---|---|---|---|---|
-| `?setor={id}` | inspection | the one in the link, locked | none | the observation's page (`/tarefas/vistoria` once it exists) |
+| `?setor={id}` | inspection | the one in the link, locked | none | the round, on the sector it was saved in: `/tarefas/vistoria?setor={id}`, with the `ver` of the link (`inspection-round.md`) |
 | no parameter | inspection | chosen in step 1 | none | the same |
 | `?tarefa={id}` | task nº N | the task's sector, if it has one; optional | none | `/tarefas/{id}` |
 | `?execucao={id}` | run of a routine | the run's sector; chosen by the person when it has none or it was removed; required | **Feito** | `/tarefas/execucoes/{id}` |
 
-With files, it goes to the observation's page in every context, because that is where they are sent (`attachments.md`).
+With files, it goes to the observation's page in every context, because that is where they are sent (`attachments.md`). **Cancelar** goes to the same place as saving without files, on the sector of the link.
 
 **`fiz`** (only with `execucao`; ids of the run's items separated by commas) comes from "Registrar em uma observação" of the run's page (`routine-run.md`): the text opens as "Fiz também: Água, Ovos", with the items of the link that the concluded run does not have, in the run's order. That link also carries `etapa=1`, so the person reads the text before going on, though every question is already answered. Once saved, the marks the device kept for that run are cleared, so its page no longer shows the notice.
 
-Under the `h1` "Nova observação" a line of `text-muted-foreground` says where it belongs: "Na vistoria de hoje" · "Na tarefa nº 7: Trocar lâmpada da moega" · "Na rotina Tratar as galinhas, 17/10/2026". With `tarefa` or `execucao` the screen reads that record first (`GET /tasks/{id}` or `GET /routine-runs/{id}`); one the person cannot read answers 403 and the screen shows `ForbiddenState`; a run that does not exist shows `Not found` with "Voltar para Hoje".
+Under the `h1` "Nova observação" a line of `text-muted-foreground` says where it belongs: "Na vistoria de hoje" · "Na tarefa nº 7: Trocar lâmpada da moega" · "Na rotina Tratar as galinhas, 17/10/2026". With `tarefa` or `execucao` the screen reads that record first (`GET /tasks/{id}` or `GET /routine-runs/{id}`); one the person cannot read answers 403 and the screen shows `ForbiddenState`; a run that does not exist shows `Not found` with "Voltar para Hoje", and a sector of the link that does not exist shows it with "Voltar para Vistoria".
 
 ## Steps (new)
 

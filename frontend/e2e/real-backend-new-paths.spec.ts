@@ -211,6 +211,11 @@ test("shows the owner, and nobody else, an old exit that would change harvest", 
   });
   // Registered after the exit and dated before it: by today's rule the exit would leave this harvest.
   await enter(older.id, new Date(Date.now() - 5 * 86_400_000).toISOString());
+  const soldAfter = async () => {
+    const report = await api<{ balances: { sold_after: number | null }[] }>(world, "get", "/movements/old-exits");
+    return report.balances.map((balance) => balance.sold_after);
+  };
+  await expect.poll(soldAfter, { timeout: 30_000 }).toContain(20_000_000);
 
   await open(page, "/estoque/safras");
   await page.getByRole("link", { name: "Saídas antigas e a safra" }).click();
@@ -218,7 +223,9 @@ test("shows the owner, and nobody else, an old exit that would change harvest", 
   const changes = page.getByRole("table", { name: "Saídas que mudariam de safra" });
   await expect(changes).toContainText(`Ticket ${exit.code}`);
   await expect(changes).toContainText(/333,33\ssc de Safra Antiga E2E/);
-  await expect(page.getByRole("table", { name: "O que muda em cada safra" })).toContainText(/666,67\ssc/);
+  const balances = page.getByRole("table", { name: "O que muda em cada safra" });
+  await expect(balances).toContainText(/666,67\ssc/);
+  await expect(balances).toContainText(/0,00\ssc → para 333,33\ssc/);
   await checkAccessible(page);
   await picture(page, "g12-02-saidas-antigas");
 

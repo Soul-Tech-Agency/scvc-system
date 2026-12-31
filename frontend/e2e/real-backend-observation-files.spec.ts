@@ -65,9 +65,15 @@ const loaded = (page: Page, name: string) =>
 
 async function todaysRun(world: World): Promise<string> {
   const area = await api<{ id: string }>(world, "post", "/areas", { name: "Animais" });
+  const sector = await api<{ id: string }>(world, "post", "/sectors", {
+    area_id: area.id,
+    name: "Galinheiro",
+    frequency_days: 1,
+  });
   await api(world, "post", "/routines", {
     title: "Tratar as galinhas",
     area_id: area.id,
+    sector_id: sector.id,
     responsibles: [{ kind: "member", id: world.userId }],
     recurrence: { kind: "daily" },
     items: [{ text: "Ração" }],
@@ -161,13 +167,13 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
   await page.keyboard.press("Escape");
   await expect(videoDialog).toHaveCount(0);
 
-  const route = /\/observations\/[^/]+\/attachments$/;
-  let lost = false;
-  await page.route(route, async (intercepted) => {
-    if (lost || intercepted.request().method() !== "POST") return intercepted.continue();
-    lost = true;
-    await intercepted.fetch();
-    await intercepted.abort();
+  await page.evaluate(() => {
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body?: Document | XMLHttpRequestBodyInit | null) {
+      XMLHttpRequest.prototype.send = send;
+      this.onload = () => this.onerror?.(new ProgressEvent("error"));
+      send.call(this, body);
+    };
   });
   await page.getByLabel("Escolher arquivos").setInputFiles([second]);
   const retry = page.getByRole("button", { name: "Tentar de novo o envio de Foto 2" });
@@ -181,7 +187,6 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
   await expect(retry).toHaveCount(0);
   expect(sends).toBe(sentBefore);
   expect(await kinds()).toEqual(["photo", "video", "photo"]);
-  await page.unroute(route);
 
   await page.getByRole("button", { name: "Ações da foto 2" }).click();
   await page.getByRole("menuitem", { name: "Remover foto" }).click();
@@ -202,8 +207,8 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
   const recorded = page.getByRole("list", { name: "Observações desta rotina" });
   await atBothWidths(page, "obs-08-execucao", async () => {
     await expect(recorded.getByText("Fotos e vídeos (2)")).toBeVisible();
+    await recorded.getByRole("link", { name: /^Ver a observação/ }).scrollIntoViewIfNeeded();
     const thumbnail = recorded.locator("img").first();
-    await thumbnail.scrollIntoViewIfNeeded();
     await expect.poll(() => thumbnail.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   });
 
@@ -232,7 +237,7 @@ test("asks before a chosen photo is lost, and not when going back a step", async
   await page.getByLabel("Escolher arquivos").setInputFiles([chosen]);
   await expect(page.getByText("Pronta", { exact: true })).toBeVisible();
 
-  const menuLink = page.getByRole("navigation", { name: "Menu principal" }).getByRole("link", { name: "Início" });
+  const menuLink = page.getByRole("navigation", { name: "Menu principal" }).getByRole("link", { name: "Dashboard" });
   const question = page.getByRole("alertdialog", { name: "Sair sem registrar a observação?" });
   await menuLink.click();
   await atBothWidths(page, "obs-10-pergunta-ao-sair", async () => {
@@ -250,6 +255,6 @@ test("asks before a chosen photo is lost, and not when going back a step", async
 
   await menuLink.click();
   await question.getByRole("button", { name: "Sair desta tela" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/painel$/);
   expect(await api<unknown[]>(world, "get", "/observations")).toHaveLength(0);
 });

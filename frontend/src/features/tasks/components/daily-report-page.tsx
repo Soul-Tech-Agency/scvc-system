@@ -21,7 +21,6 @@ import { useCan } from "@/lib/account/active-company-context";
 import { isForbidden } from "@/lib/account/refresh-permissions";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatCount, formatDate, formatDateTimeText, formatTime } from "@/lib/formatters";
-import { formatDecimalString } from "@/lib/number-text";
 import { usePageError } from "@/lib/page-hold";
 import { addDays, todayInBrasilia } from "@/lib/period";
 import { cn } from "@/lib/utils";
@@ -30,7 +29,7 @@ import { isCalendarDate } from "@/lib/validators";
 import { useDailyReport, type DailyReport } from "../api/daily-report";
 import { numberOf, viewerItems } from "../lib/attachment-viewer";
 import { ofKind } from "../lib/chosen-media";
-import { TASK_STATUS_LABELS, observationHref, personName, routineRunHref, taskHref } from "../lib/labels";
+import { TASK_STATUS_LABELS, observationHref, personName, routineRunHref, scoreText, taskHref } from "../lib/labels";
 import { longDay } from "../lib/routines";
 import { canOpenTask } from "../lib/task-access";
 import { OBSERVATION_MESSAGES } from "../schemas/observation-schema";
@@ -271,12 +270,11 @@ function PointObservations({ observations, place }: { observations: Reported[]; 
 }
 
 function VisitedSector({ sector, date }: { sector: Sector; date: string }) {
-  const score = formatDecimalString(String(sector.score), { minDecimals: 1, maxDecimals: 1 });
   return (
     <div className="surface flex flex-col gap-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-medium wrap-anywhere">{sector.name}</h4>
-        <StatusBadge variant="outline" icon={Star} label={`Nota ${score} de 5`} />
+        <StatusBadge variant="outline" icon={Star} label={scoreText(sector.score)} />
       </div>
       {sector.points.map(({ point, observations }) => (
         <PointObservations key={point ?? ""} observations={observations} place={{ date, sector: sector.name, point }} />

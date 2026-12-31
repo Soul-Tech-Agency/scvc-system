@@ -6,7 +6,6 @@ import {
   ANA,
   JOAO,
   ME_ID,
-  OBSERVATION_ID,
   SECTOR_ID,
   aSector,
   aTask,
@@ -383,6 +382,10 @@ const working: Handlers = {
   "GET /tasks/*/files": () => ({ status: 200, body: { data: [] } }),
   "GET /tasks/*/steps": () => ({ status: 200, body: { data: [] } }),
   "GET /observations/*": () => ({ status: 200, body: { data: observation } }),
+  "GET /daily-reports/*": (_request, [date]) => ({
+    status: 200,
+    body: { data: { date, inspected_by: [], areas: [], not_visited: [], routines: [] } },
+  }),
 };
 
 const OFFICE: (Omit<Register, "done" | "link"> & { name: string; saved: (page: Page) => Promise<void> })[] = [
@@ -448,7 +451,7 @@ const OFFICE: (Omit<Register, "done" | "link"> & { name: string; saved: (page: P
       await page.getByLabel("O que você viu ou fez").fill("Tudo em ordem");
       await page.getByRole("button", { name: "Continuar" }).click();
     },
-    saved: (page) => expect(page).toHaveURL(new RegExp(`/tarefas/observacoes/${OBSERVATION_ID}$`)),
+    saved: (page) => expect(page).toHaveURL(new RegExp(`/tarefas/vistoria\\?setor=${SECTOR_ID}$`)),
   },
 ];
 

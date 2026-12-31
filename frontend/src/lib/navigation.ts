@@ -20,6 +20,7 @@ import {
   FileSignature,
   FileSpreadsheet,
   FileText,
+  Footprints,
   LayoutDashboard,
   LayoutTemplate,
   GitCompareArrows,
@@ -554,6 +555,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: MY_TASKS_HREF,
     icon: ListChecks,
     kinds: EVERY_KIND,
+  },
+  {
+    group: "tasks",
+    label: "Vistoria",
+    href: "/tarefas/vistoria",
+    icon: Footprints,
+    kinds: EVERY_KIND,
+    requires: "observation:create",
   },
   {
     group: "tasks",

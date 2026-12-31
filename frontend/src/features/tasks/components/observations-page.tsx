@@ -15,14 +15,21 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
-import { EMPTY_VALUE, formatCalendarDate, formatCount } from "@/lib/formatters";
+import { EMPTY_VALUE, formatCalendarDate } from "@/lib/formatters";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
 import type { ObservationListParams } from "../api/keys";
 import { useObservations, type Observation, type ObservationSituation } from "../api/observations";
-import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, personName, taskHref } from "../lib/labels";
+import {
+  INSPECTION_PATH,
+  OBSERVATION_SITUATION_LABELS,
+  observationCountText,
+  observationHref,
+  personName,
+  taskHref,
+} from "../lib/labels";
 import { useAreaChips } from "./area-chips";
 import { AreaSelect, SectorSelect } from "./area-select";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
@@ -74,10 +81,6 @@ type FilterValues = {
 
 function pick<T extends string>(values: readonly T[], value: string | null): T | null {
   return values.find((item) => item === value) ?? null;
-}
-
-export function observationCountText(count: number): string {
-  return count === 1 ? "1 observação" : `${formatCount(count)} observações`;
 }
 
 export function situationParam(value: SituationFilter): ObservationSituation[] {
@@ -216,7 +219,7 @@ function ObservationsList() {
       icon={MessageSquareText}
       title="Nenhuma observação registrada"
       description="As observações da vistoria, das tarefas e das rotinas aparecem aqui, com as fotos e os vídeos."
-      action={canCreate ? <CreateLink href={NEW_OBSERVATION_PATH}>Fazer a vistoria</CreateLink> : null}
+      action={canCreate ? <CreateLink href={INSPECTION_PATH}>Fazer a vistoria</CreateLink> : null}
     />
   );
 

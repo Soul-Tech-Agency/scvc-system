@@ -10,7 +10,6 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
@@ -23,7 +22,7 @@ import { MY_TASKS_PAGE_SIZE, useMyTasks, type Task } from "../api/tasks";
 import { NEW_TASK_PATH, taskContext, taskHref } from "../lib/labels";
 import { NewTaskBadge, PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { TaskStatusDialogs, type RenderPurchaseNotice, type StatusAction } from "./task-status-dialogs";
-import { WorkItemCard } from "./work-item-card";
+import { CardsSkeleton, WorkItemCard } from "./work-item-card";
 
 export const MY_TASKS_TEXTS = {
   title: "Minhas tarefas",
@@ -65,17 +64,6 @@ function nextStep(task: Task): "start" | "conclude" | null {
   if (task.status === "to_do") return "start";
   if (task.status === "in_progress") return "conclude";
   return null;
-}
-
-function CardsSkeleton() {
-  return (
-    <div role="status" aria-busy="true" className="flex flex-col gap-3">
-      <span className="sr-only">Carregando…</span>
-      {Array.from({ length: 3 }, (_, index) => (
-        <Skeleton key={index} className="h-36 rounded-lg" />
-      ))}
-    </div>
-  );
 }
 
 export function MyTasksPage({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurchaseNotice } = {}) {

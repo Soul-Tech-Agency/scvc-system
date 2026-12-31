@@ -89,7 +89,19 @@ describe("visibleNavigation", () => {
     ["Notas", "Regras fiscais", "Perfis de cliente", "NCM dos produtos", "Perfil fiscal"],
   ];
   const REST = [
-    ["Tarefas", ["Hoje", "Minhas tarefas", "Tarefas", "Observações", "Relatório do dia", "Rotinas", "Áreas e setores"]],
+    [
+      "Tarefas",
+      [
+        "Hoje",
+        "Minhas tarefas",
+        "Vistoria",
+        "Tarefas",
+        "Observações",
+        "Relatório do dia",
+        "Rotinas",
+        "Áreas e setores",
+      ],
+    ],
     ["Fichas e formulários", ["Modelos", "Formulários emitidos"]],
     ["Equipe", ["Funcionários", "Ponto"]],
     ["Folha", ["Folhas", "Encargos", "Provisões", "Conciliação", "Rateio", "Custo por setor", "Configurações"]],
@@ -173,6 +185,7 @@ describe("visibleNavigation", () => {
       ["/fiscal/perfil", "fiscal_profile:read"],
       ["/tarefas/hoje", null],
       ["/tarefas/minhas", null],
+      ["/tarefas/vistoria", "observation:create"],
       ["/tarefas", "task:read"],
       ["/tarefas/observacoes", "observation:read"],
       ["/tarefas/relatorio", "observation:read"],

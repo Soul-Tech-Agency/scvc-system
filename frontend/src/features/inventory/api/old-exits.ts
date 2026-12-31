@@ -7,6 +7,7 @@ export type OldExits = components["schemas"]["OldExitsData"];
 export type OldExit = components["schemas"]["OldExitData"];
 export type KeptOldExit = components["schemas"]["KeptOldExitData"];
 export type OldExitBalance = components["schemas"]["OldExitBalanceData"];
+export type OldExitClosing = components["schemas"]["OldExitClosingData"];
 
 export const oldExitKeys = { all: ["old-exits"] as const };
 

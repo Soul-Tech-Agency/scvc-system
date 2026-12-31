@@ -141,7 +141,7 @@ test("registers one purchase from a received note, frees it by the undo and fill
   await open(page, notePage);
   await offer(page).first().click();
   await expect(page).toHaveURL(new RegExp(`/comercial/compras/nova\\?nota=${invoiceId}`));
-  await atBothWidths(page, "nc-01-compra-preenchida", () => filledForm(page, "200"));
+  await atBothWidths(page, "nc-01-compra-preenchida", () => filledForm(page, "200,00"));
   await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
   await expect.poll(async () => (await purchases()).length, { timeout: 30_000 }).toBe(1);
   const [{ id: purchaseId }] = await purchases();
@@ -215,7 +215,7 @@ test("registers one purchase from a received note, frees it by the undo and fill
     await expect(clerk.page.getByRole("link", { name: "Ver a compra" })).toHaveCount(0);
   });
   await offer(clerk.page).first().click();
-  await filledForm(clerk.page, "200");
+  await filledForm(clerk.page, "200,00");
   await checkAccessible(clerk.page);
   await clerk.page.context().close();
 
@@ -245,7 +245,7 @@ test("registers one purchase from a received note, frees it by the undo and fill
 
   await open(page, `/comercial/compras/nova?nota=${invoiceId}`);
   await atBothWidths(page, "nc-08-preenchida-pelo-ticket", async () => {
-    await filledForm(page, "210");
+    await filledForm(page, "210,00");
     await expect(page.getByText(`Peso final do ticket ${code}: 12.600 kg, 600 kg a mais.`)).toBeVisible();
   });
 
@@ -262,7 +262,7 @@ test("registers one purchase from a received note, frees it by the undo and fill
   await page.unroute(ticketRead);
   await retry.click();
   await atBothWidths(page, "nc-09-digitado-fica", async () => {
-    await expect(page.getByText(new RegExp(`Peso final do ticket ${code}: 12\\.600 kg`))).toBeVisible();
+    await expect(page.getByText(new RegExp(`Peso final do ticket ${code}: 12\\.600\\skg`))).toBeVisible();
     await expect(quantity).toHaveValue("10");
   });
   expect(await purchases()).toHaveLength(1);

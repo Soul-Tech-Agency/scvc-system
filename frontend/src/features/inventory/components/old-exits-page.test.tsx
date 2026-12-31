@@ -13,7 +13,7 @@ import { restrictedTo } from "@/test/render";
 import { oldExitKeys, type OldExits } from "../api/old-exits";
 import { apiError } from "../test/grain-debts";
 import { renderPage } from "../test/helpers";
-import { CORN_2025, CORN_2026, aKeptExit, anOldExit } from "../test/old-exits";
+import { CORN_2023, CORN_2024, CORN_2025, CORN_2026, aKeptExit, anOldExit } from "../test/old-exits";
 import { OldExitsPage } from "./old-exits-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -41,8 +41,28 @@ const REPORT: OldExits = {
     }),
   ],
   balances: [
-    { ...CORN, ...OURS, ...CORN_2025, ...NO_SALES, before: 60_000_000, after: 24_000_000 },
-    { ...CORN, ...OURS, ...CORN_2026, ...NO_SALES, before: 12_000_000, after: 48_000_000 },
+    {
+      ...CORN,
+      ...OURS,
+      ...CORN_2025,
+      before: 60_000_000,
+      after: 24_000_000,
+      sold_before: 0,
+      sold_after: 36_000_000,
+      gross_result_before: null,
+      gross_result_after: 600_000,
+    },
+    {
+      ...CORN,
+      ...OURS,
+      ...CORN_2026,
+      before: 12_000_000,
+      after: 48_000_000,
+      sold_before: 90_000_000,
+      sold_after: 54_000_000,
+      gross_result_before: 1_500_000,
+      gross_result_after: 900_000,
+    },
     { ...CORN, ...JOAO, ...CORN_2025, ...NO_SALES, before: 18_000_000, after: 0 },
     { ...CORN, ...JOAO, ...CORN_2026, ...NO_SALES, before: 6_000_000, after: 24_000_000 },
   ],
@@ -76,9 +96,44 @@ const REPORT: OldExits = {
   ],
 };
 const NOTHING: OldExits = { change_count: 0, changes: [], balances: [], closings: [], kept_count: 0, kept: [] };
+const HELD: Pick<OldExits, "closings" | "kept_count" | "kept"> = {
+  closings: [
+    { ...CORN, ...CORN_2023, before: 9_000_000, after: 9_000_000 },
+    { ...CORN, ...CORN_2024, before: 15_000_000, after: 0 },
+  ],
+  kept_count: 2,
+  kept: [
+    aKeptExit({
+      exit: anOldExit({
+        ticket_id: "t48050",
+        ticket_code: "48050",
+        movement_id: "m48050",
+        ...OURS,
+        quantity: 15_000_000,
+        would_leave: [{ ...CORN_2024, quantity: 15_000_000 }],
+      }),
+      reason: "closed_harvest",
+      closed_harvest_id: CORN_2024.harvest_id,
+      closed_harvest_name: CORN_2024.harvest_name,
+    }),
+    aKeptExit({
+      exit: anOldExit({
+        ticket_id: "t48060",
+        ticket_code: "48060",
+        movement_id: "m48060",
+        would_leave: [{ ...CORN_2023, quantity: 30_000_000 }],
+      }),
+      reason: "closed_harvest",
+      closed_harvest_id: CORN_2023.harvest_id,
+      closed_harvest_name: CORN_2023.harvest_name,
+    }),
+  ],
+};
 
 const CHANGES = "2 saídas mudariam de safra";
+const BALANCES = "O que muda em cada safra";
 const KEPT = "Ficam como estão (2)";
+const CLOSINGS = "Fechamentos de safra";
 const NONE = "Nenhuma saída antiga mudaria de safra.";
 
 function serve(report: OldExits) {
@@ -100,6 +155,11 @@ function rowsIn(name: string) {
     .map((row) => [...row.children].map(text));
 }
 
+const cardsIn = (name: string) =>
+  within(screen.getByRole("list", { name })).getAllByRole("listitem").map(text);
+
+const sections = () => screen.getAllByRole("region").map((region) => region.querySelector("h2")?.textContent);
+
 describe("OldExitsPage", () => {
   beforeEach(resetNavigation);
   afterEach(() => setViewportWidth(1280));
@@ -119,19 +179,37 @@ describe("OldExitsPage", () => {
       ],
       ["05/11/2026 · Ticket 48115", "Estoque da companhia · Milho", "Milho 2026", "600,00 sc de Milho 2025"],
     ]);
-    expect(rowsIn("O que muda em cada safra")).toEqual([
-      ["Safra", "Dono · Produto", "Saldo"],
-      ["Milho 2025", "Estoque da companhia · Milho", "1.000,00 sc → 400,00 scde 1.000,00 sc para 400,00 sc"],
-      ["Milho 2026", "Estoque da companhia · Milho", "200,00 sc → 800,00 scde 200,00 sc para 800,00 sc"],
-      ["Milho 2025", "João · Milho", "300,00 sc → 0,00 scde 300,00 sc para 0,00 sc"],
-      ["Milho 2026", "João · Milho", "100,00 sc → 400,00 scde 100,00 sc para 400,00 sc"],
+    expect(rowsIn(BALANCES)).toEqual([
+      ["Safra", "Dono · Produto", "Saldo", "Vendido", "Resultado bruto"],
+      [
+        "Milho 2025",
+        "Estoque da companhia · Milho",
+        "de 1.000,00 sc → para 400,00 sc",
+        "de 0,00 sc → para 600,00 sc",
+        "de —sem resultado → para R$ 6.000,00",
+      ],
+      [
+        "Milho 2026",
+        "Estoque da companhia · Milho",
+        "de 200,00 sc → para 800,00 sc",
+        "de 1.500,00 sc → para 900,00 sc",
+        "de R$ 15.000,00 → para R$ 9.000,00",
+      ],
+      ["Milho 2025", "João · Milho", "de 300,00 sc → para 0,00 sc", "—não informado", "—sem resultado"],
+      ["Milho 2026", "João · Milho", "de 100,00 sc → para 400,00 sc", "—não informado", "—sem resultado"],
     ]);
-    expect(screen.getByText("1.000,00 sc → 400,00 sc")).toHaveAttribute("aria-hidden", "true");
+    for (const arrow of screen.getAllByText("→")) expect(arrow).toHaveAttribute("aria-hidden", "true");
     expect(
       screen.getByText(
         "Com todas mudadas. O total de cada dono não muda. Depois de mudar, confira a lista de novo.",
       ),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "“Vendido” e “Resultado bruto” são só do grão da companhia com safra. O resultado fica “—” enquanto a safra não tem compra e venda com preço.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(CLOSINGS)).toBeNull();
     expect(rowsIn(KEPT)).toEqual([
       ["Dia · Ticket", "Dono · Produto", "Hoje", "Motivo"],
       [
@@ -151,6 +229,88 @@ describe("OldExitsPage", () => {
     expect(screen.getByRole("link", { name: "Ticket 48130" })).toHaveAttribute("href", "/balanca/tickets/t48130");
     expect(screen.queryByText(/^Mostrando as/)).toBeNull();
     expect(asked).toEqual([""]);
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("says what has no result, what stays the same, and a loss", async () => {
+    const load = { ...OURS, quantity: 3_000_000 };
+    serve({
+      ...NOTHING,
+      change_count: 2,
+      changes: [
+        anOldExit({ ...load, would_leave: [{ harvest_id: null, harvest_name: null, quantity: 3_000_000 }] }),
+        anOldExit({ ...load, movement_id: "m48116", would_leave: [{ ...CORN_2025, quantity: 3_000_000 }] }),
+      ],
+      balances: [
+        { ...CORN, ...OURS, harvest_id: null, harvest_name: null, ...NO_SALES, before: 3_000_000, after: 0 },
+        {
+          ...CORN,
+          ...OURS,
+          ...CORN_2025,
+          before: 6_000_000,
+          after: 3_000_000,
+          sold_before: 0,
+          sold_after: 0,
+          gross_result_before: null,
+          gross_result_after: null,
+        },
+        {
+          ...CORN,
+          ...OURS,
+          ...CORN_2026,
+          before: 0,
+          after: 6_000_000,
+          sold_before: 3_000_000,
+          sold_after: 0,
+          gross_result_before: -12_000,
+          gross_result_after: null,
+        },
+      ],
+    });
+    renderPage(<OldExitsPage />);
+
+    await screen.findByRole("region", { name: BALANCES });
+    expect(rowsIn(BALANCES).slice(1)).toEqual([
+      ["Sem safra", "Estoque da companhia · Milho", "de 50,00 sc → para 0,00 sc", "—não informado", "—sem resultado"],
+      [
+        "Milho 2025",
+        "Estoque da companhia · Milho",
+        "de 100,00 sc → para 50,00 sc",
+        "0,00 sc, sem mudança",
+        "—sem resultado",
+      ],
+      [
+        "Milho 2026",
+        "Estoque da companhia · Milho",
+        "de 0,00 sc → para 100,00 sc",
+        "de 50,00 sc → para 0,00 sc",
+        "de −R$ 120,00 → para —sem resultado",
+      ],
+    ]);
+  });
+
+  it("shows what each closing keeps and would show, the ones that change first, also with nothing to change", async () => {
+    serve({ ...NOTHING, ...HELD });
+    renderPage(<OldExitsPage />);
+
+    expect(await screen.findByText(NONE)).toBeInTheDocument();
+    expect(sections()).toEqual([KEPT, CLOSINGS]);
+    expect(rowsIn(KEPT).map((row) => row[3])).toEqual([
+      "Motivo",
+      "A safra Milho 2024 está fechada.",
+      "A safra Milho 2023 está fechada.",
+    ]);
+    expect(rowsIn(CLOSINGS)).toEqual([
+      ["Safra", "Produto", "Estoque da companhia"],
+      ["Milho 2024", "Milho", "de 250,00 sc → para 0,00 sc"],
+      ["Milho 2023", "Milho", "150,00 sc, sem mudança"],
+    ]);
+    expect(
+      screen.getByText(
+        "O fechamento guarda o primeiro número e não muda. O segundo é o que ele mostraria se a safra fosse fechada de novo hoje, com as saídas mudadas.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
@@ -189,7 +349,7 @@ describe("OldExitsPage", () => {
     serve({ ...NOTHING, kept_count: 2, kept: REPORT.kept });
     const page = renderPage(<OldExitsPage />);
     expect(await screen.findByText(NONE)).toBeInTheDocument();
-    expect(screen.getAllByRole("region").map((region) => region.querySelector("h2")?.textContent)).toEqual([KEPT]);
+    expect(sections()).toEqual([KEPT]);
     page.unmount();
 
     serve(NOTHING);
@@ -282,18 +442,34 @@ describe("OldExitsPage", () => {
     renderPage(<OldExitsPage />);
 
     await screen.findByRole("region", { name: CHANGES });
-    const cardsIn = (name: string) =>
-      within(screen.getByRole("list", { name })).getAllByRole("listitem").map(text);
     expect(cardsIn("Saídas que mudariam de safra")).toEqual([
       "02/10/2026 · Ticket 48101João · MilhoHoje: Milho 2026Passaria a ser: 300,00 sc de Milho 2025 e 200,00 sc de Milho 2026",
       "05/11/2026 · Ticket 48115Estoque da companhia · MilhoHoje: Milho 2026Passaria a ser: 600,00 sc de Milho 2025",
     ]);
-    expect(cardsIn("O que muda em cada safra")[2]).toBe(
-      "Milho 2025João · Milho300,00 sc → 0,00 scde 300,00 sc para 0,00 sc",
-    );
+    expect(cardsIn(BALANCES)[2]).toBe("Milho 2025João · MilhoSaldo: de 300,00 sc → para 0,00 sc");
     expect(cardsIn("Ficam como estão")[0]).toBe(
       "10/11/2026 · Ticket 48120Estoque da companhia · MilhoHoje: Milho 2026Só cabem 400,00 sc das 500,00 sc desta carga.",
     );
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("keeps the order at 360 px: the balance, what was sold, the result, and the closings at the end", async () => {
+    setViewportWidth(360);
+    serve({ ...REPORT, ...HELD });
+    renderPage(<OldExitsPage />);
+
+    await screen.findByRole("region", { name: CHANGES });
+    expect(sections()).toEqual([CHANGES, BALANCES, KEPT, CLOSINGS]);
+    expect(cardsIn(BALANCES)).toEqual([
+      "Milho 2025Estoque da companhia · MilhoSaldo: de 1.000,00 sc → para 400,00 scVendido: de 0,00 sc → para 600,00 scResultado bruto: de —sem resultado → para R$ 6.000,00",
+      "Milho 2026Estoque da companhia · MilhoSaldo: de 200,00 sc → para 800,00 scVendido: de 1.500,00 sc → para 900,00 scResultado bruto: de R$ 15.000,00 → para R$ 9.000,00",
+      "Milho 2025João · MilhoSaldo: de 300,00 sc → para 0,00 sc",
+      "Milho 2026João · MilhoSaldo: de 100,00 sc → para 400,00 sc",
+    ]);
+    expect(cardsIn(CLOSINGS)).toEqual([
+      "Milho 2024MilhoEstoque da companhia: de 250,00 sc → para 0,00 sc",
+      "Milho 2023MilhoEstoque da companhia: 150,00 sc, sem mudança",
+    ]);
     expect(await seriousAxeViolations()).toEqual([]);
   });
 });

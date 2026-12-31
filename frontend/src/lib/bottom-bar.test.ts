@@ -27,6 +27,9 @@ const CASES: readonly Case[] = [
   ["an employee who sees Dashboard", "farm", can("title:read"), true, ["Dashboard", "A pagar", "A receber", "Minhas tarefas"], true],
   ["an employee without permissions", "farm", can(), true, ["Início", "Meu ponto", "Minhas tarefas"], false],
   ["a member without permissions", "grain_merchant", can(), false, ["Início", "Minhas tarefas"], false],
+  ["whoever only walks the round", "farm", can("observation:create"), false, ["Minhas tarefas", "Hoje", "Vistoria"], true],
+  ["whoever walks the round and reads it", "farm", can("observation:create", "observation:read"), false, ["Minhas tarefas", "Hoje", "Vistoria", "Relatório do dia"], true],
+  ["an employee who only walks the round", "farm", can("observation:create"), true, ["Meu ponto", "Minhas tarefas", "Início", "Hoje"], true],
   ["whoever is filled from the menu", "farm", can("product:read", "partner:read"), false, ["Minhas tarefas", "Produtos", "Hoje", "Parceiros"], true],
 ];
 

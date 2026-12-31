@@ -1,8 +1,20 @@
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 import { TextLink } from "@/components/shared/text-link";
+
+export function CardsSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-3">
+      <span className="sr-only">Carregando…</span>
+      {Array.from({ length: 3 }, (_, index) => (
+        <Skeleton key={index} className="h-36 rounded-lg" />
+      ))}
+    </div>
+  );
+}
 
 export function WorkItemCard({
   id,
