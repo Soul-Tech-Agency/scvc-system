@@ -183,8 +183,8 @@ The code is accepted at once (200), but the request is scheduled a moment later,
 | Step 1 | as in the layout |
 | Asking the code | "Pedindo código…" with `Spinner` on the button; the radio group disabled |
 | Step 2, waiting | as in the layout; the countdown "Pedir novo código em 0:45" |
-| Verifying | the slots disabled; "Confirmando…" with `Spinner` |
-| Wrong, expired, or used code (`invalid_code`) | as in 6.11: the slots clear, focus to the first slot, the API's message with the fallback "Código incorreto ou vencido. Confira os números ou peça um novo código." |
+| Verifying | the slots disabled; "Confirmando…" with `Spinner`; after 3 seconds, the text of 6.11 |
+| Wrong, expired, or used code (`invalid_code`) | as in 6.11: the slots clear, focus to the first slot, the API's message with the fallback "Código incorreto ou vencido. Confira os números ou peça um novo código.", and after a slow refusal the reason of the wait |
 | 422 `purge_already_scheduled` | the API's message, "Já existe um pedido para apagar esta companhia.", in an `Alert` (info); the page reads the company again and shows the scheduled view (for a request already `exporting` of an active company the read answers 403 or 404, since the company is removed: the dialog "A companhia saiu do ar" of `purge-banner.md`; for a removed company the list shows "Preparando o arquivo") |
 | Registering | the `Alert` info above |
 | Not registered | the `Alert` warning above |
