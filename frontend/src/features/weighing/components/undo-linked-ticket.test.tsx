@@ -111,12 +111,21 @@ function serveUndo(refusal?: string) {
   return calls;
 }
 
-function expectOnlyCloses(dialog: HTMLElement) {
+async function expectOnlyCloses(dialog: HTMLElement) {
+  expect(within(dialog).getByRole("alert")).toHaveTextContent(REFUSED);
   expect(within(dialog).getByText("Contrato de serviço 45")).toBeInTheDocument();
   expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
   expect(within(dialog).queryByText(/^Motivo/)).not.toBeInTheDocument();
-  expect(within(dialog).queryByText(/O financeiro cancela|continua ligada/)).not.toBeInTheDocument();
-  expect(new Set(within(dialog).getAllByRole("button").map((button) => button.textContent))).toEqual(new Set(["Fechar"]));
+  expect(
+    within(dialog).queryByText(/O financeiro cancela|continua ligada|Primeiro o estoque/),
+  ).not.toBeInTheDocument();
+  await expectFocusOnClose(dialog);
+}
+
+async function expectFocusOnClose(dialog: HTMLElement) {
+  const buttons = within(dialog).getAllByRole("button");
+  expect(new Set(buttons.map((button) => button.textContent))).toEqual(new Set(["Fechar"]));
+  await waitFor(() => expect(buttons[0]).toHaveFocus());
 }
 
 describe("undoing a ticket tied to a note, a contract or a bill", () => {
@@ -127,7 +136,7 @@ describe("undoing a ticket tied to a note, a contract or a bill", () => {
     const dialog = await open();
 
     expect(await within(dialog).findByText(REFUSED)).toBeInTheDocument();
-    expectOnlyCloses(dialog);
+    await expectOnlyCloses(dialog);
     expect(within(dialog).queryAllByText(KEEP)).toHaveLength(where.startsWith("the review") ? 1 : 0);
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
     await userEvent.click(within(dialog).getAllByRole("button", { name: "Fechar" })[0]);
@@ -141,7 +150,7 @@ describe("undoing a ticket tied to a note, a contract or a bill", () => {
     await confirm(dialog);
 
     expect(await within(dialog).findByText(REFUSED)).toBeInTheDocument();
-    expectOnlyCloses(dialog);
+    await expectOnlyCloses(dialog);
     expect(calls).toHaveLength(1);
   });
 
@@ -165,6 +174,32 @@ describe("undoing a ticket tied to a note, a contract or a bill", () => {
 
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(failure).toHaveBeenCalledWith("Sem permissão.");
+  });
+
+  it("in «Desfazer lançamento», keeps what was typed when the refusal is about something else", async () => {
+    const failure = vi.spyOn(notify, "error");
+    const links = serveLinks(linked);
+    serveUndo("Sem permissão.");
+    const [, open, confirm] = windows[0];
+    const dialog = await open();
+    await confirm(dialog);
+
+    await waitFor(() => expect(links.reads).toBe(2));
+    expect(failure).toHaveBeenCalledWith("Sem permissão.");
+    expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveValue("Peso errado");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: AGREE })).toBeEnabled());
+  });
+
+  it("in «Não lançar», says so and only closes when the refusal is about something else", async () => {
+    serveLinks(linked);
+    serveUndo("Sem permissão.");
+    const [, open, confirm] = windows[1];
+    const dialog = await open();
+    await confirm(dialog);
+
+    expect(await within(dialog).findByText("Você não tem permissão para marcar este ticket.")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Contrato de serviço 45")).not.toBeInTheDocument();
+    await expectFocusOnClose(dialog);
   });
 
   it("keeps the focus in the review's window when it opens again already refused, and still keeps the ticket", async () => {
@@ -212,7 +247,7 @@ describe("undoing a ticket tied to a note, a contract or a bill", () => {
       expect(await within(dialog).findByText(REFUSED)).toBeInTheDocument();
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
       expect(within(dialog).queryByText("Parte deste grão já foi usada.")).not.toBeInTheDocument();
-      expectOnlyCloses(dialog);
+      await expectOnlyCloses(dialog);
     });
 
     it("says it on the page too, in place of the reason and of Aceitar", async () => {

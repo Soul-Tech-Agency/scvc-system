@@ -61,7 +61,7 @@ export function UndoLinks({ links }: { links: LinksQuery }) {
       {data.length === 0 ? <p className="text-sm">{NOTHING_LINKED}</p> : <LinkedRecords links={data} />}
       {receivedNoteOf(links) && !refused ? <p className="text-sm">{NOTE_STAYS}</p> : null}
       {refused ? (
-        <Alert variant="warning" role="status">
+        <Alert variant="warning">
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>{refused}</AlertDescription>
         </Alert>

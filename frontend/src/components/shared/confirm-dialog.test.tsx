@@ -520,6 +520,17 @@ describe("ConfirmDialog, extra lines and notices", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
+  it("moves the focus to Fechar when the refusal takes away the button that had it", async () => {
+    const props = { onConfirm: vi.fn(), notice: <p>Só o dono pode remover.</p> };
+    const { rerender } = render(<Harness {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Remover" })).toHaveFocus();
+
+    rerender(<Harness {...props} refused />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Fechar" })).toHaveFocus());
+  });
+
   it("shows the host's notice inside the dialog", async () => {
     render(<Harness onConfirm={vi.fn()} notice={<p>A conta a pagar desta compra tem baixa.</p>} />);
     await userEvent.click(screen.getByRole("button", { name: "Remover João" }));

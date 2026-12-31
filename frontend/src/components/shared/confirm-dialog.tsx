@@ -115,7 +115,7 @@ export function ConfirmDialog({
   const closeButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (failures === 0) return;
+    if (failures === 0 && !refused) return;
     const focusAfterError = () => {
       const target = closeButton.current ?? confirmButton.current;
       const content = target?.closest("[role='alertdialog']");
@@ -124,7 +124,7 @@ export function ConfirmDialog({
     focusAfterError();
     const timer = window.setTimeout(focusAfterError, 0);
     return () => window.clearTimeout(timer);
-  }, [failures]);
+  }, [failures, refused]);
 
   const matches =
     confirmText === undefined ||
