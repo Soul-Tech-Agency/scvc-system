@@ -90,6 +90,17 @@ describe("a manual ticket that waits for approval", () => {
     expect(screen.queryByRole("button", { name: APPROVE_LABEL })).not.toBeInTheDocument();
   });
 
+  it("names no harvest for a product that isn't grain, which never has one", async () => {
+    const product = aTicketProduct({ product_name: "Adubo", product_category: "fertilizer", product_subcategory: "npk" });
+    serveTicket({ ...waiting, product });
+    renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: APPROVE_LABEL }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Aprovar o ticket manual M-12?" });
+    expect(within(dialog).getByText("Adubo")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Safra")).not.toBeInTheDocument();
+  });
+
   it("is refused only with a reason, and stays with it on the page", async () => {
     let current = waiting;
     const sent: unknown[] = [];

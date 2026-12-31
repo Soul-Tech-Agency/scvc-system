@@ -226,6 +226,16 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
       { stock_status: "rejected" },
       "Este ticket ainda não tem venda: falta lançar o ticket no estoque.",
     ],
+    [
+      "a load typed by hand that waits for approval",
+      { stock_status: "rejected", stock_rejection: "awaiting_approval" },
+      "Este ticket ainda não tem venda: falta aprovar o ticket manual.",
+    ],
+    [
+      "a load typed by hand whose approval was refused",
+      { stock_status: "rejected", stock_rejection: "approval_refused" },
+      "Este ticket ainda não tem venda: falta aprovar o ticket manual.",
+    ],
     ["a loose weighing", { stock_status: "skipped" }, "Este ticket não tem venda."],
   ])("says why %s has no sale and links nothing", async (_what, ticket, text) => {
     serve({ tickets: [anExitTicket(ticket)], sales: [] });

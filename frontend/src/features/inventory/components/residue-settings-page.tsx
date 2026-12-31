@@ -8,11 +8,12 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm, useFormState, useWatch } from "react-hook-form";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
-import { FormActions } from "@/components/shared/form-actions";
+import { DISCARD_CHANGES, FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotAvailableState } from "@/components/shared/not-available-state";
@@ -26,6 +27,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
+import { useLeaveGuard } from "@/lib/use-leave-guard";
 
 import {
   residueSettingsQueryOptions,
@@ -84,6 +86,7 @@ function ResidueSettingsForm({
     defaultValues: residueSettingsDefaults(settings),
   });
   const { isDirty } = useFormState({ control: form.control });
+  const guard = useLeaveGuard(isDirty);
   const products = useWatch({ control: form.control, name: "products" });
 
   const load = (saved: ResidueSetting[]) => {
@@ -151,6 +154,17 @@ function ResidueSettingsForm({
         submitDisabled={!isDirty}
         onCancel={() => router.push(LIST_PATH)}
         stickyWhenDirty
+      />
+      <ConfirmDialog
+        open={guard.asking}
+        onOpenChange={(open) => {
+          if (!open) guard.stay();
+        }}
+        title={DISCARD_CHANGES.title}
+        description={DISCARD_CHANGES.description}
+        confirmLabel={DISCARD_CHANGES.confirm}
+        cancelLabel={DISCARD_CHANGES.cancel}
+        onConfirm={guard.leave}
       />
     </Form>
   );

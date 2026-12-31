@@ -95,7 +95,7 @@ Phone (360 px): the pairs stack; the products are blocks headed by the product's
 | `product_not_found` | "O produto {produto} não está mais no estoque." |
 | `product_is_grain` | "Grão não entra em aplicação." |
 | `harvest_not_found` | "A safra do plantio foi removida." |
-| `period_closed` | "O mês {mm/aaaa} estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. Depois, lance de novo." (the month of {início}); in a refused cancelation, without the last sentence |
+| `period_closed` | "O mês {mm/aaaa} estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. Depois, lance de novo." (the month of {início}); without `field_application:create` the last sentence is "Depois, quem registra aplicações pode lançar de novo."; in a refused cancelation there is no last sentence |
 | `invalid` | "O estoque recusou a quantidade." |
 | any other | "O estoque recusou a aplicação. Código: {código}" |
 
@@ -159,7 +159,7 @@ Who can't do both steps (`field_application:delete`, and `field_application:crea
 | Not found | the not-found state (6.7), "Voltar para aplicações" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Waiting too long | the line and the "Atualizar" button above |
-| No permission | `ForbiddenState`; without `field_application:delete` the cancel button is not drawn; without `field_application:create` "Lançar de novo" is not drawn and the block still explains the refusal; when the balance was short, it adds "Depois da entrada do produto no estoque, quem registra aplicações pode lançar de novo." |
+| No permission | `ForbiddenState`; without `field_application:delete` the cancel button is not drawn; without `field_application:create` "Lançar de novo" is not drawn and the block still explains the refusal; when the balance was short, it adds "Depois da entrada do produto no estoque, quem registra aplicações pode lançar de novo.", and when the month was closed it ends in "Depois, quem registra aplicações pode lançar de novo." |
 | Not available (grain merchant) | `NotAvailableState` |
 | Success | the toasts above |
 

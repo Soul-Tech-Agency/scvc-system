@@ -24,7 +24,7 @@ const DEFAULT_PERIOD = "30d";
 const NOTHING_LEFT = "Nenhuma saída neste período.";
 const TEXTS = {
   title: "Saídas na cerealista",
-  description: "Só para conferência: nada foi lançado na fazenda.",
+  description: "Só para conferência: nada foi lançado na fazenda. O que a cerealista comprou não aparece aqui.",
   noLink: "Nenhuma cerealista vinculada.",
   noLinkHelp:
     "Quando uma cerealista vincular o cadastro da fazenda, as saídas do grão que está guardado lá aparecem aqui.",

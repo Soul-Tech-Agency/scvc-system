@@ -114,6 +114,17 @@ describe("ApplicationPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("tells who can't register applications that somebody else posts it again after the month is reopened", async () => {
+    serveApplication(() => ({ ...rejected, stock_rejection: "period_closed" }));
+    renderPage(<ApplicationPage id={APPLICATION_ID} />, { membership: restrictedTo("field_application:read") });
+
+    expect(
+      await screen.findByText(
+        "O mês 11/2025 estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. Depois, quem registra aplicações pode lançar de novo.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("sends who can't post in the stock to someone who can", async () => {
     serveApplication(() => rejected);
     renderPage(<ApplicationPage id={APPLICATION_ID} />, {

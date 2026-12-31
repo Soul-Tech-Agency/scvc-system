@@ -19,10 +19,11 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAll } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { todayInBrasilia } from "@/lib/period";
 import { useDefaultHarvest } from "@/lib/harvest-filter";
+import { REGISTER_APPLICATION } from "@/lib/permissions";
 import { harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
 import { plantingQueryOptions } from "@/lib/records/plantings";
 import { formatHundredths, type AreaUnit } from "@/lib/units";
@@ -159,7 +160,7 @@ function OutsideFields({ comparison }: { comparison: HarvestComparison }) {
 }
 
 function useRowActions(onEdit: (row: HarvestComparisonRow) => void) {
-  const canApply = useCan("field_application:create");
+  const canApply = useCanAll(REGISTER_APPLICATION);
   const canHarvest = useCan("field_harvest:create");
   const canUpdate = useCan("field:update");
   return (row: HarvestComparisonRow): MenuEntry[] => [

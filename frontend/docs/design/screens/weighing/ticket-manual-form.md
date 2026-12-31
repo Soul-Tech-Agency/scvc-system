@@ -227,7 +227,7 @@ On `Conferir` on a phone the groups stack, the duplicate `Alert` is the first th
 
 ## The review (`Conferir`)
 
-Built as 6.20 says: the `h2` "Conferir", the line "Confira os dados. Ainda não foi salvo nada.", one group per data step with "Editar etapa {nome}", then the consequence, then the buttons. This form adds three things, in this order, above and below the groups:
+Built as 6.20 says: the `h2` "Conferir", the line "Confira os dados. Ainda não foi salvo nada.", one group per data step with "Editar etapa {nome}", then the consequence, then the buttons. "Safra" is in the review only for grain: no other product has a harvest. This form adds three things, in this order, above and below the groups:
 
 | Block | When | Text | Details |
 |---|---|---|---|

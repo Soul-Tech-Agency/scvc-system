@@ -170,6 +170,17 @@ describe("ApplicationsPage", () => {
     expect(screen.queryByRole("link", { name: "Registrar aplicação" })).not.toBeInTheDocument();
   });
 
+  it("offers to register only to who can also read what its form asks for", async () => {
+    serveApplications(() => []);
+    const owner = renderPage(<ApplicationsPage />);
+    expect((await screen.findAllByRole("link", { name: "Registrar aplicação" })).length).toBeGreaterThan(0);
+    owner.unmount();
+
+    renderPage(<ApplicationsPage />, { membership: restrictedTo("field_application:read", "field_application:create") });
+    expect(await screen.findByRole("heading", { name: "Nenhuma aplicação registrada" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar aplicação" })).not.toBeInTheDocument();
+  });
+
   it("answers a member without the permission with the forbidden state", async () => {
     renderPage(<ApplicationsPage />, { membership: restrictedTo("field:read") });
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();

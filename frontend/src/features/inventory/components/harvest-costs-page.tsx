@@ -22,10 +22,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAll, useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarPeriod } from "@/lib/formatters";
-import { REGISTER_MOVEMENT } from "@/lib/permissions";
+import { REGISTER_APPLICATION, REGISTER_MOVEMENT } from "@/lib/permissions";
 import { productCategoryText } from "@/lib/product-categories";
 import { productUnitSymbol } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -174,10 +174,7 @@ function HarvestCosts({ id }: { id: string }) {
   const harvest = useHarvest(id);
   const costs = useHarvestCosts(id);
   const canRegister = useCanAny(REGISTER_MOVEMENT);
-  const canCreateApplication = useCan("field_application:create");
-  const canReadFields = useCan("field:read");
-  const canReadProducts = useCan("product:read");
-  const canApply = canCreateApplication && canReadFields && canReadProducts;
+  const canApply = useCanAll(REGISTER_APPLICATION);
   const isFarm = useActiveCompany()?.company.kind === "farm";
 
   if (isForbidden(harvest.error) || isForbidden(costs.error)) return <ForbiddenState />;

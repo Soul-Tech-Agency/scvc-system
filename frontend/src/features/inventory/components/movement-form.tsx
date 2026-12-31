@@ -42,7 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useActiveCompany, useCan, useCanAny, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAll, useCanAny, useIsOwner } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
 import { meQueryOptions } from "@/lib/account/queries";
 import { getActiveCompanyId } from "@/lib/active-company";
@@ -60,7 +60,7 @@ import { draftKey, readDraft } from "@/lib/drafts";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatMoney, formatTime } from "@/lib/formatters";
 import { todayInBrasilia } from "@/lib/period";
-import { EVERY_MOVEMENT_CREATE, REGISTER_MOVEMENT } from "@/lib/permissions";
+import { EVERY_MOVEMENT_CREATE, REGISTER_APPLICATION, REGISTER_MOVEMENT } from "@/lib/permissions";
 import { fetchHarvest, harvestKeys } from "@/lib/records/harvests";
 import { fetchPartner, partnerKeys, partnerQueryOptions } from "@/lib/records/partners";
 import { fetchProduct, productKeys } from "@/lib/records/products";
@@ -573,7 +573,7 @@ function MovementForm() {
   const userId = useQuery({ ...meQueryOptions(), enabled: false }).data?.id ?? null;
   const companyId = useActiveCompany()?.company.id ?? null;
   const companyKind = useActiveCompany()?.company.kind;
-  const canApply = useCan("field_application:create");
+  const canApply = useCanAll(REGISTER_APPLICATION);
   const [restoringDraft] = useState(
     () =>
       !hasPreset &&

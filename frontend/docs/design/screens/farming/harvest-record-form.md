@@ -41,7 +41,9 @@ Step 2, desktop:
 |                                                                  |
 | Código do ticket (opcional)                                      |
 | [ 48213 ]                                                        |
-| O número que está no ticket da cerealista.                       |
+| O número que está no ticket da cerealista. Um ticket que ela     |
+| digitou à mão tem número próprio, que começa com M, diferente    |
+| do papel.                                                        |
 | Peso líquido                       Peso final                    |
 | [ 18.000 ] [ kg v ]                [ 17.460 ] [ kg v ]           |
 | Antes dos descontos.               Depois dos descontos. É por   |
@@ -70,7 +72,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | Talhão | `PlantingCombobox` of the chosen safra (`application-form.md`); changing the safra clears it | yes | empty; the plantio with `?plantio=` | "Escolha o talhão." · from the API: `field_removed` | `planting_id` |
 | Data da colheita | `DateInput` | yes | today | "Informe a data da colheita." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `harvested_on` |
 | Destino (opcional) | `PartnerCombobox` with the cerealistas first (`typeFirst="grain_merchant"`, 6.12, texts in `system/patterns-pickers.md`): where the grain went; placeholder "Escolha o parceiro", clear option "Sem destino" | no | empty | none | `destination_id` |
-| Código do ticket (opcional) | `Input`, text, max 200 characters, `autocomplete="off"`, `inputMode="text"`; helper "O número que está no ticket da cerealista." | no | empty | "Use no máximo 200 caracteres." | `ticket_code` |
+| Código do ticket (opcional) | `Input`, text, max 200 characters, `autocomplete="off"`, `inputMode="text"`; helper "O número que está no ticket da cerealista. Um ticket que ela digitou à mão tem número próprio, que começa com M, diferente do papel." | no | empty | "Use no máximo 200 caracteres." | `ticket_code` |
 | Peso líquido | `QuantityInput` with the unit `Select` "kg" (default) or "sc"; up to 3 decimals in kg, 2 in sc (7.2); helper "Antes dos descontos." | yes | empty | "Informe o peso." · "O peso deve ser maior que zero." · "Use até 3 casas decimais." (2 for sc) · "Quantidade grande demais. Confira o número." | `net_grams` (grams) |
 | Peso final | `QuantityInput` as above; helper "Depois dos descontos. É por ele que contamos as sacas." | yes | empty | "Informe o peso." · "O peso deve ser maior que zero." · "O peso final não pode passar do peso líquido." (also the API's message) | `final_grams` (grams) |
 | Observações (opcional) | `Textarea`, 2 rows, no limit shown (10.000 at most) | no | empty | "Use no máximo 10.000 caracteres." | `notes` |

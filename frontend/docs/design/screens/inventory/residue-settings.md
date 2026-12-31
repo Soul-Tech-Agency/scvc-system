@@ -70,6 +70,7 @@ One per row of `GET /residue-settings` → `data[]`: `{ grain_product_id, grain_
 |---|---|---|
 | Salvar (owner) | disabled while nothing changed; sends only the changed rows, all or nothing | `PUT /residue-settings` with `[{ grain_product_id, residue_product_id, expected_residue_product_id }]` |
 | Cancelar (owner) | with changes, `ConfirmDialog` "Descartar as alterações?" (6.3); then `/estoque/produtos` | none |
+| A link, the menu, the browser's Back or another company (owner) | with changes, the same question first (`useLeaveGuard`); "Continuar editando" keeps what was chosen | none |
 
 `expected_residue_product_id` is the value the form was loaded with (`null` when empty). A background refetch must not replace it, or the fields being edited. No confirmation on save: the choice can be changed back and no stock moves.
 

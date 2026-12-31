@@ -44,11 +44,13 @@ export const LINK_TICKET_TEXTS = {
   chooseHarvest: "Escolha a safra.",
   noSale: "Este ticket não tem venda.",
   notPosted: "Este ticket ainda não tem venda: falta lançar o ticket no estoque.",
+  notApproved: "Este ticket ainda não tem venda: falta aprovar o ticket manual.",
   link: "Ligar a nota",
   linking: "Ligando…",
 } as const;
 
 const NOT_POSTED: readonly ExitTicket["stock_status"][] = ["awaiting_links", "requested", "rejected"];
+const NOT_APPROVED: readonly ExitTicket["stock_rejection"][] = ["awaiting_approval", "approval_refused"];
 const REFUSED: readonly number[] = [403, 404, 409, 422];
 
 function participantOf(ticket: ExitTicket, type: "customer" | "producer") {
@@ -69,6 +71,7 @@ function withoutSaleText(ticket: ExitTicket): string {
   const owner = participantOf(ticket, "producer");
   const name = owner?.own_stock === false ? (owner.partner_name ?? owner.name) : null;
   if (name) return `Este ticket não tem venda: a carga é de ${name}.`;
+  if (NOT_APPROVED.includes(ticket.stock_rejection)) return LINK_TICKET_TEXTS.notApproved;
   return NOT_POSTED.includes(ticket.stock_status) ? LINK_TICKET_TEXTS.notPosted : LINK_TICKET_TEXTS.noSale;
 }
 

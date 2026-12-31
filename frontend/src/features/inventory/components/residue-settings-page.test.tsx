@@ -7,6 +7,7 @@ import { KindGate } from "@/components/shared/kind-gate";
 import { companyKeys } from "@/lib/account/keys";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
+import { fakeNavigation } from "@/test/browser-navigation";
 import { aCompany, aProduct } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -15,6 +16,7 @@ import { createTestQueryClient, restrictedTo } from "@/test/render";
 
 import { grainDebtKeys } from "../api/grain-debts";
 import { residueSettingKeys, type ResidueSetting, type ResidueSettingItem } from "../api/residue-settings";
+import { GRAIN_DEBTS_PATH } from "../lib/grain-debts";
 import { apiError } from "../test/grain-debts";
 import { renderPage, serveProducts } from "../test/helpers";
 import { ResidueSettingsPage } from "./residue-settings-page";
@@ -486,6 +488,35 @@ describe("ResidueSettingsPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Descartar" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/estoque/produtos"));
+  });
+
+  it("asks before a link or the browser's Back leaves with a choice not saved, and only then", async () => {
+    const navigation = fakeNavigation();
+    serve();
+    await open();
+    expect(navigation.back().defaultPrevented).toBe(false);
+
+    await choose("Soja", "Farelo");
+    let held: Event | undefined;
+    act(() => {
+      held = navigation.back();
+    });
+    expect(held?.defaultPrevented).toBe(true);
+    const answer = async (name: string) => {
+      const dialog = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+      await userEvent.click(within(dialog).getByRole("button", { name }));
+    };
+    await answer("Continuar editando");
+    expect(navigation.traverseTo).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("link", { name: "Ver Dívidas de grão" }));
+    await answer("Continuar editando");
+    expect(router.push).not.toHaveBeenCalled();
+    expect(picker("Soja")).toHaveTextContent("Farelo");
+
+    await userEvent.click(screen.getByRole("link", { name: "Ver Dívidas de grão" }));
+    await answer("Descartar");
+    await waitFor(() => expect(router.push).toHaveBeenCalledExactlyOnceWith(GRAIN_DEBTS_PATH));
   });
 
   it("clears, chooses and saves with the keyboard alone", async () => {

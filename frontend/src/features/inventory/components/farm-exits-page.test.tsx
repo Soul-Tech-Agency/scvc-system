@@ -105,7 +105,11 @@ describe("FarmExitsPage", () => {
       ["08/01/2027", "Milho", "Por ticketDesfeita", "12.000 kg (200,00 sc)"],
     ]);
     expect(within(screen.getByRole("region", { name: "Armazém Modelo" })).getByText("Ticket 77")).toBeInTheDocument();
-    expect(screen.getByText("Só para conferência: nada foi lançado na fazenda.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Só para conferência: nada foi lançado na fazenda. O que a cerealista comprou não aparece aqui.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
     expect(asked).toEqual([LAST_30_DAYS]);
     expect(await seriousAxeViolations()).toEqual([]);

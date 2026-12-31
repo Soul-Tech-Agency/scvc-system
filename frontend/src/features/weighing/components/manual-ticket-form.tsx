@@ -911,10 +911,12 @@ function ManualTicketForm() {
             {discounts ? reviewValue("Peso final", final === null ? null : formatQuantity(final, "kg")) : null}
             {reviewValue("2ª pesagem", second)}
             {reviewValue("1ª pesagem", first ?? (second ? `${second} (igual à 2ª)` : null))}
-            <LabeledValue
-              label="Safra"
-              value={showsHarvest ? <HarvestName id={current.harvest_id} /> : STOCK_CHOOSES}
-            />
+            {grain ? (
+              <LabeledValue
+                label="Safra"
+                value={showsHarvest ? <HarvestName id={current.harvest_id} /> : STOCK_CHOOSES}
+              />
+            ) : null}
             {reviewValue(
               "Motivo",
               isManualReason(current.reason)

@@ -28,9 +28,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAll } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
+import { REGISTER_APPLICATION } from "@/lib/permissions";
 import { cropLabel } from "@/lib/product-categories";
 import { plantingName, plantingQueryOptions, type Planting } from "@/lib/records/plantings";
 import { formatArea, formatAreaAll, formatHundredths } from "@/lib/units";
@@ -345,7 +346,7 @@ function HarvestRecordsSection({ planting }: { planting: Planting }) {
 
 function ApplicationsSection({ costs, planting }: { costs: PlantingCosts; planting: Planting }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const canCreate = useCan("field_application:create");
+  const canApply = useCanAll(REGISTER_APPLICATION);
   const canList = useCan("field_application:read");
   const { applications } = costs;
   const note = (
@@ -364,7 +365,7 @@ function ApplicationsSection({ costs, planting }: { costs: PlantingCosts; planti
     body = (
       <div className="flex flex-col items-start gap-3">
         <p className="text-sm">{PLANTING_PAGE_TEXTS.applicationsEmpty}</p>
-        {canCreate ? (
+        {canApply ? (
           <Button asChild variant="outline">
             <Link href={newApplicationPath(planting.id)}>{PLANTING_PAGE_TEXTS.register}</Link>
           </Button>
@@ -650,7 +651,7 @@ function Breadcrumb({ planting }: { planting: Planting | null }) {
 
 function PlantingView({ planting, onChanged }: { planting: Planting; onChanged: () => void }) {
   const router = useRouter();
-  const canCreate = useCan("field_application:create");
+  const canApply = useCanAll(REGISTER_APPLICATION);
   const canCreateHarvest = useCan("field_harvest:create");
   const canUpdate = useCan("field:update");
   const canDelete = useCan("field:delete");
@@ -678,9 +679,9 @@ function PlantingView({ planting, onChanged }: { planting: Planting; onChanged: 
         description={plantingLine(planting)}
         breadcrumb={<Breadcrumb planting={planting} />}
         primaryAction={
-          canCreate || canCreateHarvest ? (
+          canApply || canCreateHarvest ? (
             <div className="flex gap-2 max-sm:flex-col">
-              {canCreate ? (
+              {canApply ? (
                 <Button asChild className="max-sm:w-full">
                   <Link href={newApplicationPath(planting.id)}>{PLANTING_PAGE_TEXTS.register}</Link>
                 </Button>
