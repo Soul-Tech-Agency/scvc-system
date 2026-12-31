@@ -44,6 +44,7 @@ Each adapter implements a module's port by calling another module's public query
 | `payroll::CompanyDirectory` | `PartyCompanyDirectory` | `party::find_companies` (the company's kind, not removed) |
 | `payroll::PartnerDirectory` | `PartyPartnerDirectory` | `find_by_documents`: `party::find_partners_by_document` (valid CPFs/CNPJs only, partners not removed); `names`: `party::find_employee_partners` filtered to the ids asked for, so a removed partner keeps its name and only a purged one is absent (ADR 0017 A4-1, Amendment 7) |
 | `payroll::EmployeeDirectory` | `StaffPayrollEmployeeDirectory` | `staff::find_payroll_employees` (`registered` is `kind == "registered"`, `cost_center_id` is his sector) and `staff::count_employees_with_cost_center` |
+| `finance::SalaryLaunchDirectory` | `StaffSalaryLaunchDirectory` | `staff::will_launch_salary` of the `company_id` it receives |
 | `staff::CostCenterDirectory` | `PayrollCostCenterDirectory` | `payroll::cost_center_exists` |
 | `payroll::FarmingDirectory` | `FarmingFieldDirectory` | `farming::find_field` |
 | `payroll::FinanceDirectory` | `FinancePayrollDirectory` | `finance::find_payroll_titles`, `finance::find_payroll_employee_payments` (kind `salary`/`thirteenth_salary`/other; `adjustment_of` is the `origin_id` of a `payroll_adjustment` payment; a canceled payment, which has no live payable, takes its reference month as `due_on`, and payroll never uses a canceled payment), and `finance::find_unlinked_payroll_titles` (ADR 0017 Amendment 6) |
