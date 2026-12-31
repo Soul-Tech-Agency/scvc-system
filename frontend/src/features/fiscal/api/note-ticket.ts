@@ -14,7 +14,7 @@ import { partnerQueryOptions } from "@/lib/records/partners";
 
 import { canHaveTicket } from "../lib/invoice-view";
 import { isNotFound } from "../lib/page-errors";
-import { invoiceQueryOptions, type DetailedInvoice } from "./invoices";
+import { invoiceQueryOptions, readNoteAgain, type DetailedInvoice } from "./invoices";
 import { CHOICES_PER_PAGE, usePartnerFirst } from "./partner-first";
 
 export const CHOOSE_ENTRY_TICKET = "Escolha um ticket de entrada.";
@@ -34,7 +34,7 @@ export function useTieTicket() {
         return dataOf(await api.PUT("/invoices/{id}/ticket", { params, body: { ticket_id: ticketId } })).data;
       } catch (error) {
         if (!isNotFound(error)) throw error;
-        await queryClient.fetchQuery({ ...invoiceQueryOptions(note.id), staleTime: 0 });
+        await readNoteAgain(queryClient, note.id);
         throw new ApiError({ status: 404, code: "not_found", message: CHOOSE_ENTRY_TICKET, field: "ticket_id" });
       }
     },

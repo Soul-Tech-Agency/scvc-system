@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { isApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { isLostAnswer, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
@@ -290,6 +291,9 @@ async function createBill(request: PurchaseRequest, bill: PurchaseBill): Promise
   try {
     await registerBill(request, bill);
   } catch (refusal) {
+    if (isApiError(refusal) && refusal.code === "purchase_request_has_expense") {
+      return { request: (await readUntilExpense(request.id)) ?? request, bill: "launched" };
+    }
     if (!isLostAnswer(refusal)) return { request, bill: "missing", refusal };
     const current = await readUntilExpense(request.id);
     if (!current) return { request, bill: "unknown", refusal };

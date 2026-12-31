@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Controller, useForm, type Control } from "react-hook-form";
+import { Controller, useForm, type Control, type UseFormReturn } from "react-hook-form";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -30,7 +30,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { usePermissionCatalog } from "@/lib/permission-catalog";
-import { FISCAL_OWNER_GRANTED, MANUAL_TICKET_APPROVE, permissionLines } from "@/lib/permissions";
+import { FISCAL_OWNER_GRANTED, MANUAL_TICKET_APPROVE, hasPermission, permissionLines } from "@/lib/permissions";
 
 import {
   integrationKeyQueryOptions,
@@ -64,6 +64,7 @@ export const SEND_TICKETS_HELP =
 export const BACK_TO_KEYS = "Voltar para chaves";
 export const RETRY_LABEL = "Tentar de novo";
 export const UNTICKED_NOTICE = "Algumas permissões foram desmarcadas porque você não as tem mais.";
+export const SEND_TICKETS_UNTICKED_NOTICE = '"Criar" em Tickets foi desmarcado.';
 
 const TRAIL = [{ label: INTEGRATION_KEYS_TITLE, href: INTEGRATION_KEYS_PATH }] as const;
 const SEND_TICKETS = "ticket:create";
@@ -108,6 +109,29 @@ function defaultsOf(integrationKey: IntegrationKey | null): IntegrationKeyFormIn
   return {
     name: integrationKey?.name ?? "",
     permissions: integrationKey ? [...integrationKey.permissions] : [],
+  };
+}
+
+function useUntickLost(
+  form: UseFormReturn<IntegrationKeyFormInput, unknown, IntegrationKeyFormValues>,
+  before: readonly string[] = [],
+) {
+  const queryClient = useQueryClient();
+  const companyId = useActiveCompany()?.company.id ?? null;
+  return async (onlySendTickets: boolean): Promise<string | undefined> => {
+    if (!companyId) return undefined;
+    const fresh = await queryClient
+      .fetchQuery({ ...companyQueryOptions(companyId), staleTime: 0 })
+      .catch(() => null);
+    const membership = fresh?.membership;
+    if (!membership || membership.role === "owner") return undefined;
+    const held = new Set(membership.permissions);
+    const maySend = before.includes(SEND_TICKETS) || hasPermission(membership, MANUAL_TICKET_APPROVE);
+    const current = form.getValues("permissions");
+    const kept = current.filter((code) => (onlySendTickets || held.has(code)) && (code !== SEND_TICKETS || maySend));
+    if (kept.length === current.length) return undefined;
+    form.setValue("permissions", kept, { shouldDirty: true });
+    return onlySendTickets ? SEND_TICKETS_UNTICKED_NOTICE : UNTICKED_NOTICE;
   };
 }
 
@@ -158,7 +182,7 @@ function KeyFields({
           />
         )}
       />
-      {problem?.aboutPermissions ? <FocusedAlert message={problem.message} /> : null}
+      {problem?.aboutPermissions ? <FocusedAlert message={problem.message} hint={problem.notice} /> : null}
       {catalog.data ? (
         <Controller
           control={control}
@@ -191,8 +215,6 @@ function KeyFields({
 
 function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const companyId = useActiveCompany()?.company.id ?? null;
   const formId = useId();
   const register = useRegisterIntegrationKey();
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -204,6 +226,7 @@ function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
     mode: "onTouched",
     defaultValues: defaultsOf(null),
   });
+  const untickLost = useUntickLost(form);
 
   useLayoutEffect(
     () => () => {
@@ -214,21 +237,6 @@ function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
     },
     [onKeyLeft],
   );
-
-  const untickLost = async (): Promise<boolean> => {
-    if (!companyId) return false;
-    const fresh = await queryClient
-      .fetchQuery({ ...companyQueryOptions(companyId), staleTime: 0 })
-      .catch(() => null);
-    const membership = fresh?.membership;
-    if (!membership || membership.role === "owner") return false;
-    const held = new Set(membership.permissions);
-    const current = form.getValues("permissions");
-    const kept = current.filter((code) => held.has(code));
-    if (kept.length === current.length) return false;
-    form.setValue("permissions", kept, { shouldDirty: true });
-    return true;
-  };
 
   const reveal = (key: string, integrationKey: IntegrationKey) => {
     revealed.current = true;
@@ -245,8 +253,8 @@ function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
       });
     } catch (error) {
       const next = problemOf(error, CREATE_PROBLEMS);
-      const unticked = next?.code === "forbidden" && !next.aboutPermissions && (await untickLost());
-      setProblem(next && unticked ? { ...next, notice: UNTICKED_NOTICE } : next);
+      const notice = next?.code === "forbidden" ? await untickLost(next.aboutPermissions) : undefined;
+      setProblem(next && { ...next, notice });
       throw error;
     }
   };
@@ -320,6 +328,7 @@ function EditKeyForm({ integrationKey, onGone }: { integrationKey: IntegrationKe
     mode: "onTouched",
     defaultValues: defaultsOf(integrationKey),
   });
+  const untickLost = useUntickLost(form, base.permissions);
 
   const reload = async () => {
     const fresh = await queryClient.fetchQuery({
@@ -353,7 +362,8 @@ function EditKeyForm({ integrationKey, onGone }: { integrationKey: IntegrationKe
       }
     } catch (error) {
       const next = problemOf(error, EDIT_PROBLEMS);
-      setProblem(next);
+      const notice = next?.aboutPermissions ? await untickLost(true) : undefined;
+      setProblem(next && { ...next, notice });
       if (next?.code === "forbidden" && !next.aboutPermissions) void reload().catch(() => undefined);
       throw error;
     }

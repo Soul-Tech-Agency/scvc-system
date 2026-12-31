@@ -16,6 +16,7 @@ import { REFRESH_LABEL } from "./page-parts";
 export const REMOVE_INVOICE_TEXTS = {
   description:
     "Ela sai da lista de notas. Se ainda precisa guardar o XML, baixe-o antes. Esta ação não pode ser desfeita.",
+  checking: "Conferindo se esta nota tem uma compra…",
   purchaseStays:
     "A compra desta nota continua valendo: o grão e a conta não mudam. Se ela não vale mais, estorne a compra.",
   confirm: "Remover",
@@ -39,9 +40,10 @@ export function RemoveInvoiceDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const remove = useRemoveInvoice();
+  const mayHavePurchase = invoice !== null && (invoice.operation === null || invoice.operation === "purchase");
   const detail = useQuery({
     ...invoiceQueryOptions(invoice?.id ?? ""),
-    enabled: open && invoice?.operation === "purchase",
+    enabled: open && mayHavePurchase && !remove.isPending,
   });
   const purchase = invoice ? livePurchaseOf(detail.data ?? invoice) : null;
   return (
@@ -52,9 +54,12 @@ export function RemoveInvoiceDialog({
       description={REMOVE_INVOICE_TEXTS.description}
       confirmLabel={REMOVE_INVOICE_TEXTS.confirm}
       pendingLabel={REMOVE_INVOICE_TEXTS.pending}
+      confirmDisabled={detail.isLoading}
       notice={
-        purchase ? (
-          <p>
+        detail.isLoading ? (
+          <p role="status">{REMOVE_INVOICE_TEXTS.checking}</p>
+        ) : purchase ? (
+          <p role="status">
             {`${REMOVE_INVOICE_TEXTS.purchaseStays} `}
             {purchase.id ? (
               <TextLink href={operationHref("purchase", purchase.id)}>{OPERATION_SEE_LABELS.purchase}</TextLink>

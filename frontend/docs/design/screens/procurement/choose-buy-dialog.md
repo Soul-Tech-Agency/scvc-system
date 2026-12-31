@@ -192,10 +192,10 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 | 403 `forbidden` | toast with the API's message; the permissions are refreshed (section 8) |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays with what was typed. With the bill filled, only after the reread says that the request wasn't bought |
 | One or two of the bill's fields filled | "Preencha, ou deixe os três em branco." under each empty one; nothing is saved, the purchase included |
-| The bill refused (closed month, a payroll category, an equal bill, another person's expense saved meanwhile, no permission) or not saved because the connection fell | the dialog closes and the request is Comprado, in "Falta lançar"; error toast "A compra foi marcada, mas a conta não foi criada: {API's message}" with the button "Lançar despesa" (`/financeiro/contas-a-pagar/nova?pedido={id}`), where an equal bill is confirmed |
+| The bill refused (closed month, a payroll category, an equal bill, no permission) or not saved because the connection fell | the dialog closes and the request is Comprado, in "Falta lançar"; error toast "A compra foi marcada, mas a conta não foi criada: {API's message}" with the button "Lançar despesa" (`/financeiro/contas-a-pagar/nova?pedido={id}`), where an equal bill is confirmed |
 | The connection fell and the request can't be read again either | the same, with "A compra foi marcada, mas não foi possível saber se a conta foi criada: {message}" |
 | The purchase wasn't saved now, because the same person had already marked it on the same day, in another store, for another value or by another quote | the dialog closes and the page shows the purchase that is there; no bill is sent; error toast "A conta não foi criada, porque a compra marcada no pedido é outra: Loja Dois, cotação de R$ 380,00." ("Loja Dois, R$ 380,00, sem cotação" for a typed one) with "Lançar despesa", or without it when that purchase already has its expense |
-| The same purchase was already marked and already has its expense (another tab) | the dialog closes; no bill is sent; toast "Compra marcada. O pedido já tem despesa lançada, e nenhuma conta nova foi criada." |
+| The same purchase was already marked and already has its expense (another tab, or another person at the same moment: 422 `purchase_request_has_expense`) | the dialog closes; no other bill is created; toast "Compra marcada. O pedido já tem despesa lançada, e nenhuma conta nova foi criada." |
 | Success | the toasts above |
 
 ## Responsive

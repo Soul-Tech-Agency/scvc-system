@@ -150,7 +150,7 @@ Spec: `docs/product/features/note-to-purchase.md` (#154), AC-6, AC-7, AC-42, AC-
 |---|---|
 | linked | "Compra de 28/10/2026" and "Ver a compra", which is also in "Mais ações"; "· Desfeita" after the day when it was undone with a payment still on its bill |
 | seen without `purchase:read` | "Esta nota já tem uma compra." |
-| registered from the note, with the link on its way | the same as above and "Ligando a nota…" (`role="status"`), while the page asks for the note again every 3 seconds, up to 40 times. Then "A nota ainda não está ligada à compra. Para ligar agora, use Editar." (the second sentence with `invoice:update`) and "Atualizar" |
+| registered from the note, with the link on its way | the same as above and "Ligando a nota…" (`role="status"`), while the page asks for the note again every 3 seconds, up to 40 times. Then "A nota ainda não está ligada à compra. Para ligar agora, use Editar." (the second sentence with `invoice:update` and `purchase:read`: without the second, "Editar" has no purchase to choose) and "Atualizar". When the link arrives, "Nota ligada à compra." is announced politely |
 | canceled | "Compra de 28/10/2026 · Cancelada" and "Ver a compra"; the note is free again |
 
 Texts that the drawing doesn't have, **proposed**: "Esta nota já tem uma compra.", "· Desfeita" and "· Cancelada" (as in the picker of "Editar"), and the ones of the link on its way.
@@ -257,7 +257,7 @@ Spec: `docs/product/features/note-on-ticket.md` (#176), AC-9, AC-10, AC-12. Grai
 | Save | "Ligando…", `PATCH /invoices/{id}` `{ operation: "sale", operation_id, expected_operation_id: null }`: when somebody else already linked it, the server keeps that link and the window says "Esta nota já foi ligada. Atualize para ver.", with "Atualizar". Success: the window closes, toast "Nota {número} ligada à venda do ticket {código}.", and the row shows "Venda" |
 | Empty | "Nenhum ticket de saída encontrado." |
 | Read failure | the API's message with "Tentar de novo", in the place of what couldn't be read |
-| Refusals (403, 404, 409, 422: the note's month closed, a note that already made a bill, a note issued here) | the API's message in an `Alert` inside the window; "Ligar a nota" waits for another choice. A 409 adds "Atualizar", which closes the window and reads the note again. A network failure keeps the button, to try again |
+| Refusals (403, 404, 409, 422: the note's month closed, a note that already made a bill, a note issued here) | the API's message in an `Alert` inside the window; "Ligar a nota" waits for another choice. On a 404 the note is read again first: when it is the note that is gone, "Esta nota não existe mais.", and the page behind shows its `Not found` state once the window closes. A 409 adds "Atualizar", which closes the window and reads the note again. A network failure keeps the button, to try again |
 
 Texts that the drawing doesn't have, **proposed**: the line under the title, "Sem comprador", "Sem safra", "Escolha a safra.", and the two sentences for a ticket with no sale that isn't a producer's.
 
@@ -277,7 +277,7 @@ It is the window above, without the sale and its harvest:
 | The note already has a purchase | `Alert info` (`role="status"`), above the buttons: "Esta nota já está ligada a uma compra: Compra de {produto} · {produtor} · {dia}. Confira se o ticket é da mesma carga.", the purchase a link; without `purchase:read`, the sentence alone. It never blocks. A purchase keeps no ticket, so the window can't say which one it is of |
 | Save | `PUT /invoices/{id}/ticket` `{ ticket_id }`. Success: toast "Nota ligada ao ticket {código}.", the row shows it and has the focus |
 | `ticket_has_invoice` | the API's message and the link "Ver a nota {número}" (`GET /invoices?ticket_id=`) |
-| 404 | the note is read again first. Gone: the page's `Not found` state. Still there: "Escolha um ticket de entrada.", and the list is read again |
+| 404 | the note is read again first. Gone: "Esta nota não existe mais.", and the page's `Not found` state once the window closes. Still there: "Escolha um ticket de entrada.", and the list is read again |
 | 409 | the API's message and "Atualizar", which closes the window, reads the note again, and leaves the focus on the row |
 | Other refusals | as above: the month of the note closed, a ticket corrected to an exit |
 | Desligar do ticket | `ConfirmDialog` "Desligar a nota do ticket {código}?" · "Nenhuma compra, estoque ou conta muda." · "Desligar do ticket" ("Desligando…"), `DELETE /invoices/{id}/ticket`. Success: toast "Nota desligada do ticket.". A closed month shows the API's message and only "Fechar"; a 409 adds "Atualizar" |

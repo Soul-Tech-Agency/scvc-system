@@ -426,7 +426,6 @@ describe("marking a purchase with its bill", () => {
       "possible_duplicate_title",
       "Já existe uma conta igual a esta: mesmo parceiro, mesmo valor e mesmo vencimento. Confira antes de salvar.",
     ],
-    ["another person's expense", 422, "purchase_request_has_expense", "O pedido 012/2026 já tem despesa lançada."],
     ["no permission any more", 403, "forbidden", "Você não tem permissão para esta ação."],
   ])("keeps the purchase when the bill is refused: %s (AC-6)", async (_name, status, code, message) => {
     const world = serveOrder(gloves(), { bill: () => refuse(status, code, message) });
@@ -579,6 +578,26 @@ describe("marking a purchase with its bill", () => {
     );
     expect(await screen.findByText(/^Despesa lançada: R\$ 410,00/)).toBeInTheDocument();
     expect(world.bills).toEqual([]);
+    expect(notify.error).not.toHaveBeenCalled();
+  });
+
+  it("says so too when another person's expense got there between the purchase and its bill", async () => {
+    const info = vi.spyOn(notify, "info").mockImplementation(() => 1);
+    const world = serveOrder(gloves());
+    server.use(
+      mswHttp.post(`${API_URL}/titles`, () => {
+        world.order = launched(world.order);
+        return refuse(422, "purchase_request_has_expense", "O pedido 012/2026 já tem despesa lançada.");
+      }),
+    );
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    await mark(dialog);
+    await waitFor(() =>
+      expect(info).toHaveBeenCalledWith("Compra marcada. O pedido já tem despesa lançada, e nenhuma conta nova foi criada."),
+    );
+    expect(await screen.findByText(/^Despesa lançada: R\$ 410,00/)).toBeInTheDocument();
     expect(notify.error).not.toHaveBeenCalled();
   });
 

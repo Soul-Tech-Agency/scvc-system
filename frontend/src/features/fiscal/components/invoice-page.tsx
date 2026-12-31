@@ -119,6 +119,7 @@ export const INVOICE_TEXTS = {
   linking: "Ligando a nota…",
   notLinked: "A nota ainda não está ligada à compra.",
   linkInEdit: "Para ligar agora, use Editar.",
+  purchaseLinked: "Nota ligada à compra.",
   history: "Ver histórico",
   historyLink: "Ver o histórico desta nota",
   howToFix: "Como corrigir",
@@ -267,6 +268,12 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     if (watched === "processing" && status && status !== "processing") {
       setAnnouncement(`Situação da nota: ${INVOICE_STATUS_BADGES[status].label}.`);
     }
+  }
+  const linking = invoice ? isLinkingPurchase(invoice) : false;
+  const [wasLinking, setWasLinking] = useState(false);
+  if (linking !== wasLinking) {
+    setWasLinking(linking);
+    if (invoice && !linking && livePurchaseOf(invoice)) setAnnouncement(INVOICE_TEXTS.purchaseLinked);
   }
 
   if (query.isPending) {
@@ -653,12 +660,12 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     }
   })();
 
-  const linkNote = isLinkingPurchase(invoice) ? (
+  const linkNote = linking ? (
     <span className="mt-1 flex flex-col items-start gap-2">
       <span role="status" className="text-muted-foreground">
         {!timedOut
           ? INVOICE_TEXTS.linking
-          : canUpdate
+          : canUpdate && purchase?.id
             ? `${INVOICE_TEXTS.notLinked} ${INVOICE_TEXTS.linkInEdit}`
             : INVOICE_TEXTS.notLinked}
       </span>
