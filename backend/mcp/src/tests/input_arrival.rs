@@ -94,6 +94,24 @@ async fn a_purchase_that_never_waits_is_asked_nothing() {
 }
 
 #[tokio::test]
+async fn a_purchase_that_can_t_wait_yet_is_not_ready_when_it_says_it_waits() {
+    let shown = preview(Some(false), json!(true)).await;
+
+    let item = &shown["items"][0];
+    assert!(arrival(&shown).is_empty(), "{shown}");
+    assert_eq!(item["ready"], false, "{shown}");
+    assert_eq!(
+        item["check"]["code"], "input_receipt_unavailable",
+        "{shown}"
+    );
+    assert_eq!(
+        item["check"]["message"], "Ainda não é possível registrar uma compra que não chegou.",
+        "{shown}"
+    );
+    assert!(shown["apply"].is_null(), "{shown}");
+}
+
+#[tokio::test]
 async fn with_the_settings_unread_the_preview_still_says_that_the_goods_enter() {
     let shown = preview(None, Value::Null).await;
 

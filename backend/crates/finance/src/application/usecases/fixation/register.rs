@@ -208,7 +208,7 @@ impl RegisterFixationUseCase {
         fixation: Fixation,
         replayed: bool,
     ) -> Result<RegisterFixationResponse, UseCaseError> {
-        let mut ids = label_ids(std::iter::once(&fixation));
+        let mut ids = label_ids(actor, std::iter::once(&fixation));
         let used_quantity = if replayed && !actor.has("fixation:read") {
             ids.titles.clear();
             0

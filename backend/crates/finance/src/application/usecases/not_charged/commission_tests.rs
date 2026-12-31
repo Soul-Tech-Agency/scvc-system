@@ -331,28 +331,40 @@ async fn yes_on_a_paid_commission_keeps_what_was_paid_and_only_proposes_the_debi
 }
 
 impl Sold {
-    /// "Não cobrar" of the whole bill with the commission, with the debits on. Answers whether the
-    /// preview said that it confirms the broker's debit.
-    async fn waive_charging_the_broker(&self) -> bool {
+    async fn preview_charging_the_broker(&self) -> NotChargedPreview {
         let (repositories, ports) = (&self.kit.repositories, &self.kit.ports);
-        let previewed = PreviewNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+        PreviewNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
             .confirming_debits()
             .handle(&self.owner, input(&self.bill(), 6_000_000, true))
             .await
             .unwrap()
-            .data;
+            .data
+    }
+
+    async fn register_charging_the_broker(
+        &self,
+        previewed: &NotChargedPreview,
+    ) -> Result<(), UseCaseError> {
+        let (repositories, ports) = (&self.kit.repositories, &self.kit.ports);
         RegisterNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
             .confirming_debits()
             .handle(
                 &self.owner,
                 RegisterNotChargedRequest {
                     input: input(&self.bill(), 6_000_000, true),
-                    preview_token: previewed.preview_token.unwrap(),
+                    preview_token: previewed.preview_token.clone().unwrap(),
                     retry: None,
                 },
             )
             .await
-            .unwrap();
+            .map(|_| ())
+    }
+
+    /// "Não cobrar" of the whole bill with the commission, with the debits on. Answers whether the
+    /// preview said that it confirms the broker's debit.
+    async fn waive_charging_the_broker(&self) -> bool {
+        let previewed = self.preview_charging_the_broker().await;
+        self.register_charging_the_broker(&previewed).await.unwrap();
         previewed.commission.broker_debit_confirms
     }
 
@@ -422,6 +434,31 @@ async fn the_waiver_charges_nothing_from_a_removed_broker_an_unpaid_one_or_while
         let proposed = usize::from(case != "unpaid");
         assert_eq!(state.broker_debit_proposals.len(), proposed, "{case}");
     }
+}
+
+#[tokio::test]
+async fn a_broker_removed_after_the_preview_makes_it_stale() {
+    let sold = sold().await;
+    sold.kit.pay(&sold.payable().unwrap(), 3_000);
+    let previewed = sold.preview_charging_the_broker().await;
+    sold.kit
+        .partners
+        .remove(sold.kit.company_id, sold.kit.broker);
+    let commits = sold.kit.store.commits();
+
+    let refused = sold.register_charging_the_broker(&previewed).await;
+
+    assert!(
+        matches!(
+            refused,
+            Err(UseCaseError::Conflict {
+                code: "preview_stale",
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(sold.kit.store.commits(), commits);
 }
 
 #[tokio::test]

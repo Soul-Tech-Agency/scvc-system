@@ -56,7 +56,7 @@ impl ListFixationsUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(fixations.items.iter()),
+            label_ids(actor, fixations.items.iter()),
         )
         .await?;
 

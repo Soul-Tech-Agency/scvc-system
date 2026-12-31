@@ -26,6 +26,7 @@ mod input_arrival;
 mod int84_flags;
 mod invoices;
 mod manual_reversal;
+mod missing_reason;
 mod negative_balance;
 mod negative_balance_qa;
 mod negative_manual;

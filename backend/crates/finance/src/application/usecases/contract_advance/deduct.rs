@@ -5,10 +5,11 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{CONTRACT_ADVANCE_ACTIVE, balance, contract_of, require_person, unavailable};
+use super::{
+    CONTRACT_ADVANCE_ACTIVE, balance, contract_of, is_bill_undone, require_person, unavailable,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::not_charged::{offset_summary, title_summary};
-use crate::application::usecases::reversal::waits_only_for_its_payments;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
     Repositories, attempt_of, invalid, period_lock, refuse_hidden_pay, rule,
@@ -36,8 +37,8 @@ pub struct DeductAdvanceResponse {
     pub replayed: bool,
 }
 
-/// Pays a bill of a contract's load with what was advanced on that contract, the oldest money
-/// first. No account moves: it moved when the advance was made.
+/// Pays a bill of a contract's load or fixation with what was advanced on that contract, the oldest
+/// money first. No account moves: it moved when the advance was made.
 pub struct DeductAdvanceUseCase {
     repositories: Repositories,
     active: bool,
@@ -115,7 +116,7 @@ impl DeductAdvanceUseCase {
         if title.is_reimbursed() {
             return Err(title_has_reimbursement().into());
         }
-        if waits_only_for_its_payments(&self.repositories, &title).await? {
+        if is_bill_undone(&self.repositories, &title).await? {
             return Err(rule(
                 "contract_advance_bill_undone",
                 "A operação desta conta foi desfeita, então ela não recebe mais pagamentos.",
@@ -124,7 +125,7 @@ impl DeductAdvanceUseCase {
         let Some(contract_id) = contract_of(&self.repositories, &title).await? else {
             return Err(rule(
                 "contract_advance_other_bill",
-                "O adiantamento só pode ser abatido da conta de uma carga do mesmo contrato.",
+                "O adiantamento só pode ser abatido da conta de uma carga ou de uma fixação do mesmo contrato.",
             ));
         };
         let lines = self
