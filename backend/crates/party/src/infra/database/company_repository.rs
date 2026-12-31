@@ -671,6 +671,40 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_stored_permission_this_version_does_not_know_is_still_read(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana) = (bruno(), ana());
+        users(&pool, &[&owner, &ana]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut company = company_owned_by(owner.id());
+        let member = company
+            .add_member(ana.id(), Role::Restricted, permissions(&["ticket:read"]))
+            .unwrap()
+            .id();
+        repository
+            .register(&company, &action(company.id()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO party.member_permissions (member_id, permission) VALUES ($1, $2)")
+            .bind(member)
+            .bind("linked_ticket:manage")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+
+        let read: Vec<&str> = loaded
+            .active_member_of(ana.id())
+            .unwrap()
+            .permissions()
+            .iter()
+            .map(|permission| permission.as_str())
+            .collect();
+        assert_eq!(read, ["linked_ticket:manage", "ticket:read"]);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn registers_and_loads_the_company_with_its_members(pool: PgPool) {
         migrate(&pool).await;
         let (owner, ana) = (bruno(), ana());

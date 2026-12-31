@@ -86,6 +86,9 @@ const emptyList: Handler = () => ({
 
 export const nothingOpen: Handlers = {
   "GET /stock-balances": emptyList,
+  "GET /purchases": emptyList,
+  "GET /sales": emptyList,
+  "GET /withdrawals": emptyList,
   "GET /titles": emptyList,
   "GET /contracts": emptyList,
   "GET /service-contracts": emptyList,

@@ -103,6 +103,7 @@ fn changed_since(member: &Member, request: &UpdateMemberRequest) -> bool {
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
+    use shared_kernel::value_objects::Permission;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
@@ -608,6 +609,49 @@ mod tests {
             }))
         ));
         assert!(s.companies.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_older_version_never_drops_a_permission_it_does_not_know() {
+        let newer = "linked_ticket:manage";
+        assert!(!catalog().contains(&newer));
+        let mut s = setup(Role::Restricted, &["ticket:read"]);
+        let held = BTreeSet::from(
+            ["ticket:read", newer].map(|code| Permission::new(code, &[code]).unwrap()),
+        );
+        s.company
+            .change_member_access(s.member.id(), Role::Restricted, held.clone())
+            .unwrap();
+        let companies = Arc::new(FakeCompanyRepository::with(vec![s.company.clone()]));
+        let usecase = UpdateMemberUseCase::new(companies.clone(), catalog());
+        let owner = owner_of(&s.company, s.owner_id);
+
+        let refused = usecase
+            .handle(
+                &owner,
+                request(
+                    s.member.id(),
+                    None,
+                    Some(&["ticket:read", "partner:read", newer]),
+                ),
+            )
+            .await;
+        let kept = usecase
+            .handle(&owner, request(s.member.id(), Some(Role::Restricted), None))
+            .await
+            .unwrap()
+            .data;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "permission",
+                ..
+            }))
+        ));
+        assert_eq!(kept.permissions(), &held);
+        assert_eq!(companies.stored(s.company.id()), Some(s.company.clone()));
+        assert!(companies.actions().is_empty());
     }
 
     #[tokio::test]

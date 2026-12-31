@@ -22,7 +22,10 @@ import { useRemovePartner } from "../api/partners";
 
 const TEXTS = {
   checking: "Conferindo saldos, contas e contratos…",
-  nothing: "Nada em aberto: sem saldo no estoque, dívida de grão, conta ou contrato.",
+  nothing:
+    "Sem saldo no estoque, dívida de grão, compra ou venda sem preço, retirada sem taxa, conta ou contrato em aberto.",
+  nothingOnFarm: "Sem saldo no estoque, dívida de grão, venda sem preço, conta ou contrato em aberto.",
+  notChecked: "Crédito do cliente e adiantamento de contrato não são conferidos aqui.",
   intro: "Este parceiro ainda tem:",
   consequence:
     'Se você remover, isso continua no sistema, com "Parceiro removido" no lugar do nome, e não dá mais para lançar nada novo para ele.',
@@ -36,6 +39,9 @@ const TEXTS = {
 
 const CHECK_NAMES: Record<PartnerOpenCheck, string> = {
   stock: "o estoque",
+  purchases: "as compras de grão",
+  sales: "as vendas",
+  withdrawals: "as retiradas",
   titles: "as contas",
   contracts: "os contratos",
   service_contracts: "os contratos de serviço",
@@ -45,6 +51,10 @@ const CHECK_NAMES: Record<PartnerOpenCheck, string> = {
 function checkNames(checks: readonly PartnerOpenCheck[]): string {
   return new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(checks.map((check) => CHECK_NAMES[check]));
 }
+
+const PENDING_IN_ALL = `situacao=pending&periodo=todos&safra=${ALL_HARVESTS_PARAM}`;
+
+const contractsHref = (partnerId: string) => `/comercial/contratos?parceiro=${partnerId}&safra=${ALL_HARVESTS_PARAM}`;
 
 const OPEN_ITEMS: Record<PartnerOpenKind, { one: string; many: string; href: (partnerId: string) => string }> = {
   balance: {
@@ -56,6 +66,21 @@ const OPEN_ITEMS: Record<PartnerOpenKind, { one: string; many: string; href: (pa
     one: "dívida de grão",
     many: "dívidas de grão",
     href: (id) => `/estoque/dividas-de-grao?dono=${id}`,
+  },
+  unpriced_purchase: {
+    one: "compra de grão sem preço",
+    many: "compras de grão sem preço",
+    href: (id) => `/comercial/compras?produtor=${id}&${PENDING_IN_ALL}`,
+  },
+  unpriced_sale: {
+    one: "venda sem preço",
+    many: "vendas sem preço",
+    href: (id) => `/comercial/vendas?comprador=${id}&${PENDING_IN_ALL}`,
+  },
+  withdrawal_without_fee: {
+    one: "retirada sem taxa",
+    many: "retiradas sem taxa",
+    href: (id) => `/comercial/retiradas?produtor=${id}&${PENDING_IN_ALL}`,
   },
   receivable: {
     one: "conta a receber em aberto",
@@ -70,7 +95,12 @@ const OPEN_ITEMS: Record<PartnerOpenKind, { one: string; many: string; href: (pa
   contract: {
     one: "contrato de compra ou venda aberto",
     many: "contratos de compra ou venda abertos",
-    href: (id) => `/comercial/contratos?parceiro=${id}&safra=${ALL_HARVESTS_PARAM}`,
+    href: contractsHref,
+  },
+  sale_contract: {
+    one: "contrato de venda aberto",
+    many: "contratos de venda abertos",
+    href: contractsHref,
   },
   service_contract: {
     one: "contrato de serviço aberto",
@@ -97,13 +127,15 @@ function itemText({ kind, count, amount }: PartnerOpenItem): string {
 
 function OpenItemsNotice({
   partnerId,
-  openItems: { items, refused, failed, isChecking, retry },
+  openItems: { items, refused, failed, isChecking, isFarm, retry },
 }: {
   partnerId: string;
   openItems: ReturnType<typeof usePartnerOpenItems>;
 }) {
   if (isChecking) return <p>{TEXTS.checking}</p>;
-  if (items.length + refused.length + failed.length === 0) return <p>{TEXTS.nothing}</p>;
+  if (items.length + refused.length + failed.length === 0) {
+    return <p>{isFarm ? TEXTS.nothingOnFarm : TEXTS.nothing}</p>;
+  }
   const hasStock = items.some(({ kind }) => kind === "balance" || kind === "grain_debt");
   return (
     <Alert variant="warning" role={undefined}>
@@ -161,8 +193,9 @@ export function RemovePartnerDialog({
       pendingLabel="Removendo…"
       confirmDisabled={openItems.isChecking}
       notice={
-        <div role="status" className="text-sm text-muted-foreground">
+        <div role="status" className="flex flex-col gap-2 text-sm text-muted-foreground">
           <OpenItemsNotice partnerId={partnerId} openItems={openItems} />
+          {openItems.isChecking ? null : <p>{TEXTS.notChecked}</p>}
         </div>
       }
       onCloseAutoFocus={onCloseAutoFocus}
