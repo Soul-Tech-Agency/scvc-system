@@ -5509,6 +5509,47 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn every_code_is_sent_by_the_dispatcher_of_the_codes(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let [codes, _] = crate::dispatcher::Dispatcher::codes_and_others(
+            &api.pool,
+            crate::subscribers(
+                &api.pool,
+                &config(Environment::Production),
+                api.messages.clone(),
+                &gateways(),
+            ),
+        );
+        let api = Running {
+            dispatcher: codes,
+            ..api
+        };
+
+        confirmed_user_ana(&api).await;
+        ask_contact_change(&api, &token, json!({ "email": "outra@example.com" })).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/company/purge",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "channel": "whatsapp" })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        for (template, sent) in [
+            ("sign_up_code", 2),
+            ("contact_change_code", 1),
+            ("company_purge_code", 1),
+        ] {
+            assert_eq!(api.sent_with(template).await.len(), sent, "{template}");
+        }
+    }
+
+    #[sqlx::test]
     async fn ac8_only_the_code_of_the_last_request_works(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
