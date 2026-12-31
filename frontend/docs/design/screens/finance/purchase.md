@@ -143,6 +143,8 @@ One block, always first. Its title is the situation's word, with the hidden pref
 
 `rejection_code` is only on a canceled or reverted purchase and is `null` otherwise; a Cancelada purchase with no code is the row "Cancelada, without a cause" of the status table.
 
+**A note that arrived late** (`late_note`): under the block, an `Alert` says what the tax would change and offers "Reter o imposto", or only warns when the producer was already paid (`missing-notes.md`, section 3).
+
 ## Content below the block
 
 ### A compra

@@ -218,6 +218,49 @@ test.describe("A compra e os impostos retidos", () => {
     await expect(page.getByRole("link", { name: "Ver os impostos retidos de 04/2026" })).toBeVisible();
   });
 
+  test("offers the tax of a note that arrived late and withholds it only on Salvar", { tag: "@visual" }, async ({ page }) => {
+    const bodies: unknown[] = [];
+    let purchase = pricedWithTax({
+      producer_note: "without_note",
+      withholdings: [],
+      withheld_value: 0,
+      net_value: 3_000_000,
+      title_amount: 3_000_000,
+      late_note: {
+        case: "offer",
+        taxes: [{ name: "Funrural", rate: "1.63" }],
+        withheld_total: 48_900,
+        current_net_value: 3_000_000,
+        new_net_value: 2_951_100,
+        closed_month: null,
+      },
+    });
+    await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}`, {
+      "GET /purchases/*": () => ({ status: 200, body: { data: purchase } }),
+      "PATCH /purchases/*": (request) => {
+        bodies.push(request.postDataJSON());
+        purchase = pricedWithTax({ producer_note: "with_note" });
+        return { status: 200, body: { data: purchase } };
+      },
+    });
+
+    const offer = page.getByText(
+      "A nota desta compra chegou. Com ela, o Funrural (1,63%) seria de R$ 489,00, e o produtor receberia R$ 29.511,00 em vez de R$ 30.000,00.",
+    );
+    await expect(offer).toBeVisible();
+    await expectAccessible(page);
+    await page.getByRole("link", { name: "Reter o imposto" }).click();
+
+    await expect(page.getByRole("radio", { name: "Sim, tem nota" })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
+    expect(bodies).toEqual([]);
+    await page.getByRole("button", { name: "Salvar" }).click();
+
+    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toBeVisible();
+    await expect(offer).toHaveCount(0);
+    expect(bodies).toEqual([{ producer_note: "with_note", withholding_tax_ids: [FUNRURAL_ID] }]);
+  });
+
   test("shows the page to change the taxes with one parcela", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax() } }),

@@ -1,8 +1,8 @@
 # Purchases waiting for the producer's note
 
-**Where:** a block on `/financeiro/impostos-retidos` and one notice on `/financeiro/contas-a-pagar/{id}`; no page and no menu entry of its own · **Users:** financial clerk, purchasing clerk, owner · **Permission:** `purchase:read`, which the page already needs; "Lançar nota" needs `invoice:create`, "Abrir a guia" needs `title:read` · **Company kinds:** grain merchant only
+**Where:** a block on `/financeiro/impostos-retidos`, one notice on `/financeiro/contas-a-pagar/{id}`, and one on `/comercial/compras/{id}`; no page and no menu entry of its own · **Users:** financial clerk, purchasing clerk, owner · **Permission:** `purchase:read`, which the page already needs; "Lançar nota" needs `invoice:create`, "Abrir a guia" needs `title:read`; "Reter o imposto" needs `purchase:update` and `withholding_tax:read` · **Company kinds:** grain merchant only
 
-Rules: `docs/product/features/withholding-guides-history.md` (AC-1 to AC-6, AC-40). Extends `withholdings.md` and `title.md`. The screen computes no money: it shows what the API sends. A **guide** is a month's withheld-tax conta.
+Rules: `docs/product/features/withholding-guides-history.md` (AC-1 to AC-11, AC-40). Extends `withholdings.md`, `title.md`, `purchase.md`, and `purchase-withholding-form.md`. The screen computes no money: it shows what the API sends. A **guide** is a month's withheld-tax conta.
 
 ## 1. Impostos retidos: block "Compras à espera de nota"
 
@@ -72,9 +72,30 @@ A second `Alert` (`warning`, `role="status"`) right after the notice of a month'
 
 Link "Ver as compras" (with `purchase:read`): `/financeiro/impostos-retidos?nota_guia={id}#compras-a-espera-de-nota`, plus `nota_guias=pagas` when paid. It never disables "Dar baixa". No bell, e-mail or WhatsApp (AC-40).
 
+## 3. The purchase: a note that arrived late (AC-7 to AC-11)
+
+One `Alert` (`role="status"`) right under the status block, before "A compra", from `late_note` of `GET /purchases/{id}`. Without the field the page is as before. It can't be dismissed, and linking the note changes nothing by itself. The page reads the purchase again each time it opens, so the alert is there on the way back from "Anexar nota"; while the link is still being processed, it comes on the next read.
+
+**`offer`: the producer isn't paid** (`info`; the sentence starts with the title, so its `h2` "A nota desta compra chegou" is hidden):
+
+| Case | Text | Action |
+|---|---|---|
+| one tax | "A nota desta compra chegou. Com ela, o Funrural (1,63%) seria de R$ 163,00, e o produtor receberia R$ 9.837,00 em vez de R$ 10.000,00." | "Reter o imposto" |
+| two or more | "A nota desta compra chegou. Com ela, os impostos (Funrural 1,63%, PIS 0,20%) seriam de R$ 183,00, e o produtor receberia R$ 9.817,00 em vez de R$ 10.000,00." | "Reter os impostos" |
+| no price yet (`withheld_total` is `null`) | "A nota desta compra chegou. O valor é calculado quando a compra tiver preço." | the same button |
+| the month is closed (`closed_month`) | the text above, then "O mês 11/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês." | none |
+| without `purchase:update` or `withholding_tax:read` | the text above | none |
+
+The button opens the purchase's taxes page with `?nota=sim` (`purchase-withholding-form.md`): "Sim, tem nota" and the producer's taxes start chosen, as if by hand, and nothing is saved before "Salvar". Without the offer the page ignores `nota`; with a baixa registered meanwhile it is locked, as today.
+
+**`paid`: after any baixa or compensation on the producer's conta** (`warning`, title "A nota chegou depois do pagamento", no action):
+
+- "O Funrural (1,63%) desta compra, R$ 163,00, não foi retido. O sistema não cobra, não credita e não muda nada sozinho: confira com o contador."
+- two or more: "Os impostos (Funrural 1,63%, PIS 0,20%) desta compra, R$ 183,00, não foram retidos. O sistema não cobra, não credita e não muda nada sozinho: confira com o contador."
+
 ## Phone and accessibility
 
-- 320 px: the filters are stacked, full width. The guide's header has the description, "vence…" and the counts on a line each. Each purchase is a card that ends with "Lançar nota", full width, 44 px.
+- 320 px: the filters are stacked, full width. The guide's header has the description, "vence…" and the counts on a line each. Each purchase is a card that ends with "Lançar nota", full width, 44 px. "Reter o imposto" is full width.
 - Section with `h2` (id `compras-a-espera-de-nota`); each trigger is a `button` inside an `h3`. Each table has a hidden `caption` "Compras à espera de nota da guia {descrição}"; "Lançar nota" has the hidden suffix " da compra de {produtor} em {data}".
 - After a filter changes, "{n} compras à espera de nota" is announced. The buttons that leave the screen when used ("Ver essas compras", "Ver guias a pagar", "Ver todos os meses") hand the focus to the `h2`; "Mostrar mais" hands it to the first new row's link.
 

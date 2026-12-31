@@ -106,7 +106,7 @@ Each part is at most one day of one developer, with its own QA. They go in this 
 |---|---|---|---|---|
 | 1 | F3 | the read of the purchases waiting for a note (AC-1 to AC-6, and its line of AC-42); no migration | backend | yes; nobody sees it yet |
 | 2 | F3 | on the purchase, what a late note would change, or the warning (AC-7 to AC-11); no migration | backend | yes; nobody sees it yet |
-| 3 | F3 | the screens of parts 1 and 2 (part 1's are built and show once its read is in the API: [missing-notes](../../../frontend/docs/design/screens/finance/missing-notes.md)) | designer, then frontend | **yes, after 1 and 2**: the first thing the user sees, and what G-6 asks for |
+| 3 | F3 | the screens of parts 1 and 2 (built; each shows once its read is in the API: [missing-notes](../../../frontend/docs/design/screens/finance/missing-notes.md)) | designer, then frontend | **yes, after 1 and 2**: the first thing the user sees, and what G-6 asks for |
 | 4 | F5, F6 | the migration that only adds, and reading what it brings (AC-45) | Database Architect, then backend | yes; invisible |
 | 5 | F5, F6 | reading by guide: the guides of a period, the rows, the situation, the difference, the assistant (AC-34, AC-35, AC-37, AC-38, AC-42) | backend | yes, after 4; the answers are today's while a month has one guide |
 | 6 | F5, F6 | reading the bill: its reversals with reason and purchase, the totals of money, the export (AC-36, AC-39, AC-41) | backend | yes, after 4 |
