@@ -1,6 +1,6 @@
 # Encontro de contas on the title screen
 
-Register and undo only (ADR 0048 E4a). The list of all encontros, its filters, the CSV, the row menu of the titles list and the agreement attachment are not built.
+Register and undo on the title (ADR 0048 E4a), and the list of all of them ("The list" below). The row menu of the titles list and the agreement attachment are not built.
 
 ## Button
 
@@ -32,6 +32,10 @@ Every encontro of the title, live and reversed: date, amount, installment, the o
 Reason of 10 to 200 characters. Says both accounts open again. A purged partner: says the typed reason won't be kept. A closed month refuses.
 
 While an encontro is live, removing the account is disabled with "Estorne o encontro de contas antes." (for who isn't an owner: "Peça a um dono para estornar o encontro de contas antes."), and its settlement line has no "Estornar".
+
+## The list
+
+`/financeiro/encontros-de-contas`, "Encontros de contas" in the menu Financeiro, for who has `settlement:read` and `title:read`. `GET /offsets?purpose=encontro`: date and partner, the two accounts (links) with the reason, the amount, who recorded it and who entered the account to pay, and "Em vigor" or "Estornado" with who, when and why. Filters: the period of the agreement's date (every period by default), "Parceiro", "Quem registrou", "Quem lançou a conta" (both from `GET /offsets/encontro-authors`), "A conta a pagar veio de" and "Situação". "Baixar CSV" (`GET /offsets/export.csv`, the same filters) says above 10,000 lines that it brings only the first ones. Registering and undoing are done on the title.
 
 ## Lists, lost answers and amounts
 

@@ -9,7 +9,13 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { INPUT_PURCHASE_ID, TITLE_ID, anInputPurchase, anInputPurchaseItem } from "../test/factories";
+import {
+  INPUT_PURCHASE_ID,
+  REQUEST_EXPENSE,
+  TITLE_ID,
+  anInputPurchase,
+  anInputPurchaseItem,
+} from "../test/factories";
 import { lastQuery, renderPage, serveInputPurchases, serveMovements } from "../test/helpers";
 import { InputPurchasesPage } from "./input-purchases-page";
 
@@ -101,6 +107,24 @@ describe("InputPurchasesPage", () => {
     expect(reversed).toEqual([entry.id]);
   });
 
+  it("leads to the purchase request of the row, and says in the estorno that it waits for an expense again", async () => {
+    serveInputPurchases(() => [anInputPurchase(REQUEST_EXPENSE)]);
+    serveMovements(() => [entry]);
+    renderPage(<InputPurchasesPage />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Ações da compra de insumos de Posto Boa Estrada" }),
+    );
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Ver pedido" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/pedidos/${REQUEST_EXPENSE.purchase_request_id}`,
+    );
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar compra" }));
+    expect(await screen.findByRole("alertdialog", { name: "Estornar a compra de insumos?" })).toHaveTextContent(
+      "O pedido 012/2026 volta para “Falta lançar”.",
+    );
+  });
+
   it("shows the empty state of the period with its two ways out", async () => {
     serveInputPurchases(() => []);
     renderPage(<InputPurchasesPage />);
@@ -110,7 +134,7 @@ describe("InputPurchasesPage", () => {
   });
 
   it("hides the actions the member may not do", async () => {
-    serveInputPurchases(() => [diesel]);
+    serveInputPurchases(() => [anInputPurchase(REQUEST_EXPENSE)]);
     renderPage(<InputPurchasesPage />, { membership: restrictedTo("input_purchase:read") });
     await userEvent.click(
       await screen.findByRole("button", { name: "Ações da compra de insumos de Posto Boa Estrada" }),

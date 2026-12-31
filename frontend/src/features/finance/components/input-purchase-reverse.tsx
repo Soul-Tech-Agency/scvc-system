@@ -12,6 +12,7 @@ import { reversibleRecord, type Movement } from "@/lib/records/movements";
 import type { InputPurchase } from "../api/input-purchases";
 import { operationMovementParams, operationMovementsQueryOptions } from "../api/stock";
 import { useTitle } from "../api/titles";
+import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
 
 export const AWAITING_ENTRIES_TEXT =
   "Aguardando o estoque: as entradas ainda não foram registradas. Costuma levar poucos segundos.";
@@ -26,7 +27,7 @@ export function InputPurchaseReverse({
   onReversed,
   onCloseAutoFocus,
 }: {
-  purchase: Pick<InputPurchase, "id" | "title_id" | "title_has_settlements"> | null;
+  purchase: Pick<InputPurchase, "id" | "title_id" | "title_has_settlements" | "purchase_request_number"> | null;
   onClose: () => void;
   onReversed?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -71,6 +72,11 @@ export function InputPurchaseReverse({
             <SettledTitleNotice record="input_purchase" amount={null} titleId={null} />
           )
         ) : undefined
+      }
+      extra={
+        purchase?.purchase_request_number && !purchase.title_has_settlements
+          ? PURCHASE_REQUEST_TEXTS.undone(purchase.purchase_request_number)
+          : undefined
       }
       onReversed={() => onReversed?.()}
       onCloseAutoFocus={onCloseAutoFocus}

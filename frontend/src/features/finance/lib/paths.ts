@@ -87,6 +87,10 @@ export function inputPurchasePath(id: string): string {
   return `${OPERATION_PATHS.inputPurchases}/${id}`;
 }
 
+export function purchaseRequestPath(id: string): string {
+  return `/comercial/compras/pedidos/${id}`;
+}
+
 export function employeePaymentPath(id: string): string {
   return `${OPERATION_PATHS.employeePayments}/${id}`;
 }

@@ -8,7 +8,13 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { INPUT_PURCHASE_ID, TITLE_ID, anInputPurchase, anInputPurchaseItem } from "../test/factories";
+import {
+  INPUT_PURCHASE_ID,
+  REQUEST_EXPENSE,
+  TITLE_ID,
+  anInputPurchase,
+  anInputPurchaseItem,
+} from "../test/factories";
 import { renderPage, serveInputPurchase, serveMovements } from "../test/helpers";
 import { InputPurchasePage } from "./input-purchase-page";
 
@@ -135,9 +141,26 @@ describe("InputPurchasePage", () => {
     expect(movements.queries[0]?.get("origin_id")).toBe(INPUT_PURCHASE_ID);
   });
 
+  it("leads to its purchase request, and says in the estorno that it waits for an expense again", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase(REQUEST_EXPENSE));
+    serveMovements(() => [entry]);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(await screen.findByRole("link", { name: "Pedido 012/2026" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/pedidos/${REQUEST_EXPENSE.purchase_request_id}`,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Estornar compra" }));
+    expect(await screen.findByRole("alertdialog", { name: "Estornar a compra de insumos?" })).toHaveTextContent(
+      "O pedido 012/2026 volta para “Falta lançar”.",
+    );
+  });
+
   it("warns that a baixa keeps the conta when the purchase is reversed", async () => {
     serveNoInvoices();
-    serveInputPurchase(() => anInputPurchase({ title_has_settlements: true, title_status: "partial" }));
+    serveInputPurchase(() =>
+      anInputPurchase({ ...REQUEST_EXPENSE, title_has_settlements: true, title_status: "partial" }),
+    );
     serveMovements(() => [entry]);
     server.use(
       http.get("/titles/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
@@ -151,6 +174,7 @@ describe("InputPurchasePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Estornar compra" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compra de insumos?" });
     expect(await within(dialog).findByText(/A conta a pagar desta compra tem baixa\./)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("Falta lançar");
   });
 
   it("sends who can't reverse a baixa to who can", async () => {

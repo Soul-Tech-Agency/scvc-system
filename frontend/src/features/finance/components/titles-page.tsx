@@ -41,7 +41,15 @@ import {
 import { useCategoryChipName, useMachineChipName, usePartnerChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
-import { cardBillPath, historyPath, newTitlePath, titleEditPath, titleHref, titleOriginPath } from "../lib/paths";
+import {
+  cardBillPath,
+  historyPath,
+  newTitlePath,
+  purchaseRequestPath,
+  titleEditPath,
+  titleHref,
+  titleOriginPath,
+} from "../lib/paths";
 import { peopleToReimburse } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
 import { useSettlementAdvice } from "../lib/settlement-advice";
@@ -55,6 +63,7 @@ import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { MACHINE_TEXTS, MachineFilter } from "./machine-field";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
+import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { NotChargedDialog } from "./not-charged-dialog";
 import { canOfferNotCharged, listNotChargedAmount } from "../api/not-charged";
@@ -256,6 +265,7 @@ function useTitleActions(kind: TitleKind) {
   const canReadFreight = useCan("freight:read");
   const canReadInputPurchase = useCan("input_purchase:read");
   const canReadCommissions = useCan("commission:read");
+  const canReadRequests = useCan("purchase_request:read");
   const isOwner = useIsOwner();
   const advice = useSettlementAdvice();
   const canReadOrigin: Readonly<Record<string, boolean>> = {
@@ -294,6 +304,15 @@ function useTitleActions(kind: TitleKind) {
         ? [{ kind: "link" as const, label: "Editar", href: titleEditPath(title.id, kind) }]
         : []),
       ...(origin && canReadOrigin[title.origin] ? [{ kind: "link" as const, label: "Ver origem", href: origin }] : []),
+      ...(title.purchase_request_id && canReadRequests
+        ? [
+            {
+              kind: "link" as const,
+              label: PURCHASE_REQUEST_TEXTS.see,
+              href: purchaseRequestPath(title.purchase_request_id),
+            },
+          ]
+        : []),
       ...(canSeeHistory
         ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
         : []),
