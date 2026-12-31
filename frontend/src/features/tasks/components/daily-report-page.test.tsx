@@ -428,6 +428,38 @@ describe("DailyReportPage", () => {
     expect(screen.getByText(NOBODY)).toBeInTheDocument();
   });
 
+  it("leaves the open photo alone when the day turns, and turns the day once it is closed", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:foto");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+    const picture = () => new HttpResponse("jpeg", { headers: { "Content-Type": "image/jpeg" } });
+    const asked: string[] = [];
+    server.use(
+      http.get("/daily-reports/{date}", ({ params, response }) => {
+        asked.push(params.date);
+        const seen = params.date === TODAY ? seenOnTheRoof(reported({ attachments: [anAttachment()] })) : {};
+        return response(200).json({ data: aReport({ date: params.date, ...seen }) });
+      }),
+      http.get("/observations/{id}/attachments/{attachment_id}/preview", ({ response }) => response.untyped(picture())),
+      http.get("/observations/{id}/attachments/{attachment_id}", ({ response }) => response.untyped(picture())),
+    );
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Abrir foto 1 de 1" }));
+    const viewer = await screen.findByRole("dialog", { name: "Foto 1 de 1" });
+
+    vi.setSystemTime(new Date("2026-10-18T10:00:00Z"));
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(asked).toEqual([TODAY, TODAY]));
+    expect(viewer).toBeInTheDocument();
+    expect(screen.getByText("Sábado, 17/10/2026")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    expect(await screen.findByText("Domingo, 18/10/2026")).toBeInTheDocument();
+    expect(await screen.findByText(NOBODY)).toBeInTheDocument();
+  });
+
   it("says that there is no connection instead of loading for ever, and reads today once it is back", async () => {
     const asked = serve();
     onlineManager.setOnline(false);

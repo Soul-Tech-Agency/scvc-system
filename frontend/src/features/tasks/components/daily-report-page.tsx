@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Info, Star } from "lucide-react";
 import { createParser, useQueryState } from "nuqs";
-import { useId, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 
 import { DateInput } from "@/components/shared/date-input";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -64,6 +64,8 @@ const TEXTS = {
   routines: "Rotinas",
   noRoutine: "Nenhuma rotina ficou pendente.",
 };
+
+const ViewingContext = createContext<(isViewing: boolean) => void>(() => undefined);
 
 const NAMES = new Intl.ListFormat("pt-BR", { type: "conjunction" });
 
@@ -197,7 +199,16 @@ function OpenedTask({ task }: { task: NonNullable<Reported["opened_task"]> }) {
 
 function ObservationPreviews({ observation, place }: { observation: Reported; place: Place }) {
   const [viewing, setViewing] = useState<number | null>(null);
+  const onViewing = useContext(ViewingContext);
   const files = observation.attachments.filter(({ removed_at }) => removed_at === null);
+  const isViewing = viewing !== null && viewing < files.length;
+
+  useEffect(() => {
+    if (!isViewing) return;
+    onViewing(true);
+    return () => onViewing(false);
+  }, [isViewing, onViewing]);
+
   if (files.length === 0) return null;
   return (
     <>
@@ -400,7 +411,10 @@ function ReportBody({ report }: { report: DailyReport }) {
 }
 
 function Report() {
-  const today = useToday();
+  const now = useToday();
+  const [today, setToday] = useState(now);
+  const [isViewing, setIsViewing] = useState(false);
+  if (!isViewing && today !== now) setToday(now);
   const [chosen, setChosen] = useQueryState("dia", dayParser);
   const day = chosen !== null && chosen < today ? chosen : today;
   const report = useDailyReport(day);
@@ -429,7 +443,9 @@ function Report() {
           aria-busy={isPlaceholderData || undefined}
           className={cn("flex flex-col gap-8", isPlaceholderData && "opacity-60")}
         >
-          <ReportBody report={data} />
+          <ViewingContext.Provider value={setIsViewing}>
+            <ReportBody report={data} />
+          </ViewingContext.Provider>
         </div>
       ) : null}
     </div>

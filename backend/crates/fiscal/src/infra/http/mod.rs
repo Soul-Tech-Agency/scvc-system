@@ -1308,6 +1308,47 @@ mod tests {
         ]
     }
 
+    /// What a note's page shows that the note alone doesn't tell.
+    fn shown(answer: &Value) -> Vec<Value> {
+        [
+            "files",
+            "source",
+            "signature",
+            "company_role",
+            "recipient_id",
+            "recipient_name",
+            "retained_until",
+        ]
+        .iter()
+        .map(|field| answer["data"][field].clone())
+        .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_answers_show_a_received_note_as_its_page_does(pool: PgPool) {
+        let api = api(&pool).await;
+        let key = Uuid::now_v7().to_string();
+        let parts = typed_note(b"%PDF-1.4 nota", b"123");
+        let edit = |number: &str| Some(json!({ "number": number }));
+
+        let (_, attached) = api.attach(None, &key, &parts).await;
+        let uri = format!("/invoices/{}", attached["data"]["id"].as_str().unwrap());
+        let (_, page) = api.owner(Method::GET, &uri, None).await;
+        let (_, edited) = api.owner(Method::PATCH, &uri, edit("124")).await;
+        let (saved, blind) = api
+            .call(Some(&["invoice:update"]), Method::PATCH, &uri, edit("125"))
+            .await;
+        let (_, removed) = api.owner(Method::DELETE, &uri, None).await;
+
+        assert_eq!(page["data"]["files"][0]["kind"], "received_pdf");
+        for answer in [&attached, &edited, &removed] {
+            assert_eq!(shown(answer), shown(&page), "{answer}");
+        }
+        assert_eq!(saved, StatusCode::OK, "{blind}");
+        assert_eq!(blind["data"]["number"], "125");
+        assert_eq!(blind["data"]["files"], json!([]));
+    }
+
     async fn notes_and_keys(pool: &PgPool) -> (i64, i64) {
         sqlx::query_as(
             "SELECT (SELECT count(*) FROM fiscal.invoices),
@@ -3143,6 +3184,36 @@ mod tests {
         );
         assert_eq!(unanswered_reason(&pool, &id).await, None);
         assert_eq!(events(&pool).await - before, 8);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_answers_show_an_issued_note_as_its_page_does(pool: PgPool) {
+        let gateway = FakeNfeGateway::default()
+            .transmitting(reply(IssueStatus::Rejected, "539", None))
+            .transmitting(authorized())
+            .canceling(cancel_answer(true));
+        let api = api_with(&pool, Arc::new(gateway)).await;
+        ready_to_issue(&api).await;
+        let issue = Some(json!({ "sale_id": api.sale_id }));
+        let (_, issued) = api.owner(Method::POST, "/invoices/issue", issue).await;
+        let uri = format!("/invoices/{}", issued["data"]["id"].as_str().unwrap());
+        let (_, page) = api.owner(Method::GET, &uri, None).await;
+        assert_eq!(shown(&issued), shown(&page), "{issued}");
+        assert_eq!(issued["data"]["recipient_name"], "João da Silva");
+
+        for (step, body) in [
+            ("retry", None),
+            ("cancel", Some(json!({ "reason": CANCEL_REASON }))),
+        ] {
+            let (status, answer) = api
+                .owner(Method::POST, &format!("{uri}/{step}"), body)
+                .await;
+            let (_, page) = api.owner(Method::GET, &uri, None).await;
+
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(shown(&answer), shown(&page), "{answer}");
+            assert_ne!(answer["data"]["files"], json!([]), "{step}");
+        }
     }
 
     #[sqlx::test(migrations = false)]
