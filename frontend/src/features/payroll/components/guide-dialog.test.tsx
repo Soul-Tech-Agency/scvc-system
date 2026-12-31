@@ -104,6 +104,27 @@ describe("the guides of the month", () => {
     expect(served.recorded).toEqual([]);
   });
 
+  it.each([
+    [
+      "the accountant is told to ask for one with a payee that has a CNPJ, the only ones he gets",
+      ACCOUNTANT,
+      "Nenhuma conta a pagar para vincular. Peça a quem lança contas que ponha a guia em Contas a pagar, numa categoria de folha, com um favorecido que tenha CNPJ.",
+    ],
+    [
+      "whoever gets every bill is sent to record it",
+      restrictedTo("payroll_guide:manage", "title:read", "payroll:read"),
+      "Nenhuma conta a pagar para vincular. Lance a guia em Contas a pagar, numa categoria de folha, e volte aqui.",
+    ],
+  ])("without a bill to link, %s", async (_, membership, text) => {
+    serveCharges(aCharges());
+    serveGuides({ codes: [CODE] });
+    renderPayrollPage(<ChargesPage />, { membership });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Registrar guia" }));
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it("offers the 13º only on a DARF of December", async () => {
     serveCharges(aCharges({ competence: "2026-12-01" }));
     const served = serveGuides({ payables: [PAYABLE] });

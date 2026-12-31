@@ -17,7 +17,17 @@ import { SEE_REQUEST, type ExpensePreset } from "@/lib/expense-preset";
 
 import { useProcurementSettings, usePurchaseRequest, type PurchaseRequest } from "../api/purchase-requests";
 import { skippedApprovalFrom } from "../lib/approval";
-import { chosenModel, expenseDescription, launchHref, noticeText, otherKind, purchaseText, suggestedKind, type ExpenseKind } from "../lib/expense";
+import {
+  chosenModel,
+  expenseDescription,
+  expenseLink,
+  launchHref,
+  noticeText,
+  otherKind,
+  purchaseText,
+  suggestedKind,
+  type ExpenseKind,
+} from "../lib/expense";
 import { quantityText } from "../lib/labels";
 import { REQUESTS_PATH, requestHref } from "../lib/paths";
 import { useExpenseRights } from "./request-expense";
@@ -97,7 +107,14 @@ function presetOf(
   };
 }
 
+function useCanUndoExpense(request: PurchaseRequest): boolean {
+  const canUndo: Record<ExpenseKind, boolean> = { title: useCan("title:delete"), input_purchase: useCan("movement:create") };
+  const kind = expenseLink(request)?.kind;
+  return kind ? canUndo[kind] : canUndo.title && canUndo.input_purchase;
+}
+
 function Blocked({ request }: { request: PurchaseRequest }) {
+  const canUndo = useCanUndoExpense(request);
   const recorded = request.status === "bought";
   return (
     <Alert variant={recorded ? "info" : "warning"} role="status">
@@ -106,7 +123,9 @@ function Blocked({ request }: { request: PurchaseRequest }) {
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>
           {recorded
-            ? "Só pode haver uma despesa por pedido. Se ela foi lançada errado, desfaça-a e lance de novo."
+            ? `Só pode haver uma despesa por pedido. Se ela foi lançada errado, ${
+                canUndo ? "desfaça-a e lance de novo" : "peça a quem pode desfazê-la e lançar de novo"
+              }.`
             : "Marque a compra no pedido antes de lançar a despesa."}
         </p>
         <Button asChild variant="outline" className="text-foreground no-underline!">

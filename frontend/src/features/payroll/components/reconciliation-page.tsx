@@ -42,7 +42,10 @@ export const RECONCILIATION_TEXTS = {
   confirmBody: (before: string, after: string) =>
     `A conta do salário passa de ${before} para ${after}. A diferença entra em Salários do mês como “Ajuste ao líquido do contador”. Nada é pago por aqui, e o vencimento continua o mesmo.`,
   applied: "Conta ajustada ao líquido do contador.",
-  byHand: "Este salário foi registrado à mão: cancele o pagamento e registre de novo com o valor certo.",
+  byHand: (canRedo: boolean) =>
+    `Este salário foi registrado à mão: ${
+      canRedo ? "cancele o pagamento e registre de novo" : "peça a quem pode cancelar o pagamento e registrar de novo"
+    } com o valor certo.`,
   emptyTitle: (month: string) => `Nenhuma folha mensal em ${month}`,
   emptyBody: "Registre a folha do mês para comparar o líquido com o salário lançado.",
   recordRun: "Registrar folha",
@@ -152,6 +155,10 @@ function ReconciliationContent() {
   const canCreateRun = useCan(PAYROLL_CREATE);
   const canReadPayments = useCan("employee_payment:read");
   const canCreatePayments = useCan("employee_payment:create");
+  const canCancelPayments = useCan("employee_payment:delete");
+  const canReadPartners = useCan("partner:read");
+  const canReadCategories = useCan("category:read");
+  const canRedo = canCancelPayments && canCreatePayments && canReadPartners && canReadCategories;
   const [param, setParam] = useQueryState("competencia", parseAsString);
   const month = isYearMonth(param) ? param : addMonths(currentMonthInBrasilia(), -1);
   const competence = competenceDate(month);
@@ -210,7 +217,7 @@ function ReconciliationContent() {
         pendingLabel="Ajustando…"
         variant="default"
         codes={[SALARY_CHANGED_CODE, "conflict", "not_scheduled_salary", "title_has_settlements", "salary_deductions_exceed"]}
-        codeHints={{ not_scheduled_salary: RECONCILIATION_TEXTS.byHand }}
+        codeHints={{ not_scheduled_salary: RECONCILIATION_TEXTS.byHand(canRedo) }}
         onConfirm={async () => {
           if (!applying) return;
           await apply.mutateAsync(applying);

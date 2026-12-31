@@ -61,6 +61,8 @@ export const DUPLICATAS_TEXTS = {
   noteTotal: "Total da nota",
   total: "Total",
   note: "Cria só a conta, com estas parcelas. O estoque não muda.",
+  stockItem:
+    "Se o item entra no estoque, registre antes em Compras de insumos e ligue a nota; não crie a conta aqui.",
   cancel: "Cancelar",
   creating: "Criando…",
   created: "Conta criada.",
@@ -413,7 +415,10 @@ export function DuplicatasDialog({
             <Input {...controlProps} {...field} placeholder={draft.description} />
           )}
         />
-        <p className="text-muted-foreground">{DUPLICATAS_TEXTS.note}</p>
+        <p className="text-muted-foreground">
+          {DUPLICATAS_TEXTS.note}
+          {draft.kind === "payable" ? ` ${DUPLICATAS_TEXTS.stockItem}` : null}
+        </p>
         <DialogFooter>
           <Button
             type="button"
