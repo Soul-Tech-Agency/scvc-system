@@ -75,6 +75,7 @@ async fn a_person_cannot_repost_a_marked_ticket() {
                 id: ticket.id(),
                 harvest_id: None,
                 post_anyway: false,
+                reason: None,
             },
         )
         .await;
@@ -281,6 +282,7 @@ async fn post_anyway(world: &World, actor: &Actor, id: Uuid) -> Result<Ticket, U
                 id,
                 harvest_id: None,
                 post_anyway: true,
+                reason: None,
             },
         )
         .await

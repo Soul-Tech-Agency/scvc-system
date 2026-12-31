@@ -286,6 +286,7 @@ mod tests {
             id,
             harvest_id: None,
             post_anyway: false,
+            reason: None,
         };
         let answer = RepostTicketUseCase::new(world.store.clone(), world.sources())
             .handle(&owner(world.company_id), request)

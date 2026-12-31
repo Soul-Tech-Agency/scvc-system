@@ -657,6 +657,7 @@ mod tests {
                         id: ticket_id,
                         harvest_id: Some(Some(delivery.pg.world.harvest)),
                         post_anyway: false,
+                        reason: None,
                     },
                 )
                 .await

@@ -69,6 +69,7 @@ async fn repost(pg: &PgWorld, id: Uuid, post_anyway: bool) -> Result<Ticket, Use
                 id,
                 harvest_id: None,
                 post_anyway,
+                reason: None,
             },
         )
         .await

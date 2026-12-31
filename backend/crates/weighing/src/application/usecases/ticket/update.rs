@@ -2664,6 +2664,7 @@ mod manual_tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -2917,6 +2918,7 @@ mod manual_tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await;
@@ -2955,6 +2957,7 @@ mod manual_tests {
                         id: ticket.id(),
                         harvest_id: None,
                         post_anyway: false,
+                        reason: None,
                     },
                 )
                 .await
@@ -2983,6 +2986,7 @@ mod manual_tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -3009,6 +3013,7 @@ mod manual_tests {
                             id,
                             harvest_id,
                             post_anyway: false,
+                            reason: None,
                         },
                     )
                     .await
