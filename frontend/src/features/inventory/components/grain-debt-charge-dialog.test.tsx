@@ -80,6 +80,33 @@ async function chargePart(user: ReturnType<typeof userEvent.setup>, dialog: HTML
   return confirm;
 }
 
+const residue = aGrainDebt({
+  owner_name: "João",
+  product_id: "0b000000-0000-4000-8000-000000000009",
+  product_name: "Quirera",
+  category: "cracked_corn",
+  is_residue: true,
+  harvest_id: null,
+  harvest_name: null,
+  open_quantity: 1_200_000,
+  actions: { charge: true, offset: false, waive: true },
+});
+
+function residueForm() {
+  return screen.findByRole("dialog", { name: "Cobrar a dívida de João" });
+}
+
+async function openResidueCharge(user: ReturnType<typeof userEvent.setup>) {
+  renderPage(<GrainDebtsPage />);
+  await user.click(await screen.findByRole("button", { name: "Cobrar: João, Quirera, Sem safra" }));
+  return residueForm();
+}
+
+function described(field: HTMLElement): string {
+  const ids = field.getAttribute("aria-describedby")?.split(" ") ?? [];
+  return plain(ids.map((id) => document.getElementById(id)?.textContent).join(" "));
+}
+
 describe("GrainDebtChargeDialog", () => {
   beforeEach(() => {
     resetNavigation();
@@ -508,5 +535,158 @@ describe("GrainDebtChargeDialog", () => {
     expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
     const confirm = await review(user, dialog);
     expect(await seriousAxeViolations(confirm, { modalOpen: true })).toEqual([]);
+  });
+});
+
+describe("charging quirera in money", () => {
+  beforeEach(() => {
+    resetNavigation();
+    vi.restoreAllMocks();
+    setup({ rows: [residue] });
+  });
+
+  it("asks for kg and for a price the lousa does not have, and charges the whole debt", async () => {
+    const boardReads = serveBoardPrice(6_200);
+    const stockReads = serveOwnStock(300_000);
+    const bodies = serveCharge(() => anAction({ is_residue: true, quantity: 1_200_000, price_per_sack: 3_000 }));
+    const success = vi.spyOn(notify, "success");
+    const user = userEvent.setup();
+    const dialog = await openResidueCharge(user);
+
+    expect(plain(dialog.querySelector("[data-slot='dialog-description']")?.textContent)).toBe(
+      "João · Quirera · Sem safra · deve 1.200 kg",
+    );
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" });
+    expect(quantity).toHaveValue("1200");
+    expect(described(quantity)).toContain("1.200 kg (20,00 sc). No máximo 1.200 kg (20,00 sc).");
+    const price = within(dialog).getByRole("textbox", { name: "Preço por saca" });
+    await waitFor(() => expect(price).toHaveFocus());
+    expect(price).toHaveValue("");
+    expect(described(price)).toBe("A lousa não tem preço de quirera. Digite o preço.");
+    expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
+
+    await user.type(price, "3000");
+    const due = todayInBrasilia().split("-").reverse().join("/");
+    const summary = `Será vendido do estoque da companhia para João: 1.200 kg (20,00 sc) × R$ 30,00 por saca = R$ 600,00 a receber, vencendo em ${due}.`;
+    expect(within(dialog).getByText(summary)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Conferir" }));
+
+    const confirm = await screen.findByRole("dialog", { name: "Confira antes de cobrar" });
+    expect(plain(within(confirm).getByText("Quantidade a cobrar").nextElementSibling?.textContent)).toBe(
+      "1.200 kg (20,00 sc)",
+    );
+    expect(within(confirm).getByText(summary)).toBeInTheDocument();
+    expect(within(confirm).getByText("A dívida de João fica quitada.")).toBeInTheDocument();
+    expect(within(confirm).getByText(NO_REVERSAL)).toBeInTheDocument();
+    expect(await seriousAxeViolations(confirm, { modalOpen: true })).toEqual([]);
+
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies).toEqual([
+      {
+        owner_id: residue.owner_id,
+        product_id: residue.product_id,
+        harvest_id: null,
+        quantity: 1_200_000,
+        price_per_sack: 3_000,
+        expected_open_quantity: 1_200_000,
+        due_on: todayInBrasilia(),
+        confirmed: true,
+      },
+    ]);
+    expect(plain(success.mock.calls[0]?.[0])).toBe("Dívida cobrada. Conta a receber de R$ 600,00 criada.");
+    expect(boardReads).toEqual([]);
+    expect(stockReads).toEqual([]);
+  });
+
+  it("charges a part in kg and says how much stays", async () => {
+    const bodies = serveCharge(() => anAction({ is_residue: true, quantity: 600_000, price_per_sack: 3_000 }));
+    const success = vi.spyOn(notify, "success");
+    const user = userEvent.setup();
+    const dialog = await openResidueCharge(user);
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" });
+    await user.clear(quantity);
+    await user.type(quantity, "600");
+    expect(described(quantity)).toContain("600 kg (10,00 sc). No máximo 1.200 kg (20,00 sc).");
+    const confirm = await review(user, dialog, "3000");
+    expect(within(confirm).getByText("João continua devendo 600 kg.")).toBeInTheDocument();
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+
+    expect(await screen.findByText("Dívida de João cobrada em parte. Ficam 600 kg em aberto.")).toBeInTheDocument();
+    expect(bodies).toEqual([expect.objectContaining({ quantity: 600_000, expected_open_quantity: 1_200_000 })]);
+    expect(plain(success.mock.calls[0]?.[0])).toBe("Dívida cobrada. Conta a receber de R$ 300,00 criada.");
+  });
+
+  it("refuses more than the debt, said in kg, and a charge without a price", async () => {
+    const user = userEvent.setup();
+    const dialog = await openResidueCharge(user);
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" });
+    await user.clear(quantity);
+    await user.type(quantity, "1201");
+    await user.click(within(dialog).getByRole("button", { name: "Conferir" }));
+    expect(
+      await within(dialog).findByText("A quantidade passa da dívida em aberto: 1.200 kg."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Informe o preço por saca.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cobrar tudo" }));
+    expect(quantity).toHaveValue("1200");
+  });
+
+  it.each([
+    ["grain_debt_exceeded", "A quantidade passa da dívida em aberto: 800 kg.", 0],
+    [
+      "insufficient_stock",
+      "O estoque da companhia não tem 1.200 kg de Quirera para esta cobrança. Registre a entrada que falta antes de cobrar.",
+      2,
+    ],
+  ])("puts the server's %s beside the quantity and keeps what was typed", async (code, message, links) => {
+    serveCharge(() => apiError(422, code, message, { field: "quantity" }));
+    const user = userEvent.setup();
+    const confirm = await review(user, await openResidueCharge(user), "3000");
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+
+    const dialog = await residueForm();
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" });
+    await waitFor(() => expect(quantity).toHaveFocus());
+    expect(quantity).toBeInvalid();
+    expect(described(quantity)).toContain(message);
+    expect(quantity).toHaveValue("1200");
+    expect(within(dialog).getByRole("textbox", { name: "Preço por saca" })).toHaveValue("30,00");
+    expect(within(dialog).queryAllByRole("link")).toHaveLength(links);
+  });
+
+  it("leads to the company's balance and lets the owner charge only what the company has", async () => {
+    const short = "A companhia só tem 300 kg de Quirera. Registre a entrada que falta ou faça só uma parte.";
+    const bodies = serveCharge(({ quantity }) =>
+      quantity > 300_000
+        ? apiError(422, "insufficient_stock", short, { field: "quantity" })
+        : anAction({ is_residue: true, quantity, price_per_sack: 3_000 }),
+    );
+    const user = userEvent.setup();
+    const refused = await review(user, await openResidueCharge(user), "3000");
+    await user.click(within(refused).getByRole("button", { name: "Cobrar" }));
+
+    const dialog = await residueForm();
+    expect(await within(dialog).findByText(short)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Ver o saldo da companhia" })).toHaveAttribute(
+      "href",
+      `/estoque/saldos?produto=${residue.product_id}&dono=companhia&safra=todas`,
+    );
+    expect(within(dialog).getByRole("link", { name: "Registrar movimento" })).toHaveAttribute(
+      "href",
+      "/estoque/movimentos/novo",
+    );
+    expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
+
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" });
+    await user.clear(quantity);
+    await user.type(quantity, "300");
+    expect(within(dialog).queryByText(short)).toBeNull();
+    expect(within(dialog).queryByRole("link")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Conferir" }));
+    const confirm = await screen.findByRole("dialog", { name: "Confira antes de cobrar" });
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies.map(({ quantity: grams }) => grams)).toEqual([1_200_000, 300_000]);
   });
 });

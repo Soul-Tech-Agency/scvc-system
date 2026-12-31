@@ -237,9 +237,11 @@ export function serveWaiverReversal() {
 }
 
 export function serveBoardPrice(pricePerSack: number | null, productId = MILHO_ID) {
+  const queries: URLSearchParams[] = [];
   server.use(
     rawHttp.get(`${API_URL}/board-prices`, ({ request }) => {
       const query = new URL(request.url).searchParams;
+      queries.push(query);
       const data =
         pricePerSack === null
           ? []
@@ -256,6 +258,7 @@ export function serveBoardPrice(pricePerSack: number | null, productId = MILHO_I
       return HttpResponse.json({ data, meta: { page: 1, per_page: 1, total: data.length } });
     }),
   );
+  return queries;
 }
 
 export function apiError(status: number, code: string, message: string, extra: Record<string, unknown> = {}) {

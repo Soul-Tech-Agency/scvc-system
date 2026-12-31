@@ -475,6 +475,52 @@ async fn a_fiscal_invoice_whose_title_is_a_payroll_one_is_refused_in_every_scope
     }
 }
 
+#[tokio::test]
+async fn a_shareholder_s_position_says_when_its_totals_are_left_out() {
+    for payroll in [true, false] {
+        let server = server_with(move |resource| {
+            employees(payroll)
+                .route(
+                    "/shareholder-positions",
+                    get(|| async {
+                        Json(json!({ "data": [{ "partner_id": "p1", "net": 900 }] }))
+                    }),
+                )
+                .route(
+                    "/shareholder-positions/{title}",
+                    get(|Path(title): Path<String>| async move {
+                        Json(json!({ "data": {
+                            "company_owes": { "total": 900, "open_payables": [{ "title_id": title }] },
+                            "net": { "amount": 900, "grain_value_missing": false },
+                        } }))
+                    }),
+                )
+                .fallback_service(fake_api(resource))
+        })
+        .await;
+        for (arguments, left_out) in [
+            (
+                json!({ "operation_id": "finance_shareholder_position_list" }),
+                payroll,
+            ),
+            (
+                json!({ "operation_id": "finance_shareholder_position_get", "path": { "partner_id": PAYROLL_TITLE } }),
+                payroll,
+            ),
+            (
+                json!({ "operation_id": "finance_shareholder_position_get", "path": { "partner_id": OPEN_TITLE } }),
+                false,
+            ),
+        ] {
+            let (error, answer) = read(&server, FULL, arguments).await;
+            assert!(!error, "{answer}");
+            let net = answer["data"].get("net").or(answer["data"][0].get("net"));
+            assert_eq!(net.is_none(), left_out, "{answer}");
+            assert_eq!(answer["note"].is_string(), left_out, "{answer}");
+        }
+    }
+}
+
 async fn with_payroll_records(count: u128) -> super::Server {
     let records: Vec<String> = (0..count)
         .map(|n| uuid::Uuid::from_u128(n).to_string())

@@ -94,7 +94,7 @@ describe("The page of a removed contract", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Ações da via contrato-902-2026-1.pdf" }));
     const copy = await screen.findByRole("menu");
-    expect(within(copy).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Abrir", "Baixar"]);
+    expect(within(copy).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Abrir", "Baixar", "Remover"]);
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
     const menu = await screen.findByRole("menu");
@@ -113,13 +113,44 @@ describe("The page of a removed contract", () => {
     expect(screen.getByText("Nenhuma via guardada.")).toBeInTheDocument();
   });
 
+  it("erases a signed copy for who may change contracts, and still takes no new one", async () => {
+    const success = vi.spyOn(notify, "success");
+    let copy = anAttachment({ file_name: "contrato-902-2026-1.pdf" });
+    const erased: string[] = [];
+    serve(() => ({ ...removed, signed: copy.removed_at === null, attachments: [copy] }));
+    server.use(
+      http.delete("/contracts/{id}/attachments/{attachment_id}", ({ params, response }) => {
+        erased.push(params.attachment_id);
+        copy = { ...copy, removed_by: copy.uploaded_by, removed_at: "2027-01-11T12:00:00Z" };
+        return response(204).empty();
+      }),
+    );
+    show({ membership: restrictedTo("contract:read", "contract:update") });
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da via contrato-902-2026-1.pdf" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover esta via?" });
+    expect(dialog).toHaveAccessibleDescription(
+      "O arquivo contrato-902-2026-1.pdf é apagado de vez e não há como recuperá-lo. O contrato continua removido.",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+
+    expect(await screen.findByText("Nenhuma via guardada.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Vias assinadas (0)" })).toHaveFocus());
+    expect(success).toHaveBeenCalledWith("Via removida.");
+    expect(erased).toEqual([copy.id]);
+    expect(screen.queryByRole("button", { name: "Adicionar vias" })).not.toBeInTheDocument();
+  });
+
   it("sends who can't bring it back to the owner", async () => {
-    serve(() => removed);
+    serve(() => ({ ...removed, signed: true, attachments: [anAttachment({ file_name: "contrato-902-2026-1.pdf" })] }));
     show({ membership: restrictedTo("contract:read") });
     expect(await screen.findByText("Para trazer de volta, peça ao dono.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Trazer de volta" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mais ações" })).not.toBeInTheDocument();
     expect(screen.queryByText("Você pode ver as vias, mas não anexar nem remover.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ações da via contrato-902-2026-1.pdf" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Abrir", "Baixar"]);
   });
 
   it("does not exist for a farm when it is a purchase", async () => {

@@ -2,7 +2,7 @@
 
 ## Events
 
-Changes reach other modules through events, saved in a transactional outbox in Postgres and delivered by `app`. An event is never lost and never sent for a change that was rolled back.
+Changes reach other modules through events, saved in a transactional outbox in Postgres and delivered by `app`. An event is never lost and never sent for a change that was rolled back; only a purged company's events that nobody will deliver are deleted (see `app/docs/outbox-dispatcher.md`).
 
 - Event structs live in `shared_kernel`, named in the past tense (`PartnerPurged`), with simple payloads (ids, text, numbers, dates, kernel enums), never entities. A new event also goes into the catalog in `crates/shared_kernel/docs/events.md`.
 - **Publishing:** the usecase builds `EventEnvelope::new(actor, &PartnerPurged { .. })` and hands it, with the `ActionPerformed`, to the repository write method, which saves the change and calls the kernel's `outbox::enqueue` in the same transaction.

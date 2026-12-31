@@ -149,6 +149,14 @@ describe("GrainDebtsPage: open debts", () => {
     expect(within(rows[2]).queryByRole("button", { name: /^Cobrar/ })).toBeNull();
   });
 
+  it("shows Cobrar on the quirera row, in place of the note, once the server lets it be charged", async () => {
+    serveDefaults([{ ...residue, actions: { ...residue.actions, charge: true } }]);
+    renderPage(<GrainDebtsPage />);
+    const table = await openTable();
+    expect(within(table).getByRole("button", { name: "Cobrar: João, Quirera, Sem safra" })).toBeEnabled();
+    expect(table).not.toHaveTextContent("Cobrada em grão");
+  });
+
   it("says nothing of how the quirera is charged to someone who is not the owner", async () => {
     serveDefaults([{ ...residue, actions: { charge: false, offset: false, waive: false } }]);
     renderPage(<GrainDebtsPage />, { membership: CLERK });

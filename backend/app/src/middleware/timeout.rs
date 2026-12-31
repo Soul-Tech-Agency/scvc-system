@@ -215,7 +215,7 @@ fn is_attachment_upload(path: &str) -> bool {
     })
 }
 
-fn calls_sefaz(method: &Method, path: &str) -> bool {
+pub(super) fn calls_sefaz(method: &Method, path: &str) -> bool {
     method == Method::POST
         && (path == "/invoices/issue"
             || is_invoice_action(path, "retry")

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { aMovement, aMovementLine } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -85,6 +86,31 @@ describe("undoing the charge of a grain debt", () => {
 
     await waitFor(() => expect(sent).toEqual([{ id: aHistoryEntry().movement_id, body: { reason: REASON } }]));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("says that the quirera came back when that was what was charged", async () => {
+    const success = vi.spyOn(notify, "success");
+    serveHistory(() => [
+      aHistoryEntry({
+        owner_name: "João",
+        product_name: "Quirera",
+        category: "cracked_corn",
+        is_residue: true,
+        harvest_id: null,
+        harvest_name: null,
+        quantity: 1_200_000,
+      }),
+    ]);
+    serveUndo();
+    const table = await openHistory();
+    await userEvent.click(within(table).getByRole("button", { name: `${TITLE}: João, Quirera · Sem safra` }));
+    const dialog = await screen.findByRole("alertdialog", { name: TITLE });
+    expect(dialog).toHaveTextContent("1.200 kg voltam ao estoque da companhia e saem do saldo de João em Sem safra.");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), REASON);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith("Cobrança estornada. A quirera voltou ao estoque da companhia."),
+    );
   });
 
   it("keeps the window open and says what to do first when the bill is already settled", async () => {

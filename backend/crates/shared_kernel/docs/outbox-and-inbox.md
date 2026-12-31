@@ -19,6 +19,7 @@ pub mod outbox {
     pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), RepositoryError>;
     pub async fn retry(conn: &mut PgConnection, id: Uuid, error: &str) -> Result<(), RepositoryError>;
     pub async fn requeue(conn: &mut PgConnection, id: Option<Uuid>, event_type: Option<&str>) -> Result<u64, RepositoryError>;
+    pub async fn purge_company(conn: &mut PgConnection, company_id: Uuid, delivered_types: &[String]) -> Result<u64, RepositoryError>;
 }
 
 pub mod inbox {
@@ -58,6 +59,14 @@ UPDATE outbox.events SET
 WHERE failed_at IS NOT NULL AND NOT sensitive
   AND ($1::uuid IS NULL OR id = $1)
   AND ($2::text IS NULL OR event_type = $2);
+```
+
+- `purge_company` is used only by `app`'s `CompanyPurged` subscriber. It deletes the company's events that failed for good and the ones of a type outside `delivered_types` (the types with a subscriber), and returns how many:
+
+```sql
+DELETE FROM outbox.events
+WHERE payload -> 'payload' ->> 'company_id' = $1::text
+  AND (failed_at IS NOT NULL OR event_type <> ALL($2));
 ```
 
 - `inbox::record` runs `INSERT ... ON CONFLICT DO NOTHING` and returns `true` when it inserted. `table` is a constant such as `"weighing.inbox"`, so the SQL is built with `AssertSqlSafe(format!(...))`; a `table` that isn't a lowercase `schema.table` is refused with `RepositoryError::Unexpected`.

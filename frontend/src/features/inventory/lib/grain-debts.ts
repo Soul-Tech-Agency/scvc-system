@@ -105,6 +105,7 @@ export const CHARGE_UNDO_TEXTS = {
   reason: "Motivo",
   reasonRequired: "Escreva o motivo do estorno (pelo menos 10 caracteres).",
   done: "Cobrança estornada. O grão voltou ao estoque da companhia.",
+  residueDone: "Cobrança estornada. A quirera voltou ao estoque da companhia.",
   settledHint: "Estorne primeiro o que baixou a conta. Se houve dinheiro, com o comprovante da devolução.",
 };
 
@@ -183,6 +184,10 @@ export function debtUnit(debt: { unit: string; category: string }): QuantityUnit
 
 export function sacks(grams: number): string {
   return formatQuantity(grams, "sc");
+}
+
+export function kilosAndSacks(grams: number): string {
+  return `${formatQuantity(grams, "kg")} (${sacks(grams)})`;
 }
 
 export function debtLine(debt: GrainDebt): string {
