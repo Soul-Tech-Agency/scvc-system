@@ -44,6 +44,12 @@ const never = new Promise<Refusal>(() => undefined);
 const refusal = (status: number, code: string, message: string) => HttpResponse.json(errorJson(code, message), { status });
 const picture = () => new HttpResponse("jpeg", { headers: { "Content-Type": "image/jpeg" } });
 
+async function sentFile(request: Request) {
+  const body = Buffer.from(await request.arrayBuffer()).toString("latin1");
+  const [, type, content] = /Content-Type: (\S+)\r\n\r\n([\s\S]*)\r\n--/.exec(body) ?? [];
+  return { type, size: content.length, content };
+}
+
 function serve(attachments: AttachmentData[] = []) {
   const state = {
     attachments,
@@ -64,10 +70,9 @@ function serve(attachments: AttachmentData[] = []) {
         : response.untyped(Response.error());
     }),
     http.post("/observations/{id}/attachments", async ({ request, response }) => {
-      const file = (await request.formData()).get("file") as File;
-      const { type, size } = file;
+      const { type, size, content } = await sentFile(request);
       state.sent.push({ type, size, company: request.headers.get("X-Company-Id") });
-      state.lastSent = await file.text();
+      state.lastSent = content;
       const refused = await state.answer(state.sent.length);
       if (refused) return response.untyped(refused);
       const added = anAttachment({
