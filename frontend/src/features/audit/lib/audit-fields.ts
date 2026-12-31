@@ -5,12 +5,12 @@ import { decimalString, formatCount, formatDuration } from "@/lib/formatters";
 import { maskCep } from "@/lib/masks";
 import { formatYearMonth } from "@/lib/month";
 import { BANK_ACCOUNT_KIND_LABELS, PAYMENT_METHOD_LABELS, PIX_KEY_TYPE_LABELS } from "@/lib/payment-accounts";
-import { formatPercent, rateHundredths } from "@/lib/percent";
+import { formatDecimalString } from "@/lib/number-text";
 import { permissionLabel } from "@/lib/permissions";
 import { CROPS, PRODUCT_CATEGORIES } from "@/lib/product-categories";
 import { RECORD_FILE_KIND_LABELS } from "@/lib/record-file";
 import { PARTNER_TYPE_LABELS } from "@/lib/records/partners";
-import { formatHundredths, formatQuantity } from "@/lib/units";
+import { formatHundredths, formatQuantity, formatWeightKg, kgDecimalToGrams } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
 import { actionLabel } from "./audit-labels";
@@ -1125,6 +1125,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     routine_run: "Execução da rotina",
     observation: "Observação",
     user: "Pessoa com acesso",
+    member: "Membro",
     employee: "Funcionário",
     automatic: "Automático",
     manual: "Manual",
@@ -1814,6 +1815,7 @@ export type FieldKind =
   | "duration"
   | "month"
   | "weight"
+  | "kilograms"
   | "percent"
   | "factor";
 
@@ -1853,10 +1855,12 @@ const FIELD_KINDS: Readonly<Record<string, FieldKind>> = {
     "tolerated_missing", "uncovered", "waived_quantity",
   ]),
   ...ofKind("percent", [
-    "rate", "employer_inss_rate", "fgts_rate", "rat_rate", "tolerance_hundredths", "lines.share",
+    "rate", "discount_percentage", "employer_inss_rate", "fgts_rate", "rat_rate", "tolerance_hundredths",
+    "lines.share",
   ]),
 };
 const MONTH_KEY = /(?:^|_)months?$/;
+const KILOGRAMS_KEY = /_kg$/;
 const WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
 
 export type FieldPath = readonly (string | number)[];
@@ -1894,6 +1898,7 @@ const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^(\d{4}-\d{2})(?:-01)?$/;
 const CEP = /^\d{8}$/;
+const PERCENTAGE = /^\d+(?:\.\d{1,3})?$/;
 const YES = "Sim";
 const NO = "Não";
 const ANONYMIZED_TEXT = "Dado anonimizado";
@@ -2045,6 +2050,7 @@ function ofField<T>(table: Readonly<Record<string, T>>, path: FieldPath): T | nu
 
 export function fieldKind(path: FieldPath): FieldKind | null {
   const key = path.findLast((segment) => typeof segment === "string") ?? "";
+  if (KILOGRAMS_KEY.test(key)) return "kilograms";
   return ofField(FIELD_KINDS, path) ?? (MONTH_KEY.test(key) ? "month" : null);
 }
 
@@ -2098,7 +2104,10 @@ export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
     if (kind === "phone") return { type: "phone", value };
     if (kind === "document") return { type: "document", value };
     if (kind === "cep" && CEP.test(value)) return { type: "text", text: maskCep(value) };
-    if (kind === "percent" && rateHundredths(value) !== null) return { type: "text", text: formatPercent(value) };
+    if (kind === "kilograms" && kgDecimalToGrams(value) !== null) return { type: "text", text: formatWeightKg(value) };
+    if (kind === "percent" && PERCENTAGE.test(value)) {
+      return { type: "text", text: `${formatDecimalString(value, { minDecimals: 2 })}%` };
+    }
     const label = valueLabel(path, value);
     if (label !== value) return { type: "text", text: label };
     if (isDateTime(value)) return { type: "datetime", value };
@@ -2109,6 +2118,7 @@ export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
     if (kind === "money") return { type: "money", cents: value };
     if (kind === "duration") return { type: "text", text: formatDuration(value) };
     if (kind === "weight") return { type: "text", text: formatQuantity(value, "kg") };
+    if (kind === "kilograms") return { type: "text", text: formatWeightKg(value) };
     if (kind === "percent") return { type: "text", text: `${formatHundredths(value)}%` };
     if (kind === "factor") return { type: "text", text: decimalString(value, 4).replace(".", ",") };
   }

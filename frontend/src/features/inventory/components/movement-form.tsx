@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { createParser, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useId, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -220,6 +220,7 @@ const ENTRY_EXIT_TRANSFERS: readonly TransferType[] = ["sale", "company"];
 const DIRECTION_TEXT = { increase: "Aumentar o saldo", decrease: "Diminuir o saldo" } as const;
 
 const NO_OTHER_COMPANY = "Você não tem outra companhia do mesmo dono.";
+const REASON_SHOWN = "Campo do motivo mostrado";
 const COST_HELP =
   "O valor de toda a quantidade, não o preço de uma unidade. Pode ser R$ 0,00 no saldo inicial.";
 const FINANCE_SETTINGS_PATH = "/financeiro/configuracoes";
@@ -650,6 +651,20 @@ function MovementForm() {
   const correction = kind === "transfer" && transferType === "correction";
   const free = kind === "transfer" && transferType === "free";
   const changesOwner = correction || free;
+  const reasonRequired = needsReason({
+    kind,
+    transferType,
+    owner,
+    destinationOwner: values.destinationOwner ?? null,
+  });
+  const [wasReasonRequired, setWasReasonRequired] = useState(reasonRequired);
+  if (reasonRequired !== wasReasonRequired) {
+    setWasReasonRequired(reasonRequired);
+    if (!reasonRequired && values.reason?.trim()) setDetailsOpen(true);
+  }
+  useLayoutEffect(() => {
+    if (!reasonRequired) form.clearErrors("reason");
+  }, [reasonRequired, form]);
 
   const stock = useStockContext({
     kind,
@@ -778,7 +793,7 @@ function MovementForm() {
   }, [pricing, loadingReference, referencePrice, form]);
 
   const detailsHaveErrors = Boolean(
-    errors.date || errors.time || errors.counterparty || (!needsReason(kind, transferType) && errors.reason),
+    errors.date || errors.time || errors.counterparty || (!reasonRequired && errors.reason),
   );
   const showDetails = detailsOpen || detailsHaveErrors;
 
@@ -1283,7 +1298,14 @@ function MovementForm() {
       ) : null}
       {correction ? (
         <>
-          <OwnerPicker form={form} name="destinationOwner" label="Dono" />
+          <OwnerPicker
+            form={form}
+            name="destinationOwner"
+            label="Dono"
+            onPicked={() =>
+              setAnnouncement(!reasonRequired && needsReason(form.getValues()) ? REASON_SHOWN : "")
+            }
+          />
           {grain ? (
             <HarvestPicker
               form={form}
@@ -1431,7 +1453,7 @@ function MovementForm() {
       />
     ) : null;
 
-  const reasonField = needsReason(kind, transferType) ? (
+  const reasonField = reasonRequired ? (
     <FormField
       control={form.control}
       name="reason"
@@ -1459,7 +1481,7 @@ function MovementForm() {
             Mais detalhes <span className="font-normal text-muted-foreground">(opcional)</span>
           </span>
           <span className="pl-6 text-sm font-normal text-muted-foreground">
-            {["Data e hora", kind === "exit" ? "Comprador" : null, needsReason(kind, transferType) ? null : "Motivo"]
+            {["Data e hora", kind === "exit" ? "Comprador" : null, reasonRequired ? null : "Motivo"]
               .filter(Boolean)
               .join(" · ")}
           </span>
@@ -1528,7 +1550,7 @@ function MovementForm() {
             )}
           />
         ) : null}
-        {needsReason(kind, transferType) ? null : (
+        {reasonRequired ? null : (
           <FormField
             control={form.control}
             name="reason"
