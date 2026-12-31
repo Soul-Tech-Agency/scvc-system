@@ -453,3 +453,6 @@ async fn a_tax_that_grows_on_an_unpaid_guide_stays_on_it_with_a_newer_one_open(p
     );
     assert_eq!(case.guide_kept(&raised).await, None);
 }
+
+#[path = "guide_parts_tests.rs"]
+mod parts;

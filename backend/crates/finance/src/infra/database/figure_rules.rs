@@ -77,6 +77,25 @@ macro_rules! reversed_shares {
     };
 }
 
+/// What the withheld amount of the row `w` has on each guide, as `piece`: its own, which it names or
+/// is the month's first (`NULL`), and the parts on others. One line per guide, adding up to
+/// `w.amount`.
+macro_rules! withheld_pieces {
+    () => {
+        " CROSS JOIN LATERAL (
+            SELECT w.guide_title_id, w.amount - on_others.amount AS amount
+            FROM (SELECT count(*) AS parts, COALESCE(SUM(h.amount), 0)::bigint AS amount
+                  FROM finance.purchase_withholding_parts h
+                  WHERE h.purchase_id = w.purchase_id AND h.tax_id = w.tax_id) on_others
+            WHERE on_others.parts = 0 OR w.amount > on_others.amount
+            UNION ALL
+            SELECT h.guide_title_id, h.amount
+            FROM finance.purchase_withholding_parts h
+            WHERE h.purchase_id = w.purchase_id AND h.tax_id = w.tax_id
+          ) piece"
+    };
+}
+
 /// What the company's encontros de contas settled of each installment: part of `settled`, and no
 /// money.
 macro_rules! encontro_shares {
@@ -217,5 +236,5 @@ pub(super) use {
     is_card_with_bills, is_charged, is_open, is_outside, is_own_category, is_past_due,
     is_payroll_title, left_value, manual_entries_by_category, open_amount, open_credits,
     open_titles_by_category, reversed_shares, settled_amount, settlements_by_category,
-    title_adjustments,
+    title_adjustments, withheld_pieces,
 };

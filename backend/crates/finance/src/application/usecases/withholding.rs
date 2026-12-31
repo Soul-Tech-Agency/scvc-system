@@ -16,6 +16,7 @@ use crate::enterprise::entities::purchase::{Purchase, PurchaseWithholding};
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
+use crate::enterprise::value_objects::competence::PendingReason;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
@@ -243,8 +244,8 @@ pub type LeftGuides = BTreeMap<Uuid, Uuid>;
 /// The months' differences of a tax change, and the guides they leave by a reversal. A guide already paid in part never shrinks (user,
 /// 2026-12-28): the tax taken off stays on `after` as `Reverted`, on that guide. One the change
 /// would leave below what was paid is refused. While `second_guide`, so is a larger amount on a guide
-/// with a payment: a purchase can't be on two guides yet, and FIN-P7 puts only the difference on
-/// another one.
+/// with a payment: no version puts only the difference on another one yet (FIN-P7). An amount that
+/// is on two guides never changes here.
 pub async fn changed(
     repositories: &Repositories,
     before: &Purchase,
@@ -268,6 +269,16 @@ pub async fn changed(
             .withholdings()
             .iter()
             .find(|withholding| withholding.tax_id() == tax_id);
+        if let Some(split) = withholding.filter(|withholding| withholding.has_parts()) {
+            return Err(rule(
+                "withholding_month_settled",
+                &format!(
+                    "O {} desta compra está em mais de uma guia de {}, e o sistema ainda não muda esse valor. Nada foi alterado. Acerte a diferença com o contador.",
+                    split.name(),
+                    format_month(month)
+                ),
+            ));
+        }
         if delta > 0
             && had.get(&tax_id).is_some_and(|amount| *amount > 0)
             && own_guide(repositories, before, tax_id)
@@ -346,8 +357,9 @@ pub fn leave_by_reversal(
 
 /// Takes an undone purchase's withholdings out of their month. The stock already undid it, so
 /// nothing is refused here: in a closed month they stay where they are and the purchase waits, in
-/// sight, for the owner's recompute after the reopen. A guide with anything paid never shrinks
-/// (user, 2026-12-28): the amount stays on it as `Reverted`.
+/// sight, for the owner's recompute after the reopen. So it does with an amount on two guides, which
+/// no version takes out yet. A guide with anything paid never shrinks (user, 2026-12-28): the amount
+/// stays on it as `Reverted`.
 pub async fn cancel(
     repositories: &Repositories,
     actor: &Actor,
@@ -362,7 +374,15 @@ pub async fn cancel(
             .await?
             .is_empty()
         {
-            purchase.hold_withholdings();
+            purchase.hold_withholdings(PendingReason::HeldPeriodClosed);
+            return Ok(Vec::new());
+        }
+        if purchase
+            .withholdings()
+            .iter()
+            .any(PurchaseWithholding::has_parts)
+        {
+            purchase.hold_withholdings(PendingReason::HeldLeavingSettled);
             return Ok(Vec::new());
         }
         changes

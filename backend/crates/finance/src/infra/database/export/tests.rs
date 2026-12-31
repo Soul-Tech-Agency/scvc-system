@@ -1967,6 +1967,8 @@ const WITHHOLDING_TAXES_HEADER: &str = "Id;Nome;Percentual;Retido por padrão;At
 const PRODUCER_WITHHOLDINGS_HEADER: &str = "Id do produtor;Id do imposto;Retido";
 const PURCHASE_WITHHOLDINGS_HEADER: &str = "Id da compra;Id do imposto;Nome do imposto;Percentual;\
                                             Valor retido;Situação;Id do título da guia";
+const PURCHASE_WITHHOLDING_PARTS_HEADER: &str =
+    "Id da compra;Id do imposto;Id do título da guia;Valor retido nesta guia";
 const MONTHLY_WITHHOLDINGS_HEADER: &str = "Id;Id do imposto;Mês;Id do favorecido;Vencimento";
 const BROKERAGES_HEADER: &str = "Id;Id do contrato;Id do corretor;Tipo de comissão;Comissão;\
                                  Data de pagamento;Encerrada em;Criada em;Percentual sobre;\
@@ -2073,6 +2075,10 @@ fn headers() -> [(&'static str, &'static str); 81] {
         (
             "financeiro/retencoes_das_compras.csv",
             PURCHASE_WITHHOLDINGS_HEADER,
+        ),
+        (
+            "financeiro/partes_das_retencoes.csv",
+            PURCHASE_WITHHOLDING_PARTS_HEADER,
         ),
         (
             "financeiro/retencoes_mensais.csv",
@@ -2850,6 +2856,14 @@ async fn the_export_ties_each_withheld_amount_to_its_guide(pool: PgPool) {
         )
         .bind(company.manual)
         .bind(company.spot_purchase),
+        sqlx::query(
+            "INSERT INTO finance.purchase_withholding_parts
+               (purchase_id, tax_id, guide_title_id, amount)
+             SELECT purchase_id, tax_id, $1, 3260 FROM finance.purchase_withholdings
+             WHERE purchase_id = $2",
+        )
+        .bind(company.manual)
+        .bind(company.spot_purchase),
     ] {
         exec(&pool, made).await;
     }
@@ -2861,6 +2875,15 @@ async fn the_export_ties_each_withheld_amount_to_its_guide(pool: PgPool) {
     assert_eq!(
         file(&files, path),
         expected_file(&company, path).replace("1071,73;Retida;", &on_its_guide)
+    );
+    let parts = file(&files, "financeiro/partes_das_retencoes.csv");
+    assert!(
+        parts.contains(&company.spot_purchase.to_string()),
+        "{parts}"
+    );
+    assert!(
+        parts.contains(&format!("{};32,60", company.manual)),
+        "{parts}"
     );
 }
 
