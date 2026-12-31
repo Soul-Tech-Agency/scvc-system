@@ -173,7 +173,6 @@ impl<'a> Books<'a> {
             reversal_reason: reversed.then(|| "Lançado por engano.".to_string()),
             intercompany_settlement_id: None,
             reason_code: None,
-            purchase_id: None,
         })
         .unwrap();
         let mut settlement = Settlement::offset(
@@ -186,7 +185,7 @@ impl<'a> Books<'a> {
         )
         .unwrap();
         if reversed {
-            settlement.remove("Lançada em duplicidade.");
+            settlement.remove();
         }
         self.kit.store.seed(|state| {
             state.offsets.push(offset.clone());
@@ -225,7 +224,7 @@ impl<'a> Books<'a> {
         self.kit.store.seed(|state| {
             for stored in state.settlements.iter_mut() {
                 if stored.id() == settlement.id() {
-                    stored.remove("Lançada em duplicidade.");
+                    stored.remove();
                 }
             }
         });
@@ -307,7 +306,6 @@ fn amounts(paid: i64, due: i64, previous_paid: i64, year_before_paid: i64) -> Ex
         previous_paid,
         year_before_paid,
         offset_paid: 0,
-        encontro_paid: 0,
         paid_by_other: 0,
         forgiven: ForgivenAmounts::default(),
     }
@@ -632,118 +630,6 @@ async fn without_the_right_no_field_holds_a_payroll_amount_t2() {
     assert_eq!(
         suppliers.top[0].paid, 2_000,
         "the shop ranks on its non-payroll title only"
-    );
-}
-
-#[tokio::test]
-async fn the_assistant_reads_the_payroll_only_over_whole_months_that_ended() {
-    let kit = Kit::new();
-    let books = Books::new(&kit);
-    let payroll = books.category("Folha", true);
-    let maintenance = books.system("Manutenção");
-    books.spend(&payroll, 5_000, "2026-03-05");
-    let wage = books.payable(
-        &maintenance,
-        books.payee("João"),
-        TitleOrigin::EmployeePayment(Uuid::now_v7()),
-        &[("2026-03-05", 700)],
-    );
-    books.pay(&wage, 700, 0, 0, "2026-03-05");
-    books.spend(&maintenance, 300, "2026-03-05");
-    let person = reader(&kit, &["payroll_summary:read"]);
-    let assistant =
-        reader(&kit, &["payroll_summary:read"]).with_assistant_connection(Uuid::now_v7());
-    let read = async |actor: &Actor, (from, to): (&str, &str)| {
-        let expenses = report_on(&kit, actor, (from, to), TODAY).await.unwrap();
-        let by_category = CategoryReportUseCase::new(kit.repositories.clone())
-            .handle(
-                actor,
-                CategoryReportRequest {
-                    from: date(from),
-                    to: date(to),
-                },
-            )
-            .await
-            .unwrap();
-        let of = |name: &str| {
-            by_category
-                .data
-                .iter()
-                .find(|line| line.category.name() == name)
-                .map(|line| (line.due, line.done))
-        };
-        (
-            expenses.personnel.map(|amounts| amounts.paid),
-            expenses.total.paid,
-            of("Folha"),
-            of("Manutenção"),
-            (
-                expenses.payroll_left_out.len(),
-                by_category.payroll_left_out,
-            ),
-        )
-    };
-    let day = ("2026-03-05", "2026-03-05");
-    let everything = (
-        Some(5_700),
-        6_000,
-        Some((0, 5_000)),
-        Some((700, 1_000)),
-        (0, false),
-    );
-
-    assert_eq!(read(&assistant, MARCH).await, everything);
-    assert_eq!(read(&person, day).await, everything);
-    assert_eq!(
-        read(&assistant, day).await,
-        (None, 300, None, Some((0, 300)), (3, true))
-    );
-}
-
-#[tokio::test]
-async fn two_whole_months_keep_the_payroll_and_only_the_comparison_loses_it() {
-    let kit = Kit::new();
-    let books = Books::new(&kit);
-    let payroll = books.category("Folha", true);
-    let maintenance = books.system("Manutenção");
-    books.spend(&payroll, 4_000, "2026-04-05");
-    books.spend(&payroll, 5_000, "2026-03-05");
-    books.spend(&maintenance, 300, "2026-03-05");
-    books.spend(&payroll, 1_000, "2025-05-05");
-    let person = reader(&kit, &["payroll_summary:read"]);
-    let assistant =
-        reader(&kit, &["payroll_summary:read"]).with_assistant_connection(Uuid::now_v7());
-    let read = async |actor: &Actor| {
-        let shown = report_on(&kit, actor, ("2026-04-01", "2026-05-31"), TODAY)
-            .await
-            .unwrap();
-        identity_holds(&shown);
-        let personnel = shown.personnel.unwrap();
-        (
-            personnel.paid,
-            personnel.previous_paid,
-            personnel.year_before_paid,
-            shown.total.previous_paid,
-            shown.payroll_left_out,
-        )
-    };
-
-    assert_eq!(
-        read(&person).await,
-        (4_000, 5_000, 1_000, 5_300, Vec::new())
-    );
-    assert_eq!(
-        read(&assistant).await,
-        (
-            4_000,
-            0,
-            1_000,
-            300,
-            vec![DateRange {
-                from: date("2026-01-30"),
-                to: date("2026-03-31"),
-            }]
-        )
     );
 }
 

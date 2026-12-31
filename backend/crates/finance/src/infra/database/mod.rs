@@ -5,15 +5,10 @@ pub mod board_price_repository;
 pub mod brokerage_repository;
 pub mod card_account_reader;
 pub mod card_repository;
-pub mod cash_forecast_reader;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
-pub mod company_withdrawal_repository;
 pub mod competence;
-#[cfg(test)]
-mod contract_advance_tests;
-mod contract_advances;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_print;
@@ -34,17 +29,12 @@ pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod installment_backfill;
 pub mod intercompany_repository;
-pub mod legacy_link;
 pub mod month_close_repository;
 pub mod monthly_withholding_repository;
 pub mod paid_by_other_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
-#[cfg(test)]
-mod partner_credit_tests;
-mod partner_credits;
 pub mod payroll_queries;
-mod payroll_records;
 pub mod period_close_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
@@ -52,8 +42,6 @@ pub mod purchase_withholding_repository;
 mod qa_payroll_queries_tests;
 pub mod quality_standard_repository;
 pub mod queries;
-mod salary_lines;
-pub mod sale_contracts;
 pub mod sale_repository;
 pub mod service_contract_attachment_repository;
 pub mod service_contract_repository;
@@ -63,15 +51,11 @@ pub mod shareholder_repository;
 pub mod sharing_repository;
 pub mod shortfall_charges;
 pub mod statement_retention_repository;
-#[cfg(test)]
-mod stored_values_tests;
 pub mod ticket_links;
 pub mod title_repository;
 pub mod transaction_repository;
-pub mod undo_hold;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
-mod withholding_notices;
 pub mod withholding_tax_repository;
 pub mod write_idempotency_repository;
 
@@ -123,9 +107,6 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         )),
         purchases: Arc::new(purchase_repository::PgPurchaseRepository::new(pool.clone())),
         sales: Arc::new(sale_repository::PgSaleRepository::new(pool.clone())),
-        company_withdrawals: Arc::new(
-            company_withdrawal_repository::PgCompanyWithdrawalRepository::new(pool.clone()),
-        ),
         withdrawals: Arc::new(withdrawal_repository::PgWithdrawalRepository::new(
             pool.clone(),
         )),
@@ -204,8 +185,6 @@ fn conflict(table: &str) -> RepositoryError {
 #[cfg(test)]
 mod account_opening_tests;
 #[cfg(test)]
-mod broker_load_back_tests;
-#[cfg(test)]
 mod card_account_migration_tests;
 #[cfg(test)]
 mod card_bill_explain_tests;
@@ -219,8 +198,6 @@ mod card_label_migration_tests;
 mod card_tests;
 #[cfg(test)]
 mod commission_reversal_tests;
-#[cfg(test)]
-mod company_withdrawal_tests;
 #[cfg(test)]
 mod competence_tests;
 #[cfg(test)]
@@ -236,6 +213,8 @@ mod contract_shortfall_tests;
 #[cfg(test)]
 mod contract_without_quantity_tests;
 #[cfg(test)]
+mod correction_tests;
+#[cfg(test)]
 mod dashboard_chart_queries_tests;
 #[cfg(test)]
 mod dashboard_queries_tests;
@@ -243,8 +222,6 @@ mod dashboard_queries_tests;
 mod document_explain_tests;
 #[cfg(test)]
 pub(crate) mod document_tests;
-#[cfg(test)]
-mod encontro_tests;
 #[cfg(test)]
 mod expense_report_tests;
 #[cfg(test)]
@@ -260,8 +237,6 @@ mod intercompany_settlement_migration_tests;
 #[cfg(test)]
 mod legacy_link_tests;
 #[cfg(test)]
-mod long_text_migration_tests;
-#[cfg(test)]
 mod not_charged_tests;
 #[cfg(test)]
 mod offset_purpose_migration_tests;
@@ -274,15 +249,11 @@ mod payable_payment_tests;
 #[cfg(test)]
 mod period_lock_tests;
 #[cfg(test)]
-mod purchase_balance_tests;
-#[cfg(test)]
 mod purchase_request_expense_tests;
 #[cfg(test)]
 mod qa_74_s2_settled_tests;
 #[cfg(test)]
 mod qa_salary_amount_tests;
-#[cfg(test)]
-mod refund_proof_tests;
 #[cfg(test)]
 mod reversal_purpose_migration_tests;
 #[cfg(test)]
@@ -295,8 +266,6 @@ mod salary_month_tests;
 mod sale_allocation_read_tests;
 #[cfg(test)]
 mod sale_allocation_tests;
-#[cfg(test)]
-mod sale_split_tests;
 #[cfg(test)]
 mod scheduled_salary_intercompany_tests;
 #[cfg(test)]
@@ -336,7 +305,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 62] = [
+    const LATEST: [(&str, &str, &str); 37] = [
         (
             "20261202100000",
             include_str!(
@@ -603,187 +572,6 @@ pub(crate) mod testing {
             include_str!(
                 "../../../migrations/20270109130100_add_sale_allocation_money_view.down.sql"
             ),
-        ),
-        (
-            "20270110110000",
-            include_str!(
-                "../../../migrations/20270110110000_add_commissions_inactive_origin_index.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270110110000_add_commissions_inactive_origin_index.down.sql"
-            ),
-        ),
-        (
-            "20270110120000",
-            include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.up.sql"),
-            include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.down.sql"),
-        ),
-        (
-            "20270119120000",
-            include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.up.sql"),
-            include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql"),
-        ),
-        (
-            "20270130100000",
-            include_str!(
-                "../../../migrations/20270130100000_add_commission_reversals_offset.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270130100000_add_commission_reversals_offset.down.sql"
-            ),
-        ),
-        (
-            "20270130100100",
-            include_str!(
-                "../../../migrations/20270130100100_validate_commission_reversals_offset.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270130100100_validate_commission_reversals_offset.down.sql"
-            ),
-        ),
-        (
-            "20270203100000",
-            include_str!(
-                "../../../migrations/20270203100000_add_intercompany_settlement_payments.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270203100000_add_intercompany_settlement_payments.down.sql"
-            ),
-        ),
-        (
-            "20270207100000",
-            include_str!(
-                "../../../migrations/20270207100000_add_offsets_contract_reopened_reason.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270207100000_add_offsets_contract_reopened_reason.down.sql"
-            ),
-        ),
-        (
-            "20270212100000",
-            include_str!(
-                "../../../migrations/20270212100000_add_offsets_encontro_company_idx.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270212100000_add_offsets_encontro_company_idx.down.sql"
-            ),
-        ),
-        (
-            "20270214100000",
-            include_str!("../../../migrations/20270214100000_widen_long_texts.up.sql"),
-            include_str!("../../../migrations/20270214100000_widen_long_texts.down.sql"),
-        ),
-        (
-            "20270214100100",
-            include_str!("../../../migrations/20270214100100_validate_long_texts.up.sql"),
-            include_str!("../../../migrations/20270214100100_validate_long_texts.down.sql"),
-        ),
-        (
-            "20270215100000",
-            include_str!("../../../migrations/20270215100000_add_documents_refund.up.sql"),
-            include_str!("../../../migrations/20270215100000_add_documents_refund.down.sql"),
-        ),
-        (
-            "20270215100100",
-            include_str!("../../../migrations/20270215100100_validate_documents_refund.up.sql"),
-            include_str!("../../../migrations/20270215100100_validate_documents_refund.down.sql"),
-        ),
-        (
-            "20270216100000",
-            include_str!("../../../migrations/20270216100000_create_partner_credits.up.sql"),
-            include_str!("../../../migrations/20270216100000_create_partner_credits.down.sql"),
-        ),
-        (
-            "20270218100000",
-            include_str!(
-                "../../../migrations/20270218100000_add_harvest_closing_products_missing.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270218100000_add_harvest_closing_products_missing.down.sql"
-            ),
-        ),
-        (
-            "20270218110000",
-            include_str!(
-                "../../../migrations/20270218110000_create_harvest_closing_refused_tickets.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270218110000_create_harvest_closing_refused_tickets.down.sql"
-            ),
-        ),
-        (
-            "20270219100000",
-            include_str!(
-                "../../../migrations/20270219100000_widen_offsets_purpose_and_transactions_origin.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270219100000_widen_offsets_purpose_and_transactions_origin.down.sql"
-            ),
-        ),
-        (
-            "20270219100100",
-            include_str!(
-                "../../../migrations/20270219100100_validate_offsets_purpose_and_transactions_origin.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270219100100_validate_offsets_purpose_and_transactions_origin.down.sql"
-            ),
-        ),
-        (
-            "20270219110000",
-            include_str!("../../../migrations/20270219110000_create_partner_credit_moves.up.sql"),
-            include_str!("../../../migrations/20270219110000_create_partner_credit_moves.down.sql"),
-        ),
-        (
-            "20270225100000",
-            include_str!("../../../migrations/20270225100000_create_contract_advances.up.sql"),
-            include_str!("../../../migrations/20270225100000_create_contract_advances.down.sql"),
-        ),
-        (
-            "20270302100000",
-            include_str!(
-                "../../../migrations/20270302100000_add_withdrawals_covered_quantity.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270302100000_add_withdrawals_covered_quantity.down.sql"
-            ),
-        ),
-        (
-            "20270302100100",
-            include_str!(
-                "../../../migrations/20270302100100_validate_withdrawals_covered_quantity.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270302100100_validate_withdrawals_covered_quantity.down.sql"
-            ),
-        ),
-        (
-            "20270305100000",
-            include_str!(
-                "../../../migrations/20270305100000_add_offsets_withholding_left_month_reason.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270305100000_add_offsets_withholding_left_month_reason.down.sql"
-            ),
-        ),
-        (
-            "20270307100000",
-            include_str!(
-                "../../../migrations/20270307100000_add_commission_reversals_fixation_released.up.sql"
-            ),
-            include_str!(
-                "../../../migrations/20270307100000_add_commission_reversals_fixation_released.down.sql"
-            ),
-        ),
-        (
-            "20270308100000",
-            include_str!("../../../migrations/20270308100000_create_company_withdrawals.up.sql"),
-            include_str!("../../../migrations/20270308100000_create_company_withdrawals.down.sql"),
-        ),
-        (
-            "20270309100000",
-            include_str!("../../../migrations/20270309100000_add_withholding_guides.up.sql"),
-            include_str!("../../../migrations/20270309100000_add_withholding_guides.down.sql"),
         ),
     ];
 

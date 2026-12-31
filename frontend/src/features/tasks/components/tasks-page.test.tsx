@@ -161,22 +161,6 @@ describe("TasksPage", () => {
     expect(screen.getByRole("checkbox", { name: "Só de quem saiu da companhia" })).toBeChecked();
   });
 
-  it("lists the tasks without an area and filters by Sem área", async () => {
-    const served = serveTasks(() => [aTask({ area: null })]);
-    renderPage(<TasksPage />, { searchParams: `area=${AREA_ID}` });
-    const table = await screen.findByRole("table", { name: "Lista de tarefas" });
-    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("Sem área");
-
-    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
-    await userEvent.click(await screen.findByRole("combobox", { name: "Área: Silos e Armazenagem" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Sem área" }));
-
-    await waitFor(() => expect(lastQuery(served).get("without_area")).toBe("true"));
-    expect(lastQuery(served).get("area_id")).toBeNull();
-    expect(await screen.findByRole("combobox", { name: "Setor: Todos" })).toBeDisabled();
-    expect(await screen.findByRole("button", { name: "Área: Sem área (remover filtro)" })).toBeInTheDocument();
-  });
-
   it("shows a readable chip for each hidden filter and removes it from the URL", async () => {
     serveSectors([aSector()]);
     serveTasks(() => [late]);

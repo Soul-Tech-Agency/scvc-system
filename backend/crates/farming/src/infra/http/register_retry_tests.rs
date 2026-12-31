@@ -83,8 +83,7 @@ impl Http {
         let harvested = |net: i64| {
             json!({
                 "planting_id": planting, "harvested_on": "2026-02-10", "net_grams": net,
-                "final_grams": 29_000_000, "ticket_code": "48213",
-                "ticket_code_confirmed": true
+                "final_grams": 29_000_000, "ticket_code": "48213"
             })
         };
         vec![

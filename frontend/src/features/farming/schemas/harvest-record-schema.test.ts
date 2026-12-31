@@ -11,7 +11,6 @@ function input(overrides: Partial<HarvestRecordFormInput> = {}): HarvestRecordFo
     harvestedOn: "2026-04-02",
     destination: null,
     ticketCode: " 48213 ",
-    ticket: null,
     netWeight: 18_000_000,
     netUnit: "kg",
     finalWeight: 17_460_000,
@@ -34,7 +33,6 @@ describe("harvestRecordFormSchema", () => {
       harvested_on: "2026-04-02",
       destination_id: null,
       ticket_code: "48213",
-      ticket: null,
       net_grams: 18_000_000,
       final_grams: 17_460_000,
       notes: "carga boa",
@@ -46,12 +44,6 @@ describe("harvestRecordFormSchema", () => {
     expect(messages({ netWeight: 100_000_001, finalWeight: 1 })).toEqual({
       netWeight: "O peso não pode passar de 100 toneladas.",
     });
-  });
-
-  it("keeps a net weight saved above 100 t editable, but takes no other above it", () => {
-    const schema = harvestRecordFormSchema(TODAY, { savedNetGrams: 110_000_000 });
-    expect(schema.safeParse(input({ netWeight: 110_000_000, finalWeight: 104_000_000 })).success).toBe(true);
-    expect(schema.safeParse(input({ netWeight: 105_000_000, finalWeight: 104_000_000 })).success).toBe(false);
   });
 
   it("refuses zero, a missing weight, a final above the net, and a future date", () => {
@@ -67,6 +59,6 @@ describe("harvestRecordFormSchema", () => {
 
   it("refuses a ticket code or notes above 200 characters", () => {
     expect(messages({ ticketCode: "a".repeat(201) })).toEqual({ ticketCode: "Use no máximo 200 caracteres." });
-    expect(messages({ notes: "a".repeat(10_001) })).toEqual({ notes: "Use no máximo 10.000 caracteres." });
+    expect(messages({ notes: "a".repeat(201) })).toEqual({ notes: "Use no máximo 200 caracteres." });
   });
 });

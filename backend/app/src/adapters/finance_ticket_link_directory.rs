@@ -115,20 +115,6 @@ impl weighing::TicketLinkDirectory for FinanceTicketLinkDirectory {
         }));
         Ok(links)
     }
-
-    async fn received_note(
-        &self,
-        company_id: Uuid,
-        ticket_id: Uuid,
-    ) -> Result<Option<TicketLink>, UseCaseError> {
-        let note = fiscal::find_note_of_ticket(&self.pool, company_id, ticket_id).await?;
-        Ok(note.map(|(id, number)| TicketLink {
-            kind: TicketLinkKind::Nfe,
-            reference: Some(number),
-            record_id: Some(id),
-            detail: None,
-        }))
-    }
 }
 
 #[cfg(test)]
@@ -280,31 +266,5 @@ mod tests {
             .unwrap();
 
         assert!(links.is_empty());
-    }
-
-    #[sqlx::test]
-    async fn the_note_tied_to_a_ticket_is_only_its_companys(pool: PgPool) {
-        fiscal::migrate(&pool).await.unwrap();
-        let (company_id, note, ticket_id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO fiscal.invoices
-               (id, company_id, direction, kind, number, issuer_document, issuer_name, issued_on,
-                total, created_at)
-             VALUES ('{note}', '{company_id}', 'received', 'other', '4820', '45723174000110',
-                     'João da Silva', '2026-10-28', 3000000, now());
-             INSERT INTO fiscal.invoice_tickets
-               (invoice_id, ticket_id, company_id, ticket_code, created_at)
-             VALUES ('{note}', '{ticket_id}', '{company_id}', '48213', now());"
-        )))
-        .execute(&pool)
-        .await
-        .unwrap();
-        let directory = FinanceTicketLinkDirectory::new(pool);
-
-        let own = directory.received_note(company_id, ticket_id).await;
-        let others = directory.received_note(Uuid::now_v7(), ticket_id).await;
-
-        assert_eq!(own.unwrap().unwrap().record_id, Some(note));
-        assert_eq!(others.unwrap(), None);
     }
 }

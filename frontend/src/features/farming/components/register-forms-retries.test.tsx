@@ -15,7 +15,6 @@ import {
   serveBalances,
   serveFarmFilters,
   serveHarvests,
-  serveMachines,
   servePartners,
   servePlantings,
   serveProducts,
@@ -47,7 +46,6 @@ const application: RegisterCase = {
   refreshed: [applicationKeys.lists()],
   serve: () => {
     serveHarvests();
-    serveMachines([]);
     servePlantings();
     serveProducts();
     serveBalances([disperseBalance]);
@@ -83,7 +81,6 @@ const harvestRecord: RegisterCase = {
   refreshed: [harvestRecordKeys.lists(), plantingCostKeys.all, harvestComparisonKeys.all],
   serve: () => {
     serveHarvests();
-    serveMachines([]);
     servePlantings();
     serveFarmFilters();
     servePartners();

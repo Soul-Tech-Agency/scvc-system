@@ -68,8 +68,6 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     competence_source: "purchased_on",
     competence_pending_reason: null,
     competence_warnings: [],
-    withholding_reason: null,
-    producer_note: null,
     ...overrides,
   };
 }
@@ -82,8 +80,6 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
     category_name: "Insumos",
     barter_contract_id: null,
     created_at: "2026-10-14T17:32:00Z",
-    freight_id: null,
-    freight_value: null,
     invoice_number: null,
     items: [],
     purchased_on: "2026-10-14",
@@ -140,7 +136,6 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     value: 675_000,
     allocations: [],
     unallocated_quantity: 0,
-    version: 1,
     ...overrides,
   };
 }
@@ -186,8 +181,6 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     not_charged: [],
     purchase_request_id: null,
     purchase_request_number: null,
-    can_encontro: false,
-    encontros: [],
     ...overrides,
   };
 }

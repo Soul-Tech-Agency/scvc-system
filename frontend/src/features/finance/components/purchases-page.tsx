@@ -17,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatCount, formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
-import { cn } from "@/lib/utils";
 
 import { purchaseKeys, type PurchaseListParams } from "../api/keys";
 import { usePendingPurchaseCount, usePurchases, type Purchase } from "../api/purchases";
@@ -25,7 +24,6 @@ import {
   producerName,
   productAndHarvest,
   purchaseCountText,
-  purchaseParts,
   purchasePrice,
   purchasePriceSource,
 } from "../lib/commercial";
@@ -34,7 +32,6 @@ import { COMMERCIAL_PATHS, historyPath, movementPath, purchasePath, titleHref } 
 import { useChipLabels, useCommercialFilters } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
-import { PurchasePrice } from "./operation-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { PurchasePriceDialog } from "./purchase-price-dialog";
 import { RowActions, type RowAction } from "./row-actions";
@@ -106,11 +103,12 @@ function ValueCell({ purchase, align = "end" }: { purchase: Purchase; align?: "s
 }
 
 function PriceCell({ purchase, align = "end" }: { purchase: Purchase; align?: "start" | "end" }) {
-  if (purchasePrice(purchase) === null) return <EmptyValue />;
+  const price = purchasePrice(purchase);
+  if (price === null) return <EmptyValue />;
   const source = purchasePriceSource(purchase);
   return (
     <span className={align === "end" ? "flex flex-col items-end" : "flex flex-col items-start"}>
-      <PurchasePrice purchase={purchase} />
+      <Money value={price} per="sc" />
       {source ? <span className="text-sm text-muted-foreground wrap-anywhere">{source}</span> : null}
     </span>
   );
@@ -284,9 +282,9 @@ function PurchasesList() {
             <span className="text-sm">
               <Quantity value={purchase.quantity} unit="sc" also="kg" layout="inline" abbr={purchase.id === firstId} />
             </span>
-            <span className={cn("flex gap-x-1 text-sm tabular-nums", purchaseParts(purchase) ? "flex-col" : "flex-wrap")}>
-              <PurchasePrice purchase={purchase} />
-              {purchaseParts(purchase) ? null : <span aria-hidden="true">·</span>}
+            <span className="flex flex-wrap gap-x-1 text-sm tabular-nums">
+              <Money value={purchasePrice(purchase)} per="sc" />
+              <span aria-hidden="true">·</span>
               <Money value={purchase.value} />
             </span>
             {netLineText(purchase) ? (

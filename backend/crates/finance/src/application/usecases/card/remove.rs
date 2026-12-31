@@ -5,12 +5,10 @@ use uuid::Uuid;
 use super::{PERSONAL_FIELDS, card_json, credit_lock};
 use crate::application::repositories::traits::credit_card_repository::CreditCardLock;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::account::check_closed_months;
 use crate::application::usecases::{Repositories, rule};
 
 pub struct RemoveCardRequest {
     pub id: Uuid,
-    pub confirm_closed_months: bool,
 }
 
 pub struct RemoveCardUseCase {
@@ -59,18 +57,12 @@ impl RemoveCardUseCase {
                     "O cartão ainda tem valor em fatura. Quite as faturas antes de remover.",
                 ));
             }
-            let account_view = self
+            let mut account = self
                 .repositories
                 .accounts
-                .view(actor.company_id(), credit.card.account_id())
+                .find(actor.company_id(), credit.card.account_id())
                 .await?
                 .ok_or(UseCaseError::NotFound("card"))?;
-            changes.closed_months_confirmed = check_closed_months(
-                actor,
-                account_view.close.last_closed_month,
-                request.confirm_closed_months,
-            )?;
-            let mut account = account_view.account;
             account.remove();
             changes.accounts.push(Stored::Changed(account));
             changes.credit.locks.push(CreditCardLock {

@@ -77,20 +77,20 @@ describeRegisterRetries([movement]);
 describeConfirmedRetries(movement);
 
 it("keeps the suggested harvest when the balances change after a lost answer", async () => {
-  let oldest = 2_000_000;
+  let newest = 2_000_000;
   serveMovementForm({
     balances: () => [
-      aStockBalance({ harvest_id: "h1", harvest_name: "Soja 2025/26", quantity: oldest }),
-      aStockBalance({ harvest_id: "h2", harvest_name: "Soja 2026/27", quantity: 8_000_000 }),
+      aStockBalance({ harvest_id: "h1", harvest_name: "Soja 2025/26", quantity: 8_000_000 }),
+      aStockBalance({ harvest_id: "h2", harvest_name: "Soja 2026/27", quantity: newest }),
     ],
   });
   const world = serveRegister(movement.path, movement.data);
   open(page);
   await stepHeading("Produto e quantidade");
   await choose("Produto", "Soja");
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
   await type("Quantidade", "10");
-  oldest = 0;
+  newest = 0;
   await lose(world, movement.submit);
   await screen.findByText(/^Disponível: 0/);
   await press(movement.submit);

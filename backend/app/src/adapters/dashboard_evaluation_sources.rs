@@ -5,10 +5,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use dashboard::{
     AccountBalance, AccountMonth, AccountMonths, AccountProblem, CategoryAmount, CategoryKind,
-    CategoryMonths, CategoryOpen, EvaluationSession, GrainStock, Harvest, InterestAndDiscounts,
-    MonthAmount, MonthWindow, OpenByDue, OpenContracts, OpenSchedule, OpenSide, PartnerAmount,
-    PlantingCost, PlantingYield, Position, Product, ReceivingCapacity, SourceCall, StockOwner,
-    ThirdPartyGrain, TitlesTotals, Traded, TradesOfMonth, WeighedMonth, WithdrawnMonth,
+    CategoryMonths, CategoryOpen, EvaluationSession, GrainStock, Harvest, MonthAmount, MonthWindow,
+    OpenByDue, OpenContracts, OpenSchedule, OpenSide, PartnerAmount, PlantingCost, PlantingYield,
+    Position, Product, ReceivingCapacity, SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals,
+    Traded, TradesOfMonth, WeighedMonth, WithdrawnMonth,
 };
 use inventory::CurrentHarvestSeason;
 
@@ -128,28 +128,6 @@ impl dashboard::FinanceFigures for Snapshot {
         Ok(source_call!(self, call, finance::find_cards_owed_total)?.into())
     }
 
-    async fn interest_and_discounts(
-        &mut self,
-        call: SourceCall,
-        window: MonthWindow,
-        with_payroll: bool,
-    ) -> Result<InterestAndDiscounts, UseCaseError> {
-        let totals = source_call!(
-            self,
-            call,
-            finance::find_interest_and_discounts,
-            window.from,
-            window.until,
-            with_payroll
-        )?;
-        Ok(InterestAndDiscounts {
-            interest_paid: totals.interest_paid.into(),
-            interest_received: totals.interest_received.into(),
-            discount_obtained: totals.discount_obtained.into(),
-            discount_given: totals.discount_given.into(),
-        })
-    }
-
     async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError> {
         source_call!(self, call, finance::has_credit_card)
     }
@@ -184,8 +162,6 @@ impl dashboard::FinanceFigures for Snapshot {
         Ok(by_harvest(quantities, product_ids, |open| OpenContracts {
             to_deliver: open.to_deliver.into(),
             to_receive: open.to_receive.into(),
-            to_deliver_by_value: open.to_deliver_by_value.contracts > 0,
-            to_receive_by_value: open.to_receive_by_value.contracts > 0,
         }))
     }
 
@@ -432,15 +408,8 @@ impl dashboard::FinanceFigures for Snapshot {
         &mut self,
         call: SourceCall,
         planting_ids: &[Uuid],
-        with_payroll: bool,
     ) -> Result<HashMap<Uuid, i128>, UseCaseError> {
-        let read = source_call!(
-            self,
-            call,
-            finance::find_totals_of_plantings,
-            planting_ids,
-            with_payroll
-        )?;
+        let read = source_call!(self, call, finance::find_totals_of_plantings, planting_ids)?;
         Ok(read
             .into_iter()
             .map(|(id, amount)| (id, amount.into()))
@@ -871,7 +840,6 @@ fn category_months(category: finance::CategoryMonths) -> CategoryMonths {
                 month: amount.month,
                 payroll: amount.payroll,
                 amount: amount.amount.into(),
-                encontro: amount.encontro.into(),
             })
             .collect(),
     }
@@ -881,7 +849,6 @@ fn partner_amount(partner: finance::PartnerAmount) -> PartnerAmount {
     PartnerAmount {
         partner_id: partner.partner_id,
         amount: partner.amount.into(),
-        encontro: partner.encontro.into(),
     }
 }
 

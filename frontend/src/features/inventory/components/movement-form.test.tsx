@@ -35,7 +35,7 @@ configure({ asyncUtilTimeout: 8_000 });
 const diesel = aProduct({ id: "d1", name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });
 const soja = aProduct({ id: "p1" });
 const oldHarvest = aHarvest({ id: "h1" });
-const newHarvest = aHarvest({ id: "h2", name: "Soja 2026/27", starts_on: "2026-09-01", ends_on: "2099-04-30" });
+const newHarvest = aHarvest({ id: "h2", name: "Soja 2026/27", starts_on: "2026-09-01", ends_on: "2027-04-30" });
 const joao = aPartner({ id: "pj" });
 const dieselBalance = aStockBalance({
   product_id: "d1",
@@ -193,19 +193,13 @@ describe("MovementFormPage", () => {
     });
   });
 
-  it("suggests the oldest harvest with the whole quantity for an exit of grain", async () => {
-    serveBalances(() => [
-      aStockBalance({ harvest_id: "h1", harvest_name: "Soja 2025/26", quantity: 2_000_000 }),
-      aStockBalance({ harvest_id: "h2", harvest_name: "Soja 2026/27", quantity: 8_000_000 }),
-      aStockBalance({ harvest_id: null, harvest_name: null, quantity: 500_000 }),
-    ]);
+  it("suggests the most recent harvest with the whole quantity for an exit of grain", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1" });
 
     await stepHeading(PRODUCT_STEP);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
-    expect(screen.getByText("Sugerida")).toBeInTheDocument();
-    await userEvent.type(quantity(), "3000");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
+    await userEvent.type(quantity(), "3000");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
     expect(screen.getByText("Disponível: 8.000 kg")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("combobox", { name: "Safra" }));
@@ -215,55 +209,6 @@ describe("MovementFormPage", () => {
     await userEvent.clear(quantity());
     await userEvent.type(quantity(), "100");
     expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Sem safra");
-  });
-
-  it("keeps the suggested harvest once the person chooses it again", async () => {
-    serveBalances(() => [
-      aStockBalance({ harvest_id: "h1", harvest_name: "Soja 2025/26", quantity: 2_000_000 }),
-      aStockBalance({ harvest_id: "h2", harvest_name: "Soja 2026/27", quantity: 8_000_000 }),
-    ]);
-    renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1" });
-
-    await stepHeading(PRODUCT_STEP);
-    const harvest = await screen.findByRole("combobox", { name: "Safra" });
-    await waitFor(() => expect(harvest).toHaveTextContent("Soja 2025/26"));
-    await userEvent.click(harvest);
-    await userEvent.click(await screen.findByRole("option", { name: /Soja 2025\/26/ }));
-    expect(screen.queryByText("Sugerida")).toBeNull();
-    await userEvent.type(quantity(), "3000");
-
-    expect(quantity()).toHaveValue("3000");
-    expect(harvest).toHaveTextContent("Soja 2025/26");
-    expect(screen.getByText("Disponível: 2.000 kg")).toBeInTheDocument();
-  });
-
-  it("suggests no harvest when none covers the quantity alone, says so, and lets the person choose", async () => {
-    serveBalances(() => [
-      aStockBalance({ harvest_id: "h1", harvest_name: "Soja 2025/26", quantity: 3_600_000 }),
-      aStockBalance({ harvest_id: "h2", harvest_name: "Soja 2026/27", quantity: 3_600_000 }),
-    ]);
-    renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1" });
-
-    await stepHeading(PRODUCT_STEP);
-    const harvest = await screen.findByRole("combobox", { name: "Safra" });
-    await waitFor(() => expect(harvest).toHaveTextContent("Soja 2025/26"));
-    await userEvent.type(quantity(), "6000");
-
-    await waitFor(() =>
-      expect(harvest).toHaveAccessibleDescription(
-        "Nenhuma safra sozinha cobre essa quantidade. Escolha de qual safra sai.",
-      ),
-    );
-    expect(harvest).not.toHaveTextContent(/Soja|Sem safra/);
-    expect(screen.queryByText("Sugerida")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
-    expect(await screen.findByText("Escolha a safra ou marque Sem safra.")).toBeInTheDocument();
-    expect(bodies).toEqual([]);
-
-    await userEvent.click(harvest);
-    await userEvent.click(await screen.findByRole("option", { name: /Soja 2026\/27/ }));
-    expect(harvest).toHaveTextContent("Soja 2026/27");
-    expect(screen.queryByText(/Nenhuma safra sozinha/)).toBeNull();
   });
 
   it("asks for the total cost of an entry outside grain and shows the cost per unit", async () => {
@@ -606,23 +551,6 @@ describe("MovementFormPage", () => {
     expect(save).toHaveAccessibleDescription("Você não tem permissão para ver os produtos.");
     expect(screen.queryByRole("button", { name: "Registrar e adicionar outro" })).toBeNull();
     expect(bodies).toEqual([]);
-  });
-
-  it("offers only entries, exits, sales and other companies to who has only that permission", async () => {
-    renderPage(<MovementFormPage />, {
-      membership: restrictedTo("stock_entry_exit:create", "product:read"),
-      searchParams: "?tipo=loss",
-    });
-
-    await stepHeading("Tipo");
-    const valuesOf = (name: string) =>
-      within(screen.getByRole("group", { name }))
-        .getAllByRole("radio")
-        .map((radio) => radio.getAttribute("value"));
-    expect(valuesOf("Tipo de movimento")).toEqual(["entry", "exit", "transfer"]);
-    expect(screen.getByRole("radio", { name: "Entrada" })).not.toBeChecked();
-    await userEvent.click(screen.getByRole("radio", { name: "Transferência" }));
-    expect(valuesOf("Tipo de transferência")).toEqual(["sale", "company"]);
   });
 
   it("explains on the kind step why Continuar is disabled for a member who cannot read the products", async () => {

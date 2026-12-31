@@ -7,7 +7,6 @@ mod figures;
 mod guide;
 mod import;
 mod provision_opening;
-mod report;
 mod revenue_code;
 mod rubric;
 mod run;
@@ -40,7 +39,6 @@ use utoipa::openapi::{Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::clock::{Clock, SystemClock};
-use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::farming_directory::FarmingDirectory;
@@ -68,7 +66,6 @@ use crate::application::usecases::cost_center::list::ListCostCentersUseCase;
 use crate::application::usecases::cost_center::register::RegisterCostCenterUseCase;
 use crate::application::usecases::cost_center::remove::RemoveCostCenterUseCase;
 use crate::application::usecases::cost_center::update::UpdateCostCenterUseCase;
-use crate::application::usecases::costs::{CostSources, EmployerCostsUseCase};
 use crate::application::usecases::defaults::ensure::{
     EnsurePayrollDefaultsRequest, EnsurePayrollDefaultsUseCase,
 };
@@ -78,7 +75,6 @@ use crate::application::usecases::document::detach::DetachRunDocumentUseCase;
 use crate::application::usecases::document::get_file::GetDocumentFileUseCase;
 use crate::application::usecases::document::precheck::RunDocumentPrecheck;
 use crate::application::usecases::employee_names::ResolveEmployeeNamesUseCase;
-use crate::application::usecases::guide::payables::{GuidePayables, ListGuidePayablesUseCase};
 use crate::application::usecases::guide::record::RecordGuideUseCase;
 use crate::application::usecases::guide::remove::RemoveGuideUseCase;
 use crate::application::usecases::guide::update::UpdateGuideUseCase;
@@ -128,8 +124,6 @@ pub struct Ports {
     pub fields: Arc<dyn FarmingDirectory>,
     pub finance: Arc<dyn FinanceDirectory>,
     pub storage: Arc<dyn FileStorage>,
-    /// Asked inside the write's transaction: give it connections of its own.
-    pub closed_months: Arc<dyn ClosedMonths>,
 }
 
 pub(crate) struct UseCases {
@@ -166,7 +160,6 @@ pub(crate) struct UseCases {
     pub list_revenue_codes: ListRevenueCodesUseCase,
     pub register_revenue_code: RegisterRevenueCodeUseCase,
     pub update_revenue_code: UpdateRevenueCodeUseCase,
-    pub list_guide_payables: ListGuidePayablesUseCase,
     pub record_guide: RecordGuideUseCase,
     pub update_guide: UpdateGuideUseCase,
     pub remove_guide: RemoveGuideUseCase,
@@ -174,7 +167,6 @@ pub(crate) struct UseCases {
     pub set_allocation: SetAllocationUseCase,
     pub clear_allocation: ClearMonthAllocationUseCase,
     pub charges: GetChargesUseCase,
-    pub costs: EmployerCostsUseCase,
     pub provisions: ProvisionsUseCase,
     pub reconciliation: ReconciliationUseCase,
     pub employee_names: ResolveEmployeeNamesUseCase,
@@ -206,19 +198,14 @@ pub(crate) fn usecases(
     let rubrics: Arc<dyn RubricRepository> = Arc::new(PgRubricRepository::new(pool.clone()));
     let centers: Arc<dyn CostCenterRepository> =
         Arc::new(PgCostCenterRepository::new(pool.clone()));
-    let closed_months = ports.closed_months.clone();
-    let runs: Arc<dyn RunRepository> =
-        Arc::new(PgRunRepository::new(pool.clone(), closed_months.clone()));
+    let runs: Arc<dyn RunRepository> = Arc::new(PgRunRepository::new(pool.clone()));
     let documents: Arc<dyn DocumentRepository> = Arc::new(PgDocumentRepository::new(pool.clone()));
     let imports: Arc<dyn ImportRepository> = Arc::new(PgImportRepository::new(pool.clone()));
     let openings: Arc<dyn ProvisionOpeningRepository> =
         Arc::new(PgProvisionOpeningRepository::new(pool.clone()));
-    let allocations: Arc<dyn AllocationRepository> = Arc::new(PgAllocationRepository::new(
-        pool.clone(),
-        closed_months.clone(),
-    ));
-    let guides: Arc<dyn GuideRepository> =
-        Arc::new(PgGuideRepository::new(pool.clone(), closed_months));
+    let allocations: Arc<dyn AllocationRepository> =
+        Arc::new(PgAllocationRepository::new(pool.clone()));
+    let guides: Arc<dyn GuideRepository> = Arc::new(PgGuideRepository::new(pool.clone()));
     let codes: Arc<dyn RevenueCodeRepository> =
         Arc::new(PgRevenueCodeRepository::new(pool.clone()));
     let snapshot_sources = SnapshotSources {
@@ -232,12 +219,6 @@ pub(crate) fn usecases(
         guides: guides.clone(),
         codes: codes.clone(),
         finance: ports.finance.clone(),
-    };
-    let payables = GuidePayables {
-        guides: guides.clone(),
-        finance: ports.finance.clone(),
-        employees: ports.employees.clone(),
-        partners: ports.partners.clone(),
     };
     UseCases {
         ensure_defaults: EnsurePayrollDefaultsUseCase::new(
@@ -309,9 +290,8 @@ pub(crate) fn usecases(
         list_revenue_codes: ListRevenueCodesUseCase::new(codes.clone()),
         register_revenue_code: RegisterRevenueCodeUseCase::new(codes.clone()),
         update_revenue_code: UpdateRevenueCodeUseCase::new(codes.clone()),
-        list_guide_payables: ListGuidePayablesUseCase::new(payables.clone()),
-        record_guide: RecordGuideUseCase::new(codes.clone(), payables.clone()),
-        update_guide: UpdateGuideUseCase::new(codes.clone(), payables),
+        record_guide: RecordGuideUseCase::new(guides.clone(), codes.clone(), ports.finance.clone()),
+        update_guide: UpdateGuideUseCase::new(guides.clone(), codes.clone(), ports.finance.clone()),
         remove_guide: RemoveGuideUseCase::new(guides.clone()),
         list_allocations: ListAllocationsUseCase::new(
             allocations.clone(),
@@ -320,18 +300,12 @@ pub(crate) fn usecases(
         ),
         set_allocation: SetAllocationUseCase::new(
             allocations.clone(),
-            centers.clone(),
+            centers,
             ports.employees.clone(),
             clock,
         ),
-        clear_allocation: ClearMonthAllocationUseCase::new(allocations.clone()),
+        clear_allocation: ClearMonthAllocationUseCase::new(allocations),
         charges: GetChargesUseCase::new(charge_sources()),
-        costs: EmployerCostsUseCase::new(CostSources {
-            charges: charge_sources(),
-            allocations,
-            cost_centers: centers,
-            employees: ports.employees.clone(),
-        }),
         provisions: ProvisionsUseCase::new(ProvisionSources {
             charges: charge_sources(),
             openings,
@@ -364,7 +338,7 @@ pub fn router_with_uploads(pool: PgPool, ports: Ports, uploads: Arc<dyn StagedUp
 
 /// The precheck of `UploadPurpose::PayrollRunDocument`, for `POST /uploads`.
 pub fn run_document_precheck(pool: PgPool) -> RunDocumentPrecheck {
-    RunDocumentPrecheck::new(Arc::new(PgRunRepository::read_only(pool)))
+    RunDocumentPrecheck::new(Arc::new(PgRunRepository::new(pool)))
 }
 
 pub(crate) fn routes(state: Arc<UseCases>) -> Router {
@@ -432,7 +406,6 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         )
         .route("/payroll/revenue-codes/{id}", patch(revenue_code::update))
         .route("/payroll/guides", post(guide::record))
-        .route("/payroll/guides/payables", get(guide::payables))
         .route(
             "/payroll/guides/{id}",
             patch(guide::update).delete(guide::remove),
@@ -441,7 +414,6 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         .route("/payroll/provisions", get(figures::provisions))
         .route("/payroll/provisions/{employee_id}", get(figures::statement))
         .route("/payroll/reconciliation", get(figures::reconciliation))
-        .route("/payroll/reports/cost-centers", get(report::cost_centers))
         .route("/payroll/allocations", get(allocation::list))
         .route("/payroll/allocations/bulk", post(allocation::bulk))
         .route("/payroll/allocations/{employee_id}", put(allocation::put))
@@ -491,7 +463,6 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         revenue_code::list,
         revenue_code::register,
         revenue_code::update,
-        guide::payables,
         guide::record,
         guide::update,
         guide::remove,
@@ -499,7 +470,6 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         figures::provisions,
         figures::statement,
         figures::reconciliation,
-        report::cost_centers,
         allocation::list,
         allocation::put,
         allocation::bulk,
@@ -575,8 +545,6 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         guide::UpdateGuideBody,
         guide::GuideData,
         guide::GuideBody,
-        guide::GuidePayableData,
-        guide::GuidePayableListBody,
         figures::ChargeGroupData,
         figures::SocialSecurityData,
         figures::WithholdingData,
@@ -596,9 +564,6 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         figures::UnmatchedTitleData,
         figures::ReconciliationRowData,
         figures::ReconciliationBody,
-        report::SectorCostData,
-        report::SectorCostMeta,
-        report::SectorCostBody,
         allocation::ShareData,
         allocation::SetAllocationBody,
         allocation::BulkAllocationBody,

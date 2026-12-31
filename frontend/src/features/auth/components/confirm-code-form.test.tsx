@@ -13,7 +13,6 @@ import { notify } from "@/lib/notify";
 import { PublicFlowProvider, type PublicFlow } from "@/lib/public-flow";
 import { QueryProvider } from "@/lib/query-provider";
 import { aCompany, aSession, aUser, errorBody, pageOf } from "@/test/factories";
-import { FlowProbe, flowOf } from "@/test/flow-probe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
@@ -106,35 +105,6 @@ describe("ConfirmCodeForm", () => {
       screen.getByText("Enviamos um código de 6 dígitos por WhatsApp para (14) 99999-9999. O código vale por 10 minutos."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Receber por/ })).not.toBeInTheDocument();
-  });
-
-  it("takes a sign-up back to what was typed, keeping retorno, and forgets it once inside", async () => {
-    sessionApi();
-    const typed = {
-      name: "Ana Souza",
-      document: "52998224725",
-      email: "ana@fazenda.com.br",
-      phone: "+5514999991111",
-      confirmation_channel: "email" as const,
-    };
-    renderWithProviders(
-      <PublicFlowProvider initialFlow={{ ...signUp, typed }}>
-        <ConfirmCodeForm returnPath="/parceiros" />
-        <FlowProbe />
-      </PublicFlowProvider>,
-    );
-
-    expect(screen.getByRole("link", { name: "Corrigir os dados" })).toHaveAttribute(
-      "href",
-      "/cadastro?retorno=%2Fparceiros",
-    );
-    expect(screen.queryByRole("link", { name: "Usar outro contato" })).not.toBeInTheDocument();
-    expect(flowOf(screen.getByTestId("flow"))).toEqual({ ...signUp, typed });
-
-    await userEvent.type(code(), "012345");
-
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/parceiros"));
-    expect(flowOf(screen.getByTestId("flow"))).toEqual(signUp);
   });
 
   it("offers the way back to the celular to a login by e-mail", () => {
@@ -297,7 +267,7 @@ describe("ConfirmCodeForm", () => {
       ),
     );
     expect(sent).toEqual({ contact: "+5514999991111" });
-    expect(screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato e 20 por dia no mesmo aparelho ou na mesma internet.")).toBeInTheDocument();
+    expect(screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pedir novo código" })).not.toBeInTheDocument();
   });
 

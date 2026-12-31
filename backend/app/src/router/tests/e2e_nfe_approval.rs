@@ -209,7 +209,7 @@ pub(super) async fn journey_in(
     ] {
         patch(path, body).await;
     }
-    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
+    weighing::request_ticket_stock(api.pool.clone(), None)
         .await
         .unwrap();
     api.dispatcher.deliver_pending().await;
@@ -261,7 +261,7 @@ pub(super) async fn journey_in(
     ] {
         patch(path, body).await;
     }
-    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
+    weighing::request_ticket_stock(api.pool.clone(), None)
         .await
         .unwrap();
     api.dispatcher.deliver_pending().await;
@@ -303,7 +303,7 @@ pub(super) async fn journey_in(
             "destination": "in_state",
             "nature": "Venda de produção do estabelecimento",
             "cfop": "5102",
-            "taxes": { "icms": { "cst": "41", "origin": "0" }, "pis": { "cst": "07" }, "cofins": { "cst": "07" } },
+            "taxes": { "accountant": "5102" },
         }),
     )
     .await;
@@ -927,43 +927,6 @@ async fn e2e_a_rejected_production_note_is_sent_again_only_after_the_member_appr
     assert_eq!(again, json!({ "data": { "id": sent["data"]["id"] } }));
     assert_eq!(journey.transmissions(), 2);
     assert_eq!(journey.invoices().await, 1);
-}
-
-#[sqlx::test]
-async fn e2e_the_split_sees_the_note_of_the_sale_and_the_issue_moved_its_version(pool: PgPool) {
-    let journey = journey(pool, "homologation").await;
-    let sale = format!("/sales/{}", journey.sale);
-    let (_, before) = session_call(&journey, "GET", &sale, None).await;
-    let before = before["data"]["version"].as_i64().unwrap();
-    let issued = journey.issue_on_the_screen().await;
-    assert_eq!(issued["issue"]["status"], "authorized", "{issued:#}");
-    let (_, after) = session_call(&journey, "GET", &sale, None).await;
-    let after = after["data"]["version"].as_i64().unwrap();
-    assert_eq!(after, before + 1);
-
-    for (version, status, code) in [
-        (before, StatusCode::CONFLICT, "conflict"),
-        (
-            after,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "sale_allocation_locked",
-        ),
-    ] {
-        let (answered, body) = session_call(
-            &journey,
-            "PUT",
-            &format!("{sale}/allocations"),
-            Some(json!({
-                "version": version,
-                "allocations": [],
-                "remainder_price_per_sack": 15000,
-                "confirm_end_allocations": true,
-            })),
-        )
-        .await;
-        assert_eq!(answered, status, "{body}");
-        assert_eq!(body["error"]["code"], code, "{body}");
-    }
 }
 
 #[sqlx::test]

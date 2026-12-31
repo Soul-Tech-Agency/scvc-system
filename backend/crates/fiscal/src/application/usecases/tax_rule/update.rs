@@ -154,16 +154,10 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::customer_tax_profile_repository::FakeCustomerTaxProfileRepository;
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
-    use crate::application::usecases::fixtures::{member, tax_profile, tax_rule, taxes};
+    use crate::application::usecases::fixtures::{member, tax_profile, tax_rule};
 
     fn actor(company_id: Uuid) -> Actor {
         member(company_id, &["tax_rule:update"])
-    }
-
-    fn revised() -> serde_json::Value {
-        let mut taxes = taxes();
-        taxes["icms"] = json!({ "cst": "40", "origin": "0" });
-        taxes
     }
 
     #[tokio::test]
@@ -183,7 +177,7 @@ mod tests {
                 UpdateTaxRuleRequest {
                     id: rule.id(),
                     cfop: Some("5102".to_string()),
-                    taxes: Some(revised()),
+                    taxes: Some(json!({ "revised": true })),
                     additional_info: Some(None),
                     ..UpdateTaxRuleRequest::default()
                 },
@@ -199,7 +193,7 @@ mod tests {
         assert_eq!(action.before.as_ref().unwrap()["version"]["cfop"], "5101");
         assert_eq!(
             action.after.as_ref().unwrap()["version"]["taxes"],
-            revised()
+            json!({ "revised": true })
         );
         assert_eq!(
             repository.stored_versions(rule.id())[0].cfop().as_str(),

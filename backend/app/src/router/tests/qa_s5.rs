@@ -57,10 +57,9 @@ impl World {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;
-        let gateways = fiscal::FiscalGateways::new([7; 32], Default::default()).unwrap();
+        let gateways = fiscal::FiscalGateways::new([7; 32]).unwrap();
         // the same database and the same file storage, with the fiscal routes mounted
         let mounted = Gateways {
-            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
             file_storage: api.file_storage.clone(),
             fiscal: Some(gateways.clone()),
             client_metadata: Arc::new(ClaudeMetadata),

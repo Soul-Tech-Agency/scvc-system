@@ -725,7 +725,7 @@ mod tests {
     use crate::application::usecases::fixtures::{
         COMPANY_CNPJ, FARMER_CPF, date, document, ready_profile,
     };
-    use crate::application::usecases::fixtures::{rule_data, tax_profile, tax_rule, taxes};
+    use crate::application::usecases::fixtures::{rule_data, tax_profile, tax_rule};
     use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
     use crate::enterprise::entities::tax_rule::TaxRuleData;
     use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
@@ -755,7 +755,7 @@ mod tests {
                 valid_from: valid_from.map(day),
                 nature: "Venda de produção do estabelecimento".to_string(),
                 cfop: Cfop::new(cfop).unwrap(),
-                taxes: taxes(),
+                taxes: json!({ "accountant": cfop }),
                 additional_info: None,
             },
         )

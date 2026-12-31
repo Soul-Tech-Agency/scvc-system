@@ -11,11 +11,12 @@ import { shareholderMarkOf, useShareholderAccess } from "../api/shareholder-posi
 import type { TitleWithPaymentAccount } from "../api/titles";
 import { partnerNameOf, shareholderPositionPath } from "../lib/shareholder-texts";
 import type { RowAction } from "./row-actions";
-import { UnmarkBillDialog, type UnmarkTarget } from "./shareholder-dialogs";
+import { MarkBillDialog, UnmarkBillDialog, type UnmarkTarget } from "./shareholder-dialogs";
 
 export const TITLE_MARK_TEXTS = {
   mark: "Pago em nome do sócio",
   unmark: "Desmarcar",
+  unpaid: "Dê baixa na conta antes de marcar.",
   since: (name: string, at: string) => `${name}, desde ${formatDate(at)}`,
   seePosition: "Ver a posição",
 };
@@ -28,6 +29,7 @@ export function useTitleShareholderMark(title: TitleWithPaymentAccount): {
   dialogs: ReactNode;
 } {
   const access = useShareholderAccess();
+  const [marking, setMarking] = useState(false);
   const [unmarking, setUnmarking] = useState<UnmarkTarget | null>(null);
   const mark = shareholderMarkOf(title);
   const eligible =
@@ -45,8 +47,15 @@ export function useTitleShareholderMark(title: TitleWithPaymentAccount): {
   };
 
   let action: RowAction | null = null;
-  if (eligible && mark && access.canMark) {
-    action = { kind: "select", label: TITLE_MARK_TEXTS.unmark, onSelect: openUnmark };
+  if (eligible && access.canMark) {
+    action = mark
+      ? { kind: "select", label: TITLE_MARK_TEXTS.unmark, onSelect: openUnmark }
+      : {
+          kind: "select",
+          label: TITLE_MARK_TEXTS.mark,
+          onSelect: () => setMarking(true),
+          disabledHint: title.settled_amount > 0 ? null : TITLE_MARK_TEXTS.unpaid,
+        };
   }
 
   const row =
@@ -78,13 +87,22 @@ export function useTitleShareholderMark(title: TitleWithPaymentAccount): {
       />
     ) : null;
 
+  const payee = title.partner_name;
   const dialogs = eligible ? (
-    <UnmarkBillDialog
-      target={unmarking}
-      onOpenChange={(open) => {
-        if (!open) setUnmarking(null);
-      }}
-    />
+    <>
+      <MarkBillDialog
+        open={marking}
+        onOpenChange={setMarking}
+        titleId={title.id}
+        description={payee ? `${title.description} · ${payee}` : title.description}
+      />
+      <UnmarkBillDialog
+        target={unmarking}
+        onOpenChange={(open) => {
+          if (!open) setUnmarking(null);
+        }}
+      />
+    </>
   ) : null;
 
   return { action, row, dialogs };

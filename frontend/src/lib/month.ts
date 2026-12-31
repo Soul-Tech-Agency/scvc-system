@@ -72,10 +72,6 @@ export function formatYearMonth(value: string | null | undefined): string {
   return `${String(month).padStart(2, "0")}/${year}`;
 }
 
-export function closedMonthText(month: string): string {
-  return `O mês ${formatYearMonth(month)} está fechado. Um dono precisa reabrir o mês.`;
-}
-
 export function spokenMonth(value: string): string {
   const { year, month } = yearMonthParts(value);
   return `${MONTH_NAMES[month - 1]} de ${year}`;

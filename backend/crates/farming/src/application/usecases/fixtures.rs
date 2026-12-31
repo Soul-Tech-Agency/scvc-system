@@ -6,20 +6,16 @@ use shared_kernel::events::InboxEntry;
 use uuid::Uuid;
 
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
-use crate::application::ports::fakes::grain_merchant_tickets::FakeGrainMerchantTickets;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::harvest_catalog::CatalogHarvest;
 use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::usecases::harvest_record::HarvestRecordDeps;
 use crate::application::usecases::planting::PlantingDeps;
 use crate::enterprise::entities::field::Field;
 use crate::enterprise::entities::harvest_record::{HarvestRecord, NewHarvestRecord};
-use crate::enterprise::entities::machine::Machine;
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
 use crate::enterprise::entities::property::Property;
-use crate::enterprise::value_objects::machine_kind::MachineKind;
 
 pub fn system(company_id: Uuid) -> Actor {
     Actor::system(Some(Uuid::now_v7()), company_id)
@@ -38,8 +34,6 @@ pub struct World {
     pub harvests: Arc<FakeHarvestCatalog>,
     pub finance: Arc<FakeFinanceDirectory>,
     pub partners: Arc<FakePartnerDirectory>,
-    pub stock: Arc<FakeStockDirectory>,
-    pub tickets: Arc<FakeGrainMerchantTickets>,
 }
 
 impl World {
@@ -50,8 +44,6 @@ impl World {
             harvests: Arc::new(FakeHarvestCatalog::default()),
             finance: Arc::new(FakeFinanceDirectory::default()),
             partners: Arc::new(FakePartnerDirectory::default()),
-            stock: Arc::new(FakeStockDirectory::default()),
-            tickets: Arc::new(FakeGrainMerchantTickets::default()),
         }
     }
 
@@ -75,7 +67,6 @@ impl World {
             harvest_records: self.store.clone(),
             harvests: self.harvests.clone(),
             partners: self.partners.clone(),
-            tickets: self.tickets.clone(),
         }
     }
 
@@ -134,12 +125,6 @@ impl World {
         field.remove(chrono::Utc::now());
         self.store.add_field(field.clone());
         field
-    }
-
-    pub fn machine(&self, name: &str) -> Machine {
-        let machine = Machine::new(self.company_id, name, MachineKind::Tractor, None).unwrap();
-        self.store.add_machine(machine.clone());
-        machine
     }
 
     pub fn soybean(&self) -> CatalogHarvest {

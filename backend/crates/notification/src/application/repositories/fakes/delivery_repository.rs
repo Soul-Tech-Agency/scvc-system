@@ -2,12 +2,15 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::value_objects::Channel;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::enterprise::entities::delivery::Delivery;
+use crate::enterprise::value_objects::delivery::template::Template;
 
 #[derive(Default)]
 pub struct FakeDeliveryRepository {
@@ -95,6 +98,25 @@ impl DeliveryRepository for FakeDeliveryRepository {
             .all()
             .iter()
             .filter(|delivery| delivery.user_id() == user_id)
+            .count() as i64)
+    }
+
+    async fn count_since(
+        &self,
+        user_id: Uuid,
+        channel: Channel,
+        template: Template,
+        since: DateTime<Utc>,
+    ) -> Result<i64, RepositoryError> {
+        Ok(self
+            .all()
+            .iter()
+            .filter(|delivery| {
+                delivery.user_id() == user_id
+                    && delivery.channel() == channel
+                    && delivery.template() == template
+                    && delivery.sent_at() > since
+            })
             .count() as i64)
     }
 

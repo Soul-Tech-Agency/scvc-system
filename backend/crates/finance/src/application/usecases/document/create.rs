@@ -19,12 +19,12 @@ use crate::application::repositories::traits::document_repository::{
     DuplicateQuery, Idempotency, IdempotencyCaller, KeyHolder, NewDocument, Saved,
     StoredIdempotency, TargetInfo,
 };
-use crate::application::usecases::refund_proof;
 use crate::application::usecases::staged_upload::document_key;
 use crate::application::usecases::{conflict, rule};
 use crate::enterprise::entities::document::{
-    Document, DocumentLink, FieldInput, InvoiceFields, LinkTarget, Satellite, VersionUpload,
-    check_targets, description, file_name, limit_reached, offset_has_no_payment, target_reversed,
+    Document, DocumentLink, FieldInput, InvoiceFields, LIMIT_PER_TARGET, LinkTarget, Satellite,
+    VersionUpload, check_targets, description, file_name, limit_reached, offset_has_no_payment,
+    target_reversed,
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::doc_type::DocType;
@@ -45,8 +45,6 @@ pub struct CreateForm {
     pub confirm_unverified_signature: bool,
     pub link_existing: bool,
     pub upgrade_existing: bool,
-    /// The proof that the money of the linked settlements came back.
-    pub refund: bool,
 }
 
 /// Checked before the body is read: permissions, targets alive, limits (Decision 4).
@@ -72,17 +70,13 @@ impl CreatePermit {
             .map(|target| json!([target.kind().as_str(), target.id()]))
             .collect();
         sorted_links.sort_by_key(|value| value.to_string());
-        let mut request = json!({
+        request_hash(&json!({
             "type": form.doc_type.as_str(),
             "links": sorted_links,
             "fields": form.fields,
             "description": self.description,
             "sha256": sha256,
-        });
-        if form.refund {
-            request["refund"] = json!(true);
-        }
-        request_hash(&request)
+        }))
     }
 }
 
@@ -140,15 +134,10 @@ pub async fn checked_targets(
     actor: &Actor,
     doc_type: DocType,
     links: &[LinkTarget],
-    refund: bool,
 ) -> Result<Vec<TargetInfo>, UseCaseError> {
     check_targets(doc_type, links)?;
-    if refund {
-        actor.require("settlement:delete")?;
-    } else {
-        for target in links {
-            require_attach(actor, target.kind())?;
-        }
+    for target in links {
+        require_attach(actor, target.kind())?;
     }
     let targets = documents
         .repositories
@@ -166,18 +155,15 @@ pub async fn checked_targets(
         if target.payroll {
             require_payroll(actor)?;
         }
-        if target.settlement_reversed && !(refund && target.credited) {
+        if target.settlement_reversed {
             return Err(target_reversed(*link).into());
         }
         if target.settlement_offset && doc_type.is_payment_proof() {
             return Err(offset_has_no_payment().into());
         }
-        if target.is_full(refund) {
+        if target.visible_links >= LIMIT_PER_TARGET {
             return Err(limit_reached().into());
         }
-    }
-    if refund {
-        refund_proof::check_targets(&documents.repositories, actor, doc_type, &targets).await?;
     }
     Ok(targets)
 }
@@ -229,14 +215,7 @@ impl CreateDocumentUseCase {
     ) -> Result<CreatePermit, UseCaseError> {
         let user_id = acting_user(actor)?;
         let caller = idempotency_caller(actor)?;
-        let targets = checked_targets(
-            &self.documents,
-            actor,
-            form.doc_type,
-            &form.links,
-            form.refund,
-        )
-        .await?;
+        let targets = checked_targets(&self.documents, actor, form.doc_type, &form.links).await?;
         let description = description(form.doc_type, form.description.as_deref())?;
         let satellite = Satellite::typed(form.doc_type, &form.fields, None, today())?;
         Ok(CreatePermit {
@@ -256,7 +235,12 @@ impl CreateDocumentUseCase {
         created: bool,
         linked_existing: bool,
     ) -> Result<CreateOutcome, UseCaseError> {
-        let views = self.documents.views(actor, &[document_id]).await?;
+        let views = self
+            .documents
+            .repositories
+            .documents
+            .views(actor.company_id(), &[document_id])
+            .await?;
         // S-1: never answer a Folha-restricted document to a caller without Folha (the same
         // bytes, a replay, or a key held elsewhere).
         if views.iter().any(|view| view.restricted) && !visibility(actor).payroll {
@@ -272,26 +256,6 @@ impl CreateDocumentUseCase {
             created,
             linked_existing,
         })
-    }
-
-    /// The same bytes on every target already: the same document, unless one proves the payment and
-    /// the other its refund.
-    async fn already_there(
-        &self,
-        actor: &Actor,
-        permit: &CreatePermit,
-        document_id: Uuid,
-    ) -> Result<CreateOutcome, UseCaseError> {
-        let views = self.documents.views(actor, &[document_id]).await?;
-        let refund = permit.form.refund;
-        if views.iter().any(|view| view.document.is_refund() != refund) {
-            return Err(if refund {
-                refund_proof::proof_of_the_payment()
-            } else {
-                refund_proof::proof_of_the_refund()
-            });
-        }
-        self.answer(actor, document_id, false, false).await
     }
 
     async fn replayed(
@@ -331,7 +295,9 @@ impl CreateDocumentUseCase {
     async fn holder_name(&self, actor: &Actor, document_id: Uuid) -> Result<String, UseCaseError> {
         let view = self
             .documents
-            .views(actor, &[document_id])
+            .repositories
+            .documents
+            .views(actor.company_id(), &[document_id])
             .await?
             .into_iter()
             .next()
@@ -360,12 +326,11 @@ impl CreateDocumentUseCase {
             .invoice()
             .and_then(|fields| fields.signature)
             .is_some_and(|signature| signature.is_verified());
-        let hidden_partners = self.documents.hidden_partners(actor).await?;
         let holder = self
             .documents
             .repositories
             .documents
-            .by_access_key(company_id, &key, &hidden_partners)
+            .by_access_key(company_id, &key)
             .await?;
         let fiscal = self
             .documents
@@ -500,7 +465,9 @@ impl CreateDocumentUseCase {
     ) -> Result<CreateOutcome, UseCaseError> {
         let view = self
             .documents
-            .views(actor, &[document_id])
+            .repositories
+            .documents
+            .views(actor.company_id(), &[document_id])
             .await?
             .into_iter()
             .next()
@@ -618,7 +585,6 @@ impl CreateDocumentUseCase {
         {
             return self.replayed(actor, found, &hash).await;
         }
-        let hidden_partners = self.documents.hidden_partners(actor).await?;
         if let Some(existing) = self
             .documents
             .repositories
@@ -628,11 +594,10 @@ impl CreateDocumentUseCase {
                 &stored.sha256,
                 &form.links,
                 visibility(actor).payroll,
-                &hidden_partners,
             )
             .await?
         {
-            return self.already_there(actor, permit, existing).await;
+            return self.answer(actor, existing, false, false).await;
         }
 
         for _ in 0..2 {
@@ -694,14 +659,9 @@ impl CreateDocumentUseCase {
                         },
                     )
                     .await?;
-                let (duplicates, restricted_count) = duplicate_report(
-                    &self.documents,
-                    company_id,
-                    visibility(actor),
-                    &hidden_partners,
-                    &matches,
-                )
-                .await?;
+                let (duplicates, restricted_count) =
+                    duplicate_report(&self.documents, company_id, visibility(actor), &matches)
+                        .await?;
                 if !duplicates.is_empty() || restricted_count > 0 {
                     return Ok(CreateOutcome::PossibleDuplicate {
                         duplicates,
@@ -715,8 +675,7 @@ impl CreateDocumentUseCase {
                 form.doc_type,
                 permit.description.clone(),
                 permit.user_id,
-            )
-            .with_refund(form.refund);
+            );
             let version = upload.stored(
                 document.id(),
                 1,
@@ -762,7 +721,6 @@ impl CreateDocumentUseCase {
                 satellite: satellite.clone(),
                 links,
                 see_restricted: visibility(actor).payroll,
-                hidden_partners: hidden_partners.clone(),
             };
             match self
                 .documents
@@ -779,7 +737,7 @@ impl CreateDocumentUseCase {
                     return self.replayed(actor, found, &hash).await;
                 }
                 Saved::SameBytes(existing) => {
-                    return self.already_there(actor, permit, existing).await;
+                    return self.answer(actor, existing, false, false).await;
                 }
                 Saved::KeyTaken => continue,
                 other => return Err(saved_error(&other)),

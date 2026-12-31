@@ -78,7 +78,7 @@ fn competence_of(value: &str) -> Option<Competence> {
 }
 
 struct Row<'a> {
-    separator: Option<char>,
+    separator: char,
     number: u32,
     values: &'a [String],
     columns: &'a HashMap<TemplateField, usize>,
@@ -120,7 +120,7 @@ impl Row<'_> {
     fn number(&mut self, field: TemplateField, scale: u32, signed: bool) -> Option<i64> {
         let value = self.required(field)?;
         let parsed = decimal(&value, scale, signed);
-        if matches!(self.separator, Some(',') | None) && is_ambiguous(&value) {
+        if self.separator == ',' && is_ambiguous(&value) {
             self.problems.push(Problem::warning(
                 Some(self.number),
                 Some(self.mapping.column_for(field)),
@@ -166,17 +166,7 @@ fn map_columns(
     let mut columns = HashMap::new();
     for field in TemplateField::ALL {
         let wanted = CostCenterName::key(mapping.column_for(field));
-        let mut found = (0..header.len()).filter(|index| header[*index] == wanted);
-        match found.next() {
-            Some(_) if found.next().is_some() => problems.push(Problem::error(
-                Some(1),
-                Some(mapping.column_for(field)),
-                "column_repeated",
-                format!(
-                    "A coluna {} aparece mais de uma vez no cabeçalho. Deixe só uma; no Excel, confira também as colunas escondidas.",
-                    mapping.column_for(field)
-                ),
-            )),
+        match header.iter().position(|name| *name == wanted) {
             Some(index) => {
                 columns.insert(field, index);
             }
@@ -232,15 +222,7 @@ fn read_groups(
         }
         let document = row
             .required(TemplateField::Cpf)
-            .map(|value| cpf::digits(&value))
-            .map(|digits| {
-                // Excel drops the leading zeros of a CPF typed as a number.
-                if table.separator.is_none() && (8..11).contains(&digits.len()) {
-                    format!("{digits:0>11}")
-                } else {
-                    digits
-                }
-            });
+            .map(|value| cpf::digits(&value));
         let document = match document {
             Some(document) if cpf::is_valid(&document) => Some(document),
             Some(document) => {
@@ -259,7 +241,7 @@ fn read_groups(
                 row.fail(
                     TemplateField::Cargo,
                     "text_invalid",
-                    "O cargo tem caracteres inválidos ou quebra de linha. Corrija o texto ou salve o arquivo como CSV UTF-8.".to_string(),
+                    "O cargo tem caracteres inválidos. Salve o arquivo como CSV UTF-8.".to_string(),
                 );
                 None
             }
@@ -270,19 +252,6 @@ fn read_groups(
             .number(TemplateField::HorasMes, 2, false)
             .and_then(|hours| i32::try_from(hours).ok());
         let code = row.required(TemplateField::CodigoRubrica);
-        let lost_zeros = columns
-            .get(&TemplateField::CodigoRubrica)
-            .is_some_and(|index| table.lost_zeros.contains(&(*number, *index)));
-        let code = if lost_zeros {
-            row.fail(
-                TemplateField::CodigoRubrica,
-                "rubric_zeros_lost",
-                "O Excel mostra zeros na frente deste código, mas guarda só o número. Digite o código como texto, com um apóstrofo na frente.".to_string(),
-            );
-            None
-        } else {
-            code
-        };
         let referencia = row.optional_number(TemplateField::Referencia, 3);
         let valor = row.number(TemplateField::Valor, 2, false);
         let base_inss = row.number(TemplateField::BaseInss, 2, false);
@@ -377,7 +346,7 @@ pub async fn build_draft(
     table: &Table,
     context: &ImportContext<'_>,
 ) -> Result<(Vec<RunEmployeeInput>, Vec<Problem>), UseCaseError> {
-    let mut problems = table.warnings.clone();
+    let mut problems = Vec::new();
     let columns = map_columns(table, context.mapping, &mut problems);
     if problems.iter().any(Problem::is_error) {
         return Ok((Vec::new(), problems));

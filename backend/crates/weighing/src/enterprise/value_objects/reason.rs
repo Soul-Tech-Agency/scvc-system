@@ -1,8 +1,7 @@
 use shared_kernel::DomainError;
 
 const MIN_LENGTH: usize = 3;
-/// The most characters a reason takes. Never shown to who types; only the refusal says it.
-pub const REASON_MAX_CHARS: usize = 10_000;
+const MAX_LENGTH: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reason(String);
@@ -20,16 +19,10 @@ fn allowed(character: char) -> bool {
 
 impl Reason {
     pub fn new(input: &str) -> Result<Self, DomainError> {
-        Self::stored(input)
-    }
-
-    /// The reason of a correction already saved.
-    pub fn stored(input: &str) -> Result<Self, DomainError> {
         Self::named(input, "motivo da correção")
     }
 
-    /// Any other reason: to mark a ticket "Não lançar", to undo it, to remove a ticket, to accept
-    /// or refuse a change made at the scale.
+    /// The reason to mark a ticket "Não lançar" or to undo it (#150).
     pub fn of_mark(input: &str) -> Result<Self, DomainError> {
         Self::named(input, "motivo")
     }
@@ -48,9 +41,9 @@ impl Reason {
                 "O {name} deve ter pelo menos 3 caracteres."
             )));
         }
-        if length > REASON_MAX_CHARS {
+        if length > MAX_LENGTH {
             return Err(invalid(&format!(
-                "O {name} deve ter no máximo 10.000 caracteres."
+                "O {name} deve ter no máximo 500 caracteres."
             )));
         }
         Ok(Self(text.to_string()))
@@ -93,22 +86,9 @@ mod tests {
         assert!(Reason::new("abc").is_ok());
         assert!(Reason::new(&"é".repeat(500)).is_ok());
         assert_eq!(
-            message_of(&"a".repeat(10_001)),
-            "O motivo da correção deve ter no máximo 10.000 caracteres."
+            message_of(&"a".repeat(501)),
+            "O motivo da correção deve ter no máximo 500 caracteres."
         );
-    }
-
-    #[test]
-    fn the_other_reasons_and_a_stored_one_take_ten_thousand_characters() {
-        let longest = "é".repeat(REASON_MAX_CHARS);
-        assert!(Reason::of_mark(&longest).is_ok());
-        assert!(Reason::stored(&longest).is_ok());
-        match Reason::of_mark(&format!("{longest}a")) {
-            Err(DomainError::Invalid { message, .. }) => {
-                assert_eq!(message, "O motivo deve ter no máximo 10.000 caracteres.");
-            }
-            other => panic!("expected an invalid reason, got {other:?}"),
-        }
     }
 
     #[test]

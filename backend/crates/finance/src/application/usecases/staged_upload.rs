@@ -56,8 +56,6 @@ struct DocumentInput {
     #[serde(rename = "type")]
     doc_type: String,
     links: Vec<LinkInput>,
-    #[serde(default)]
-    refund: bool,
 }
 
 #[derive(Deserialize)]
@@ -146,7 +144,7 @@ impl RoutePrecheck {
             .map(|link| Ok(LinkTarget::new(link.target.parse::<TargetKind>()?, link.id)))
             .collect::<Result<Vec<_>, UseCaseError>>()?;
         acting_user(actor)?;
-        checked_targets(&self.documents, actor, doc_type, &links, input.refund).await?;
+        checked_targets(&self.documents, actor, doc_type, &links).await?;
         Ok(document_key(doc_type, &links))
     }
 }

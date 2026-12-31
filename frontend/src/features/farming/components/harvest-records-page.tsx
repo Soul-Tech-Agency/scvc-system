@@ -43,7 +43,6 @@ import { FieldCombobox } from "@/components/shared/field-combobox";
 import {
   HARVEST_RECORD_TEXTS,
   RemoveHarvestRecordDialog,
-  TicketMark,
   harvestFieldName,
   harvestSeasonName,
 } from "./harvest-record-parts";
@@ -194,7 +193,6 @@ function HarvestRecordsList() {
             {record.ticket_code ? (
               <span className="text-sm text-muted-foreground wrap-anywhere">{`ticket ${record.ticket_code}`}</span>
             ) : null}
-            <TicketMark ticket={record.ticket} />
             <span className="text-sm lg:hidden">{`${harvestFieldName(record)} · ${harvestSeasonName(record)}`}</span>
           </span>
         );
@@ -410,7 +408,6 @@ function HarvestRecordsList() {
               </TextLink>
               {rowActions(record)}
             </div>
-            <TicketMark ticket={record.ticket} />
             <span className="text-sm wrap-anywhere">{`${harvestFieldName(record)} · ${harvestSeasonName(record)}`}</span>
             <span className="text-sm">
               <DestinationText record={record} />

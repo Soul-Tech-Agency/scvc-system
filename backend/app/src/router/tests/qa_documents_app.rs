@@ -282,13 +282,7 @@ async fn a_receipt_goes_to_a_settlement_and_a_reversed_one_refuses_a_new_receipt
 
     let (status, _, removed) = w
         .api
-        .call(
-            "DELETE",
-            &format!("/settlements/{settlement}"),
-            t,
-            c,
-            Some(json!({ "reason": "Lançada em duplicidade." })),
-        )
+        .call("DELETE", &format!("/settlements/{settlement}"), t, c, None)
         .await;
     assert_eq!(status, StatusCode::OK, "{removed}");
     let (status, refused) = post_form(

@@ -22,46 +22,31 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTimeText, formatDuration } from "@/lib/formatters";
 import { currentMonthInBrasilia, isYearMonth, monthEnd, monthTitle, spokenMonth } from "@/lib/month";
 import { usePageError } from "@/lib/page-hold";
-import { cn } from "@/lib/utils";
 
-import { useTimeSheet, type Absence, type SheetDay, type TimeSheet } from "../api/time-clock";
-import { explanationOf, hasExpectedHours, periodText, spokenTotals } from "../lib/expected-hours";
+import { useTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { EMPLOYEES_PATH, employeeHref, printHref } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { dayLabel, daysOfMonth, isClosed, marksOf, monthEnded, pairText, todayIn, type Mark } from "../lib/time";
+import { dayLabel, daysOfMonth, isClosed, marksOf, monthEnded, pairText } from "../lib/time";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
-import { AbsenceDialog, RemoveAbsenceDialog } from "./absence-dialog";
 import { DayPunchesSheet } from "./day-punches-sheet";
-import { DayFigures, DaySituationBadge, Difference, Expected, MonthTotals, Worked } from "./expected-hours";
 import { MonthNav } from "./month-nav";
 import { PunchDialog } from "./punch-dialogs";
 import { KindBadge, MarkBadges } from "./staff-badges";
 import { CloseTimeSheetDialog, ReopenTimeSheetDialog } from "./time-sheet-closing-dialogs";
-import { WorkScheduleDialog } from "./work-schedule-dialog";
 
-const CLOSED_LINE = "Mês fechado. Para ajustar, o dono precisa reabrir o mês.";
+const CLOSED_LINE = "Mês fechado. Reabra o mês para ajustar.";
 
 export function sheetName(sheet: Pick<TimeSheet, "employee_name">): string {
   return sheet.employee_name ?? "uma pessoa removida";
 }
 
 function emptyDay(date: string): SheetDay {
-  return {
-    date,
-    pairs: [],
-    disregarded: [],
-    minutes: 0,
-    incomplete: false,
-    expected_minutes: null,
-    difference_minutes: null,
-    situation: null,
-    absence_id: null,
-  };
+  return { date, pairs: [], disregarded: [], minutes: 0, incomplete: false };
 }
 
 export function daysOf(sheet: TimeSheet): SheetDay[] {
@@ -69,16 +54,13 @@ export function daysOf(sheet: TimeSheet): SheetDay[] {
   return daysOfMonth(sheet.month).map((date) => byDate.get(date) ?? emptyDay(date));
 }
 
-const CHECK_REASONS: Partial<Record<Mark, string>> = {
-  long: "jornada com mais de 12 horas",
-  incomplete: "marcação incompleta",
-  to_check: "escolha do funcionário para conferir",
-};
-
 export function daysToCheck(days: readonly SheetDay[]): { date: string; reason: string }[] {
   return days
-    .map((day) => ({ date: day.date, reason: marksOf(day).flatMap((mark) => CHECK_REASONS[mark] ?? []).join(", ") }))
-    .filter((item) => item.reason !== "")
+    .filter((day) => day.pairs.some((pair) => pair.long) || day.incomplete || day.pairs.some((pair) => pair.incomplete))
+    .map((day) => ({
+      date: day.date,
+      reason: day.pairs.some((pair) => pair.long) ? "jornada com mais de 12 horas" : "marcação incompleta",
+    }))
     .reverse();
 }
 
@@ -92,7 +74,6 @@ function MonthBlock({
   serverTime,
   employeeId,
   canUpdate,
-  canReopen,
   onClose,
   onReopen,
 }: {
@@ -100,7 +81,6 @@ function MonthBlock({
   serverTime: string;
   employeeId: string;
   canUpdate: boolean;
-  canReopen: boolean;
   onClose: () => void;
   onReopen: () => void;
 }) {
@@ -115,8 +95,6 @@ function MonthBlock({
     </Button>
   );
   const closing = isClosed(sheet.closing) ? sheet.closing : null;
-  const started = `${sheet.month}-01` <= todayIn(serverTime);
-  const lastStep = canUpdate ? "feche o mês com a data da assinatura" : "entregue a quem ajusta o ponto, para fechar o mês";
   const state = closing
     ? {
         variant: "success" as const,
@@ -126,7 +104,7 @@ function MonthBlock({
         actions: (
           <>
             {print("outline", "Imprimir folha")}
-            {canReopen ? (
+            {canUpdate ? (
               <Button type="button" variant="outline" className={button} aria-label={`Reabrir o mês de ${spoken}`} onClick={onReopen}>
                 Reabrir mês
               </Button>
@@ -139,7 +117,7 @@ function MonthBlock({
           variant: "info" as const,
           icon: Info,
           title: `Folha de ${monthWord}: aberta`,
-          text: `Imprima a folha, peça para ${sheet.employee_name ?? "o funcionário"} assinar e ${lastStep}. Depois de fechado, as marcações não mudam.`,
+          text: `Imprima a folha, peça para ${sheet.employee_name ?? "o funcionário"} assinar e feche o mês com a data da assinatura. Depois de fechado, as marcações não mudam.`,
           actions: (
             <>
               {print("default", "Imprimir folha")}
@@ -154,11 +132,9 @@ function MonthBlock({
       : {
           variant: "info" as const,
           icon: Info,
-          title: `Folha de ${monthWord}: o mês ainda não ${started ? "terminou" : "começou"}`,
-          text: started
-            ? `A folha só pode ser assinada e fechada depois de ${formatCalendarDate(monthEnd(sheet.month))}. Você já pode ver como ela está.`
-            : "Você já pode ver aqui as ausências registradas para este mês.",
-          actions: started ? print("outline", "Ver a folha") : null,
+          title: `Folha de ${monthWord}: o mês ainda não terminou`,
+          text: `A folha só pode ser assinada e fechada depois de ${formatCalendarDate(monthEnd(sheet.month))}. Você já pode ver como ela está.`,
+          actions: print("outline", "Ver a folha"),
         };
   const Icon = state.icon;
   return (
@@ -172,39 +148,24 @@ function MonthBlock({
       </AlertTitle>
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{state.text}</p>
-        <div className="flex w-full flex-col gap-2 empty:hidden sm:flex-row">{state.actions}</div>
+        <div className="flex w-full flex-col gap-2 sm:flex-row">{state.actions}</div>
       </AlertDescription>
     </Alert>
   );
 }
 
-type ExpectedDialog = { kind: "schedule" } | { kind: "absence"; date: string } | { kind: "remove"; absence: Absence };
-
-function MenuAction({ label, closed, onSelect }: { label: string; closed: boolean; onSelect: () => void }) {
-  return (
-    <DropdownMenuItem disabled={closed} className="max-md:min-h-11" onSelect={onSelect}>
-      <span className="flex flex-col">
-        {label}
-        {closed ? <span className="text-xs text-muted-foreground">{CLOSED_LINE}</span> : null}
-      </span>
-    </DropdownMenuItem>
-  );
-}
-
 function SheetView({ id }: { id: string }) {
   const canUpdate = useCan("time_punch:update");
-  const canReopen = useIsOwner();
   const canReadEmployees = useCan("employee:read");
   const [param, setParam] = useQueryState("mes", parseAsString);
   const [current] = useState(() => currentMonthInBrasilia());
-  const month = isYearMonth(param) ? param : current;
+  const month = isYearMonth(param) && param <= current ? param : current;
   const sheet = useTimeSheet(id, month);
   const sheetError = usePageError(sheet);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [addDate, setAddDate] = useState<string | null>(null);
   const [closingDialog, setClosingDialog] = useState<"close" | "reopen" | null>(null);
-  const [expectedDialog, setExpectedDialog] = useState<ExpectedDialog | null>(null);
 
   if (isForbidden(sheetError)) return <ForbiddenState />;
   if (isNotFound(sheetError)) return <NotFoundState listName="funcionários" listHref={EMPLOYEES_PATH} />;
@@ -219,32 +180,16 @@ function SheetView({ id }: { id: string }) {
   const days = data ? daysOf(data) : [];
   const toCheck = daysToCheck(days);
   const closed = isClosed(data?.closing);
-  const compared = hasExpectedHours(days);
-  const canRegister = canUpdate && data?.employee_kind === "registered";
   const selectedDay = selectedDate ? (days.find((day) => day.date === selectedDate) ?? emptyDay(selectedDate)) : null;
   const openDay = (date: string) => {
     setSelectedDate(date);
     setSheetOpen(true);
   };
-  const disabledReason = closed ? CLOSED_LINE : null;
-  const today = todayIn();
-  const absenceEntry = ({ date }: SheetDay): MenuEntry => {
-    const absence = data?.absences?.find(({ starts_on, ends_on }) => starts_on <= date && date <= ends_on);
-    return absence
-      ? {
-          kind: "destructive",
-          label: "Remover ausência",
-          onSelect: () => setExpectedDialog({ kind: "remove", absence }),
-          disabledReason,
-        }
-      : { kind: "action", label: "Registrar ausência", onSelect: () => setExpectedDialog({ kind: "absence", date }), disabledReason };
-  };
-  const entriesFor = (day: SheetDay): MenuEntry[] => [
-    { kind: "action", label: "Ver as marcações", onSelect: () => openDay(day.date) },
-    ...(canUpdate && day.date <= today
-      ? [{ kind: "action" as const, label: "Incluir marcação", onSelect: () => setAddDate(day.date), disabledReason }]
+  const entriesFor = (date: string): MenuEntry[] => [
+    { kind: "action", label: "Ver as marcações", onSelect: () => openDay(date) },
+    ...(canUpdate
+      ? [{ kind: "action" as const, label: "Incluir marcação", onSelect: () => setAddDate(date), disabledReason: closed ? CLOSED_LINE : null }]
       : []),
-    ...(canRegister ? [absenceEntry(day)] : []),
   ];
 
   return (
@@ -255,7 +200,7 @@ function SheetView({ id }: { id: string }) {
         breadcrumb={<PageBreadcrumb trail={trail} current="Ponto" />}
         badges={data ? <KindBadge kind={data.employee_kind} /> : null}
         actions={
-          canReadEmployees || canRegister ? (
+          canReadEmployees ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button type="button" variant="outline" className="max-sm:w-full">
@@ -263,22 +208,10 @@ function SheetView({ id }: { id: string }) {
                   <ChevronDown aria-hidden="true" data-icon="inline-end" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-auto min-w-52">
-                {canReadEmployees ? (
-                  <DropdownMenuItem asChild className="max-md:min-h-11">
-                    <Link href={employeeHref(id)}>Ver funcionário</Link>
-                  </DropdownMenuItem>
-                ) : null}
-                {canRegister ? (
-                  <>
-                    <MenuAction label="Horário previsto" closed={closed} onSelect={() => setExpectedDialog({ kind: "schedule" })} />
-                    <MenuAction
-                      label="Registrar ausência"
-                      closed={closed}
-                      onSelect={() => setExpectedDialog({ kind: "absence", date: month === current ? todayIn() : `${month}-01` })}
-                    />
-                  </>
-                ) : null}
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem asChild className="max-md:min-h-11">
+                  <Link href={employeeHref(id)}>Ver funcionário</Link>
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null
@@ -287,13 +220,11 @@ function SheetView({ id }: { id: string }) {
       <MonthNav
         month={month}
         min={data?.admitted_on.slice(0, 7) ?? null}
-        max={data?.employee_kind === "registered" ? null : current}
+        max={current}
         onChange={(next) => void setParam(next === current ? null : next)}
       />
       <p aria-live="polite" className="sr-only">
-        {data
-          ? `${monthTitle(month)}: ${daysWithPunchesText(data)}, ${formatDuration(data.total_minutes)}${spokenTotals(data)}.${closed ? " Mês fechado." : ""}`
-          : ""}
+        {data ? `${monthTitle(month)}: ${daysWithPunchesText(data)}, ${formatDuration(data.total_minutes)}.${closed ? " Mês fechado." : ""}` : ""}
       </p>
       {sheet.isPending ? (
         <div role="status" aria-busy="true" className="flex flex-col gap-2">
@@ -312,7 +243,6 @@ function SheetView({ id }: { id: string }) {
             serverTime={sheet.data.meta.server_time}
             employeeId={id}
             canUpdate={canUpdate}
-            canReopen={canReopen}
             onClose={() => setClosingDialog("close")}
             onReopen={() => setClosingDialog("reopen")}
           />
@@ -323,7 +253,7 @@ function SheetView({ id }: { id: string }) {
                 <p>{toCheck.length === 1 ? "1 dia para conferir:" : `${toCheck.length} dias para conferir:`}</p>
                 <ul className="flex flex-col gap-1">
                   {toCheck.map((item) => (
-                    <li key={item.date} className="flex flex-wrap items-center gap-2 wrap-anywhere">
+                    <li key={item.date} className="flex flex-wrap items-center gap-2">
                       {`${formatCalendarDate(item.date)} (${item.reason})`}
                       <Button
                         type="button"
@@ -341,23 +271,14 @@ function SheetView({ id }: { id: string }) {
             </Alert>
           ) : null}
           {data.days_with_punches === 0 ? <p>{`Nenhuma marcação em ${spokenMonth(month)}.`}</p> : null}
-          <MonthTotals sheet={data} className="max-lg:order-last" />
-          <div className={compared ? "hidden lg:block" : "hidden md:block"}>
+          <div className="hidden md:block">
             <Table>
               <TableCaption className="sr-only">{`Ponto de ${spokenMonth(month)}`}</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>Dia</TableHead>
                   <TableHead>Marcações</TableHead>
-                  {compared ? (
-                    <>
-                      <TableHead className="text-right">Previsto</TableHead>
-                      <TableHead className="text-right">Trabalhado</TableHead>
-                      <TableHead className="text-right">Diferença</TableHead>
-                    </>
-                  ) : (
-                    <TableHead className="text-right">Horas</TableHead>
-                  )}
+                  <TableHead className="text-right">Horas</TableHead>
                   <TableHead>Situação</TableHead>
                   <TableHead className="text-right">
                     <span className="sr-only">Ações</span>
@@ -371,64 +292,34 @@ function SheetView({ id }: { id: string }) {
                     <TableCell className="whitespace-normal tabular-nums">
                       {day.pairs.length > 0 ? (
                         day.pairs.map((pair) => pairText(pair)).join(" · ")
-                      ) : explanationOf(day) ? (
-                        <EmptyValue hiddenText="sem marcação" />
                       ) : (
                         <span className="text-muted-foreground">Sem marcação</span>
                       )}
                     </TableCell>
-                    {compared ? (
-                      <TableCell className="text-right">
-                        <Expected day={day} />
-                      </TableCell>
-                    ) : null}
-                    <TableCell className="text-right">
-                      <Worked day={day} />
+                    <TableCell className="text-right tabular-nums">
+                      {day.pairs.length > 0 ? <Duration minutes={day.minutes} /> : <EmptyValue />}
                     </TableCell>
-                    {compared ? (
-                      <TableCell className="text-right">
-                        <Difference minutes={day.difference_minutes} />
-                      </TableCell>
-                    ) : null}
                     <TableCell className="whitespace-normal">
-                      <span className="flex flex-wrap gap-1">
-                        {day.situation ? <DaySituationBadge situation={day.situation} /> : null}
-                        <MarkBadges marks={marksOf(day)} />
-                      </span>
+                      <MarkBadges marks={marksOf(day)} />
                     </TableCell>
                     <TableCell className="text-right">
-                      <ActionsMenu label={`Ações do dia ${formatCalendarDate(day.date)}`} entries={entriesFor(day)} />
+                      <ActionsMenu label={`Ações do dia ${formatCalendarDate(day.date)}`} entries={entriesFor(day.date)} />
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
               <TableFooter>
-                {data.totals?.hours ? (
-                  <TableRow>
-                    <TableCell colSpan={2}>{`Total ${periodText(month, data.totals.hours.from, data.totals.until)}`}</TableCell>
-                    <TableCell className="text-right">
-                      <Duration minutes={data.totals.hours.expected_minutes} />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Duration minutes={data.totals.hours.worked_minutes} />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Difference minutes={data.totals.hours.difference_minutes} />
-                    </TableCell>
-                    <TableCell colSpan={2} />
-                  </TableRow>
-                ) : null}
                 <TableRow>
-                  <TableCell colSpan={compared ? 3 : 2}>Total do mês</TableCell>
+                  <TableCell colSpan={2}>Total do mês</TableCell>
                   <TableCell className="text-right tabular-nums">
                     <Duration minutes={data.total_minutes} />
                   </TableCell>
-                  <TableCell colSpan={compared ? 3 : 2}>{daysWithPunchesText(data)}</TableCell>
+                  <TableCell colSpan={2}>{daysWithPunchesText(data)}</TableCell>
                 </TableRow>
               </TableFooter>
             </Table>
           </div>
-          <ul className={cn("flex flex-col", compared ? "lg:hidden" : "md:hidden")}>
+          <ul className="flex flex-col md:hidden">
             {days.map((day) => (
               <li key={day.date} className="flex min-h-16 items-start gap-2 border-b py-3">
                 <button
@@ -438,19 +329,20 @@ function SheetView({ id }: { id: string }) {
                 >
                   <span className="flex justify-between gap-2">
                     <span className="font-medium">{dayLabel(day.date)}</span>
-                    {day.pairs.length > 0 && day.expected_minutes == null ? <Duration minutes={day.minutes} /> : null}
+                    {day.pairs.length > 0 ? <Duration minutes={day.minutes} className="tabular-nums" /> : null}
                   </span>
-                  {day.situation ? <DaySituationBadge situation={day.situation} /> : null}
-                  {day.pairs.map((pair) => (
-                    <span key={pair.entrada.punch_id} className="tabular-nums">
-                      {pairText(pair)}
-                    </span>
-                  ))}
-                  {day.pairs.length === 0 && !day.situation ? <span className="text-muted-foreground">Sem marcação</span> : null}
-                  {day.expected_minutes != null ? <DayFigures day={day} /> : null}
+                  {day.pairs.length > 0 ? (
+                    day.pairs.map((pair) => (
+                      <span key={pair.entrada.punch_id} className="tabular-nums">
+                        {pairText(pair)}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-muted-foreground">Sem marcação</span>
+                  )}
                   <MarkBadges marks={marksOf(day)} />
                 </button>
-                <ActionsMenu label={`Ações do dia ${formatCalendarDate(day.date)}`} entries={entriesFor(day)} />
+                <ActionsMenu label={`Ações do dia ${formatCalendarDate(day.date)}`} entries={entriesFor(day.date)} />
               </li>
             ))}
             <li className="flex justify-between py-3 font-medium">
@@ -478,21 +370,10 @@ function SheetView({ id }: { id: string }) {
             monthOpen={!closed}
             onReload={() => void sheet.refetch()}
           />
-          {expectedDialog?.kind === "schedule" ? (
-            <WorkScheduleDialog employeeId={id} employeeName={name} onClose={() => setExpectedDialog(null)} />
-          ) : null}
-          {expectedDialog?.kind === "absence" ? (
-            <AbsenceDialog employeeId={id} employeeName={name} date={expectedDialog.date} onClose={() => setExpectedDialog(null)} />
-          ) : null}
-          {expectedDialog?.kind === "remove" ? (
-            <RemoveAbsenceDialog absence={expectedDialog.absence} onClose={() => setExpectedDialog(null)} />
-          ) : null}
           <CloseTimeSheetDialog
             employeeId={id}
             employeeName={data.employee_name ?? "o funcionário"}
             month={month}
-            days={data.days}
-            rolesToCheckRefuse={data.roles_to_check_refuse}
             open={closingDialog === "close"}
             onOpenChange={(open) => {
               if (!open) setClosingDialog(null);

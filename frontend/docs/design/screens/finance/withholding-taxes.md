@@ -82,7 +82,7 @@ The menu button is named "Ações do imposto {nome}".
 | Desativar (an active tax) / Ativar (an inactive one) | owner or `withholding_tax:update` | the confirmation below |
 | Remover | owner or `withholding_tax:delete`; after a `Separator`, `text-destructive` | the confirmation below |
 
-**Desativar (`simple`):** title "Desativar o imposto {nome}?"; text "Ele deixa de ser retido nas compras novas. As compras que já retiveram o imposto continuam como estão."; buttons "Cancelar" and "Desativar" (pending "Desativando…"). It asks "Por que o imposto deixa de ser retido?" (at least 10 characters; the owners are told in the bell with it; user, 2026-12-29, FIS-P5), and "Desativar em vez de remover" asks the same. Ativar asks nothing. Success: toast "Imposto desativado."
+**Desativar (`simple`):** title "Desativar o imposto {nome}?"; text "Ele deixa de ser retido nas compras novas. As compras que já retiveram o imposto continuam como estão."; buttons "Cancelar" and "Desativar" (pending "Desativando…"). Success: toast "Imposto desativado."
 
 **Ativar (`simple`):** title "Ativar o imposto {nome}?"; text "Ele volta a ser retido nas compras novas, como o padrão dele e o de cada produtor mandam."; buttons "Cancelar" and "Ativar" (pending "Ativando…"). Success: toast "Imposto ativado."
 
@@ -94,7 +94,7 @@ The menu button is named "Ações do imposto {nome}".
 |---|---|---|
 | Novo imposto (`withholding_tax:create`) | goes to `/financeiro/impostos-retidos/impostos/novo` | none |
 | Open the list; filter | changes the URL, then the query | `GET /withholding-taxes?active=&per_page=100` (`finance_withholding_tax_list`) → `{ data: [{ id, name, rate, withheld_by_default, active, payee_id, payee_name, due_day, created_at, deleted_at }], meta }`, ordered by `name`, `id` |
-| Desativar, Ativar | the confirmation | `PATCH /withholding-taxes/{id}` `{ active }`, with `withholding_reason` when it is turned off (`finance_withholding_tax_update`) |
+| Desativar, Ativar | the confirmation | `PATCH /withholding-taxes/{id}` `{ active }` (`finance_withholding_tax_update`) |
 | Remover | the confirmation | `DELETE /withholding-taxes/{id}` (`finance_withholding_tax_remove`); also removes the producers' settings for it |
 
 After a row action the list is fetched again.

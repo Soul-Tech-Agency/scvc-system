@@ -3,7 +3,6 @@ import { usePathname } from "next/navigation";
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { useEmployeeLink } from "@/lib/account/employee-link";
 import {
-  MY_TASKS_HREF,
   NAV_ITEMS,
   activeNavHref,
   catalogGatedItems,
@@ -20,7 +19,6 @@ import {
   scaleReviewCount,
   useScaleReviewSummaryQuery,
 } from "@/lib/records/scale-review-summary";
-import { useTaskNoticeQuery } from "@/lib/records/task-notice";
 
 export function useShellNavigation(
   kind: CompanyKind,
@@ -38,13 +36,11 @@ export function useShellNavigation(
   const showsReviewEntry =
     canSeeScaleReviewCounter(kind, membership) && menu.some((item) => item.href === SCALE_REVIEW_HREF);
   const reviewSummary = useScaleReviewSummaryQuery(showsReviewEntry);
-  const taskNotice = useTaskNoticeQuery(menu.some((item) => item.href === MY_TASKS_HREF));
   return {
     sections,
     options,
     activeHref: activeNavHref(pathname, menu),
     reviewCount: showsReviewEntry ? scaleReviewCount(reviewSummary.data) : 0,
-    taskCount: taskNotice.data?.total ?? 0,
     isSettled: employeeLink.isSettled,
   };
 }

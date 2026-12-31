@@ -18,9 +18,9 @@ This file holds the rules every task here needs. The detailed rules are in `docs
 | `docs/movements.md` | `Movement`, `MovementLine`, `MovementKind`, `MovementOrigin`, `TransferPurpose`, and the movement usecases, routes, errors, audit, and tables | registering, listing, or showing movements |
 | `docs/stock-balances.md` | `StockBalance`, the average cost, the balance list, and the names the stock responses embed | working on balances, on costs, or on what the stock responses carry |
 | `docs/transfers-and-reversals.md` | transfer purposes, reversing a movement (estorno), and transfers between companies | working on transfers, estornos, or stock moved to another company |
-| `docs/tickets-and-purchases.md` | the movements other modules ask for: tickets and the residue of their cleaning, grain purchases, input purchases, and field applications | working on what `weighing`, `finance`, or `farming` asks of the stock |
+| `docs/tickets-and-purchases.md` | the movements other modules ask for: tickets, grain purchases, input purchases, and field applications | working on what `weighing`, `finance`, or `farming` asks of the stock |
 | `docs/integration.md` | ports, public queries, events published and consumed, concurrency, the errors of the answers to events, and the inbox | changing an event, a port, a public query, or how balances are written |
-| `docs/period-close.md` | what a closed month (#129 slice 2b) locks in the stock | registering or reversing a movement dated in the past, or answering another module's request for one |
+| `docs/period-close.md` | what a closed month (#129 slice 2b, decided, not built) locks in the stock | registering or reversing a movement dated in the past, or answering another module's request for one |
 
 ## Glossary
 
@@ -64,7 +64,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 - Stock is kept per company (the location), product, and owner, and grain also per harvest (see `docs/products-and-harvests.md`). A movement happens in the active company; only a transfer between companies also reaches another one (see `docs/transfers-and-reversals.md`).
 - The owner is a `party` partner (`owner_id`). `None` means the company's own stock.
 - `inventory` stores only partner ids and never reads `party`'s tables. A movement checks its owners through the `PartnerDirectory` port (see `docs/integration.md`), and the stock responses embed the partners' names through the same port (see Routes in `docs/stock-balances.md`).
-- A balance is never negative, except a partner's balance of any product (ADR 0013 and ADR 0031, at the repository root) and the company's own grain (EST-10, `COMPANY_NEGATIVE_ACTIVE`): a ticket `Exit` and a `Purchase` transfer's origin line always may; a manual `Exit`, a manual `Correction` origin, and a manual decrease `Adjustment` only with `confirm_negative_balance` (otherwise `negative_balance_unconfirmed`), and so do the own grain's loss, `Sale` and undone purchase. `enterprise::stock_policy::negative_policy` is the only place this is decided; the repository calls it for every line. Any other movement that would make a balance negative (a partner's loss, any other reversal) is rejected with `insufficient_stock`, and nothing is written; the exceptions are the grain-debt and residue reversals of ADR 0046 and the undoing of a ticket's entry that a person accepted (EST-12). See `docs/stock-balances.md`.
+- A balance is never negative, except a partner's balance of any product (ADR 0013 and ADR 0031, at the repository root): a ticket `Exit` and a `Purchase` transfer's origin line always may; a manual `Exit`, a manual `Correction` origin, and a manual decrease `Adjustment` only with `confirm_negative_balance` (otherwise `negative_balance_unconfirmed`). `enterprise::stock_policy::negative_policy` is the only place this is decided; the repository calls it for every line. Any other movement that would make a balance negative (the company's own stock, a loss, a `Sale` origin, any reversal) is rejected with `insufficient_stock`, and nothing is written; the grain-debt and residue reversals of ADR 0046 are the exceptions. See `docs/stock-balances.md`.
 
 ## This module's permissions
 
@@ -74,11 +74,8 @@ Exported in `pub const PERMISSIONS`:
 product:create  product:read  product:update  product:delete
 harvest:create  harvest:read  harvest:update  harvest:delete
 movement:create  movement:read
-stock_entry_exit:create
 stock_balance:read
 ```
-
-`movement:create` implies `stock_entry_exit:create` (Who registers what in `docs/movements.md`).
 
 ## Tables
 

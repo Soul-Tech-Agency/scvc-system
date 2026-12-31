@@ -60,7 +60,7 @@ describe("ProvisionsPage states and filters", () => {
     expect(runs.queries[0].get("run_type")).toBe("monthly");
     expect(served.queries[0].get("competence")).toBe("2026-09-01");
     expect(screen.getByText("Saldo no fim de 09/2026 · perfil de encargos de 01/2026")).toBeInTheDocument();
-    expect(screen.queryByText("Confirme com o contador")).not.toBeInTheDocument();
+    expect(screen.queryByText("Confirmar com o contador")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Próxima competência" }));
     expect(await screen.findByRole("table", { name: "Saldo das provisões em 10/2026" })).toBeInTheDocument();

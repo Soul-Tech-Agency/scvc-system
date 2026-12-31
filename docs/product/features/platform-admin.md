@@ -4,7 +4,7 @@
 
 Pending items it resolved on 2026-11-27 (now rules): [party, Document dispute](../../../backend/crates/party/CLAUDE.md#document-dispute), [auth, Account recovery](../../../backend/crates/auth/CLAUDE.md#account-recovery), [audit, Records without a company](../../../backend/crates/audit/CLAUDE.md#records-without-a-company).
 
-Note: wrong TOTP codes count only toward the second factor's own limits (ADR 0014, Amendment 1). The login's [lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md#lock-out-protection-r-01) (#90) neither counts them nor is counted by them.
+Note: AC-3 and ADR 0014 Decision 3 count wrong TOTP codes toward the login cap of 20 wrong tries per user, which R-01 removes (see [auth, Lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md#lock-out-protection-r-01)); the Software Architect revises that part with R-01's slice 2 (values decided 2026-11-27).
 
 ## History
 
@@ -182,7 +182,7 @@ Rules will move to `party` (admins, directory), `auth` (second factor), `audit` 
 
 - **AC-1** Given a user who isn't an active admin, when they call any `/admin/*` route or open `/admin`, then 404 (the screen shows "Página não encontrada").
 - **AC-2** Given the operator runs `grant-admin --email ana@example.com --reason "..."` in the console, then the command prints the TOTP setup (secret and QR as text) once, a change record by `System` exists, and Ana's next request to `/admin/*` asks for the authenticator code. After `revoke-admin`, her next admin request gets 404. Given Ana lost her authenticator, when the operator reruns `grant-admin` for her in the console, then a new TOTP secret is printed once, the old one stops working, and a change record by `System` exists (D9).
-- **AC-3** Given an admin whose second factor was confirmed more than 12 hours ago, when they open `/admin`, then they are asked "Digite o código do seu aplicativo autenticador." again; a wrong code answers "Código inválido."; after 5 wrong codes in 15 minutes, or 20 in 24 hours, the answer is "Muitas tentativas. Tente de novo mais tarde." These tries count only here: they never delay or block the login by code.
+- **AC-3** Given an admin whose second factor was confirmed more than 12 hours ago, when they open `/admin`, then they are asked "Digite o código do seu aplicativo autenticador." again; a wrong code answers "Código inválido." and counts toward the existing caps of wrong tries.
 - **AC-4** No API route creates or revokes an admin, or resets an admin's TOTP.
 - **AC-5** Given an active admin, when they call a company route with `X-Company-Id` of a company they aren't a member of, then 404 as for any user (the admin area gives no company access).
 - **AC-6** Given companies A (active, farm) and B (purge scheduled), when the admin opens "Companhias", then both appear with name, document, kind ("Fazenda", "Cerealista"), status ("Ativa", "Exclusão agendada", "Removida"), created at, owners with name, e-mail and phone, number of members, and last activity; searchable by name, document, or owner's e-mail or phone; paginated.

@@ -152,10 +152,6 @@ describe("WithholdingTaxesPage: the confirmations", () => {
     const menu = await openMenu("Funrural");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Desativar" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.type(
-      within(dialog).getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }),
-      "Lei nova dispensou",
-    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Desativar" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno. Tente novamente."));
     expect(success).not.toHaveBeenCalled();

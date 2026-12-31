@@ -216,6 +216,11 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
                         LimitScope::SignUps => {
                             code.purpose() == LoginCodePurpose::SignUp
                                 && stored.purpose() == LoginCodePurpose::SignUp
+                                && stored.channel() == code.channel()
+                        }
+                        LimitScope::ContactChanges => {
+                            code.purpose() == LoginCodePurpose::ContactChange
+                                && stored.purpose() == LoginCodePurpose::ContactChange
                         }
                     };
                     same && stored.created_at() > since

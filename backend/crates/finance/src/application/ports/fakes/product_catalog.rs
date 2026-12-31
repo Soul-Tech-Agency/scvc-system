@@ -34,23 +34,4 @@ impl ProductCatalog for FakeProductCatalog {
             .map(|(_, product)| product.clone())
             .collect())
     }
-
-    async fn grains_of_crop(
-        &self,
-        company_id: Uuid,
-        crop: &str,
-    ) -> Result<Vec<ProductInfo>, UseCaseError> {
-        Ok(self
-            .products
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(company, product)| {
-                *company == company_id
-                    && product.is_grain()
-                    && product.subcategory.as_deref() == Some(crop)
-            })
-            .map(|(_, product)| product.clone())
-            .collect())
-    }
 }

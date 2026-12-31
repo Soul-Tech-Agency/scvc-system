@@ -25,7 +25,6 @@ import { aHarvest, aPartner, aProduct, aStockBalance, pageOf } from "@/test/fact
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
-import { answerNote } from "./support/producer-note";
 
 const COMPANY = "Cooperativa Agropecuária dos Produtores Rurais de Marília";
 const UNBROKEN = "Sojaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -262,7 +261,6 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(`${dataset.product} 2025/26`);
       await page.getByRole("textbox", { name: "Quantidade" }).fill("200");
       await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
-      await answerNote(page);
       await page.getByRole("radio", { name: "Parcelar" }).check();
       await page.getByRole("textbox", { name: "Dividir em" }).fill("2");
       await page.getByRole("textbox", { name: "Dividir em" }).press("Enter");
@@ -276,7 +274,6 @@ for (const dataset of DATASETS) {
         product_id: SOY_ID,
         harvest_id: HARVEST_ID,
         quantity: sacks(200),
-        producer_note: "with_note",
         spot_price: { board_price_id: BOARD_PRICE_ID, premium: 0 },
       });
     });
@@ -304,8 +301,8 @@ for (const dataset of DATASETS) {
       await expect(dialog).toBeHidden();
 
       await page.getByRole("button", { name: "Cancelar venda" }).click();
-      await expect(page.getByRole("dialog", { name: "Cancelar esta venda?" })).toBeVisible();
-      await expectInsideViewport(page, "dialog");
+      await expect(page.getByRole("alertdialog", { name: "Cancelar esta venda?" })).toBeVisible();
+      await expectInsideViewport(page, "alertdialog");
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       expect(await wcagViolations(page)).toEqual([]);
     });
@@ -347,57 +344,3 @@ for (const dataset of DATASETS) {
     });
   });
 }
-
-test("a shareholder's withdrawal has no fee; one gets a fee and has it taken out again", async ({ page }) => {
-  const dataset: Dataset = { name: "short names", partner: "Ana", product: "Soja" };
-  const bodies: unknown[] = [];
-  const noFee = {
-    title_id: null,
-    title_description: null,
-    title_amount: null,
-    title_status: null,
-    title_overdue: null,
-    title_next_due_on: null,
-    title_installments_count: null,
-  };
-  let withdrawal = aWithdrawal({
-    product_name: dataset.product,
-    fee_exemption: "shareholder",
-    charge: { fee_per_sack: 0, value: 0 },
-    ...noFee,
-  });
-  await open(page, "/financeiro/configuracoes", dataset, {
-    "GET /withdrawals/*": () => ({ status: 200, body: { data: withdrawal } }),
-    "PATCH /withdrawals/*": (request) => {
-      const body = request.postDataJSON() as { fee_per_sack: number };
-      bodies.push(body);
-      withdrawal = aWithdrawal({
-        product_name: dataset.product,
-        fee_exemption: "shareholder",
-        charge: { fee_per_sack: body.fee_per_sack, value: body.fee_per_sack * 300 },
-        ...(body.fee_per_sack === 0 ? noFee : { title_amount: body.fee_per_sack * 300 }),
-      });
-      return { status: 200, body: { data: withdrawal } };
-    },
-  });
-  await expect(page.getByText("As retiradas dos sócios saem sem a taxa de secagem e limpeza.")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Retiradas de sócios sem taxa" })).toHaveCount(0);
-
-  await page.goto(`/comercial/retiradas/${WITHDRAWAL_ID}`);
-  await waitForHydration(page);
-  await expect(page.getByText("Sócio · sem taxa").first()).toBeVisible();
-  for (const [typed, badge] of [
-    ["200", "Sócio · taxa manual"],
-    ["0", "Sócio · sem taxa"],
-  ] as const) {
-    await page.getByRole("button", { name: "Definir taxa" }).first().click();
-    const dialog = page.getByRole("dialog", { name: `Definir a taxa da retirada de ${dataset.product}` });
-    const fee = dialog.getByRole("textbox", { name: "Taxa de secagem e limpeza" });
-    await fee.fill("");
-    await fee.pressSequentially(typed);
-    await fee.press("Enter");
-    await expect(dialog).toBeHidden();
-    await expect(page.getByText(badge).first()).toBeVisible();
-  }
-  expect(bodies).toEqual([{ fee_per_sack: 200 }, { fee_per_sack: 0 }]);
-});

@@ -63,7 +63,7 @@ pub struct PaidByOtherBody {
     path = "/titles/{id}/paid-by-other",
     operation_id = "finance_title_paid_by_other_register",
     tag = "finance",
-    description = "All that is open on one installment of a payable was paid by someone else. With `reimburse: false`, the company will not pay it back: the installment is settled on `paid_on`, no account moves, and the expense counts once. With `reimburse: true`, nothing is settled: the installment is now owed to the partner, keeps the title's own partner for the supplier reports, and counts as paid when the company pays it.",
+    description = "All that is open on one installment of a payable was paid by someone else (ADR 0053). With `reimburse: false`, the company will not pay it back: the installment is settled on `paid_on`, no account moves, and the expense counts once. With `reimburse: true`, nothing is settled: the installment is now owed to the partner, keeps the title's own partner for the supplier reports, and counts as paid when the company pays it.",
     security(("session" = []), ("integration_key" = [])),
     params(
         ("id" = Uuid, Path, description = "The title's id"),

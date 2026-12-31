@@ -13,9 +13,7 @@ use crate::application::repositories::traits::run_repository::RunRepository;
 use crate::application::usecases::figures::{
     GuideView, Ledger, LedgerSources, SocialSecurityGroup, charges_of_month,
 };
-use crate::application::usecases::{
-    PAYROLL_GUIDE_MANAGE, PAYROLL_READ, PAYROLL_SUMMARY_READ, require_any,
-};
+use crate::application::usecases::{PAYROLL_READ, PAYROLL_SUMMARY_READ, require_any};
 use crate::enterprise::services::charges::diverges;
 use crate::enterprise::services::cost::RoleConsistency;
 use crate::enterprise::value_objects::competence::Competence;
@@ -165,10 +163,7 @@ impl GetChargesUseCase {
         actor: &Actor,
         request: GetChargesRequest,
     ) -> Result<GetChargesResponse, UseCaseError> {
-        require_any(
-            actor,
-            &[PAYROLL_SUMMARY_READ, PAYROLL_READ, PAYROLL_GUIDE_MANAGE],
-        )?;
+        require_any(actor, &[PAYROLL_SUMMARY_READ, PAYROLL_READ])?;
         let company_id = actor.company_id();
         let competence = Competence::new("competence", request.competence)?;
         let ledger =

@@ -13,7 +13,7 @@ use super::request_stock::{RequestTicketStockRequest, RequestTicketStockUseCase}
 use super::revert::{RevertTicketRequest, RevertTicketUseCase};
 use super::update::{UpdateTicketRequest, UpdateTicketUseCase};
 use crate::application::usecases::fixtures::{
-    World, inbox, integration, member, nothing_linked, owner, system, system_caller,
+    World, inbox, integration, member, owner, system, system_caller,
 };
 use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, Ticket};
 use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -135,7 +135,6 @@ async fn a_correction_changes_a_marked_ticket_but_does_not_post_it() {
 
 async fn posted_manual_exit(world: &World) -> Ticket {
     let ticket = RegisterManualTicketUseCase::new(world.store.clone(), world.sources())
-        .before_the_approval()
         .handle(
             &owner(world.company_id),
             RegisterManualTicketRequest {
@@ -146,7 +145,6 @@ async fn posted_manual_exit(world: &World) -> Ticket {
                 own_stock: true,
                 gross_weight_kg: 45_000,
                 tare_weight_kg: 15_000,
-                discounts: Vec::new(),
                 first_weighing_at: None,
                 second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
                 tractor_plate: Some("ABC1D23".to_string()),
@@ -196,14 +194,8 @@ async fn a_manual_ticket_that_covers_another_is_not_reverted_corrected_or_remove
     let actor = owner(world.company_id);
 
     assert_covers(
-        RevertTicketUseCase::new(world.store.clone(), world.sources(), nothing_linked())
-            .handle(
-                &actor,
-                RevertTicketRequest {
-                    id: exit.id(),
-                    reason: "Peso errado".to_string(),
-                },
-            )
+        RevertTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(&actor, RevertTicketRequest { id: exit.id() })
             .await,
         covered,
     );
@@ -221,13 +213,7 @@ async fn a_manual_ticket_that_covers_another_is_not_reverted_corrected_or_remove
     );
     assert_covers(
         RemoveTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(
-                &actor,
-                RemoveTicketRequest {
-                    id: exit.id(),
-                    reason: "Ticket duplicado".to_string(),
-                },
-            )
+            .handle(&actor, RemoveTicketRequest { id: exit.id() })
             .await,
         covered,
     );
@@ -242,13 +228,10 @@ async fn a_manual_ticket_that_covers_none_is_reverted_as_before() {
     let world = World::new().linked();
     let exit = posted_manual_exit(&world).await;
 
-    let reverted = RevertTicketUseCase::new(world.store.clone(), world.sources(), nothing_linked())
+    let reverted = RevertTicketUseCase::new(world.store.clone(), world.sources())
         .handle(
             &owner(world.company_id),
-            RevertTicketRequest {
-                id: exit.id(),
-                reason: "Peso errado".to_string(),
-            },
+            RevertTicketRequest { id: exit.id() },
         )
         .await
         .unwrap()

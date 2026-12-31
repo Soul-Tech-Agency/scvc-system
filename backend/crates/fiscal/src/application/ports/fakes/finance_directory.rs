@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use crate::application::ports::finance_directory::{
@@ -12,32 +12,15 @@ use crate::enterprise::value_objects::invoice::OperationKind;
 #[derive(Default)]
 pub struct FakeFinanceDirectory {
     sales: Mutex<Vec<(Uuid, SaleInfo)>>,
-    change: Mutex<Option<(usize, i64)>>,
     operations: Vec<(Uuid, OperationKind, Uuid)>,
     candidates: Vec<(Uuid, Uuid, i64, OperationRef, bool)>,
     titles: Vec<(Uuid, Uuid, TitleRef)>,
-    failing_to_match: bool,
 }
 
 impl FakeFinanceDirectory {
     pub fn with_sale(self, company_id: Uuid, sale: SaleInfo) -> Self {
         self.sales.lock().unwrap().push((company_id, sale));
         self
-    }
-
-    /// The sales change, to `value`, right after being read `reads` more times.
-    pub fn change_sales_after(&self, reads: usize, value: i64) {
-        *self.change.lock().unwrap() = Some((reads, value));
-    }
-
-    pub fn sale_version(&self, id: Uuid) -> i64 {
-        self.sales
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|(_, sale)| sale.id == id)
-            .map(|(_, sale)| sale.version)
-            .unwrap()
     }
 
     pub fn with_operation(mut self, company_id: Uuid, kind: OperationKind, id: Uuid) -> Self {
@@ -67,50 +50,19 @@ impl FakeFinanceDirectory {
         self.titles.push((company_id, invoice_id, title));
         self
     }
-
-    pub fn failing_to_match() -> Self {
-        Self {
-            failing_to_match: true,
-            ..Self::default()
-        }
-    }
 }
 
 #[async_trait]
 impl FinanceDirectory for FakeFinanceDirectory {
     async fn sales(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<SaleInfo>, UseCaseError> {
-        let mut sales = self.sales.lock().unwrap();
-        let found = sales
+        Ok(self
+            .sales
+            .lock()
+            .unwrap()
             .iter()
             .filter(|(company, sale)| *company == company_id && ids.contains(&sale.id))
             .map(|(_, sale)| sale.clone())
-            .collect();
-        let mut change = self.change.lock().unwrap();
-        *change = match *change {
-            Some((reads, value)) if reads <= 1 => {
-                for (_, sale) in sales.iter_mut() {
-                    sale.version += 1;
-                    sale.value = value;
-                }
-                None
-            }
-            Some((reads, value)) => Some((reads - 1, value)),
-            None => None,
-        };
-        Ok(found)
-    }
-
-    async fn claim_sale(
-        &self,
-        company_id: Uuid,
-        sale_id: Uuid,
-        version: i64,
-    ) -> Result<bool, UseCaseError> {
-        let mut sales = self.sales.lock().unwrap();
-        let sale = sales.iter_mut().find(|(company, sale)| {
-            *company == company_id && sale.id == sale_id && sale.version == version
-        });
-        Ok(sale.map(|(_, sale)| sale.version += 1).is_some())
+            .collect())
     }
 
     async fn operation_ids(
@@ -142,9 +94,6 @@ impl FinanceDirectory for FakeFinanceDirectory {
         queries: &[MatchQuery],
         visibility: Visibility,
     ) -> Result<Vec<OperationMatch>, UseCaseError> {
-        if self.failing_to_match {
-            return Err(RepositoryError::Unexpected("finance is out".into()).into());
-        }
         let mut matches = Vec::new();
         for (index, query) in queries.iter().enumerate() {
             for (company, partner, total, operation, payroll) in &self.candidates {

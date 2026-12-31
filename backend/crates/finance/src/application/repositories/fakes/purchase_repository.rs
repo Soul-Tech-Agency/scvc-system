@@ -4,22 +4,9 @@ use uuid::Uuid;
 
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::purchase_repository::{
-    GrainPurchases, PurchaseFilter, PurchaseRepository,
+    PurchaseFilter, PurchaseRepository,
 };
 use crate::enterprise::entities::purchase::Purchase;
-use crate::enterprise::value_objects::producer_grain::ProducerGrain;
-
-pub(super) fn purchases_of<'a>(
-    purchases: &'a [Purchase],
-    grain: &'a ProducerGrain,
-) -> impl Iterator<Item = &'a Purchase> {
-    purchases.iter().filter(move |purchase| {
-        purchase.company_id() == grain.company_id
-            && purchase.producer_id() == grain.producer_id
-            && purchase.product_id() == grain.product_id
-            && purchase.harvest_id() == grain.harvest_id
-    })
-}
 
 #[async_trait]
 impl PurchaseRepository for FakeFinance {
@@ -30,20 +17,6 @@ impl PurchaseRepository for FakeFinance {
             .iter()
             .find(|purchase| purchase.company_id() == company_id && purchase.id() == id)
             .cloned())
-    }
-
-    async fn find_many(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<Purchase>, RepositoryError> {
-        Ok(self
-            .state()
-            .purchases
-            .iter()
-            .filter(|purchase| purchase.company_id() == company_id && ids.contains(&purchase.id()))
-            .cloned()
-            .collect())
     }
 
     async fn list(
@@ -109,16 +82,5 @@ impl PurchaseRepository for FakeFinance {
             )
         });
         Ok(purchases)
-    }
-
-    async fn of_grain(&self, grain: &ProducerGrain) -> Result<GrainPurchases, RepositoryError> {
-        let state = self.state();
-        Ok(GrainPurchases {
-            count: purchases_of(&state.purchases, grain).count() as i64,
-            waiting: purchases_of(&state.purchases, grain)
-                .filter(|purchase| purchase.stock_movement_id().is_none() && !purchase.is_undone())
-                .map(|purchase| (purchase.id(), purchase.quantity()))
-                .collect(),
-        })
     }
 }

@@ -317,67 +317,14 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
     expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeChecked();
   });
 
-  it("shows a refusal that explains itself beside the permissions, and keeps what was ticked", async () => {
-    const message =
-      'Estas permissões mostrariam o salário de cada pessoa, e você não tem permissão para ver os salários. Deixe marcado "Ver" em Contas a pagar e a receber ou peça a um dono.';
-    serveKey();
-    server.use(
-      http.get("/permissions", ({ response }) =>
-        response(200).json({ data: [...KEY_CATALOG, "transaction:read"], implied: {}, not_configured: [] }),
-      ),
-    );
-    serveUpdate({ status: 403, code: "forbidden", message });
-    renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:update", "transaction:read"));
-
-    await userEvent.click(await screen.findByRole("checkbox", { name: "Editar Tickets" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Lançamentos" }));
-    await userEvent.click(save());
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(message);
-    await waitFor(() => expect(alert).toHaveFocus());
-    expect(nameField().compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    const bodies = serveUpdate();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Lançamentos" }));
-    await userEvent.click(save());
-
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
-    expect(bodies).toEqual([{ ...OPENED, permissions: [...scale.permissions, "ticket:update"] }]);
-  });
-
-  it("lets the editor take away a permission they lack, but not give it back", async () => {
+  it("keeps a permission the editor lacks checked and disabled", async () => {
     serveKey();
     renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:read"));
 
     const lacking = await screen.findByRole("checkbox", { name: "Criar Tickets" });
     expect(lacking).toBeChecked();
-    expect(lacking).toBeEnabled();
-    await userEvent.click(lacking);
-    const taken = screen.getByRole("checkbox", { name: "Criar Tickets" });
-    expect(taken).not.toBeChecked();
-    expect(taken).toBeDisabled();
+    expect(lacking).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeEnabled();
-  });
-
-  it("blocks Criar in Tickets for who can't approve manual tickets, on a key that doesn't have it", async () => {
-    serveKey([anIntegrationKey({ permissions: ["ticket:read"] })]);
-    renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:read", "ticket:create"));
-
-    expect(await screen.findByRole("checkbox", { name: "Criar Tickets" })).toBeDisabled();
-    expect(screen.getByText(/só um dono ou quem aprova ticket manual pode dar a uma chave/)).toBeInTheDocument();
-  });
-
-  it("lets who can't approve take Criar in Tickets off a key that has it, and tick it again before saving", async () => {
-    serveKey();
-    renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:read", "ticket:create"));
-
-    const box = await screen.findByRole("checkbox", { name: "Criar Tickets" });
-    await userEvent.click(box);
-    expect(box).not.toBeChecked();
-    await userEvent.click(box);
-    expect(box).toBeChecked();
-    expect(screen.queryByText(/quem aprova ticket manual/)).not.toBeInTheDocument();
   });
 
   it("shows a reader the key as text, without a form", async () => {

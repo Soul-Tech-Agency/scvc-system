@@ -151,21 +151,17 @@ const ticket: Register = {
   done: `Ticket manual ${posted.scale_code} registrado.`,
   link: /^Ver tickets/,
   fill: async (page) => {
-    const plate = page.getByRole("textbox", { name: "Placa do cavalo" });
-    if (await atLastStep(page, "Registrar ticket")) {
-      await page.getByRole("button", { name: "Editar etapa O ticket" }).click();
-      await plate.fill("ABC1D23");
-      await page.getByRole("button", { name: "Voltar à conferência" }).click();
-      return;
-    }
+    if (await atLastStep(page, "Registrar ticket")) return;
     await page.getByRole("radio", { name: "Entrada" }).click();
     await choose(page, "Produto", /^Adubo/);
     await choose(page, "Produtor", /^João da Silva/);
-    await plate.fill("ABC1D23");
     await next(page, "As pesagens");
     await page.getByRole("textbox", { name: "Peso bruto" }).fill("32500");
     await page.getByRole("textbox", { name: "Tara" }).fill("14500");
     await page.getByRole("textbox", { name: "Hora da 2ª pesagem" }).fill("00:01");
+    await next(page, "Motivo e documento");
+    await page.getByRole("radio", { name: "Pesado em outra balança" }).click();
+    await next(page, "Transporte e partes (opcional)");
     await next(page, "Conferir");
   },
 };

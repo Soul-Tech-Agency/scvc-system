@@ -30,9 +30,6 @@ pub use shared_kernel::value_objects::{PAYROLL_READ, PAYROLL_SUMMARY_READ};
 
 pub const PAYROLL_CREATE: &str = "payroll:create";
 pub const PAYROLL_UPDATE: &str = "payroll:update";
-/// The company's accountant records the month's guides, with no other access to the payroll
-/// (FOL F13). Only an owner grants it.
-pub const PAYROLL_GUIDE_MANAGE: &str = "payroll_guide:manage";
 pub const EMPLOYEE_READ: &str = "employee:read";
 pub const TITLE_READ: &str = "title:read";
 
@@ -51,14 +48,6 @@ pub fn require_any(actor: &Actor, permissions: &[&'static str]) -> Result<(), Us
 pub fn require_write(actor: &Actor, permission: &'static str) -> Result<(), UseCaseError> {
     actor.require(permission)?;
     actor.require(PAYROLL_READ)
-}
-
-/// A guide write: `payroll_guide:manage`, or the payroll's own `permission`.
-pub fn require_guide(actor: &Actor, permission: &'static str) -> Result<(), UseCaseError> {
-    if actor.has(PAYROLL_GUIDE_MANAGE) {
-        return Ok(());
-    }
-    require_write(actor, permission)
 }
 
 pub fn require_system(actor: &Actor) -> Result<(), UseCaseError> {

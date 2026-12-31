@@ -109,7 +109,7 @@ impl NegativeStockWorld<'_> {
         quantity: i64,
         confirm: bool,
     ) -> Value {
-        json!({ "kind": "transfer", "transfer_purpose": "correction", "reason": "Acerto", "confirm_negative_balance": confirm, "lines": [self.soy_line(from.0, from.1, quantity), self.soy_line(to.0, to.1, quantity)] })
+        json!({ "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": confirm, "lines": [self.soy_line(from.0, from.1, quantity), self.soy_line(to.0, to.1, quantity)] })
     }
 
     async fn reverse(&self, movement: &Value) -> (StatusCode, Value) {
@@ -404,7 +404,7 @@ async fn qa_ac10_undo_by_the_opposite_movement_or_by_reversing_the_adjustment(po
     );
 
     // A Correction A -> company that took A below zero; the company spent
-    // part: undoing from the company's stock needs the confirmation too (AC-4).
+    // part: undoing from the company's stock is refused even confirmed (AC-4).
     world
         .created_movement(world.correct((a, h), (None, h), 3_000_000, true))
         .await;
@@ -414,13 +414,13 @@ async fn qa_ac10_undo_by_the_opposite_movement_or_by_reversing_the_adjustment(po
     let before = (world.movements().await, world.balance_rows().await);
     let refused = world
         .refused_with(
-            world.correct((None, h), (a, h), 3_000_000, false),
-            "negative_balance_unconfirmed",
+            world.correct((None, h), (a, h), 3_000_000, true),
+            "insufficient_stock",
         )
         .await;
     assert_eq!(
         refused["error"]["message"],
-        "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo."
+        "Saldo insuficiente no estoque da companhia."
     );
     assert_eq!(refused["error"]["balance"]["current"], 2_000_000);
     assert_eq!(refused["error"]["balance"]["resulting"], -1_000_000);
@@ -459,8 +459,8 @@ async fn qa_d1_a_refused_correction_creates_no_row_on_either_side(pool: PgPool) 
         .await;
     world
         .refused_with(
-            world.correct((None, h), (b, h), 5_000, false),
-            "negative_balance_unconfirmed",
+            world.correct((None, h), (b, h), 5_000, true),
+            "insufficient_stock",
         )
         .await;
 

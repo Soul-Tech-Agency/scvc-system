@@ -118,7 +118,7 @@ describe("Não cobrar title helpers", () => {
     expect(canOfferNotCharged({ ...aTitle(), can_not_charge: false }, true)).toBe(false);
   });
 
-  it("offers a sale's title, whose broker's commission is asked about in the review", () => {
+  it("still offers a title with a live broker's commission until can_not_charge exists: the API refuses it (not_charged_commission_pending) until N1d", () => {
     expect(canOfferNotCharged(aTitle({ kind: "receivable", origin: "sale", origin_id: "s" }), true)).toBe(true);
   });
 

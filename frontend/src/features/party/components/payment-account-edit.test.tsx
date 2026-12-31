@@ -81,7 +81,7 @@ describe("PaymentAccountEditPage", { timeout: 30_000 }, () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, no sininho do sistema, sem a chave nem os dados da conta.",
+        "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, por e-mail e WhatsApp, sem a chave nem os dados da conta.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Forma de pagamento" })).toBeInTheDocument();

@@ -5,7 +5,6 @@ pub mod payables;
 pub mod purge;
 pub mod register;
 pub mod remove;
-pub mod repeated;
 pub mod update;
 
 use chrono::NaiveDate;
@@ -16,7 +15,6 @@ use shared_kernel::{DomainError, RepositoryError, UseCaseError};
 use crate::application::usecases::LabelIds;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
-use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InstallmentInput {
@@ -109,9 +107,6 @@ pub fn label_ids<'a>(
         ids.intercompany_refunds
             .extend(title.origin().intercompany_refund_id());
         ids.not_charged_amounts.push(title.id());
-        if matches!(title.origin(), TitleOrigin::MonthlyWithholding(_)) {
-            ids.guides.push(title.id());
-        }
     }
     ids.intercompany_payments.extend(
         settlements

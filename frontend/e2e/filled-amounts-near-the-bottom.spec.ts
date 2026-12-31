@@ -6,7 +6,7 @@ test.use({ hasTouch: true, viewport: { width: 393, height: 659 } });
 
 async function openRate(page: Page): Promise<Locator> {
   await openWithholdings(page, `/financeiro/impostos-retidos/impostos/${FUNRURAL_ID}`);
-  const field = page.getByRole("textbox", { name: "Percentual", exact: true });
+  const field = page.getByRole("textbox", { name: "Percentual" });
   await expect(field).toHaveValue("1,63");
   return field;
 }

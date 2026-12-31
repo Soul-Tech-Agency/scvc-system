@@ -1,21 +1,18 @@
 use std::sync::Arc;
 
-use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    MARK_REASON, REMOVAL_REASON, TicketAliasMap, TicketLabels, TicketSources,
-    ensure_covers_no_ticket, mark_json, personal_fields, ticket_json,
+    MARK_REASON, TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, mark_json,
+    personal_fields, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
-use crate::enterprise::value_objects::reason::Reason;
 
 pub struct RemoveTicketRequest {
     pub id: Uuid,
-    pub reason: String,
 }
 
 pub struct RemoveTicketResponse {
@@ -48,7 +45,6 @@ impl RemoveTicketUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
-        let reason = Reason::of_mark(&request.reason)?;
         ensure_covers_no_ticket(self.ticket_repository.as_ref(), &ticket).await?;
         let mut before = ticket_json(&ticket);
         let mut personal = personal_fields(&[&ticket]);
@@ -56,15 +52,12 @@ impl RemoveTicketUseCase {
             before["do_not_post"] = mark_json(&ticket);
             personal.push(MARK_REASON.to_string());
         }
-        ticket.remove(reason, actor.user_id())?;
-        let mut after = ticket_json(&ticket);
-        after["removal_reason"] = json!(ticket.removal_reason());
-        personal.push(REMOVAL_REASON.to_string());
+        ticket.remove()?;
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         let action = ActionPerformed::new(actor, "weighing.ticket.remove", "ticket", ticket.id())
             .before(before)
-            .after(after)
+            .after(ticket_json(&ticket))
             .personal_fields(personal)
             .subject_ids(aliases.partner_ids(&ticket));
         self.ticket_repository.save(&ticket, &action, &[]).await?;
@@ -98,10 +91,7 @@ mod tests {
         let removed = usecase(&world)
             .handle(
                 &member(world.company_id, &["ticket:delete"]),
-                RemoveTicketRequest {
-                    id: ticket.id(),
-                    reason: "Ticket duplicado".to_string(),
-                },
+                RemoveTicketRequest { id: ticket.id() },
             )
             .await
             .unwrap()
@@ -112,66 +102,6 @@ mod tests {
         let action = &world.store.actions()[0];
         assert_eq!(action.action, "weighing.ticket.remove");
         assert!(action.after.as_ref().unwrap()["deleted_at"].is_string());
-    }
-
-    #[tokio::test]
-    async fn keeps_the_reason_and_who_removed_the_ticket_and_marks_the_reason_personal() {
-        let world = World::new();
-        let ticket = world.import(&owner(world.company_id)).await;
-        world.store.forget_writes();
-        let clerk = member(world.company_id, &["ticket:delete"]);
-
-        usecase(&world)
-            .handle(
-                &clerk,
-                RemoveTicketRequest {
-                    id: ticket.id(),
-                    reason: "  Pesagem repetida ".to_string(),
-                },
-            )
-            .await
-            .unwrap();
-
-        let stored = world.store.ticket(ticket.id()).unwrap();
-        assert_eq!(stored.removal_reason(), Some("Pesagem repetida"));
-        assert_eq!(stored.removed_by_user_id(), clerk.user_id());
-        let action = &world.store.actions()[0];
-        assert_eq!(
-            action.after.as_ref().unwrap()["removal_reason"],
-            "Pesagem repetida"
-        );
-        assert!(
-            action
-                .personal_fields
-                .contains(&"/removal_reason".to_string())
-        );
-    }
-
-    #[tokio::test]
-    async fn without_a_reason_nothing_is_removed() {
-        let world = World::new();
-        let ticket = world.import(&owner(world.company_id)).await;
-        world.store.forget_writes();
-
-        for reason in ["", "   ", "ab"] {
-            assert!(matches!(
-                usecase(&world)
-                    .handle(
-                        &owner(world.company_id),
-                        RemoveTicketRequest {
-                            id: ticket.id(),
-                            reason: reason.to_string(),
-                        },
-                    )
-                    .await,
-                Err(UseCaseError::Domain(DomainError::Invalid {
-                    field: "reason",
-                    ..
-                }))
-            ));
-        }
-        assert!(!world.store.ticket(ticket.id()).unwrap().is_removed());
-        assert!(world.store.actions().is_empty());
     }
 
     #[tokio::test]
@@ -188,10 +118,7 @@ mod tests {
                 usecase(&world)
                     .handle(
                         &owner(world.company_id),
-                        RemoveTicketRequest {
-                            id: ticket.id(),
-                            reason: "Ticket duplicado".to_string()
-                        }
+                        RemoveTicketRequest { id: ticket.id() }
                     )
                     .await,
                 Err(UseCaseError::Domain(DomainError::Rule {
@@ -212,10 +139,7 @@ mod tests {
             usecase(&world)
                 .handle(
                     &member(world.company_id, &["ticket:update"]),
-                    RemoveTicketRequest {
-                        id: ticket.id(),
-                        reason: "Ticket duplicado".to_string()
-                    }
+                    RemoveTicketRequest { id: ticket.id() }
                 )
                 .await,
             Err(UseCaseError::Forbidden("ticket:delete"))
@@ -224,10 +148,7 @@ mod tests {
             usecase(&world)
                 .handle(
                     &owner(Uuid::now_v7()),
-                    RemoveTicketRequest {
-                        id: ticket.id(),
-                        reason: "Ticket duplicado".to_string()
-                    }
+                    RemoveTicketRequest { id: ticket.id() }
                 )
                 .await,
             Err(UseCaseError::NotFound("ticket"))
@@ -241,10 +162,7 @@ mod tests {
         match usecase(&world)
             .handle(
                 &owner(world.company_id),
-                RemoveTicketRequest {
-                    id: posted.id(),
-                    reason: "Ticket duplicado".to_string(),
-                },
+                RemoveTicketRequest { id: posted.id() },
             )
             .await
         {
@@ -264,10 +182,7 @@ mod tests {
             let removed = usecase(&world)
                 .handle(
                     &owner(world.company_id),
-                    RemoveTicketRequest {
-                        id: ticket.id(),
-                        reason: "Ticket duplicado".to_string(),
-                    },
+                    RemoveTicketRequest { id: ticket.id() },
                 )
                 .await
                 .unwrap();
@@ -276,10 +191,7 @@ mod tests {
                 usecase(&world)
                     .handle(
                         &owner(world.company_id),
-                        RemoveTicketRequest {
-                            id: ticket.id(),
-                            reason: "Ticket duplicado".to_string()
-                        }
+                        RemoveTicketRequest { id: ticket.id() }
                     )
                     .await,
                 Err(UseCaseError::NotFound("ticket"))
@@ -297,10 +209,7 @@ mod tests {
                 usecase(&waiting)
                     .handle(
                         &owner(waiting.company_id),
-                        RemoveTicketRequest {
-                            id: ticket.id(),
-                            reason: "Ticket duplicado".to_string()
-                        }
+                        RemoveTicketRequest { id: ticket.id() }
                     )
                     .await
                     .unwrap()

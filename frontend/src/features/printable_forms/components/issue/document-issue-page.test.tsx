@@ -67,19 +67,6 @@ function serveContracts() {
   );
 }
 
-const BY_VALUE = "Este contrato é por valor. A quantidade de sacas vai sair como «—».";
-
-function serveContract(quantityOf: (id: string) => number | null) {
-  const recorded = recorder();
-  server.use(
-    http.get(url("/contracts/:id"), ({ params }) => {
-      recorded.count += 1;
-      return HttpResponse.json({ data: { id: params.id, quantity: quantityOf(String(params.id)) } });
-    }),
-  );
-  return recorded;
-}
-
 const TWO_FIELDS = aDefinition({
   free_fields: [aFreeField({ required: true }), { id: "f_precosac", label: "Preço", type: "money", required: false }, { id: "f_qtdsacas", label: "Quantidade", type: "number", decimals: 1, required: false }],
 });
@@ -133,41 +120,6 @@ describe("DocumentIssuePage", () => {
     expect(open).toHaveTextContent("Abrir o contrato (abre em outra aba)");
     expect(screen.getByText("2 dados em branco no cadastro.")).toBeInTheDocument();
     expect(await screen.findByText("Contrato 004/2026 · João da Silva")).toBeInTheDocument();
-  });
-
-  it("warns above Emitir that the quantity of a contract by value prints as a dash, and blocks nothing", async () => {
-    const user = userEvent.setup();
-    setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
-    serveTemplate(aPublishedTemplate({ uses_quantity: true }));
-    servePreview();
-    const contracts = serveContract((id) => (id === CONTRACT_ID ? null : 30_000_000));
-    const { queryClient } = renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
-    expect(await screen.findByText(BY_VALUE)).toBeInTheDocument();
-    const issue = screen.getByRole("button", { name: "Emitir" });
-    expect(issue).toHaveAccessibleDescription(BY_VALUE);
-    expect(issue).toBeEnabled();
-    expect(issue).not.toHaveAttribute("aria-disabled");
-
-    await user.click(screen.getByRole("combobox", { name: /Escolha o contrato/ }));
-    await user.click(await screen.findByRole("option", { name: /Ana Lima/ }));
-    await waitFor(() => expect(contracts.count).toBe(2));
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(screen.queryByText(BY_VALUE)).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ["the contract has a quantity", true, 60_000_000, 1],
-    ["the template prints no quantity", false, null, 0],
-  ])("says nothing about the quantity when %s", async (_why, usesQuantity, quantity, reads) => {
-    setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
-    serveTemplate(aPublishedTemplate({ uses_quantity: usesQuantity }));
-    servePreview();
-    const contracts = serveContract(() => quantity);
-    const { queryClient } = renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
-    await screen.findByRole("img", { name: /Prévia da página 1/ });
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(contracts.count).toBe(reads);
-    expect(screen.queryByText(BY_VALUE)).not.toBeInTheDocument();
   });
 
   it("validates the free fields on Emitir and sends nothing while they are wrong", async () => {

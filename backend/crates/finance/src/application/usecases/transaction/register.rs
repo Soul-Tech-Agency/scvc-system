@@ -208,12 +208,10 @@ impl RegisterTransactionUseCase {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
     use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, personal_values};
-    use crate::enterprise::value_objects::calendar::today;
 
     fn request(account_id: Uuid, direction: &str, category_id: Uuid) -> RegisterTransactionRequest {
         RegisterTransactionRequest {
@@ -289,29 +287,6 @@ mod tests {
                 ..
             }))
         ));
-    }
-
-    #[tokio::test]
-    async fn no_transaction_after_today() {
-        let kit = Kit::new();
-        let account = kit.account("Caixa", 0);
-
-        assert!(matches!(
-            RegisterTransactionUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    RegisterTransactionRequest {
-                        occurred_on: today() + Duration::days(1),
-                        ..request(account.id(), "out", kit.expense().id())
-                    }
-                )
-                .await,
-            Err(UseCaseError::Domain(DomainError::Invalid {
-                field: "occurred_on",
-                ..
-            }))
-        ));
-        assert_eq!(kit.store.commits(), 0);
     }
 
     #[tokio::test]

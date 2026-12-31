@@ -201,7 +201,7 @@ On a phone each store is a block (the name and its marks, the total in `text-lg`
 |---|---|
 | Breadcrumb | "Pedidos de compra / Pedido 012/2026" (the first item goes to `/comercial/compras/pedidos`); below 640 px a single link "Pedidos de compra" |
 | Title | "Pedido 012/2026" (the number, `number`) |
-| Badges | the situation (6.9 addition in `purchase-requests.md`), then the mark "Falta lançar" or "Despesa desfeita" for who sees it (none while the page waits for the expense just launched) |
+| Badges | the situation (6.9 addition in `purchase-requests.md`), then the mark "Falta lançar" or "Despesa desfeita" for who sees it |
 | Description | "{quem pediu} pediu em {data do pedido}" |
 | Primary button (phones only) | the status block's button, below 768 px (`md:hidden`); from 768 px it is in the block |
 | Button "Editar" | `outline`; owner or `purchase_request:update`; not Cancelado; goes to `/comercial/compras/pedidos/{id}/editar` |
@@ -236,9 +236,7 @@ Without `quote:read` the same statuses read: Aguardando "O pedido espera o compr
 
 **Which button, by who is looking.** Aguardando aprovação shows "Aprovar" and "Não aprovar" only to who may decide; the buyer who may not sees the text and, if he can undo the choice, the menu item. Nothing requires the approver to differ from whoever chose the store (the owner can do both). If the member has no permission for the button of the status, the block is only text. "Marcar compra" in Aprovado opens the face "loja aprovada" of `choose-buy-dialog.md`, for a quoted store and for one typed without a quote alike.
 
-**With an amount in the settings** (`approval_from`), each quote's button follows its own total: "Marcar compra" below the amount, "Escolher loja" from it on. A request with no quote has "Compra sem cotação". The text of Em cotação follows the lowest total (the only quote's, when there is one), and Aguardando and Em cotação add the line "A compra de R$ 500,00 ou mais espera a aprovação."
-
-**Approval turned off meanwhile,** or the amount raised above the purchase's. A request in Aguardando aprovação or Aprovado stays as it is (AC-11). While the company does not require approval for that value the block of Aguardando aprovação adds the line "A companhia não exige mais aprovação para esta compra. Quem aprova ainda pode decidir; ou desfaça a escolha e marque a compra direto."
+**Approval turned off meanwhile.** A request in Aguardando aprovação or Aprovado stays as it is (AC-11). While the company does not require approval the block of Aguardando aprovação adds the line "A companhia não exige mais aprovação. Quem aprova ainda pode decidir; ou desfaça a escolha e marque a compra direto."
 
 ## Content below the block
 
@@ -251,11 +249,9 @@ Drawn for a request that is Comprado, or that has an expense (the expense is kep
 | Comprado, nothing recorded (`pending_expense`) | `warning`, title "Falta lançar", text "A compra de {R$} ainda não virou despesa no financeiro." and the line that says when each kind fits. **Request with a stock product:** "O produto pode entrar no estoque, como a gasolina do tanque da fazenda: lance a compra de insumos. Se não entra, como a gasolina posta direto no carro, lance só a conta a pagar." **Request without one:** "Lance a conta a pagar. Se o item entra no estoque, como a gasolina do tanque da fazenda, lance a compra de insumos." Without `quote:read` the first sentence is "A compra ainda não virou despesa no financeiro." | "Lançar despesa" (`default`: the suggested kind, see below) and, beside it, the `link` button of the other kind: "Lançar como conta a pagar" or "Lançar como compra de insumos" |
 | Expense recorded (`expense.recorded` is true) | the section "A despesa" with one line that says the expense's state and what it came from. The state is "Despesa lançada: R$ 400,00" while `expense.payment` is `open` or `null`, "Pago em parte" when `partial`, "Pago: R$ 400,00" when `paid`; then "· Loja B, cotação de R$ 410,00" (AC-22), or, for a purchase without a quote, "· Agropecuária São José, R$ 380,00, sem cotação" (AC-22a); under it the link "Ver a conta a pagar" (an `origin` of `title`, to `/financeiro/contas-a-pagar/{origin_id}`, with `title:read`) or "Ver a compra de insumos" (`input_purchase`, to `/financeiro/compras-de-insumos/{origin_id}`, with `input_purchase:read`); plain text when the member may not open it. Without `quote:read`: the single line "Despesa lançada." | none |
 | Expense undone (`recorded` is false) | `warning`, title "Despesa desfeita", text "A conta a pagar foi removida, ou a compra de insumos foi cancelada. Falta lançar a despesa de novo." | "Lançar despesa" and the other kind, as in the first row |
-| Just launched (arrived from the finance form with `?despesa=lancada`, or its bill was just created in the window of the purchase and finance is slow: the page writes the same parameter) | `info` with `Spinner` and the text "Estamos atualizando o pedido.", without saying that the expense exists, because the address can be typed by hand. The page asks for the request every 3 seconds, up to 40 times, paused while the tab is hidden (6.13); when the expense arrives a polite status says "Despesa lançada: R$ 400,00." and the parameter leaves the URL. After 2 minutes: "O financeiro ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar" | none |
+| Just launched (arrived from the finance form with `?despesa=lancada`) | `info` with `Spinner` and the text "Estamos atualizando o pedido.", without saying that the expense exists, because the address can be typed by hand. The page asks for the request every 3 seconds, up to 40 times, paused while the tab is hidden (6.13); when the expense arrives a polite status says "Despesa lançada: R$ 400,00." and the parameter leaves the URL. After 2 minutes: "O financeiro ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar" | none |
 
 **Which kind is suggested, and who sees what.** The finance module accepts either kind for any request: the input purchase enters the stock, the payable does not. The page **suggests the input purchase when the request names a stock product** (`product_id`) and the payable otherwise (`finance`, "Either kind, for any request"); the person may switch with the `link` button, and the text above says when each fits. "Lançar despesa" is the suggested kind when the member may register it, otherwise the other kind when he may; the `link` button shows only the other kind and only when he may register it too. With neither permission (`input_purchase:create`, `title:create`) nothing is drawn (AC-26). All of it also needs the request in Comprado with `pending_expense` true and `purchase_request:read` (he is on the page). The routes are `/financeiro/compras-de-insumos/nova?pedido={id}` and `/financeiro/contas-a-pagar/nova?pedido={id}` (`expense-from-request.md`).
-
-**Created with the purchase (#181).** Who buys may give the supplier, the category and the due date in the window of the purchase (`choose-buy-dialog.md`): the request then arrives here Comprado and with "Despesa lançada", without passing through "Falta lançar".
 
 **Undoing.** The expense is undone in the finance module: the payable is removed (`title.md`), or the purchase of supplies is canceled (`input-purchase.md`). The request then shows "Despesa desfeita" (AC-24). An input purchase reverted because its payable was already settled stays the request's expense, as its payable does. The value shown follows a payable's new total, and the state follows its payments.
 
@@ -311,7 +307,7 @@ A link, for an owner or `change_record:read`, to `/auditoria/alteracoes?entidade
 |---|---|---|
 | Open the page | loads the request with its quotes; the rule of approval | `GET /purchase-requests/{id}` (`procurement_purchase_request_get`), `GET /procurement/settings` (`procurement_settings_get`) |
 | Adicionar cotação; Corrigir cotação; Remover cotação | the dialog / the confirmation | `POST /purchase-requests/{id}/quotes`, `PATCH` and `DELETE …/quotes/{quote_id}` (`procurement_quote_register`, `_update`, `_remove`); see `quote-dialog.md` |
-| Escolher loja; Marcar compra (with or without a quote) | the dialog | `POST /purchase-requests/{id}/choose`, `POST …/buy` (and `POST /titles`, with the bill); see `choose-buy-dialog.md` |
+| Escolher loja; Marcar compra (with or without a quote) | the dialog | `POST /purchase-requests/{id}/choose`, `POST …/buy`; see `choose-buy-dialog.md` |
 | Aprovar; Não aprovar | the dialog | `POST …/approve`, `POST …/reject`; see `approval-dialog.md` |
 | Desfazer escolha; Desfazer compra; Cancelar pedido | the confirmations | `POST …/undo-choice`, `POST …/undo-buy`, `POST …/cancel`; see `cancel-and-undo-dialogs.md` |
 | Lançar despesa; Lançar como conta a pagar; Lançar como compra de insumos | goes to the finance form with the request | none; see `expense-from-request.md` |
@@ -375,8 +371,3 @@ As documented (flat names): `id`, `number` (`012/2026`), `requested_on`, `item`,
 - **Where the "other kind" of expense sits.** The `link` button beside "Lançar despesa" is the lightest way to let the clerk switch without a second screen; the finance forms also say, when they are opened on the non-suggested kind, which kind fits when (`expense-from-request.md`).
 - The audit entity value `purchase_request` for "Ver histórico" is confirmed when the module exists (`screens/audit/change-records.md`).
 - The text "Aprovador não encontrado" covers the person who was erased; the module keeps the id as history (`integration.md`, Events).
-
-## Refused requests and purchases above the limit (2026-12-29)
-
-- `approval_refused`: while the company requires approval, the screens treat the request as above any limit ("Escolher loja", never "Marcar compra").
-- Bought without approval, approval on with `approval_from`, and the expense reaching it: warning note under "A despesa" and in the expense form (which checks the total being typed): "Comprado sem aprovação: a despesa de R$ X chega ao valor que pede aprovação (a partir de R$ Y)." It does not block.

@@ -204,7 +204,6 @@ async fn only_the_current_brokerage_is_printed_with_its_broker(pool: PgPool) {
             broker_id: Uuid::now_v7(),
             rate: CommissionRate::Fixed(5_000),
             due_on: None,
-            on_net: false,
         },
     );
     ended.end();
@@ -216,7 +215,6 @@ async fn only_the_current_brokerage_is_printed_with_its_broker(pool: PgPool) {
             broker_id,
             rate: CommissionRate::Percentage(150),
             due_on: None,
-            on_net: false,
         },
     );
     pg.save(contract.id(), |changes| {
@@ -341,7 +339,6 @@ async fn add_brokerage(pg: &Pg, contract: Uuid, rate: CommissionRate) -> Uuid {
             broker_id,
             rate,
             due_on: None,
-            on_net: false,
         },
     );
     pg.save(contract, |changes| {
@@ -399,7 +396,6 @@ async fn a_contract_whose_brokerage_ended_prints_no_broker(pool: PgPool) {
             broker_id: Uuid::now_v7(),
             rate: CommissionRate::Fixed(1_000),
             due_on: None,
-            on_net: false,
         },
     );
     ended.end();

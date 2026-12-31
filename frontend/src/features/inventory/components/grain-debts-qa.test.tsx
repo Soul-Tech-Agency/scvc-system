@@ -18,7 +18,6 @@ import {
   serveCharge,
   serveGrainDebts,
   serveHistory,
-  serveOwnStock,
   serveSummary,
 } from "../test/grain-debts";
 import { renderPage } from "../test/helpers";
@@ -36,7 +35,6 @@ function setup(rows = [aGrainDebt()]) {
   serveSummary([aSummaryRow()]);
   serveGrainDebts(() => rows);
   serveBoardPrice(6_200);
-  serveOwnStock(60_000_000);
 }
 
 async function toReview(user: ReturnType<typeof userEvent.setup>) {

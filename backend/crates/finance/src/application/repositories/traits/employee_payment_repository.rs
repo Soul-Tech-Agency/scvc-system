@@ -1,12 +1,9 @@
-use std::collections::HashMap;
-
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::employee_payment::EmployeePayment;
-use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_origin_kind::EmployeePaymentOriginKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
@@ -78,34 +75,11 @@ pub trait EmployeePaymentRepository: Send + Sync {
         to_month: NaiveDate,
     ) -> Result<Vec<EmployeePayment>, RepositoryError>;
 
-    /// The registered Salário payments, of any origin, and advances of one employee and reference
-    /// month.
-    async fn registered_salary_month(
+    /// The registered Salário payments, of any origin, of one employee and reference month.
+    async fn registered_salaries(
         &self,
         company_id: Uuid,
         employee_id: Uuid,
         reference_month: NaiveDate,
     ) -> Result<Vec<EmployeePayment>, RepositoryError>;
-
-    /// The same, for `first_month` and every later month.
-    async fn registered_salary_months_from(
-        &self,
-        company_id: Uuid,
-        employee_id: Uuid,
-        first_month: NaiveDate,
-    ) -> Result<Vec<EmployeePayment>, RepositoryError>;
-
-    async fn repeating_salary_lines(
-        &self,
-        company_id: Uuid,
-        employee_id: Uuid,
-    ) -> Result<Option<RepeatingSalaryLines>, RepositoryError>;
-
-    /// For each registered scheduled salary among `salary_ids`, the sum of the registered
-    /// advances of its month taken off no registered salary; absent when there is none.
-    async fn undeducted_advances(
-        &self,
-        company_id: Uuid,
-        salary_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, i64>, RepositoryError>;
 }

@@ -63,7 +63,6 @@ import {
   sacks,
 } from "../test/factories";
 import {
-  answerNote,
   renderPage,
   serveAccounts,
   serveBoardPrices,
@@ -114,7 +113,7 @@ const purchase: RegisterCase = {
   cached: purchaseKeys.detail(PURCHASE_ID),
   list: "/comercial/compras",
   another: "Registrar e adicionar outra",
-  confirmation: { flag: "confirm_over_contract", code: "allocation_over_contract", button: "Lançar assim mesmo" },
+  confirmation: { flag: "confirm_negative_balance", code: "negative_balance_unconfirmed", button: "Lançar assim" },
   refreshed: [purchaseKeys.all, titleKeys.all, contractKeys.all, stockBalanceKeys.all],
   serve: () => {
     servePartners([aPartner({ id: PRODUCER_ID, name: "João da Silva", types: ["producer"] })]);
@@ -141,7 +140,6 @@ const purchase: RegisterCase = {
     await type("Data da compra", "10/03/2026");
     await type("Hora da compra", "11:00");
     await screen.findByText(/^Lousa usada: R\$/);
-    await answerNote();
   },
   edit: () => type("Quantidade", "201"),
 };
@@ -202,14 +200,6 @@ const freight: RegisterCase = {
   edit: () => type("Valor informado pela transportadora (opcional)", "330000"),
 };
 
-async function fillEmployeePayment(kind: string) {
-  await choose("Funcionário", "José da Silva");
-  await choose("Tipo", kind);
-  await type("Valor", "250000");
-  await press("Continuar");
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Salários"));
-}
-
 const employeePayment: RegisterCase = {
   path: "/employee-payments",
   data: { data: anEmployeePayment(), salary_duplicate: null },
@@ -233,7 +223,13 @@ const employeePayment: RegisterCase = {
     serveEmployeePayments(() => []);
     serveEmploymentKind(() => "registered");
   },
-  fill: () => fillEmployeePayment("Hora extra"),
+  fill: async () => {
+    await choose("Funcionário", "José da Silva");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Tipo" })).toHaveTextContent("Salário"));
+    await type("Valor", "250000");
+    await press("Continuar");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Salários"));
+  },
   edit: () => userEvent.type(screen.getByRole("textbox", { name: "Observações (opcional)" }), "Vale"),
 };
 
@@ -356,7 +352,7 @@ describe("a payment to an employee sent again", () => {
     const info = vi.spyOn(notify, "info");
     const success = vi.spyOn(notify, "success");
     open(employeePayment.page);
-    await fillEmployeePayment("Salário");
+    await employeePayment.fill();
     await lose(world, employeePayment.submit);
     await press(employeePayment.submit);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/pagamentos-a-funcionarios"));
@@ -373,7 +369,7 @@ describe("a payment to an employee sent again", () => {
     const world = serveRegister(employeePayment.path, employeePayment.data);
     world.replay = { salary_duplicate: answered };
     open(employeePayment.page);
-    await fillEmployeePayment("Salário");
+    await employeePayment.fill();
     await lose(world, "Registrar e adicionar outro");
     await press("Registrar e adicionar outro");
     expect(await screen.findByText((text) => text.startsWith(announced))).toBeInTheDocument();
@@ -390,9 +386,8 @@ describe("a payment to an employee sent again", () => {
       employeePayment.page,
       restrictedTo("employee_payment:create", "partner:read", "category:read", "employee:read"),
     );
-    await fillEmployeePayment("Salário");
+    await employeePayment.fill();
     await press(employeePayment.submit);
-    await press("É o salário inteiro");
     await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
     expect(formAlert().textContent).toBe(ALREADY_SAVED);
     expect(info).not.toHaveBeenCalled();

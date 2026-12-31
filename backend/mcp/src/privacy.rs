@@ -1,37 +1,19 @@
-use std::collections::{HashMap, HashSet};
-use std::ops::Range;
+use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 pub const UNAVAILABLE: &str = "Este registro não está disponível para o assistente.";
 pub const EMPLOYEE_DATA: &str = "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema.";
-/// What the assistant reads over an employee's full name, CPF or CNPJ inside a text, and over the
-/// helper of a dryer's shift (AC-8c).
-const MARK: &str = "[funcionário]";
-pub const MARKED: &str = "O texto tem \"[funcionário]\", que fica no lugar de um dado que o assistente não lê. Para manter o texto original, altere este campo pela tela do sistema.";
-/// A one-word name is an ordinary word too, so a text keeps it.
-const MASKED_WORDS: usize = 2;
-const DOCUMENT_DIGITS: [usize; 2] = [11, 14];
-/// Bank statements write a CPF with 14 digits.
-const CPF_PADDING: &str = "000";
-const MAX_SEPARATOR: usize = 3;
 const RUNNING_BALANCE: &str = "balance_after";
-const EMPLOYEE_OPERATIONS: [&str; 4] = [
-    "staff_",
-    "payroll_",
-    "finance_employee_payment_",
-    "finance_repeating_salary_lines_",
-];
+const EMPLOYEE_OPERATIONS: [&str; 3] = ["staff_", "payroll_", "finance_employee_payment_"];
 const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
     ["payroll_charge_profile_list", "payroll_cost_center_list"];
 const EMPLOYEE_ACTIONS: [&str; 3] = ["staff.", "payroll.", "finance.employee_payment."];
-const EMPLOYEE_ROUTES: [&str; 7] = [
-    "/absences",
+const EMPLOYEE_ROUTES: [&str; 5] = [
     "/employees",
     "/employee-payments",
     "/payroll",
-    "/repeating-salary-lines",
     "/time-punches",
     "/time-sheets",
 ];
@@ -47,41 +29,21 @@ pub fn is_employee_operation(operation_id: &str) -> bool {
         && !WITHOUT_EMPLOYEE_DATA.contains(&operation_id)
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Employees {
     ids: HashSet<String>,
-    /// Names as words, by their first one: an employee's (`true`), or one that another partner
-    /// has too (`false`).
-    names: HashMap<String, HashSet<(Vec<String>, bool)>>,
+    names: HashSet<String>,
     documents: HashSet<String>,
     payroll: HashSet<String>,
     payroll_categories: HashSet<String>,
 }
 
-/// A combining accent or an invisible format character: part of the word it follows, and left
-/// out of the comparison.
-fn is_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{ad}'
-            | '\u{300}'..='\u{36f}'
-            | '\u{61c}'
-            | '\u{180e}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{206f}'
-            | '\u{fe00}'..='\u{fe0f}'
-            | '\u{feff}'
-            | '\u{e0000}'..='\u{e007f}'
-            | '\u{e0100}'..='\u{e01ef}'
-    )
-}
-
-fn folded(text: &str) -> String {
-    text.to_lowercase()
+fn normalized(name: &str) -> String {
+    name.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
         .chars()
-        .filter(|c| !is_invisible(*c))
         .map(|c| match c {
             'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
             'é' | 'è' | 'ê' | 'ë' => 'e',
@@ -95,34 +57,12 @@ fn folded(text: &str) -> String {
         .collect()
 }
 
-/// The words of a text, with case and accents folded, each with its place in it.
-fn words(text: &str) -> Vec<(Range<usize>, String)> {
-    let mut found: Vec<Range<usize>> = Vec::new();
-    let mut open = false;
-    for (start, c) in text.char_indices() {
-        let end = start + c.len_utf8();
-        if open && (c.is_alphanumeric() || is_invisible(c)) {
-            if let Some(word) = found.last_mut() {
-                word.end = end;
-            }
-        } else {
-            open = c.is_alphanumeric();
-            if open {
-                found.push(start..end);
-            }
-        }
-    }
-    found
-        .into_iter()
-        .map(|place| {
-            let word = folded(&text[place.clone()]);
-            (place, word)
-        })
+fn words(text: &str) -> Vec<String> {
+    normalized(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
         .collect()
-}
-
-fn as_words(name: &str) -> Vec<String> {
-    words(name).into_iter().map(|(_, word)| word).collect()
 }
 
 fn digits(text: &str) -> String {
@@ -153,24 +93,6 @@ impl Employees {
         };
         self.payroll.extend(ids(records));
         self.payroll_categories.extend(ids(categories));
-    }
-
-    /// The names of the company's other partners that hold an employee's, as
-    /// `GET /assistant/employees` gives them: a homonym is never hidden.
-    pub fn add_namesakes(&mut self, names: &[Value]) {
-        for name in names.iter().filter_map(Value::as_str) {
-            self.know(name, false);
-        }
-    }
-
-    fn know(&mut self, name: &str, employee: bool) {
-        let name = as_words(name);
-        if let Some(first) = name.first().cloned() {
-            self.names
-                .entry(first)
-                .or_default()
-                .insert((name, employee));
-        }
     }
 
     /// Whether any text at any depth of `value` holds the id of a payroll title or of one of
@@ -222,9 +144,12 @@ impl Employees {
         if let Some(id) = partner["id"].as_str() {
             self.ids.insert(canonical(id));
         }
-        if let Some(name) = partner["name"].as_str() {
-            self.know(name, true);
-        }
+        self.names.extend(
+            partner["name"]
+                .as_str()
+                .map(normalized)
+                .filter(|name| !words(name).is_empty()),
+        );
         self.documents.extend(
             partner["document"]
                 .as_str()
@@ -246,130 +171,13 @@ impl Employees {
             Value::Number(number) => number.to_string(),
             _ => return false,
         };
+        let text_words = words(&text);
         self.is_id(&text)
-            || !self.found_in(&text, 1).is_empty()
-            || self.documents.contains(&digits(&text))
-    }
-
-    /// The places of a text that hold an employee's name of at least `shortest` words, as whole
-    /// words, or CPF or CNPJ, with or without punctuation; in order of start.
-    fn found_in(&self, text: &str, shortest: usize) -> Vec<Range<usize>> {
-        let mut found = self.names_in(text, shortest);
-        for length in DOCUMENT_DIGITS {
-            found.extend(self.documents_in(text, length));
-        }
-        found.sort_by_key(|place| place.start);
-        found
-    }
-
-    /// At each word the longest known name counts, and one that another partner also has is the
-    /// partner's.
-    fn names_in(&self, text: &str, shortest: usize) -> Vec<Range<usize>> {
-        if self.names.is_empty() {
-            return Vec::new();
-        }
-        let words = words(text);
-        let mut found = Vec::new();
-        let mut at = 0;
-        while let Some((place, word)) = words.get(at) {
-            let longest = self
-                .names
-                .get(word)
-                .into_iter()
-                .flatten()
-                .filter(|(name, _)| {
-                    words
-                        .get(at..at + name.len())
-                        .is_some_and(|window| window.iter().map(|(_, word)| word).eq(name))
-                })
-                .max_by_key(|(name, employee)| (name.len(), !employee));
-            let count = longest.map_or(1, |(name, _)| name.len());
-            if count >= shortest && longest.is_some_and(|(_, employee)| *employee) {
-                found.push(place.start..words[at + count - 1].0.end);
-            }
-            at += count;
-        }
-        found
-    }
-
-    fn documents_in(&self, text: &str, length: usize) -> Vec<Range<usize>> {
-        if self.documents.is_empty() {
-            return Vec::new();
-        }
-        let places: Vec<(usize, char)> = text
-            .char_indices()
-            .filter(|(_, c)| c.is_ascii_digit())
-            .collect();
-        places
-            .windows(length)
-            .enumerate()
-            .filter(|(at, window)| {
-                let (first, last) = (window[0].0, window[length - 1].0);
-                let joined = at
-                    .checked_sub(1)
-                    .is_some_and(|at| places[at].0 + 1 == first)
-                    || places
-                        .get(at + length)
-                        .is_some_and(|(next, _)| last + 1 == *next);
-                !joined
-                    && self.is_document(&window.iter().map(|(_, digit)| digit).collect::<String>())
-                    && window.windows(2).all(|pair| {
-                        let between = &text[pair[0].0 + 1..pair[1].0];
-                        between.chars().count() <= MAX_SEPARATOR
-                            && !between.chars().any(char::is_alphanumeric)
-                    })
+            || self.names.iter().any(|employee| {
+                let name = words(employee);
+                text_words.windows(name.len()).any(|window| window == name)
             })
-            .map(|(_, window)| window[0].0..window[length - 1].0 + 1)
-            .collect()
-    }
-
-    fn is_document(&self, digits: &str) -> bool {
-        self.documents.contains(digits)
-            || digits
-                .strip_prefix(CPF_PADDING)
-                .is_some_and(|cpf| self.documents.contains(cpf))
-    }
-
-    /// `text` with `MARK` over what identifies an employee.
-    pub fn masked(&self, text: &str) -> String {
-        let mut masked = String::with_capacity(text.len());
-        let mut shown_to = 0;
-        for place in self.found_in(text, MASKED_WORDS) {
-            if place.start >= shown_to {
-                masked.push_str(&text[shown_to..place.start]);
-                masked.push_str(MARK);
-            }
-            shown_to = shown_to.max(place.end);
-        }
-        masked.push_str(&text[shown_to..]);
-        masked
-    }
-
-    /// Masks every text of `value`, at any depth.
-    pub fn mask(&self, value: &mut Value) {
-        match value {
-            Value::Object(fields) => fields.values_mut().for_each(|field| self.mask(field)),
-            Value::Array(items) => items.iter_mut().for_each(|item| self.mask(item)),
-            Value::String(text) => *text = self.masked(text),
-            _ => {}
-        }
-    }
-
-    /// What the assistant typed is no news to it: a preview shows it as it will be saved.
-    fn forget_typed(&mut self, typed: &Value) {
-        match typed {
-            Value::Object(fields) => fields.values().for_each(|field| self.forget_typed(field)),
-            Value::Array(items) => items.iter().for_each(|item| self.forget_typed(item)),
-            Value::String(text) => {
-                for place in self.found_in(text, MASKED_WORDS) {
-                    let found = &text[place];
-                    self.know(found, false);
-                    self.documents
-                        .retain(|document| !digits(found).ends_with(document));
-                }
-            }
-            _ => {}
-        }
+            || self.documents.contains(&digits(&text))
     }
 
     fn is_id(&self, text: &str) -> bool {
@@ -415,11 +223,7 @@ impl Employees {
     }
 
     fn is_named(&self, text: &str) -> bool {
-        let name = as_words(text);
-        let Some(known) = name.first().and_then(|first| self.names.get(first)) else {
-            return false;
-        };
-        known.contains(&(name.clone(), true)) && !known.contains(&(name, false))
+        self.names.contains(&normalized(text))
     }
 
     fn hides(&self, key: &str, value: &Value) -> bool {
@@ -470,34 +274,6 @@ pub fn filter_employees(
     body: &mut Value,
     employees: &Employees,
 ) -> Result<(), &'static str> {
-    mask_helpers(body);
-    drop_employees(operation_id, body, employees)?;
-    employees.mask(body);
-    Ok(())
-}
-
-/// Who helped in a dryer's shift is an employee typed by hand, in any spelling.
-fn mask_helpers(value: &mut Value) {
-    match value {
-        Value::Object(fields) => {
-            for (key, field) in fields.iter_mut() {
-                if key == "helper_name" && field.is_string() {
-                    *field = MARK.into();
-                } else {
-                    mask_helpers(field);
-                }
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(mask_helpers),
-        _ => {}
-    }
-}
-
-fn drop_employees(
-    operation_id: &str,
-    body: &mut Value,
-    employees: &Employees,
-) -> Result<(), &'static str> {
     if is_employee_operation(operation_id) {
         return Err(EMPLOYEE_DATA);
     }
@@ -541,7 +317,6 @@ fn drop_employees(
     if employees.names_payroll(body) {
         return Err(UNAVAILABLE);
     }
-    hide_former_member_names(body);
     if operation_id == "tasks_task_people" {
         drop_employee_items(body);
     } else if operation_id.starts_with("tasks_") {
@@ -558,52 +333,21 @@ fn drop_employees(
             }
         }
         "party_partner_get" if is_employee(&body["data"]) => return Err(UNAVAILABLE),
-        "party_member_get" => drop_fields(body, |key| matches!(key, "email" | "phone")),
         _ => {}
     }
     Ok(())
 }
 
-/// A preview shown in any scope: refused when the employee filter would drop something of it or
-/// when any of its texts holds an employee's id (AC-8c: a write whose target or partner is an
-/// employee is refused before any preview). A name inside a text refuses nothing: it is masked,
-/// unless the assistant typed it in the write.
-pub fn check_preview(shown: &mut Value, employees: &Employees) -> Result<(), &'static str> {
+/// A preview shown in any scope: refused when the employee filter would change it or when any
+/// of its texts holds an employee's id (AC-8c: a write whose target or partner is an employee is
+/// refused before any preview).
+pub fn check_preview(shown: &Value, employees: &Employees) -> Result<(), &'static str> {
     let mut filtered = shown.clone();
-    drop_employees("", &mut filtered, employees)?;
-    if filtered != *shown || employees.referenced_in(shown) || employees.names_payroll(shown) {
+    filter_employees("", &mut filtered, employees)?;
+    if &filtered != shown || employees.referenced_in(shown) || employees.names_payroll(shown) {
         return Err(UNAVAILABLE);
     }
-    let mut unknown = employees.clone();
-    for entry in shown["items"].as_array().into_iter().flatten() {
-        unknown.forget_typed(&entry["after"]);
-    }
-    unknown.mask(shown);
     Ok(())
-}
-
-/// Whether a text sent by the assistant carries `MARK`, at any depth, in any case or spacing or
-/// escaped as Markdown: saving it would erase what the mark covers.
-pub fn carries_mark(value: &Value) -> bool {
-    match value {
-        Value::Object(fields) => fields.values().any(carries_mark),
-        Value::Array(items) => items.iter().any(carries_mark),
-        Value::String(text) => folded(text)
-            .chars()
-            .filter(|c| !c.is_whitespace() && *c != '\\')
-            .collect::<String>()
-            .contains(&folded(MARK)),
-        _ => false,
-    }
-}
-
-/// Whether a write replaces a text of the record with `MARK` among other words: what the mark
-/// covers would be lost unseen. A field that is only the mark is replaced as asked.
-pub fn replaces_mark(body: &Value, current: &Value) -> bool {
-    body.as_object()
-        .into_iter()
-        .flatten()
-        .any(|(key, _)| current[key] != MARK && carries_mark(&current[key]))
 }
 
 /// A payroll title (an employee's pay, or a title of a payroll category; finance's
@@ -668,11 +412,6 @@ pub fn apply(
     employees: &Employees,
 ) -> Result<(), &'static str> {
     filter_employees(operation_id, body, employees)?;
-    minimize(operation_id, body)
-}
-
-/// What a connection without the full access never sees, besides the employees.
-pub fn minimize(operation_id: &str, body: &mut Value) -> Result<(), &'static str> {
     drop_fields(body, is_payment_account);
     if let Some(data) = body.get_mut("data") {
         drop_phone_labels(data);
@@ -718,23 +457,6 @@ fn drop_employee_items(body: &mut Value) {
             item.as_object()
                 .is_none_or(|item| !is_hidden_employee(item))
         });
-    }
-}
-
-/// Every person answered with `member: false`, at any depth, keeps the id and has a `null` name.
-/// Runs in every operation, since a write's answer is filtered without its operation id.
-fn hide_former_member_names(value: &mut Value) {
-    match value {
-        Value::Object(fields) => {
-            if fields.get("member") == Some(&Value::Bool(false))
-                && let Some(name) = fields.get_mut("name")
-            {
-                *name = Value::Null;
-            }
-            fields.values_mut().for_each(hide_former_member_names);
-        }
-        Value::Array(items) => items.iter_mut().for_each(hide_former_member_names),
-        _ => {}
     }
 }
 
@@ -1026,29 +748,6 @@ mod tests {
     }
 
     #[test]
-    fn a_former_member_has_no_name_in_a_read_nor_in_a_write_answer_in_any_scope() {
-        let former = "0192f0aa-0000-7000-8000-00000000eeee";
-        let ana = json!({ "user_id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana",
-            "member": true });
-        let person = |name: Value| {
-            json!({ "kind": "member", "id": former, "user_id": former, "name": name,
-                "member": false, "access": false, "status": "removed" })
-        };
-        let body = |name: Value| {
-            json!({ "data": { "number": 7, "requester": ana.clone(),
-                "responsibles": [person(name.clone())],
-                "observations": [{ "author": { "user_id": former, "name": name, "member": false } }] } })
-        };
-        for operation_id in ["tasks_task_get", ""] {
-            for filter in [apply, full] {
-                let mut answer = body(json!("Beto da Conta"));
-                filter(operation_id, &mut answer, &with_the_employee()).unwrap();
-                assert_eq!(answer, body(Value::Null), "{operation_id}");
-            }
-        }
-    }
-
-    #[test]
     fn a_full_scope_hides_the_employee_responsible_too() {
         let mut task = json!({ "data": { "number": 12, "caller_is_responsible": true,
             "responsibles": [employee_responsible()] } });
@@ -1196,11 +895,9 @@ mod tests {
             "staff_time_punch_list",
             "staff_time_sheet_get",
             "staff_time_sheet_day",
-            "staff_time_sheet_notices",
             "payroll_run_get",
             "payroll_charges_get",
             "finance_employee_payment_list",
-            "finance_repeating_salary_lines_get",
         ] {
             assert!(is_employee_operation(id), "{id}");
             let mut body = json!({ "data": [] });
@@ -1240,7 +937,6 @@ mod tests {
             { "id": "r3", "route": "/employees/{id}", "params": {} },
             { "id": "r4", "route": "/partners/{id}", "params": { "id": "e1" } },
             { "id": "r5", "route": "/employeesx", "params": {} },
-            { "id": "r6", "route": "/absences/{id}", "params": {} },
         ] });
         full("audit_request_record_list", &mut requests, &employees()).unwrap();
         let kept: Vec<&str> = requests["data"]
@@ -1264,171 +960,14 @@ mod tests {
         let by_name = json!({ "items": [{ "after": { "partner_name": "José da Silva" } }] });
         let clean = json!({ "summary": ["Cadastrar parceiro (1)"], "items": [
             { "lines": ["Empresa: Fazenda"], "after": { "name": "Produtor Silva" } } ] });
-        for mut preview in [in_a_line, by_id, by_name] {
+        for preview in [in_a_line, by_id, by_name] {
             assert_eq!(
-                check_preview(&mut preview, &employees()),
+                check_preview(&preview, &employees()),
                 Err(UNAVAILABLE),
                 "{preview}"
             );
         }
-        let mut shown = clean.clone();
-        assert_eq!(check_preview(&mut shown, &employees()), Ok(()));
-        assert_eq!(shown, clean);
-    }
-
-    #[test]
-    fn a_preview_hides_the_names_it_read_and_keeps_those_typed_in_the_write() {
-        let mut employees = employees();
-        employees.add(&[json!({ "id": "e2", "name": "Ana Souza", "document": "52998224725" })]);
-        let typed = "Vale de Ana Souza, CPF 529.982.247-25";
-        let item = |before: &str| {
-            json!({ "lines": [format!("Descrição: {before} → {typed}")],
-                "before": { "description": before }, "after": { "description": typed } })
-        };
-        let mut shown = json!({ "items": [item("Vale de José da Silva")] });
-        assert_eq!(check_preview(&mut shown, &employees), Ok(()));
-        assert_eq!(shown["items"], json!([item("Vale de [funcionário]")]));
-    }
-
-    #[test]
-    fn a_write_that_sends_the_mark_or_replaces_a_text_that_has_it_is_found() {
-        for text in [
-            "Vale de [funcionário]",
-            "\\[Funcionario\\]",
-            "[ FUNCIONÁRIO ]",
-        ] {
-            assert!(
-                carries_mark(&json!({ "items": [{ "notes": text }] })),
-                "{text}"
-            );
-        }
-        assert!(!carries_mark(&json!("Vale do funcionário")));
-        let current =
-            json!({ "notes": "[funcionário] avisou", "helper_name": MARK, "title": "Frete" });
-        assert!(replaces_mark(&json!({ "notes": "Avisou" }), &current));
-        assert!(!replaces_mark(
-            &json!({ "helper_name": "Maria", "title": "Outro" }),
-            &current
-        ));
-    }
-
-    #[test]
-    fn a_text_keeps_its_words_without_the_employees_name_or_document_in_every_scope() {
-        for filter in [apply, full] {
-            let mut body = json!({ "data": {
-                "description": "Reembolso do jose DA silva (safra 25/26)",
-                "notes": "CPF 111.444.777-35; PIX 00011144477735.",
-                "original_name": "NF_José_da_Silva.pdf",
-                "comments": [{ "text": "Falar com José  da Silva, amanhã" }],
-                "before": { "reason": "José da Silva avisou" },
-                "amount": 11144477735_u64,
-            } });
-            filter("tasks_task_get", &mut body, &employees()).unwrap();
-            assert_eq!(
-                body["data"],
-                json!({
-                    "description": "Reembolso do [funcionário] (safra 25/26)",
-                    "notes": "CPF [funcionário]; PIX [funcionário].",
-                    "original_name": "NF_[funcionário].pdf",
-                    "comments": [{ "text": "Falar com [funcionário], amanhã" }],
-                    "before": { "reason": "[funcionário] avisou" },
-                    "amount": 11144477735_u64,
-                })
-            );
-        }
-    }
-
-    #[test]
-    fn case_accents_punctuation_and_invisible_characters_do_not_hide_a_name_or_a_document() {
-        for (text, expected) in [
-            ("Jose\u{301} DA Silva!", "[funcionário]!"),
-            (
-                "\u{2068}José\u{2069} da\nSil\u{200b}va.",
-                "\u{2068}[funcionário].",
-            ),
-            (
-                "José-da-Silva, José da Silva",
-                "[funcionário], [funcionário]",
-            ),
-            ("CPF:11144477735", "CPF:[funcionário]"),
-            ("000.111.444.777 - 35 e 10", "[funcionário] e 10"),
-        ] {
-            assert_eq!(employees().masked(text), expected, "{text:?}");
-        }
-    }
-
-    #[test]
-    fn a_longer_word_or_number_and_a_one_word_name_stay_in_a_text() {
-        let mut employees = employees();
-        employees.add(&[json!({ "id": "e2", "name": "Ana", "document": null })]);
-        for text in [
-            "José da Silvana",
-            "Joséda Silva",
-            "José Silva",
-            "Ana e Mariana",
-            "111444777350",
-            "911144477735",
-            "",
-        ] {
-            assert_eq!(employees.masked(text), text);
-        }
-    }
-
-    #[test]
-    fn a_name_that_another_partner_also_has_is_never_hidden() {
-        let search = |text: &str| Map::from_iter([("q".to_owned(), json!(text))]);
-        let mut employees = employees();
-        employees.add_namesakes(&[json!("José da Silva Filho")]);
-        assert_eq!(
-            employees.masked("José da Silva Filho e José da Silva"),
-            "José da Silva Filho e [funcionário]"
-        );
-        assert!(!employees.mentioned_in(&search("jose da silva filho")));
-        assert!(employees.mentioned_in(&search("José da Silva")));
-
-        employees.add_namesakes(&[json!("JOSE DA SILVA")]);
-        let mut body = json!({ "data": [
-            { "id": "t1", "description": "Milho de José da Silva", "partner_id": "p1",
-              "partner_name": "José da Silva" },
-            { "id": "t2", "partner_id": "e1", "partner_name": "José da Silva" },
-        ] });
-        full("finance_title_list", &mut body, &employees).unwrap();
-        assert_eq!(
-            body["data"],
-            json!([
-                { "id": "t1", "description": "Milho de José da Silva", "partner_id": "p1",
-                  "partner_name": "José da Silva" },
-                { "id": "t2" },
-            ])
-        );
-        assert!(!employees.mentioned_in(&search("José da Silva")));
-    }
-
-    #[test]
-    fn the_helper_of_a_dryers_shift_is_hidden_in_every_scope() {
-        for filter in [apply, full] {
-            let list = |helper: &str| {
-                json!({ "data": [
-                    { "id": "s1", "operator_name": "Maria", "helper_name": helper },
-                    { "id": "s2", "operator_name": "Maria", "helper_name": null },
-                    { "id": "c1", "before": { "helper_name": helper } },
-                ] })
-            };
-            let mut body = list("Zé da moega");
-            filter("drying_shift_list", &mut body, &Employees::default()).unwrap();
-            assert_eq!(body, list("[funcionário]"));
-        }
-    }
-
-    #[test]
-    fn a_member_comes_without_email_and_phone() {
-        let mut body = json!({ "data": { "id": "m1", "name": "Maria", "role": "member",
-            "email": "maria@example.com", "phone": "+5514988887777" } });
-        full("party_member_get", &mut body, &employees()).unwrap();
-        assert_eq!(
-            body["data"],
-            json!({ "id": "m1", "name": "Maria", "role": "member" })
-        );
+        assert_eq!(check_preview(&clean, &employees()), Ok(()));
     }
 
     #[test]
@@ -1598,11 +1137,9 @@ mod tests {
             "staff_time_punch_add",
             "staff_time_sheet_get",
             "staff_time_sheet_day",
-            "staff_time_sheet_notices",
             "payroll_run_get",
             "payroll_charges_get",
             "finance_employee_payment_list",
-            "finance_repeating_salary_lines_get",
         ] {
             assert!(is_employee_operation(id), "{id}");
         }
@@ -1825,8 +1362,8 @@ mod tests {
 
     #[test]
     fn a_preview_holding_a_running_balance_is_refused() {
-        let mut shown = json!({ "items": [{ "detail": { "balance_after": 1 } }] });
-        assert_eq!(check_preview(&mut shown, &employees()), Err(UNAVAILABLE));
+        let shown = json!({ "items": [{ "detail": { "balance_after": 1 } }] });
+        assert_eq!(check_preview(&shown, &employees()), Err(UNAVAILABLE));
     }
 
     #[test]

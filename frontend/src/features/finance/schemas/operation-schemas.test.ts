@@ -5,10 +5,8 @@ import { INSTALLMENT_MESSAGES } from "./installments-schema";
 import {
   EMPTY_PRICE,
   WITHOUT_HARVEST,
-  aboveContractOf,
   pricePerSackOf,
   purchaseFormSchema,
-  purchaseGrossOf,
   purchasePriceSchema,
   purchaseValueOf,
   type PurchaseFormInput,
@@ -29,8 +27,6 @@ function input(overrides: Partial<PurchaseFormInput> = {}): PurchaseFormInput {
     unit: "sc",
     date: TODAY,
     time: "11:00",
-    producerNote: "here",
-    noWithholdingConfirmed: false,
     pricing: "spot",
     boardPrice: "bp1",
     boardPricePrice: 12_000,
@@ -38,8 +34,6 @@ function input(overrides: Partial<PurchaseFormInput> = {}): PurchaseFormInput {
     payment: "single",
     installments: [{ due_on: TODAY, amount: null }],
     withholdings: null,
-    usualTaxes: [],
-    withholdingReason: "",
     ...overrides,
   };
 }
@@ -68,7 +62,7 @@ describe("purchaseFormSchema", () => {
       date: "A data não pode ser no futuro.",
     });
     expect(issues(schema.safeParse(input({ boardPrice: null, premium: null })))).toEqual({
-      boardPrice: "Lance a lousa ou digite o preço.",
+      boardPrice: "Lance a lousa ou mude a data ou a hora.",
       premium: "Informe o adicional. Use R$ 0,00 se não houver.",
     });
     expect(issues(schema.safeParse(input({ pricing: "contract", contract: null })))).toEqual({
@@ -76,7 +70,7 @@ describe("purchaseFormSchema", () => {
     });
     expect(
       issues(schema.safeParse(input({ pricing: "contract", contract: CONTRACT_ID, contractPricing: "to_be_fixed", boardPrice: null }))),
-    ).toEqual({ boardPrice: "Lance a lousa ou digite o preço." });
+    ).toEqual({ boardPrice: "Lance a lousa ou mude a data ou a hora." });
   });
 
   it("asks for the time and refuses an invalid or a future one", () => {
@@ -118,7 +112,6 @@ describe("purchaseFormSchema", () => {
     const result = schema.safeParse(input());
     expect(result.data).toEqual({
       producer_id: PRODUCER_ID,
-      producer_note: "with_note",
       product_id: SOY_ID,
       harvest_id: HARVEST_ID,
       quantity: sacks(200),
@@ -141,7 +134,6 @@ describe("purchaseFormSchema", () => {
     const later = schema.safeParse(input({ pricing: "later", harvest: WITHOUT_HARVEST, boardPrice: null }));
     expect(later.data).toEqual({
       producer_id: PRODUCER_ID,
-      producer_note: "with_note",
       product_id: SOY_ID,
       harvest_id: null,
       quantity: sacks(200),
@@ -179,140 +171,22 @@ describe("purchaseFormSchema", () => {
   });
 });
 
-describe("a purchase above a fixed-price contract", () => {
-  const fixed = {
-    pricing: "contract" as const,
-    contract: CONTRACT_ID,
-    contractPricing: "fixed" as const,
-    contractPrice: 11_000,
-    boardPrice: null,
-    boardPricePrice: null,
-    quantity: sacks(400),
-  };
-  const leaving = (remaining: number | null) => purchaseFormSchema(() => NOW, null, () => remaining);
-
-  it("sends the typed price with the grams that pass what is left", () => {
-    expect(leaving(sacks(300)).safeParse(input({ ...fixed, price: 12_000 })).data).toMatchObject({
-      contract: { contract_id: CONTRACT_ID },
-      price_per_sack: 12_000,
-      over_contract_quantity: sacks(100),
-    });
-    expect(leaving(0).safeParse(input({ ...fixed, price: 12_000 })).data?.over_contract_quantity).toBe(sacks(400));
-  });
-
-  it.each([
-    ["no price was typed", sacks(300), undefined],
-    ["the price is the contract's", sacks(300), 11_000],
-    ["everything fits in the contract", sacks(400), 12_000],
-    ["everything fits and the price was erased", sacks(400), null],
-    ["what is left is not known", null, 12_000],
-  ])("sends one price when %s", (_case, remaining, price) => {
-    const { data } = leaving(remaining).safeParse(input({ ...fixed, price }));
-    expect(data?.contract).toEqual({ contract_id: CONTRACT_ID });
-    expect(data?.price_per_sack).toBeUndefined();
-    expect(data?.over_contract_quantity).toBeUndefined();
-  });
-
-  it("asks for the price of the sacks above when it is erased or zero", () => {
-    const erased = leaving(sacks(300)).safeParse(input({ ...fixed, price: null }));
-    expect(issues(erased)).toEqual({ price: "Informe o preço por saca." });
-    const zero = leaving(sacks(300)).safeParse(input({ ...fixed, price: 0 }));
-    expect(issues(zero)).toEqual({ price: "Informe o preço por saca." });
-  });
-
-  it("closes the parcelas on the sum of the two parts", () => {
-    const split = (amount: number) =>
-      leaving(sacks(300)).safeParse(
-        input({ ...fixed, price: 12_000, payment: "installments", installments: [{ due_on: "2026-04-10", amount }] }),
-      );
-    expect(split(4_500_000).success).toBe(true);
-    expect(issues(split(4_400_000))).toEqual({ "installments.root": INSTALLMENT_MESSAGES.sum(4_500_000) });
-  });
-
-  it("rounds each part alone, as the backend does", () => {
-    const half = { ...input({ ...fixed, contractPrice: 11_001, price: 12_001 }), above: sacks(0.5) };
-    expect(purchaseGrossOf(half, sacks(1))).toBe(5_501 + 6_001);
-  });
-
-  it("never finds sacks above another kind of price", () => {
-    const quantity = sacks(400);
-    expect(aboveContractOf({ pricing: "contract", contractPricing: "to_be_fixed" }, quantity, 0)).toBe(0);
-    expect(aboveContractOf({ pricing: "spot", contractPricing: null }, quantity, 0)).toBe(0);
-  });
-});
-
-describe("a quantity that reads as the producer's balance", () => {
-  const contract = {
-    pricing: "contract" as const,
-    contract: CONTRACT_ID,
-    contractPricing: "fixed" as const,
-    contractPrice: 11_000,
-    boardPrice: null,
-  };
-
-  function sent(
-    quantity: number,
-    available: number | null,
-    overrides: Partial<PurchaseFormInput> = {},
-    remaining: number | null = null,
-  ) {
-    const schema = purchaseFormSchema(() => NOW, null, () => remaining, () => available);
-    return schema.safeParse(input({ quantity, ...overrides })).data?.quantity;
-  }
-
-  it("sends the whole balance, whether the figure was rounded up or down", () => {
-    expect(sent(33_442_800, 33_442_500)).toBe(33_442_500);
-    expect(sent(33_442_200, 33_442_300)).toBe(33_442_300);
-    expect(sent(33_442_200, 33_442_300, contract, 33_442_300)).toBe(33_442_300);
-  });
-
-  it("sends what was typed in every other case", () => {
-    expect(sent(33_443_400, 33_442_500)).toBe(33_443_400);
-    expect(sent(33_442_800, 33_442_500, { unit: "kg" })).toBe(33_442_800);
-    expect(sent(33_442_800, null)).toBe(33_442_800);
-    expect(sent(100, 0)).toBe(100);
-  });
-
-  it("doesn't pass what is left of the contract by some grams", () => {
-    expect(sent(33_442_200, 33_442_300, contract, 33_442_200)).toBe(33_442_200);
-  });
-});
-
 describe("purchasePriceSchema", () => {
-  const schema = purchasePriceSchema(sacks(400), () => sacks(300));
-
-  it("sends the price of the sacks above the contract with their grams", () => {
-    const fixed = { ...EMPTY_PRICE, pricing: "contract", contract: CONTRACT_ID, contractPricing: "fixed", contractPrice: 11_000 };
-    expect(schema.safeParse({ ...fixed, price: 12_000 }).data).toEqual({
-      contract: { contract_id: CONTRACT_ID },
-      price_per_sack: 12_000,
-      over_contract_quantity: sacks(100),
-    });
-  });
-
   it("sends one of the two prices", () => {
     expect(
-      schema.safeParse({ ...EMPTY_PRICE, pricing: "spot", boardPrice: "bp1", boardPricePrice: 12_000 }).data,
+      purchasePriceSchema.safeParse({ ...EMPTY_PRICE, pricing: "spot", boardPrice: "bp1", boardPricePrice: 12_000 }).data,
     ).toEqual({ spot_price: { board_price_id: "bp1", premium: 0 } });
     expect(
-      schema.safeParse({ ...EMPTY_PRICE, pricing: "contract", contract: CONTRACT_ID, contractPricing: "fixed" }).data,
+      purchasePriceSchema.safeParse({ ...EMPTY_PRICE, pricing: "contract", contract: CONTRACT_ID, contractPricing: "fixed" })
+        .data,
     ).toEqual({ contract: { contract_id: CONTRACT_ID } });
-    expect(issues(schema.safeParse({ ...EMPTY_PRICE, pricing: "spot" }))).toEqual({
+    expect(issues(purchasePriceSchema.safeParse({ ...EMPTY_PRICE, pricing: "spot" }))).toEqual({
       boardPrice: "Escolha a lousa.",
     });
   });
 });
 
 describe("salePriceSchema", () => {
-  it("sends a typed due date only when it is not the sale's date, and never before it", () => {
-    const typed = { buyer: "b1", mode: "typed" as const, price: 5_800, contract: null, soldOn: "2026-03-11" };
-    expect(salePriceSchema.safeParse({ ...typed, due: "2026-03-11" }).data).toEqual({ buyer_id: "b1", price_per_sack: 5_800 });
-    expect(salePriceSchema.safeParse({ ...typed, due: "2026-04-10" }).data?.due_on).toBe("2026-04-10");
-    expect(issues(salePriceSchema.safeParse({ ...typed, due: "2026-03-10" }))).toEqual({
-      due: "O vencimento não pode ser antes da data da venda.",
-    });
-  });
-
   it("validates the buyer and the price", () => {
     expect(issues(salePriceSchema.safeParse({ buyer: null, mode: "typed", price: null, contract: null }))).toEqual({
       buyer: "Escolha o comprador.",

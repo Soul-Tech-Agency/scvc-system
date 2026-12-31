@@ -26,9 +26,6 @@ export const operationKeys = {
   all: ["fiscal-operations"] as const,
   recent: (kind: InvoiceOperation) => [...operationKeys.all, kind, "recent"] as const,
   detail: (kind: InvoiceOperation, id: string) => [...operationKeys.all, kind, "detail", id] as const,
-  tickets: (direction: string, partnerId: string | null, search: string) =>
-    [...operationKeys.all, "tickets", direction, partnerId, search] as const,
-  ofTicket: (ticketId: string) => [...operationKeys.all, "sale", "ticket", ticketId] as const,
 };
 
 function partnerText(name: string | null | undefined): string {
@@ -37,16 +34,6 @@ function partnerText(name: string | null | undefined): string {
 
 function productText(prefix: string, product: string | null | undefined): string {
   return product ? `${prefix} de ${product}` : prefix;
-}
-
-const UNDONE: Readonly<Record<string, string>> = { canceled: " · Cancelada", reverted: " · Desfeita" };
-
-export function undoneText(status: string): string {
-  return UNDONE[status] ?? "";
-}
-
-function stands({ status }: { status: string }): boolean {
-  return undoneText(status) === "";
 }
 
 function describe(date: string, value: number | null | undefined): string {
@@ -60,18 +47,13 @@ function option(id: string, label: string, date: string, value: number | null | 
 }
 
 export function saleOption(sale: Sale): OperationOption {
-  return option(
-    sale.id,
-    `${productText("Venda", sale.product_name)}${partnerText(sale.buyer_name)}${undoneText(sale.status)}`,
-    sale.sold_on,
-    sale.value,
-  );
+  return option(sale.id, `${productText("Venda", sale.product_name)}${partnerText(sale.buyer_name)}`, sale.sold_on, sale.value);
 }
 
 export function purchaseOption(purchase: Purchase): OperationOption {
   return option(
     purchase.id,
-    `${productText("Compra", purchase.product_name)}${partnerText(purchase.producer_name)}${undoneText(purchase.status)}`,
+    `${productText("Compra", purchase.product_name)}${partnerText(purchase.producer_name)}`,
     purchase.purchased_on,
     purchase.value,
   );
@@ -80,7 +62,7 @@ export function purchaseOption(purchase: Purchase): OperationOption {
 export function inputPurchaseOption(purchase: InputPurchase): OperationOption {
   return option(
     purchase.id,
-    `Compra de insumos${partnerText(purchase.supplier_name)}${undoneText(purchase.status)}`,
+    `Compra de insumos${partnerText(purchase.supplier_name)}`,
     purchase.purchased_on,
     purchase.total,
   );
@@ -104,11 +86,11 @@ export async function fetchRecentOperations(
   const init = { params: { query: RECENT }, signal };
   switch (kind) {
     case "sale":
-      return dataOf(await api.GET("/sales", init)).data.filter(stands).map(saleOption);
+      return dataOf(await api.GET("/sales", init)).data.map(saleOption);
     case "purchase":
-      return dataOf(await api.GET("/purchases", init)).data.filter(stands).map(purchaseOption);
+      return dataOf(await api.GET("/purchases", init)).data.map(purchaseOption);
     case "input_purchase":
-      return dataOf(await api.GET("/input-purchases", init)).data.filter(stands).map(inputPurchaseOption);
+      return dataOf(await api.GET("/input-purchases", init)).data.map(inputPurchaseOption);
     case "freight":
       return dataOf(await api.GET("/freights", init)).data.map(freightOption);
   }

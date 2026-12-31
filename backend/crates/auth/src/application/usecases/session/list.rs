@@ -74,7 +74,6 @@ pub(crate) mod tests {
             id: session.id(),
             user_id,
             token_hash: session.token_hash().clone(),
-            device_hash: None,
             ip: None,
             user_agent: None,
             created_at,

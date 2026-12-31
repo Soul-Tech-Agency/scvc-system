@@ -28,7 +28,7 @@ Constraints: the scale automation authenticates with an integration key of the c
 - **Isolation, in this order:**
   1. The scale is checked first by `(company_id of the key, scale_id)`, not removed. A scale of another company, a scale that does not exist, and a removed scale all get the **same** 404 `not_found` (same body and headers, and no lookup of the ticket), so the answer never tells whether another company's scale exists.
   2. Only then is the ticket looked up by `(company_id, scale_id, external_id)`. Never by `external_id` alone, and never by `scale_id` without `company_id`.
-- **Who can:** owner or `ticket:create`, the same permission the import uses. No new permission: the caller is the same automation, and a key that can already overwrite a ticket's data through the import gains nothing more by raising an alert. QA [Security] reviews this reuse. If a separate permission is wanted later, it is an additive change to the catalog. *(Amended 2026-12-31: a person who isn't an owner also needs `manual_ticket:manage`, as in the import, because "returned" lets a held ticket enter the stock.)*
+- **Who can:** owner or `ticket:create`, the same permission the import uses. No new permission: the caller is the same automation, and a key that can already overwrite a ticket's data through the import gains nothing more by raising an alert. QA [Security] reviews this reuse. If a separate permission is wanted later, it is an additive change to the catalog.
 - **Body:**
   ```json
   { "present": false, "observed_at": "2026-10-29T14:20:05-03:00", "removed_at_scale_at": "2026-10-29T14:18:40-03:00" }
@@ -376,7 +376,7 @@ The user's rule: a **weight** change with nothing linked is redone automatically
 
 #### R4. A ticket deleted and redone at the scale
 
-Delta 1 did not pair them; this revision adds it. *(Amended by the user 2026-12-29, BAL-41: the system neither pairs nor suggests anymore, and `scale_redo_candidates[]` (§R15) left the API. The pairing by hand of §R6 and the pairs already stored stay.)*
+Delta 1 did not pair them; this revision adds it.
 
 - **What the scale tells.** A redo is an `EXCLUSÃO` row for the old `Id` and a new `Id` with its own `ATUALIZAÇÃO` rows. The log does not link them. Whether the new ticket keeps the old `Codigo` (the number given to the producer) is unknown: export I below answers it.
 - **Recognition (server, no new app data).** When a removal episode opens, and again for 48 hours after it, `weighing` looks for a candidate. The candidate is a ticket of the same scale and direction, not removed, received in the 48 hours around `removed_at_scale_at` (or `detected_at`), with the same `Producer` alias and product alias. Each extra match is recorded as a reason in `matched_on`: the same `scale_code`, the same `tractor_plate`, a `first_weighing_at` within 24 hours.
@@ -724,7 +724,7 @@ Each link is `{ kind, reference, record_id, detail }`:
 - `paired_at`: when it was suggested or confirmed;
 - `confirmed_by`: `{ kind: "system" | "user", user_id, name }`.
 
-*(Ended with BAL-41, 2026-12-29.)* `GET /tickets/{id}` also answers `scale_redo_candidates[]` for an old ticket with several candidates, each `{ ticket_id, scale_code, difference_kg }`, computed live.
+`GET /tickets/{id}` also answers `scale_redo_candidates[]` for an old ticket with several candidates, each `{ ticket_id, scale_code, difference_kg }`, computed live.
 
 **`corrections[]`** each gain:
 - `changes`: `[{ field, before, after }]` as in `scale_change`; `null` for rows written before §R7;

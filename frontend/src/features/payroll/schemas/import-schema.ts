@@ -22,7 +22,7 @@ export const IMPORT_MESSAGES = {
   unreadable: "Não foi possível ler o arquivo. Confira se ele abre no Excel.",
   totals: "Informe os três totais do contador.",
   reason: "Informe o motivo da correção.",
-  reasonLong: "Use no máximo 10.000 caracteres.",
+  reasonLong: "Use no máximo 500 caracteres.",
 };
 
 export const importFileSchema = z
@@ -55,7 +55,7 @@ export const importFileSchema = z
 export type ImportFileInput = z.input<typeof importFileSchema>;
 export type ImportFileValues = z.output<typeof importFileSchema>;
 
-export const IMPORT_REASON_MAX = 10_000;
+export const IMPORT_REASON_MAX = 500;
 
 export function reportedTotalsSchema({ correcting }: { correcting: boolean }) {
   return z.object({

@@ -122,7 +122,7 @@ Measured on `build/first-round` with mocks (report `inbox/reports/design-filters
 |---|---|---|
 | Contratos | 1280 px: "Mais filtros" alone on line 2 (bar 88 px); filtered: "Limpar filtros" alone on a line, chips on a 3rd (128 px); phone filtered: 372 px of 800 | shared fixes only; the "Totais dos contratos" block is **collapsed to one 44 px line with "Ver totais"** (user decision 2026-11-05, Q2 c; `contracts-totals.md` "Collapsed by default"); the table starts right under the bar and chips |
 | Tarefas | 1280 px: "Mais filtros" alone on line 2; "Responsável" combobox 224 px with a different trigger look | shared fixes only |
-| Tickets | desktop fine (1 line) | shared fixes only |
+| Tickets | desktop fine (1 line); the "Tickets que precisam de você" alert is above the bar, correct | shared fixes only |
 | Compras / Vendas / Retiradas | 1 line at every desktop width; period trigger bold, comboboxes another look | shared fixes only |
 | Auditoria (alterações) | 768 px: wraps to 2 lines | shared fixes only |
 | Movimentos, Lançamentos, Parceiros | 1 line from 768 px | shared fixes only |

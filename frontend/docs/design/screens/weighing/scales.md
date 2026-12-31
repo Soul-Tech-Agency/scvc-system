@@ -8,7 +8,7 @@ Rules: `backend/crates/weighing/docs/scales-and-import.md` (Scale, Import, Useca
 
 See the company's scales and open, remove, or register one. A scale is a physical scale with its own automation next to it: the automation reads the scale and sends each finished ticket to the system, naming the scale it reads. Each scale has its own registry of producers, products, and discounts, so the same code can mean different things in two scales.
 
-Each scale also has a **responsible**: the member who looks after its tickets; the tickets waiting for links show in the bell, and no message is sent. The list shows who that is, so the owner can see at a glance that every scale has someone watching it. It also shows **when the scale's last ticket arrived**, so the owner sees that an automation is alive (a scale that stopped sending would otherwise look like a quiet day).
+Each scale also has a **responsible**: the member who is warned by WhatsApp when tickets stay more than 24 hours without reaching the stock. The list shows who that is, so the owner can see at a glance that every scale has someone watching it. It also shows **when the scale's last ticket arrived**, so the owner sees that an automation is alive (a scale that stopped sending would otherwise look like a quiet day).
 
 A company usually has one to three scales, so the list is short: no filters, no search (the API has none).
 
@@ -18,8 +18,8 @@ A company usually has one to three scales, so the list is short: no filters, no 
 +------------------------------------------------------------------------------------+
 | Balanças                  [ Baixar programa da balança ] [ + Nova balança ]        |
 | 2 balanças                                                                         |
-| Cada balança tem a sua automação, que envia os tickets dela. Os tickets parados    |
-| esperando vínculo aparecem no sininho do sistema.                                  |
+| Cada balança tem a sua automação, que envia os tickets dela. O responsável recebe  |
+| o aviso quando tickets ficam parados esperando vínculo.                            |
 |                                                                                    |
 | +--------------------------------------------------------------------------------+ |
 | | Nome                 Responsável            Último ticket                  [..] | |
@@ -27,7 +27,7 @@ A company usually has one to three scales, so the list is short: no filters, no 
 | | Balança da matriz    Ana Souza              14/10/2026 09:12                [..] | |
 | | Balança da filial    Lauro Tavares (Você)   Nenhum ticket ainda             [..] | |
 | | Balança do porto     (!) Ex-membro          13/10/2026 17:05                [..] | |
-| |                      Escolha outro responsável.                                  | |
+| |                      Os avisos vão para os donos.                                | |
 | +--------------------------------------------------------------------------------+ |
 +------------------------------------------------------------------------------------+
 ```
@@ -43,7 +43,7 @@ Phone (360 px): list rows: the name as a link, "Responsável: Ana Souza" and "Ú
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Nome | a link to `/balanca/balancas/{id}` (also for the member who can only read: that page is then read-only) | left | `name` |
-| Responsável | the member's name; the outline `Badge` "Você" when `responsible_user_id` is the viewer's id (`GET /me`). When `responsible_name` is `null` the person is no longer a member of the company: the cell reads "Ex-membro" with the icon `TriangleAlert` in `text-warning` and, under it in `text-muted-foreground`, "Escolha outro responsável." | left | `responsible_name`, `responsible_user_id` |
+| Responsável | the member's name; the outline `Badge` "Você" when `responsible_user_id` is the viewer's id (`GET /me`). When `responsible_name` is `null` the person is no longer a member of the company: the cell reads "Ex-membro" with the icon `TriangleAlert` in `text-warning` and, under it in `text-muted-foreground`, "Os avisos vão para os donos." (`notification` sends the warning to the owners when the responsible is gone) | left | `responsible_name`, `responsible_user_id` |
 | Último ticket | `DateTime` of the latest ticket the system received from this scale, removed or not (not the time of the weighing); "Nenhum ticket ainda" in `text-muted-foreground` when `null`. Its header has the `title` "Quando o sistema recebeu o último ticket desta balança". No warning color: the module has no limit for a quiet scale (Q71) | right, `tabular-nums` | `last_ticket_at` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 

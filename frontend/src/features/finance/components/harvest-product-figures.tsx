@@ -14,9 +14,7 @@ import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 import type { ClosingProduct } from "../api/harvest-closings";
-import { TOTALS_TEXTS } from "../lib/contracts-totals";
 import { COMMERCIAL_PATHS } from "../lib/paths";
-import { InfoLine, ValueLeftLine } from "./contracts-totals-parts";
 
 export const HARVEST_FIGURES_TEXTS = {
   noPurchasePrice: "sem compras com preço",
@@ -25,13 +23,11 @@ export const HARVEST_FIGURES_TEXTS = {
   coverage: "Cobertura das vendas",
   owners: "De quem é o grão no silo",
   ownersHidden: "Quem tem grão no silo aparece para quem pode ver os saldos do estoque.",
-  keptByValue: "Contratos por valor não entram nestas sacas. O que falta neles hoje está em Contratos.",
   keptOwners: "Saldos de antes da sobra. A sobra fica à parte.",
 };
 
 type OwnerBalance = components["schemas"]["OwnerBalanceData"];
 type ProductPosition = components["schemas"]["ProductPositionData"];
-type ValueLeft = components["schemas"]["ValueLeftData"];
 
 type FiguresMode = "preview" | "kept";
 
@@ -51,11 +47,12 @@ function sacks(grams: number): string {
 }
 
 function sackNumber(grams: number): string {
-  return sacks(grams).replace(/\s*sc$/, "");
+  return sacks(Math.abs(grams)).replace(/\s*sc$/, "");
 }
 
 export function coverageSum(product: Pick<ProductPosition, "to_deliver" | "company_stock" | "to_receive" | "uncovered">): string {
-  return `${sackNumber(product.to_deliver)} ${MINUS} (${sackNumber(product.company_stock)} + ${sackNumber(product.to_receive)}) = ${sackNumber(product.uncovered)} sc`;
+  const result = product.uncovered < 0 ? `${MINUS}${sackNumber(product.uncovered)}` : sackNumber(product.uncovered);
+  return `${sackNumber(product.to_deliver)} ${MINUS} (${sackNumber(product.company_stock)} + ${sackNumber(product.to_receive)}) = ${result} sc`;
 }
 
 export function missingPriceText(product: Pick<ProductPosition, "average_purchase_price" | "average_sale_price">): string {
@@ -233,15 +230,6 @@ function CoverageStatus({ product, isClosed }: { product: FiguresProduct; isClos
   );
 }
 
-function SacksLeft({ grams, left }: { grams: number; left: ValueLeft | undefined }) {
-  return (
-    <span className="flex flex-col items-end max-sm:items-start">
-      <Quantity value={grams} unit="sc" className="whitespace-nowrap" />
-      {left ? <ValueLeftLine left={left} /> : null}
-    </span>
-  );
-}
-
 export function HarvestProductFigures({
   product,
   harvestId,
@@ -267,9 +255,6 @@ export function HarvestProductFigures({
   const pricedBase = Math.min(product.bought - product.bought_unpriced, product.sold - product.sold_unpriced);
   const pricesKnown = product.average_purchase_price !== null && product.average_sale_price !== null;
   const loss = product.gross_result !== null && product.gross_result < 0;
-  const byValue = "to_deliver_by_value" in product ? product : undefined;
-  const leftByValue =
-    byValue !== undefined && byValue.to_deliver_by_value.contracts + byValue.to_receive_by_value.contracts > 0;
   const head = "bg-muted px-3";
 
   return (
@@ -395,8 +380,8 @@ export function HarvestProductFigures({
                     A entregar em contratos de venda
                   </MaybeLink>
                 </TableHead>
-                <TableCell role="cell" className={cn("px-3 text-right whitespace-normal", "max-sm:block max-sm:px-3 max-sm:pb-2 max-sm:text-left")}>
-                  <SacksLeft grams={product.to_deliver} left={byValue?.to_deliver_by_value} />
+                <TableCell role="cell" className={cn("px-3 text-right", "max-sm:block max-sm:px-3 max-sm:pb-2 max-sm:text-left")}>
+                  <Quantity value={product.to_deliver} unit="sc" />
                 </TableCell>
               </TableRow>
               <TableRow role="row" className={cn("hover:bg-transparent", ROW)}>
@@ -415,16 +400,14 @@ export function HarvestProductFigures({
                     A receber em contratos de compra
                   </MaybeLink>
                 </TableHead>
-                <TableCell role="cell" className={cn("px-3 text-right whitespace-normal", "max-sm:block max-sm:px-3 max-sm:pb-2 max-sm:text-left")}>
-                  <SacksLeft grams={product.to_receive} left={byValue?.to_receive_by_value} />
+                <TableCell role="cell" className={cn("px-3 text-right", "max-sm:block max-sm:px-3 max-sm:pb-2 max-sm:text-left")}>
+                  <Quantity value={product.to_receive} unit="sc" />
                 </TableCell>
               </TableRow>
             </TableBody>
           </Table>
           <CoverageStatus product={product} isClosed={isClosed} />
         </div>
-        {mode === "kept" ? <InfoLine>{HARVEST_FIGURES_TEXTS.keptByValue}</InfoLine> : null}
-        {leftByValue ? <InfoLine>{TOTALS_TEXTS.notCounted}</InfoLine> : null}
       </div>
       <div className="flex flex-col gap-2">
         <h3 className="font-semibold">{HARVEST_FIGURES_TEXTS.owners}</h3>

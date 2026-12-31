@@ -29,7 +29,7 @@ function capturePatch(reply: (body: Record<string, unknown>) => Response | Retur
       const body = (await request.json()) as Record<string, unknown>;
       bodies.push(body);
       const answer = reply(body);
-      return answer instanceof Response ? answer : response(200).json({ data: answer, meta: { withdrawals_in_closed_months: 0 } });
+      return answer instanceof Response ? answer : response(200).json({ data: answer });
     }),
   );
   return bodies;
@@ -138,7 +138,7 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
 
     const term = await screen.findByRole("textbox", { name: /^Prazo da cobrança de isenção em dias úteis/ });
     expect(term).toHaveAccessibleDescription(
-      "Proposto como vencimento quando o financeiro aprova uma taxa de secagem e limpeza a cobrar (isenção excedida). Em branco, vence no dia da aprovação. Deixe em branco para limpar.",
+      "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação. Deixe em branco para limpar.",
     );
     await userEvent.type(term, "5");
     await userEvent.click(screen.getByRole("button", { name: "Salvar prazos" }));

@@ -903,7 +903,6 @@ fn restoring_a_status_that_does_not_match_its_data_fails() {
     let request = request();
 
     let error = PurchaseRequest::restore(RestoredPurchaseRequest {
-        approval_refused: false,
         id: request.id(),
         company_id: request.company_id(),
         task_id: None,
@@ -1023,7 +1022,7 @@ fn every_rule_answers_with_the_code_and_the_message_the_doc_fixes() {
                 quoting.clone(),
             ),
             "approval_not_required",
-            "A companhia não exige aprovação para esta compra. Marque a compra direto.",
+            "A companhia não exige aprovação. Marque a compra direto.",
         ),
         (
             failing(
@@ -1206,7 +1205,7 @@ fn an_update_validates_every_field_like_the_registration() {
             Some("A data do pedido não pode ser futura."),
         ),
         (
-            |changes| changes.notes = Some(Some("a".repeat(10_001))),
+            |changes| changes.notes = Some(Some("a".repeat(201))),
             "notes",
             None,
         ),
@@ -1448,7 +1447,6 @@ fn a_canceled_request_refuses_even_an_update_with_the_same_values() {
 #[test]
 fn restoring_a_quote_whose_total_does_not_fit_fails() {
     let restored = |quantity: &str| RestoredPurchaseRequest {
-        approval_refused: false,
         id: Uuid::now_v7(),
         company_id: Uuid::now_v7(),
         task_id: None,
@@ -1813,7 +1811,6 @@ fn restoring_a_mark_of_a_quote_that_is_not_the_requests_fails() {
     let (request, _) = quoted();
     let restored = |quote_id: Uuid| {
         PurchaseRequest::restore(RestoredPurchaseRequest {
-            approval_refused: false,
             id: request.id(),
             company_id: request.company_id(),
             task_id: None,
@@ -1866,22 +1863,4 @@ fn choosing_and_buying_take_the_total_of_the_quotes_own_quantity_and_freight() {
 
     assert_eq!(chosen.choice().unwrap().amount(), 58_000);
     assert_eq!(bought.choice().unwrap().amount(), 58_000);
-}
-
-#[test]
-fn a_refused_request_needs_approval_whatever_the_value() {
-    let (mut request, [a, b, _]) = quoted();
-    let by = Uuid::now_v7();
-    request
-        .choose(&pick(a, Some("Entrega")), true, None, Utc::now())
-        .unwrap();
-    assert!(request.amount_to_approve(&pick(b, None)).is_some());
-    request.reject(None, by, Utc::now()).unwrap();
-    assert_eq!(request.amount_to_approve(&pick(b, None)), None);
-    request
-        .choose(&pick(a, Some("Entrega")), true, None, Utc::now())
-        .unwrap();
-    request.undo_choice().unwrap();
-    assert_eq!(request.status(), PurchaseRequestStatus::Quoting);
-    assert_eq!(request.amount_to_approve(&pick(b, None)), None);
 }

@@ -9,21 +9,11 @@ pub struct CredentialCount {
     pub sessions: i64,
     pub login_codes: i64,
     pub login_code_attempts: i64,
-    pub login_activity: i64,
-    pub login_notices: i64,
 }
 
 impl CredentialCount {
     pub fn is_zero(&self) -> bool {
-        self.total() == 0
-    }
-
-    pub fn total(&self) -> i64 {
-        self.sessions
-            + self.login_codes
-            + self.login_code_attempts
-            + self.login_activity
-            + self.login_notices
+        self.sessions == 0 && self.login_codes == 0 && self.login_code_attempts == 0
     }
 }
 
@@ -32,7 +22,6 @@ pub struct StaleBefore {
     pub login_codes: DateTime<Utc>,
     pub login_code_attempts: DateTime<Utc>,
     pub sessions: DateTime<Utc>,
-    pub login_activity: DateTime<Utc>,
 }
 
 #[async_trait]

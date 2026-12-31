@@ -6,7 +6,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `FinanceDirectory` | `categories(company_id, ids)`: the `id`, `name`, and `kind` of the categories that exist and aren't removed; `category_expenses(company_id, category_ids, from, to, without_payroll)`: each category's amount in the period (see `docs/drying-cost.md`); `drying_fee(company_id)`: `drying_cleaning_fee_per_sack`, `None` while not set | `finance::find_categories`, `finance::find_category_expenses` (or `find_category_expenses_without_payroll`), `finance::find_settings` |
+| `FinanceDirectory` | `categories(company_id, ids)`: the `id`, `name`, and `kind` of the categories that exist and aren't removed; `category_expenses(company_id, category_ids, from, to)`: each category's amount in the period (see `docs/drying-cost.md`); `drying_fee(company_id)`: `drying_cleaning_fee_per_sack`, `None` while not set | `finance::find_categories`, `finance::find_category_expenses`, `finance::find_settings` |
 | `TicketDirectory` | `inbound_totals(company_id, from, to)`: per linked product, the final kilograms (after the discounts) of the inbound tickets in the period, in total and those with a moisture discount above 0 kg | `weighing::find_inbound_totals` |
 | `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, and `category` of the products that exist and aren't removed | `inventory::find_products` |
 | `MembershipDirectory` | `names(company_id, user_ids)`: the names of those users who are members of that company | `party::find_member_contacts` |

@@ -25,12 +25,12 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { companyQueryOptions } from "@/lib/account/queries";
-import { errorMessage, isApiError, isExplainedRefusal } from "@/lib/api/api-error";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { usePermissionCatalog } from "@/lib/permission-catalog";
-import { FISCAL_OWNER_GRANTED, MANUAL_TICKET_APPROVE, permissionLines } from "@/lib/permissions";
+import { permissionLines } from "@/lib/permissions";
 
 import {
   integrationKeyQueryOptions,
@@ -59,15 +59,12 @@ import { RevokeKeyDialog } from "./revoke-key-dialog";
 export const NAME_LABEL = "Nome da chave";
 export const NAME_PLACEHOLDER = "Ex.: Automação da balança";
 export const NO_KEY_PERMISSIONS_HELP = "Chaves de integração não podem gerenciar outras chaves.";
-export const SEND_TICKETS_HELP =
-  'Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão "Criar" em Tickets.';
 export const BACK_TO_KEYS = "Voltar para chaves";
 export const RETRY_LABEL = "Tentar de novo";
 export const UNTICKED_NOTICE = "Algumas permissões foram desmarcadas porque você não as tem mais.";
 
 const TRAIL = [{ label: INTEGRATION_KEYS_TITLE, href: INTEGRATION_KEYS_PATH }] as const;
-const SEND_TICKETS = "ticket:create";
-const EXCLUDED_RESOURCES = [KEY_RESOURCE, "camera", "manual_ticket", "linked_ticket", "printable_form", "printable_form_template"];
+const EXCLUDED_RESOURCES = [KEY_RESOURCE, "camera", "manual_ticket", "printable_form", "printable_form_template"];
 const CREATE_PROBLEMS = ["conflict", "forbidden"];
 const EDIT_PROBLEMS = ["conflict", "forbidden", "not_found"];
 const REFRESH_LABEL = "Atualizar";
@@ -84,11 +81,11 @@ const EDIT_ERRORS: ApiErrorOptions<IntegrationKeyFormInput> = {
   codes: { ...CREATE_ERRORS.codes, not_found: "none" },
 };
 
-type Problem = { code: string; message: string; aboutPermissions: boolean; notice?: string };
+type Problem = { code: string; message: string; notice?: string };
 
 function problemOf(error: unknown, codes: readonly string[]): Problem | null {
   return isApiError(error) && codes.includes(error.code)
-    ? { code: error.code, message: error.message, aboutPermissions: isExplainedRefusal(error) }
+    ? { code: error.code, message: error.message }
     : null;
 }
 
@@ -125,23 +122,15 @@ function KeyFields({
   held,
   autoFocus,
   disabled,
-  problem,
 }: {
   control: Control<IntegrationKeyFormInput, unknown, IntegrationKeyFormValues>;
   held?: readonly string[];
   autoFocus: boolean;
   disabled: boolean;
-  problem: Problem | null;
 }) {
   const membership = useActiveCompany()?.membership;
   const catalog = usePermissionCatalog(undefined, held);
-  const isOwner = membership?.role === "owner";
-  const canSend = useCan(SEND_TICKETS);
-  const canApprove = useCan(MANUAL_TICKET_APPROVE);
-  const sendingBlocked = canSend && !canApprove && !held?.includes(SEND_TICKETS);
-  const ownGrants = (membership?.permissions ?? []).filter(
-    (code) => !FISCAL_OWNER_GRANTED.includes(code) && !(sendingBlocked && code === SEND_TICKETS),
-  );
+  const grantable = membership?.role === "owner" ? "all" : (membership?.permissions ?? []);
   return (
     <>
       <FormField
@@ -158,7 +147,6 @@ function KeyFields({
           />
         )}
       />
-      {problem?.aboutPermissions ? <FocusedAlert message={problem.message} /> : null}
       {catalog.data ? (
         <Controller
           control={control}
@@ -166,13 +154,10 @@ function KeyFields({
           render={({ field, fieldState }) => (
             <PermissionsField
               ref={field.ref}
-              catalog={catalog.data.data.filter(
-                (code) => !FISCAL_OWNER_GRANTED.includes(code) || held?.includes(code),
-              )}
+              catalog={catalog.data.data}
               value={field.value}
               onChange={field.onChange}
-              grantable={isOwner ? "all" : [...ownGrants, ...field.value]}
-              notGrantableReasons={sendingBlocked ? { [SEND_TICKETS]: SEND_TICKETS_HELP } : undefined}
+              grantable={grantable}
               excludeResources={EXCLUDED_RESOURCES}
               disabled={disabled}
               error={fieldState.error?.message}
@@ -245,7 +230,7 @@ function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
       });
     } catch (error) {
       const next = problemOf(error, CREATE_PROBLEMS);
-      const unticked = next?.code === "forbidden" && !next.aboutPermissions && (await untickLost());
+      const unticked = next?.code === "forbidden" && (await untickLost());
       setProblem(next && unticked ? { ...next, notice: UNTICKED_NOTICE } : next);
       throw error;
     }
@@ -266,7 +251,7 @@ function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
     <>
       <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={CREATE_ERRORS}>
         <fieldset disabled={locked} className="flex min-w-0 flex-col gap-8">
-          {problem && !problem.aboutPermissions ? (
+          {problem ? (
             <FocusedAlert
               message={problem.message}
               hint={problem.notice}
@@ -277,7 +262,7 @@ function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
               }
             />
           ) : null}
-          <KeyFields control={form.control} autoFocus disabled={locked} problem={problem} />
+          <KeyFields control={form.control} autoFocus disabled={locked} />
           <FormActions
             submitLabel="Criar chave"
             pendingLabel="Criando chave…"
@@ -354,7 +339,7 @@ function EditKeyForm({ integrationKey, onGone }: { integrationKey: IntegrationKe
     } catch (error) {
       const next = problemOf(error, EDIT_PROBLEMS);
       setProblem(next);
-      if (next?.code === "forbidden" && !next.aboutPermissions) void reload().catch(() => undefined);
+      if (next?.code === "forbidden") void reload().catch(() => undefined);
       throw error;
     }
     notify.success("Alterações salvas.");
@@ -363,7 +348,7 @@ function EditKeyForm({ integrationKey, onGone }: { integrationKey: IntegrationKe
 
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={EDIT_ERRORS}>
-      {problem && !problem.aboutPermissions ? (
+      {problem ? (
         <FocusedAlert
           message={problem.message}
           action={
@@ -380,7 +365,7 @@ function EditKeyForm({ integrationKey, onGone }: { integrationKey: IntegrationKe
       <LabeledValueList>
         <IdentityRows integrationKey={base} />
       </LabeledValueList>
-      <KeyFields control={form.control} held={base.permissions} autoFocus={false} disabled={false} problem={problem} />
+      <KeyFields control={form.control} held={base.permissions} autoFocus={false} disabled={false} />
       <FormActions
         submitLabel="Salvar"
         pendingLabel="Salvando…"

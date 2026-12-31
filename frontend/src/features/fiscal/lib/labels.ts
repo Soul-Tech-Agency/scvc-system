@@ -5,7 +5,6 @@ export type InvoiceKind = "nfe" | "cte" | "other";
 export type InvoiceDirection = "issued" | "received";
 export type Destination = "in_state" | "out_of_state";
 export type TaxRegime = "simples" | "simples_excess" | "normal" | "mei";
-export type PaymentMeans = "01" | "02" | "15" | "16" | "17" | "18" | "20" | "90";
 export type SystemTaxProfile = "rural_producer" | "taxpayer" | "non_taxpayer";
 export type SefazStep = "transmission" | "query" | "cancellation";
 
@@ -19,7 +18,6 @@ export const INVOICE_OPERATIONS: readonly InvoiceOperation[] = [
 ];
 export const DESTINATIONS: readonly Destination[] = ["in_state", "out_of_state"];
 export const TAX_REGIMES: readonly TaxRegime[] = ["simples", "simples_excess", "normal", "mei"];
-export const PAYMENT_MEANS: readonly PaymentMeans[] = ["01", "02", "15", "16", "17", "18", "20", "90"];
 
 export const INVOICE_KIND_LABELS: Readonly<Record<InvoiceKind, string>> = {
   nfe: "NF-e",
@@ -97,17 +95,6 @@ export const TAX_REGIME_LABELS: Readonly<Record<TaxRegime, string>> = {
   mei: "MEI",
 };
 
-export const PAYMENT_MEANS_LABELS: Readonly<Record<PaymentMeans, string>> = {
-  "01": "Dinheiro",
-  "02": "Cheque",
-  "15": "Boleto",
-  "16": "Depósito",
-  "17": "PIX dinâmico",
-  "18": "Transferência bancária",
-  "20": "PIX estático",
-  "90": "Sem pagamento",
-};
-
 export const SYSTEM_PROFILE_RULES: Readonly<Record<SystemTaxProfile, string>> = {
   rural_producer: "CPF com inscrição estadual numérica.",
   taxpayer: "CNPJ com inscrição estadual numérica.",
@@ -153,10 +140,6 @@ export function asTaxRegime(value: unknown): TaxRegime | null {
   return isOneOf(TAX_REGIMES, value) ? value : null;
 }
 
-export function asPaymentMeans(value: unknown): PaymentMeans | null {
-  return isOneOf(PAYMENT_MEANS, value) ? value : null;
-}
-
 export function asSystemTaxProfile(value: unknown): SystemTaxProfile | null {
   return isOneOf<SystemTaxProfile>(["rural_producer", "taxpayer", "non_taxpayer"], value)
     ? value
@@ -182,10 +165,6 @@ function countText(count: number, one: string, many: string): string {
 
 export function invoiceCountText(count: number): string {
   return countText(count, "nota", "notas");
-}
-
-export function voidingCountText(count: number): string {
-  return countText(count, "inutilização", "inutilizações");
 }
 
 export function profileCountText(count: number): string {

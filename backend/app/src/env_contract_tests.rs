@@ -2,19 +2,14 @@
 //!
 //! `deploy/docker-compose.yml` lists the `api` service's environment explicitly, so a variable
 //! missing there never reaches the container, whatever the operator sets in EasyPanel. These tests
-//! take the names from the source of `config.rs`, `config/media.rs` and
-//! `config/technical_supplier.rs` (their non-test part: every upper-case string
+//! take the names from the source of `config.rs` and `config/media.rs` (their non-test part: every upper-case string
 //! literal is a variable name) plus the ones `main.rs` reads outside it, and check each against
 //! the compose file and the variables table of `backend/app/CLAUDE.md`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const CONFIG_SOURCES: [&str; 3] = [
-    include_str!("config.rs"),
-    include_str!("config/media.rs"),
-    include_str!("config/technical_supplier.rs"),
-];
+const CONFIG_SOURCES: [&str; 2] = [include_str!("config.rs"), include_str!("config/media.rs")];
 
 /// Read in `main.rs`, not through `config.rs`: `EnvFilter::try_from_default_env` reads it.
 const READ_OUTSIDE_CONFIG: [&str; 1] = ["RUST_LOG"];

@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{self, Attempt};
 use shared_kernel::{CallerKind, RepositoryError, outbox};
@@ -144,100 +143,16 @@ const CARETAKERS: PeopleTable = PeopleTable {
                   AS person(user_id, partner_id, ordinal)",
 };
 
-/// Inserts the responsibles not stored yet: each one is assigned now, by `assigned_by`, and one
-/// without login has no `assigned_at`, so the task is never new to him.
-async fn assign_responsibles(
-    conn: &mut PgConnection,
-    task: &Task,
-    assigned_by: Option<Uuid>,
-    assigned_at: DateTime<Utc>,
-    without_login: &[Uuid],
-) -> Result<(), RepositoryError> {
-    let people = task.responsibles();
-    let user_ids: Vec<Option<Uuid>> = people.iter().map(|p| p.user_id()).collect();
-    let partner_ids: Vec<Option<Uuid>> = people.iter().map(|p| p.partner_id()).collect();
-    sqlx::query(
-        "INSERT INTO tasks.task_responsibles
-           (task_id, user_id, partner_id, position, assigned_at, assigned_by)
-         SELECT $1, person.user_id, person.partner_id, person.ordinal - 1,
-                CASE WHEN person.partner_id = ANY($6) THEN NULL ELSE $4::timestamptz END, $5
-         FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
-              AS person(user_id, partner_id, ordinal)
-         WHERE NOT EXISTS (
-           SELECT 1 FROM tasks.task_responsibles r
-           WHERE r.task_id = $1
-             AND (r.user_id = person.user_id OR r.partner_id = person.partner_id))",
-    )
-    .bind(task.id())
-    .bind(&user_ids)
-    .bind(&partner_ids)
-    .bind(assigned_at)
-    .bind(assigned_by)
-    .bind(without_login)
-    .execute(conn)
-    .await?;
-    Ok(())
-}
+const RESPONSIBLES: PeopleTable = PeopleTable {
+    delete: "DELETE FROM tasks.task_responsibles WHERE task_id = $1",
+    insert: "INSERT INTO tasks.task_responsibles (task_id, user_id, partner_id, position)
+             SELECT $1, person.user_id, person.partner_id, person.ordinal - 1
+             FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
+                  AS person(user_id, partner_id, ordinal)",
+};
 
-/// Never rewrites who stays, so his notice is kept: a member who is now an employee (`linked`)
-/// has his row changed in place, or dropped when the employee has one already.
-async fn change_responsibles(
-    conn: &mut PgConnection,
-    task: &Task,
-    assigned_by: Option<Uuid>,
-    linked: &[(Uuid, Uuid)],
-    without_login: &[Uuid],
-) -> Result<(), RepositoryError> {
-    let people = task.responsibles();
-    let user_ids: Vec<Uuid> = people.iter().filter_map(|p| p.user_id()).collect();
-    let partner_ids: Vec<Uuid> = people.iter().filter_map(|p| p.partner_id()).collect();
-    let (linked_users, linked_partners): (Vec<Uuid>, Vec<Uuid>) = linked.iter().copied().unzip();
-    sqlx::query(
-        "DELETE FROM tasks.task_responsibles r
-         WHERE r.task_id = $1
-           AND (r.user_id = ANY($2) OR r.partner_id = ANY($3)) IS NOT TRUE
-           AND NOT EXISTS (
-             SELECT 1 FROM unnest($4::uuid[], $5::uuid[]) AS linked(user_id, partner_id)
-             WHERE linked.user_id = r.user_id AND linked.partner_id = ANY($3)
-               AND NOT EXISTS (
-                 SELECT 1 FROM tasks.task_responsibles employee
-                 WHERE employee.task_id = r.task_id
-                   AND employee.partner_id = linked.partner_id))",
-    )
-    .bind(task.id())
-    .bind(&user_ids)
-    .bind(&partner_ids)
-    .bind(&linked_users)
-    .bind(&linked_partners)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "UPDATE tasks.task_responsibles r
-         SET user_id = NULL, partner_id = linked.partner_id
-         FROM unnest($4::uuid[], $5::uuid[]) AS linked(user_id, partner_id)
-         WHERE r.task_id = $1 AND r.user_id = linked.user_id
-           AND linked.partner_id = ANY($3) AND r.user_id <> ALL($2)",
-    )
-    .bind(task.id())
-    .bind(&user_ids)
-    .bind(&partner_ids)
-    .bind(&linked_users)
-    .bind(&linked_partners)
-    .execute(&mut *conn)
-    .await?;
-    let ordered: Vec<Uuid> = people.iter().map(|p| p.id()).collect();
-    sqlx::query(
-        "UPDATE tasks.task_responsibles r
-         SET position = person.ordinal - 1
-         FROM unnest($2::uuid[]) WITH ORDINALITY AS person(id, ordinal)
-         WHERE r.task_id = $1 AND COALESCE(r.user_id, r.partner_id) = person.id
-           AND r.position <> person.ordinal - 1",
-    )
-    .bind(task.id())
-    .bind(&ordered)
-    .execute(&mut *conn)
-    .await?;
-    assign_responsibles(conn, task, assigned_by, Utc::now(), without_login).await
+async fn write_responsibles(conn: &mut PgConnection, task: &Task) -> Result<(), RepositoryError> {
+    write_people(conn, &RESPONSIBLES, task.id(), task.responsibles()).await
 }
 
 async fn write_sector(
@@ -380,7 +295,6 @@ async fn insert_event(conn: &mut PgConnection, event: &TaskEvent) -> Result<(), 
 async fn insert_task(
     conn: &mut PgConnection,
     new: TaskToNumber,
-    without_login: &[Uuid],
 ) -> Result<ActionPerformed, RepositoryError> {
     let number = take_number(conn, new.task.company_id()).await?;
     let (task, action) = new.numbered(number);
@@ -412,22 +326,16 @@ async fn insert_task(
     .bind(task.created_at())
     .execute(&mut *conn)
     .await?;
+    write_responsibles(conn, &task).await?;
     let created_by = match action.actor {
         CallerKind::User(user_id) => Some(user_id),
         _ => None,
     };
-    assign_responsibles(conn, &task, created_by, task.created_at(), without_login).await?;
     insert_event(conn, &TaskEvent::created(&task, created_by)).await?;
     Ok(action)
 }
 
-async fn update_task(
-    conn: &mut PgConnection,
-    task: &Task,
-    assigned_by: Option<Uuid>,
-    linked: &[(Uuid, Uuid)],
-    without_login: &[Uuid],
-) -> Result<(), RepositoryError> {
+async fn update_task(conn: &mut PgConnection, task: &Task) -> Result<(), RepositoryError> {
     let updated = sqlx::query(
         "UPDATE tasks.tasks
          SET title = $4, description = $5, notes = $6, area_id = $7, sector_id = $8,
@@ -452,7 +360,7 @@ async fn update_task(
     .execute(&mut *conn)
     .await?;
     expect_one(updated.rows_affected(), "tasks")?;
-    change_responsibles(conn, task, assigned_by, linked, without_login).await
+    write_responsibles(conn, task).await
 }
 
 #[async_trait]
@@ -480,17 +388,10 @@ impl UnitOfWork for PgUnitOfWork {
         }
         let mut actions = changes.actions;
         for new in changes.new_tasks {
-            actions.push(insert_task(&mut tx, new, &changes.without_login).await?);
+            actions.push(insert_task(&mut tx, new).await?);
         }
         for task in &changes.tasks {
-            update_task(
-                &mut tx,
-                task,
-                changes.assigned_by,
-                &changes.linked,
-                &changes.without_login,
-            )
-            .await?;
+            update_task(&mut tx, task).await?;
         }
         for event in &changes.task_events {
             insert_event(&mut tx, event).await?;

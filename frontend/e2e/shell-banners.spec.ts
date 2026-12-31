@@ -6,7 +6,6 @@ import { aCompany, errorBody, pageOf } from "@/test/factories";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, signedIn, storeActiveCompany } from "./support/mock-api";
-import { openNotices } from "./support/notices";
 
 const DAY = 86_400_000;
 
@@ -29,7 +28,7 @@ const memberWithPurge = aCompany({
 });
 
 test.describe("banners of the shell together", () => {
-  test("stacks the purge banner and the offline notice without covering the page, and keeps the certificate in the bell", { tag: "@visual" }, async ({
+  test("stacks the purge banner, the certificate banner, and the offline notice without covering the page", { tag: "@visual" }, async ({
     page,
     context,
   }) => {
@@ -45,24 +44,26 @@ test.describe("banners of the shell together", () => {
     await waitForHydration(page);
 
     const purge = page.getByRole("status").filter({ hasText: "Esta companhia será apagada" });
+    const certificate = page.getByRole("status").filter({ hasText: "O certificado digital vence em" });
     await expect(purge).toBeVisible();
-    await expect(page.getByText(/Certificado digital/)).toHaveCount(0);
+    await expect(certificate).toBeVisible();
     await expect(purge.getByRole("button", { name: "Cancelar o pedido para apagar a companhia" })).toBeVisible();
-    const notices = await openNotices(page, 1);
-    await expect(notices).toContainText("Certificado digital vencendo");
-    await expect(notices.getByRole("link", { name: /Certificado digital/ })).toHaveAttribute(
+    await expect(certificate.getByRole("link", { name: "Enviar novo certificado" })).toHaveAttribute(
       "href",
       "/fiscal/perfil?certificado=enviar",
     );
-    await page.keyboard.press("Escape");
-    await expect(notices).toHaveCount(0);
 
     await context.setOffline(true);
     await expect(page.getByText("Sem conexão com a internet.")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Dados da companhia" })).toBeVisible();
     const heading = await page.getByRole("heading", { level: 1 }).boundingBox();
-    const box = await purge.boundingBox();
-    expect(heading?.y ?? 0).toBeGreaterThanOrEqual((box?.y ?? 0) + (box?.height ?? 0) - 1);
+    const lowest = Math.max(
+      ...(await Promise.all([purge, certificate].map(async (banner) => {
+        const box = await banner.boundingBox();
+        return (box?.y ?? 0) + (box?.height ?? 0);
+      }))),
+    );
+    expect(heading?.y ?? 0).toBeGreaterThanOrEqual(lowest - 1);
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     await context.setOffline(false);
@@ -81,11 +82,9 @@ test.describe("banners of the shell together", () => {
     await page.goto("/parceiros");
     await waitForHydration(page);
 
-    await expect(page.getByText(/Certificado digital/)).toHaveCount(0);
-    const notices = await openNotices(page, 1);
-    await expect(notices).toContainText("Certificado digital vencido");
-    await expect(notices).toContainText("A companhia não pode emitir notas fiscais.");
-    await expect(notices.getByRole("link", { name: /Certificado digital/ })).toBeVisible();
+    const banner = page.getByRole("status").filter({ hasText: "O certificado digital venceu em" });
+    await expect(banner).toContainText("e a companhia não pode emitir notas fiscais.");
+    await expect(banner.getByRole("link", { name: "Enviar novo certificado" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
@@ -117,8 +116,6 @@ test.describe("banners of the shell together", () => {
     await waitForHydration(page);
 
     await expect(page.getByRole("heading", { level: 1, name: "Parceiros" })).toBeVisible();
-    await openNotices(page, 0);
-    await expect(page.getByText("Nenhum aviso.")).toBeVisible();
     await expect(page.getByText(/certificado digital/i)).toHaveCount(0);
     await expect(page.getByRole("alert").filter({ hasText: /\S/ }).filter({ hasNotText: "SCVC Sistemas" })).toHaveCount(0);
     await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);

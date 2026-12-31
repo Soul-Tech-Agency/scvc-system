@@ -127,7 +127,6 @@ pub enum ResultCode {
     PdfFieldsMissing,
     RemovedNoteNeedsMember,
     KeyRevoked,
-    MonthClosed,
 }
 
 text_enum!(ResultCode, "result_code", "Resultado inválido.", {
@@ -158,7 +157,6 @@ text_enum!(ResultCode, "result_code", "Resultado inválido.", {
     PdfFieldsMissing => "pdf_fields_missing",
     RemovedNoteNeedsMember => "removed_note_needs_member",
     KeyRevoked => "key_revoked",
-    MonthClosed => "month_closed",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -286,9 +284,6 @@ impl ResultCode {
                 "Esta nota foi removida. Restaure pela tela, com seu usuário."
             }
             ResultCode::KeyRevoked => "A chave de integração deste lote foi revogada.",
-            ResultCode::MonthClosed => {
-                "O mês desta nota está fechado no financeiro. Para alterá-la, o dono precisa reabrir o mês."
-            }
         }
     }
 }

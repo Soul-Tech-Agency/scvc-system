@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{Draft, Sources, draft, import_json};
 use crate::application::import::csv::Encoding;
-use crate::application::import::{detect_format, read_table};
+use crate::application::import::{detect_format, parser_for};
 use crate::application::ports::clock::Clock;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -126,12 +126,12 @@ impl ValidateImportUseCase {
             separator: None,
             header: Vec::new(),
         };
-        let parsed = read_table(format, &request.bytes).await?;
+        let parsed = parser_for(format).and_then(|parser| parser.parse(&request.bytes));
         let outcome = match parsed {
             Ok(table) => {
                 detected = Detected {
-                    encoding: table.encoding,
-                    separator: table.separator,
+                    encoding: Some(table.encoding),
+                    separator: Some(table.separator),
                     header: table.header.clone(),
                 };
                 draft(

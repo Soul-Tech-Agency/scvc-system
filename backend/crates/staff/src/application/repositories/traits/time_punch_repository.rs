@@ -25,16 +25,6 @@ pub struct ValidSpan {
     pub last: DateTime<Utc>,
 }
 
-/// An adjustment someone made to a punch of his own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OwnAdjustment {
-    pub adjustment: TimePunchAdjustment,
-    pub punched_at: DateTime<Utc>,
-}
-
-/// The most own adjustments or closings one read answers.
-pub const OWN_CHANGES_MAX: usize = 100;
-
 #[async_trait]
 pub trait TimePunchRepository: Send + Sync {
     async fn find_by_id(
@@ -61,13 +51,6 @@ pub trait TimePunchRepository: Send + Sync {
         employee_id: Uuid,
     ) -> Result<Option<Uuid>, RepositoryError>;
 
-    /// When the oldest punch whose picked role the office hasn't checked was made, removed
-    /// employees left out.
-    async fn oldest_role_to_check(
-        &self,
-        company_id: Uuid,
-    ) -> Result<Option<DateTime<Utc>>, RepositoryError>;
-
     async fn for_pairing(
         &self,
         company_id: Uuid,
@@ -88,13 +71,6 @@ pub trait TimePunchRepository: Send + Sync {
         company_id: Uuid,
         punch_ids: &[Uuid],
     ) -> Result<Vec<TimePunchAdjustment>, RepositoryError>;
-
-    /// Those since `since` made by the user linked to the punch's employee, newest first.
-    async fn own_adjustments(
-        &self,
-        company_id: Uuid,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<OwnAdjustment>, RepositoryError>;
 
     async fn register(
         &self,
@@ -121,7 +97,7 @@ pub trait TimePunchRepository: Send + Sync {
     async fn save(
         &self,
         punch: &TimePunch,
-        adjustment: Option<&TimePunchAdjustment>,
+        adjustment: &TimePunchAdjustment,
         closed_months: &[Month],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;

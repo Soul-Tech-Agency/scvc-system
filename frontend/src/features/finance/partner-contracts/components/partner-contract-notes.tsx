@@ -370,7 +370,7 @@ function ChangeLoadDialog({
   };
 
   return (
-    <Dialog open={attachment !== null} onOpenChange={(next) => (next || change.isPending ? undefined : close())}>
+    <Dialog open={attachment !== null} onOpenChange={(next) => (next ? undefined : close())}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{NOTES_TEXTS.changeLoad}</DialogTitle>
@@ -384,7 +384,7 @@ function ChangeLoadDialog({
           </Alert>
         ) : null}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={close} disabled={change.isPending}>
+          <Button type="button" variant="outline" onClick={close}>
             Cancelar
           </Button>
           <PendingButton type="button" pending={change.isPending} pendingLabel="Salvando…" onClick={() => void save()}>

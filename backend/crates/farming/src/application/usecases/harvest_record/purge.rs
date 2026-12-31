@@ -34,7 +34,7 @@ impl PurgeHarvestRecordUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("harvest_record"))?;
 
-        let details = self.deps.one(actor, record.clone()).await?;
+        let details = self.deps.one(actor.company_id(), record.clone()).await?;
         let action = record_action(actor, "purge", Some(&record), None);
         self.deps.harvest_records.purge(&record, &action).await?;
 

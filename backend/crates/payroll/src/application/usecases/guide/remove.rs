@@ -4,11 +4,9 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, RepositoryError, UseCaseError, now};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, guide_json};
+use super::guide_json;
 use crate::application::repositories::traits::guide_repository::GuideRepository;
-use crate::application::usecases::{
-    AUDIT_READ_PERMISSION, PAYROLL_UPDATE, actor_id, require_guide,
-};
+use crate::application::usecases::{PAYROLL_UPDATE, actor_id, require_write};
 
 pub struct RemoveGuideRequest {
     pub id: Uuid,
@@ -31,7 +29,7 @@ impl RemoveGuideUseCase {
         actor: &Actor,
         request: RemoveGuideRequest,
     ) -> Result<RemoveGuideResponse, UseCaseError> {
-        require_guide(actor, PAYROLL_UPDATE)?;
+        require_write(actor, PAYROLL_UPDATE)?;
         let mut guide = self
             .guide_repository
             .find(actor.company_id(), request.id)
@@ -45,9 +43,7 @@ impl RemoveGuideUseCase {
         guide.remove(actor_id(actor), at)?;
         let action =
             ActionPerformed::new(actor, "payroll.guide.unlink", "payroll_guide", guide.id())
-                .before(before)
-                .personal_fields(PERSONAL_FIELDS)
-                .read_permission(AUDIT_READ_PERMISSION);
+                .before(before);
         self.guide_repository
             .save(request.version, &guide, actor_id(actor), at, &action)
             .await?;

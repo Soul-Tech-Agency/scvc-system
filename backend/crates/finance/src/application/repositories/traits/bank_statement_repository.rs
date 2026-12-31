@@ -39,7 +39,6 @@ pub enum SystemOrigin {
     Intercompany,
     CardBill,
     CardRefund,
-    CreditReturn,
 }
 
 impl SystemOrigin {
@@ -51,7 +50,6 @@ impl SystemOrigin {
             SystemOrigin::Intercompany => "intercompany",
             SystemOrigin::CardBill => "card_bill",
             SystemOrigin::CardRefund => "card_refund",
-            SystemOrigin::CreditReturn => "credit_return",
         }
     }
 }

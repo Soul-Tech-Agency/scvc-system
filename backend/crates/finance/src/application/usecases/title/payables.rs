@@ -64,13 +64,7 @@ impl ListPayablesUseCase {
         )
         .await?;
         let ids: Vec<Uuid> = titles.iter().map(|title| title.id()).collect();
-        let documents = title_summaries(
-            &self.repositories,
-            self.ports.partners.as_ref(),
-            actor,
-            &ids,
-        )
-        .await?;
+        let documents = title_summaries(&self.repositories, actor, &ids).await?;
 
         Ok(ListPayablesResponse {
             meta: PageMeta::new(&page, payables.total),

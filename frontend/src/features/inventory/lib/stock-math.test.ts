@@ -33,36 +33,12 @@ describe("harvest suggestions", () => {
     expect(harvestForEntry([current, old], "2025-06-01")).toBeNull();
   });
 
-  it("takes an exit from the oldest harvest that has the whole quantity", () => {
-    const available = (id: string | null) => (id === "h1" ? 500 : id === "h2" ? 2_000 : 0);
-    expect(harvestForExit([current, old], available, "2025-10-14", null)).toEqual({ harvestId: "h1" });
-    expect(harvestForExit([current, old], available, "2025-10-14", 400)).toEqual({ harvestId: "h1" });
-    expect(harvestForExit([current, old], available, "2025-10-14", 1_000)).toEqual({ harvestId: "h2" });
-    expect(harvestForExit([current, old], (id) => (id === "h2" ? 2_000 : 0), "2025-10-14", null)).toEqual({
-      harvestId: "h2",
-    });
-  });
-
-  it("takes the lower id of two harvests that start on the same day, as the server does", () => {
-    const twin = { ...old, id: "h0" };
-
-    expect(harvestForExit([old, twin], () => 500, "2025-10-14", 400)).toEqual({ harvestId: "h0" });
-    expect(harvestForExit([twin, old], () => 500, "2025-10-14", 400)).toEqual({ harvestId: "h0" });
-  });
-
-  it("suggests nothing when the harvests have grain but none covers the quantity alone", () => {
-    const sixtyEach = (id: string | null) => (id === null ? 0 : 60);
-
-    expect(harvestForExit([current, old], sixtyEach, "2025-10-14", 100)).toBeNull();
-    expect(harvestForExit([current, old], sixtyEach, "2025-10-14", 60)).toEqual({ harvestId: "h1" });
-  });
-
-  it("goes without harvest when that balance covers the quantity or no started harvest has grain", () => {
-    const available = (id: string | null) => (id === null ? 100 : 60);
-
-    expect(harvestForExit([current, old], available, "2025-10-14", 100)).toEqual({ harvestId: null });
-    expect(harvestForExit([current, old], () => 0, "2025-10-14", 100)).toEqual({ harvestId: null });
-    expect(harvestForExit([current, old], available, "2024-08-01", 400)).toEqual({ harvestId: null });
+  it("takes an exit from the most recent harvest that has the whole quantity", () => {
+    const available = (id: string | null) => (id === "h2" ? 500 : id === "h1" ? 2_000 : 0);
+    expect(harvestForExit([old, current], available, "2025-10-14", 400)).toBe("h2");
+    expect(harvestForExit([old, current], available, "2025-10-14", 1_000)).toBe("h1");
+    expect(harvestForExit([old, current], available, "2025-10-14", 5_000)).toBeNull();
+    expect(harvestForExit([old, current], available, "2024-08-01", 400)).toBeNull();
   });
 
   it("tells whether a day falls inside a harvest", () => {

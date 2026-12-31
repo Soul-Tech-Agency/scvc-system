@@ -698,7 +698,7 @@ pub async fn draft_defaults(
         (status = 201, description = "Version 1 of the run, with derived totals and warnings (a mismatch with the reported totals warns, never blocks)", body = RunBody),
         (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 409, description = "A run of this type and competência exists (`run_exists`, with its `run_id`)", body = RunExistsBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`), over the money cap (`payroll_overflow`), or its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`), or over the money cap (`payroll_overflow`)", body = ErrorBody),
     )
 )]
 pub async fn record(
@@ -893,7 +893,7 @@ pub async fn diff(
         (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such run in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`base_number` is no longer the current version (`run_changed`)", body = ErrorBody),
-        (status = 422, description = "Invalid data or no reason (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
+        (status = 422, description = "Invalid data or no reason (`invalid`)", body = ErrorBody),
     )
 )]
 pub async fn correct(
@@ -938,7 +938,7 @@ pub async fn correct(
         (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such run in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Stale `base_number` (`run_changed`) or already void (`run_void`)", body = ErrorBody),
-        (status = 422, description = "No reason (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
+        (status = 422, description = "No reason (`invalid`)", body = ErrorBody),
     )
 )]
 pub async fn reverse(

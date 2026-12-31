@@ -1,6 +1,6 @@
 "use client";
 
-import { BookText, Undo2 } from "lucide-react";
+import { BookText } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -16,7 +16,6 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
-import { StatusBadge } from "@/components/shared/status-badge";
 import { FilterField } from "@/components/shared/filter-field";
 import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
@@ -26,7 +25,6 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { MINUS_SIGN, formatMoney, isBeyondSafeInteger } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
-import { cn } from "@/lib/utils";
 
 import { payableFrom, useAccount, useAccounts } from "../api/accounts";
 import type { TransactionListParams } from "../api/keys";
@@ -34,9 +32,7 @@ import { useTransactions, type Transaction } from "../api/transactions";
 import { useCards } from "../api/cards";
 import { CARD_BILL_TEXTS } from "../lib/card-bill-texts";
 import { withCard } from "../lib/card-texts";
-import { ADVANCE_TEXTS, advanceOfEntry, entryAdvanceHint } from "../lib/contract-advances";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
-import { CREDIT_RETURN, CUSTOMER_CREDIT_TEXTS } from "../lib/customer-credit-texts";
 import {
   DIRECTIONS,
   NOT_APPLICABLE_TEXT,
@@ -48,10 +44,7 @@ import {
 import { useCategoryChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
-import { FINANCE_PATHS, cardBillsPath, contractPath, historyPath, titlePath, transactionEditPath } from "../lib/paths";
-import { reversedOnText } from "../lib/reversal-reason";
-import { REDO_TEXTS } from "../lib/settlement-redo";
-import { useCanAll } from "../lib/use-can-all";
+import { FINANCE_PATHS, cardBillsPath, historyPath, titlePath, transactionEditPath } from "../lib/paths";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
@@ -89,18 +82,13 @@ export const TRANSACTIONS_TEXTS = {
   filteredDescription:
     "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   fromSettlement: "Vem de uma baixa: estorne a baixa na conta.",
-  fromSettlementAsk: "Vem de uma baixa: peça a quem pode estornar a baixa.",
+  editSettlement: "Editar a baixa",
   edit: "Editar",
-  editFromSettlement: "Vem de uma baixa: peça a quem pode corrigir a baixa.",
+  editFromSettlement: "Vem de uma baixa: edite a baixa na conta.",
   payableSettlement: "Baixa de conta a pagar",
   receivableSettlement: "Baixa de conta a receber",
-  customerCredit: " · ficou como crédito do cliente",
   removedAccountInText: "uma conta removida",
-  reverse: "Estornar",
-  reversedBadge: "Estornado",
 };
-
-const REVERSED_AMOUNT = "text-muted-foreground line-through";
 
 const DIRECTION_OPTIONS = [
   { value: "in", label: "Entradas" },
@@ -188,7 +176,7 @@ function OriginLine({
       directionOf(transaction) === "out"
         ? TRANSACTIONS_TEXTS.payableSettlement
         : TRANSACTIONS_TEXTS.receivableSettlement;
-    const card = `${transaction.card ? ` · ${withCard(transaction.card.name)}` : ""}${transaction.customer_credit ? TRANSACTIONS_TEXTS.customerCredit : ""}`;
+    const card = transaction.card ? ` · ${withCard(transaction.card.name)}` : "";
     if (canSeeTitles && transaction.title_id) {
       return (
         <>
@@ -210,45 +198,24 @@ function OriginLine({
   }
   if (transaction.origin === "card_bill") return <>{CARD_BILL_TEXTS.payment}</>;
   if (transaction.origin === "card_refund") return <>{CARD_BILL_TEXTS.refund}</>;
-  if (transaction.origin === CREDIT_RETURN) return <>{CUSTOMER_CREDIT_TEXTS.returned}</>;
   const planting = transaction.planting_name ? ` · ${transaction.planting_name}` : "";
   return <>{`Manual · ${transaction.category_name ?? REMOVED_CATEGORY_LABEL}${planting}`}</>;
 }
 
-function ReversedLine({ transaction }: { transaction: Transaction }) {
-  if (!transaction.deleted_at) return null;
-  return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-sm">
-      <StatusBadge variant="secondary" icon={Undo2} label={TRANSACTIONS_TEXTS.reversedBadge} />
-      <span className="whitespace-pre-line text-muted-foreground wrap-anywhere">
-        {reversedOnText(transaction.deleted_at, transaction.reversal_reason)}
-      </span>
-    </span>
-  );
-}
-
-function Amount({ transaction }: { transaction: Transaction }) {
-  return <Money value={transaction.amount} className={cn(transaction.deleted_at && REVERSED_AMOUNT)} />;
-}
-
 function AmountIn({ transaction }: { transaction: Transaction }) {
   if (directionOf(transaction) !== "in") return <EmptyValue hiddenText={NOT_APPLICABLE_TEXT} />;
-  return <Amount transaction={transaction} />;
+  return <Money value={transaction.amount} />;
 }
 
 function AmountOut({ transaction }: { transaction: Transaction }) {
   if (directionOf(transaction) !== "out") return <EmptyValue hiddenText={NOT_APPLICABLE_TEXT} />;
-  return <Amount transaction={transaction} />;
+  return <Money value={transaction.amount} />;
 }
 
 export function SignedAmount({ transaction }: { transaction: Transaction }) {
-  if (isBeyondSafeInteger(transaction.amount)) return <Amount transaction={transaction} />;
+  if (isBeyondSafeInteger(transaction.amount)) return <Money value={transaction.amount} />;
   const sign = directionOf(transaction) === "in" ? "+" : MINUS_SIGN;
-  return (
-    <span className={cn("tabular-nums", transaction.deleted_at && REVERSED_AMOUNT)}>
-      {`${sign}${formatMoney(transaction.amount)}`}
-    </span>
-  );
+  return <span className="tabular-nums">{`${sign}${formatMoney(transaction.amount)}`}</span>;
 }
 
 function AccountLine({ accountId }: { accountId: string }) {
@@ -267,11 +234,9 @@ function useTransactionActions(selectAccount: (id: string) => void) {
   const canReadCards = useCan("account:read");
   const creditCards = useCards({ enabled: canReadCards && CREDIT_CARDS_OFFERED }).data?.data ?? [];
   const canSeeTitles = useCan("title:read");
-  const canSeeContracts = useCan("contract:read");
   const canSeeHistory = useCan("change_record:read");
   const canDelete = useCan("transaction:delete");
-  const canReverseSettlement = useCanAll("settlement:delete", "title:read");
-  const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
+  const canEditSettlements = useCan("settlement:update");
   const canEditTransactions = useCan("transaction:update");
   const isOwner = useIsOwner();
   const pathname = usePathname();
@@ -282,15 +247,12 @@ function useTransactionActions(selectAccount: (id: string) => void) {
     const titleHrefOf = transaction.title_id ? titlePath(transaction.title_id, directionOf(transaction)) : null;
     const fromSettlement = transaction.origin === "settlement";
     const fromCard = transaction.origin === "card_bill" || transaction.origin === "card_refund";
-    const fromCredit = transaction.origin === CREDIT_RETURN;
     const cardOf = (accountId: string | null) => creditCards.find((card) => card.credit?.account_id === accountId);
     const isCharge = transaction.origin === "manual" && cardOf(transaction.account_id) !== undefined;
     const billsCard = isCharge || fromCard ? (cardOf(transaction.account_id) ?? cardOf(counterpart)) : undefined;
     const intercompany = intercompanyTransactionOf(transaction);
-    const advance = advanceOfEntry(transaction);
-    const isLive = !transaction.deleted_at;
     return [
-      ...(isLive && !fromSettlement && !fromCard && !fromCredit && !isCharge && !intercompany && canEditTransactions
+      ...(!fromSettlement && !fromCard && !isCharge && !intercompany && canEditTransactions
         ? [{ kind: "link" as const, label: TRANSACTIONS_TEXTS.edit, href: transactionEditPath(transaction.id, here) }]
         : []),
       ...(billsCard && canSeeTitles
@@ -299,10 +261,7 @@ function useTransactionActions(selectAccount: (id: string) => void) {
       ...(fromSettlement && titleHrefOf && canSeeTitles
         ? [{ kind: "link" as const, label: "Ver a conta", href: titleHrefOf }]
         : []),
-      ...(advance && canSeeContracts
-        ? [{ kind: "link" as const, label: ADVANCE_TEXTS.seeContract, href: contractPath(advance.contract_id) }]
-        : []),
-      ...(fromSettlement && canEditTransactions && !canRedo
+      ...(fromSettlement && canEditTransactions && !canEditSettlements
         ? [
             {
               kind: "select" as const,
@@ -312,11 +271,11 @@ function useTransactionActions(selectAccount: (id: string) => void) {
             },
           ]
         : []),
-      ...(transaction.origin === "settlement" && titleHrefOf && transaction.origin_id && canSeeTitles && canRedo
+      ...(transaction.origin === "settlement" && titleHrefOf && transaction.origin_id && canSeeTitles && canEditSettlements
         ? [
             {
               kind: "link" as const,
-              label: REDO_TEXTS.action,
+              label: TRANSACTIONS_TEXTS.editSettlement,
               href: `${titleHrefOf}?baixa=${transaction.origin_id}`,
             },
           ]
@@ -339,29 +298,21 @@ function useTransactionActions(selectAccount: (id: string) => void) {
             },
           ]
         : []),
-      ...(isLive && canDelete && !isCharge
+      ...(canDelete && !isCharge
         ? [
             {
               kind: "destructive" as const,
-              label: TRANSACTIONS_TEXTS.reverse,
+              label: "Remover",
               onSelect: onRemove,
               disabledHint: intercompany
                 ? isOwner
                   ? (directionOf(transaction) === "in" ? REFUND_TEXTS : REVERSE_TEXTS).removeHintOwner(intercompany.company_name)
                   : REVERSE_TEXTS.removeHintOthers(intercompany.company_name)
-                : fromSettlement
-                  ? canReverseSettlement
-                    ? TRANSACTIONS_TEXTS.fromSettlement
-                    : TRANSACTIONS_TEXTS.fromSettlementAsk
+                : transaction.origin === "settlement"
+                  ? TRANSACTIONS_TEXTS.fromSettlement
                   : fromCard
                     ? CARD_BILL_TEXTS.changedInBill
-                    : fromCredit
-                      ? canReverseSettlement
-                        ? CUSTOMER_CREDIT_TEXTS.changedInCredit
-                        : CUSTOMER_CREDIT_TEXTS.changedInCreditAsk
-                      : advance
-                        ? entryAdvanceHint(advance)
-                        : null,
+                    : null,
             },
           ]
         : []),
@@ -393,7 +344,6 @@ function TransactionsList() {
   const accountCount = accounts.data?.meta.total;
   const params: TransactionListParams = {
     ...pagination.apiParams,
-    include_reversed: true,
     ...periodDateParams(period.value, today),
     ...(filters.conta ? { account_id: filters.conta } : {}),
     ...(filters.sentido ? { direction: filters.sentido } : {}),
@@ -467,7 +417,6 @@ function TransactionsList() {
           <span className="text-sm text-muted-foreground">
             <OriginLine transaction={info.row.original} period={period.value} />
           </span>
-          <ReversedLine transaction={info.row.original} />
         </span>
       ),
     }),
@@ -702,7 +651,6 @@ function TransactionsList() {
             <span className="text-sm">
               <OriginLine transaction={transaction} period={period.value} />
             </span>
-            <ReversedLine transaction={transaction} />
             {withBalance ? (
               <span className="text-sm">
                 {"Saldo "}

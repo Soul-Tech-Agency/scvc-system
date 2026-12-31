@@ -295,7 +295,7 @@ impl Q {
             who,
             Method::DELETE,
             &format!("{PAY}/{}", payment["id"].as_str().unwrap()),
-            Some(json!({ "reason": "Lançada em duplicidade." })),
+            None,
         )
         .await
     }
@@ -1265,10 +1265,7 @@ async fn qa_ac31_the_shared_owner_is_checked_at_each_use_and_a_s_owner_can_alway
     let mut request = Request::builder()
         .method(Method::DELETE)
         .uri(format!("{PAY}/{}", p1["id"].as_str().unwrap()))
-        .header("content-type", "application/json")
-        .body(Body::from(
-            json!({ "reason": "Lançada em duplicidade." }).to_string(),
-        ))
+        .body(Body::empty())
         .unwrap();
     request.extensions_mut().insert(actor.caller().clone());
     request.extensions_mut().insert(actor);
@@ -1794,7 +1791,7 @@ async fn qa_delta10_the_opening_date_refusal_is_last_and_a_valid_date_on_the_sam
     pool: PgPool,
 ) {
     let q = Q::new(&pool).await;
-    let late = q.account(q.farm, "Conta nova A", "2026-12-15").await;
+    let late = q.account(q.farm, "Conta nova A", "2026-12-31").await;
     q.offer(late).await;
     let title = q.payable(1_000).await;
     let before = q.snapshot().await;
@@ -1813,7 +1810,7 @@ async fn qa_delta10_the_opening_date_refusal_is_last_and_a_valid_date_on_the_sam
     );
     // the version of the title is untouched: the same request with a good date still works on it
     let mut ok = Q::body(title, late, 1_000);
-    ok["settled_on"] = json!("2026-12-15");
+    ok["settled_on"] = json!("2026-12-31");
     let (status, body) = q.pay_body(ok).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     // no bisection: with a stale version the answer is 409 whatever the date

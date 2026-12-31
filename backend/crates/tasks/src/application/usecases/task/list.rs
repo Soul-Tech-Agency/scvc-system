@@ -21,7 +21,6 @@ pub struct ListTasksRequest {
     pub statuses: Vec<TaskStatus>,
     pub situation: Option<TaskSituation>,
     pub area_id: Option<Uuid>,
-    pub without_area: bool,
     pub sector_id: Option<Uuid>,
     pub responsible_id: Option<Uuid>,
     pub responsible_employee: bool,
@@ -99,7 +98,6 @@ impl ListTasksUseCase {
             statuses: request.statuses,
             situation: request.situation,
             area_id: request.area_id,
-            without_area: request.without_area,
             sector_id: request.sector_id,
             responsible_of,
             requester_id: request.requester_id,
@@ -135,7 +133,6 @@ mod tests {
             statuses: Vec::new(),
             situation: None,
             area_id: None,
-            without_area: false,
             sector_id: None,
             responsible_id: None,
             responsible_employee: false,
@@ -280,9 +277,7 @@ mod tests {
         world.task_with(&geral, &[world.joao], None, Priority::Low);
         world.task_with(&barracao, &[world.joao], None, Priority::High);
         let mut in_oficina = world.task_with(&barracao, &[world.pedro], None, Priority::Medium);
-        in_oficina
-            .place(Some(barracao.id()), Some(oficina.id()))
-            .unwrap();
+        in_oficina.place(barracao.id(), Some(oficina.id()));
         in_oficina
             .change_status(TaskStatus::InProgress, None, None, today())
             .unwrap();

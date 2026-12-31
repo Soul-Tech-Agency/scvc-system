@@ -735,12 +735,7 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
     let mut resend = pg.request();
     resend.scale_code = "48299".to_string();
     pg.import(resend).await;
-    let tickets = "SELECT (to_jsonb(t) - 'discount_weight_kg' - 'last_presence_observed_at'
-                           - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
-                           'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg',
-                           'warns_no_discount'])::text
+    let tickets = "SELECT (to_jsonb(t) - 'discount_weight_kg' - 'last_presence_observed_at')::text
                    FROM weighing.tickets t ORDER BY id";
     let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes' - 'scale_change_id')::text
                        FROM weighing.ticket_corrections c ORDER BY corrected_at";
@@ -988,20 +983,6 @@ async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_
         ),
         grams
     );
-    // The revert also drops the newer posting history and the discount and heavy weight marks,
-    // which come back as not recorded.
-    for restore in [
-        "UPDATE weighing.ticket_stock SET ever_posted = false WHERE ticket_id = $1",
-        "UPDATE weighing.tickets SET warns_single_discount = true WHERE id = $1",
-        "UPDATE weighing.tickets SET warns_heavy_weight = true WHERE id = $1",
-        "UPDATE weighing.tickets SET warns_no_discount = true WHERE id = $1",
-    ] {
-        sqlx::query(restore)
-            .bind(fraction.id())
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
     assert_eq!(pg.stored(fraction.id()).await, fraction);
 }
 
@@ -1383,16 +1364,10 @@ async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_s
 ) {
     let (pg, ticket) = ticket_for_removals(pool.clone()).await;
     assert_eq!(removal_objects(&pool).await, (2, 1, 3));
-    let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at' - 'removal_reason'
-                           - 'removed_by_user_id' - ARRAY['warns_single_discount',
-                           'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg',
-                           'warns_no_discount'])::text
+    let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at')::text
                    FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT (to_jsonb(s) - 'auto_resolve_since' - 'auto_resolve_enabled_by_user_id'
-                          - 'presence_first_accepted_at' - 'auto_cap_notified_at' - 'kind'
-                          - 'open_tickets_reported_at')::text
+                          - 'presence_first_accepted_at' - 'auto_cap_notified_at' - 'kind')::text
                   FROM weighing.scales s ORDER BY id";
     let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
     episode(&pool, ticket, Episode::default()).await.unwrap();
@@ -1701,15 +1676,9 @@ async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and
     episode(&pool, ticket, Episode::default()).await.unwrap();
     let episodes = "SELECT (to_jsonb(r) - 'links' - 'links_checked_at' - 'notified_at')::text
                     FROM weighing.ticket_scale_removals r ORDER BY id";
-    let scales = "SELECT (to_jsonb(s) - 'auto_cap_notified_at' - 'kind'
-                          - 'open_tickets_reported_at')::text
+    let scales = "SELECT (to_jsonb(s) - 'auto_cap_notified_at' - 'kind')::text
                   FROM weighing.scales s ORDER BY id";
-    let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
-                           'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg',
-                           'warns_no_discount'])::text
-                   FROM weighing.tickets t ORDER BY id";
+    let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
     let before = (
         rows(&pool, episodes).await,
         rows(&pool, scales).await,
@@ -1803,15 +1772,9 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
     let stock = "SELECT (to_jsonb(k) - 'posted_harvest_id' - 'posted_harvest_known'
                          - 'not_posted_at' - 'not_posted_by_user_id' - 'not_posted_reason'
                          - 'covered_by' - 'covered_by_id' - 'covered_quantity_grams'
-                         - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest' - 'residue_movement_id' - 'residue_product_id'
-                         - 'residue_grams' - 'residue_skipped')::text
+                         - 'posted_anyway_for')::text
                  FROM weighing.ticket_stock k ORDER BY ticket_id";
-    let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
-                           'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg',
-                           'warns_no_discount'])::text
-                   FROM weighing.tickets t ORDER BY id";
+    let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
     let before = (
         rows(&pool, corrections).await,
         rows(&pool, stock).await,
@@ -1964,291 +1927,4 @@ async fn the_checks_refuse_a_change_or_a_pair_out_of_shape(pool: PgPool) {
         ))
     );
     assert_eq!(pair(ticket, other, "rejected").await, Ok(()));
-}
-
-const REMOVAL_REASON_VERSION: i64 = 20270115100100;
-
-#[sqlx::test(migrations = false)]
-async fn the_removal_reason_is_additive_and_a_ticket_removed_before_it_has_none(pool: PgPool) {
-    use crate::infra::database::testing::PgWorld;
-
-    let pg = PgWorld::new(pool.clone()).await;
-    let ticket = pg.import(pg.request()).await;
-    sqlx::query("UPDATE weighing.tickets SET deleted_at = now()")
-        .execute(&pool)
-        .await
-        .unwrap();
-    let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
-                           'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg',
-                           'warns_no_discount'])::text
-                   FROM weighing.tickets t ORDER BY id";
-    let before = rows(&pool, tickets).await;
-
-    sqlx::migrate!()
-        .undo(&pool, REMOVAL_REASON_VERSION - 1)
-        .await
-        .unwrap();
-    assert_eq!(rows(&pool, tickets).await, before);
-    crate::migrate(&pool).await.unwrap();
-
-    assert_eq!(rows(&pool, tickets).await, before);
-    let stored = pg.stored(ticket.id()).await;
-    assert!(stored.is_removed());
-    assert_eq!(stored.removal_reason(), None);
-    assert_eq!(stored.removed_by_user_id(), None);
-}
-
-const SINGLE_DISCOUNT_VERSION: i64 = 20270122100000;
-
-#[sqlx::test(migrations = false)]
-async fn a_ticket_registered_before_the_single_discount_warning_is_never_warned_about(
-    pool: PgPool,
-) {
-    use crate::infra::database::testing::PgWorld;
-
-    let pg = PgWorld::new(pool.clone()).await;
-    let ticket = pg.import(pg.request()).await;
-    assert!(pg.stored(ticket.id()).await.discount_check_waits(false));
-    let tickets = "SELECT (to_jsonb(t) - ARRAY['warns_single_discount',
-                           'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg',
-                           'warns_no_discount'])::text
-                   FROM weighing.tickets t ORDER BY id";
-    let before = rows(&pool, tickets).await;
-
-    sqlx::migrate!()
-        .undo(&pool, SINGLE_DISCOUNT_VERSION - 1)
-        .await
-        .unwrap();
-    assert_eq!(rows(&pool, tickets).await, before);
-    crate::migrate(&pool).await.unwrap();
-
-    assert_eq!(rows(&pool, tickets).await, before);
-    let stored = pg.stored(ticket.id()).await;
-    assert!(!stored.warns_single_discount());
-    assert!(!stored.discount_check_waits(false));
-}
-
-const WITHOUT_HARVEST_VERSION: i64 = 20270217100000;
-
-#[sqlx::test(migrations = false)]
-async fn the_sem_safra_column_is_additive_and_no_older_ticket_has_the_choice(pool: PgPool) {
-    use crate::infra::database::testing::PgWorld;
-
-    let pg = PgWorld::new(pool.clone()).await;
-    let ticket = pg.import(pg.request()).await;
-    let stock =
-        "SELECT (to_jsonb(k) - 'without_harvest' - 'residue_movement_id' - 'residue_product_id'
-                         - 'residue_grams' - 'residue_skipped')::text
-                 FROM weighing.ticket_stock k ORDER BY ticket_id";
-    let before = rows(&pool, stock).await;
-
-    sqlx::migrate!()
-        .undo(&pool, WITHOUT_HARVEST_VERSION - 1)
-        .await
-        .unwrap();
-    assert_eq!(rows(&pool, stock).await, before);
-    crate::migrate(&pool).await.unwrap();
-
-    assert_eq!(rows(&pool, stock).await, before);
-    assert!(!pg.stored(ticket.id()).await.stock().without_harvest());
-}
-
-const RESIDUE_VERSION: i64 = 20270301100000;
-
-#[sqlx::test(migrations = false)]
-async fn the_residue_columns_are_additive_and_the_checks_refuse_half_a_residue(pool: PgPool) {
-    use crate::infra::database::testing::PgWorld;
-
-    let pg = PgWorld::new(pool.clone()).await;
-    let ticket = pg.import(pg.request()).await;
-    let stock = "SELECT (to_jsonb(k) - 'residue_movement_id' - 'residue_product_id'
-                         - 'residue_grams' - 'residue_skipped')::text
-                 FROM weighing.ticket_stock k ORDER BY ticket_id";
-    let before = rows(&pool, stock).await;
-
-    sqlx::migrate!()
-        .undo(&pool, RESIDUE_VERSION - 1)
-        .await
-        .unwrap();
-    assert_eq!(rows(&pool, stock).await, before);
-    crate::migrate(&pool).await.unwrap();
-    assert_eq!(rows(&pool, stock).await, before);
-    assert_eq!(pg.stored(ticket.id()).await.stock().residue_answer(), None);
-
-    let posted = "stock_status = 'posted', stock_movement_id = gen_random_uuid()";
-    let residue = "residue_movement_id = gen_random_uuid(), residue_product_id = gen_random_uuid()";
-    for refused in [
-        format!("{posted}, {residue}"),
-        format!("{posted}, {residue}, residue_grams = 0"),
-        format!("{residue}, residue_grams = 1"),
-        "residue_skipped = 'no_residue_product'".to_string(),
-        format!("{posted}, residue_skipped = 'other'"),
-        format!("{posted}, {residue}, residue_grams = 1, residue_skipped = 'no_residue_product'"),
-    ] {
-        let update = format!("UPDATE weighing.ticket_stock SET {refused}");
-        assert!(
-            sqlx::query(sqlx::AssertSqlSafe(update))
-                .execute(&pool)
-                .await
-                .is_err(),
-            "{refused}"
-        );
-    }
-    let accepted =
-        format!("UPDATE weighing.ticket_stock SET {posted}, {residue}, residue_grams = 1");
-    sqlx::query(sqlx::AssertSqlSafe(accepted))
-        .execute(&pool)
-        .await
-        .unwrap();
-}
-
-const WEIGHT_CHECK_VERSION: i64 = 20270217110000;
-
-#[sqlx::test(migrations = false)]
-async fn a_ticket_registered_before_the_heavy_weight_warning_is_never_warned_about(pool: PgPool) {
-    use crate::infra::database::testing::PgWorld;
-
-    let pg = PgWorld::new(pool.clone()).await;
-    let mut request = pg.request();
-    request.gross_weight_kg = 62_000;
-    let ticket = pg.import(request).await;
-    assert!(pg.stored(ticket.id()).await.weight_check_waits());
-    let tickets = "SELECT (to_jsonb(t) - ARRAY['warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg',
-                           'warns_no_discount'])::text
-                   FROM weighing.tickets t ORDER BY id";
-    let before = rows(&pool, tickets).await;
-
-    sqlx::migrate!()
-        .undo(&pool, WEIGHT_CHECK_VERSION - 1)
-        .await
-        .unwrap();
-    assert_eq!(rows(&pool, tickets).await, before);
-    crate::migrate(&pool).await.unwrap();
-
-    assert_eq!(rows(&pool, tickets).await, before);
-    let stored = pg.stored(ticket.id()).await;
-    assert!(!stored.warns_heavy_weight());
-    assert!(!stored.weight_check_waits());
-}
-
-const NO_DISCOUNT_VERSION: i64 = 20270221100000;
-
-#[sqlx::test(migrations = false)]
-async fn a_ticket_registered_before_the_no_discount_warning_is_never_warned_about(pool: PgPool) {
-    use crate::infra::database::testing::PgWorld;
-
-    let pg = PgWorld::new(pool.clone()).await;
-    let mut request = pg.request();
-    request.discounts = Vec::new();
-    let ticket = pg.import(request).await;
-    assert!(pg.stored(ticket.id()).await.discount_check_waits(true));
-    let tickets = "SELECT (to_jsonb(t) - 'warns_no_discount')::text
-                   FROM weighing.tickets t ORDER BY id";
-    let before = rows(&pool, tickets).await;
-
-    sqlx::migrate!()
-        .undo(&pool, NO_DISCOUNT_VERSION - 1)
-        .await
-        .unwrap();
-    assert_eq!(rows(&pool, tickets).await, before);
-    crate::migrate(&pool).await.unwrap();
-
-    assert_eq!(rows(&pool, tickets).await, before);
-    let stored = pg.stored(ticket.id()).await;
-    assert!(!stored.warns_no_discount());
-    assert!(!stored.discount_check_waits(true));
-}
-
-const OPEN_TICKETS_VERSION: i64 = 20270131100000;
-
-#[sqlx::test(migrations = false)]
-async fn the_open_tickets_table_is_additive_and_leaves_with_its_migration(pool: PgPool) {
-    use crate::infra::database::testing::PgWorld;
-
-    let pg = PgWorld::new(pool.clone()).await;
-    pg.import(pg.request()).await;
-    let tickets = "SELECT (to_jsonb(t) - ARRAY['warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg',
-                           'warns_no_discount'])::text
-                   FROM weighing.tickets t ORDER BY id";
-    let scales = "SELECT to_jsonb(s)::text FROM weighing.scales s ORDER BY id";
-    let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
-    let table = "SELECT coalesce(to_regclass('weighing.open_tickets')::text, 'none')";
-    assert_eq!(rows(&pool, table).await, ["weighing.open_tickets"]);
-
-    sqlx::migrate!()
-        .undo(&pool, OPEN_TICKETS_VERSION - 1)
-        .await
-        .unwrap();
-    assert_eq!(rows(&pool, table).await, ["none"]);
-    crate::migrate(&pool).await.unwrap();
-
-    let after = (rows(&pool, tickets).await, rows(&pool, scales).await);
-    assert_eq!(after, before);
-    let open: i64 = sqlx::query_scalar("SELECT count(*) FROM weighing.open_tickets")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(open, 0);
-}
-
-const OPEN_TICKETS_REPORTED_AT_VERSION: i64 = 20270213100000;
-
-#[sqlx::test(migrations = false)]
-async fn a_scale_registered_before_the_open_tickets_report_never_reported(pool: PgPool) {
-    use crate::infra::database::testing::PgWorld;
-
-    let _pg = PgWorld::new(pool.clone()).await;
-    let scales = "SELECT (to_jsonb(s) - 'open_tickets_reported_at')::text
-                  FROM weighing.scales s ORDER BY id";
-    let before = rows(&pool, scales).await;
-    assert!(!before.is_empty());
-
-    sqlx::migrate!()
-        .undo(&pool, OPEN_TICKETS_REPORTED_AT_VERSION - 1)
-        .await
-        .unwrap();
-    assert_eq!(rows(&pool, scales).await, before);
-    crate::migrate(&pool).await.unwrap();
-
-    assert_eq!(rows(&pool, scales).await, before);
-    let reported: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM weighing.scales WHERE open_tickets_reported_at IS NOT NULL",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(reported, 0);
-}
-
-const MANUAL_APPROVAL_VERSION: i64 = 20270227100000;
-
-#[sqlx::test(migrations = false)]
-async fn a_manual_ticket_typed_before_the_approval_needs_none_and_is_not_rewritten(pool: PgPool) {
-    use crate::infra::database::manual_ticket_tests::{create, manual};
-    use crate::infra::database::testing::PgWorld;
-
-    let pg = PgWorld::new(pool.clone()).await;
-    let ticket = create(&pg, manual(&pg)).await;
-    let tickets = "SELECT (to_jsonb(m) - ARRAY['approval_required', 'approval_decided_at',
-                           'approval_decided_by_user_id', 'approval_refusal_reason'])::text
-                   FROM weighing.manual_tickets m ORDER BY ticket_id";
-    let before = rows(&pool, tickets).await;
-
-    sqlx::migrate!()
-        .undo(&pool, MANUAL_APPROVAL_VERSION - 1)
-        .await
-        .unwrap();
-    assert_eq!(rows(&pool, tickets).await, before);
-    crate::migrate(&pool).await.unwrap();
-
-    assert_eq!(rows(&pool, tickets).await, before);
-    let stored = pg.stored(ticket.id()).await;
-    assert!(!stored.manual().unwrap().approval.is_required());
-    assert_eq!(stored.stock(), ticket.stock());
 }

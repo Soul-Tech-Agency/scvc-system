@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
@@ -25,25 +24,9 @@ impl TicketVehicles {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeighedTicket {
-    pub id: Uuid,
-    pub code: String,
-    pub inbound: bool,
-    pub weighed_at: DateTime<Utc>,
-    pub final_weight_grams: Option<i64>,
-}
-
 #[async_trait]
 pub trait TicketDirectory: Send + Sync {
     async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<TicketInfo>, UseCaseError>;
-
-    /// The ticket as it is now; none when it was removed or is not the company's.
-    async fn weighed(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<WeighedTicket>, UseCaseError>;
 
     async fn vehicles(
         &self,

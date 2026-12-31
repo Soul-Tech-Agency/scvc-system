@@ -7,15 +7,9 @@ use crate::enterprise::entities::ticket::{
     Participant, ParticipantChange, TicketChanges, TicketProduct,
 };
 use crate::enterprise::entities::ticket_change::{FieldChange, FieldValue};
-use crate::enterprise::value_objects::reason::Reason;
 use crate::enterprise::value_objects::scale_review::{ReviewReason, ScaleChangeStatus};
 use crate::enterprise::value_objects::ticket_link::TicketLink;
 use crate::enterprise::value_objects::weights::moment;
-
-/// How long a change may stay `open` before it is counted and listed with the ones in review.
-/// `ticket_repository.rs` says the same in SQL.
-#[cfg(test)]
-pub const OPEN_LIMIT: chrono::Duration = chrono::Duration::minutes(10);
 
 const NOT_IN_REVIEW: &str = "Este ticket não tem alteração da balança para revisar.";
 
@@ -67,14 +61,12 @@ pub struct ScaleChange {
     reasons: Vec<ReviewReason>,
     automatic: bool,
     links: Vec<TicketLink>,
-    links_checked_at: Option<DateTime<Utc>>,
     date_harvest: Option<Option<Uuid>>,
     reversal_requested_at: Option<DateTime<Utc>>,
     reversed_at: Option<DateTime<Utc>>,
     applied_at: Option<DateTime<Utc>>,
     resolved_at: Option<DateTime<Utc>>,
     resolved_by_user_id: Option<Uuid>,
-    decision_reason: Option<String>,
     notified_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
 }
@@ -90,14 +82,12 @@ pub struct ScaleChangeRecord {
     pub reasons: Vec<ReviewReason>,
     pub automatic: bool,
     pub links: Vec<TicketLink>,
-    pub links_checked_at: Option<DateTime<Utc>>,
     pub date_harvest: Option<Option<Uuid>>,
     pub reversal_requested_at: Option<DateTime<Utc>>,
     pub reversed_at: Option<DateTime<Utc>>,
     pub applied_at: Option<DateTime<Utc>>,
     pub resolved_at: Option<DateTime<Utc>>,
     pub resolved_by_user_id: Option<Uuid>,
-    pub decision_reason: Option<String>,
     pub notified_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -112,14 +102,6 @@ pub struct DetectedChange<'a> {
 }
 
 impl ScaleChange {
-    /// The new date of the second weighing, when the change moves it.
-    pub fn weighing(&self) -> Option<DateTime<Utc>> {
-        self.changes.iter().find_map(|change| match change.after {
-            FieldValue::Moment(at) if change.field == "second_weighing_at" => Some(at),
-            _ => None,
-        })
-    }
-
     pub fn detected(detected: DetectedChange<'_>) -> Self {
         let at = moment(detected.at);
         let reasons = field_reasons(&detected.changes);
@@ -138,14 +120,12 @@ impl ScaleChange {
             reasons,
             automatic: false,
             links: Vec::new(),
-            links_checked_at: None,
             date_harvest: detected.date_harvest,
             reversal_requested_at: None,
             reversed_at: None,
             applied_at: None,
             resolved_at: None,
             resolved_by_user_id: None,
-            decision_reason: None,
             notified_at: None,
             created_at: at,
         }
@@ -175,14 +155,12 @@ impl ScaleChange {
             reasons: record.reasons,
             automatic: record.automatic,
             links: record.links,
-            links_checked_at: record.links_checked_at,
             date_harvest: record.date_harvest,
             reversal_requested_at: record.reversal_requested_at,
             reversed_at: record.reversed_at,
             applied_at: record.applied_at,
             resolved_at: record.resolved_at,
             resolved_by_user_id: record.resolved_by_user_id,
-            decision_reason: record.decision_reason,
             notified_at: record.notified_at,
             created_at: record.created_at,
         })
@@ -228,27 +206,6 @@ impl ScaleChange {
         &self.links
     }
 
-    /// When the links were last read; `None` while they were not.
-    pub fn links_checked_at(&self) -> Option<DateTime<Utc>> {
-        self.links_checked_at
-    }
-
-    pub fn owes_links(&self) -> bool {
-        self.status == ScaleChangeStatus::InReview && self.links_checked_at.is_none()
-    }
-
-    pub fn check_links(&mut self, links: Vec<TicketLink>, at: DateTime<Utc>) -> bool {
-        if !self.owes_links() {
-            return false;
-        }
-        if !links.is_empty() {
-            self.add_reasons(&[ReviewReason::Linked]);
-        }
-        self.links = links;
-        self.links_checked_at = Some(moment(at));
-        true
-    }
-
     pub fn date_harvest(&self) -> Option<Option<Uuid>> {
         self.date_harvest
     }
@@ -271,22 +228,6 @@ impl ScaleChange {
 
     pub fn resolved_by_user_id(&self) -> Option<Uuid> {
         self.resolved_by_user_id
-    }
-
-    /// Why the person applied or kept; `None` on a change decided before the reason was asked.
-    pub fn decision_reason(&self) -> Option<&str> {
-        self.decision_reason.as_deref()
-    }
-
-    /// In review, or `open` for longer than the job needs: a person must see it, even if it can
-    /// only be decided once in review.
-    #[cfg(test)]
-    pub fn shows_in_review(&self, now: DateTime<Utc>) -> bool {
-        match self.status {
-            ScaleChangeStatus::InReview => true,
-            ScaleChangeStatus::Open => self.detected_at < now - OPEN_LIMIT,
-            _ => false,
-        }
     }
 
     pub fn notified_at(&self) -> Option<DateTime<Utc>> {
@@ -341,7 +282,7 @@ impl ScaleChange {
         &mut self,
         reasons: &[ReviewReason],
         links: Vec<TicketLink>,
-        at: DateTime<Utc>,
+        _at: DateTime<Utc>,
     ) -> bool {
         if self.status != ScaleChangeStatus::Open {
             return false;
@@ -349,7 +290,6 @@ impl ScaleChange {
         self.status = ScaleChangeStatus::InReview;
         self.add_reasons(reasons);
         self.links = links;
-        self.links_checked_at = Some(moment(at));
         true
     }
 
@@ -370,64 +310,44 @@ impl ScaleChange {
         Ok(())
     }
 
-    fn decide(&mut self, user_id: Uuid, reason: &Reason, at: DateTime<Utc>) {
+    fn decide(&mut self, user_id: Uuid, at: DateTime<Utc>) {
         self.resolved_at = Some(moment(at).max(self.detected_at));
         self.resolved_by_user_id = Some(user_id);
-        self.decision_reason = Some(reason.as_str().to_string());
     }
 
     pub fn request_reversal(
         &mut self,
         user_id: Uuid,
-        reason: &Reason,
         at: DateTime<Utc>,
     ) -> Result<(), DomainError> {
         self.ensure_in_review()?;
         self.status = ScaleChangeStatus::Reverting;
         self.reversal_requested_at = Some(moment(at));
-        self.decide(user_id, reason, at);
+        self.decide(user_id, at);
         Ok(())
     }
 
-    pub fn apply_now(
-        &mut self,
-        user_id: Uuid,
-        reason: &Reason,
-        at: DateTime<Utc>,
-    ) -> Result<(), DomainError> {
+    pub fn apply_now(&mut self, user_id: Uuid, at: DateTime<Utc>) -> Result<(), DomainError> {
         self.ensure_in_review()?;
-        self.decide(user_id, reason, at);
+        self.decide(user_id, at);
         self.status = ScaleChangeStatus::Applied;
         self.applied_at = Some(moment(at).max(self.detected_at));
         Ok(())
     }
 
-    pub fn decline(
-        &mut self,
-        user_id: Uuid,
-        reason: &Reason,
-        at: DateTime<Utc>,
-    ) -> Result<(), DomainError> {
+    pub fn decline(&mut self, user_id: Uuid, at: DateTime<Utc>) -> Result<(), DomainError> {
         self.ensure_in_review()?;
-        self.decide(user_id, reason, at);
+        self.decide(user_id, at);
         self.status = ScaleChangeStatus::Declined;
         Ok(())
     }
 
-    /// A reversal the system asked before the automatic mode ended (user, 2026-12-29) goes to
-    /// review, reversed and not applied; one a person asked is applied.
     pub fn finish_reversal(&mut self, at: DateTime<Utc>) -> bool {
         if self.status != ScaleChangeStatus::Reverting {
             return false;
         }
         let at = moment(at).max(self.detected_at);
         self.reversed_at = Some(at);
-        if self.automatic {
-            self.status = ScaleChangeStatus::InReview;
-            self.automatic = false;
-            self.reasons = vec![ReviewReason::AutoOff];
-            return true;
-        }
         self.status = ScaleChangeStatus::Applied;
         self.applied_at = Some(at);
         true
@@ -441,7 +361,6 @@ impl ScaleChange {
         self.automatic = false;
         self.resolved_at = None;
         self.resolved_by_user_id = None;
-        self.decision_reason = None;
         self.reasons = vec![ReviewReason::of_refused_reversal(code)];
         true
     }
@@ -461,7 +380,6 @@ impl ScaleChange {
         };
         self.reasons = reasons;
         self.links = Vec::new();
-        self.links_checked_at = None;
         self.fingerprint = detected.fingerprint.to_string();
         self.event_id = detected.event_id.map(str::to_string);
         self.changes = detected.changes;
@@ -526,12 +444,6 @@ impl ScaleChange {
                 ("discounts", FieldValue::Discounts(discounts)) => {
                     changes.discounts = Some(discounts.clone())
                 }
-                ("tractor_plate", FieldValue::Plate(plate)) => {
-                    changes.tractor_plate = Some(plate.clone())
-                }
-                ("trailer_plates", FieldValue::Plates(plates)) => {
-                    changes.trailer_plates = Some(plates.clone())
-                }
                 (_, FieldValue::Participant(participant)) => {
                     let partner_type = change
                         .participant_type()
@@ -561,8 +473,6 @@ impl ScaleChange {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::enterprise::value_objects::plate::Plate;
-    use chrono::Duration;
 
     fn weight(before: i32, after: i32) -> FieldChange {
         FieldChange::new(
@@ -642,7 +552,7 @@ mod tests {
     }
 
     #[test]
-    fn an_automatic_reversal_ends_in_review_reversed_or_refused() {
+    fn an_automatic_reversal_ends_applied_or_back_in_review_once_refused() {
         let mut change = detected(vec![weight(30_000, 30_100)]);
         assert!(change.revert_automatically(Utc::now()));
         assert!(change.automatic());
@@ -655,21 +565,17 @@ mod tests {
         assert!(!refused.automatic());
 
         assert!(change.finish_reversal(Utc::now()));
-        assert_eq!(change.status(), ScaleChangeStatus::InReview);
-        assert_eq!(change.reasons(), [ReviewReason::AutoOff]);
-        assert!(change.reversed_at().is_some());
-        assert!(change.applied_at().is_none());
-        assert!(!change.automatic());
+        assert_eq!(change.status(), ScaleChangeStatus::Applied);
+        assert!(change.applied_at().is_some());
         assert!(!change.finish_reversal(Utc::now()));
     }
 
     #[test]
     fn a_person_decides_only_a_change_in_review() {
         let user = Uuid::now_v7();
-        let reason = Reason::of_mark("Conferido no papel").unwrap();
         let mut open = detected(vec![weight(30_000, 30_100)]);
         assert!(matches!(
-            open.decline(user, &reason, Utc::now()),
+            open.decline(user, Utc::now()),
             Err(DomainError::Rule {
                 code: "scale_change_not_in_review",
                 ..
@@ -677,43 +583,19 @@ mod tests {
         ));
 
         let mut in_review = detected(vec![producer()]);
-        in_review.decline(user, &reason, Utc::now()).unwrap();
+        in_review.decline(user, Utc::now()).unwrap();
         assert_eq!(in_review.status(), ScaleChangeStatus::Declined);
         assert_eq!(in_review.resolved_by_user_id(), Some(user));
-        assert_eq!(in_review.decision_reason(), Some("Conferido no papel"));
-        assert!(in_review.apply_now(user, &reason, Utc::now()).is_err());
+        assert!(in_review.apply_now(user, Utc::now()).is_err());
 
         let mut applied = detected(vec![producer()]);
-        applied.apply_now(user, &reason, Utc::now()).unwrap();
+        applied.apply_now(user, Utc::now()).unwrap();
         assert_eq!(applied.status(), ScaleChangeStatus::Applied);
 
         let mut reverting = detected(vec![producer()]);
-        reverting
-            .request_reversal(user, &reason, Utc::now())
-            .unwrap();
+        reverting.request_reversal(user, Utc::now()).unwrap();
         assert_eq!(reverting.status(), ScaleChangeStatus::Reverting);
         assert!(!reverting.automatic());
-        assert_eq!(reverting.decision_reason(), Some("Conferido no papel"));
-
-        assert!(reverting.refuse_reversal("insufficient_stock", Utc::now()));
-        assert_eq!(reverting.resolved_by_user_id(), None);
-        assert_eq!(reverting.decision_reason(), None);
-    }
-
-    #[test]
-    fn an_open_change_is_shown_only_after_ten_minutes_and_one_in_review_at_once() {
-        let open = detected(vec![weight(30_000, 30_100)]);
-        let limit = open.detected_at() + OPEN_LIMIT;
-        assert!(!open.shows_in_review(open.detected_at()));
-        assert!(!open.shows_in_review(limit));
-        assert!(open.shows_in_review(limit + Duration::seconds(1)));
-
-        let in_review = detected(vec![producer()]);
-        assert!(in_review.shows_in_review(in_review.detected_at()));
-
-        let mut reverting = open.clone();
-        reverting.revert_automatically(Utc::now());
-        assert!(!reverting.shows_in_review(limit + Duration::hours(1)));
     }
 
     #[test]
@@ -756,38 +638,6 @@ mod tests {
     }
 
     #[test]
-    fn the_stored_plates_are_applied_and_a_cleared_one_stays_cleared() {
-        let plate = |text| Plate::parse("tractor_plate", text).unwrap();
-        let changes = |after: Option<Plate>, trailers: Vec<Plate>| {
-            detected(vec![
-                FieldChange::new(
-                    "tractor_plate",
-                    FieldValue::Plate(plate("XYZ9A87")),
-                    FieldValue::Plate(after),
-                ),
-                FieldChange::new(
-                    "trailer_plates",
-                    FieldValue::Plates(plate("AAA1A11").into_iter().collect()),
-                    FieldValue::Plates(trailers),
-                ),
-                weight(30_000, 30_100),
-            ])
-            .ticket_changes(|_| None)
-            .unwrap()
-        };
-
-        let trailers: Vec<Plate> = plate("BBB2B22").into_iter().collect();
-        let set = changes(plate("DEF4G56"), trailers.clone());
-        assert_eq!(set.tractor_plate, Some(plate("DEF4G56")));
-        assert_eq!(set.trailer_plates, Some(trailers));
-        assert_eq!(set.gross_weight_kg, Some(30_100));
-
-        let cleared = changes(None, Vec::new());
-        assert_eq!(cleared.tractor_plate, Some(None));
-        assert_eq!(cleared.trailer_plates, Some(Vec::new()));
-    }
-
-    #[test]
     fn a_stored_change_without_fields_or_with_a_half_decision_is_refused() {
         let record = |changes: Vec<FieldChange>, resolved: bool| ScaleChangeRecord {
             id: Uuid::now_v7(),
@@ -800,14 +650,12 @@ mod tests {
             reasons: Vec::new(),
             automatic: false,
             links: Vec::new(),
-            links_checked_at: None,
             date_harvest: None,
             reversal_requested_at: None,
             reversed_at: None,
             applied_at: None,
             resolved_at: resolved.then(Utc::now),
             resolved_by_user_id: None,
-            decision_reason: None,
             notified_at: None,
             created_at: Utc::now(),
         };

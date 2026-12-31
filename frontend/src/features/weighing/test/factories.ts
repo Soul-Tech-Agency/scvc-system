@@ -2,7 +2,6 @@ import type { components } from "@/lib/api/schema";
 
 type ScaleData = components["schemas"]["ScaleData"];
 type TicketData = components["schemas"]["TicketData"];
-type OpenTicketData = components["schemas"]["OpenTicketData"];
 type TicketParticipantData = components["schemas"]["TicketParticipantData"];
 type TicketProductData = components["schemas"]["TicketProductData"];
 type TicketDiscountData = components["schemas"]["TicketDiscountData"];
@@ -13,8 +12,6 @@ type ScaleRemovalData = components["schemas"]["ScaleRemovalData"];
 type DoNotPostData = components["schemas"]["TicketDoNotPostData"];
 type CoveringExitData = components["schemas"]["CoveringExitData"];
 type TicketCorrectionData = components["schemas"]["TicketCorrectionData"];
-type EntryReversalData = components["schemas"]["EntryReversalPreviewData"];
-type EntryReversalUseData = components["schemas"]["EntryReversalUseData"];
 
 export type CorrectionFixture = Omit<TicketCorrectionData, "source" | "changes" | "scale_change_id"> &
   Partial<Pick<TicketCorrectionData, "source" | "changes" | "scale_change_id">>;
@@ -136,8 +133,6 @@ export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}):
     stock_weight_kg: "17460",
     stock_movement_id: "01960000-0000-7000-8000-000000000f01",
     stock_rejection: null,
-    stock_rejection_title_id: null,
-    closed_month: null,
     harvest_id: null,
     harvest_name: null,
     alerted_at: null,
@@ -149,61 +144,6 @@ export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}):
     origin: "scale",
     manual: null,
     do_not_post: null,
-    ...overrides,
-  };
-}
-
-export function anEntryUse(overrides: Partial<EntryReversalUseData> = {}): EntryReversalUseData {
-  return {
-    kind: "purchase",
-    movement_id: "01960000-0000-7000-8000-000000000f11",
-    purchase_id: "01960000-0000-7000-8000-0000000000c1",
-    occurred_at: "2026-10-12T15:00:00Z",
-    quantity: 27_000_000,
-    description: "Compra de Milho, Ana",
-    ...overrides,
-  };
-}
-
-export function anEntryReversal(overrides: Partial<EntryReversalData> = {}): EntryReversalData {
-  return {
-    used: true,
-    owner_name: "Ana",
-    own_stock: false,
-    product_name: "Milho",
-    category: "grain",
-    unit: "kilogram",
-    harvest_name: "Milho 2026",
-    entry_quantity: 30_000_000,
-    balance_now: 3_000_000,
-    balance_after: -27_000_000,
-    purchased_quantity: 27_000_000,
-    uses: [anEntryUse()],
-    uses_total: 1,
-    blockers: [],
-    can_accept: true,
-    who_can: ["ticket:update", "movement:create", "stock_balance:read"],
-    preview_token: "token-1",
-    ...overrides,
-  };
-}
-
-export function anOpenTicket(overrides: Partial<OpenTicketData> = {}): OpenTicketData {
-  return {
-    scale_id: SCALE_ID,
-    scale_name: "Balança da matriz",
-    external_id: "9101",
-    situation: "weighing",
-    scale_code: "48300",
-    direction: "inbound",
-    product_name: "SOJA",
-    producer_name: "Produtor Um",
-    customer_name: null,
-    tractor_plate: "ABC1D23",
-    gross_weight_kg: 33_000,
-    tare_weight_kg: null,
-    first_weighing_at: "2026-10-13T17:20:00Z",
-    reported_at: new Date().toISOString(),
     ...overrides,
   };
 }
@@ -292,7 +232,6 @@ export function aDiscountAlias(overrides: Partial<DiscountAliasData> = {}): Disc
     external_id: "1",
     name: "Umidade",
     moisture: true,
-    impurity: false,
     created_at: "2026-10-14T12:13:00Z",
     ...overrides,
   };
@@ -310,7 +249,6 @@ export function aScaleRemoval(overrides: Partial<ScaleRemovalFixture> = {}): Sca
     removed_by_scale_user: "Operador Teste",
     reasons: ["linked"],
     links: [],
-    links_checked_at: "2026-12-03T13:51:00Z",
     reason: null,
     reason_note: null,
     reason_set_at: null,

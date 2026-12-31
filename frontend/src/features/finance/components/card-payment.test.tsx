@@ -20,6 +20,7 @@ import {
   anAccount,
   anInstallment,
 } from "../test/factories";
+import { serveSettlementUpdate } from "../test/correction";
 import { renderPage, serveAccounts, serveCards, serveTitle, serveTransactions } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 import { TitlePage } from "./title-page";
@@ -30,6 +31,13 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
+const OTHER_CARD = "01960000-0000-7000-8000-0000000000c6";
+const otherCard = aDebitCard({
+  id: OTHER_CARD,
+  name: "Cartão do posto",
+  bank_account_id: CASH_ID,
+  bank_account_name: "Outro banco",
+});
 const otherBank = aCashBox({ name: "Outro banco", kind: "bank", bank: { bank_code: "001", branch: "1", number: "2" } });
 const mark = { id: DEBIT_CARD_ID, name: "Cartão da oficina", kind: "debit" };
 
@@ -205,6 +213,24 @@ describe("the card of a payment", () => {
     settlements: [paid],
   });
 
+  async function edit(settlement = paid, cards = [aDebitCard(), otherCard]) {
+    serveAccounts([anAccount(), otherBank]);
+    serveCards(cards);
+    serveTitle(() => ({ ...title, settlements: [settlement] }));
+    const served = serveSettlementUpdate(() => settlement);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Editar a baixa de 25/09/2026" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent(
+        settlement.card?.name ?? "Sicredi Principal",
+      ),
+    );
+    return { dialog, served };
+  }
+
+  const save = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
   it("is named on the title", async () => {
     serveAccounts([anAccount()]);
     serveTitle(() => title);
@@ -218,5 +244,63 @@ describe("the card of a payment", () => {
     serveTransactions(() => [aTransaction({ origin: "settlement", title_id: TITLE_ID, category_id: null, card: mark })]);
     renderPage(<TransactionsPage />);
     expect((await screen.findAllByText(/· Com Cartão da oficina/))[0]).toBeInTheDocument();
+  });
+
+  it("stays when only the value changes, also after the card was removed", async () => {
+    const { dialog, served } = await edit(paid, []);
+    const value = within(dialog).getByRole("textbox", { name: "Valor pago" });
+    await userEvent.clear(value);
+    await userEvent.type(value, "90000");
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ amount: 90_000, version: 4 }]));
+  });
+
+  it("changes to a card of another account", async () => {
+    const { dialog, served } = await edit();
+    await pick(dialog, "Pagar com", /Cartão do posto/);
+    expect(within(dialog).getAllByText(/^Sai da conta Outro banco: /)[0]).toBeInTheDocument();
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ account_id: CASH_ID, card_id: OTHER_CARD, version: 4 }]));
+  });
+
+  const moved = aDebitCard({ bank_account_id: CASH_ID, bank_account_name: "Outro banco" });
+
+  it("moves the payment when the card debits another account now and is chosen again", async () => {
+    const { dialog, served } = await edit(paid, [moved]);
+    await waitFor(() => expect(within(dialog).getAllByText(/^Sai da conta Sicredi Principal: /)[0]).toBeInTheDocument());
+    await pick(dialog, "Pagar com", /Cartão da oficina/);
+    expect(within(dialog).getAllByText(/^Sai da conta Outro banco: /)[0]).toBeInTheDocument();
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ account_id: CASH_ID, card_id: DEBIT_CARD_ID, version: 4 }]));
+  });
+
+  it("stays on its account when the card debits another one now and only the value changes", async () => {
+    const { dialog, served } = await edit(paid, [moved]);
+    const value = within(dialog).getByRole("textbox", { name: "Valor pago" });
+    await userEvent.clear(value);
+    await userEvent.type(value, "90000");
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ amount: 90_000, version: 4 }]));
+  });
+
+  it("is cleared by choosing another account", async () => {
+    const { dialog, served } = await edit();
+    await pick(dialog, "Pagar com", /^Outro banco/);
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ account_id: CASH_ID, version: 4 }]));
+  });
+
+  it("is cleared by choosing its own account", async () => {
+    const { dialog, served } = await edit();
+    await pick(dialog, "Pagar com", /^Sicredi Principal/);
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ card_id: null, version: 4 }]));
+  });
+
+  it("is added to a payment made without one", async () => {
+    const { dialog, served } = await edit({ ...paid, card: null });
+    await pick(dialog, "Pagar com", /Cartão da oficina/);
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ card_id: DEBIT_CARD_ID, version: 4 }]));
   });
 });

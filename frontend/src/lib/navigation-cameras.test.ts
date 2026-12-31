@@ -20,11 +20,11 @@ function groups(kind: "farm" | "grain_merchant", membership: Membership, catalog
 }
 
 describe("the entry Câmeras", () => {
-  it("sits in Monitoramento after Folha and before Cadastros, for both kinds, when the catalog lists the cameras", () => {
+  it("sits in Monitoramento after Equipe and before Cadastros, for both kinds, when the catalog lists the cameras", () => {
     for (const kind of ["farm", "grain_merchant"] as const) {
       const labels = groups(kind, owner, CATALOG).map(([label]) => label);
-      expect(labels.slice(labels.indexOf("Folha"), labels.indexOf("Folha") + 3)).toEqual([
-        "Folha",
+      expect(labels.slice(labels.indexOf("Equipe"), labels.indexOf("Equipe") + 3)).toEqual([
+        "Equipe",
         "Monitoramento",
         "Cadastros",
       ]);

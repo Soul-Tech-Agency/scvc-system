@@ -7,8 +7,7 @@ macro_rules! expense_refunds {
            SELECT r.id, r.amount, r.refunded_on, r.reversed_at,
                   COALESCE(t.category_id, x.category_id,
                            CASE r.origin WHEN 'category' THEN r.origin_id END) AS category_id,
-                  t.id AS title_id, t.partner_id,
-                  COALESCE(t.planting_id, x.planting_id) AS planting_id,
+                  t.partner_id, COALESCE(t.planting_id, x.planting_id) AS planting_id,
                   COALESCE(t.origin = 'employee_payment', FALSE) AS employee_payment
            FROM finance.expense_refunds r
            LEFT JOIN finance.settlements s
@@ -21,10 +20,9 @@ macro_rules! expense_refunds {
     };
 }
 
-/// The CTE `refunded`: what the live refunds from `$from` to `$to` lower in each category, without
-/// the ones of an employee's pay when `$without_payroll`.
+/// The CTE `refunded`: what the live refunds from `$from` to `$to` lower in each category.
 macro_rules! refunded_by_category {
-    ($from:literal, $to:literal, $without_payroll:literal) => {
+    ($from:literal, $to:literal) => {
         concat!(
             "refunded AS MATERIALIZED (
                SELECT category_id, SUM(amount) AS amount FROM refunds
@@ -32,9 +30,7 @@ macro_rules! refunded_by_category {
             $from,
             " AND ",
             $to,
-            " AND NOT (",
-            $without_payroll,
-            " AND employee_payment)
+            "
                GROUP BY category_id
              )"
         )

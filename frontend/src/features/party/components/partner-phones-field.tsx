@@ -1,13 +1,13 @@
 "use client";
 
 import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Controller, useFieldArray, useFormContext, useFormState, useWatch } from "react-hook-form";
 
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { Button } from "@/components/ui/button";
-import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
+import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
@@ -26,13 +26,7 @@ export function EmptyPhoneRow(isMain: boolean) {
   return { phone: "", label: null, is_main: isMain };
 }
 
-export function PartnerPhonesField({
-  labelEnabled = PHONE_LABEL_ENABLED,
-  note,
-}: {
-  labelEnabled?: boolean;
-  note?: ReactNode;
-}) {
+export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { labelEnabled?: boolean }) {
   const { control, setValue, getValues, setFocus, trigger } = useFormContext<PartnerInput>();
   const { fields, append, remove } = useFieldArray({ control, name: "phones" });
   const { errors, isSubmitted } = useFormState({ control, name: "phones" });
@@ -40,7 +34,6 @@ export function PartnerPhonesField({
   const pendingFocus = useRef<number | null>(null);
   const limitId = useId();
   const errorId = useId();
-  const noteId = useId();
   const legendId = useId();
 
   const rawError = errors.phones?.root?.message ?? errors.phones?.message;
@@ -101,10 +94,8 @@ export function PartnerPhonesField({
     void trigger("phones");
   };
 
-  const describedBy = [listError ? errorId : null, note ? noteId : null].filter(Boolean).join(" ");
-
   return (
-    <FieldSet ref={box} aria-describedby={describedBy || undefined} data-invalid={listError ? true : undefined}>
+    <FieldSet ref={box} aria-describedby={listError ? errorId : undefined} data-invalid={listError ? true : undefined}>
       <FieldLegend variant="label" id={legendId}>
         Telefones (opcional)
       </FieldLegend>
@@ -182,7 +173,6 @@ export function PartnerPhonesField({
           </div>
         ))}
       </RadioGroup>
-      {note ? <FieldDescription id={noteId}>{note}</FieldDescription> : null}
       {listError ? <FieldErrorMessage id={errorId} message={listError} /> : null}
       <Button
         ref={addButton}

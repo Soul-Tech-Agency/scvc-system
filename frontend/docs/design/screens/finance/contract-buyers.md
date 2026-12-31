@@ -69,7 +69,7 @@ The API lets the list change **at any time, also on a closed contract** (it only
 
 - **Where:** in `contract.md`, the "Comprador" row gets a ghost button "Mudar os compradores" (needs `contract:update`; sale contracts with fixed price and **without a troca** only, because the API refuses other buyers on a troca; hidden otherwise, with no hint on the page, the form explains it). Open and closed contracts both use it from the page; an open contract can also use the form.
 - **Dialog (6.4):** title "Compradores do contrato", a `Dialog` with `ContractBuyersEditor` and `FormActions`: "Cancelar" and "Salvar". Size `max-w-lg`; on 360 px a full-screen sheet with the actions sticky at the bottom. Focus lands on the picker; Esc and "Cancelar" ask "Descartar as alterações?" only when the list changed.
-- **Save:** `PATCH /contracts/{id}` `{ additional_buyer_ids }`; success toast "Compradores salvos.", the dialog closes, the page reads the new `buyers`. Duplicate submit is prevented by disabling "Salvar" ("Salvando…"). While it saves, "Cancelar", Esc and the close button do nothing. Errors as in the table above, inside the dialog.
+- **Save:** `PATCH /contracts/{id}` `{ additional_buyer_ids }`; success toast "Compradores salvos.", the dialog closes, the page reads the new `buyers`. Duplicate submit is prevented by disabling "Salvar" ("Salvando…"). Errors as in the table above, inside the dialog.
 - With no change, "Salvar" closes the dialog without a request and shows the toast.
 
 ## On the contract page (`contract.md`)

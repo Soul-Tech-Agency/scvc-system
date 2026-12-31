@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { COMMENT_MAX, COMMENT_TOO_LONG } from "../lib/labels";
+import { LONG_TEXT_MAX, LONG_TOO_LONG } from "../lib/labels";
 
 export const COMMENT_REQUIRED = "Escreva o comentário.";
 
@@ -12,7 +12,7 @@ export const commentSchema = z.object({
       z
         .string()
         .min(1, COMMENT_REQUIRED)
-        .refine((value) => [...value].length <= COMMENT_MAX, COMMENT_TOO_LONG),
+        .refine((value) => [...value].length <= LONG_TEXT_MAX, LONG_TOO_LONG),
     ),
 });
 

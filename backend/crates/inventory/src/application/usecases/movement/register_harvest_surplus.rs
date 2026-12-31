@@ -10,12 +10,12 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    HARVEST_NOT_FOUND, INVALID, Outcome, PERIOD_CLOSED, PRODUCT_NOT_FOUND, insufficient_stock,
-    movement_action, movement_registered, not_after_now, unavailable_code,
+    HARVEST_NOT_FOUND, INVALID, Outcome, PRODUCT_NOT_FOUND, insufficient_stock, movement_action,
+    movement_registered, not_after_now, unavailable_code,
 };
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    AcceptedByFinance, MovementRecords, MovementRepository, NegativeBalance, Registration,
+    MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -168,12 +168,7 @@ impl RegisterHarvestSurplusUseCase {
         };
         match self
             .movement_repository
-            .register_accepted(
-                AcceptedByFinance::HarvestClosing,
-                &adjustments,
-                &request.inbox,
-                &records,
-            )
+            .register(&adjustments, Some(&request.inbox), &records)
             .await?
         {
             Registration::Registered(saved, _) => Ok(RegisterHarvestSurplusResponse {
@@ -183,7 +178,6 @@ impl RegisterHarvestSurplusUseCase {
                 self.reject(actor, &request, unavailable_code(entity)).await
             }
             Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
-            Registration::PeriodClosed(_) => self.reject(actor, &request, PERIOD_CLOSED).await,
             Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
                 Err(insufficient_stock())
             }

@@ -28,7 +28,7 @@ A month that was reopened and closed again is "Fechado no financeiro". A mark ne
 | Scope | Text | Status |
 |---|---|---|
 | account | "A conta {conta} está fechada em {mm/aaaa}. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta." | approved (AC-16) |
-| month | "O mês {mm/aaaa} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês." | approved (AC-16) |
+| month | "O mês {mm/aaaa} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês." | approved (AC-16) |
 | two companies | "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas." | approved (API text; the user's own, 2026-12-19) |
 | inline, row action | "Mês fechado" (month) or "Conta fechada" (account) as the second line of the disabled item | S |
 | link, owner only | "Ir para o fechamento" to `/financeiro/fechamento/{aaaa-mm}`; for a non-owner the sentence already says who reopens | S |
@@ -46,11 +46,12 @@ A month that was reopened and closed again is "Fechado no financeiro". A mark ne
 | Line | Shown when | Status |
 |---|---|---|
 | "Depois de fechada, ninguém lança, altera nem remove movimentos desta conta em {mês por extenso}. Só o dono pode reabrir, com um motivo." | closing an account | approved |
-| "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários. Lance antes as contas e os salários que faltam." | closing the last required account | proposed 2026-12-29 |
-| "O mês fechado ainda não trava o estoque." | the month is closed or about to close, and `locks.stock` is false | proposed 2026-12-29 |
-| "Os outros donos serão avisados aqui no sistema, com o seu nome e o motivo." | reopening an account; the other owners see it in the bell, with sound (user, 2026-12-29). The month dialog keeps its own line, and its reopening shows in the bell too | approved |
+| "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias." | closing the last required account of a company that has Funrural | approved (aligned 2026-12-16) |
+| "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais, folha, encontros de contas e pagamentos entre companhias." | the same, a farm (no Funrural, `company-kinds.md`) | approved (aligned 2026-12-16) |
+| "Neste mês o estoque ainda não fica travado." | optional element, see below | S, Q-21 |
+| "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo." | every reopen | approved |
 
-**What the month locks today (user, 2026-12-29).** The screens say only what the server locks. Stock follows one flag of the month's state (`locks.stock`): false, it is among what is not locked yet; true, it joins the list of locks. Received invoices, Funrural, payroll, and the barter offsets have no lock yet: when one is built, its name moves from the notice to the list in the same change.
+**Optional stock notice (Q-21).** The "estoque" part is an optional element driven by one flag in the month's state (`locks.stock`, proposed). While the flag is false and the month closes, every place that lists what the month locks adds the notice "Neste mês o estoque ainda não fica travado." (`info` `Alert` in the month page; a muted line in the close dialogs); when slice 2b ships the flag is true, the notice and its code path disappear, and the list of locks gains "Estoque". If the user answers Q-21 (b), the flag never is false in a released screen and nothing else changes.
 
 **Who sees what.** The owner sees every action. A member with `bank_statement:create` or `bank_statement:reconcile` sees the reconciliation and its actions but not the close buttons; where the close would be, a line says "Falta o dono fechar." when the account is reconciled (S), so the clerk knows the next step is not his. A member with only `account:read` reads the states. The close, reopen, "Fechar mês", "Reabrir mês", "sem extrato", and first-month actions are hidden for non-owners (8); the 403 net shows the API's message.
 

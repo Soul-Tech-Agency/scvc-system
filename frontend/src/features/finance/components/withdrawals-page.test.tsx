@@ -3,14 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { seriousAxeViolations } from "@/test/axe";
-import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { MOVEMENT_ID, WITHDRAWAL_ID, aWithdrawal, sacks, someSettings } from "../test/factories";
-import { farmCompany, lastQuery, renderPage, serveWithdrawals } from "../test/helpers";
+import { lastQuery, renderPage, serveWithdrawals } from "../test/helpers";
 import { WithdrawalsPage } from "./withdrawals-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -97,36 +95,7 @@ describe("WithdrawalsPage", () => {
     second.unmount();
 
     renderPage(<WithdrawalsPage />, { searchParams: "?situacao=pending" });
-    expect(await screen.findByText("Nenhuma retirada está sem taxa no período e nos filtros escolhidos.")).toBeInTheDocument();
-  });
-
-  it("looks for the ones without a fee in every period", async () => {
-    serveSettingsOf(300);
-    serveWithdrawals(() => []);
-    renderPage(<WithdrawalsPage />);
-    await userEvent.click(await screen.findByRole("combobox", { name: "Situação: Todas" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Sem taxa" }));
-    expect(await screen.findByText("Nenhuma retirada está sem taxa no período e nos filtros escolhidos.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Período: Todo o período" })).toBeInTheDocument();
-  });
-
-  it("points to the company's own grain only for who may see the sales", async () => {
-    serveSettingsOf(300);
-    serveWithdrawals(() => []);
-    const first = renderPage(<WithdrawalsPage />);
-    expect(await screen.findByRole("link", { name: "Ver retiradas da companhia" })).toHaveAttribute(
-      "href",
-      "/comercial/vendas/retiradas",
-    );
-    first.unmount();
-
-    const second = renderPage(<WithdrawalsPage />, { membership: restrictedTo("withdrawal:read") });
-    expect(await screen.findByRole("heading", { name: "Nenhuma retirada neste período" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Ver retiradas da companhia" })).not.toBeInTheDocument();
-    second.unmount();
-
-    renderPage(<WithdrawalsPage />, { company: farmCompany });
-    expect(await screen.findByRole("link", { name: "Ver retiradas da fazenda" })).toBeInTheDocument();
+    expect(await screen.findByText("Nenhuma retirada está sem taxa.")).toBeInTheDocument();
   });
 
   it("disables the fee and the não cobrar of a withdrawal whose conta has a baixa", async () => {
@@ -164,116 +133,5 @@ describe("WithdrawalsPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir taxa" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Taxa definida."));
     expect(bodies).toEqual([{ fee_per_sack: 300 }]);
-  });
-});
-
-describe("WithdrawalsPage on a farm", () => {
-  const registered = aWithdrawal({
-    ...pending,
-    charged_quantity: sacks(60),
-    uncovered_quantity: sacks(40),
-    partner_contract_linkable: true,
-    fee_exemption: "shareholder",
-  });
-  const undone = aWithdrawal({
-    ...pending,
-    id: "01960000-0000-7000-8000-0000000003b3",
-    producer_name: "Bento",
-    status: "canceled",
-  });
-
-  function serveFarm(rows = [registered, undone]) {
-    const settings = vi.fn();
-    server.use(
-      http.get("/finance/settings", ({ response }) => {
-        settings();
-        return response(200).json({ data: someSettings({ drying_cleaning_fee_per_sack: null }) });
-      }),
-    );
-    return { settings, withdrawals: serveWithdrawals(() => rows) };
-  }
-
-  it("lists what left with no word about the fee, and asks the server nothing about it", async () => {
-    const { settings, withdrawals } = serveFarm();
-    renderPage(<WithdrawalsPage />, { company: farmCompany });
-    const table = await screen.findByRole("table", { name: "Lista de retiradas" });
-    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
-      "Retirada",
-      "Produto · Safra",
-      "Quantidade",
-      "Situação",
-      "Ações",
-    ]);
-    expect(within(table).getByText("Registrada")).toBeInTheDocument();
-    expect(within(table).getByText("Cancelada")).toBeInTheDocument();
-    expect(within(table).getByText("40,00 sc além do saldo")).toBeInTheDocument();
-    expect(
-      screen.getByText("Quando o grão de outro dono sai do estoque da fazenda, a saída aparece aqui."),
-    ).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/taxa|cobra|R\$/i);
-    expect(settings).not.toHaveBeenCalled();
-    expect(withdrawals.queries.some((query) => query.get("per_page") === "1")).toBe(false);
-  });
-
-  it.each([1280, 320])("never says that the farm has grain to buy, at %i px", async (width) => {
-    setViewportWidth(width);
-    serveFarm([{ ...registered, charged_quantity: 0, uncovered_quantity: sacks(100) }]);
-    renderPage(<WithdrawalsPage />, { company: farmCompany });
-    expect(await screen.findByText("Além do saldo")).toBeInTheDocument();
-    expect(screen.getByText("100,00 sc além do saldo")).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/a comprar/i);
-  });
-
-  it("offers only the ways to look at a withdrawal", async () => {
-    serveFarm();
-    renderPage(<WithdrawalsPage />, { company: farmCompany });
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da retirada de Ana" }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Ver retirada",
-      "Ver movimento",
-      "Ver histórico",
-    ]);
-  });
-
-  it("filters the canceled ones and explains the empty lists without the fee", async () => {
-    const { withdrawals } = serveFarm([]);
-    const first = renderPage(<WithdrawalsPage />, { company: farmCompany });
-    expect(await screen.findByRole("heading", { name: "Nenhuma retirada neste período" })).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/taxa|cobra/i);
-    await userEvent.click(screen.getByRole("combobox", { name: "Situação: Todas" }));
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Todas", "Canceladas"]);
-    await userEvent.click(screen.getByRole("option", { name: "Canceladas" }));
-    await waitFor(() => expect(lastQuery(withdrawals).get("status")).toBe("canceled"));
-    first.unmount();
-
-    renderPage(<WithdrawalsPage />, { company: farmCompany, searchParams: "?situacao=pending" });
-    expect(await screen.findByText(/^Nenhuma retirada corresponde ao período/)).toBeInTheDocument();
-    expect(screen.queryByText("Nenhuma retirada está sem taxa no período e nos filtros escolhidos.")).not.toBeInTheDocument();
-  });
-
-  it("shows the same on a phone of 320 px", async () => {
-    setViewportWidth(320);
-    serveFarm();
-    renderPage(<WithdrawalsPage />, { company: farmCompany });
-    expect(await screen.findByText("Registrada")).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/taxa|cobra|R\$/i);
-    expect(await seriousAxeViolations()).toEqual([]);
-  });
-
-  it.each([1280, 320])("shows no amount of a withdrawal that was charged before, at %i px", async (width) => {
-    setViewportWidth(width);
-    serveFarm([aWithdrawal()]);
-    renderPage(<WithdrawalsPage />, { company: farmCompany });
-    expect(await screen.findByText("Registrada")).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/taxa|R\$/i);
-  });
-
-  it("opens only for who may see the withdrawals", async () => {
-    const { withdrawals } = serveFarm();
-    renderPage(<WithdrawalsPage />, { company: farmCompany, membership: restrictedTo("sale:read") });
-    expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
-    expect(withdrawals.queries).toEqual([]);
   });
 });

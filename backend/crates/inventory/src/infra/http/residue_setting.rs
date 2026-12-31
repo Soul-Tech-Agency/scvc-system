@@ -12,7 +12,6 @@ use crate::application::usecases::residue_setting::ResidueSettingView;
 use crate::application::usecases::residue_setting::get::{
     GetResidueSettingsRequest, GetResidueSettingsUseCase,
 };
-use crate::application::usecases::residue_setting::report::ResidueReportUseCase;
 use crate::application::usecases::residue_setting::update::{
     ResidueSettingItem, UpdateResidueSettingsRequest, UpdateResidueSettingsUseCase,
 };
@@ -20,7 +19,6 @@ use crate::application::usecases::residue_setting::update::{
 pub struct ResidueSettingUseCases {
     pub get: GetResidueSettingsUseCase,
     pub update: UpdateResidueSettingsUseCase,
-    pub report: ResidueReportUseCase,
 }
 
 type ResidueSettingState = State<Arc<ResidueSettingUseCases>>;

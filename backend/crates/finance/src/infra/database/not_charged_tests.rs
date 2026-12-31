@@ -4,8 +4,6 @@ use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::dashboard_chart_queries::find_totals_of_plantings;
-use super::queries::find_planting_expenses;
 use super::repositories as pg_repositories;
 use super::testing::migrate;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -102,7 +100,6 @@ fn input(title: &Title, amount: i64, reason: &str) -> NotChargedInput {
         settled_on: today(),
         reason: reason.to_string(),
         version: title.version(),
-        reverse_commission: false,
     }
 }
 
@@ -290,25 +287,6 @@ async fn a_payable_forgiveness_round_trips_with_its_purpose(pool: PgPool) {
     let kit = Kit::new();
     let owner = kit.owner();
     let (repositories, title) = seeded_kind(&pool, &kit, TitleKind::Payable, &[7_000, 3_000]).await;
-    let planting = Uuid::now_v7();
-    sqlx::query("UPDATE finance.titles SET planting_id = $2 WHERE id = $1")
-        .bind(title.id())
-        .bind(planting)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let cost_of_the_field = async || {
-        let listed = find_planting_expenses(&pool, kit.company_id, &[planting])
-            .await
-            .unwrap();
-        let mut conn = pool.acquire().await.unwrap();
-        let total = find_totals_of_plantings(&mut conn, kit.company_id, &[planting], true)
-            .await
-            .unwrap();
-        assert_eq!(total, [(planting, listed[0].amount)]);
-        listed[0].amount
-    };
-    assert_eq!(cost_of_the_field().await, 10_000);
     let preview_token = token(&repositories, &kit, &owner, input(&title, 8_000, REASON)).await;
 
     let saved = register(
@@ -327,7 +305,6 @@ async fn a_payable_forgiveness_round_trips_with_its_purpose(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(purpose, "creditor_forgave");
-    assert_eq!(cost_of_the_field().await, 2_000);
     let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
         .fetch_one(&pool)
         .await
@@ -336,7 +313,6 @@ async fn a_payable_forgiveness_round_trips_with_its_purpose(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(reopened.open_amount(), 10_000);
-    assert_eq!(cost_of_the_field().await, 10_000);
 }
 
 #[sqlx::test(migrations = false)]
@@ -730,11 +706,11 @@ async fn the_export_types_a_not_charged_and_lists_its_reason_author_and_reversal
             .unwrap();
 
     let settlements = export_file(&pool, &kit, "financeiro/baixas.csv").await;
-    for (offset_id, why) in [(reversed_id, "Lançado na conta errada."), (live_id, "")] {
+    for offset_id in [reversed_id, live_id] {
         assert_eq!(
             settlements
                 .lines()
-                .filter(|line| line.ends_with(&format!(";Não cobrado;{offset_id};;;{why};")))
+                .filter(|line| line.ends_with(&format!(";Não cobrado;{offset_id};;")))
                 .count(),
             1,
             "{settlements}"
@@ -751,12 +727,12 @@ async fn the_export_types_a_not_charged_and_lists_its_reason_author_and_reversal
             .to_string()
     };
     assert!(
-        row(live_id).ends_with(&format!(";;Não cobrado;{REASON};{author};;;;;;;;;;;")),
+        row(live_id).ends_with(&format!(";;Não cobrado;{REASON};{author};;;")),
         "{offsets}"
     );
     assert!(
         row(reversed_id).ends_with(&format!(
-            ";Não cobrado;{REASON};{author};{author};Lançado na conta errada.;;;;;;;;;"
+            ";Não cobrado;{REASON};{author};{author};Lançado na conta errada.;"
         )),
         "{offsets}"
     );
@@ -786,7 +762,7 @@ async fn the_export_types_a_creditor_forgiveness_as_perdoado_pelo_credor(pool: P
     assert!(
         settlements
             .lines()
-            .any(|line| line.ends_with(&format!(";Perdoado pelo credor;{offset_id};;;;"))),
+            .any(|line| line.ends_with(&format!(";Perdoado pelo credor;{offset_id};;"))),
         "{settlements}"
     );
     let offsets = export_file(&pool, &kit, "financeiro/compensacoes.csv").await;

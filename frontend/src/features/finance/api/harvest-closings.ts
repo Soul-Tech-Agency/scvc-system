@@ -42,7 +42,6 @@ export function useHarvestClosingPreview(harvestId: string) {
     queryKey: harvestClosingKeys.preview(harvestId),
     queryFn: ({ signal }) => fetchHarvestClosingPreview(harvestId, signal),
     retry: false,
-    refetchOnWindowFocus: "always",
   });
 }
 

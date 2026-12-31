@@ -1,14 +1,10 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { isLostAnswer, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
-import { todayInBrasilia } from "@/lib/period";
-import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
 import { useWaitWindow } from "@/lib/wait-window";
 
-import { expenseDescription } from "../lib/expense";
 import type { RequestStatus } from "../lib/labels";
 import { procurementKeys, purchaseRequestKeys, type PurchaseRequestListParams } from "./keys";
 
@@ -25,13 +21,6 @@ export type ChooseBody = components["schemas"]["ChooseBody"];
 export type MarkBody = components["schemas"]["MarkBody"];
 export type BuyBody = components["schemas"]["BuyBody"];
 export type DecisionBody = components["schemas"]["DecisionBody"];
-
-export type PurchaseBill = { partner_id: string; category_id: string; due_on: string; amount: number; store_name: string };
-export type Bought = {
-  request: PurchaseRequest;
-  bill: "created" | "launched" | "missing" | "other_purchase" | "unknown" | null;
-  refusal?: unknown;
-};
 
 export type ProcurementSettings = components["schemas"]["ProcurementSettingsData"];
 
@@ -252,102 +241,12 @@ export function useChooseStore(id: string) {
   });
 }
 
-const EXPENSE_READS = 12;
-const EXPENSE_READ_INTERVAL_MS = 500;
-const REREAD_LIMIT_MS = 3_000;
-
-const reread = (id: string) => fetchPurchaseRequest(id, AbortSignal.timeout(REREAD_LIMIT_MS));
-
-async function readUntilExpense(id: string): Promise<PurchaseRequest | null> {
-  let request: PurchaseRequest | null = null;
-  for (let read = 0; read < EXPENSE_READS; read += 1) {
-    if (read > 0) await new Promise((resolve) => setTimeout(resolve, EXPENSE_READ_INTERVAL_MS));
-    request = await reread(id).catch(() => request);
-    if (request?.pending_expense === false) return request;
-  }
-  return request;
-}
-
-async function registerBill(
-  request: PurchaseRequest,
-  { partner_id, category_id, due_on, amount }: PurchaseBill,
-): Promise<void> {
-  await api.POST("/titles", {
-    body: {
-      kind: "payable",
-      partner_id,
-      category_id,
-      description: expenseDescription(request),
-      installments: [{ due_on, amount: request.choice?.amount ?? amount }],
-      purchase_request_id: request.id,
-      purchase_request_version: request.version,
-    },
-    params: { header: { "Idempotency-Key": crypto.randomUUID() } },
-  });
-}
-
-async function createBill(request: PurchaseRequest, bill: PurchaseBill): Promise<Bought> {
-  try {
-    await registerBill(request, bill);
-  } catch (refusal) {
-    if (!isLostAnswer(refusal)) return { request, bill: "missing", refusal };
-    const current = await readUntilExpense(request.id);
-    if (!current) return { request, bill: "unknown", refusal };
-    const launched = current.status === "bought" && !current.pending_expense;
-    return { request: current, bill: launched ? "created" : "missing", refusal };
-  }
-  return { request: (await readUntilExpense(request.id)) ?? request, bill: "created" };
-}
-
-function isBoughtAsSent({ status, bought }: PurchaseRequest, sent: BuyBody): boolean {
-  return (
-    status === "bought" &&
-    bought?.bought_by === sent.bought_by &&
-    bought?.bought_on === (sent.bought_on ?? todayInBrasilia())
-  );
-}
-
-function isBoughtAsShown({ choice }: PurchaseRequest, { quote_id }: BuyBody, shown: PurchaseBill): boolean {
-  return (
-    choice?.store_name === shown.store_name &&
-    choice.amount === shown.amount &&
-    (!quote_id || choice.quote_id === quote_id)
-  );
-}
-
-async function buy(id: string, body: BuyBody): Promise<PurchaseRequest> {
-  return dataOf(await api.POST("/purchase-requests/{id}/buy", { params: { path: { id } }, body })).data;
-}
-
-async function buyWithBill(id: string, body: BuyBody, bill: PurchaseBill): Promise<Bought> {
-  let request: PurchaseRequest;
-  try {
-    request = await buy(id, body);
-  } catch (error) {
-    const current = await reread(id).catch(() => null);
-    if (!current?.choice || !isBoughtAsSent(current, body)) throw error;
-    if (!isBoughtAsShown(current, body, bill)) return { request: current, bill: "other_purchase" };
-    if (!current.pending_expense) return { request: current, bill: "launched" };
-    request = current;
-  }
-  return createBill(request, bill);
-}
-
 export function useBuy(id: string) {
-  const queryClient = useQueryClient();
   const save = useSaveRequest();
   return useMutation({
-    mutationFn: async ({ bill, ...body }: BuyBody & { bill: PurchaseBill | null }): Promise<Bought> =>
-      bill ? buyWithBill(id, body, bill) : { request: await buy(id, body), bill: null },
-    onSuccess: ({ request, bill, refusal }) => {
-      const saved = save(request);
-      if (bill) {
-        refreshPermissionsOnForbidden(queryClient, refusal);
-        void queryClient.invalidateQueries({ queryKey: purchaseRequestKeys.detail(id) });
-        void queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
-      }
-      return saved;
-    },
+    mutationFn: async (body: BuyBody) =>
+      dataOf(await api.POST("/purchase-requests/{id}/buy", { params: { path: { id } }, body })).data,
+    onSuccess: save,
   });
 }
 

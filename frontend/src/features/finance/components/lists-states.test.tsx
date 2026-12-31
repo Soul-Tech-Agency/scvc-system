@@ -287,7 +287,7 @@ describe("FinanceSettingsPage: failures", () => {
     server.use(
       http.patch("/finance/settings", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: someSettings({ drying_cleaning_fee_per_sack: 0 }), meta: { withdrawals_in_closed_months: 0 } });
+        return response(200).json({ data: someSettings({ drying_cleaning_fee_per_sack: 0 }) });
       }),
     );
     renderPage(<FinanceSettingsPage />);
@@ -306,7 +306,7 @@ describe("FinanceSettingsPage: failures", () => {
     server.use(
       http.patch("/finance/settings", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: someSettings(), meta: { withdrawals_in_closed_months: 0 } });
+        return response(200).json({ data: someSettings() });
       }),
     );
     renderPage(<FinanceSettingsPage />);
@@ -328,7 +328,7 @@ describe("FinanceSettingsPage: failures", () => {
     serveSettings(someSettings({ drying_cleaning_fee_per_sack: null }), 2);
     server.use(
       http.patch("/finance/settings", ({ response }) =>
-        response(200).json({ data: someSettings({ withdrawal_markup_per_sack: 1_500 }), meta: { withdrawals_in_closed_months: 0 } }),
+        response(200).json({ data: someSettings({ withdrawal_markup_per_sack: 1_500 }) }),
       ),
     );
     const success = vi.spyOn(notify, "success");

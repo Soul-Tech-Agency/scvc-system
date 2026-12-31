@@ -65,7 +65,6 @@ describe("ProducerWithholdingsPage: failures and leaving", () => {
     renderPage(<ProducerWithholdingsPage partnerId={PRODUCER_ID} />);
     const groups = await screen.findAllByRole("group", { name: TAX });
     await userEvent.click(within(groups[0]).getByRole("radio", { name: "Na folha" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" }), "Paga na folha de pagamento");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
     expect(success).not.toHaveBeenCalled();
@@ -111,16 +110,9 @@ describe("ProducerWithholdingsPage: failures and leaving", () => {
     await userEvent.keyboard(" ");
     expect(within(groups[0]).getByRole("radio", { name: "Na folha" })).toBeChecked();
     await userEvent.keyboard("{Tab}");
-    expect(screen.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" })).toHaveFocus();
-    await userEvent.keyboard("Paga na folha de pagamento");
-    await userEvent.keyboard("{Tab}");
     expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
     await userEvent.keyboard("{Tab}{Enter}");
-    await waitFor(() =>
-      expect(bodies).toEqual([
-        { taxes: [{ tax_id: FUNRURAL_ID, withheld: false }], withholding_reason: "Paga na folha de pagamento" },
-      ]),
-    );
+    await waitFor(() => expect(bodies).toEqual([{ taxes: [{ tax_id: FUNRURAL_ID, withheld: false }] }]));
   });
 
   it("sends the default again as null when the choice goes back to following the tax", async () => {
@@ -229,7 +221,6 @@ describe("ProducerWithholdingsPage: accessibility", () => {
     renderPage(<ProducerWithholdingsPage partnerId={PRODUCER_ID} />);
     const groups = await screen.findAllByRole("group", { name: TAX });
     await userEvent.click(within(groups[0]).getByRole("radio", { name: "Na folha" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" }), "Paga na folha de pagamento");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await screen.findByRole("alert");
     expect(await seriousAxeViolations()).toEqual([]);

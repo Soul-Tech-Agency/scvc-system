@@ -20,8 +20,8 @@ use crate::application::usecases::not_charged::token::{
     PreviewClaims, SESSION_CHANNEL, TitleBinding,
 };
 use crate::application::usecases::not_charged::{
-    BEFORE_ISSUE, NotChargedInput, READ_PERMISSION, issued_on, offset_summary, owner_only,
-    require_owner_on_screen, title_summary,
+    AFTER_TODAY, BEFORE_ISSUE, NotChargedInput, READ_PERMISSION, issued_on, offset_summary,
+    owner_only, require_owner_on_screen, title_summary,
 };
 use crate::application::usecases::period_lock::{closed_months, intercompany_closed};
 use crate::application::usecases::title::check_version;
@@ -29,7 +29,7 @@ use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::intercompany_payment::{IntercompanyPayment, PaymentSide};
 use crate::enterprise::entities::offset::{NotChargedDraft, Offset, PlannedOffset};
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::calendar::{AFTER_TODAY, first_of_month, today};
+use crate::enterprise::value_objects::calendar::{first_of_month, today};
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 
 pub const KIND: &str = "not_charged";
@@ -60,17 +60,14 @@ pub struct CheckedPair {
 }
 
 /// What a payment's row says of one company of the pair.
-pub(super) struct PaidSide {
-    pub company_id: Uuid,
-    pub company_name: String,
-    pub title_id: Uuid,
+struct PaidSide {
+    company_id: Uuid,
+    company_name: String,
+    title_id: Uuid,
 }
 
 /// The payment's two sides, the active company's first; `None` once either company is purged.
-pub(super) fn sides_of(
-    payment: &IntercompanyPayment,
-    company_id: Uuid,
-) -> Option<(PaidSide, PaidSide)> {
+fn sides_of(payment: &IntercompanyPayment, company_id: Uuid) -> Option<(PaidSide, PaidSide)> {
     let expense = payment.expense().map(|side| PaidSide {
         company_id: side.company_id,
         company_name: payment.snapshots().expense_company_name.clone(),
@@ -245,13 +242,12 @@ fn claims(
         settled_on: input.settled_on,
         reason: checked.reason.as_str().to_string(),
         reverse_commission: false,
-        commissions: Vec::new(),
-        broker_payables: Vec::new(),
+        commission_present: false,
     }
 }
 
 /// A closed month in either company refuses the pair, naming the company it is closed in.
-pub(super) async fn check_months(
+async fn check_months(
     repositories: &Repositories,
     companies: [(Uuid, &str); 2],
     date: NaiveDate,
@@ -268,7 +264,7 @@ pub(super) async fn check_months(
 }
 
 /// Saves both companies' rows; a month closed since the check answers the same refusal.
-pub(super) async fn commit(
+async fn commit(
     repositories: &Repositories,
     companies: [(Uuid, &str); 2],
     date: NaiveDate,

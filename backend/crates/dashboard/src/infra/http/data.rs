@@ -500,8 +500,6 @@ pub struct DashboardReasonData {
 #[serde(rename_all = "snake_case")]
 pub enum DashboardWarningCodeData {
     MixedUnits,
-    PayrollHidden,
-    ContractsByValueLeftOut,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -595,18 +593,6 @@ impl From<&CardValue> for DashboardCardValueData {
                     data.warnings.push(DashboardWarningData {
                         code: DashboardWarningCodeData::MixedUnits,
                         units: mixed_units.iter().copied().map(Into::into).collect(),
-                    });
-                }
-                if card.payroll_hidden {
-                    data.warnings.push(DashboardWarningData {
-                        code: DashboardWarningCodeData::PayrollHidden,
-                        units: Vec::new(),
-                    });
-                }
-                if card.by_value_left_out {
-                    data.warnings.push(DashboardWarningData {
-                        code: DashboardWarningCodeData::ContractsByValueLeftOut,
-                        units: Vec::new(),
                     });
                 }
                 match shown {

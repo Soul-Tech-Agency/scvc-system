@@ -74,7 +74,7 @@ impl RegisterPaidByOtherUseCase {
         request: RegisterPaidByOtherRequest,
     ) -> Result<RegisterPaidByOtherResponse, UseCaseError> {
         actor.require("settlement:create")?;
-        if !request.reimburse && !self.offered {
+        if !self.offered {
             return Err(credit_not_offered());
         }
         let attempt = attempt_of(actor, request.retry.as_ref())?;

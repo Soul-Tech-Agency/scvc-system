@@ -1,36 +1,21 @@
 import { formatDateTime, formatMoney } from "@/lib/formatters";
-import { closedMonthText } from "@/lib/month";
 
-import { changeOf } from "../api/scale-changes";
-import {
-  isHeldAtScale,
-  type DeletionReason,
-  type ScaleRemoval,
-  type ScaleRemovalStatus,
-  type TicketLink,
+import type {
+  DeletionReason,
+  ScaleRemoval,
+  ScaleRemovalStatus,
+  TicketLink,
 } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
-import { MONTH_CLOSED } from "./closed-month";
 
 export const REVIEW_PATH = "/balanca/revisao";
-export const REMOVALS_HREF = `${REVIEW_PATH}?aba=exclusoes`;
-export const SEE_REMOVALS = "Abrir Exclusões";
 
 export const REMOVED_AT_SCALE = "Excluído na balança";
-export const BACK_AT_SCALE = "Voltou na balança";
 export const REASON_PENDING = "Motivo pendente";
 export const KEPT_LABEL = "Mantido no sistema";
-export const KEEP_FIRST = "Decida a exclusão na balança antes de alterar o ticket.";
+export const KEEP_FIRST = "Use «Manter no sistema» antes de alterar o ticket.";
 export const DECIDE_FIRST = "Decida a exclusão acima antes de mexer no estoque.";
 export const ASK_TO_DECIDE = "Peça a quem corrige tickets para decidir.";
-export const OUT_OF_STOCK = "Este ticket já está fora do estoque. Para mantê-lo no estoque, é preciso lançar de novo.";
-export const CAME_BACK = "Depois de excluído, o ticket voltou à balança.";
-export const ACCEPT_LABEL = "Aceitar";
-export const KEEP_LABEL = "Manter como está";
-export const LINKS_NOT_READ = "Os lançamentos ligados a este ticket ainda não foram conferidos.";
-export const CHANGE_PROCESSING =
-  "O sistema ainda está processando esta alteração. Você poderá decidir quando ele terminar.";
-export const LINKED_RECORDS = "Lançamentos ligados:";
 export const BY_SYSTEM = "pelo sistema";
 export const BY_EX_MEMBER = "por um ex-membro";
 
@@ -101,13 +86,10 @@ export function canDecide(status: ScaleRemovalStatus): { revert: boolean; keep: 
   return { revert: status === "in_review", keep: status === "in_review" || status === "excluded" };
 }
 
-export const CONSUMED_GUIDE =
-  "Use «Manter como está», espere as outras cargas entrarem no estoque (a refeita também) e depois use «Desfazer lançamento» neste ticket.";
-
 const REASON_SENTENCES: Readonly<Record<string, string>> = {
   linked: "Tem lançamentos ligados:",
-  backlog: "Exclusão antiga: espera a decisão de uma pessoa.",
-  auto_off: "O sistema não estorna sozinho: uma pessoa precisa decidir.",
+  backlog: "Exclusão antiga: nenhuma exclusão anterior ao estorno automático é estornada sem revisão.",
+  auto_off: "Estorno automático desligado nesta balança.",
   daily_cap: "Limite diário de estornos automáticos atingido.",
   insufficient_stock: "Grão já consumido: vendido, comprado ou retirado.",
   linked_after_reversal: "Lançamento ligado depois do estorno. O estoque já foi estornado.",
@@ -119,19 +101,10 @@ const REASON_SENTENCES: Readonly<Record<string, string>> = {
   harvest_change: "Troca de safra.",
   date_other_harvest: "A nova data cai em outra safra.",
   harvest_unknown: "A safra do lançamento não está registrada.",
-  month_closed: "Mês fechado no financeiro.",
   fee_charged: "Taxa de secagem e limpeza já cobrada.",
 };
 
-export function reviewReasonText(
-  code: string,
-  stockRejection: string | null,
-  closedMonth: string | null = null,
-): { text: string; known: boolean } {
-  if (code === MONTH_CLOSED && closedMonth) return { text: closedMonthText(closedMonth), known: true };
-  if (code === "stock_rejected" && stockRejection === "title_has_settlements") {
-    return { text: "A conta da venda ou da retirada tem baixa. Estorne a baixa antes de estornar o ticket.", known: true };
-  }
+export function reviewReasonText(code: string, stockRejection: string | null): { text: string; known: boolean } {
   if (code === "stock_rejected") {
     return { text: `O estoque recusou o estorno: ${stockRejection ?? ""}.`, known: true };
   }
@@ -152,9 +125,7 @@ export function linkChips(link: TicketLink): string[] {
       return chips.length > 0 ? chips : ["Venda"];
     }
     case "withdrawal":
-      return [detail?.title_id ? "Retirada com título da taxa" : "Retirada"];
-    case "purchase":
-      return ["Compra"];
+      return ["Retirada com título da taxa"];
     case "freight":
       return ["Frete"];
     case "service_contract":
@@ -174,7 +145,6 @@ const LINK_ROUTES: Readonly<Record<string, { path: string; permission: string }>
   nfe: { path: "/fiscal/notas", permission: "invoice:read" },
   sale: { path: "/comercial/vendas", permission: "sale:read" },
   withdrawal: { path: "/comercial/retiradas", permission: "withdrawal:read" },
-  purchase: { path: "/comercial/compras", permission: "purchase:read" },
   freight: { path: "/financeiro/fretes", permission: "freight:read" },
   service_contract: { path: "/comercial/contratos/servico", permission: "service_contract:read" },
   harvest_closing: { path: "/comercial/fechamentos-de-safra", permission: "finance_report:read" },
@@ -196,7 +166,7 @@ export function linkAmountText(link: TicketLink): string | null {
 }
 
 export function hasNfe(links: readonly TicketLink[]): TicketLink | null {
-  return links.find((link) => link.kind === "nfe" && link.detail) ?? null;
+  return links.find((link) => link.kind === "nfe") ?? null;
 }
 
 const STAYING_NAMES: Readonly<Record<string, string>> = {
@@ -205,57 +175,17 @@ const STAYING_NAMES: Readonly<Record<string, string>> = {
   harvest_closing: "o fechamento da safra",
   closed_harvest: "a safra fechada",
   withdrawal: "o título da taxa",
-  purchase: "a compra",
   title: "o título",
 };
 
 export function stayingText(links: readonly TicketLink[]): string | null {
-  const nameOf = (link: TicketLink) =>
-    link.kind === "withdrawal" && !link.detail?.title_id ? "a retirada" : STAYING_NAMES[link.kind];
-  const names = [...new Set(links.map(nameOf).filter((name): name is string => !!name))];
+  const names = [...new Set(links.map((link) => STAYING_NAMES[link.kind]).filter((name): name is string => !!name))];
   if (names.length === 0) return null;
   const list = names.length === 1 ? names.join("") : `${names.slice(0, -1).join(", ")} e ${names.at(-1) ?? ""}`;
   const sentence = names.length === 1
     ? `${list} continua; ajuste-o no registro de cada um.`
     : `${list} continuam; ajuste-os no registro de cada um.`;
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
-}
-
-export function isOutOfStock(
-  ticket: Pick<Ticket, "stock_status">,
-  episode: { reversed_at: string | null } | null,
-): boolean {
-  return Boolean(episode?.reversed_at) && ticket.stock_status === "reverted";
-}
-
-export function cameBack(removal: ScaleRemoval | null): boolean {
-  if (removal?.status !== "in_review") return false;
-  const presence = (removal.events ?? []).filter((event) => event.kind === "returned" || event.kind === "detected");
-  return presence.at(-1)?.kind === "returned";
-}
-
-export function linksNotRead(episode: { status: string; links_checked_at: string | null } | null): boolean {
-  return episode?.status === "in_review" && episode.links_checked_at === null;
-}
-
-export function keepLabel(removal: Pick<ScaleRemoval, "status">): string {
-  return removal.status === "excluded" ? "Manter no sistema" : KEEP_LABEL;
-}
-
-export function changeWaitsFor(ticket: Ticket): string | null {
-  if (changeOf(ticket)?.status !== "open") return null;
-  if (ticket.stock_status === "requested" || ticket.stock_status === "reversal_requested") {
-    return "O estoque ainda não respondeu sobre este ticket.";
-  }
-  if (ticket.scale_removal?.status === "excluded") {
-    return "O ticket está excluído na balança. Para decidir a alteração, é preciso mantê-lo no sistema.";
-  }
-  if (isHeldAtScale(ticket)) return "A exclusão deste ticket na balança precisa ser decidida primeiro.";
-  return null;
-}
-
-export function showsLinkedReason(reasons: readonly string[]): boolean {
-  return reasons.includes("linked") || reasons.includes("linked_after_reversal");
 }
 
 export function removedLine(removal: ScaleRemoval): string {

@@ -107,13 +107,7 @@ mod tests {
 
     async fn remove(kit: &Kit, account: &Account) {
         RemoveAccountUseCase::new(kit.repositories.clone())
-            .handle(
-                &kit.owner(),
-                RemoveAccountRequest {
-                    id: account.id(),
-                    confirm_closed_months: false,
-                },
-            )
+            .handle(&kit.owner(), RemoveAccountRequest { id: account.id() })
             .await
             .unwrap();
     }

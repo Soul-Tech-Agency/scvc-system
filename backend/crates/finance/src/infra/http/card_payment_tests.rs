@@ -1,4 +1,3 @@
-use chrono::Duration;
 use shared_kernel::events::ActionPerformed;
 
 use super::*;
@@ -113,12 +112,6 @@ async fn ac_17_a_bill_is_paid_in_parts_with_interest_apart(pool: PgPool) {
     api.bought(&card, 100_000, "2026-01-20", 1).await;
     let bill = api.bill_due(&card, "2026-02-05").await;
 
-    let tomorrow = (today() + Duration::days(1)).to_string();
-    let (status, refusal) = api
-        .try_pay(&bill, payment(&bank, 40_000, 100_000, &tomorrow))
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refusal}");
-    assert_eq!(refusal["error"]["field"], "paid_on");
     let part = api
         .pay(&bill, payment(&bank, 40_000, 100_000, "2026-02-04"))
         .await;
@@ -343,7 +336,7 @@ async fn undoing_a_payment_brings_the_debt_back_with_its_interest(pool: PgPool) 
     let paid = api.pay(&bill, body).await;
 
     let (status, answer) = api
-        .owner(Method::DELETE, &at("settlements", &bought), reversal())
+        .owner(Method::DELETE, &at("settlements", &bought), None)
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(answer["error"]["code"], "card_bill_has_payment");
@@ -367,7 +360,7 @@ async fn undoing_a_payment_brings_the_debt_back_with_its_interest(pool: PgPool) 
                 Method::PATCH,
                 Some(json!({ "version": 0, "description": "Outro texto" })),
             ),
-            (Method::DELETE, reversal()),
+            (Method::DELETE, None),
         ] {
             assert_eq!(
                 api.error(method.clone(), &uri, body).await,
@@ -390,7 +383,7 @@ async fn undoing_a_payment_brings_the_debt_back_with_its_interest(pool: PgPool) 
     let detail = api.ok(Method::GET, &at("card-bills", &bill), None).await;
     assert_eq!(detail["data"]["payments"][0]["reversed"], true);
     assert_eq!(detail["data"]["payments"][0]["interest"], 50);
-    api.ok(Method::DELETE, &at("settlements", &bought), reversal())
+    api.ok(Method::DELETE, &at("settlements", &bought), None)
         .await;
     assert_eq!(api.balance_of(&card["credit"]["account_id"]).await, 0);
 }
@@ -746,12 +739,8 @@ async fn random_member(api: &Api, bank: &Value, card: &Value, seed: u64) {
                 let Some(purchase) = purchases.pop() else {
                     continue;
                 };
-                api.owner(
-                    Method::DELETE,
-                    &format!("/settlements/{purchase}"),
-                    reversal(),
-                )
-                .await
+                api.owner(Method::DELETE, &format!("/settlements/{purchase}"), None)
+                    .await
             }
             4 => {
                 let bills = api
@@ -966,7 +955,7 @@ async fn ac_43_the_export_has_the_cards_bills_and_payments(pool: PgPool) {
         .into_iter()
         .find(|line| line.starts_with(&id(&bought)))
         .unwrap();
-    assert!(settlement.ends_with(&format!(";{};;;", id(&card))));
+    assert!(settlement.ends_with(&format!(";{};", id(&card))));
     assert_eq!(
         lines("financeiro/lancamentos.csv")
             .iter()

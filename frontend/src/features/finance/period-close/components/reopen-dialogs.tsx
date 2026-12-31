@@ -19,6 +19,10 @@ export function isAlreadyReopened(error: unknown): boolean {
   return isApiError(error) && error.status === 409 && error.code === "period_not_closed";
 }
 
+function OwnersLine({ ownerCount }: { ownerCount: number }) {
+  return <p>{ownerCount === 1 ? DIALOG_TEXTS.onlyOwner : DIALOG_TEXTS.ownersTold}</p>;
+}
+
 export type ReopenAccountDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -28,8 +32,8 @@ export type ReopenAccountDialogProps = {
   closedAt: string | null;
   closedByName: string | null;
   preview: ReopenedMonths | null;
-  stockLocked: boolean;
   ownerCount: number;
+  withFunrural: boolean;
   onReopened: () => void;
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -44,15 +48,15 @@ export function ReopenAccountDialog({
   closedAt,
   closedByName,
   preview,
-  stockLocked,
   ownerCount,
+  withFunrural,
   onReopened,
   onRefresh,
   onCloseAutoFocus,
 }: ReopenAccountDialogProps) {
   const reopen = useReopenAccount(useCompanyWhileOpen(open) ?? undefined);
   const headingId = useId();
-  const items = alsoReopens({ accountName, month, preview, stockLocked });
+  const items = alsoReopens({ accountName, month, preview, withFunrural });
 
   return (
     <ReasonDialog
@@ -91,7 +95,7 @@ export function ReopenAccountDialog({
           </div>
         </div>
       ) : null}
-      <p>{ownerCount === 1 ? DIALOG_TEXTS.onlyOwner : DIALOG_TEXTS.ownersTold}</p>
+      <OwnersLine ownerCount={ownerCount} />
     </ReasonDialog>
   );
 }
@@ -101,6 +105,8 @@ export type ReopenMonthDialogProps = {
   onOpenChange: (open: boolean) => void;
   month: string;
   closedAt: string | null;
+  ownerCount: number;
+  withFunrural: boolean;
   stockLocked: boolean;
   onReopened: () => void;
   onRefresh: () => void;
@@ -112,6 +118,8 @@ export function ReopenMonthDialog({
   onOpenChange,
   month,
   closedAt,
+  ownerCount,
+  withFunrural,
   stockLocked,
   onReopened,
   onRefresh,
@@ -142,8 +150,8 @@ export function ReopenMonthDialog({
       }}
       onCloseAutoFocus={onCloseAutoFocus}
     >
-      <p>{DIALOG_TEXTS.reopenMonthBody(stockLocked)}</p>
-      <p>{DIALOG_TEXTS.onlyOwner}</p>
+      <p>{DIALOG_TEXTS.reopenMonthBody(withFunrural, stockLocked)}</p>
+      <OwnersLine ownerCount={ownerCount} />
     </ReasonDialog>
   );
 }

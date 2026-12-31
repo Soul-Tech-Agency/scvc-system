@@ -29,14 +29,14 @@ use super::ticket_links::{links_from_json, links_json};
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AdmitManual, AlertBatch, ApprovalFilter, AutoReversalDigest, AwaitingScale,
-    CapNotice, CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, HeldTicket,
-    ManualChoices, ManualSlot, NearestExits, PossibleDuplicate, PresenceVerdict, REVIEW_TICKET_IDS,
-    Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer,
-    TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AdmitManual, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice,
+    CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, ManualChoices,
+    ManualSlot, NearestExits, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite,
+    ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
+    TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_change::{ScaleChange, ScaleChangeRecord};
-use crate::enterprise::entities::scale_redo::{ScaleRedo, ScaleRedoRecord};
+use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo, ScaleRedoRecord};
 use crate::enterprise::entities::scale_removal::{
     ScaleRemoval, ScaleRemovalEvent, ScaleRemovalRecord,
 };
@@ -48,20 +48,14 @@ use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::DiscountWeight;
 use crate::enterprise::value_objects::do_not_post::{CoveringExitKind, DoNotPost};
-use crate::enterprise::value_objects::manual_ticket::MANUAL_GROSS_CONFIRM_FROM_KG;
 use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, TicketOrigin};
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::plate::Plate;
-use crate::enterprise::value_objects::residue::{
-    ResidueAnswer, TicketResidue, parse_skipped, skipped_code,
-};
 use crate::enterprise::value_objects::scale_review::{
     EventActor, EventActorKind, RedoMatch, RedoStatus, RemovalEventKind, RemovalOrigin,
     RemovalOutcome, ReviewReason, ScaleChangeStatus, ScaleRemovalStatus,
 };
-use crate::enterprise::value_objects::single_discount::SingleDiscountApproval;
 use crate::enterprise::value_objects::stock_status::StockStatus;
-use crate::enterprise::value_objects::weight_check::WeightCheck;
 use crate::enterprise::value_objects::weights::moment;
 
 const MANUAL_TICKET: &str = "manual_ticket";
@@ -75,83 +69,26 @@ macro_rules! not_held_at_scale {
     };
 }
 
-/// `ScaleChange::shows_in_review`, in SQL: the summary and the list count the same changes.
-macro_rules! change_shown_in_review {
-    () => {
-        "(g.status = 'in_review'
-          OR (g.status = 'open' AND g.detected_at < now() - interval '10 minutes'))"
-    };
-}
-
-macro_rules! awaiting_month {
-    () => {
-        concat!(
-            " FROM weighing.ticket_stock k
-             JOIN weighing.tickets t ON t.id = k.ticket_id
-             WHERE k.stock_status = 'rejected' AND k.stock_rejection = 'period_closed'
-               AND t.deleted_at IS NULL AND ",
-            not_held_at_scale!()
-        )
-    };
-}
-
-macro_rules! weighing_month {
-    () => {
-        "date_trunc('month', t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date"
-    };
-}
-
 macro_rules! select_tickets {
     () => {
         "SELECT t.id, t.company_id, t.scale_id, t.external_id, t.scale_code, t.direction,
                 t.tare_weight_kg, t.gross_weight_kg, t.first_weighing_at, t.second_weighing_at,
                 t.tractor_plate, t.trailer_plates, t.third_party, t.sent_fingerprint,
                 t.last_sent_fingerprint, t.last_presence_observed_at, t.version, t.created_at,
-                t.deleted_at, t.removal_reason, t.removed_by_user_id, k.stock_status, k.stock_movement_id, k.stock_rejection,
-                k.stock_rejection_title_id, k.harvest_id, k.stock_weight_grams, k.alerted_at, k.negative_balance_grams,
+                t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
+                k.harvest_id, k.stock_weight_grams, k.alerted_at, k.negative_balance_grams,
                 k.negative_balance_harvest_id, k.repost_due, k.posted_harvest_id,
                 k.posted_harvest_known, k.not_posted_at, k.not_posted_by_user_id,
                 k.not_posted_reason, k.covered_by, k.covered_by_id,
-                k.covered_quantity_grams, k.posted_anyway_for, k.ever_posted, k.without_harvest,
-                k.residue_movement_id, k.residue_product_id, k.residue_grams, k.residue_skipped,
-                t.warns_single_discount, t.warns_no_discount, t.single_discount_approved_at,
-                t.single_discount_approved_by_user_id, t.single_discount_reason,
-                t.warns_heavy_weight, t.weight_checked_at, t.weight_checked_by_user_id,
-                t.weight_checked_kg
+                k.covered_quantity_grams, k.posted_anyway_for
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
     };
 }
 
-/// `Ticket::discount_check_waits`, in SQL: the summary and the list count the same tickets.
-/// `$products` are the ones that usually have discounts.
-macro_rules! discount_check_waits {
-    ($products:literal) => {
-        concat!(
-            "(t.direction = 'inbound'
-                  AND t.single_discount_approved_at IS NULL
-                  AND (t.warns_single_discount OR t.warns_no_discount)
-                  AND CASE (SELECT count(*) FROM weighing.ticket_discounts d
-                            WHERE d.ticket_id = t.id AND d.weight_grams > 0)
-                        WHEN 1 THEN t.warns_single_discount
-                        WHEN 0 THEN t.warns_no_discount AND k.stock_status <> 'skipped'
-                          AND EXISTS (
-                            SELECT 1 FROM weighing.ticket_products p
-                            JOIN weighing.product_aliases pa ON pa.id = p.alias_id
-                            WHERE p.ticket_id = t.id AND pa.product_id = ANY(",
-            $products,
-            "::uuid[]))
-                        ELSE false END)"
-        )
-    };
-}
-
 macro_rules! filter_tickets {
-    ($removed:literal) => {
-        concat!(
-            " WHERE t.company_id = $1 AND ",
-            $removed,
-            "
+    () => {
+        " WHERE t.company_id = $1 AND t.deleted_at IS NULL
             AND ($2::uuid IS NULL OR t.scale_id = $2)
             AND ($3::timestamptz IS NULL OR t.second_weighing_at >= $3)
             AND ($4::timestamptz IS NULL OR t.second_weighing_at <= $4)
@@ -222,14 +159,7 @@ macro_rules! filter_tickets {
                          OR ($20 = 'reason_pending' AND r.reason IS NULL)))
                  OR ($20 = 'change' AND EXISTS (
                   SELECT 1 FROM weighing.ticket_scale_changes g
-                  WHERE g.ticket_id = t.id AND ",
-            change_shown_in_review!(),
-            "))
-                 OR ($20 = 'month_closed' AND k.stock_status = 'rejected'
-                     AND k.stock_rejection = 'period_closed' AND NOT EXISTS (
-                  SELECT 1 FROM weighing.ticket_scale_removals r
-                  WHERE r.ticket_id = t.id
-                    AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))))
+                  WHERE g.ticket_id = t.id AND g.status = 'in_review')))
             AND ($21::boolean IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.ticket_scale_removals r
                   WHERE r.ticket_id = t.id AND r.status = 'kept') = $21)
@@ -243,55 +173,7 @@ macro_rules! filter_tickets {
                   SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = $25))
             AND ($30::boolean IS NULL OR (k.stock_status = 'rejected'
                   AND k.stock_rejection IS NOT DISTINCT FROM 'possible_duplicate') = $30)
-            AND ($31::boolean IS NULL OR (k.not_posted_at IS NOT NULL) = $31)
-            AND ($32::boolean IS NULL OR (k.stock_status = 'rejected'
-                  AND k.stock_rejection IS NOT DISTINCT FROM 'period_closed') = $32)
-            AND ($33::boolean IS NULL OR ",
-            discount_check_waits!("$36"),
-            " = $33)
-            AND ($34::boolean IS NULL OR (t.warns_heavy_weight
-                  AND t.gross_weight_kg >= $35
-                  AND t.weight_checked_kg IS DISTINCT FROM t.gross_weight_kg
-                  AND EXISTS (SELECT 1 FROM weighing.scales s
-                              WHERE s.id = t.scale_id AND s.kind = 'scale')) = $34)
-            AND ($37::text IS NULL OR CASE
-                  WHEN k.stock_status <> 'rejected' THEN 'none'
-                  WHEN k.stock_rejection = 'awaiting_approval' THEN 'waiting'
-                  WHEN k.stock_rejection = 'approval_refused' THEN 'refused'
-                  ELSE 'none' END = $37)
-            AND ($38::boolean IS NULL OR EXISTS (
-                  SELECT 1 FROM weighing.ticket_scale_removals r
-                  WHERE r.ticket_id = t.id AND r.status = 'excluded') = $38)"
-        )
-    };
-}
-
-macro_rules! page_tickets {
-    ($removed:literal) => {
-        concat!(
-            select_tickets!(),
-            filter_tickets!($removed),
-            " ORDER BY CASE WHEN $20::text = 'change' THEN (
-                 SELECT g.detected_at FROM weighing.ticket_scale_changes g
-                 WHERE g.ticket_id = t.id AND ",
-            change_shown_in_review!(),
-            ")
-               WHEN $20::text IS NOT NULL THEN (
-                 SELECT r.detected_at FROM weighing.ticket_scale_removals r
-                 WHERE r.ticket_id = t.id AND r.returned_at IS NULL) END ASC NULLS LAST,
-               CASE WHEN $20::text IS NOT NULL THEN t.id END ASC,
-               t.second_weighing_at DESC, t.id DESC LIMIT $23 OFFSET $24"
-        )
-    };
-}
-
-macro_rules! count_tickets {
-    ($removed:literal) => {
-        concat!(
-            "SELECT count(*) FROM weighing.tickets t
-             JOIN weighing.ticket_stock k ON k.ticket_id = t.id",
-            filter_tickets!($removed)
-        )
+            AND ($31::boolean IS NULL OR (k.not_posted_at IS NOT NULL) = $31)"
     };
 }
 
@@ -316,12 +198,9 @@ struct TicketRow {
     version: i32,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
-    removal_reason: Option<String>,
-    removed_by_user_id: Option<Uuid>,
     stock_status: String,
     stock_movement_id: Option<Uuid>,
     stock_rejection: Option<String>,
-    stock_rejection_title_id: Option<Uuid>,
     harvest_id: Option<Uuid>,
     stock_weight_grams: Option<i64>,
     alerted_at: Option<DateTime<Utc>>,
@@ -337,21 +216,6 @@ struct TicketRow {
     covered_by_id: Option<Uuid>,
     covered_quantity_grams: Option<i64>,
     posted_anyway_for: Option<String>,
-    ever_posted: Option<bool>,
-    without_harvest: bool,
-    residue_movement_id: Option<Uuid>,
-    residue_product_id: Option<Uuid>,
-    residue_grams: Option<i64>,
-    residue_skipped: Option<String>,
-    warns_single_discount: bool,
-    warns_no_discount: bool,
-    single_discount_approved_at: Option<DateTime<Utc>>,
-    single_discount_approved_by_user_id: Option<Uuid>,
-    single_discount_reason: Option<String>,
-    warns_heavy_weight: bool,
-    weight_checked_at: Option<DateTime<Utc>>,
-    weight_checked_by_user_id: Option<Uuid>,
-    weight_checked_kg: Option<i32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -367,8 +231,6 @@ struct ScaleChangeRow {
     reasons: Vec<String>,
     automatic: bool,
     links: Value,
-    links_checked_at: Option<DateTime<Utc>>,
-    decision_reason: Option<String>,
     date_harvest_id: Option<Uuid>,
     date_harvest_known: bool,
     reversal_requested_at: Option<DateTime<Utc>>,
@@ -397,8 +259,6 @@ impl ScaleChangeRow {
                 .collect::<Result<_, _>>()?,
             automatic: self.automatic,
             links: links_from_json(&self.links)?,
-            links_checked_at: self.links_checked_at,
-            decision_reason: self.decision_reason,
             date_harvest: self.date_harvest_known.then_some(self.date_harvest_id),
             reversal_requested_at: self.reversal_requested_at,
             reversed_at: self.reversed_at,
@@ -414,7 +274,7 @@ impl ScaleChangeRow {
 const SELECT_CHANGES: &str = "SELECT id, ticket_id, event_id, fingerprint, changes, detected_at,
         changed_at_scale_at, status, reasons, automatic, links, date_harvest_id,
         date_harvest_known, reversal_requested_at, reversed_at, applied_at, resolved_at,
-        resolved_by_user_id, notified_at, created_at, links_checked_at, decision_reason
+        resolved_by_user_id, notified_at, created_at
  FROM weighing.ticket_scale_changes WHERE ticket_id = ANY($1)
  ORDER BY ticket_id, detected_at, id";
 
@@ -481,10 +341,6 @@ async fn write_scale_changes(
         .collect();
     let notified: Vec<Option<DateTime<Utc>>> =
         changes.iter().map(ScaleChange::notified_at).collect();
-    let links_checked: Vec<Option<DateTime<Utc>>> =
-        changes.iter().map(ScaleChange::links_checked_at).collect();
-    let decision_reasons: Vec<Option<&str>> =
-        changes.iter().map(ScaleChange::decision_reason).collect();
     sqlx::query(
         "UPDATE weighing.ticket_scale_changes g
          SET status = c.status, reasons = ARRAY(SELECT jsonb_array_elements_text(c.reasons)),
@@ -494,17 +350,15 @@ async fn write_scale_changes(
              resolved_at = c.resolved_at, resolved_by_user_id = c.resolved_by_user_id,
              changes = c.changes, changed_at_scale_at = c.changed_at_scale_at,
              date_harvest_id = c.date_harvest_id, date_harvest_known = c.date_harvest_known,
-             notified_at = c.notified_at, links_checked_at = c.links_checked_at,
-             decision_reason = c.decision_reason
+             notified_at = c.notified_at
          FROM UNNEST($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::text[], $7::bool[],
                      $8::jsonb[], $9::timestamptz[], $10::timestamptz[], $11::timestamptz[],
                      $12::timestamptz[], $13::uuid[], $14::jsonb[], $15::timestamptz[],
-                     $16::uuid[], $17::bool[], $18::timestamptz[], $19::timestamptz[],
-                     $20::text[])
+                     $16::uuid[], $17::bool[], $18::timestamptz[])
            AS c (id, status, reasons, fingerprint, event_id, automatic, links,
                  reversal_requested_at, reversed_at, applied_at, resolved_at,
                  resolved_by_user_id, changes, changed_at_scale_at, date_harvest_id,
-                 date_harvest_known, notified_at, links_checked_at, decision_reason)
+                 date_harvest_known, notified_at)
          WHERE g.id = c.id AND g.ticket_id = $1",
     )
     .bind(ticket.id())
@@ -525,8 +379,6 @@ async fn write_scale_changes(
     .bind(&date_harvests)
     .bind(&date_known)
     .bind(&notified)
-    .bind(&links_checked)
-    .bind(&decision_reasons)
     .execute(&mut *conn)
     .await?;
     sqlx::query(
@@ -534,22 +386,21 @@ async fn write_scale_changes(
            (id, ticket_id, status, reasons, fingerprint, event_id, automatic, links,
             reversal_requested_at, reversed_at, applied_at, resolved_at, resolved_by_user_id,
             changes, detected_at, changed_at_scale_at, date_harvest_id, date_harvest_known,
-            created_at, notified_at, links_checked_at, decision_reason)
+            created_at, notified_at)
          SELECT c.id, $1, c.status, ARRAY(SELECT jsonb_array_elements_text(c.reasons)),
                 c.fingerprint, c.event_id, c.automatic, c.links, c.reversal_requested_at,
                 c.reversed_at, c.applied_at, c.resolved_at, c.resolved_by_user_id, c.changes,
                 c.detected_at, c.changed_at_scale_at, c.date_harvest_id, c.date_harvest_known,
-                c.created_at, c.notified_at, c.links_checked_at, c.decision_reason
+                c.created_at, c.notified_at
          FROM UNNEST($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::text[], $7::bool[],
                      $8::jsonb[], $9::timestamptz[], $10::timestamptz[], $11::timestamptz[],
                      $12::timestamptz[], $13::uuid[], $14::jsonb[], $15::timestamptz[],
                      $16::timestamptz[], $17::uuid[], $18::bool[], $19::timestamptz[],
-                     $20::timestamptz[], $21::timestamptz[], $22::text[])
+                     $20::timestamptz[])
            AS c (id, status, reasons, fingerprint, event_id, automatic, links,
                  reversal_requested_at, reversed_at, applied_at, resolved_at,
                  resolved_by_user_id, changes, detected_at, changed_at_scale_at,
-                 date_harvest_id, date_harvest_known, created_at, notified_at,
-                 links_checked_at, decision_reason)
+                 date_harvest_id, date_harvest_known, created_at, notified_at)
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(ticket.id())
@@ -582,8 +433,6 @@ async fn write_scale_changes(
             .collect::<Vec<_>>(),
     )
     .bind(&notified)
-    .bind(&links_checked)
-    .bind(&decision_reasons)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -769,22 +618,6 @@ impl TicketRow {
             }
             _ => None,
         };
-        let residue = match (
-            self.residue_movement_id,
-            self.residue_product_id,
-            self.residue_grams,
-        ) {
-            (Some(movement_id), Some(product_id), Some(grams)) => Some(ResidueAnswer::Recorded(
-                TicketResidue::new(movement_id, product_id, grams).map_err(corrupt)?,
-            )),
-            _ => self
-                .residue_skipped
-                .as_deref()
-                .map(parse_skipped)
-                .transpose()
-                .map_err(corrupt)?
-                .map(ResidueAnswer::Skipped),
-        };
         Ticket::restore(TicketRecord {
             id: self.id,
             company_id: self.company_id,
@@ -838,45 +671,12 @@ impl TicketRow {
             .with_repost_due(self.repost_due)
             .with_posted_harvest(self.posted_harvest_known.then_some(self.posted_harvest_id))
             .with_do_not_post(mark)
-            .with_posted_anyway_for(self.posted_anyway_for)
-            .with_ever_posted(self.ever_posted)
-            .with_rejection_title(self.stock_rejection_title_id)
-            .with_without_harvest(self.without_harvest)
-            .with_residue(residue),
+            .with_posted_anyway_for(self.posted_anyway_for),
             scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
             scale_changes: children.scale_changes.remove(&self.id).unwrap_or_default(),
             last_presence_observed_at: self.last_presence_observed_at,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
-            removal_reason: self.removal_reason,
-            removed_by_user_id: self.removed_by_user_id,
-            warns_single_discount: self.warns_single_discount,
-            warns_no_discount: self.warns_no_discount,
-            single_discount_approval: match (
-                self.single_discount_approved_at,
-                self.single_discount_approved_by_user_id,
-                self.single_discount_reason,
-            ) {
-                (Some(at), Some(user_id), Some(reason)) => Some(SingleDiscountApproval {
-                    at,
-                    user_id,
-                    reason,
-                }),
-                _ => None,
-            },
-            warns_heavy_weight: self.warns_heavy_weight,
-            weight_check: match (
-                self.weight_checked_at,
-                self.weight_checked_by_user_id,
-                self.weight_checked_kg,
-            ) {
-                (Some(at), Some(user_id), Some(gross_weight_kg)) => Some(WeightCheck {
-                    at,
-                    user_id,
-                    gross_weight_kg,
-                }),
-                _ => None,
-            },
             version: self.version,
         })
         .map_err(corrupt)
@@ -1586,7 +1386,8 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
 
 /// Whether this save compares the ticket with the others of its load (#150).
 fn compares_load(ticket: &Ticket) -> bool {
-    ticket.stock().status() == StockStatus::Requested || ticket.stock().do_not_post()
+    ticket.manual().is_none()
+        && (ticket.stock().status() == StockStatus::Requested || ticket.stock().do_not_post())
 }
 
 async fn insert_ticket(
@@ -1602,9 +1403,8 @@ async fn insert_ticket(
            (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
             gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
             tractor_plate, trailer_plates, third_party, sent_fingerprint, version, created_at,
-            deleted_at, warns_single_discount, warns_heavy_weight, warns_no_discount)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                 $19, $20, $21)",
+            deleted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(ticket.id())
     .bind(ticket.company_id())
@@ -1624,9 +1424,6 @@ async fn insert_ticket(
     .bind(ticket.version())
     .bind(ticket.created_at())
     .bind(ticket.deleted_at())
-    .bind(ticket.warns_single_discount())
-    .bind(ticket.warns_heavy_weight())
-    .bind(ticket.warns_no_discount())
     .execute(&mut *conn)
     .await?;
     let stock = ticket.stock();
@@ -1634,8 +1431,8 @@ async fn insert_ticket(
         "INSERT INTO weighing.ticket_stock
            (ticket_id, stock_status, stock_movement_id, stock_rejection, harvest_id,
             stock_weight_grams, alerted_at, negative_balance_grams, negative_balance_harvest_id,
-            repost_due, ever_posted)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            repost_due)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(ticket.id())
     .bind(stock.status().as_str())
@@ -1651,7 +1448,6 @@ async fn insert_ticket(
             .and_then(|balance| balance.harvest_id()),
     )
     .bind(stock.repost_due())
-    .bind(stock.ever_posted())
     .execute(&mut *conn)
     .await?;
     write_children(conn, ticket).await?;
@@ -1694,18 +1490,12 @@ async fn update_ticket(
     if compares_load(ticket) {
         hold_load(conn, ticket).await?;
     }
-    let approval = ticket.single_discount_approval();
-    let weight_check = ticket.saved_weight_check();
     let updated = sqlx::query(
         "UPDATE weighing.tickets
          SET scale_code = $3, direction = $4, tare_weight_kg = $5, gross_weight_kg = $6,
              discount_weight_grams = $7, first_weighing_at = $8, second_weighing_at = $9,
              tractor_plate = $10, trailer_plates = $11, third_party = $12, deleted_at = $13,
-             last_sent_fingerprint = $15, removal_reason = $16, removed_by_user_id = $17,
-             single_discount_approved_at = $18, single_discount_approved_by_user_id = $19,
-             single_discount_reason = $20, warns_heavy_weight = $21, weight_checked_at = $22,
-             weight_checked_by_user_id = $23, weight_checked_kg = $24,
-             version = version + 1
+             last_sent_fingerprint = $15, version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $14",
     )
     .bind(ticket.id())
@@ -1723,15 +1513,6 @@ async fn update_ticket(
     .bind(ticket.deleted_at())
     .bind(ticket.version())
     .bind(ticket.last_sent_fingerprint())
-    .bind(ticket.removal_reason())
-    .bind(ticket.removed_by_user_id())
-    .bind(approval.map(|approval| approval.at))
-    .bind(approval.map(|approval| approval.user_id))
-    .bind(approval.map(|approval| approval.reason.as_str()))
-    .bind(ticket.warns_heavy_weight())
-    .bind(weight_check.map(|check| check.at))
-    .bind(weight_check.map(|check| check.user_id))
-    .bind(weight_check.map(|check| check.gross_weight_kg))
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
@@ -1748,8 +1529,8 @@ async fn update_ticket(
     }
     let stock = ticket.stock();
     let mark = stock.mark();
-    let residue = stock.residue();
-    let sent_now = stock.status() == StockStatus::Requested
+    let sent_now = ticket.manual().is_none()
+        && stock.status() == StockStatus::Requested
         && sqlx::query_scalar::<_, bool>(
             "SELECT stock_status <> 'requested' FROM weighing.ticket_stock WHERE ticket_id = $1",
         )
@@ -1763,10 +1544,7 @@ async fn update_ticket(
              negative_balance_harvest_id = $9, repost_due = $10, posted_harvest_id = $11,
              posted_harvest_known = $12, posted_anyway_for = $13, not_posted_at = $14,
              not_posted_by_user_id = $15, not_posted_reason = $16, covered_by = $17,
-             covered_by_id = $18, covered_quantity_grams = $19, ever_posted = $20,
-             stock_rejection_title_id = $21, without_harvest = $22,
-             residue_movement_id = $23, residue_product_id = $24, residue_grams = $25,
-             residue_skipped = $26
+             covered_by_id = $18, covered_quantity_grams = $19
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
@@ -1792,16 +1570,6 @@ async fn update_ticket(
     .bind(mark.map(|mark| mark.covered_by.as_str()))
     .bind(mark.map(|mark| mark.covered_by_id))
     .bind(mark.and_then(|mark| mark.covered_quantity_grams))
-    .bind(stock.ever_posted())
-    .bind(stock.rejection_title_id())
-    .bind(stock.without_harvest())
-    .bind(residue.map(|residue| residue.movement_id()))
-    .bind(residue.map(|residue| residue.product_id()))
-    .bind(residue.map(|residue| residue.grams()))
-    .bind(match stock.residue_answer() {
-        Some(ResidueAnswer::Skipped(skipped)) => Some(skipped_code(skipped)),
-        _ => None,
-    })
     .execute(&mut *conn)
     .await?;
     manual_tickets::update_manual(conn, ticket).await?;
@@ -1982,7 +1750,7 @@ async fn resolve(
         .execute(&mut *conn)
         .await?;
         resolved.discounts = sqlx::query_as::<_, DiscountAliasRow>(
-            "SELECT id, company_id, scale_id, external_id, name, moisture, impurity, created_at
+            "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
              FROM weighing.discount_aliases
              WHERE scale_id = $1 AND external_id = ANY($2)",
         )
@@ -2081,6 +1849,7 @@ impl PgTicketRepository {
             return Ok(None);
         };
         let verdict = decide(&ticket)?;
+        let mut held = None;
         match &verdict.step {
             PresenceStep::Ignored | PresenceStep::Limited => return Ok(Some(verdict)),
             PresenceStep::Moved { mark, .. } => {
@@ -2091,16 +1860,21 @@ impl PgTicketRepository {
                 insert_removal(&mut tx, ticket.id(), removal).await?;
             }
             PresenceStep::Returned { mark, after, .. } => {
-                mark_presence(&mut tx, &ticket, *mark, !after.is_returned()).await?;
-                write_removal(&mut tx, ticket.id(), after, false).await?;
-            }
-            PresenceStep::DeletedAgain { mark, after, .. } => {
-                mark_presence(&mut tx, &ticket, *mark, true).await?;
-                write_removal(&mut tx, ticket.id(), after, false).await?;
+                mark_presence(&mut tx, &ticket, *mark, false).await?;
+                match &verdict.repost {
+                    Some(repost) => {
+                        held = update_ticket(&mut tx, &repost.ticket).await?;
+                        write_removal(&mut tx, ticket.id(), &repost.removal, false).await?;
+                    }
+                    None => write_removal(&mut tx, ticket.id(), after, false).await?,
+                }
             }
         }
         if let Some(action) = &verdict.action {
             outbox::enqueue(&mut tx, action, &verdict.events).await?;
+        }
+        if let Some(repost) = &verdict.repost {
+            enqueue(&mut tx, held, recorded(&repost.records)).await?;
         }
         tx.commit().await.map_err(RepositoryError::from)?;
         Ok(Some(verdict))
@@ -2219,101 +1993,90 @@ impl TicketRepository for PgTicketRepository {
             .as_ref()
             .map_or(&empty, |search| &search.partner_ids);
 
-        let (page_sql, count_sql) = if filter.removed {
-            (
-                page_tickets!("t.deleted_at IS NOT NULL"),
-                count_tickets!("t.deleted_at IS NOT NULL"),
-            )
-        } else {
-            (
-                page_tickets!("t.deleted_at IS NULL"),
-                count_tickets!("t.deleted_at IS NULL"),
-            )
-        };
-
         let mut conn = self.pool.acquire().await?;
-        let rows = sqlx::query_as::<_, TicketRow>(page_sql)
-            .bind(company_id)
-            .bind(filter.scale_id)
-            .bind(filter.period.from())
-            .bind(filter.period.to())
-            .bind(filter.scale_code.as_deref())
-            .bind(direction)
-            .bind(filter.third_party)
-            .bind(filter.corrected)
-            .bind(stock_status)
-            .bind(filter.product_alias_id)
-            .bind(filter.participant_alias_id)
-            .bind(filter.product_id)
-            .bind(partner_id)
-            .bind(partner_type)
-            .bind(text.as_deref())
-            .bind(plate.as_deref())
-            .bind(name.as_deref())
-            .bind(filter.negative_balance)
-            .bind(filter.removed_at_scale)
-            .bind(filter.scale_review.map(|review| review.as_str()))
-            .bind(filter.scale_kept)
-            .bind(filter.scale_redo_target)
-            .bind(page.limit())
-            .bind(page.offset())
-            .bind(origin)
-            .bind(document_key.as_deref())
-            .bind(manual_number)
-            .bind(product_ids)
-            .bind(partner_ids)
-            .bind(filter.possible_duplicate)
-            .bind(filter.do_not_post)
-            .bind(filter.awaiting_month)
-            .bind(filter.single_discount_waiting)
-            .bind(filter.weight_check_waiting)
-            .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
-            .bind(&filter.discounted_product_ids)
-            .bind(filter.manual_approval.map(ApprovalFilter::as_str))
-            .bind(filter.scale_excluded)
-            .fetch_all(&mut *conn)
-            .await?;
-        let total: i64 = sqlx::query_scalar(count_sql)
-            .bind(company_id)
-            .bind(filter.scale_id)
-            .bind(filter.period.from())
-            .bind(filter.period.to())
-            .bind(filter.scale_code.as_deref())
-            .bind(direction)
-            .bind(filter.third_party)
-            .bind(filter.corrected)
-            .bind(stock_status)
-            .bind(filter.product_alias_id)
-            .bind(filter.participant_alias_id)
-            .bind(filter.product_id)
-            .bind(partner_id)
-            .bind(partner_type)
-            .bind(text.as_deref())
-            .bind(plate.as_deref())
-            .bind(name.as_deref())
-            .bind(filter.negative_balance)
-            .bind(filter.removed_at_scale)
-            .bind(filter.scale_review.map(|review| review.as_str()))
-            .bind(filter.scale_kept)
-            .bind(filter.scale_redo_target)
-            .bind(None::<i64>)
-            .bind(None::<i64>)
-            .bind(origin)
-            .bind(document_key.as_deref())
-            .bind(manual_number)
-            .bind(product_ids)
-            .bind(partner_ids)
-            .bind(filter.possible_duplicate)
-            .bind(filter.do_not_post)
-            .bind(filter.awaiting_month)
-            .bind(filter.single_discount_waiting)
-            .bind(filter.weight_check_waiting)
-            .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
-            .bind(&filter.discounted_product_ids)
-            .bind(filter.manual_approval.map(ApprovalFilter::as_str))
-            .bind(filter.scale_excluded)
-            .fetch_one(&mut *conn)
-            .await?;
+        let rows = sqlx::query_as::<_, TicketRow>(concat!(
+            select_tickets!(),
+            filter_tickets!(),
+            " ORDER BY CASE WHEN $20::text = 'change' THEN (
+                 SELECT g.detected_at FROM weighing.ticket_scale_changes g
+                 WHERE g.ticket_id = t.id AND g.status = 'in_review')
+               WHEN $20::text IS NOT NULL THEN (
+                 SELECT r.detected_at FROM weighing.ticket_scale_removals r
+                 WHERE r.ticket_id = t.id AND r.returned_at IS NULL) END ASC NULLS LAST,
+               CASE WHEN $20::text IS NOT NULL THEN t.id END ASC,
+               t.second_weighing_at DESC, t.id DESC LIMIT $23 OFFSET $24"
+        ))
+        .bind(company_id)
+        .bind(filter.scale_id)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.scale_code.as_deref())
+        .bind(direction)
+        .bind(filter.third_party)
+        .bind(filter.corrected)
+        .bind(stock_status)
+        .bind(filter.product_alias_id)
+        .bind(filter.participant_alias_id)
+        .bind(filter.product_id)
+        .bind(partner_id)
+        .bind(partner_type)
+        .bind(text.as_deref())
+        .bind(plate.as_deref())
+        .bind(name.as_deref())
+        .bind(filter.negative_balance)
+        .bind(filter.removed_at_scale)
+        .bind(filter.scale_review.map(|review| review.as_str()))
+        .bind(filter.scale_kept)
+        .bind(filter.scale_redo_target)
+        .bind(page.limit())
+        .bind(page.offset())
+        .bind(origin)
+        .bind(document_key.as_deref())
+        .bind(manual_number)
+        .bind(product_ids)
+        .bind(partner_ids)
+        .bind(filter.possible_duplicate)
+        .bind(filter.do_not_post)
+        .fetch_all(&mut *conn)
+        .await?;
+        let total: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM weighing.tickets t
+             JOIN weighing.ticket_stock k ON k.ticket_id = t.id",
+            filter_tickets!()
+        ))
+        .bind(company_id)
+        .bind(filter.scale_id)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.scale_code.as_deref())
+        .bind(direction)
+        .bind(filter.third_party)
+        .bind(filter.corrected)
+        .bind(stock_status)
+        .bind(filter.product_alias_id)
+        .bind(filter.participant_alias_id)
+        .bind(filter.product_id)
+        .bind(partner_id)
+        .bind(partner_type)
+        .bind(text.as_deref())
+        .bind(plate.as_deref())
+        .bind(name.as_deref())
+        .bind(filter.negative_balance)
+        .bind(filter.removed_at_scale)
+        .bind(filter.scale_review.map(|review| review.as_str()))
+        .bind(filter.scale_kept)
+        .bind(filter.scale_redo_target)
+        .bind(None::<i64>)
+        .bind(None::<i64>)
+        .bind(origin)
+        .bind(document_key.as_deref())
+        .bind(manual_number)
+        .bind(product_ids)
+        .bind(partner_ids)
+        .bind(filter.possible_duplicate)
+        .bind(filter.do_not_post)
+        .fetch_one(&mut *conn)
+        .await?;
         let items = hydrate(&mut conn, company_id, rows).await?;
         Ok(Page { items, total })
     }
@@ -2361,14 +2124,13 @@ impl TicketRepository for PgTicketRepository {
             aliases: &aliases,
         })
         .map_err(corrupt)?;
-        let held = insert_ticket(&mut tx, &admission.ticket)
+        insert_ticket(&mut tx, &admission.ticket)
             .await
             .map_err(foreign_key_conflict)?;
         manual_tickets::insert_manual(&mut tx, &admission.ticket).await?;
-        let records = vec![(&admission.action, admission.events.as_slice())];
-        let saved = enqueue(&mut tx, held, records).await?;
+        outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
         tx.commit().await?;
-        Ok(saved.unwrap_or(admission.ticket))
+        Ok(admission.ticket)
     }
 
     async fn manual_aliases(
@@ -2635,6 +2397,109 @@ impl TicketRepository for PgTicketRepository {
         row.map(|row| row.into_redo().map_err(corrupt)).transpose()
     }
 
+    async fn redo_candidates(
+        &self,
+        old: &Ticket,
+        around: DateTime<Utc>,
+    ) -> Result<Vec<RedoCandidate>, RepositoryError> {
+        let rows: Vec<(Uuid, String, i64, bool, bool, bool)> = sqlx::query_as(
+            "SELECT n.id, n.scale_code,
+                    (n.gross_weight_kg - n.tare_weight_kg)::bigint * 1000 - n.discount_weight_grams,
+                    n.scale_code = o.scale_code,
+                    n.tractor_plate IS NOT NULL AND n.tractor_plate = o.tractor_plate,
+                    abs(extract(epoch FROM n.first_weighing_at - o.first_weighing_at)) <= 86400
+             FROM weighing.tickets o
+             JOIN weighing.tickets n
+               ON n.company_id = o.company_id AND n.scale_id = o.scale_id
+              AND n.direction = o.direction AND n.id <> o.id AND n.deleted_at IS NULL
+             WHERE o.id = $1 AND o.company_id = $2
+               AND n.created_at BETWEEN $3 - interval '48 hours' AND $3 + interval '48 hours'
+               AND (SELECT p.alias_id FROM weighing.ticket_participants p
+                    WHERE p.ticket_id = n.id AND p.partner_type = 'producer')
+                   IS NOT DISTINCT FROM
+                   (SELECT p.alias_id FROM weighing.ticket_participants p
+                    WHERE p.ticket_id = o.id AND p.partner_type = 'producer')
+               AND (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = n.id)
+                   IS NOT DISTINCT FROM
+                   (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = o.id)
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_removals r
+                 WHERE r.ticket_id = n.id
+                   AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.new_ticket_id = n.id AND d.status <> 'rejected')
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.old_ticket_id = o.id AND d.new_ticket_id = n.id)
+             ORDER BY n.created_at, n.id
+             LIMIT 20",
+        )
+        .bind(old.id())
+        .bind(old.company_id())
+        .bind(around)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(ticket_id, scale_code, final_weight_grams, code, plate, close)| RedoCandidate {
+                    ticket_id,
+                    scale_code,
+                    final_weight_grams,
+                    matched_on: [
+                        (code, RedoMatch::ScaleCode),
+                        (plate, RedoMatch::TractorPlate),
+                        (close, RedoMatch::FirstWeighingAt),
+                    ]
+                    .into_iter()
+                    .filter_map(|(matched, reason)| matched.then_some(reason))
+                    .collect(),
+                },
+            )
+            .collect())
+    }
+
+    async fn redos_due(
+        &self,
+        since: DateTime<Utc>,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, DateTime<Utc>, DateTime<Utc>, Uuid)> = sqlx::query_as(
+            "SELECT t.company_id, t.id, t.second_weighing_at, r.detected_at, r.id
+             FROM weighing.ticket_scale_removals r
+             JOIN weighing.tickets t ON t.id = r.ticket_id
+             WHERE t.deleted_at IS NULL AND r.returned_at IS NULL AND r.detected_at >= $1
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.old_ticket_id = t.id AND d.status <> 'rejected')
+               AND ($3::timestamptz IS NULL OR (r.detected_at, r.id) > ($3::timestamptz, $4::uuid))
+             ORDER BY r.detected_at, r.id
+             LIMIT $2",
+        )
+        .bind(since)
+        .bind(limit)
+        .bind(after.map(|due| due.detected_at))
+        .bind(after.map(|due| due.episode_id))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(company_id, id, second_weighing_at, detected_at, episode_id)| DueRemoval {
+                    key: TicketKey {
+                        company_id,
+                        id,
+                        second_weighing_at,
+                    },
+                    detected_at,
+                    episode_id,
+                },
+            )
+            .collect())
+    }
+
     async fn save_redos(
         &self,
         company_id: Uuid,
@@ -2669,10 +2534,8 @@ impl TicketRepository for PgTicketRepository {
              FROM weighing.ticket_scale_changes g
              JOIN weighing.tickets t ON t.id = g.ticket_id
              JOIN weighing.ticket_stock k ON k.ticket_id = t.id
-             WHERE t.deleted_at IS NULL
-               AND ((g.status = 'open'
-                     AND k.stock_status NOT IN ('requested', 'reversal_requested'))
-                    OR (g.status = 'in_review' AND g.links_checked_at IS NULL))
+             WHERE t.deleted_at IS NULL AND g.status = 'open'
+               AND k.stock_status NOT IN ('requested', 'reversal_requested')
                AND ($2::timestamptz IS NULL OR (g.detected_at, g.id) > ($2::timestamptz, $3::uuid))
              ORDER BY g.detected_at, g.id
              LIMIT $1",
@@ -2711,7 +2574,6 @@ impl TicketRepository for PgTicketRepository {
              WHERE t.deleted_at IS NULL
                AND ((r.status = 'open'
                      AND k.stock_status NOT IN ('requested', 'reversal_requested'))
-                    OR (r.status = 'in_review' AND r.links_checked_at IS NULL)
                     OR (r.status = 'excluded' AND r.outcome = 'reversed_by_system'
                         AND r.reversed_at IS NOT NULL
                         AND (r.links_checked_at IS NULL OR r.links_checked_at < r.reversed_at)))
@@ -2809,84 +2671,30 @@ impl TicketRepository for PgTicketRepository {
     async fn scale_review_summary(
         &self,
         company_id: Uuid,
-        discounted_product_ids: &[Uuid],
     ) -> Result<ScaleReviewSummary, RepositoryError> {
-        let situations: Vec<(String, i64, Vec<Uuid>)> = sqlx::query_as(concat!(
-            "SELECT situation, count(*),
-                    (array_agg(id ORDER BY entered_at DESC, id DESC))[1:$3]
-             FROM (
-               SELECT 'removals' AS situation, t.id, r.detected_at AS entered_at
-               FROM weighing.ticket_scale_removals r
-               JOIN weighing.tickets t ON t.id = r.ticket_id
-               WHERE t.company_id = $1 AND t.deleted_at IS NULL
-                 AND r.returned_at IS NULL AND r.status = 'in_review'
-               UNION ALL
-               SELECT 'reasons_pending', t.id, r.detected_at
-               FROM weighing.ticket_scale_removals r
-               JOIN weighing.tickets t ON t.id = r.ticket_id
-               WHERE t.company_id = $1 AND t.deleted_at IS NULL
-                 AND r.returned_at IS NULL AND r.reason IS NULL
-               UNION ALL
-               SELECT 'changes', t.id, g.detected_at
-               FROM weighing.ticket_scale_changes g
-               JOIN weighing.tickets t ON t.id = g.ticket_id
-               WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
-            change_shown_in_review!(),
-            " UNION ALL
-               SELECT 'months_closed', t.id, t.created_at",
-            awaiting_month!(),
-            " AND t.company_id = $1
-               UNION ALL
-               SELECT CASE WHEN k.stock_status = 'awaiting_links' THEN 'awaiting_links'
-                           WHEN k.stock_rejection = 'possible_duplicate' THEN 'possible_duplicates'
-                           WHEN k.stock_rejection = 'awaiting_approval' THEN 'awaiting_approval'
-                           WHEN EXISTS (
-                             SELECT 1 FROM weighing.ticket_scale_removals r
-                             WHERE r.ticket_id = t.id AND r.status = 'excluded') THEN NULL
-                           ELSE 'rejected' END,
-                      t.id, t.created_at
-               FROM weighing.ticket_stock k
-               JOIN weighing.tickets t ON t.id = k.ticket_id
-               WHERE t.company_id = $1 AND t.deleted_at IS NULL
-                 AND k.stock_status IN ('awaiting_links', 'rejected')
-                 AND k.stock_rejection IS DISTINCT FROM 'period_closed'
-                 AND k.stock_rejection IS DISTINCT FROM 'approval_refused'
-               UNION ALL
-               SELECT 'single_discounts', t.id, t.created_at
-               FROM weighing.tickets t
-               JOIN weighing.ticket_stock k ON k.ticket_id = t.id
-               WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
-            discount_check_waits!("$2"),
-            ") waiting
-             WHERE situation IS NOT NULL
-             GROUP BY situation"
-        ))
+        let (removals, reasons_pending): (i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE r.status = 'in_review'),
+                    count(*) FILTER (WHERE r.reason IS NULL)
+             FROM weighing.ticket_scale_removals r
+             JOIN weighing.tickets t ON t.id = r.ticket_id
+             WHERE t.company_id = $1 AND t.deleted_at IS NULL AND r.returned_at IS NULL",
+        )
         .bind(company_id)
-        .bind(discounted_product_ids)
-        .bind(REVIEW_TICKET_IDS as i32)
-        .fetch_all(&self.pool)
+        .fetch_one(&self.pool)
         .await?;
-        let mut summary = ScaleReviewSummary::default();
-        let ids = &mut summary.ticket_ids;
-        for (situation, total, newest) in situations {
-            let (count, named) = match situation.as_str() {
-                "removals" => (&mut summary.removals, &mut ids.removals),
-                "changes" => (&mut summary.changes, &mut ids.changes),
-                "reasons_pending" => (&mut summary.reasons_pending, &mut ids.reasons_pending),
-                "months_closed" => (&mut summary.months_closed, &mut ids.months_closed),
-                "awaiting_links" => (&mut summary.awaiting_links, &mut ids.awaiting_links),
-                "possible_duplicates" => (
-                    &mut summary.possible_duplicates,
-                    &mut ids.possible_duplicates,
-                ),
-                "awaiting_approval" => (&mut summary.awaiting_approval, &mut ids.awaiting_approval),
-                "single_discounts" => (&mut summary.single_discounts, &mut ids.single_discounts),
-                _ => (&mut summary.rejected, &mut ids.rejected),
-            };
-            *count = total;
-            *named = newest;
-        }
-        Ok(summary)
+        let changes: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM weighing.ticket_scale_changes g
+             JOIN weighing.tickets t ON t.id = g.ticket_id
+             WHERE t.company_id = $1 AND t.deleted_at IS NULL AND g.status = 'in_review'",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(ScaleReviewSummary {
+            removals,
+            changes,
+            reasons_pending,
+        })
     }
 
     async fn answer(
@@ -2907,7 +2715,7 @@ impl TicketRepository for PgTicketRepository {
                     &mut tx,
                     change.ticket.id(),
                     removal.removal,
-                    removal.was_returned,
+                    removal.removal.is_returned(),
                 )
                 .await?;
                 outbox::enqueue(&mut tx, removal.action, removal.events).await?;
@@ -2933,6 +2741,39 @@ impl TicketRepository for PgTicketRepository {
         }
         tx.commit().await?;
         Ok(true)
+    }
+
+    async fn purge(
+        &self,
+        ticket: &Ticket,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let deleted = sqlx::query(
+            "DELETE FROM weighing.tickets t
+             WHERE t.id = $1 AND t.company_id = $2
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_stock k
+                 WHERE k.ticket_id = t.id
+                   AND k.stock_status IN ('requested', 'posted', 'reversal_requested'))
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_removals r WHERE r.ticket_id = t.id)
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_changes g WHERE g.ticket_id = t.id)
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.old_ticket_id = t.id OR d.new_ticket_id = t.id)",
+        )
+        .bind(ticket.id())
+        .bind(ticket.company_id())
+        .execute(&mut *tx)
+        .await?;
+        if deleted.rows_affected() != 1 {
+            return Err(RepositoryError::Conflict("weighing.tickets".to_string()));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn awaiting_complete(
@@ -3008,84 +2849,6 @@ impl TicketRepository for PgTicketRepository {
         .execute(&self.pool)
         .await?;
         Ok(())
-    }
-
-    async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError> {
-        Ok(sqlx::query_as(concat!(
-            "SELECT DISTINCT t.company_id, ",
-            weighing_month!(),
-            " AS month",
-            awaiting_month!(),
-            no_old_one_in_review!(),
-            " ORDER BY 1, 2"
-        ))
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
-    async fn awaiting_months(
-        &self,
-        months: &[(Uuid, NaiveDate)],
-        after: Option<&TicketKey>,
-        limit: i64,
-    ) -> Result<Vec<TicketKey>, RepositoryError> {
-        let (companies, months): (Vec<Uuid>, Vec<NaiveDate>) = months.iter().copied().unzip();
-        let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(concat!(
-            "SELECT t.company_id, t.id, t.second_weighing_at",
-            awaiting_month!(),
-            no_old_one_in_review!(),
-            " AND (t.company_id, ",
-            weighing_month!(),
-            ") IN (SELECT * FROM unnest($1::uuid[], $2::date[]))
-               AND ($4::timestamptz IS NULL OR (t.second_weighing_at, t.id) > ($4, $5))
-             ORDER BY t.second_weighing_at, t.id
-             LIMIT $3"
-        ))
-        .bind(companies)
-        .bind(months)
-        .bind(limit)
-        .bind(after.map(|key| key.second_weighing_at))
-        .bind(after.map(|key| key.id))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(company_id, id, second_weighing_at)| TicketKey {
-                company_id,
-                id,
-                second_weighing_at,
-            })
-            .collect())
-    }
-
-    async fn old_ones_in_review(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<HeldTicket>, RepositoryError> {
-        let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(concat!(
-            "SELECT t.id, holder.id, holder.scale_code
-             FROM weighing.ticket_stock k
-             JOIN weighing.tickets t ON t.id = k.ticket_id
-             CROSS JOIN LATERAL (SELECT o.id, o.scale_code",
-            old_one_in_review!(),
-            " ORDER BY o.second_weighing_at, o.id LIMIT 1) holder
-             WHERE (k.stock_status = 'rejected' AND k.stock_rejection = 'period_closed'
-                    OR k.not_posted_at IS NOT NULL)
-               AND t.deleted_at IS NULL AND t.company_id = $1 AND t.id = ANY($2)"
-        ))
-        .bind(company_id)
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(ticket_id, old_id, old_code)| HeldTicket {
-                ticket_id,
-                old_id,
-                old_code,
-            })
-            .collect())
     }
 
     async fn awaiting_alerts(
@@ -3175,7 +2938,6 @@ mod tests {
     };
     use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
     use crate::enterprise::value_objects::period::Period;
-    use crate::enterprise::value_objects::reason::Reason;
     use crate::infra::database::queries::find_tickets;
     use crate::infra::database::testing::{PgWorld, action};
 
@@ -3537,125 +3299,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_summary_counts_the_stock_situations_as_the_list_does(pool: PgPool) {
-        let pg = PgWorld::new(pool.clone()).await;
-        let mut tickets = Vec::new();
-        for external_id in ["1", "2", "3", "4", "5", "6", "7", "8", "9"] {
-            let mut request = pg.request();
-            request.external_id = external_id.to_string();
-            tickets.push(pg.import(request).await.id());
-        }
-        sqlx::query(
-            "UPDATE weighing.ticket_stock
-             SET stock_status = 'rejected',
-                 stock_rejection = CASE WHEN ticket_id = ANY($2) THEN 'possible_duplicate'
-                   WHEN ticket_id = $3 THEN 'period_closed'
-                   ELSE 'insufficient_stock' END
-             WHERE ticket_id = ANY($1 || $2) OR ticket_id = $3",
-        )
-        .bind(&tickets[..3])
-        .bind(&tickets[6..8])
-        .bind(tickets[8])
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = ANY($1)")
-            .bind([tickets[0], tickets[3]].as_slice())
-            .execute(&pool)
-            .await
-            .unwrap();
-
-        let summary = pg
-            .tickets()
-            .scale_review_summary(pg.company_id(), &[])
-            .await
-            .unwrap();
-
-        assert_eq!(
-            (
-                summary.awaiting_links,
-                summary.rejected,
-                summary.months_closed,
-                summary.possible_duplicates,
-            ),
-            (2, 2, 1, 2)
-        );
-        for (status, possible_duplicate, awaiting_month, count) in [
-            (
-                StockStatus::AwaitingLinks,
-                None,
-                None,
-                summary.awaiting_links,
-            ),
-            (
-                StockStatus::Rejected,
-                Some(false),
-                Some(false),
-                summary.rejected,
-            ),
-            (
-                StockStatus::Rejected,
-                Some(true),
-                None,
-                summary.possible_duplicates,
-            ),
-            (
-                StockStatus::Rejected,
-                None,
-                Some(true),
-                summary.months_closed,
-            ),
-            (StockStatus::Rejected, None, None, 5),
-        ] {
-            let listed = pg
-                .tickets()
-                .list(
-                    pg.company_id(),
-                    &TicketFilter {
-                        stock_status: Some(status),
-                        possible_duplicate,
-                        awaiting_month,
-                        ..TicketFilter::default()
-                    },
-                    &PageRequest::new(None, None).unwrap(),
-                )
-                .await
-                .unwrap();
-            assert_eq!(
-                count, listed.total,
-                "{status:?} {possible_duplicate:?} {awaiting_month:?}"
-            );
-        }
-        let elsewhere = pg
-            .tickets()
-            .scale_review_summary(Uuid::now_v7(), &[])
-            .await
-            .unwrap();
-        assert_eq!(elsewhere, ScaleReviewSummary::default());
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn sem_safra_is_kept_and_undone(pool: PgPool) {
-        let pg = PgWorld::new(pool).await;
-        let ticket = pg.import(pg.request()).await;
-        assert!(!ticket.stock().without_harvest());
-
-        for without_harvest in [true, false] {
-            let mut ticket = pg.stored(ticket.id()).await;
-            assert!(ticket.choose_without_harvest(without_harvest).unwrap());
-            let action = ActionPerformed::new(
-                &owner(pg.company_id()),
-                "weighing.ticket.without_harvest",
-                "ticket",
-                ticket.id(),
-            );
-            pg.tickets().save(&ticket, &action, &[]).await.unwrap();
-            let stored = pg.stored(ticket.id()).await;
-            assert_eq!(stored.stock().without_harvest(), without_harvest);
-        }
-    }
-
-    #[sqlx::test(migrations = false)]
     async fn a_ticket_changed_since_it_was_read_is_not_saved(pool: PgPool) {
         let pg = PgWorld::new(pool).await;
         let ticket = pg.import(pg.request()).await;
@@ -3669,58 +3312,13 @@ mod tests {
         )
         .await;
         let mut removed = stale.clone();
-        removed.remove_for_test();
+        removed.remove().unwrap();
 
         assert!(matches!(
             pg.tickets().save(&removed, &action(ticket.id()), &[]).await,
             Err(RepositoryError::Conflict(_))
         ));
         assert!(!pg.stored(ticket.id()).await.is_removed());
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn the_removal_is_kept_and_the_ticket_shows_only_in_the_removed_filter(pool: PgPool) {
-        let pg = PgWorld::new(pool.clone()).await;
-        let kept = pg.import(pg.request()).await;
-        let mut gone = Vec::new();
-        for external_id in ["9002", "9003"] {
-            let mut request = pg.request();
-            request.external_id = external_id.to_string();
-            gone.push(pg.import(request).await.id());
-        }
-        let user_id = Uuid::now_v7();
-        let mut removed = pg.stored(gone[0]).await;
-        removed
-            .remove(Reason::of_mark("Pesagem repetida").unwrap(), Some(user_id))
-            .unwrap();
-        pg.tickets()
-            .save(&removed, &action(gone[0]), &[])
-            .await
-            .unwrap();
-        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
-            .bind(gone[1])
-            .execute(&pool)
-            .await
-            .unwrap();
-
-        let stored = pg.stored(gone[0]).await;
-        assert_eq!(stored.removal_reason(), Some("Pesagem repetida"));
-        assert_eq!(stored.removed_by_user_id(), Some(user_id));
-        let before_the_rule = pg.stored(gone[1]).await;
-        assert!(before_the_rule.is_removed());
-        assert_eq!(before_the_rule.removal_reason(), None);
-        assert_eq!(ids(&pg, TicketFilter::default()).await, [kept.id()]);
-        let mut shown = ids(
-            &pg,
-            TicketFilter {
-                removed: true,
-                ..TicketFilter::default()
-            },
-        )
-        .await;
-        shown.sort();
-        gone.sort();
-        assert_eq!(shown, gone);
     }
 
     #[sqlx::test(migrations = false)]
@@ -3731,13 +3329,9 @@ mod tests {
         request.external_id = "9002".to_string();
         let other = pg.import(request).await;
         pg.link().await;
-        crate::infra::jobs::request_ticket_stock(
-            pool,
-            crate::infra::database::testing::open_months(),
-            None,
-        )
-        .await
-        .unwrap();
+        crate::infra::jobs::request_ticket_stock(pool, None)
+            .await
+            .unwrap();
         let balance = NegativeBalance::new(Some(pg.world.harvest), -2_540_500).unwrap();
         for (id, fact) in [(negative.id(), Some(balance)), (other.id(), None)] {
             let mut ticket = pg.stored(id).await;
@@ -3867,6 +3461,44 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn purge_deletes_the_ticket_and_frees_its_id_but_never_one_in_the_stock(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(pg.request()).await;
+        let mut request = pg.request();
+        request.external_id = "9002".to_string();
+        pg.link().await;
+        let in_stock = pg.import(request).await;
+        assert_eq!(in_stock.stock().status(), StockStatus::Requested);
+
+        pg.tickets()
+            .purge(&ticket, &action(ticket.id()))
+            .await
+            .unwrap();
+
+        assert!(
+            pg.tickets()
+                .find_any(pg.company_id(), ticket.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            pg.tickets().purge(&in_stock, &action(in_stock.id())).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        let again = pg.import(pg.request()).await;
+        assert_ne!(again.id(), ticket.id());
+        let children: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM weighing.ticket_participants WHERE ticket_id = $1",
+        )
+        .bind(ticket.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(children, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn find_tickets_gives_other_modules_the_weights_plates_and_carrier(pool: PgPool) {
         let pg = PgWorld::new(pool.clone()).await;
         let mut request = pg.request();
@@ -3890,7 +3522,7 @@ mod tests {
             pg.import(request).await
         };
         let mut gone = removed.clone();
-        gone.remove_for_test();
+        gone.remove().unwrap();
         pg.tickets()
             .save(&gone, &action(gone.id()), &[])
             .await
@@ -3961,13 +3593,7 @@ mod race_tests {
     async fn requested(pg: &PgWorld) -> Ticket {
         let ticket = pg.import(pg.request()).await;
         pg.link().await;
-        request_ticket_stock(
-            pg.pool.clone(),
-            crate::infra::database::testing::open_months(),
-            None,
-        )
-        .await
-        .unwrap();
+        request_ticket_stock(pg.pool.clone(), None).await.unwrap();
         let ticket = pg.stored(ticket.id()).await;
         assert_eq!(ticket.stock().status(), StockStatus::Requested);
         ticket
@@ -4160,51 +3786,6 @@ mod race_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn two_approvals_at_once_ask_for_the_stock_once_and_refuse_the_other(pool: PgPool) {
-        use crate::application::usecases::fixtures::owner;
-        use crate::application::usecases::ticket::decide_manual::{
-            DecideManualTicketRequest, DecideManualTicketUseCase, ManualTicketDecision,
-        };
-        use crate::infra::database::manual_ticket_tests::{create_waiting, manual};
-
-        let pg = PgWorld::new(pool.clone()).await;
-        let ticket = create_waiting(&pg, manual(&pg)).await;
-        let request = |ticket: &Ticket| DecideManualTicketRequest {
-            id: ticket.id(),
-            version: ticket.version(),
-            decision: ManualTicketDecision::Approve,
-        };
-        let rival = {
-            let (tickets, sources, actor, request) = (
-                pg.tickets(),
-                pg.sources(),
-                owner(pg.company_id()),
-                request(&ticket),
-            );
-            async move {
-                DecideManualTicketUseCase::new(tickets, sources)
-                    .handle(&actor, request)
-                    .await
-                    .unwrap();
-            }
-        };
-
-        let refused =
-            DecideManualTicketUseCase::new(RacingTickets::new(pg.tickets(), rival), pg.sources())
-                .handle(&owner(pg.company_id()), request(&ticket))
-                .await;
-
-        assert!(is_conflict(&refused));
-        assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
-        assert_eq!(
-            actions(&pool, "weighing.ticket.manual_approved")
-                .await
-                .len(),
-            1
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
     async fn a_removal_racing_the_stock_job_never_removes_a_ticket_in_the_stock(pool: PgPool) {
         let pg = PgWorld::new(pool.clone()).await;
         let ticket = pg.import(pg.request()).await;
@@ -4213,21 +3794,13 @@ mod race_tests {
         let rival = {
             let pool = pg.pool.clone();
             async move {
-                request_ticket_stock(pool, crate::infra::database::testing::open_months(), None)
-                    .await
-                    .unwrap();
+                request_ticket_stock(pool, None).await.unwrap();
             }
         };
 
         let refused =
             RemoveTicketUseCase::new(RacingTickets::new(pg.tickets(), rival), pg.sources())
-                .handle(
-                    &clerk(&pg),
-                    RemoveTicketRequest {
-                        id: ticket.id(),
-                        reason: "Ticket duplicado".to_string(),
-                    },
-                )
+                .handle(&clerk(&pg), RemoveTicketRequest { id: ticket.id() })
                 .await;
 
         assert!(is_conflict(&refused));
@@ -4258,7 +3831,7 @@ mod race_tests {
 
         let first = RequestTicketStockUseCase::new(
             RacingTickets::new(pg.tickets(), rival),
-            alias_readers(&pool, crate::infra::database::testing::open_months()),
+            alias_readers(&pool),
         )
         .handle(&system_caller(), RequestTicketStockRequest)
         .await
@@ -4269,16 +3842,7 @@ mod race_tests {
         assert_eq!(waiting.stock().status(), StockStatus::AwaitingLinks);
         assert!(waiting.is_corrected());
         assert!(published::<TicketStockRequested>(&pool).await.is_empty());
-        assert_eq!(
-            request_ticket_stock(
-                pool.clone(),
-                crate::infra::database::testing::open_months(),
-                None
-            )
-            .await
-            .unwrap(),
-            1
-        );
+        assert_eq!(request_ticket_stock(pool.clone(), None).await.unwrap(), 1);
         let stored = pg.stored(ticket.id()).await;
         assert_eq!(stored.stock().status(), StockStatus::Requested);
         assert_eq!(stored.tractor_plate().unwrap().as_str(), "XYZ9A87");
@@ -4402,13 +3966,7 @@ mod race_tests {
             tickets.push(pg.import(request).await.id());
         }
         pg.link().await;
-        request_ticket_stock(
-            pool.clone(),
-            crate::infra::database::testing::open_months(),
-            None,
-        )
-        .await
-        .unwrap();
+        request_ticket_stock(pool.clone(), None).await.unwrap();
         let movements: Vec<Uuid> = tickets.iter().map(|_| Uuid::now_v7()).collect();
 
         let mut tasks = Vec::new();
@@ -4465,7 +4023,7 @@ mod race_tests {
             }));
             let job = pool.clone();
             tasks.push(tokio::spawn(async move {
-                request_ticket_stock(job, crate::infra::database::testing::open_months(), None)
+                request_ticket_stock(job, None)
                     .await
                     .map(|_| ())
                     .map_err(|error| format!("job: {error:?}"))
@@ -4579,9 +4137,7 @@ mod race_tests {
         let rival = {
             let pool = pg.pool.clone();
             async move {
-                request_ticket_stock(pool, crate::infra::database::testing::open_months(), None)
-                    .await
-                    .unwrap();
+                request_ticket_stock(pool, None).await.unwrap();
             }
         };
         let heavier = || {
@@ -4747,12 +4303,21 @@ mod race_tests {
             Err(RepositoryError::Conflict(_))
         ));
         let mut removed = ticket.clone();
-        removed.remove_for_test();
+        removed.remove().unwrap();
         repository
             .save(&removed, &action(ticket.id()), &[])
             .await
             .unwrap();
-        assert_eq!(event_count(&pool).await, 1);
+        let removed = repository
+            .find_any(pg.company_id(), ticket.id())
+            .await
+            .unwrap()
+            .unwrap();
+        repository
+            .purge(&removed, &action(ticket.id()))
+            .await
+            .unwrap();
+        assert_eq!(event_count(&pool).await, 0);
     }
 
     #[sqlx::test(migrations = false)]
@@ -4786,7 +4351,7 @@ mod race_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn an_event_matching_the_ticket_racing_a_user_edit_is_refused_and_the_retry_waits(
+    async fn an_event_matching_the_ticket_racing_a_user_edit_is_refused_and_the_retry_applies(
         pool: PgPool,
     ) {
         let pg = PgWorld::new(pool.clone()).await;
@@ -4828,39 +4393,24 @@ mod race_tests {
                 &integration(pg.company_id(), &["ticket:create"]),
                 matching(),
             )
-            .await;
-
-        assert!(matches!(
-            retried,
-            Err(UseCaseError::Conflict {
-                code: "ticket_in_stock",
-                ..
-            })
-        ));
-        let held = pg.stored(ticket.id()).await;
-        assert_eq!(held.tractor_plate(), stored.tractor_plate());
-        assert_eq!(held.corrections(), stored.corrections());
-        assert_eq!(
-            held.pending_scale_change().unwrap().changes()[0].field,
-            "tractor_plate"
-        );
-        assert_eq!(event_count(&pool).await, 1);
-
-        let back = RegisterTicketUseCase::new(pg.tickets(), pg.sources())
-            .handle(
-                &integration(pg.company_id(), &["ticket:create"]),
-                with_event(&pg, "e-3"),
-            )
             .await
             .unwrap()
             .data;
 
-        assert!(back.pending_scale_change().is_none());
-        let settled = pg.stored(ticket.id()).await;
-        assert!(settled.pending_scale_change().is_none());
-        assert_eq!(settled.tractor_plate(), stored.tractor_plate());
-        assert_eq!(settled.corrections(), stored.corrections());
-        assert_eq!(settled.version(), back.version() + 1);
+        assert_eq!(retried.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert_eq!(retried.corrections().len(), 3);
+        assert!(retried.corrections()[2].user_id().is_none());
+        assert_ne!(
+            retried.last_sent_fingerprint(),
+            corrected.last_sent_fingerprint()
+        );
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.tractor_plate(), retried.tractor_plate());
+        assert_eq!(
+            stored.last_sent_fingerprint(),
+            retried.last_sent_fingerprint()
+        );
+        assert_eq!(stored.corrections(), retried.corrections());
         assert_eq!(event_count(&pool).await, 2);
     }
 
@@ -4962,13 +4512,10 @@ mod resend_tests {
     use super::*;
     use crate::application::usecases::fixtures::{decimal, integration, member};
     use crate::application::usecases::ticket::register::{
-        ImportedDiscountRequest, ImportedParticipantRequest, RegisterTicketRequest,
-        RegisterTicketUseCase,
+        ImportedDiscountRequest, RegisterTicketRequest, RegisterTicketUseCase,
     };
     use crate::application::usecases::ticket::update::UpdateTicketUseCase;
     use crate::application::usecases::ticket::update::{DiscountChoice, UpdateTicketRequest};
-    use crate::enterprise::value_objects::correction_source::CorrectionSource;
-    use crate::infra::database::queries::find_tickets;
     use crate::infra::database::testing::{PgWorld, action, actions, published};
 
     async fn send(
@@ -4995,7 +4542,9 @@ mod resend_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_resend_matching_no_version_waits_on_a_ticket_corrected_by_hand(pool: PgPool) {
+    async fn a_resend_matching_no_version_updates_the_ticket_until_it_is_in_the_stock(
+        pool: PgPool,
+    ) {
         let pg = PgWorld::new(pool.clone()).await;
         let first = pg.import(pg.request()).await;
         pg.link().await;
@@ -5035,22 +4584,18 @@ mod resend_tests {
         };
         let mut neither = current();
         neither.discounts[0].weight_kg = Decimal::from(451);
-        let mut half = pg.request();
-        half.scale_code = "48299".to_string();
         let before = tables(&pool).await;
 
-        for repeated in [pg.request(), current(), half] {
-            let answered = send(&pg, repeated).await.unwrap();
-            assert_eq!(answered, (corrected.clone(), false));
-        }
+        let as_first_sent = send(&pg, pg.request()).await.unwrap();
+        let as_it_is_now = send(&pg, current()).await.unwrap();
+        assert_eq!(as_first_sent, (corrected.clone(), false));
+        assert_eq!(as_it_is_now, (corrected.clone(), false));
         assert_eq!(tables(&pool).await, before);
 
-        let other = || {
-            let mut other = current();
-            other.tractor_plate = Some("XYZ9A88".to_string());
-            other.trailer_plates = vec!["AAA1B22".to_string()];
-            other.discounts[0].weight_kg = Decimal::from(451);
-            other
+        let half = || {
+            let mut half = pg.request();
+            half.scale_code = "48299".to_string();
+            half
         };
         let requested = published::<TicketStockRequested>(&pool).await.len();
         let refused = send(&pg, neither).await;
@@ -5074,98 +4619,29 @@ mod resend_tests {
         .execute(&pool)
         .await
         .unwrap();
-        sqlx::query(
-            "UPDATE weighing.ticket_scale_changes SET status = 'superseded' WHERE ticket_id = $1",
-        )
-        .bind(first.id())
-        .execute(&pool)
-        .await
-        .unwrap();
 
-        let waits = async || {
-            matches!(
-                send(&pg, other()).await,
-                Err(UseCaseError::Conflict {
-                    code: "ticket_in_stock",
-                    ..
-                })
-            )
-        };
-        assert!(waits().await);
+        let (updated, created) = send(&pg, half()).await.unwrap();
+
+        assert!(!created);
         let stored = pg.stored(first.id()).await;
+        assert_eq!(stored, updated.with_next_version());
         assert_eq!(stored.scale_code(), "48299");
-        assert!(stored.tractor_plate().is_none());
-        assert_eq!(stored.trailer_plates()[0].as_str(), "QWE4R56");
-        assert_eq!(stored.discounts()[0].weight_kg(), Decimal::from(450));
-        assert_eq!(stored.pending_scale_change().unwrap().changes().len(), 3);
+        assert_eq!(stored.tractor_plate().unwrap().as_str(), "ABC1D23");
+        assert_eq!(stored.discounts()[0].weight_kg(), Decimal::from(540));
         assert_eq!(stored.stock().status(), StockStatus::Rejected);
         let corrections = stored.corrections();
-        assert_eq!(corrections.len(), 1);
+        assert_eq!(corrections.len(), 2);
         assert!(corrections[0].user_id().is_some());
-        assert!(waits().await);
+        assert_eq!(corrections[1].user_id(), None);
+        assert_eq!(corrections[1].reason(), "Corrigido pela balança");
+        assert_eq!(send(&pg, half()).await.unwrap(), (stored.clone(), false));
         assert_eq!(pg.stored(first.id()).await, stored);
         assert_eq!(
             published::<TicketStockRequested>(&pool).await.len(),
             requested
         );
         assert_eq!(actions(&pool, "weighing.ticket.register").await.len(), 1);
-        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_driver_and_a_carrier_sent_alone_are_stored_beside_a_corrected_weight(pool: PgPool) {
-        let pg = PgWorld::new(pool.clone()).await;
-        let mut before = pg.request();
-        before.participants.truncate(1);
-        let ticket = pg.import(before).await;
-        UpdateTicketUseCase::new(pg.tickets(), pg.sources())
-            .handle(
-                &member(pg.company_id(), &["ticket:update"]),
-                UpdateTicketRequest {
-                    gross_weight_kg: Some(32_500),
-                    ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
-                },
-            )
-            .await
-            .unwrap();
-        let with_transport = || {
-            let mut request = pg.request();
-            request.participants.push(ImportedParticipantRequest {
-                partner_type: "carrier".to_string(),
-                external_id: "9".to_string(),
-                name: "Transportadora Exemplo".to_string(),
-            });
-            request
-        };
-
-        send(&pg, with_transport()).await.unwrap();
-
-        let stored = pg.stored(ticket.id()).await;
-        assert_eq!(stored.gross_weight_kg(), 32_500);
-        let name = |role| stored.participant(role).and_then(Participant::name);
-        assert_eq!(name(PartnerType::Driver), Some("José"));
-        assert_eq!(name(PartnerType::Carrier), Some("Transportadora Exemplo"));
-        assert!(stored.scale_changes().is_empty());
-        assert_eq!(
-            stored.corrections().last().unwrap().source(),
-            CorrectionSource::ScaleTransport
-        );
-        let rows = tables(&pool).await;
-        send(&pg, with_transport()).await.unwrap();
-        assert_eq!(tables(&pool).await, rows);
-        assert_eq!(pg.stored(ticket.id()).await, stored);
-
-        sqlx::query(
-            "UPDATE weighing.participant_aliases SET partner_id = $1 WHERE partner_type = 'carrier'",
-        )
-        .bind(pg.world.joao)
-        .execute(&pool)
-        .await
-        .unwrap();
-        let found = find_tickets(&pool, pg.company_id(), &[ticket.id()])
-            .await
-            .unwrap();
-        assert_eq!(found[0].carrier_id, Some(pg.world.joao));
+        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 2);
     }
 
     #[sqlx::test(migrations = false)]
@@ -5173,13 +4649,9 @@ mod resend_tests {
         let pg = PgWorld::new(pool.clone()).await;
         let first = pg.import(pg.request()).await;
         pg.link().await;
-        crate::infra::jobs::request_ticket_stock(
-            pool.clone(),
-            crate::infra::database::testing::open_months(),
-            None,
-        )
-        .await
-        .unwrap();
+        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
+            .await
+            .unwrap();
 
         let again = send(&pg, pg.request()).await.unwrap();
         let requested = published::<TicketStockRequested>(&pool).await;
@@ -5194,17 +4666,22 @@ mod resend_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_resend_of_a_removed_ticket_always_conflicts(pool: PgPool) {
+    async fn a_resend_of_a_removed_ticket_conflicts_until_the_ticket_is_purged(pool: PgPool) {
         let pg = PgWorld::new(pool.clone()).await;
         let first = pg.import(pg.request()).await;
         let mut removed = first.clone();
-        removed.remove_for_test();
+        removed.remove().unwrap();
         pg.tickets()
             .save(&removed, &action(first.id()), &[])
             .await
             .unwrap();
 
         let refused = send(&pg, pg.request()).await;
+        pg.tickets()
+            .purge(&pg.stored(first.id()).await, &action(first.id()))
+            .await
+            .unwrap();
+        let fresh = send(&pg, pg.request()).await.unwrap();
 
         match refused {
             Err(UseCaseError::Conflict { code, message }) => {
@@ -5216,6 +4693,8 @@ mod resend_tests {
             }
             other => panic!("expected ticket_conflict, got {:?}", other.err()),
         }
+        assert!(fresh.1);
+        assert_ne!(fresh.0.id(), first.id());
     }
 }
 

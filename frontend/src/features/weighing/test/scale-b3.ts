@@ -28,13 +28,11 @@ export function aScaleChange(overrides: Partial<ScaleChange> = {}): ScaleChange 
       { field: "gross_weight_kg", before: "34300", after: "34180" },
     ],
     links: [],
-    links_checked_at: "2026-12-03T17:26:00Z",
     automatic: false,
     reversed_at: null,
     applied_at: null,
     resolved_at: null,
     resolved_by: null,
-    decision_reason: null,
     ...overrides,
   };
 }

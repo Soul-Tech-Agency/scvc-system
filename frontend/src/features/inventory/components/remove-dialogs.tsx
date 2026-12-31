@@ -52,11 +52,8 @@ export function RemoveProductDialog({
       description="Ele sai da lista de produtos. O estoque dele precisa estar zerado. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."
       confirmLabel="Remover"
       pendingLabel="Removendo…"
-      codes={["product_has_stock", "product_is_residue_product"]}
+      codes={["product_has_stock"]}
       codeHints={{
-        product_is_residue_product: (
-          <TextLink href="/estoque/residuo-da-limpeza">Abrir Resíduo da limpeza</TextLink>
-        ),
         product_has_stock: (
           <StockHint
             text="Zere o estoque do produto com uma saída, uma perda ou um ajuste, e tente de novo."

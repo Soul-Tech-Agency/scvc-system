@@ -13,14 +13,10 @@ use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    NoteTicket, RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile, check_expected_link,
-    ticket_has_invoice,
+    RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile,
 };
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
-use crate::enterprise::entities::correction::{InvoiceCorrection, check_correctable};
 use crate::enterprise::entities::invoice::Invoice;
-use crate::enterprise::entities::number_voiding::{NumberRange, NumberVoiding, VoidingStatus};
-use crate::enterprise::value_objects::correction_status::CorrectionStatus;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceOperation, IssueStatus, OperationKind,
 };
@@ -55,19 +51,6 @@ pub struct FakeInvoiceRepository {
     register_attempts: Mutex<usize>,
     series_change: Mutex<Option<i32>>,
     key_lookups: Mutex<Vec<Option<Stored>>>,
-    corrections: Mutex<Vec<(InvoiceCorrection, Option<String>)>>,
-    voidings: Mutex<Vec<(NumberVoiding, Option<String>)>>,
-    tickets: Mutex<HashMap<Uuid, NoteTicket>>,
-}
-
-fn in_range(note: &Invoice, company_id: Uuid, range: &NumberRange) -> bool {
-    note.company_id() == company_id && note.number_range().is_some_and(|held| held.overlaps(range))
-}
-
-fn is_live(voiding: &NumberVoiding, company_id: Uuid, range: &NumberRange) -> bool {
-    voiding.company_id == company_id
-        && voiding.status != VoidingStatus::Rejected
-        && voiding.range.overlaps(range)
 }
 
 fn info(kind: FileKind, bytes: &[u8]) -> FileInfo {
@@ -95,11 +78,6 @@ impl FakeInvoiceRepository {
         self
     }
 
-    pub fn with_ticket(self, invoice_id: Uuid, ticket: NoteTicket) -> Self {
-        self.tickets.lock().unwrap().insert(invoice_id, ticket);
-        self
-    }
-
     pub fn with_file(self, invoice_id: Uuid, kind: FileKind, bytes: &[u8]) -> Self {
         self.files
             .lock()
@@ -120,23 +98,6 @@ impl FakeInvoiceRepository {
             .unwrap()
             .push((invoice_id, key.to_string(), info(kind, bytes)));
         self
-    }
-
-    pub fn put_correction(&self, correction: InvoiceCorrection) {
-        let mut stored = self.corrections.lock().unwrap();
-        stored.retain(|(kept, _)| kept.id != correction.id);
-        let xml = (correction.status == CorrectionStatus::Registered)
-            .then(|| "<procEventoNFe/>".to_string());
-        stored.push((correction, xml));
-    }
-
-    pub fn stored_voidings(&self) -> Vec<NumberVoiding> {
-        self.voidings
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(voiding, _)| voiding.clone())
-            .collect()
     }
 
     pub fn numbering(&self, profiles: Arc<FakeFiscalProfileRepository>) {
@@ -294,7 +255,6 @@ impl InvoiceRepository for FakeInvoiceRepository {
         filter: &InvoiceFilter,
         page: &PageRequest,
     ) -> Result<Page<Invoice>, RepositoryError> {
-        let tickets = self.tickets.lock().unwrap().clone();
         let mut invoices: Vec<Invoice> = self
             .all()
             .into_iter()
@@ -328,11 +288,6 @@ impl InvoiceRepository for FakeInvoiceRepository {
             })
             .filter(|invoice| filter.from.is_none_or(|value| invoice.issued_on() >= value))
             .filter(|invoice| filter.to.is_none_or(|value| invoice.issued_on() <= value))
-            .filter(|invoice| {
-                filter.ticket_id.is_none_or(|value| {
-                    tickets.get(&invoice.id()).map(|tied| tied.id) == Some(value)
-                })
-            })
             .collect();
         invoices.sort_by_key(|invoice| std::cmp::Reverse((invoice.created_at(), invoice.id())));
         Ok(paginate(invoices, page))
@@ -460,16 +415,6 @@ impl InvoiceRepository for FakeInvoiceRepository {
             .collect())
     }
 
-    async fn unlinked(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError> {
-        Ok(self
-            .all()
-            .iter()
-            .filter(|invoice| invoice.company_id() == company_id && !invoice.is_removed())
-            .filter(|invoice| invoice.operation().is_none() && ids.contains(&invoice.id()))
-            .map(|invoice| invoice.id())
-            .collect())
-    }
-
     async fn unanswered_cancellations(
         &self,
         company_id: Uuid,
@@ -493,256 +438,6 @@ impl InvoiceRepository for FakeInvoiceRepository {
             )
         });
         Ok(marked)
-    }
-
-    async fn corrections(
-        &self,
-        company_id: Uuid,
-        invoice_id: Uuid,
-    ) -> Result<Vec<InvoiceCorrection>, RepositoryError> {
-        let mut letters: Vec<InvoiceCorrection> = self
-            .corrections
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(letter, _)| letter.clone())
-            .filter(|letter| letter.company_id == company_id && letter.invoice_id == invoice_id)
-            .collect();
-        letters.sort_by_key(|letter| std::cmp::Reverse(letter.sequence));
-        Ok(letters)
-    }
-
-    async fn sending_corrections(
-        &self,
-        company_id: Uuid,
-        sent_before: DateTime<Utc>,
-    ) -> Result<Vec<InvoiceCorrection>, RepositoryError> {
-        Ok(self
-            .corrections
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(letter, _)| letter.clone())
-            .filter(|letter| {
-                letter.company_id == company_id
-                    && letter.status == CorrectionStatus::Sending
-                    && letter.sent_at < sent_before
-            })
-            .collect())
-    }
-
-    async fn correction_xml(
-        &self,
-        company_id: Uuid,
-        invoice_id: Uuid,
-        sequence: i16,
-    ) -> Result<Option<Vec<u8>>, RepositoryError> {
-        Ok(self
-            .corrections
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|(letter, _)| {
-                letter.company_id == company_id
-                    && letter.invoice_id == invoice_id
-                    && letter.sequence == sequence
-            })
-            .and_then(|(_, xml)| xml.clone())
-            .map(String::into_bytes))
-    }
-
-    async fn register_correction(
-        &self,
-        correction: &InvoiceCorrection,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
-        let note = self
-            .find_by_id(correction.company_id, correction.invoice_id)
-            .await?;
-        let mut stored = self.corrections.lock().unwrap();
-        let taken = stored.iter().any(|(kept, _)| {
-            kept.invoice_id == correction.invoice_id
-                && kept.status != CorrectionStatus::Rejected
-                && (kept.sequence == correction.sequence
-                    || kept.status == CorrectionStatus::Sending)
-        });
-        if taken || !note.is_some_and(|note| check_correctable(&note).is_ok()) {
-            return Err(RepositoryError::Conflict(
-                "fiscal.invoice_corrections".to_string(),
-            ));
-        }
-        stored.push((correction.clone(), None));
-        self.actions.lock().unwrap().push(action.clone());
-        Ok(())
-    }
-
-    async fn save_correction(
-        &self,
-        correction: &InvoiceCorrection,
-        event_xml: Option<&str>,
-        action: Option<&ActionPerformed>,
-    ) -> Result<(), RepositoryError> {
-        let mut stored = self.corrections.lock().unwrap();
-        let Some(kept) = stored
-            .iter_mut()
-            .find(|(kept, _)| kept.id == correction.id && kept.status == CorrectionStatus::Sending)
-        else {
-            return Err(RepositoryError::Conflict(
-                "fiscal.invoice_corrections".to_string(),
-            ));
-        };
-        *kept = (correction.clone(), event_xml.map(str::to_string));
-        self.actions.lock().unwrap().extend(action.cloned());
-        Ok(())
-    }
-
-    async fn rejected_in_range(
-        &self,
-        company_id: Uuid,
-        range: &NumberRange,
-    ) -> Result<Vec<Invoice>, RepositoryError> {
-        let mut notes: Vec<Invoice> = self
-            .all()
-            .into_iter()
-            .filter(|note| in_range(note, company_id, range))
-            .filter(|note| note.status() == Some(IssueStatus::Rejected))
-            .collect();
-        notes.sort_by_key(|note| note.number_range().map(|held| held.first));
-        Ok(notes)
-    }
-
-    async fn number_in_use(
-        &self,
-        company_id: Uuid,
-        range: &NumberRange,
-    ) -> Result<Option<(i64, IssueStatus)>, RepositoryError> {
-        Ok(self
-            .all()
-            .iter()
-            .filter(|note| in_range(note, company_id, range))
-            .filter_map(|note| Some((note.number_range()?.first, note.status()?)))
-            .filter(|(_, status)| *status != IssueStatus::Rejected)
-            .min_by_key(|(number, _)| *number))
-    }
-
-    async fn overlapping_voiding(
-        &self,
-        company_id: Uuid,
-        range: &NumberRange,
-    ) -> Result<Option<NumberVoiding>, RepositoryError> {
-        Ok(self
-            .stored_voidings()
-            .into_iter()
-            .find(|kept| is_live(kept, company_id, range)))
-    }
-
-    async fn voidings(
-        &self,
-        company_id: Uuid,
-        page: &PageRequest,
-    ) -> Result<Page<NumberVoiding>, RepositoryError> {
-        let mut kept: Vec<NumberVoiding> = self
-            .stored_voidings()
-            .into_iter()
-            .filter(|kept| kept.company_id == company_id)
-            .collect();
-        kept.reverse();
-        Ok(paginate(kept, page))
-    }
-
-    async fn find_voiding(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<NumberVoiding>, RepositoryError> {
-        Ok(self
-            .stored_voidings()
-            .into_iter()
-            .find(|kept| kept.company_id == company_id && kept.id == id))
-    }
-
-    async fn sending_voidings(
-        &self,
-        company_id: Uuid,
-        sent_before: DateTime<Utc>,
-    ) -> Result<Vec<NumberVoiding>, RepositoryError> {
-        Ok(self
-            .stored_voidings()
-            .into_iter()
-            .filter(|kept| {
-                kept.company_id == company_id
-                    && kept.status == VoidingStatus::Sending
-                    && kept.sent_at < sent_before
-            })
-            .collect())
-    }
-
-    async fn voiding_xml(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<Vec<u8>>, RepositoryError> {
-        Ok(self
-            .voidings
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|(kept, _)| kept.company_id == company_id && kept.id == id)
-            .and_then(|(_, xml)| xml.clone())
-            .map(String::into_bytes))
-    }
-
-    async fn register_voiding(
-        &self,
-        voiding: &NumberVoiding,
-        _state: &str,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
-        let used = self
-            .number_in_use(voiding.company_id, &voiding.range)
-            .await?;
-        let mut stored = self.voidings.lock().unwrap();
-        if used.is_some()
-            || stored
-                .iter()
-                .any(|(kept, _)| is_live(kept, voiding.company_id, &voiding.range))
-        {
-            return Err(RepositoryError::Conflict(
-                "fiscal.number_voidings".to_string(),
-            ));
-        }
-        stored.push((voiding.clone(), None));
-        self.actions.lock().unwrap().push(action.clone());
-        Ok(())
-    }
-
-    async fn save_voiding(
-        &self,
-        voiding: &NumberVoiding,
-        xml: Option<&str>,
-        action: Option<&ActionPerformed>,
-        voided: &[(Invoice, ActionPerformed)],
-    ) -> Result<(), RepositoryError> {
-        let mut stored = self.voidings.lock().unwrap();
-        let Some(kept) = stored
-            .iter_mut()
-            .find(|(kept, _)| kept.id == voiding.id && kept.status == VoidingStatus::Sending)
-        else {
-            return Err(RepositoryError::Conflict(
-                "fiscal.number_voidings".to_string(),
-            ));
-        };
-        *kept = (voiding.clone(), xml.map(str::to_string));
-        let mut actions = self.actions.lock().unwrap();
-        actions.extend(action.cloned());
-        let mut notes = self.invoices.lock().unwrap();
-        for (voided, action) in voided {
-            if let Some(note) = notes.iter_mut().find(|note| note.id() == voided.id()) {
-                *note = voided.clone();
-            }
-            actions.push(action.clone());
-        }
-        Ok(())
     }
 
     async fn last_vehicle_ufs(
@@ -809,29 +504,6 @@ impl InvoiceRepository for FakeInvoiceRepository {
             })
             .filter_map(|invoice| invoice.number().parse().ok())
             .max())
-    }
-
-    async fn next_free_number(
-        &self,
-        company_id: Uuid,
-        environment: NfeEnvironment,
-        series: i32,
-        number: i64,
-    ) -> Result<i64, RepositoryError> {
-        let voidings = self.stored_voidings();
-        let mut free = number;
-        while let Some(voiding) = voidings.iter().find(|voiding| {
-            let range = NumberRange {
-                environment,
-                series,
-                first: free,
-                last: free,
-            };
-            is_live(voiding, company_id, &range)
-        }) {
-            free = voiding.range.last + 1;
-        }
-        Ok(free)
     }
 
     async fn files(
@@ -1008,31 +680,9 @@ impl InvoiceRepository for FakeInvoiceRepository {
         }
         invoices[index] = invoice.clone();
         drop(invoices);
-        if invoice.is_removed() {
-            self.tickets.lock().unwrap().remove(&invoice.id());
-        }
         self.store_files(invoice.id(), files);
         self.actions.lock().unwrap().push(action.clone());
         Ok(())
-    }
-
-    async fn save_unsent(
-        &self,
-        read: &Invoice,
-        invoice: &Invoice,
-        files: &[NewFile],
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
-        let attempt = |note: &Invoice| {
-            (
-                note.access_key().cloned(),
-                note.issue().map(|issue| issue.processing_since),
-            )
-        };
-        if self.stored(read.id()).as_ref().map(attempt) != Some(attempt(read)) {
-            return Err(RepositoryError::Conflict("fiscal.invoices".to_string()));
-        }
-        self.save(invoice, read.status(), files, action).await
     }
 
     async fn save_with_mark(
@@ -1056,83 +706,19 @@ impl InvoiceRepository for FakeInvoiceRepository {
         self.save(invoice, previous, files, action).await
     }
 
-    async fn save_received(
+    async fn save_link(
         &self,
         invoice: &Invoice,
-        typed: bool,
-        guard: Option<&dyn crate::application::repositories::traits::import_repository::TitleGuard>,
-        expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
+        guard: &dyn crate::application::repositories::traits::import_repository::TitleGuard,
     ) -> Result<(), shared_kernel::UseCaseError> {
-        if let Some(guard) = guard
-            && invoice.operation().is_some()
-            && guard.holds_title(invoice.id()).await?
-        {
+        if invoice.operation().is_some() && guard.holds_title(invoice.id()).await? {
             return Err(shared_kernel::UseCaseError::Domain(shared_kernel::DomainError::Rule {
                 code: "invoice_has_title",
                 message: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.".to_string(),
             }));
         }
-        let stored = self
-            .stored(invoice.id())
-            .ok_or_else(|| RepositoryError::Conflict("fiscal.invoices".to_string()))?;
-        let linked = stored.operation().map(|operation| operation.id());
-        check_expected_link(expected, linked)?;
-        let mut saved = invoice.clone();
-        if !typed {
-            saved.retype(stored.received_data())?;
-        }
-        if guard.is_none() {
-            saved.link(stored.operation())?;
-        }
-        self.save(&saved, None, &[], action).await?;
-        Ok(())
-    }
-
-    async fn ticket(
-        &self,
-        company_id: Uuid,
-        invoice_id: Uuid,
-    ) -> Result<Option<NoteTicket>, RepositoryError> {
-        let tied = self.tickets.lock().unwrap().get(&invoice_id).cloned();
-        Ok(tied.filter(|_| {
-            self.stored(invoice_id)
-                .is_some_and(|invoice| invoice.company_id() == company_id)
-        }))
-    }
-
-    async fn save_ticket(
-        &self,
-        invoice: &Invoice,
-        previous: Option<Uuid>,
-        ticket: Option<&NoteTicket>,
-        action: &ActionPerformed,
-    ) -> Result<(), shared_kernel::UseCaseError> {
-        let notes: Vec<Invoice> = self
-            .all()
-            .into_iter()
-            .filter(|note| note.company_id() == invoice.company_id() && !note.is_removed())
-            .collect();
-        let mut tickets = self.tickets.lock().unwrap();
-        let tied = tickets.get(&invoice.id()).map(|tied| tied.id);
-        if tied != previous || !notes.iter().any(|note| note.id() == invoice.id()) {
-            return Err(RepositoryError::Conflict("fiscal.invoice_tickets".to_string()).into());
-        }
-        if let Some(ticket) = ticket
-            && let Some(other) = notes.iter().find(|note| {
-                note.id() != invoice.id()
-                    && tickets
-                        .get(&note.id())
-                        .is_some_and(|tied| tied.id == ticket.id)
-            })
-        {
-            return Err(ticket_has_invoice(other.number()));
-        }
-        tickets.remove(&invoice.id());
-        if let Some(ticket) = ticket {
-            tickets.insert(invoice.id(), ticket.clone());
-        }
-        self.actions.lock().unwrap().push(action.clone());
+        self.save(invoice, None, &[], action).await?;
         Ok(())
     }
 

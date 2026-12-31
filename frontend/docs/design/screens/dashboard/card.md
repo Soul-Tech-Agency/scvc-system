@@ -154,14 +154,6 @@ The same state answers a **value** the screen does not fully know, on the panel 
 
 When `warnings` has `mixed_units`, the card shows, under the value and before the filters, a line with the icon `TriangleAlert` (`aria-hidden`) and the text **"Atenção: este card combina unidades diferentes (R$ e sc)."** in `text-sm`, color `warning-foreground` on the card's surface (the contrast of the `warning` text token, 6.9), never color alone. The value is shown without a unit (the API sends `unit: none`). The units are named `R$`, `sc`, `kg`, `t`, `R$/sc`, `R$/kg`, `R$/t`, "quantidade" (`count`), and the product's own label (for `product_unit`); three or more read "R$, sc e kg". The same sentence appears in the editor (`formula-bar.md`). It is a warning, not an error: the card still saves and still shows its value.
 
-## The payroll notice
-
-When `warnings` has `payroll_hidden` (interest paid and discounts obtained, for who has no payroll permission), the card shows, under the value, the text of the charts: **"Sem os gastos com pessoal: você não tem permissão para ver."** in `text-sm text-muted-foreground`. The value is of what the member may see.
-
-## The contracts by value notice
-
-When `warnings` has `contracts_by_value_left_out` (contracts to deliver, contracts to receive and uncovered, with an open contract by value that still lacks something: it has no sacas to count), the card shows, under the value and in the same style, **"Sem contar contratos por valor."**, also in a formula that uses one of them. The API sends its warnings only with `state: ok`: a formula that divides by "a entregar" while only contracts by value are open shows "Divisão por zero." alone.
-
 ## Card menu
 
 ⋯ `DropdownMenu`, `Button` `ghost` `icon` 36 px (44 px on a phone), `aria-label` "Ações do card {título}":

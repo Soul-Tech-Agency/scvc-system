@@ -1,13 +1,11 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::withholding_tax_repository::{
-    MAX_NOTICES, ProducerTax, WithholdingTaxFilter, WithholdingTaxRepository,
+    ProducerTax, WithholdingTaxFilter, WithholdingTaxRepository,
 };
-use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 
 fn by_name(taxes: &mut [WithholdingTax]) {
@@ -113,26 +111,5 @@ impl WithholdingTaxRepository for FakeFinance {
                 ProducerTax { tax, setting }
             })
             .collect())
-    }
-
-    async fn notices(
-        &self,
-        company_id: Uuid,
-        since: DateTime<Utc>,
-        only_moves: bool,
-    ) -> Result<Vec<WithholdingNotice>, RepositoryError> {
-        let mut notices: Vec<WithholdingNotice> = self
-            .state()
-            .withholding_notices
-            .iter()
-            .filter(|notice| notice.company_id == company_id && notice.created_at >= since)
-            .filter(|notice| {
-                !only_moves || matches!(notice.change, WithholdingChange::MonthMoved { .. })
-            })
-            .cloned()
-            .collect();
-        notices.sort_by_key(|notice| std::cmp::Reverse((notice.created_at, notice.id)));
-        notices.truncate(MAX_NOTICES);
-        Ok(notices)
     }
 }

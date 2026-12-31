@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
-use shared_kernel::value_objects::{PartnerType, Phone};
+use shared_kernel::value_objects::PartnerType;
 use uuid::Uuid;
 
 use crate::application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
@@ -10,16 +10,9 @@ use crate::application::ports::partner_directory::{DirectoryPartner, PartnerDire
 #[derive(Default, Clone)]
 pub struct FakePartnerDirectory {
     partners: HashMap<(Uuid, Uuid), DirectoryPartner>,
-    phones: HashMap<(Uuid, Uuid), Phone>,
 }
 
 impl FakePartnerDirectory {
-    pub fn with_phone(mut self, company_id: Uuid, partner_id: Uuid, phone: &str) -> Self {
-        self.phones
-            .insert((company_id, partner_id), Phone::new(phone).unwrap());
-        self
-    }
-
     pub fn with(
         mut self,
         company_id: Uuid,
@@ -73,9 +66,5 @@ impl PartnerDirectory for FakePartnerDirectory {
                     .map(|partner| (*id, partner.clone()))
             })
             .collect())
-    }
-
-    async fn phone(&self, company_id: Uuid, id: Uuid) -> Result<Option<Phone>, UseCaseError> {
-        Ok(self.phones.get(&(company_id, id)).cloned())
     }
 }

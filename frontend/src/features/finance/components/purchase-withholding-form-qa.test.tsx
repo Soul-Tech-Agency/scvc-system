@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 
 import { PURCHASE_ID, TITLE_ID, aPurchase, aTitle, anInstallment } from "../test/factories";
-import { TAX_REASON, giveTaxReason, renderPage, servePurchase, serveTitle } from "../test/helpers";
+import { renderPage, servePurchase, serveTitle } from "../test/helpers";
 import {
   FUNRURAL_ID,
   PIS_ID,
@@ -95,7 +95,7 @@ describe("PurchaseWithholdingPage: money and what is sent", () => {
     expect(
       plain(screen.getByText(/^A parcela de/)),
     ).toBe("A parcela de R$ 21.960,00, que vence em 10/03/2026, passa a ser de R$ 21.602,05 e mantém o vencimento.");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     await waitFor(() => expect(bodies).toEqual([{ withholding_tax_ids: [FUNRURAL_ID] }]));
   });
 
@@ -105,7 +105,7 @@ describe("PurchaseWithholdingPage: money and what is sent", () => {
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "PIS · 0,20%" }));
     expect(screen.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(
       [...((bodies[0] as { withholding_tax_ids: string[] }).withholding_tax_ids)].sort(),
@@ -117,11 +117,8 @@ describe("PurchaseWithholdingPage: money and what is sent", () => {
     setup(priced, producerWithholdings([aProducerTax({ active: false, withheld: false }), taxes.taxes[1]]));
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Funrural · 1,63%" }));
-    await giveTaxReason();
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() =>
-      expect(bodies).toEqual([{ withholding_tax_ids: [], withholding_reason: TAX_REASON }]),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
+    await waitFor(() => expect(bodies).toEqual([{ withholding_tax_ids: [] }]));
   });
 
   it("does not offer an inactive tax the purchase does not have", async () => {
@@ -143,11 +140,11 @@ describe("PurchaseWithholdingPage: money and what is sent", () => {
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Funrural · 60,00%" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "PIS · 40,00%" }));
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     const group = screen.getByRole("group", { name: "Impostos retidos nesta compra" });
     expect(await within(group).findByText("Os impostos retidos somam 100% ou mais do valor da compra.")).toBeInTheDocument();
     expect(bodies).toEqual([]);
-    expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Salvar impostos" })).toBeEnabled();
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Funrural · 60,00%" })).toHaveFocus());
   });
 
@@ -169,14 +166,14 @@ describe("PurchaseWithholdingPage: money and what is sent", () => {
     });
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Funrural · 1,63%" }));
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     await waitFor(() => expect(bodies).toEqual([{ withholding_tax_ids: [FUNRURAL_ID] }]));
   });
 
   it("starts the page with a breadcrumb back to the purchase and the purchases", async () => {
     setup();
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
-    await screen.findByRole("heading", { level: 1, name: "Nota do produtor e impostos da compra de Soja" });
+    await screen.findByRole("heading", { level: 1, name: "Impostos retidos da compra de Soja" });
     expect(screen.getAllByRole("link", { name: "Compras de grão" })[0]).toHaveAttribute("href", "/comercial/compras");
     expect(screen.getAllByRole("link", { name: "Compra de Soja" })[0]).toHaveAttribute(
       "href",
@@ -194,12 +191,11 @@ describe("PurchaseWithholdingPage: failures keep what was typed", () => {
     const error = vi.spyOn(notify, "error");
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Funrural · 1,63%" }));
-    await giveTaxReason();
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
     expect(screen.getByRole("checkbox", { name: "Funrural · 1,63%" })).not.toBeChecked();
     expect(router.push).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Salvar impostos" })).toBeEnabled();
   });
 
   it("shows the API's message in a toast for a server error and keeps the choice", async () => {
@@ -208,7 +204,7 @@ describe("PurchaseWithholdingPage: failures keep what was typed", () => {
     const error = vi.spyOn(notify, "error");
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "PIS · 0,20%" }));
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno. Tente novamente."));
     expect(screen.getByRole("checkbox", { name: "PIS · 0,20%" })).toBeChecked();
   });
@@ -220,7 +216,7 @@ describe("PurchaseWithholdingPage: failures keep what was typed", () => {
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "PIS · 0,20%" }));
     const before = taxRequests.queries.length;
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     const group = screen.getByRole("group", { name: "Impostos retidos nesta compra" });
     expect(await within(group).findByText(message)).toBeInTheDocument();
     await waitFor(() => expect(taxRequests.queries.length).toBeGreaterThan(before));
@@ -232,7 +228,7 @@ describe("PurchaseWithholdingPage: failures keep what was typed", () => {
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "PIS · 0,20%" }));
     const before = purchaseRequests.queries.length;
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Registro não encontrado.");
     await waitFor(() => expect(purchaseRequests.queries.length).toBeGreaterThan(before));
   });
@@ -257,7 +253,7 @@ describe("PurchaseWithholdingPage: failures keep what was typed", () => {
     const second = screen.getByRole("textbox", { name: "Valor da parcela 2" });
     await userEvent.clear(second);
     await userEvent.type(second, "1469550");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -315,7 +311,7 @@ describe("PurchaseWithholdingPage: accessibility", () => {
     );
     const several = renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Funrural · 1,63%" }));
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
     await screen.findByText(/^A soma das parcelas deve ser igual a/);
     expect(await seriousAxeViolations()).toEqual([]);
     several.unmount();

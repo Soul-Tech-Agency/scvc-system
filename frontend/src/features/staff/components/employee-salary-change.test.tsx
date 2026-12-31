@@ -62,7 +62,7 @@ async function openEdit() {
   serveEmployee(employee());
   renderPage(<EmployeeEditPage id={anEmployee().id} />);
   const user = userEvent.setup();
-  const salary = await screen.findByLabelText("Salário mensal bruto");
+  const salary = await screen.findByLabelText("Salário mensal");
   return { user, salary };
 }
 
@@ -225,7 +225,7 @@ describe("salary change: the API refusals", () => {
     const alert = await within(section).findByRole("alert");
     expect(alert).toHaveTextContent("Os meses ainda estão sendo lançados. Tente de novo em instantes.");
     await waitFor(() => expect(alert.parentElement).toHaveFocus());
-    expect(screen.getByLabelText("Salário mensal bruto")).toHaveValue("2.700,00");
+    expect(screen.getByLabelText("Salário mensal")).toHaveValue("2.700,00");
     expect(screen.getByRole("textbox", { name: STARTS })).toHaveValue("10/2026");
     expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
     expect(router.push).not.toHaveBeenCalled();

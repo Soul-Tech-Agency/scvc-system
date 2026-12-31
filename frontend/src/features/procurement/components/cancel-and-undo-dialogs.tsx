@@ -18,7 +18,7 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useCancelRequest, useUndo, type PurchaseRequest } from "../api/purchase-requests";
-import { backToText, quantityText, LONG_TEXT_MAX } from "../lib/labels";
+import { backToText, quantityText, TEXT_MAX } from "../lib/labels";
 import { MESSAGES, requiredText } from "../schemas/procurement-schemas";
 import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
 
@@ -32,7 +32,7 @@ const STALE_CODES = [
   "purchase_request_choice_made",
 ];
 
-const cancelSchema = z.object({ reason: requiredText(MESSAGES.cancelReason, LONG_TEXT_MAX) });
+const cancelSchema = z.object({ reason: requiredText(MESSAGES.cancelReason) });
 type CancelInput = z.input<typeof cancelSchema>;
 type CancelValues = z.output<typeof cancelSchema>;
 
@@ -79,7 +79,7 @@ function CancelForm({
         name="reason"
         label="Motivo do cancelamento"
         render={({ field, controlProps }) => (
-          <Textarea {...controlProps} {...field} rows={2} className="min-h-11" />
+          <Textarea {...controlProps} {...field} rows={2} maxLength={TEXT_MAX} className="min-h-11" />
         )}
       />
       <StaleAlert message={stale.message} onRefresh={onRefresh} />

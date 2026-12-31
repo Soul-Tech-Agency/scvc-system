@@ -130,14 +130,7 @@ describe("historyEntries", () => {
           changes: null,
         },
       ],
-      scale_changes: [
-        aScaleChange({
-          status: "declined",
-          resolved_at: "2026-12-03T17:40:00Z",
-          resolved_by: { user_id: "u1", name: "Ana Souza" },
-          decision_reason: "Conferido no papel",
-        }),
-      ],
+      scale_changes: [aScaleChange({ status: "declined", resolved_by: { user_id: "u1", name: "Ana Souza" } })],
       scale_removals: [
         aScaleRemoval({
           status: "kept",
@@ -169,7 +162,7 @@ describe("historyEntries", () => {
       "Corrigido por Ana Souza em D",
       "Corrigido por um ex-membro em D",
     ]);
-    expect(entries[0]?.outcomes).toEqual(["Enviado para revisão: Troca de produtor.", "Mantido como estava por Ana Souza em 03/12/2026 14:40. Motivo: Conferido no papel"]);
+    expect(entries[0]?.outcomes).toEqual(["Enviado para revisão: Troca de produtor.", "Mantida a versão do sistema por Ana Souza."]);
     expect(entries[5]?.reason).toBe("Motivo: Corrigido pela balança");
     expect(entries[5]?.outcomes).toEqual(["Estoque estornado e relançado automaticamente."]);
     expect(entries[6]?.reason).toBeUndefined();
@@ -199,7 +192,7 @@ describe("historyEntries", () => {
     const entries = historyEntries(ticket);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.header).toBe("Alterado na balança em 03/12/2026 14:20");
-    expect(entries[0]?.outcomes).toEqual(["Enviado para revisão: Troca de produtor.", "Aceito por Ana Souza."]);
+    expect(entries[0]?.outcomes).toEqual(["Enviado para revisão: Troca de produtor.", "Aplicado na revisão por Ana Souza."]);
   });
 
   it("draws an applied change with no correction, and names nobody when resolved_by is null", () => {
@@ -214,28 +207,6 @@ describe("historyEntries", () => {
     expect(entries[0]?.outcomes).toEqual([]);
     expect(entries[1]?.reason).toBe("Motivo: Corrigido pela balança");
     expect(entries[1]?.outcomes).toBeUndefined();
-  });
-
-  it("says which month sent it to review and who reopens it, only while the month is closed", () => {
-    const held = (closed_month: string | null) =>
-      historyEntries(
-        aB3Ticket({
-          closed_month,
-          scale_changes: [aScaleChange({ reasons: ["month_closed"], closed_month, detected_at: "2026-12-03T17:00:00Z" })],
-          scale_removals: [
-            aScaleRemoval({
-              reasons: ["auto_off", "month_closed"],
-              events: [{ at: "2026-12-03T14:00:00Z", kind: "to_review", actor: { kind: "system", user_id: null, name: null } }],
-            }),
-          ],
-        }),
-      );
-    const [change, removal] = held("2026-12");
-    expect(change?.outcomes).toEqual(["Enviado para revisão: O mês 12/2026 está fechado. Um dono precisa reabrir o mês."]);
-    expect(removal?.header).toBe(
-      "Enviado para revisão em 03/12/2026 11:00: O sistema não estorna sozinho: uma pessoa precisa decidir; O mês 12/2026 está fechado. Um dono precisa reabrir o mês.",
-    );
-    expect(held(null)[0]?.outcomes).toEqual(["Enviado para revisão: Mês fechado no financeiro."]);
   });
 
   it("orders by the server's time, not the scale's clock", () => {

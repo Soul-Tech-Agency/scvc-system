@@ -26,11 +26,13 @@ import { notify } from "@/lib/notify";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { addPunchPath, useAddPunch, useChangePunch, useCheckRole, useDisregardPunch, type TimePunch } from "../api/time-clock";
+import { addPunchPath, useAddPunch, useChangePunch, useDisregardPunch, type TimePunch } from "../api/time-clock";
 import { brasiliaInstant, instantDate, todayIn } from "../lib/time";
 import {
+  TEXT_MAX_LENGTH,
   disregardSchema,
   punchSchema,
+  textLength,
   type PunchInput,
   type PunchValues,
 } from "../schemas/staff-schemas";
@@ -39,8 +41,7 @@ import { InfoLine, ProblemAlert, problemOf, type Problem } from "./dialog-parts"
 export type PunchAction =
   | { kind: "add"; date: string }
   | { kind: "change"; punch: TimePunch }
-  | { kind: "disregard"; punch: TimePunch }
-  | { kind: "system_role"; punch: TimePunch };
+  | { kind: "disregard"; punch: TimePunch };
 
 const ADD_PAIRS_LINE =
   "As marcações são pareadas pela ordem do horário (Entrada, Saída, Entrada…). Se faltou a Saída, informe o dia e a hora em que ele saiu. Confira os pares depois de salvar.";
@@ -53,10 +54,12 @@ function ReasonField({ control, autoFocus }: { control: Control<PunchInput, unkn
       control={control}
       name="reason"
       label="Motivo"
-      description="Não escreva sobre doença ou saúde."
       render={({ field, controlProps }) => (
         <>
           <Textarea {...controlProps} {...field} rows={2} autoFocus={autoFocus} className="max-md:text-base" />
+          <p aria-hidden="true" className="text-right text-sm text-muted-foreground tabular-nums">
+            {`${textLength(field.value)}/${TEXT_MAX_LENGTH}`}
+          </p>
         </>
       )}
     />
@@ -83,7 +86,6 @@ function PunchForm({
   const add = useAddPunch(employeeId);
   const change = useChangePunch();
   const disregard = useDisregardPunch();
-  const checkRole = useCheckRole();
   const { renew: renewKey } = useRegisterKey(addPunchPath(employeeId));
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
@@ -92,10 +94,9 @@ function PunchForm({
   const [savedEarlier, setSavedEarlier] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const punch = action.kind === "add" ? null : action.punch;
-  const onlyReason = action.kind === "disregard" || action.kind === "system_role";
   const time = punch ? formatTime(punch.punched_at) : "";
   const form = useForm<PunchInput, unknown, PunchValues>({
-    resolver: zodResolver(onlyReason ? disregardSchema : punchSchema(todayIn)),
+    resolver: zodResolver(action.kind === "disregard" ? disregardSchema : punchSchema(todayIn)),
     mode: "onTouched",
     defaultValues: {
       date: punch ? instantDate(punch.punched_at) : action.kind === "add" ? action.date : "",
@@ -103,7 +104,7 @@ function PunchForm({
       reason: "",
     },
   });
-  const pending = add.isPending || change.isPending || disregard.isPending || checkRole.isPending;
+  const pending = add.isPending || change.isPending || disregard.isPending;
 
   useEffect(() => {
     if (problem && action.kind === "add") formElement.current?.querySelector<HTMLElement>("[data-form-alert]")?.focus();
@@ -132,9 +133,6 @@ function PunchForm({
           version: action.punch.version,
         });
         notify.success("Marcação alterada.");
-      } else if (action.kind === "system_role") {
-        await checkRole.mutateAsync({ id: action.punch.id, accept: false, reason: values.reason, version: action.punch.version });
-        notify.success("A marcação voltou à ordem do sistema.");
       } else {
         await disregard.mutateAsync({ id: action.punch.id, reason: values.reason });
         notify.success("Marcação desconsiderada.");
@@ -153,7 +151,7 @@ function PunchForm({
         setProblem({ variant: "destructive", message: monthOpen ? `${error.message} ${PREVIOUS_MONTH_LINE}` : error.message });
         return;
       }
-      if (isApiError(error) && (error.code === "punch_disregarded" || error.code === "role_not_to_check" || error.status === 404)) onReload();
+      if (isApiError(error) && (error.code === "punch_disregarded" || error.status === 404)) onReload();
       setProblem(problemOf(error));
       return;
     }
@@ -166,19 +164,15 @@ function PunchForm({
       ? `Incluir marcação para ${employeeName}`
       : action.kind === "change"
         ? `Alterar a marcação das ${time}`
-        : action.kind === "system_role"
-          ? `Usar a ordem do sistema na marcação das ${time}?`
-          : `Desconsiderar a marcação das ${time}?`;
+        : `Desconsiderar a marcação das ${time}?`;
   const description =
     action.kind === "add"
       ? "Use quando ele esqueceu de bater o ponto. A marcação entra nas horas e ele vê o motivo."
       : action.kind === "change"
         ? "Informe o novo horário e o motivo. O horário de antes fica no histórico, e ele vê o motivo."
-        : action.kind === "system_role"
-          ? "A escolha do funcionário fica no histórico, mas a ordem do horário volta a decidir se é Entrada ou Saída. O funcionário vê o motivo."
-          : "Ela continua visível, marcada como Desconsiderado, mas sai do cálculo das horas. O funcionário vê o motivo.";
-  const button = action.kind === "add" ? "Incluir marcação" : action.kind === "change" ? "Alterar marcação" : action.kind === "system_role" ? "Usar a ordem do sistema" : "Desconsiderar";
-  const pendingLabel = action.kind === "add" ? "Incluindo…" : action.kind === "change" ? "Alterando…" : action.kind === "system_role" ? "Salvando…" : "Desconsiderando…";
+        : "Ela continua visível, marcada como Desconsiderado, mas sai do cálculo das horas. O funcionário vê o motivo.";
+  const button = action.kind === "add" ? "Incluir marcação" : action.kind === "change" ? "Alterar marcação" : "Desconsiderar";
+  const pendingLabel = action.kind === "add" ? "Incluindo…" : action.kind === "change" ? "Alterando…" : "Desconsiderando…";
 
   return (
     <form ref={formElement} noValidate onSubmit={submit} className="flex flex-col gap-6">
@@ -221,7 +215,7 @@ function PunchForm({
             />
           </LabeledValueList>
         ) : null}
-        {!onlyReason ? (
+        {action.kind !== "disregard" ? (
           <div className="flex flex-wrap gap-4">
             <FormField
               control={form.control}
@@ -259,12 +253,12 @@ function PunchForm({
             />
           </div>
         ) : null}
-        <ReasonField control={form.control} autoFocus={onlyReason} />
+        <ReasonField control={form.control} autoFocus={action.kind === "disregard"} />
         <InfoLine>{action.kind === "add" ? ADD_PAIRS_LINE : PAIRS_LINE}</InfoLine>
       </fieldset>
       <DialogFooter>
         <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
-          {onlyReason ? "Voltar" : "Cancelar"}
+          {action.kind === "disregard" ? "Voltar" : "Cancelar"}
         </Button>
         <PendingButton
           type="submit"

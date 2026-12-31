@@ -1,6 +1,6 @@
 # Uma nota
 
-**Route:** `/fiscal/notas/{id}` · **Layout:** App · **Users:** the office clerk (checks what SEFAZ answered, sends a rejected note again, downloads the XML and the DANFE), the owner or manager (cancels a note) · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (send again), `invoice:update` (cancel; edit a received note; link it to a ticket's sale; tie it to an entry ticket), `purchase:create` (register the purchase of a received note), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
+**Route:** `/fiscal/notas/{id}` · **Layout:** App · **Users:** the office clerk (checks what SEFAZ answered, sends a rejected note again, downloads the XML and the DANFE), the owner or manager (cancels a note) · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (send again), `invoice:update` (cancel; edit a received note), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
 
 Rules: `backend/crates/fiscal/docs/invoices.md` (Invoice, IssueData, Keeping a note issued elsewhere, Usecases: invoice get / retry / cancel / download / update / remove; Routes; Errors), `backend/crates/fiscal/docs/issuing.md` (Issuing a note for a sale including retry, the 5-minute check, and cancel). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_get`, `fiscal_invoice_retry`, `fiscal_invoice_cancel`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (fiscal), 6.13, 6.15 (the status block), 6.18, 7.1, 7.4, 7.11, 8, 9. **Invoice import** (ADR 0018) adds marks, a link suggestion and the duplicatas action to a received note: `import.md` section 11, the source for those parts.
 
@@ -86,7 +86,7 @@ Desktop, an issued note, authorized, in homologation:
 | Badges | the direction (Emitida, Recebida), the situation (an issued note), "Homologação" when it applies, and on a received note "Sem XML" and "Assinatura não verificada" when they apply |
 | Description | "{cliente ou fornecedor} · {data}", and "Série {s}" first when there is one |
 | Primary button | by situation: **Reenviar nota** (`default`) on a Rejeitada note, owner or `invoice:create`; **Baixar DANFE (PDF)** (`default`) on an Autorizada one; **Atualizar** (`outline`) while Processando; nothing on a Denegada or Cancelada note. On a received note: **Baixar XML** or **Baixar PDF** (`outline`). "Reenviar nota" and "Atualizar" are also in the status block, next to the words that explain them, and the header shows them only on phones (as in `screens/finance/sale.md`) |
-| Menu "Mais ações" | on a free received note, "Registrar compra a partir da nota" ("O que fazer com esta nota", below); "Baixar XML" and "Baixar DANFE (PDF)" (when the primary is something else); "Ver a venda" (or "a compra…", when the member may read it); "Ver histórico" (owner or `change_record:read`); a `Separator`; for an issued Autorizada note, "Cancelar nota" (owner or `invoice:update`, `text-destructive`); for a received note, "Criar conta a pagar a partir das duplicatas" ("a receber" on an own note; `import.md` 11.3, before the `Separator`), "Editar" (owner or `invoice:update`) and "Remover nota" (owner or `invoice:delete`, `text-destructive`) |
+| Menu "Mais ações" | "Baixar XML" and "Baixar DANFE (PDF)" (when the primary is something else); "Ver a venda" (or "a compra…", when the member may read it); "Ver histórico" (owner or `change_record:read`); a `Separator`; for an issued Autorizada note, "Cancelar nota" (owner or `invoice:update`, `text-destructive`); for a received note, "Criar conta a pagar a partir das duplicatas" ("a receber" on an own note; `import.md` 11.3, before the `Separator`), "Editar" (owner or `invoice:update`) and "Remover nota" (owner or `invoice:delete`, `text-destructive`) |
 
 ## The status block (issued notes)
 
@@ -101,7 +101,6 @@ One block, always first. Its title is the situation's word with the hidden prefi
 | Denegada | `destructive` | "A SEFAZ denegou a nota: {código} · {mensagem}. Esta nota não pode ser enviada de novo, e o número {n} não volta. Fale com o seu contador." | none |
 | Autorizada, with a cancellation sent and never answered (the note's mark, backlog #94; decided 2026-12-16, decision 19) | `success`, plus the `warning` `Badge` "cancelamento enviado sem resposta" in the title row next to the situation badge (6.9, fiscal), with a hidden prefix "Situação: "; the mark clears when the module learns the result | the badge's text is the only new text (approved); no button: the module queries the note's status at SEFAZ before any new cancellation and every 5 minutes, so the screen needs no action from the user | none |
 | Cancelada | neutral (`Alert` default) | "A nota foi cancelada em {dd/mm/aaaa HH:mm}. Motivo: {motivo}. Protocolo do cancelamento {protocolo}." | none |
-| Inutilizada | neutral (`Alert` default, `CircleSlash`) | "O número {n} foi inutilizado na SEFAZ. Esta nota não pode mais ser reenviada." | the link "Ver as inutilizações" (`voidings.md`) |
 
 When the note was sent to the test environment, a second `Alert` (`warning`, icon `FlaskConical`) follows the block: "Nota de teste: foi emitida em homologação e não tem valor fiscal." It never replaces the situation.
 
@@ -128,36 +127,12 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 | Total | `Money` | `total` |
 | Ambiente | "Homologação" or "Produção" (issued only) | `issue.environment` |
 | Regra fiscal | the rule's name as a link to `/fiscal/regras/{tax_rule_id}` (with `tax_rule:read`); issued only; a rule removed since (`tax_rule_name` is `null`) reads "Regra removida" | `issue.tax_rule_id`, `issue.tax_rule_name` |
-| Vínculo | the operation as a link to its page (with the permission to read it; plain text without): "Venda", "Compra de grão", "Compra de insumos", "Frete", "Conta"; the `outline` badge "Sem operação" when none (the API gives the kind and the id, no label). The label is always "Vínculo", the same word as the column of `invoices.md`. On an own note issued elsewhere with no operation, the row has the button "Ligar a um ticket" (its section below). A note with a grain purchase shows it as "O que fazer com esta nota" says | `operation`, `operation_id`, `purchase` |
-| Ticket | the entry ticket this received note is tied to: "Ticket {código} · {dia} · {peso final}", a link to its page, as the scale has it now; "sem peso final" while it has none. A removed ticket keeps its code, with the badge "Removido" (`warning`) and no day, weight, or link. With no ticket, "—" and the button "Ligar a um ticket" for who may tie it (its section below), and no row for anybody else. Never on a farm, nor without `ticket:read` | `ticket` |
+| Vínculo | the operation as a link to its page (with the permission to read it; plain text without): "Venda", "Compra de grão", "Compra de insumos", "Frete", "Conta"; the `outline` badge "Sem operação" when none (the API gives the kind and the id, no label). The label is always "Vínculo", the same word as the column of `invoices.md` | `operation`, `operation_id` |
 | Origem dos dados · Assinatura digital · Protocolo no arquivo · Quem é a empresa | received notes only, texts in `import.md` 11.1 | `source`, `signature`, `signature_problem`, `signature_kept_by_name`, `signature_kept_at`, `protocol`, `company_role` (ADR 0018 Amendment 3, A7) |
-
-### O que fazer com esta nota (received notes)
-
-Spec: `docs/product/features/note-to-purchase.md` (#154), AC-6, AC-7, AC-42, AC-43 and AC-46. Between "A nota" and "Duplicatas". All of it waits for the field `purchase` of `GET /invoices/{id}` (`null` when the note has none): while the server doesn't send the field, the page has none of this.
-
-**A free note** made no bill and has no link, or only the one to its canceled purchase; it isn't a CT-e, nor issued by the company. Grain merchant only. Each button only with its permission, and no section without any; on a phone they stack, full width:
-
-| Button | Permission | What it does |
-|---|---|---|
-| "Registrar compra a partir da nota" (`default`; also the first item of "Mais ações") | `purchase:create` | goes to `/comercial/compras/nova?nota={id}`, where the form reads the note itself |
-| "Criar conta a pagar a partir das duplicatas" (`outline`) | as in `import.md` 11.3 | its window; "Duplicatas" keeps the count and has no button |
-| "Ligar a uma compra já registrada" (`outline`) | `invoice:update` and `purchase:read` | goes to `/fiscal/notas/{id}/editar?operacao=purchase` |
-
-**A note with a purchase**, opened from it or linked by hand, has neither the section nor an action for the bill, until that purchase is canceled. The row "Vínculo" says:
-
-| The purchase | The row |
-|---|---|
-| linked | "Compra de 28/10/2026" and "Ver a compra", which is also in "Mais ações"; "· Desfeita" after the day when it was undone with a payment still on its bill |
-| seen without `purchase:read` | "Esta nota já tem uma compra." |
-| registered from the note, with the link on its way | the same as above and "Ligando a nota…" (`role="status"`), while the page asks for the note again every 3 seconds, up to 40 times. Then "A nota ainda não está ligada à compra. Para ligar agora, use Editar." (the second sentence with `invoice:update`) and "Atualizar" |
-| canceled | "Compra de 28/10/2026 · Cancelada" and "Ver a compra"; the note is free again |
-
-Texts that the drawing doesn't have, **proposed**: "Esta nota já tem uma compra.", "· Desfeita" and "· Cancelada" (as in the picker of "Editar"), and the ones of the link on its way.
 
 ### Duplicatas (received notes)
 
-After "A nota", when the XML has duplicatas: `import.md` 11.3 and 11.4 (the section, "Criar conta a pagar a partir das duplicatas" or, on an own note, "Criar conta a receber a partir das duplicatas", and its preview). When the preview says that the partner is missing, its "Cadastrar parceiro" opens the partner form filled from this note and comes back here (11.4; `party/partner-form.md`, "What the link can preset").
+After "A nota", when the XML has duplicatas: `import.md` 11.3 and 11.4 (the section, "Criar conta a pagar a partir das duplicatas" or, on an own note, "Criar conta a receber a partir das duplicatas", and its preview).
 
 ### Respostas da SEFAZ (issued notes)
 
@@ -189,10 +164,9 @@ Before authorization, an issued note has no files to download: the section says 
 |---|---|---|
 | Processando | "Aguarde a resposta da SEFAZ. Se demorar, use Atualizar." | "Atualizar" |
 | Autorizada, issued | "Uma nota autorizada não muda. Se os dados estão errados, cancele a nota e emita outra pela venda. A SEFAZ só aceita o cancelamento dentro do prazo dela." | "Cancelar nota" |
-| Rejeitada | "Corrija o que a SEFAZ apontou, onde estiver o erro, e reenvie. A nota sai com o mesmo número, e a regra fiscal é escolhida de novo." | "Reenviar nota"; and, owner or `invoice:update`, "Se esta nota não vai mais ser enviada, inutilize o número dela na SEFAZ." with "Inutilizar este número" (`voidings.md`); in a company with a CPF, "A SEFAZ só aceita inutilizar números de companhia com CNPJ, e esta companhia tem CPF." in place of both |
+| Rejeitada | "Corrija o que a SEFAZ apontou, onde estiver o erro, e reenvie. A nota sai com o mesmo número, e a regra fiscal é escolhida de novo." | "Reenviar nota" |
 | Denegada | "Uma nota denegada não pode ser corrigida nem reenviada. Fale com o seu contador antes de emitir outra." | none |
 | Cancelada | "Nada a corrigir. A venda pode receber uma nova nota." | the link "Ver a venda" |
-| Inutilizada | "Nada a corrigir. O número não pode mais ser usado, e a venda pode receber uma nova nota." | the link "Ver a venda" |
 | Received | "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa." (AC-38; "Importar notas" is a link to `/fiscal/importar`, and its sentence shows only to the owner or `invoice:create`) | "Editar", "Remover nota" |
 
 An issued note is never removed while the company exists: the text for it says only what the table says.
@@ -222,108 +196,17 @@ An issued note is never removed while the company exists: the text for it says o
 
 The confirm button is `destructive`; pending "Cancelando…" with `Spinner`, both buttons disabled. **Success:** the dialog closes, toast "Nota cancelada.", the page asks for the note again and the situation becomes Cancelada. **`cancel_rejected`** (422; its message is SEFAZ's): the dialog stays open with an `Alert` (destructive) "A SEFAZ não aceitou o cancelamento: {mensagem}. A nota continua autorizada.", and the page behind asks for the note again, so the answers table shows the refusal. **`invalid`** on `reason` (outside 15 to 255 characters) goes under the field. **`invoice_not_authorized`** ("Só uma nota autorizada pela SEFAZ pode ser cancelada.") and **`fiscal_profile_incomplete`** (no valid certificate: for an owner the link "Abrir o perfil fiscal") are `Alert`s inside the dialog; the first adds "Atualizar". **502 `gateway_error`** (SEFAZ could not be reached): `Alert` "Não conseguimos falar com a SEFAZ. Tente de novo em alguns minutos." (the screen's words; the API's message is shown under it), and the note is unchanged. Other errors follow section 9. The dialog never promises how long the deadline is; the module does not say.
 
-## Dialog: Ligar a um ticket
-
-Spec: `docs/product/features/note-on-ticket.md` (#176), AC-9, AC-10, AC-12. Grain merchant only. It links the note of a sale, issued in another system and imported here, to the sale of the exit ticket that a person chooses.
-
-**Where:** the button "Ligar a um ticket" (`outline`, `sm`; full width on a phone) in the row "Vínculo", on a received note with `company_role = issuer` and no operation, for the owner or `invoice:update`, with `ticket:read` and `sale:read`. It is one more way into the link the page already has, by the same call: the "Sugestão de vínculo" (`import.md` 11.2) stays for the match the system found, and "Editar" for the other operations, such as a sale without a ticket.
-
-```
-+--------------------------------------------------------------+
-| Ligar a um ticket                                       [x]  |
-| Nota 1203 · 30/10/2026 · R$ 30.000,00                        |
-| [ Buscar por placa ou código                             ]   |
-| ( ) Ticket 48301 · 30/10/2026                                |
-|     Comprador Exemplo · 30.000 kg                            |
-| ( ) Ticket 48310 · 31/10/2026                                |
-|     Maria Exemplo · 28.500 kg                                |
-| [ Carregar mais ]                                            |
-| De qual safra?                                               |
-| ( ) Milho 2025, 300,00 sc                                    |
-| ( ) Milho 2026, 200,00 sc                                    |
-|                              [ Cancelar ] [ Ligar a nota ]   |
-+--------------------------------------------------------------+
-```
-
-| Part | Rule |
-|---|---|
-| List | a `RadioGroup` with the exit tickets (`GET /tickets?direction=outbound`), none chosen. First the ones of the note's buyer (`partner_id` and `partner_type=customer`), then the rest without repeating them, newest first in each part. 20 at a time, then "Carregar mais" ("Carregando…"), which moves the focus to the first new ticket, unless the person already went to the search |
-| The buyer | the partner with the note's recipient document (`GET /partners?search=`). Without `partner:read`, without a document, or when nobody has it: only the list by date |
-| A ticket | "Ticket {código} · {dia}" and "{comprador} · {peso final}"; "Sem comprador" when the exit has none |
-| Search | "Buscar por placa ou código" (`search`), on the server. `Enter` only searches. Another search drops the choice, so nothing out of sight is linked |
-| The sale | read when a ticket is chosen (`GET /sales?ticket_id=`), without the canceled and undone ones. One: used as it is. Two or more: "De qual safra?" with "{safra}, {sacas}" ("Sem safra" when it has none) |
-| No sale | "Ligar a nota" is disabled and the window says why: "Este ticket não tem venda: a carga é de {produtor}."; "Este ticket ainda não tem venda: falta lançar o ticket no estoque." (waiting for links, being posted, or refused by the stock); "Este ticket ainda não tem venda: falta aprovar o ticket manual." (typed by hand, waiting for the approval or refused in it); "Este ticket não tem venda." |
-| Nothing chosen | "Escolha um ticket." or "Escolha a safra.", when "Ligar a nota" is pressed |
-| Save | "Ligando…", `PATCH /invoices/{id}` `{ operation: "sale", operation_id, expected_operation_id: null }`: when somebody else already linked it, the server keeps that link and the window says "Esta nota já foi ligada. Atualize para ver.", with "Atualizar". Success: the window closes, toast "Nota {número} ligada à venda do ticket {código}.", and the row shows "Venda" |
-| Empty | "Nenhum ticket de saída encontrado." |
-| Read failure | the API's message with "Tentar de novo", in the place of what couldn't be read |
-| Refusals (403, 404, 409, 422: the note's month closed, a note that already made a bill, a note issued here) | the API's message in an `Alert` inside the window; "Ligar a nota" waits for another choice. A 409 adds "Atualizar", which closes the window and reads the note again. A network failure keeps the button, to try again |
-
-Texts that the drawing doesn't have, **proposed**: the line under the title, "Sem comprador", "Sem safra", "Escolha a safra.", and the two sentences for a ticket with no sale that isn't a producer's.
-
-**Phone, keyboard, screen reader:** the window comes from the bottom; the list scrolls and the search, the second question and the stacked footer stay in sight; rows of 44 px. It opens on the search, and on a touch screen on the window itself, so the keyboard doesn't cover the list. The arrows move through the tickets. The number of tickets, the reason of a ticket with no sale and the second question are announced politely. Closing gives the focus back to the button, or to the row "Vínculo" when the button is gone.
-
-### The entry ticket of a received note
-
-Spec: `docs/product/features/note-to-purchase.md` (#154), AC-21 to AC-24 and AC-27; `note-on-ticket.md` (#176), AC-6. Grain merchant only, on a received note that is neither a CT-e nor issued by the company, for the owner or `invoice:update`, with `ticket:read`. The note doesn't say whether its issuer is a producer, so a supplier's note has the row too. No stock, purchase, or account changes.
-
-It is the window above, without the sale and its harvest:
-
-| Part | Rule |
-|---|---|
-| Where | the button in the row "Ticket"; once tied, "Trocar ticket" and "Desligar do ticket" in "Mais ações", after "Editar" |
-| Under the title | the note, its day and total and, when it has a ticket, "ligada ao ticket {código}" |
-| List | the entry tickets (`GET /tickets?direction=inbound`), first the ones of the note's issuer (`partner_type=producer`, found by `issuer_document`); "{produtor} · {peso final}", "Estoque da companhia" for a load of the company's own, "Sem produtor" for none |
-| The note already has a purchase | `Alert info` (`role="status"`), above the buttons: "Esta nota já está ligada a uma compra: Compra de {produto} · {produtor} · {dia}. Confira se o ticket é da mesma carga.", the purchase a link; without `purchase:read`, the sentence alone. It never blocks. A purchase keeps no ticket, so the window can't say which one it is of |
-| Save | `PUT /invoices/{id}/ticket` `{ ticket_id }`. Success: toast "Nota ligada ao ticket {código}.", the row shows it and has the focus |
-| `ticket_has_invoice` | the API's message and the link "Ver a nota {número}" (`GET /invoices?ticket_id=`) |
-| 404 | the note is read again first. Gone: the page's `Not found` state. Still there: "Escolha um ticket de entrada.", and the list is read again |
-| 409 | the API's message and "Atualizar", which closes the window, reads the note again, and leaves the focus on the row |
-| Other refusals | as above: the month of the note closed, a ticket corrected to an exit |
-| Desligar do ticket | `ConfirmDialog` "Desligar a nota do ticket {código}?" · "Nenhuma compra, estoque ou conta muda." · "Desligar do ticket" ("Desligando…"), `DELETE /invoices/{id}/ticket`. Success: toast "Nota desligada do ticket.". A closed month shows the API's message and only "Fechar"; a 409 adds "Atualizar" |
-
-Texts that the drawing doesn't have, **proposed**: "ligada ao ticket {código}", "sem peso final", "Sem produtor", "Ver a nota {número}", "Desligando…", and the sentence about the purchase.
-
-**From the ticket's page** (`TieNoteDialog`): on an entry ticket without a note, for who sees the row above and has `invoice:read`, the same window chooses the note. Title "Ligar a uma nota", under it "Ticket {código}". What differs:
-
-| Part | Rule |
-|---|---|
-| List | the received notes (`GET /invoices?direction=received`), first the ones of the ticket's producer (`document`; without `partner:read` or a registered producer, all in the server's order), without CT-es and the company's own notes: "Nota {número} · {dia}", "{emitente} · {total}". No search: `GET /invoices` has none by number or name |
-| The chosen note | is read before "Ligar a nota" can be pressed. Tied to another ticket: `Alert warning` (`role="status"`) "Esta nota já está ligada ao ticket {código}. Se ligar aqui, ela passa para o ticket {código deste}.", with the link to that ticket unless it was removed. Not read: the API's message and "Tentar de novo" |
-| Save | success: toast "Nota {número} ligada ao ticket {código}.", the page's line shows the note and has the focus |
-| 404 | the note is gone: "Esta nota não existe mais. Escolha outra.", and it leaves the list. The ticket was removed or is now an exit: "Este ticket não é mais um ticket de entrada. Feche esta janela e atualize a página." |
-| 409 | the API's message and "Atualizar", which reads the note again and keeps the window open |
-
-All its texts are **proposed**.
-
-## The correction letter
-
-Rules: `backend/crates/fiscal/docs/issuing.md` (The correction letter), spec `docs/product/features/nfe-correction-letter.md`. Offered on an issued Autorizada note, owner or `invoice:update`: "Enviar carta de correção" in "Mais ações" (before "Cancelar nota") and in "Como corrigir", which adds "Para um erro que não muda valores nem quem é o emitente ou o destinatário, envie uma carta de correção."
-
-**The dialog** (`sm:max-w-lg`, title "Carta de correção da nota {número}") shows, before sending, what a letter can't correct (AC-6) and the environment line. With a letter in force the field starts with its text and the dialog says "Esta carta substitui as anteriores. Mantenha no texto todas as correções que ainda valem." The field "Texto da correção" is a `Textarea` of 5 rows with a counter; its messages are "A correção precisa ter de 15 a 1.000 caracteres, em uma só linha." and "A correção tem um caractere que a SEFAZ não aceita: {caractere}. Troque ou apague." Curly quotes, long dashes, and the ellipsis become `"`, `'`, `-`, and `...` in the field as they are typed or pasted, so the user reads what goes to SEFAZ. On a note of more than 30 days it adds "Esta nota tem mais de 30 dias. A SEFAZ pode recusar a carta; se recusar, o motivo aparece aqui." (**proposed**) and still lets the user send. Buttons: "Voltar" and "Enviar carta de correção" (`default`; pending "Enviando à SEFAZ…").
-
-- **Success:** the dialog closes, toast "Carta de correção registrada.", and the page asks for the note again.
-- **Refusals** are an `Alert` inside the dialog, the typed text stays, and the page asks for the note again: `correction_rejected` ("A SEFAZ recusou a carta de correção: {mensagem}"), `correction_pending`, `correction_limit_reached`, `invoice_not_correctable`, and `fiscal_profile_incomplete` (the API's message; an owner gets "Abrir o perfil fiscal").
-- **`correction_preview_changed`:** "As cartas desta nota mudaram enquanto você escrevia. Confira o texto e envie de novo.", with "Carta em vigor agora: {texto}" when it is another one.
-- **502 `gateway_error`:** "A SEFAZ ainda não respondeu. O sistema continua consultando sozinho. Não é preciso enviar de novo."
-
-**On the page:** the `outline` badge "Com carta de correção" in the header while a letter is in force, and the section "Cartas de correção" after "Respostas da SEFAZ" (hidden without letters), newest first: "Carta {n}", the state ("Enviando à SEFAZ", "Registrada", "Recusada pela SEFAZ"), "em vigor" or "substituída" on a registered one, the text, who sent it and when, the protocol, on a sending one the sentence of the 502 above (after an hour, `late`: "A SEFAZ ainda não confirmou esta carta. O sistema continua consultando. Confira a nota no portal da SEFAZ."), SEFAZ's code and message on a refused one, and "Baixar XML da carta {n}" on a registered one.
-
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the note with its answers and cancellation | `GET /invoices/{id}` (`fiscal_invoice_get`; a 502 `gateway_error` means `finance` or `party` could not be read: the page's error state) |
 | Reenviar nota | sends the note again with the same number and chooses its rule again. While it runs the button shows "Reenviando…". The answer is 200 with the note: on `authorized`: toast "Nota autorizada."; on `processing`: toast "Nota reenviada. Aguardando a SEFAZ."; on `rejected` or `denied`: no toast, the status block changes and a polite status says "A SEFAZ recusou a nota de novo." with focus on the block's heading. The request has no body: the text of "Informações adicionais" kept with the note is used again (the API accepts a new text but does not return the current one, so the page does not offer to change it) | `POST /invoices/{id}/retry` (`fiscal_invoice_retry`) |
-| Enviar carta de correção | the dialog of The correction letter | `POST /invoices/{id}/corrections` `{ text, expected_sequence }` (`fiscal_invoice_correct`) |
 | Cancelar nota | the dialog above | `POST /invoices/{id}/cancel` `{ reason }` (`fiscal_invoice_cancel`) |
 | Atualizar | asks for the note again | `GET /invoices/{id}` |
 | Baixar … | downloads the file (6.18), named after the access key | `GET /invoices/{id}/xml`, `GET /invoices/{id}/pdf` |
 | Editar (received) | goes to `/fiscal/notas/{id}/editar` | none |
-| Ligar a um ticket (own note issued elsewhere) | the dialog above | `PATCH /invoices/{id}` (`fiscal_invoice_update`) |
-| Ligar a um ticket, Trocar ticket (note received from somebody else) | the dialog above, with the entry tickets | `PUT /invoices/{id}/ticket` (`fiscal_invoice_ticket_set`) |
-| Desligar do ticket | asks first, then unties | `DELETE /invoices/{id}/ticket` (`fiscal_invoice_ticket_remove`) |
-| Remover nota (received) | the `simple` `ConfirmDialog` of `invoices.md`, with the title "Remover a nota {número}?". While the note has a purchase that isn't canceled, the question adds "A compra desta nota continua valendo: o grão e a conta não mudam. Se ela não vale mais, estorne a compra." and "Ver a compra" (with `purchase:read`). Success: toast "Nota removida." and back to `/fiscal/notas` | `DELETE /invoices/{id}` (`fiscal_invoice_remove`) |
+| Remover nota (received) | the `simple` `ConfirmDialog` of `invoices.md`, with the title "Remover a nota {número}?"; success: toast "Nota removida." and back to `/fiscal/notas` | `DELETE /invoices/{id}` (`fiscal_invoice_remove`) |
 
 **Refusals of "Reenviar nota"** (all 422, no number is lost: the note keeps its own). They are shown as an `Alert` (destructive, `role="alert"`) inside the status block, under the sentence, with the API's message and the same fix links as the issue (`issue-invoice-dialog.md`, "Refusals before a number is taken"): `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item, with the approved wording of `issue-invoice-dialog.md`; none of them says "definir com o contador" any more), `nfe_not_buildable`. Plus `invoice_not_rejected` ("Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada."), which means the note changed since the page loaded: the `Alert` has "Atualizar". A 404 (the sale, the product, or the profile no longer exists) is the same `Alert` with the API's message; a 502 `gateway_error` is the network-failure case of the states table.
 | Copiar | copies the access key | none |
@@ -357,16 +240,10 @@ Rules: `backend/crates/fiscal/docs/issuing.md` (The correction letter), spec `do
 
 ## Acceptance criteria covered
 
-#176 AC-6 (the note's half), AC-9, AC-10 and AC-12 (`docs/product/features/note-on-ticket.md`); #154 AC-6, AC-7, AC-21 to AC-24, AC-27, AC-42, AC-43 and AC-46 (`docs/product/features/note-to-purchase.md`). The rest has no feature spec and derives from the module: an issued note keeps every answer of SEFAZ in order; a Rejeitada note is sent again with the same number and chooses its rule again; a Denegada note keeps its number and is not sent again; a Processando note is resolved by the 5-minute check; cancel needs a reason of 15 to 255 characters, and a refusal leaves the note Autorizada with `cancel_rejected` and SEFAZ's message; a received note is edited only in its link and typed fields, and removed softly.
+None (no feature spec for the note). Derived from the module: an issued note keeps every answer of SEFAZ in order; a Rejeitada note is sent again with the same number and chooses its rule again; a Denegada note keeps its number and is not sent again; a Processando note is resolved by the 5-minute check; cancel needs a reason of 15 to 255 characters, and a refusal leaves the note Autorizada with `cancel_rejected` and SEFAZ's message; a received note is edited only in its link and typed fields, and removed softly.
 
 ## Open points
 
 - The XML of a cancellation cannot be downloaded here: the module's download routes name only `/xml` and `/pdf` (Q50).
 - Names and links (Q49) and the routes and bodies of retry and cancel are the API's as built. The list of "Onde corrigir" links depends on what SEFAZ's code means: the page offers every place where the data lives and lets the person choose.
 - A note that stays Processando for hours is only resolved by the module's check; the page has no manual "consultar agora" action, because the module does not offer one.
-
-## Warnings before saving (AV-11)
-
-Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
-
-- "Cancelar a nota", only for a note of a sale: "Cancelar a nota não desfaz a venda, o estoque nem a conta a receber." and the link "Ver venda" (without `sale:read` the text stays and there is no link), part of the dialog's description.

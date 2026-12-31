@@ -3,7 +3,7 @@ import { z } from "zod";
 import { addressSchema } from "@/lib/form-schemas";
 import { onlyDigits } from "@/lib/masks";
 
-import { asPaymentMeans, asTaxRegime, type TaxRegime } from "../lib/labels";
+import { asTaxRegime, type TaxRegime } from "../lib/labels";
 import { LAST_NUMBER_MAX, NUMBERING_TEXTS, SERIES_MAX } from "../lib/numbering-texts";
 
 export const ISSUER_NAME_MAX_LENGTH = 60;
@@ -68,7 +68,6 @@ export function issuerSchema(
         }
         return regime;
       }),
-    payment_means: z.string().nullable().transform(asPaymentMeans),
     address: addressSchema(),
     series: optionalWholeNumber(ISSUER_MESSAGES.series, SERIES_MAX, storedSeries),
     last_homologation_number: optionalWholeNumber(ISSUER_MESSAGES.lastNumber, LAST_NUMBER_MAX, storedLastHomologation),

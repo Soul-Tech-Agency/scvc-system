@@ -9,9 +9,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { CHANGE_PROCESSING } from "../lib/scale-removal";
 import { TICKET_ID, aScale, aScaleRemoval, aTicket } from "../test/factories";
-import { renderPage, serveLinks, serveScales, serveTickets } from "../test/helpers";
+import { renderPage, serveScales, serveTickets } from "../test/helpers";
 import { NEW_ID, REDO_ID, aB3Ticket, aScaleChange, aScaleRedo, b3Http } from "../test/scale-b3";
 import { ScaleReviewPage } from "./scale-review-page";
 
@@ -23,7 +22,7 @@ configure({ asyncUtilTimeout: 8_000 });
 function serveSummary() {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) =>
-      response(200).json({ data: { removals: 1, changes: 1, reasons_pending: 0, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
+      response(200).json({ data: { removals: 1, changes: 1, reasons_pending: 0, can_decide: true } }),
     ),
   );
 }
@@ -56,8 +55,8 @@ describe("ScaleReviewPage, Alterações", () => {
     expect(within(lines).getByText("Produtor: de Beltrano Exemplo para Ciclano Exemplo")).toBeInTheDocument();
     expect(within(item).getByText("Troca de produtor.")).toBeInTheDocument();
     expect(within(item).getByRole("link", { name: "NF-e 1234" })).toBeInTheDocument();
-    expect(within(item).getByRole("button", { name: "Aceitar: ticket 48213" })).toBeInTheDocument();
-    expect(within(item).getByRole("button", { name: "Manter como está: ticket 48213" })).toBeInTheDocument();
+    expect(within(item).getByRole("button", { name: "Aplicar alteração: ticket 48213" })).toBeInTheDocument();
+    expect(within(item).getByRole("button", { name: "Manter versão do sistema: ticket 48213" })).toBeInTheDocument();
   });
 
   it("hides the decisions without ticket:update", async () => {
@@ -67,36 +66,16 @@ describe("ScaleReviewPage, Alterações", () => {
     renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes", membership: restrictedTo("ticket:read") });
 
     const item = await screen.findByRole("region", { name: "Ticket 48213" });
-    expect(within(item).queryByRole("button", { name: /Aceitar|Manter/ })).not.toBeInTheDocument();
-  });
-
-  it("shows a change still being processed, why it waits, and no decision", async () => {
-    serveSummary();
-    serveScales([aScale()]);
-    serveTickets(() => [
-      aB3Ticket({ stock_status: "requested", scale_change: aScaleChange({ status: "open", reasons: [], links_checked_at: null }) }),
-    ]);
-    renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
-
-    const item = await screen.findByRole("region", { name: "Ticket 48213" });
-    expect(within(item).getByText("Alteração em processamento")).toBeInTheDocument();
-    expect(within(item).getByText(CHANGE_PROCESSING)).toBeInTheDocument();
-    expect(within(item).getByText("O estoque ainda não respondeu sobre este ticket.")).toBeInTheDocument();
-    expect(within(item).queryByRole("button", { name: /Aceitar|Manter/ })).not.toBeInTheDocument();
-    await userEvent.click(within(item).getByRole("button", { name: "Mais ações: ticket 48213" }));
-    expect(await screen.findByRole("menuitem", { name: "Ver ticket" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Corrigir ticket" })).not.toBeInTheDocument();
+    expect(within(item).queryByRole("button", { name: /Aplicar|Manter versão/ })).not.toBeInTheDocument();
   });
 
   it("applies the change after the confirmation", async () => {
     serveSummary();
     serveScales([aScale()]);
     let done = false;
-    const bodies: unknown[] = [];
     serveTickets(() => (done ? [] : [changed()]));
     server.use(
-      b3Http.post("/tickets/{id}/scale-change/apply", async ({ request, response }) => {
-        bodies.push(await request.json());
+      b3Http.post("/tickets/{id}/scale-change/apply", ({ response }) => {
         done = true;
         return response(200).json({ data: aTicket() });
       }),
@@ -104,41 +83,17 @@ describe("ScaleReviewPage, Alterações", () => {
     const success = vi.spyOn(notify, "success");
     renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });
+    await userEvent.click(await screen.findByRole("button", { name: "Aplicar alteração: ticket 48213" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Aplicar a alteração da balança no ticket 48213?" });
     expect(within(dialog).getByText(/O estoque do ticket será estornado e a versão da balança será aplicada: Produtor: Beltrano Exemplo → Ciclano Exemplo/)).toBeInTheDocument();
     expect(within(dialog).getByText("O sistema aplica a versão da balança e relança o ticket no estoque.")).toBeInTheDocument();
     expect(within(dialog).getByText(/A NF-e 1234 continua emitida/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Aceitar" }));
-    expect(await within(dialog).findByText("Informe o motivo.")).toBeInTheDocument();
-    expect(bodies).toEqual([]);
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Conferido no papel");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Aceitar" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Aplicar alteração" }));
 
     await waitFor(() =>
-      expect(success).toHaveBeenCalledWith("Alteração aceita no ticket 48213. O estoque está sendo refeito."),
+      expect(success).toHaveBeenCalledWith("Alteração aplicada no ticket 48213. O estoque está sendo refeito."),
     );
-    expect(bodies).toEqual([{ reason: "Conferido no papel" }]);
     expect(await screen.findByText("Nenhuma alteração da balança para revisar.")).toBeInTheDocument();
-  });
-
-  it("says before accepting a change that the received note stays tied, and reads nothing to keep the ticket", async () => {
-    serveSummary();
-    serveScales([aScale()]);
-    serveTickets(() => [aB3Ticket({ scale_change: aScaleChange() })]);
-    const links = serveLinks([{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }]);
-    const { queryClient } = renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
-
-    await userEvent.click(await screen.findByRole("button", { name: "Manter como está: ticket 48213" }));
-    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(links.reads).toBe(0);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });
-    expect(await within(dialog).findByText("A nota 4821 continua ligada ao ticket.")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/continua emitida/)).not.toBeInTheDocument();
   });
 
   it("keeps the dialog open with the API's message and Atualizar on scale_change_not_in_review", async () => {
@@ -152,10 +107,9 @@ describe("ScaleReviewPage, Alterações", () => {
     );
     renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Manter como está: ticket 48213" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Manter o ticket 48213 como está?" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Conferido no papel");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Manter como está" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Manter versão do sistema: ticket 48213" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Manter a versão do sistema no ticket 48213?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Manter versão do sistema" }));
 
     expect(await within(dialog).findByText("Este ticket não tem alteração da balança para revisar.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
@@ -178,7 +132,6 @@ describe("ScaleReviewPage, Alterações", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Mais ações: ticket 48213" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Corrigir ticket" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Manter a versão do sistema do ticket 48213 e corrigi-lo?" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Vou corrigir o peso");
     await userEvent.click(within(dialog).getByRole("button", { name: "Manter e corrigir" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/balanca/tickets/${TICKET_ID}/corrigir`));
@@ -235,42 +188,10 @@ describe("ScaleReviewPage, the redo of a deletion", () => {
     await userEvent.click(within(item).getByRole("button", { name: "Confirmar: ticket 48214" }));
     const dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
     expect(within(dialog).getByLabelText("Novo ticket (opcional)")).toHaveTextContent("48214");
-    expect(within(dialog).getByText("Os dois tickets ficam ligados.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Sugerido pelo sistema. Os dois tickets ficam ligados.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar motivo" }));
 
     await waitFor(() => expect(bodies).toEqual([{ reason: "wrong_weight_redone", redo_ticket_id: NEW_ID }]));
-  });
-
-  it("fills in no new ticket by itself: a person looks it up by the code", async () => {
-    const byHand = "01960000-0000-7000-8000-000000000e03";
-    serveSummary();
-    serveScales([aScale()]);
-    serveTickets((query) =>
-      query.get("scale_redo_target") === "true" ? [aTicket({ id: byHand, scale_code: "48215" })] : [deleted()],
-    );
-    const bodies: unknown[] = [];
-    server.use(
-      b3Http.put("/tickets/{id}/scale-removal/reason", async ({ request, response }) => {
-        bodies.push(await request.json());
-        return response(200).json({ data: aTicket() });
-      }),
-    );
-    renderPage(<ScaleReviewPage />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Informar motivo: ticket 48213" }));
-    const dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Peso errado (refeito em outro ticket)" }));
-    const picker = within(dialog).getByLabelText("Novo ticket (opcional)");
-    expect(picker).toHaveTextContent("Escolha o novo ticket");
-    await userEvent.click(picker);
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Sem novo ticket"]);
-    expect(screen.getByText("Digite o código do ticket para buscar.")).toBeInTheDocument();
-    await userEvent.type(screen.getByRole("combobox", { name: "Buscar ticket pelo código" }), "48215");
-    await userEvent.click(await screen.findByRole("option", { name: /^48215/ }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar motivo" }));
-
-    await waitFor(() => expect(bodies).toEqual([{ reason: "wrong_weight_redone", redo_ticket_id: byHand }]));
   });
 
   it("shows scale_redo_in_use under Novo ticket", async () => {

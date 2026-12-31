@@ -240,19 +240,6 @@ describe("TaskEditPage", () => {
     expect(router.push).toHaveBeenCalledWith(`/tarefas/${TASK_ID}`);
   });
 
-  it("saves a task without an area without asking for one", async () => {
-    serveTask(aTask({ area: null, responsibles: [JOAO] }));
-    const bodies = captureUpdate();
-    renderPage(<TaskEditPage id={TASK_ID} />, restrictedTo("task:update"));
-
-    const title = await screen.findByRole("textbox", { name: "Tarefa" });
-    await userEvent.clear(title);
-    await userEvent.type(title, "Trocar a lâmpada");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-
-    await waitFor(() => expect(bodies).toEqual([{ title: "Trocar a lâmpada" }]));
-  });
-
   it("saves nothing when nothing changed, and blocks when only former members remain", async () => {
     serveTask(aTask({ responsibles: [{ ...PEDRO, member: false, status: "removed" as const }] }));
     const bodies = captureUpdate();

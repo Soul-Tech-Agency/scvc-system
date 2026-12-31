@@ -70,7 +70,7 @@ test.describe("Venda no registro de movimento", () => {
     await chooseSaleAndReachTheBuyer(page);
     const para = page.getByRole("group", { name: "Para" });
     await expect(para).toContainText(
-      "O financeiro cobra a última lousa lançada mais R$ 15,00 por saca. Se não houver nenhuma lousa, a venda fica sem preço até alguém que pode editar vendas informar.",
+      "O financeiro cobra a lousa em vigor mais R$ 15,00 por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.",
     );
     const link = para.getByRole("link", { name: "Ver as configurações (abre em outra aba)", exact: true });
     await expect(link).toHaveAttribute("href", "/financeiro/configuracoes");

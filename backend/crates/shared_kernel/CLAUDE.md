@@ -42,7 +42,6 @@ The crate's own tests enable every feature (a dev-dependency on itself), so `car
 src/
 ├── lib.rs
 ├── actor.rs            # CallerKind, Caller, Actor, Origin
-├── client_key.rs       # client_key: the address that counts as one client (an IPv4, the /64 of an IPv6)
 ├── error.rs            # DomainError, RepositoryError, UseCaseError
 ├── pagination.rs       # PageRequest, Page, PageMeta
 ├── http.rs             # feature http

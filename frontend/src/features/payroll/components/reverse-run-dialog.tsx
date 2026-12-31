@@ -40,7 +40,7 @@ export const REVERSE_RUN_TEXTS = {
   done: (month: string) => `Folha de ${month} estornada.`,
 };
 
-export const REASON_MAX = 10_000;
+export const REASON_MAX = 500;
 
 const API_ERRORS: ApiErrorOptions<ReverseInput> = {
   codes: { conflict: "none", run_changed: "none", run_void: "none" },
@@ -108,7 +108,7 @@ function ReverseForm({
         name="reason"
         label={REVERSE_RUN_TEXTS.reason}
         description={REVERSE_RUN_TEXTS.reasonHelp}
-        render={({ field, controlProps }) => <Textarea {...controlProps} {...field} rows={3} />}
+        render={({ field, controlProps }) => <Textarea {...controlProps} {...field} maxLength={REASON_MAX} rows={3} />}
       />
       <AlertDialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>

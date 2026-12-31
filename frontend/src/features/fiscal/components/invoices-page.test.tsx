@@ -69,14 +69,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("InvoicesPage", () => {
-  it("shows the remark of a note recorded after its month was closed", async () => {
-    const remark = "Nota de 09/2026 lançada depois do fechamento.";
-    serveInvoices(() => [anInvoice({ id: "late", direction: "received", issue: null, late_remark: remark })]);
-    renderPage(<InvoicesPage />);
-
-    expect((await screen.findAllByText(remark)).length).toBeGreaterThan(0);
-  });
-
   it("shows ForbiddenState without invoice:read", () => {
     renderPage(<InvoicesPage />, { membership: restrictedTo("tax_rule:read") });
 
@@ -137,7 +129,7 @@ describe("InvoicesPage", () => {
 
     const title = await screen.findByRole("heading", { name: "Notas que precisam de você" });
     const alert = title.closest("[data-slot=alert]") as HTMLElement;
-    expect(alert).toHaveTextContent("2 notas foram rejeitadas e esperam correção.");
+    expect(alert).toHaveTextContent("2 notas foram rejeitadas pela SEFAZ e esperam correção.");
     expect(alert).toHaveTextContent("1 nota ainda espera a resposta da SEFAZ.");
 
     await userEvent.click(within(alert).getAllByRole("button", { name: "Ver notas" })[0]);
@@ -150,7 +142,7 @@ describe("InvoicesPage", () => {
     expect(url.get("sentido")).toBe("issued");
     expect(url.get("periodo")).toBe("todos");
     await waitFor(() =>
-      expect(alert).not.toHaveTextContent("2 notas foram rejeitadas e esperam correção."),
+      expect(alert).not.toHaveTextContent("2 notas foram rejeitadas pela SEFAZ e esperam correção."),
     );
   });
 
@@ -280,29 +272,6 @@ describe("InvoicesPage", () => {
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Nota removida."));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Ações da nota 4821" })).toBeNull());
-  });
-
-  it("says that the purchase of the note stays, reading the note only when it is to be removed", async () => {
-    const linked = { ...receivedNote, operation: "purchase", operation_id: "p1" };
-    const purchase = { id: "p1", purchased_on: "2026-10-12", status: "priced", opened_from_note: false };
-    const detail = { ...linked, purchase };
-    let reads = 0;
-    serveInvoices(() => [linked]);
-    server.use(
-      http.get("/invoices/{id}", ({ response }) => {
-        reads += 1;
-        return response(200).json({ data: detail });
-      }),
-    );
-    renderPage(<InvoicesPage />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da nota 4821" }));
-    expect(reads).toBe(0);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Remover a nota 4821?" });
-
-    expect(await within(dialog).findByText(/^A compra desta nota continua valendo: o grão e a conta não mudam/)).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Ver a compra" })).toHaveAttribute("href", "/comercial/compras/p1");
   });
 
   it("keeps the confirmation open with invoice_issued", async () => {

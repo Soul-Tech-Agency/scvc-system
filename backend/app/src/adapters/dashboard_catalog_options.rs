@@ -132,7 +132,6 @@ mod tests {
             category: category.to_string(),
             subcategory: subcategory.map(str::to_string),
             unit: unit.to_string(),
-            package_grams: None,
         }
     }
 

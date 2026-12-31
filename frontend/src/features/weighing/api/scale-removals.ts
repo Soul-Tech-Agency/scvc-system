@@ -27,7 +27,6 @@ export type TicketLinkKind =
   | "nfe"
   | "sale"
   | "withdrawal"
-  | "purchase"
   | "freight"
   | "service_contract"
   | "harvest_closing"

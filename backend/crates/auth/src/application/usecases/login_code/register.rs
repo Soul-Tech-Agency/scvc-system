@@ -107,8 +107,8 @@ mod tests {
     use crate::application::ports::user_directory::DirectoryUser;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::usecases::fixtures::{
-        SlowDirectory, ana, anonymous, code_secret, directory_user, sent_hours_ago,
-        sign_up_codes_sent,
+        SlowDirectory, ana, anonymous, code_secret, codes_sent_by_email, directory_user,
+        sent_hours_ago,
     };
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 
@@ -333,7 +333,10 @@ mod tests {
 
     #[tokio::test]
     async fn with_the_sign_up_codes_at_their_limit_only_a_confirmed_user_gets_a_code() {
-        let repository = Arc::new(FakeLoginCodeRepository::with(sign_up_codes_sent(100)));
+        let repository = Arc::new(FakeLoginCodeRepository::with(codes_sent_by_email(
+            LoginCodePurpose::SignUp,
+            100,
+        )));
         let bia = directory_user("bia@example.com", "+5514988888888", false);
         let usecase = usecase(&repository, vec![ana(), bia]);
 

@@ -16,7 +16,6 @@ use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 use crate::enterprise::value_objects::vehicle::{VehicleRole, VehicleUf, plate_key};
 
 pub const RULE_NOTE: &str = "O sistema escolhe a regra fiscal pelo tipo do cliente e pelo destino da venda. Você não precisa escolher.";
-pub const BASES_NOTE: &str = "As bases de cálculo do PIS, da COFINS, do IBS e da CBS ainda precisam ser confirmadas pelo contador.";
 
 pub enum PreviewInvoiceRequest {
     Issue {
@@ -112,7 +111,7 @@ impl PreviewInvoiceUseCase {
             tax_rule_id: prepared.rule.id(),
             document: &document,
         });
-        let notes = vec![RULE_NOTE.to_string(), BASES_NOTE.to_string()];
+        let notes = vec![RULE_NOTE.to_string()];
         let keys: Vec<String> = prepared
             .document
             .transport
@@ -467,7 +466,7 @@ mod tests {
         assert_eq!(preview.environment, NfeEnvironment::Homologation);
         assert_eq!(preview.expected_number, 1);
         assert_eq!(preview.buyer_name, "João da Silva");
-        assert_eq!(preview.notes, [RULE_NOTE, BASES_NOTE]);
+        assert_eq!(preview.notes, vec![RULE_NOTE.to_string()]);
         assert_eq!(preview.document_sha256.len(), 64);
         let document = &preview.document;
         assert!(document.get("number").is_none());
@@ -477,8 +476,6 @@ mod tests {
         assert_eq!(document["items"][0]["cfop"], "5101");
         assert_eq!(document["items"][0]["quantity_grams"], 30_000_000);
         assert_eq!(document["items"][0]["unit_price"], 217);
-        assert_eq!(document["items"][0]["unit_price_decimal"], "2.1666666667");
-        assert_eq!(document["payment_means"], "15");
         assert_eq!(document["items"][0]["value"], 6_500_000);
         assert_eq!(document["installments"][0]["amount"], 6_500_000);
         assert_eq!(document["installments"][0]["due_on"], "2026-11-10");
@@ -505,7 +502,7 @@ mod tests {
 
         let preview = preview_issue(&world).await.unwrap();
 
-        assert_eq!(preview.notes, [RULE_NOTE, BASES_NOTE]);
+        assert_eq!(preview.notes, vec![RULE_NOTE.to_string()]);
     }
 
     #[tokio::test]
@@ -864,17 +861,6 @@ mod tests {
         let changes: Vec<(&str, Change)> = vec![
             ("quantity", Box::new(|d| d.items[0].quantity_grams += 1_000)),
             ("price", Box::new(|d| d.items[0].unit_price += 1)),
-            (
-                "exact price",
-                Box::new(|d| d.items[0].unit_price_decimal = "2.1666666668".to_string()),
-            ),
-            (
-                "payment means",
-                Box::new(|d| {
-                    d.payment_means =
-                        crate::enterprise::value_objects::payment_means::PaymentMeans::Cash;
-                }),
-            ),
             ("value", Box::new(|d| d.items[0].value += 1)),
             (
                 "installment",

@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, Info } from "lucide-react";
 import { useId, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -33,6 +33,8 @@ import { NETWORK_TEXT, REFRESH_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { missingLinks, stockWeightOf } from "../lib/ticket-view";
 import {
+  REASON_MAX_LENGTH,
+  reasonLength,
   thirdPartySchema,
   type ThirdPartyInput,
   type ThirdPartyValues,
@@ -113,6 +115,7 @@ export function ThirdPartyDialog({
     mode: "onTouched",
     defaultValues: { reason: "" },
   });
+  const reason = useWatch({ control: form.control, name: "reason" });
   const reasonError = form.formState.errors.reason?.message;
   const pending = update.isPending;
 
@@ -236,6 +239,9 @@ export function ThirdPartyDialog({
                 aria-describedby={reasonError ? errorId : helpId}
                 className="min-h-11 max-md:text-base"
               />
+              <p aria-hidden="true" className="text-right text-sm text-muted-foreground tabular-nums">
+                {`${reasonLength(reason)}/${REASON_MAX_LENGTH}`}
+              </p>
               {reasonError ? (
                 <FieldErrorMessage id={errorId} message={reasonError} />
               ) : (

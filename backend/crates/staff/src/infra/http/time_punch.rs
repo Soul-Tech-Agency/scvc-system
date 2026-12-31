@@ -14,18 +14,17 @@ use super::StaffState;
 use crate::application::usecases::time_punch::PunchLabels;
 use crate::application::usecases::time_punch::add::AddPunchRequest;
 use crate::application::usecases::time_punch::change::ChangePunchRequest;
-use crate::application::usecases::time_punch::check_role::CheckRoleRequest;
 use crate::application::usecases::time_punch::disregard::DisregardPunchRequest;
 use crate::application::usecases::time_punch::list::ListTimePunchesRequest;
 use crate::application::usecases::time_punch::list_own::ListOwnTimePunchesRequest;
 use crate::application::usecases::time_punch::register_own::RegisterOwnPunchRequest;
-use crate::enterprise::entities::time_punch::{RoleCheck, TimePunch};
+use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
 use crate::enterprise::value_objects::adjustment_kind::AdjustmentKind;
 use crate::enterprise::value_objects::pairing::PunchRole;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PunchRoleData {
     Entrada,
@@ -37,15 +36,6 @@ impl From<PunchRole> for PunchRoleData {
         match role {
             PunchRole::Entrada => Self::Entrada,
             PunchRole::Saida => Self::Saida,
-        }
-    }
-}
-
-impl From<PunchRoleData> for PunchRole {
-    fn from(role: PunchRoleData) -> Self {
-        match role {
-            PunchRoleData::Entrada => Self::Entrada,
-            PunchRoleData::Saida => Self::Saida,
         }
     }
 }
@@ -118,35 +108,6 @@ pub struct DisregardPunchBody {
     reason: Option<String>,
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct CheckRoleBody {
-    /// `true` keeps the role the employee picked; `false` goes back to the system's
-    accept: bool,
-    /// Required to go back to the system's
-    #[schema(example = "Era a saída do almoço")]
-    reason: Option<String>,
-    version: Option<i64>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct RoleCheckData {
-    accepted: bool,
-    at: DateTime<Utc>,
-    #[schema(required = true)]
-    reason: Option<String>,
-}
-
-impl RoleCheckData {
-    fn new(check: &RoleCheck, labels: &PunchLabels) -> Self {
-        Self {
-            accepted: check.accepted,
-            at: check.at,
-            reason: check.reason.clone().filter(|_| !labels.hides_role_reason()),
-        }
-    }
-}
-
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AdjustmentData {
     id: Uuid,
@@ -188,12 +149,6 @@ pub struct TimePunchData {
     disregarded: bool,
     adjusted: bool,
     adjustments: Vec<AdjustmentData>,
-    /// The role the employee picked against the system's suggestion; `null` when the order decides
-    #[schema(required = true)]
-    chosen_role: Option<PunchRoleData>,
-    /// The office's check of `chosen_role`; `null` until then
-    #[schema(required = true)]
-    role_check: Option<RoleCheckData>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -212,11 +167,6 @@ impl TimePunchData {
                 .iter()
                 .map(|adjustment| AdjustmentData::new(adjustment, labels))
                 .collect(),
-            chosen_role: punch.choice().map(|choice| choice.role.into()),
-            role_check: punch
-                .choice()
-                .and_then(|choice| choice.check.as_ref())
-                .map(|check| RoleCheckData::new(check, labels)),
             version: punch.version(),
             created_at: punch.created_at(),
         }
@@ -317,8 +267,6 @@ pub struct RegisterOwnPunchBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>)]
     last_punch_id: Option<Option<Uuid>>,
-    /// The role the employee picked; absent, or the same as the suggestion, the order decides
-    role: Option<PunchRoleData>,
 }
 
 #[utoipa::path(
@@ -345,14 +293,15 @@ pub async fn register_own(
     IdempotentRequest(retry): IdempotentRequest,
     body: Option<ApiJson<Option<RegisterOwnPunchBody>>>,
 ) -> Result<(StatusCode, Json<RegisteredPunchBody>), UseCaseError> {
-    let body = body.and_then(|ApiJson(body)| body).unwrap_or_default();
+    let last_punch_id = body
+        .and_then(|ApiJson(body)| body)
+        .and_then(|body| body.last_punch_id);
     let response = usecases
         .register_own_punch
         .handle(
             &actor,
             RegisterOwnPunchRequest {
-                last_punch_id: body.last_punch_id,
-                role: body.role.map(Into::into),
+                last_punch_id,
                 retry,
             },
         )
@@ -584,46 +533,6 @@ pub async fn disregard(
             DisregardPunchRequest {
                 id,
                 reason: body.reason,
-            },
-        )
-        .await?;
-    Ok(Json(TimePunchBody::new(&response.data, &response.labels)))
-}
-
-#[utoipa::path(
-    post,
-    path = "/time-punches/{id}/check-role",
-    operation_id = "staff_time_punch_check_role",
-    tag = "staff",
-    security(("session" = [])),
-    params(("id" = Uuid, Path, description = "The punch's id")),
-    request_body = CheckRoleBody,
-    responses(
-        (status = 200, description = "The punch, with the check of the role the employee picked: accepted, it goes on deciding the pair; otherwise the order decides again", body = TimePunchBody),
-        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
-        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such punch in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another `version`, or a month closed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The punch has no picked role to check (`role_not_to_check`), was disregarded (`punch_disregarded`), goes back to the order in a closed month (`month_closed`), or has no reason to go back to the system's role (`invalid`, with `field` `reason`)", body = ErrorBody),
-        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-    )
-)]
-pub async fn check_role(
-    State(usecases): StaffState,
-    actor: Actor,
-    ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<CheckRoleBody>,
-) -> Result<Json<TimePunchBody>, UseCaseError> {
-    let response = usecases
-        .check_role
-        .handle(
-            &actor,
-            CheckRoleRequest {
-                id,
-                accept: body.accept,
-                reason: body.reason,
-                version: body.version,
             },
         )
         .await?;

@@ -21,8 +21,6 @@ function input(overrides: Partial<MovementFormInput> = {}): MovementFormInput {
     harvest: null,
     quantity: 1_200_000,
     cost: null,
-    pricesSale: false,
-    salePrice: null,
     usedInHarvest: null,
     destinationCompany: null,
     destinationProduct: null,
@@ -245,58 +243,6 @@ describe("movementBody", () => {
         { product_id: "diesel", owner_id: "p2", harvest_id: "h1", quantity: 1_200_000 },
       ],
     });
-  });
-
-  it("sends a transfer without a charge as a correction between two partners in one harvest", () => {
-    const free = {
-      kind: "transfer",
-      transferType: "free",
-      productCategory: "grain",
-      harvest: "h1",
-      owner: "p1",
-      destinationOwner: "p2",
-      reason: "Sacas para o motorista",
-    } as const;
-
-    expect(movementBody(valid(free))).toEqual({
-      kind: "transfer",
-      transfer_purpose: "correction",
-      without_charge: true,
-      reason: "Sacas para o motorista",
-      lines: [
-        { product_id: "diesel", owner_id: "p1", harvest_id: "h1", quantity: 1_200_000 },
-        { product_id: "diesel", owner_id: "p2", harvest_id: "h1", quantity: 1_200_000 },
-      ],
-    });
-    expect(
-      messages({ ...free, owner: "companhia", destinationOwner: "companhia", reason: " " }),
-    ).toEqual({
-      owner: "Escolha o parceiro.",
-      destinationOwner: "Escolha o parceiro.",
-      reason: "Informe o motivo.",
-    });
-    expect(messages({ ...free, destinationOwner: "p1" })).toEqual({
-      destinationOwner: "Escolha outro parceiro para receber.",
-    });
-  });
-
-  it("asks for the price of a sale of grain only from who may price it, and sends it", () => {
-    const sale = {
-      kind: "transfer",
-      transferType: "sale",
-      productCategory: "grain",
-      harvest: "h1",
-      destinationOwner: "p2",
-      pricesSale: true,
-    } as const;
-    expect(messages(sale)).toEqual({ salePrice: "Informe o preço por saca." });
-    expect(messages({ ...sale, pricesSale: false })).toEqual({});
-    expect(messages({ ...sale, productCategory: "fuel" })).toEqual({});
-
-    expect(movementBody(valid({ ...sale, salePrice: 6_500 })).price_per_sack).toBe(6_500);
-    expect(movementBody(valid({ ...sale, pricesSale: false, salePrice: 6_500 }))).not.toHaveProperty(
-      "price_per_sack",
-    );
   });
 
   it("sends a transfer to another company with no purpose and the destination's company", () => {

@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -9,10 +8,6 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
-use super::open_month::ensure_open;
-use crate::application::ports::closed_months::ClosedMonths;
-#[cfg(test)]
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::run_repository::{
     LastLine, MonthlyHistory, RunCounts, RunFilter, RunRepository, RunSummary,
 };
@@ -23,40 +18,11 @@ use crate::enterprise::value_objects::kinds::RunType;
 
 pub struct PgRunRepository {
     pool: PgPool,
-    closed_months: Option<Arc<dyn ClosedMonths>>,
 }
 
 impl PgRunRepository {
-    pub fn new(pool: PgPool, closed_months: Arc<dyn ClosedMonths>) -> Self {
-        Self {
-            pool,
-            closed_months: Some(closed_months),
-        }
-    }
-
-    /// For who only reads: it can't ask about the month, so its writes fail.
-    pub fn read_only(pool: PgPool) -> Self {
-        Self {
-            pool,
-            closed_months: None,
-        }
-    }
-
-    #[cfg(test)]
-    pub fn with_open_months(pool: PgPool) -> Self {
-        Self::new(pool, Arc::new(FakeClosedMonths::default()))
-    }
-
-    async fn ensure_open(
-        &self,
-        conn: &mut PgConnection,
-        company_id: Uuid,
-        month: NaiveDate,
-    ) -> Result<(), RepositoryError> {
-        let closed_months = self.closed_months.as_deref().ok_or_else(|| {
-            RepositoryError::Unexpected("a read-only run repository was asked to write".into())
-        })?;
-        ensure_open(conn, closed_months, company_id, month).await
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 }
 
@@ -725,8 +691,6 @@ impl RunRepository for PgRunRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        self.ensure_open(&mut tx, run.company_id(), run.competence().first_day())
-            .await?;
         sqlx::query(
             "INSERT INTO payroll.runs (id, company_id, competence, run_type, label, created_by, created_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -754,15 +718,6 @@ impl RunRepository for PgRunRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let month: NaiveDate = sqlx::query_scalar(
-            "SELECT competence FROM payroll.runs WHERE company_id = $1 AND id = $2",
-        )
-        .bind(version.company_id())
-        .bind(version.run_id())
-        .fetch_one(&mut *tx)
-        .await?;
-        self.ensure_open(&mut tx, version.company_id(), month)
-            .await?;
         insert_version(&mut tx, version).await?;
         insert_snapshots(&mut tx, snapshots).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;

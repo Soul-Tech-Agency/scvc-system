@@ -1,7 +1,6 @@
 import {
   Ban,
   CheckCircle2,
-  CircleSlash,
   FlaskConical,
   Hourglass,
   OctagonX,
@@ -20,7 +19,6 @@ export const INVOICE_STATUS_BADGES: Readonly<
   rejected: { label: "Rejeitada", variant: "destructive", icon: XCircle },
   denied: { label: "Denegada", variant: "destructive", icon: OctagonX },
   canceled: { label: "Cancelada", variant: "outline", icon: Ban },
-  voided: { label: "Inutilizada", variant: "outline", icon: CircleSlash },
 };
 
 export const HOMOLOGATION_LABEL = "Homologação";

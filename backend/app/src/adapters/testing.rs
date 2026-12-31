@@ -10,17 +10,10 @@ use uuid::Uuid;
 
 async fn call(pool: &PgPool, request: Request<Body>) -> Value {
     let guard = crate::adapters::partner_purge_guard(pool);
-    let response = party::router(
-        pool.clone(),
-        crate::router::permission_catalog(true),
-        guard,
-        std::sync::Arc::new(crate::adapters::AuditPaymentAccountChanges::new(
-            pool.clone(),
-        )),
-    )
-    .oneshot(request)
-    .await
-    .unwrap();
+    let response = party::router(pool.clone(), crate::router::permission_catalog(true), guard)
+        .oneshot(request)
+        .await
+        .unwrap();
     let status = response.status();
     let body: Value =
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
@@ -117,26 +110,6 @@ pub async fn partner_of(
     )
     .await;
     created["data"]["id"].as_str().unwrap().parse().unwrap()
-}
-
-/// One more CNPJ for a partner who has one, as the fiscal documents' API leaves him.
-pub async fn second_cnpj_of(pool: &PgPool, company_id: Uuid, partner_id: Uuid, document: &str) {
-    sqlx::query(
-        "INSERT INTO party.partner_documents (id, company_id, partner_id, document, created_at)
-         VALUES ($1, $2, $3, $4, now())",
-    )
-    .bind(Uuid::now_v7())
-    .bind(company_id)
-    .bind(partner_id)
-    .bind(document)
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::query("UPDATE party.partners SET document = NULL WHERE id = $1")
-        .bind(partner_id)
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 pub async fn partner_without_document_of(

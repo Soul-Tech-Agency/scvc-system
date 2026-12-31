@@ -19,9 +19,8 @@ pub const TYPE_OUTBOUND: i32 = 1;
 /// Types 3 and 4 exist in the BJ database (other flows); they are skipped, never sent.
 pub const SKIPPED_TYPES: [i32; 2] = [3, 4];
 
-/// Only for tickets weighed before the exact final weight: `PesoFinalTotal` may differ from the
-/// expected value by at most this many kg.
-pub const OLD_FINAL_TOTAL_TOLERANCE_KG: i32 = 1;
+/// Default of the setting: `PesoFinalTotal` may differ from the expected value by at most this many kg.
+pub const FINAL_TOTAL_TOLERANCE_KG: i32 = 1;
 
 pub const PRODUCT_LINK: &str = "dbo.ProdutoTicket";
 pub const PRODUCT_LINK_TICKET: &str = "TicketsId";

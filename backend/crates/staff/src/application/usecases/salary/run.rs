@@ -144,7 +144,7 @@ impl LaunchSalariesUseCase {
                     .await
                 {
                     Ok(Some(effects)) => {
-                        counts.launched += effects.launched().len();
+                        counts.launched += effects.inserted.len();
                         counts.retried += effects.retried;
                         counts.skipped_paid += effects.skipped_paid;
                         counts.ensured_on_settlement += effects.ensured_on_settlement;

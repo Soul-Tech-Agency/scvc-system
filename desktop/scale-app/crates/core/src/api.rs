@@ -55,16 +55,6 @@ pub trait TicketApi: Send + Sync {
     ) -> Result<ApiAnswer, TransportError> {
         Ok(ApiAnswer::status(404))
     }
-
-    /// `PUT /scales/{scale_id}/open-tickets`: the whole list of tickets the scale has not
-    /// finished. The default answers as a server without the route.
-    async fn put_open_tickets(
-        &self,
-        _scale_id: Uuid,
-        _body: &Value,
-    ) -> Result<ApiAnswer, TransportError> {
-        Ok(ApiAnswer::status(404))
-    }
 }
 
 /// Percent-encodes one path segment: every byte but `A-Z a-z 0-9 - _ ~`, so `/`, `%`,
@@ -272,22 +262,6 @@ impl TicketApi for HttpTicketApi {
         let response = self
             .client
             .put(url)
-            .bearer_auth(self.key.expose())
-            .json(body)
-            .send()
-            .await
-            .map_err(transport)?;
-        Ok(read(response).await?.0)
-    }
-
-    async fn put_open_tickets(
-        &self,
-        scale_id: Uuid,
-        body: &Value,
-    ) -> Result<ApiAnswer, TransportError> {
-        let response = self
-            .client
-            .put(self.url(&format!("scales/{scale_id}/open-tickets")))
             .bearer_auth(self.key.expose())
             .json(body)
             .send()

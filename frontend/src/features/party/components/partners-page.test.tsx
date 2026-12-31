@@ -5,14 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
-import { aCompany, aPartner, aPartnerListItem, errorBody } from "@/test/factories";
+import { aPartner, aPartnerListItem, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { serveOpenItems } from "../test/partner-open-items";
 import { PartnersPage } from "./partners-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -48,12 +47,10 @@ function servePartners(
 }
 
 function renderPartners({
-  company,
   membership,
   searchParams = "",
   onUrlUpdate,
 }: {
-  company?: ActiveCompany["company"];
   membership?: ActiveCompany["membership"];
   searchParams?: string;
   onUrlUpdate?: OnUrlUpdateFunction;
@@ -62,7 +59,7 @@ function renderPartners({
     <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
       <PartnersPage />
     </NuqsTestingAdapter>,
-    { ...(company ? { company } : {}), ...(membership ? { membership } : {}) },
+    membership ? { membership } : {},
   );
 }
 
@@ -73,18 +70,6 @@ async function openActions(name: string) {
 
 describe("PartnersPage", { timeout: 20_000 }, () => {
   beforeEach(() => resetNavigation());
-
-  it("links the list of sócios only for who can see it", async () => {
-    servePartners();
-    const { unmount } = renderPartners();
-    expect(await screen.findByRole("link", { name: "Posição dos sócios" })).toHaveAttribute(
-      "href",
-      "/financeiro/posicao-de-socios",
-    );
-    unmount();
-    renderPartners({ membership: restrictedTo("partner:read") });
-    expect(screen.queryByRole("link", { name: "Posição dos sócios" })).not.toBeInTheDocument();
-  });
 
   it("shows a dash with the hidden text for a partner without phone", async () => {
     servePartners(() => [aPartner({ id: "p3", name: "Sem Fone", phone: null })], 1);
@@ -241,18 +226,6 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
     ]);
   });
 
-  it("leaves the withheld taxes out of the menu in a farm, which has none", async () => {
-    servePartners();
-    renderPartners({ company: aCompany({ kind: "farm" }) });
-
-    const menu = await openActions("João da Silva");
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Editar",
-      "Contas para pagamento",
-      "Remover",
-    ]);
-  });
-
   it("links the partner's payment accounts and withheld taxes to who may read them", async () => {
     servePartners();
     const first = renderPartners();
@@ -286,7 +259,6 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
   it("removes a partner after confirming and reads the list again", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     let gone = false;
-    serveOpenItems({ contract: 1 });
     const served = servePartners(() => (gone ? [alfa] : [joao, alfa]));
     server.use(
       http.delete("/partners/{id}", ({ response }) => {
@@ -302,11 +274,7 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
     expect(dialog).toHaveAccessibleDescription(
       "Ele sai da lista de parceiros. Esta ação não pode ser desfeita.",
     );
-    expect(await within(dialog).findByRole("link", { name: /^1 contrato de compra ou venda aberto/ })).toHaveAttribute(
-      "href",
-      "/comercial/contratos?parceiro=p1&safra=todas",
-    );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover mesmo assim" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Parceiro removido."));
     await waitFor(() => expect(screen.queryByRole("link", { name: "João da Silva" })).not.toBeInTheDocument());
@@ -318,7 +286,6 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
 
   it("shows a partner already gone in a toast and reads the list again", async () => {
     const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
-    serveOpenItems();
     const served = servePartners();
     server.use(
       http.delete("/partners/{id}", ({ response }) =>
@@ -329,9 +296,7 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
 
     const menu = await openActions("Transportes Alfa");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
-    const confirm = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remover" });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    await userEvent.click(confirm);
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remover" }));
 
     await waitFor(() => expect(error).toHaveBeenCalledWith("Registro não encontrado."));
     await waitFor(() => expect(served.queries.length).toBe(2));

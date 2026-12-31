@@ -39,7 +39,7 @@ impl GetProfileUseCase {
         actor: &Actor,
         _request: GetProfileRequest,
     ) -> Result<GetProfileResponse, UseCaseError> {
-        actor.require("fiscal_profile:read")?;
+        actor.require_owner()?;
 
         let profile = self
             .profile_repository
@@ -103,18 +103,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_member_reads_it_only_with_its_permission() {
+    async fn only_an_owner_reads_it_whatever_the_permissions() {
         let company_id = Uuid::now_v7();
-
-        assert!(
-            usecase(company_id)
-                .handle(
-                    &member(company_id, &["fiscal_profile:read"]),
-                    GetProfileRequest
-                )
-                .await
-                .is_ok()
-        );
 
         assert!(matches!(
             usecase(company_id)
@@ -123,7 +113,7 @@ mod tests {
                     GetProfileRequest
                 )
                 .await,
-            Err(UseCaseError::Forbidden("fiscal_profile:read"))
+            Err(UseCaseError::Forbidden("owner"))
         ));
     }
 }

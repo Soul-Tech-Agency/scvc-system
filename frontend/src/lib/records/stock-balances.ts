@@ -11,28 +11,6 @@ export type StockBalanceListParams = NonNullable<
   operations["inventory_stock_balance_list"]["parameters"]["query"]
 >;
 
-export const NEGATIVE_COUNT_PARAMS: StockBalanceListParams = {
-  negative: true,
-  exclude_closed_harvests: true,
-  per_page: 1,
-};
-
-export const NEGATIVE_NOTICE_PARAMS: StockBalanceListParams = {
-  ...NEGATIVE_COUNT_PARAMS,
-  exclude_dismissed: true,
-  per_page: 100,
-};
-
-export async function dismissNegativeBalances(seen: readonly StockBalance[]): Promise<void> {
-  const balances = seen.map(({ product_id, owner_id, harvest_id, quantity }) => ({
-    product_id,
-    owner_id,
-    harvest_id,
-    quantity,
-  }));
-  dataOf(await api.POST("/stock-balances/dismiss-negative", { body: { balances } }));
-}
-
 export const stockBalanceKeys = {
   all: ["stock-balances"] as const,
   lists: () => [...stockBalanceKeys.all, "list"] as const,

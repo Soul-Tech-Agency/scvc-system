@@ -351,8 +351,7 @@ async fn every_existing_offset_reads_barter_and_keeps_its_values(pool: PgPool) {
 
     let after: Vec<String> = sqlx::query_scalar(
         "SELECT (to_jsonb(o) - 'purpose' - 'reason' - 'created_by' - 'reversed_by'
-                  - 'reversal_reason' - 'intercompany_settlement_id' - 'reason_code'
-                  - 'purchase_id')::text
+                  - 'reversal_reason' - 'intercompany_settlement_id' - 'reason_code')::text
          FROM finance.offsets o ORDER BY id",
     )
     .fetch_all(&pool)

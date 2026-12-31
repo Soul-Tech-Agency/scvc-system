@@ -78,7 +78,7 @@ The form has 4 questions (dryer, shift, date, and the closed details), so it is 
 | Operador | `OperatorSelect` (a `Select` over `GET /member-names?per_page=100`, which any member can read; the value is the member's `user_id`) | yes | the user who opens the shift | "Escolha o operador." · from the API: `invalid` on `operator_user_id` | `operator_user_id` |
 | Ajudante (opcional) | `Input`, text, max 200 characters, `autocomplete="off"`; helper "O nome de quem ajuda no turno." (a typed name until employees are registered) | no | empty | "Use no máximo 200 caracteres." | `helper_name` |
 | Grão (opcional) | `ProductCombobox` over the Grãos only (`category=grain`); helper "O grão que está secando." | no | empty | from the API: "Escolha um grão." | `product_id` |
-| Observações (opcional) | `Textarea`, 2 rows, no limit shown (10.000 at most) (line breaks become one space before sending, as in `movement-form.md`) | no | empty | "Use no máximo 10.000 caracteres." | `notes` |
+| Observações (opcional) | `Textarea`, 2 rows, up to 200 characters (line breaks become one space before sending, as in `movement-form.md`) | no | empty | "Use no máximo 200 caracteres." | `notes` |
 
 **The default shift, by the clock (Brasília time).** The form suggests the shift that is in progress now, and says how it chose:
 

@@ -31,7 +31,7 @@ export const RUN_IMPORT_TEXTS = {
   back: "Folhas",
   progress: (step: number) => `Etapa ${step} de 3`,
   steps: ["O arquivo", "As colunas", "Conferir"] as const,
-  xlsxNote: "No Excel, só a primeira aba visível é lida, com as linhas escondidas. As colunas precisam ter os nomes do modelo, e as horas vão como número (220,00), não como hora (220:00).",
+  xlsxNote: "Planilhas Excel são lidas com os nomes de colunas do modelo.",
   validating: "Conferindo o arquivo…",
   revalidateFile: "Validar o arquivo de novo",
   revalidate: "Validar de novo",
@@ -100,7 +100,7 @@ function RunImport() {
       setStep(3);
       return null;
     } catch (error) {
-      if (isApiError(error) && error.status === 422 && error.field === "file") {
+      if (isApiError(error) && error.status === 422 && (error.code === "xlsx_unavailable" || error.field === "file")) {
         setStep(1);
         return error.message;
       }

@@ -6,20 +6,20 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 
 import { AppShell } from "@/components/shared/app-shell";
 import { BareShell } from "@/components/shared/bare-shell";
+import { CertificateExpiryBanner } from "@/components/shared/certificate-expiry-banner";
 import { COMPANIES_ERROR, CompanyPickerDialog } from "@/components/shared/company-picker-dialog";
 import { CompanySwitcher } from "@/components/shared/company-switcher";
 import { DefaultHarvestMenu } from "@/components/shared/default-harvest-menu";
 import { ErrorAlert, ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
-import { NoticeBell } from "@/components/shared/notice-bell";
 import { OpenClaudeButton } from "@/components/shared/open-claude-button";
 import {
   CompanyGoneDialog,
   PurgeBanner,
   isCompanyGoneError,
-  scheduledPurgeAt,
   useWatchedCompany,
 } from "@/components/shared/purge-banner";
+import { ScaleReviewBanners } from "@/components/shared/scale-review-banners";
 import { MAIN_CONTENT_ID } from "@/components/shared/skip-link";
 import { UserMenu } from "@/components/shared/user-menu";
 import {
@@ -148,7 +148,7 @@ function ActiveFrame({
         kind={company.kind}
         membership={value.membership}
         companySwitcher={
-          <div className="flex min-w-0 items-center md:gap-1">
+          <div className="flex min-w-0 items-center gap-1">
             <CompanySwitcher
               companies={companies}
               active={company}
@@ -169,19 +169,16 @@ function ActiveFrame({
             {hasAnyPermission(value.membership) ? (
               <OpenClaudeButton key={company.id} company={company} isOwner={isOwner} />
             ) : null}
-            <NoticeBell
-              key={`avisos-${company.id}`}
-              kind={company.kind}
-              membership={value.membership}
-              purge={{
-                isScheduled: scheduledPurgeAt(company) !== null,
-                readAt: watched.query.isPlaceholderData ? 0 : watched.query.dataUpdatedAt,
-              }}
-            />
             {userMenu}
           </>
         }
-        banner={<PurgeBanner company={company} canCancel={isOwner} />}
+        banner={
+          <>
+            <PurgeBanner company={company} canCancel={isOwner} />
+            {isOwner ? <CertificateExpiryBanner /> : null}
+            <ScaleReviewBanners kind={company.kind} membership={value.membership} />
+          </>
+        }
       >
         {leftPath === pathname ? <LoadingState /> : children}
         <p role="status" className="sr-only">

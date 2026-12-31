@@ -9,7 +9,6 @@ use super::{
     PaymentInput, company_pays_required, find_ticket, freight_json, freight_title, label_ids,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, require_partner,
     system_category,
@@ -146,7 +145,6 @@ impl RegisterFreightUseCase {
                 .subject_ids([carrier_id]),
         );
         if let Some(title) = title {
-            changes.periods.extend(due_months(&title));
             changes.titles.push(Stored::New(title));
         }
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), freight.id()));
@@ -202,22 +200,6 @@ mod tests {
             }),
             informed_value: None,
         }
-    }
-
-    #[tokio::test]
-    async fn a_freight_due_in_a_closed_month_is_not_registered() {
-        let kit = Kit::new();
-        let ticket = kit.ticket(TicketDirection::Outbound, 32_450);
-        kit.store.close_month(kit.company_id, date("2026-04-01"));
-
-        assert!(matches!(
-            RegisterFreightUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.owner(), request(Some(ticket.id), "cif"))
-                .await,
-            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
-        ));
-        assert!(kit.store.state().freights.is_empty());
-        assert!(kit.store.titles().is_empty());
     }
 
     #[tokio::test]

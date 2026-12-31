@@ -6,8 +6,6 @@ pub mod pix_key;
 use shared_kernel::DomainError;
 
 const MAX_TEXT_LENGTH: usize = 200;
-/// What a saved note may hold, longer than what can be written today.
-const STORED_NOTES_LENGTH: usize = 10_000;
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
     DomainError::Invalid {
@@ -17,15 +15,6 @@ fn invalid(field: &'static str, message: &str) -> DomainError {
 }
 
 fn text(value: &str, field: &'static str, label: &str) -> Result<String, DomainError> {
-    bounded(value, field, label, MAX_TEXT_LENGTH)
-}
-
-fn bounded(
-    value: &str,
-    field: &'static str,
-    label: &str,
-    max: usize,
-) -> Result<String, DomainError> {
     let value = value.trim();
 
     if value.chars().any(char::is_control) {
@@ -34,10 +23,10 @@ fn bounded(
             &format!("{label} tem caracteres inválidos."),
         ));
     }
-    if value.chars().count() > max {
+    if value.chars().count() > MAX_TEXT_LENGTH {
         return Err(invalid(
             field,
-            &format!("{label} deve ter no máximo {max} caracteres."),
+            &format!("{label} deve ter no máximo {MAX_TEXT_LENGTH} caracteres."),
         ));
     }
     Ok(value.to_string())
@@ -57,19 +46,10 @@ fn required(
 }
 
 pub fn notes(input: Option<&str>) -> Result<Option<String>, DomainError> {
-    notes_up_to(input, MAX_TEXT_LENGTH)
-}
-
-/// Reads a saved note, also one a newer version wrote.
-pub fn stored_notes(input: Option<&str>) -> Result<Option<String>, DomainError> {
-    notes_up_to(input, STORED_NOTES_LENGTH)
-}
-
-fn notes_up_to(input: Option<&str>, max: usize) -> Result<Option<String>, DomainError> {
     let Some(value) = input else {
         return Ok(None);
     };
-    let value = bounded(value, "notes", "O texto das observações", max)?;
+    let value = text(value, "notes", "O texto das observações")?;
     Ok((!value.is_empty()).then_some(value))
 }
 

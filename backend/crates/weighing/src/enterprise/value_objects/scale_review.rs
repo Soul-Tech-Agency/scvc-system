@@ -64,7 +64,6 @@ pub enum ReviewReason {
     ThirdPartyChange,
     DateOtherHarvest,
     HarvestUnknown,
-    MonthClosed,
 }
 
 text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
@@ -82,15 +81,14 @@ text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
     ThirdPartyChange => "third_party_change",
     DateOtherHarvest => "date_other_harvest",
     HarvestUnknown => "harvest_unknown",
-    MonthClosed => "month_closed",
 });
 
 impl ReviewReason {
     pub fn of_refused_reversal(code: &str) -> Self {
-        match code {
-            "insufficient_stock" => ReviewReason::InsufficientStock,
-            "period_closed" => ReviewReason::MonthClosed,
-            _ => ReviewReason::StockRejected,
+        if code == "insufficient_stock" {
+            ReviewReason::InsufficientStock
+        } else {
+            ReviewReason::StockRejected
         }
     }
 }
@@ -283,14 +281,12 @@ pub enum ScaleReview {
     Removal,
     Change,
     ReasonPending,
-    MonthClosed,
 }
 
 text_enum!(ScaleReview, "scale_review", "Filtro de revisão da balança inválido.", {
     Removal => "removal",
     Change => "change",
     ReasonPending => "reason_pending",
-    MonthClosed => "month_closed",
 });
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -414,14 +410,10 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_reversal_names_the_consumed_grain_and_the_closed_month_apart() {
+    fn a_refused_reversal_names_the_consumed_grain_apart() {
         assert_eq!(
             ReviewReason::of_refused_reversal("insufficient_stock"),
             ReviewReason::InsufficientStock
-        );
-        assert_eq!(
-            ReviewReason::of_refused_reversal("period_closed"),
-            ReviewReason::MonthClosed
         );
         assert_eq!(
             ReviewReason::of_refused_reversal("movement_not_found"),

@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { TicketLink } from "../api/scale-removals";
-import { aScaleRemoval } from "../test/factories";
 
-import { cameBack, hasNfe, isOutOfStock, linkChips, linkTarget, stayingText } from "./scale-removal";
+import { linkChips } from "./scale-removal";
 
 function link(kind: TicketLink["kind"], reference: string | null): TicketLink {
   return { kind, reference, record_id: null, detail: null };
@@ -18,48 +17,5 @@ describe("linkChips for harvest closings", () => {
   it("reads without the name when the harvest was removed", () => {
     expect(linkChips(link("harvest_closing", null))).toEqual(["Fechamento de safra"]);
     expect(linkChips(link("closed_harvest", null))).toEqual(["Safra fechada"]);
-  });
-});
-
-describe("linkChips for purchases and withdrawals", () => {
-  it("names a purchase and opens it", () => {
-    const purchase = { ...link("purchase", null), record_id: "p1" };
-    expect(linkChips(purchase)).toEqual(["Compra"]);
-    expect(linkTarget(purchase)).toEqual({ href: "/comercial/compras/p1", permission: "purchase:read" });
-    expect(stayingText([purchase])).toBe("A compra continua; ajuste-o no registro de cada um.");
-  });
-
-  it("speaks of the fee title only when the withdrawal has one", () => {
-    const plain = link("withdrawal", null);
-    const charged = { ...plain, detail: { title_id: "t1" } };
-    expect(linkChips(plain)).toEqual(["Retirada"]);
-    expect(linkChips(charged)).toEqual(["Retirada com título da taxa"]);
-    expect(stayingText([plain])).toBe("A retirada continua; ajuste-o no registro de cada um.");
-    expect(stayingText([charged])).toBe("O título da taxa continua; ajuste-o no registro de cada um.");
-  });
-});
-
-it("takes for issued here only a note that comes with its details", () => {
-  const issued = { ...link("nfe", "1234"), detail: { number: "1234" } };
-  expect(hasNfe([link("nfe", "4821")])).toBeNull();
-  expect(hasNfe([link("nfe", "4821"), issued])).toBe(issued);
-});
-
-describe("an episode left in review", () => {
-  it("is out of the stock only when it was reversed and not posted again", () => {
-    const episode = { reversed_at: "2026-12-03T14:00:00Z" };
-    expect(isOutOfStock({ stock_status: "reverted" }, episode)).toBe(true);
-    expect(isOutOfStock({ stock_status: "posted" }, episode)).toBe(false);
-    expect(isOutOfStock({ stock_status: "reverted" }, { reversed_at: null })).toBe(false);
-  });
-
-  it("came back to the scale when its history says so", () => {
-    const events = [{ kind: "returned" }] as NonNullable<NonNullable<Parameters<typeof cameBack>[0]>["events"]>;
-    expect(cameBack(aScaleRemoval({ events }))).toBe(true);
-    expect(cameBack(aScaleRemoval({ events: null }))).toBe(false);
-    const again = [{ kind: "detected" }, { kind: "returned" }, { kind: "detected" }, { kind: "to_review" }] as typeof events;
-    expect(cameBack(aScaleRemoval({ events: again }))).toBe(false);
-    expect(cameBack(aScaleRemoval({ events: [...again, ...events] }))).toBe(true);
-    expect(cameBack(aScaleRemoval({ status: "kept", events }))).toBe(false);
   });
 });

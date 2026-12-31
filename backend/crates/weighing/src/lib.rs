@@ -6,10 +6,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::closed_harvests::{ClosedHarvests, HarvestRef};
-pub use application::ports::closed_months::ClosedMonths;
-pub use application::ports::harvest_catalog::{
-    HarvestCatalog, LoadBalance, MovedStock, TicketLoad,
-};
+pub use application::ports::harvest_catalog::HarvestCatalog;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
@@ -17,7 +14,6 @@ pub use application::ports::scale_program_source::{
     MAX_MANIFEST_BYTES, SCALE_PROGRAM_SERVICE, ScaleProgramManifest, ScaleProgramSource,
 };
 pub use application::ports::ticket_link_directory::TicketLinkDirectory;
-pub use application::queries::ticket::ExitTicketSummary;
 pub use application::queries::ticket::InboundTotal;
 pub use application::queries::ticket::RefusedExitSummary;
 pub use application::queries::ticket::TicketSummary;
@@ -25,22 +21,19 @@ pub use application::queries::ticket::WeighedMonth;
 pub use application::queries::ticket::{
     MAX_SERVICE_TICKET_PAGE, ServiceTicketCursor, ServiceTicketSearch, ServiceTicketSummary,
 };
-pub use application::usecases::ticket::linked_undo::LinkedUndo;
 pub use enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 pub use enterprise::value_objects::ticket_link::{
     TicketLink, TicketLinkDetail, TicketLinkKind, TitleRole,
 };
 pub use infra::database::export::export_company;
 pub use infra::database::manual_exits::{ManualExit, ManualExits};
-pub use infra::database::open_ticket_repository::sweep_open_tickets;
 pub use infra::database::queries::{
-    count_manual_tickets_awaiting_approval, find_exit_tickets, find_inbound_totals,
-    find_owner_tickets, find_refused_own_stock_exits, find_service_tickets,
+    find_inbound_totals, find_refused_own_stock_exits, find_service_tickets,
     find_ticket_covered_by_movement, find_tickets, find_weighed_by_month, search_service_tickets,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, manual_ticket_router, router, ticket_links_router};
+pub use infra::http::{ApiDoc, manual_ticket_router, router};
 pub use infra::jobs::{
     alert_awaiting_tickets, dispatch_awaiting_alerts, repost_due_tickets, request_ticket_stock,
     resolve_scale_removals, summarize_scale_auto_reversals,
@@ -62,8 +55,6 @@ pub const PERMISSIONS: &[&str] = &[
     "discount_alias:read",
     "discount_alias:update",
     "manual_ticket:create",
-    "manual_ticket:manage",
-    "linked_ticket:manage",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
@@ -101,8 +92,6 @@ mod tests {
                 "discount_alias:read",
                 "discount_alias:update",
                 "manual_ticket:create",
-                "manual_ticket:manage",
-                "linked_ticket:manage",
             ]
         );
     }

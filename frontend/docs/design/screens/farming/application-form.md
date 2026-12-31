@@ -34,13 +34,13 @@ The form has more than 5 questions (the largest regular branch: safra, talhão, 
 
 | # | Step | Questions (labels) | Shows when | API fields it holds |
 |---|---|---|---|---|
-| 1 | O talhão e a data | Safra · Talhão · Início · Mais detalhes (opcional): Fim, Área aplicada, Operação, Máquina, Área por bomba, Observações | always | `planting_id`, `started_on`, `ended_on`, `applied_area_m2`, `operation`, `machine_id`, `area_per_pump_m2`, `notes` |
+| 1 | O talhão e a data | Safra · Talhão · Início · Mais detalhes (opcional): Fim, Área aplicada, Operação, Área por bomba, Observações | always | `planting_id`, `started_on`, `ended_on`, `applied_area_m2`, `operation`, `area_per_pump_m2`, `notes` |
 | 2 | Produtos | As doses são por · the list of products (each: Produto, Dose, Quantidade usada) | always | `items[].product_id`, `items[].dose_per_area`, `items[].dose_area_unit`, `items[].quantity` |
 
 - **No `Conferir`.** The consequence is a sentence at the end of step 2, above the buttons (see "The consequence").
 - **`formId`** `aplicacao`, **`draftVersion`** 1. No field is `sensitive`: the notes are free text kept in the draft like every note (6.20).
 - **`hasPreset`** is true when the URL has `plantio`. The link from a plantio's page (`planting.md`, "Registrar aplicação") answers the whole of step 1 (the safra and the talhão come from the plantio, the date is today, the area is the whole plantio), so the form **opens on step 2, "Produtos"**: the farm manager finds the products, not the talhão he just came from.
-- **"Registrar e repetir em outro talhão"** (`another`): the same mixture is often sprayed on the next talhão. It registers, shows the toast, and resets the form to: the safra, "Início", "Fim", "Operação", "Máquina", "Área por bomba", "As doses são por", and **the products with their doses kept**; it clears the talhão, "Área aplicada" (it will start as the next plantio's), "Observações", and every "Quantidade usada" (they are suggestions again, from the new area). The form reopens on step 1 (the talhão is empty), with focus on "Talhão". The `announcement` is "Aplicação registrada. Escolha o próximo talhão." Because the quantities of one talhão never carry to another, nothing the person adjusted by hand is repeated.
+- **"Registrar e repetir em outro talhão"** (`another`): the same mixture is often sprayed on the next talhão. It registers, shows the toast, and resets the form to: the safra, "Início", "Fim", "Operação", "Área por bomba", "As doses são por", and **the products with their doses kept**; it clears the talhão, "Área aplicada" (it will start as the next plantio's), "Observações", and every "Quantidade usada" (they are suggestions again, from the new area). The form reopens on step 1 (the talhão is empty), with focus on "Talhão". The `announcement` is "Aplicação registrada. Escolha o próximo talhão." Because the quantities of one talhão never carry to another, nothing the person adjusted by hand is repeated.
 - **Edit page:** none. An application is not edited.
 
 Step 1, desktop:
@@ -63,8 +63,7 @@ Step 1, desktop:
 | Os produtos saem do estoque no começo deste dia.                 |
 |                                                                  |
 | > Mais detalhes (opcional)                                       |
-|   Fim · área aplicada · operação · máquina · área por bomba ·    |
-|   observações                                                    |
+|   Fim · área aplicada · operação · área por bomba · observações  |
 |                                                                  |
 |                                                  [ Continuar ]   |
 +------------------------------------------------------------------+
@@ -145,9 +144,8 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 | Fim (opcional) | `DateInput` | no | empty | "Data inválida. Use dd/mm/aaaa." · "A data final não pode ser antes da inicial." · "A data não pode ser no futuro." | `ended_on` |
 | Área aplicada | `AreaInput` (alq. paulista by default) | yes | the plantio's `planted_area_m2`, shown in alq. paulista (in ha when it is not a whole number of hundredths of an alqueire); it follows the talhão until the person types in it | "Informe a área aplicada." · "A área deve ser maior que zero." · "A área aplicada não pode passar da área plantada." · the decimal messages of `field-form.md` | `applied_area_m2` |
 | Operação (opcional) | `Select`: "Não informar", Plantio, Adubação, Pulverização, Abastecimento, Outra | no | "Não informar" | none | `operation` (`planting`, `fertilizing`, `spraying`, `fueling`, `other`) |
-| Máquina (opcional) | `Select`: "Não informar" and the active machines by name, hidden while the farm has none. Help: "Só para consulta. O custo do talhão não muda." | no | "Não informar" | from the API, for one deactivated meanwhile | `machine_id` |
 | Área por bomba (opcional) | `AreaInput` | no | empty | "A área deve ser maior que zero." · the decimal messages | `area_per_pump_m2` |
-| Observações (opcional) | `Textarea`, 2 rows, no limit shown (10.000 at most) | no | empty | "Use no máximo 10.000 caracteres." | `notes` |
+| Observações (opcional) | `Textarea`, 2 rows, up to 200 characters | no | empty | "Use no máximo 200 caracteres." | `notes` |
 
 - "Área por bomba" is the sheet's "Q/bomba" ("alqueires por bomba"): the area one load of the sprayer covers. It is optional and only informs: with it, step 2 shows the dose per bomba and the number of bombas.
 - Before sending, the notes' runs of line breaks or other control characters become one space, repeated spaces collapse, the text is trimmed, and an empty text is not sent (the same as the reason of `movement-form.md`).
@@ -174,9 +172,7 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 
 **The list.** It starts with one empty item; "Adicionar produto" (`outline`, `Plus`) adds one and puts focus on its product; "Remover" (a `ghost` `sm` button named "Remover o item 2") exists while there is more than one; at 50 items "Adicionar produto" is disabled and the text beside it says "No máximo 50 produtos." The same product twice is refused on the screen with "Este produto já está na aplicação."
 
-**Expenses already on the talhão** (2026-12-29; `components/planting-expenses-warning.tsx`). With `field_cost:read`, when the plantio has linked expenses, an `Alert` (`warning`, `role="status"`) after the products: "Este talhão já tem despesas ligadas a ele", then "Se uma delas pagou os produtos desta aplicação, o gasto conta duas vezes no custo do talhão. Você pode registrar mesmo assim." and "Os valores abaixo já estão sem os descontos das contas." (the conta itself shows the full value), and the list "{data} · {descrição} · {categoria} · {valor}" (`GET /plantings/{id}/costs`), which scrolls inside when long. It never blocks. Without the permission nothing is shown.
-
-**The consequence** (an `Alert` `info`, `role="status"`, above the buttons): "Ao registrar, os produtos saem do estoque da fazenda ao custo médio de cada um e o custo vai para {talhão} em {safra}. Para corrigir depois, cancele a aplicação e registre outra." (without `field_application:delete`: "Para corrigir depois, peça a quem pode cancelar a aplicação e registre outra.") With the estimate it adds "Custo estimado: R$ 2.500,00."
+**The consequence** (an `Alert` `info`, `role="status"`, above the buttons): "Ao registrar, os produtos saem do estoque da fazenda ao custo médio de cada um e o custo vai para {talhão} em {safra}. Para corrigir depois, cancele a aplicação e registre outra." With the estimate it adds "Custo estimado: R$ 2.500,00."
 
 ## Actions
 
@@ -189,13 +185,13 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 | Mudar área (step 2) | goes back to step 1 with "Mais detalhes" open and focus on "Área aplicada" | none |
 | Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20); a new one without `field_application:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
-**The request.** `planting_id`, `started_on`, `ended_on` (only when filled), `applied_area_m2` (always sent, in square meters), `area_per_pump_m2` (only when filled), `operation` and `machine_id` (only when chosen), `notes` (only when filled), and `items`: one per product with `product_id`, `dose_per_area` (integer, product's smallest unit per area unit), `dose_area_unit`, and `quantity` (integer, product's smallest unit). The answer (201) is the application as `Requested`, with its names (`field_name`, `property_name`, `harvest_name`, `stock_status`, `pumps`, and each item's `product_name`, `product_unit`, `dose_per_pump`).
+**The request.** `planting_id`, `started_on`, `ended_on` (only when filled), `applied_area_m2` (always sent, in square meters), `area_per_pump_m2` (only when filled), `operation` (only when chosen), `notes` (only when filled), and `items`: one per product with `product_id`, `dose_per_area` (integer, product's smallest unit per area unit), `dose_area_unit`, and `quantity` (integer, product's smallest unit). The answer (201) is the application as `Requested`, with its names (`field_name`, `property_name`, `harvest_name`, `stock_status`, `pumps`, and each item's `product_name`, `product_unit`, `dose_per_pump`).
 
 **Errors and where they go** (the `apiErrors` map of 6.20):
 
 | Answer | Where it shows |
 |---|---|
-| 422 `invalid` with `field` `planting_id`, `started_on`, `ended_on`, `applied_area_m2`, `area_per_pump_m2`, `operation`, `machine_id`, `notes` | the person goes back to step 1 and the message is under that field (the closed "Mais detalhes" opens) |
+| 422 `invalid` with `field` `planting_id`, `started_on`, `ended_on`, `applied_area_m2`, `area_per_pump_m2`, `operation`, `notes` | the person goes back to step 1 and the message is under that field (the closed "Mais detalhes" opens) |
 | 422 `invalid` with `field` `items.<i>.product_id`, `.dose_per_area`, `.quantity` | step 2, under that item's field. "Escolha um insumo do estoque da fazenda." (a grain) and "Este produto já está na aplicação." go under the product |
 | 422 `invalid` with `field` `items` (no products) | `Alert` destructive at the top of step 2: the API's message, "Informe ao menos um produto." |
 | 422 `insufficient_stock` (`field` `items.<i>.quantity`) | step 2, under that item's quantity: the API's message, "Saldo insuficiente de Disperse no estoque.", then "Disponível: 5 L." when the balance is known; nothing was written |

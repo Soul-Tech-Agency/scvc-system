@@ -66,7 +66,7 @@ impl UpdateIntegrationKeyUseCase {
         if before == after {
             return Ok(UpdateIntegrationKeyResponse { data: key });
         }
-        require_held(actor, Some(&previous), &key)?;
+        require_held(actor, &key)?;
 
         if key.name() != previous.name()
             && self
@@ -255,113 +255,6 @@ mod tests {
             .data;
 
         assert_eq!(updated.permissions(), &permissions(&["ticket:create"]));
-    }
-
-    async fn give(
-        repository: &Arc<FakeIntegrationKeyRepository>,
-        actor: &Actor,
-        id: Uuid,
-        name: Option<&str>,
-        granted: Option<&[&str]>,
-    ) -> Result<IntegrationKey, UseCaseError> {
-        usecase(repository)
-            .handle(
-                actor,
-                UpdateIntegrationKeyRequest {
-                    id,
-                    name: name.map(str::to_string),
-                    permissions: granted.map(strings),
-                    current_name: None,
-                    current_permissions: None,
-                },
-            )
-            .await
-            .map(|response| response.data)
-    }
-
-    #[tokio::test]
-    async fn only_who_approves_a_manual_ticket_lets_a_key_start_sending_tickets() {
-        let company_id = Uuid::now_v7();
-        let stored = key(company_id, "Balança", &["ticket:read"]);
-        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
-        let clerk = restricted(
-            company_id,
-            &["integration_key:update", "ticket:create", "ticket:read"],
-        );
-        let approver = restricted(
-            company_id,
-            &[
-                "integration_key:update",
-                "manual_ticket:manage",
-                "ticket:create",
-                "ticket:read",
-            ],
-        );
-        let wider = Some(&["ticket:create", "ticket:read"][..]);
-
-        let refused = give(&repository, &clerk, stored.id(), None, wider).await;
-
-        assert!(matches!(
-            refused,
-            Err(UseCaseError::ForbiddenBecause {
-                permission: "manual_ticket:manage",
-                ..
-            })
-        ));
-        assert_eq!(repository.stored(stored.id()), Some(stored.clone()));
-        assert!(repository.actions().is_empty());
-
-        let widened = give(&repository, &approver, stored.id(), None, wider)
-            .await
-            .unwrap();
-        assert_eq!(
-            widened.permissions(),
-            &permissions(&["ticket:create", "ticket:read"])
-        );
-    }
-
-    #[tokio::test]
-    async fn who_does_not_approve_still_renames_and_narrows_a_key_that_sends_tickets() {
-        let company_id = Uuid::now_v7();
-        let stored = key(company_id, "Balança", &["ticket:create", "ticket:read"]);
-        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
-        let clerk = restricted(
-            company_id,
-            &["integration_key:update", "ticket:create", "ticket:read"],
-        );
-
-        let renamed = give(
-            &repository,
-            &clerk,
-            stored.id(),
-            Some("Balança velha"),
-            Some(&["ticket:create"]),
-        )
-        .await
-        .unwrap();
-        assert_eq!(renamed.name(), "Balança velha");
-        assert_eq!(renamed.permissions(), &permissions(&["ticket:create"]));
-
-        let narrowed = give(
-            &repository,
-            &clerk,
-            stored.id(),
-            None,
-            Some(&["ticket:read"]),
-        )
-        .await
-        .unwrap();
-        assert_eq!(narrowed.permissions(), &permissions(&["ticket:read"]));
-
-        let back = give(
-            &repository,
-            &clerk,
-            stored.id(),
-            None,
-            Some(&["ticket:create"]),
-        )
-        .await;
-        assert!(matches!(back, Err(UseCaseError::ForbiddenBecause { .. })));
     }
 
     #[tokio::test]

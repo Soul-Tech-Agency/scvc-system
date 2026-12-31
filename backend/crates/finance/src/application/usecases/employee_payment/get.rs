@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -14,7 +12,6 @@ pub struct GetEmployeePaymentRequest {
 pub struct GetEmployeePaymentResponse {
     pub data: EmployeePayment,
     pub labels: Labels,
-    pub undeducted_advances: HashMap<Uuid, i64>,
 }
 
 pub struct GetEmployeePaymentUseCase {
@@ -43,11 +40,6 @@ impl GetEmployeePaymentUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("employee_payment"))?;
-        let undeducted_advances = self
-            .repositories
-            .employee_payments
-            .undeducted_advances(actor.company_id(), &[payment.id()])
-            .await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -59,7 +51,6 @@ impl GetEmployeePaymentUseCase {
         Ok(GetEmployeePaymentResponse {
             data: payment,
             labels,
-            undeducted_advances,
         })
     }
 }

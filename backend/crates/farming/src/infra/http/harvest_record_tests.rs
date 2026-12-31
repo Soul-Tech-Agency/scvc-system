@@ -57,7 +57,6 @@ impl Farm {
             "destination_id": self.cerealista,
             "ticket_code": ticket,
             "notes": "Carga úmida",
-            "weight_confirmed": true,
         })
     }
 
@@ -188,12 +187,6 @@ async fn the_comparison_lists_every_plantio_with_its_figures_and_the_safras_tota
         without["id"].as_str().unwrap().parse().unwrap(),
         100_000,
     );
-    farm.api
-        .stock
-        .use_outside_fields(farm.api.company_id, farm.harvest_id.parse().unwrap(), 7_000);
-    farm.api
-        .finance
-        .add_general(farm.api.company_id, "2025-12-01", 23_000);
     for ticket in 4521..4531 {
         farm.api
             .created(
@@ -243,10 +236,6 @@ async fn the_comparison_lists_every_plantio_with_its_figures_and_the_safras_tota
     assert_eq!(totals["final_grams"], 871_200_000);
     assert_eq!(totals["sacks"], 1_452_000);
     assert_eq!(comparison["harvest_name"], "Soja 2025/26");
-    assert_eq!(comparison["applications_total"], 0);
-    assert_eq!(comparison["used_outside_fields"], 7_000);
-    assert_eq!(comparison["general_expenses"], 23_000);
-    assert_eq!(comparison["payroll_hidden"], false);
     assert_eq!(missing, StatusCode::BAD_REQUEST);
     assert_eq!(forbidden, StatusCode::FORBIDDEN);
 }
@@ -416,72 +405,6 @@ async fn a_load_over_100_tonnes_answers_422_on_register_and_update_and_exactly_1
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_heavy_load_and_a_repeated_ticket_answer_422_until_each_is_confirmed(pool: PgPool) {
-    let farm = Farm::new(&pool).await;
-    farm.api
-        .created("/harvest-records", farm.load("T-1", 30_000_000, 28_500_000))
-        .await;
-    let mut body = farm.load("t-1", 60_000_000, 58_000_000);
-    body["weight_confirmed"] = json!(false);
-    let post = async |body: &Value| {
-        farm.api
-            .owner(Method::POST, "/harvest-records", Some(body.clone()))
-            .await
-    };
-
-    let (heavy, heavy_body) = post(&body).await;
-    body["weight_confirmed"] = json!(true);
-    let (repeated, repeated_body) = post(&body).await;
-    body["ticket_code_confirmed"] = json!(true);
-    let (saved, saved_body) = post(&body).await;
-    let uri = format!(
-        "/harvest-records/{}",
-        saved_body["data"]["id"].as_str().unwrap()
-    );
-    let (patched, patched_body) = farm
-        .api
-        .owner(
-            Method::PATCH,
-            &uri,
-            Some(json!({ "net_grams": 61_000_000 })),
-        )
-        .await;
-    let (confirmed, _) = farm
-        .api
-        .owner(
-            Method::PATCH,
-            &uri,
-            Some(json!({ "net_grams": 61_000_000, "weight_confirmed": true })),
-        )
-        .await;
-
-    assert_eq!(heavy, StatusCode::UNPROCESSABLE_ENTITY, "{heavy_body}");
-    assert_eq!(heavy_body["error"]["code"], "weight_confirmation_required");
-    assert_eq!(heavy_body["error"]["field"], "net_grams");
-    assert_eq!(
-        repeated,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{repeated_body}"
-    );
-    assert_eq!(
-        repeated_body["error"],
-        json!({
-            "code": "ticket_code_confirmation_required",
-            "field": "ticket_code",
-            "message": "O ticket t-1 já está em outra colheita: 10/03/2026, Talhão A, 30.000 kg \
-                        de peso líquido. Confirme para salvar assim mesmo.",
-        })
-    );
-    assert_eq!(saved, StatusCode::CREATED, "{saved_body}");
-    assert_eq!(patched, StatusCode::UNPROCESSABLE_ENTITY, "{patched_body}");
-    assert_eq!(
-        patched_body["error"]["code"],
-        "weight_confirmation_required"
-    );
-    assert_eq!(confirmed, StatusCode::OK);
-}
-
-#[sqlx::test(migrations = false)]
 async fn totals_that_do_not_fit_answer_422_planting_cost_overflow_on_both_reports(pool: PgPool) {
     let farm = Farm::new(&pool).await;
     for _ in 0..2 {
@@ -519,76 +442,4 @@ async fn totals_that_do_not_fit_answer_422_planting_cost_overflow_on_both_report
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"]["code"], "planting_cost_overflow");
     }
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_ticket_of_the_linked_cerealista_is_offered_chosen_and_cleared(pool: PgPool) {
-    let farm = Farm::new(&pool).await;
-    let tickets = &farm.api.tickets;
-    let merchant = tickets.link(farm.api.company_id, "Cerealista Boa Safra", true);
-    let id = tickets.ticket(&merchant, "4521", "2026-03-10T12:00:00Z", 30_000_000);
-    let period = "weighed_from=2026-03-01&weighed_to=2026-03-31";
-    let list = format!("/harvest-records/grain-merchant-tickets?{period}");
-
-    let offered = farm.get(&list).await;
-    let mut load = farm.load("4521", 30_000_000, 29_000_000);
-    load["ticket"] = json!({ "grain_merchant_id": merchant.company_id, "id": id });
-    let saved = farm.api.created("/harvest-records", load).await;
-    let used = farm.get(&list).await;
-    let uri = format!("/harvest-records/{}", saved["id"].as_str().unwrap());
-    let (status, cleared) = farm
-        .api
-        .owner(Method::PATCH, &uri, Some(json!({ "ticket": null })))
-        .await;
-    let (reader, _) = farm
-        .api
-        .call(
-            As::Member(&["field_harvest:read"]),
-            Method::GET,
-            &list,
-            None,
-        )
-        .await;
-
-    assert_eq!(
-        offered,
-        json!([{
-            "grain_merchant_id": merchant.company_id,
-            "grain_merchant_name": "Cerealista Boa Safra",
-            "access": "ok",
-            "tickets": [{
-                "id": id,
-                "code": "4521",
-                "product_name": "Soja",
-                "weighed_on": "2026-03-10",
-                "net_grams": 30_000_000,
-                "final_grams": 29_000_000,
-                "used": false,
-                "uses": [],
-            }],
-            "more": false,
-        }])
-    );
-    assert_eq!(
-        saved["ticket"],
-        json!({
-            "grain_merchant_id": merchant.company_id,
-            "grain_merchant_name": "Cerealista Boa Safra",
-            "code": "4521",
-            "weighed_on": "2026-03-10",
-            "net_grams": 30_000_000,
-            "final_grams": 29_000_000,
-            "state": "same",
-        }),
-        "the ticket's id is only in the list it is chosen from"
-    );
-    assert_eq!(used[0]["tickets"][0]["used"], true);
-    let uses = &used[0]["tickets"][0]["uses"];
-    assert_eq!(uses[0]["harvest_record_id"], saved["id"]);
-    assert_eq!(uses[0]["net_grams"], 30_000_000);
-    assert_eq!(uses[0]["field_name"], saved["field_name"]);
-    assert_eq!(status, StatusCode::OK, "{cleared}");
-    assert_eq!(cleared["data"]["ticket"], Value::Null);
-    assert_eq!(cleared["data"]["ticket_code"], "4521");
-    assert_eq!(reader, StatusCode::FORBIDDEN);
 }

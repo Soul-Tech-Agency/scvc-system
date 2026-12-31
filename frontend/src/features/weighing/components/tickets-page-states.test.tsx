@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SEARCH_DEBOUNCE_MS } from "@/components/shared/search-input";
 import { notify } from "@/lib/notify";
-import { aProduct, aScaleReviewSummary, errorBody, aPartnerDetail, aPartnerListItem } from "@/test/factories";
+import { aProduct, errorBody, aPartnerDetail, aPartnerListItem } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -25,7 +25,6 @@ import {
   anOwnExitTicket,
 } from "../test/factories";
 import {
-  confirmUndo,
   lastQuery,
   renderPage,
   serveParticipantAliases,
@@ -73,14 +72,15 @@ describe("TicketsPage states", () => {
   afterEach(() => vi.useRealTimers());
 
   describe("the attention strip", () => {
-    it("says one possible duplicate in the singular", async () => {
-      serveTickets(() => [posted], { duplicates: 1 });
+    it("says one ticket in the singular, for both kinds", async () => {
+      serveTickets(() => [posted], { awaiting: 1, rejected: 1 });
       renderPage(<TicketsPage />);
 
-      expect(await screen.findByText("1 ticket pode ser duplicado. Confira antes de lançar.")).toBeInTheDocument();
+      expect(await screen.findByText("1 ticket aguarda vínculo e ainda não entrou no estoque.")).toBeInTheDocument();
+      expect(screen.getByText("1 ticket foi recusado pelo estoque.")).toBeInTheDocument();
     });
 
-    it("is not drawn when no ticket waits as a possible duplicate", async () => {
+    it("is not drawn when both counts are zero", async () => {
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />);
 
@@ -88,22 +88,29 @@ describe("TicketsPage states", () => {
       expect(screen.queryByText("Tickets que precisam de você")).not.toBeInTheDocument();
     });
 
-    it("sets the situation and every period with its button, and hides once filtered to it", async () => {
-      const served = serveTickets(() => [posted], { duplicates: 3 });
+    it("sets the rejected situation and every period with the button of the rejected line", async () => {
+      const served = serveTickets(() => [rejected], { awaiting: 2, rejected: 3 });
       const spy = urlUpdates();
       renderPage(<TicketsPage />, { onUrlUpdate: spy });
 
-      const line = (await screen.findByText("3 tickets podem ser duplicados. Confira antes de lançar.")).closest("li");
+      const line = (await screen.findByText("3 tickets foram recusados pelo estoque.")).closest("li");
       await userEvent.click(within(line as HTMLElement).getByRole("button", { name: "Ver tickets" }));
 
-      await waitFor(() => expect(lastQuery(served).get("possible_duplicate")).toBe("true"));
+      await waitFor(() => expect(lastQuery(served).get("stock_status")).toBe("rejected"));
       expect(lastQuery(served).get("from")).toBeNull();
-      expect(lastUrl(spy).get("situacao")).toBe("conferir_duplicado");
+      expect(lastUrl(spy).get("situacao")).toBe("rejected");
       expect(lastUrl(spy).get("periodo")).toBe("todos");
-      expect(screen.queryByText("Tickets que precisam de você")).not.toBeInTheDocument();
     });
 
-    it("counts the whole company, and only the possible duplicates: the bell has the others", async () => {
+    it("hides the line of the situation the list is already filtered to, and keeps the other", async () => {
+      serveTickets(() => [rejected], { awaiting: 2, rejected: 3 });
+      renderPage(<TicketsPage />, { searchParams: "?situacao=rejected&periodo=todos" });
+
+      expect(await screen.findByText("2 tickets aguardam vínculo e ainda não entraram no estoque.")).toBeInTheDocument();
+      expect(screen.queryByText("3 tickets foram recusados pelo estoque.")).not.toBeInTheDocument();
+    });
+
+    it("counts the whole company: no period, no filter, one ticket per page", async () => {
       const seen: URLSearchParams[] = [];
       server.use(
         http.get("/tickets", ({ request, response }) => {
@@ -117,11 +124,33 @@ describe("TicketsPage states", () => {
       );
       renderPage(<TicketsPage />, { searchParams: "?sentido=outbound&busca=ABC&periodo=todos" });
 
-      await screen.findByText("4 tickets podem ser duplicados. Confira antes de lançar.");
-      expect(seen.map((query) => query.toString())).toEqual(["possible_duplicate=true&per_page=1"]);
+      await screen.findByText("4 tickets aguardam vínculo e ainda não entraram no estoque.");
+      expect(
+        seen.map((query) => [query.get("stock_status"), query.get("possible_duplicate")].join(" ").trim()).sort(),
+      ).toEqual(["awaiting_links", "rejected false", "true"]);
+      for (const query of seen) {
+        expect(query.get("direction")).toBeNull();
+        expect(query.get("search")).toBeNull();
+        expect(query.get("from")).toBeNull();
+      }
     });
 
-    it("keeps the table in its skeleton until the count arrives", async () => {
+    it("sends to the participants codes, or to the products when only those are readable, and hides the link without both", async () => {
+      serveTickets(() => [posted], { awaiting: 2 });
+      const first = renderPage(<TicketsPage />, { membership: restrictedTo("ticket:read", "product_alias:read") });
+      expect(await screen.findByRole("link", { name: "Vincular códigos" })).toHaveAttribute(
+        "href",
+        "/balanca/codigos/produtos",
+      );
+      first.unmount();
+
+      serveTickets(() => [posted], { awaiting: 2 });
+      renderPage(<TicketsPage />, { membership: restrictedTo("ticket:read") });
+      await screen.findByText("2 tickets aguardam vínculo e ainda não entraram no estoque.");
+      expect(screen.queryByRole("link", { name: "Vincular códigos" })).not.toBeInTheDocument();
+    });
+
+    it("keeps the table in its skeleton until the counts arrive", async () => {
       server.use(
         http.get("/tickets", async ({ request, response }) => {
           const query = new URL(request.url).searchParams;
@@ -248,7 +277,7 @@ describe("TicketsPage states", () => {
       expect(screen.getByRole("combobox", { name: "Correção: Todos" })).toBeInTheDocument();
     });
 
-    it("offers the eleven situations in the words of the spec", async () => {
+    it("offers the nine situations in the words of the spec", async () => {
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />);
 
@@ -265,8 +294,6 @@ describe("TicketsPage states", () => {
         "Lançamento desfeito",
         "Conferir duplicado",
         "Não lançado",
-        "Esperando aprovação",
-        "Recusado na aprovação",
       ]);
     });
 
@@ -640,19 +667,14 @@ describe("TicketsPage states", () => {
       expect(within(outside).getByRole("menuitem", { name: "Remover" })).not.toHaveAttribute("aria-disabled", "true");
     });
 
-    it("undoes a launch from the row, toasts, and reads the list, the count, and the summary of the bell again", async () => {
+    it("undoes a launch from the row, toasts, and reads the list and the counts again", async () => {
       let counts = 0;
       let lists = 0;
-      let summaries = 0;
       const success = vi.spyOn(notify, "success");
       server.use(
-        http.get("/scale-reviews/summary", ({ response }) => {
-          summaries += 1;
-          return response(200).json({ data: aScaleReviewSummary() });
-        }),
         http.get("/tickets", ({ request, response }) => {
           const query = new URL(request.url).searchParams;
-          if (query.get("possible_duplicate") === "true") {
+          if (query.get("per_page") === "1") {
             counts += 1;
             return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } });
           }
@@ -667,13 +689,12 @@ describe("TicketsPage states", () => {
 
       await userEvent.click(within(await openMenu("48213")).getByRole("menuitem", { name: "Desfazer lançamento" }));
       const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
-      const before = { counts, lists, summaries };
-      await confirmUndo(dialog);
+      const before = { counts, lists };
+      await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
 
       await waitFor(() => expect(success).toHaveBeenCalledWith("Desfazendo o lançamento no estoque."));
       await waitFor(() => expect(lists).toBeGreaterThan(before.lists));
       await waitFor(() => expect(counts).toBeGreaterThan(before.counts));
-      await waitFor(() => expect(summaries).toBeGreaterThan(before.summaries));
     });
 
     it("relaunches from the row and toasts what the stock answered", async () => {
@@ -707,49 +728,10 @@ describe("TicketsPage states", () => {
       expect(dialog).toHaveTextContent(
         "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita.",
       );
-      await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Pesagem repetida");
       await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
       await waitFor(() => expect(success).toHaveBeenCalledWith("Ticket removido."));
       await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Tickets" })).toHaveFocus());
-    });
-
-    it("asks for the reason before removing and sends it", async () => {
-      serveTickets(() => [skipped]);
-      const bodies: unknown[] = [];
-      server.use(
-        http.delete("/tickets/{id}", async ({ request, response }) => {
-          bodies.push(await request.json());
-          return response(200).json({ data: skipped });
-        }),
-      );
-      renderPage(<TicketsPage />);
-
-      await userEvent.click(within(await openMenu("48302")).getByRole("menuitem", { name: "Remover" }));
-      const dialog = await screen.findByRole("alertdialog", { name: "Remover o ticket 48302?" });
-      await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
-      expect(await within(dialog).findByText("Informe o motivo.")).toBeInTheDocument();
-      expect(bodies).toEqual([]);
-
-      await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Pesagem repetida");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
-      await waitFor(() => expect(bodies).toEqual([{ reason: "Pesagem repetida" }]));
-    });
-
-    it("shows only the removed tickets with who, when and why, and only the history to open", async () => {
-      const served = serveTickets(() => [
-        {
-          ...skipped,
-          deleted_at: "2026-12-29T13:00:00Z",
-          removal: { reason: "Pesagem repetida", user_id: "u1", user_name: "Ana Souza" },
-        },
-      ]);
-      renderPage(<TicketsPage />, { searchParams: "?removidos=true" });
-
-      expect(await screen.findByText(/^Removido por Ana Souza em .*Motivo: Pesagem repetida$/)).toBeInTheDocument();
-      expect(lastQuery(served).get("removed")).toBe("true");
-      expect(screen.queryByRole("link", { name: "48302" })).not.toBeInTheDocument();
-      expect(texts(await openMenu("48302"))).toEqual(["Ver histórico"]);
     });
 
     it("shows the API's message inside the removal dialog when the ticket entered the stock", async () => {
@@ -765,7 +747,6 @@ describe("TicketsPage states", () => {
 
       await userEvent.click(within(await openMenu("48302")).getByRole("menuitem", { name: "Remover" }));
       const dialog = await screen.findByRole("alertdialog");
-      await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Pesagem repetida");
       await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
       expect(
@@ -841,12 +822,10 @@ describe("TicketsPage states", () => {
     });
 
     it.each([
-      ["conferir_duplicado", { possible_duplicate: "true", awaiting_month: null, do_not_post: null, stock_status: null, manual_approval: null }],
-      ["nao_lancado", { possible_duplicate: null, awaiting_month: null, do_not_post: "true", stock_status: null, manual_approval: null }],
-      ["esperando_aprovacao", { possible_duplicate: null, awaiting_month: null, do_not_post: null, stock_status: null, manual_approval: "waiting" }],
-      ["aprovacao_recusada", { possible_duplicate: null, awaiting_month: null, do_not_post: null, stock_status: null, manual_approval: "refused" }],
-      ["rejected", { possible_duplicate: "false", awaiting_month: "false", do_not_post: null, stock_status: "rejected", manual_approval: "none" }],
-      ["skipped", { possible_duplicate: null, awaiting_month: null, do_not_post: "false", stock_status: "skipped", manual_approval: null }],
+      ["conferir_duplicado", { possible_duplicate: "true", do_not_post: null, stock_status: null }],
+      ["nao_lancado", { possible_duplicate: null, do_not_post: "true", stock_status: null }],
+      ["rejected", { possible_duplicate: "false", do_not_post: null, stock_status: "rejected" }],
+      ["skipped", { possible_duplicate: null, do_not_post: "false", stock_status: "skipped" }],
     ])("sends the filter of %s", async (situacao, expected) => {
       const served = serveTickets(() => [undone]);
       renderPage(<TicketsPage />, { searchParams: `?situacao=${situacao}&periodo=todos` });
@@ -855,10 +834,8 @@ describe("TicketsPage states", () => {
       const query = lastQuery(served);
       expect({
         possible_duplicate: query.get("possible_duplicate"),
-        awaiting_month: query.get("awaiting_month"),
         do_not_post: query.get("do_not_post"),
         stock_status: query.get("stock_status"),
-        manual_approval: query.get("manual_approval"),
       }).toEqual(expected);
     });
 
@@ -947,7 +924,6 @@ describe("TicketsPage states", () => {
       await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
 
       await waitFor(() => expect(lastQuery(served).get("stock_status")).toBe("rejected"));
-      expect(lastQuery(served).get("possible_duplicate")).toBe("false");
       expect(screen.getByRole("button", { name: "Filtros (1)" })).toBeInTheDocument();
     });
 

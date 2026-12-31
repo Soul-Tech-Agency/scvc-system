@@ -44,11 +44,10 @@ import {
 import { closedCount, isLastOpenAccount, openRequired, requiredAccounts } from "../lib/months";
 import { closeReason } from "../lib/reconciliation";
 import { PERIOD_CLOSE_PATH, closeMonthPath, invoicePath, monthTransactionsPath, reconciliationPath } from "../lib/paths";
-import { MONTH_TEXTS, formatShortInstant, historyText, lockLines } from "../lib/texts";
+import { LOCK_LINES, MONTH_TEXTS, formatShortInstant, historyText } from "../lib/texts";
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseMonthDialog } from "./close-month-dialog";
 import { CloseSettingsDialog } from "./close-settings-dialog";
-import { FunruralRecompute } from "./funrural-recompute";
 import { MissingAccounts } from "./missing-accounts";
 import { PERIOD_CLOSE_READ } from "./months-page";
 import { AccountStateBadge, ChangedMark, MonthStateBadge, NoStatementBadge, NotRequiredBadge } from "./period-badges";
@@ -153,32 +152,11 @@ function AccountAction({
       </Button>
     ) : null;
 
-  const uploadLabel = row.statement ? MONTH_TEXTS.replaceStatement : MONTH_TEXTS.sendStatement;
-  const uploadButton = canUpload ? (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      className={buttonClass}
-      aria-label={MONTH_TEXTS.rowAction(uploadLabel, name, month)}
-      onClick={() => onOpen({ kind: "upload", row })}
-    >
-      {uploadLabel}
-    </Button>
-  ) : null;
-
   if (row.state === "closed") return pageLink(MONTH_TEXTS.view);
   if (row.statement_mode === "without_statement") return pageLink(MONTH_TEXTS.checkBalance);
 
   if (row.state === "reconciled" || (row.state === "reopened" && row.can_close?.ok === true)) {
-    if (!isOwner) {
-      return (
-        <span className="flex flex-col items-end gap-1 max-md:items-stretch">
-          <span className="text-sm text-muted-foreground">{MONTH_TEXTS.ownerCloses}</span>
-          {canOpenPage ? null : uploadButton}
-        </span>
-      );
-    }
+    if (!isOwner) return <span className="text-sm text-muted-foreground">{MONTH_TEXTS.ownerCloses}</span>;
     const check = row.can_close;
     const blocked = check !== null && !check.ok;
     const reason = blocked ? closeReason(check, { differences: 0, differenceCents: row.difference_cents }) : null;
@@ -234,8 +212,20 @@ function AccountAction({
     );
   }
 
-  if (canOpenPage && (row.statement || row.state === "reopened")) return pageLink(MONTH_TEXTS.reconcile);
-  return uploadButton;
+  if (row.statement || row.state === "reopened") return pageLink(MONTH_TEXTS.reconcile);
+  if (!canUpload) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className={buttonClass}
+      aria-label={MONTH_TEXTS.rowAction(MONTH_TEXTS.sendStatement, name, month)}
+      onClick={() => onOpen({ kind: "upload", row })}
+    >
+      {MONTH_TEXTS.sendStatement}
+    </Button>
+  );
 }
 
 function useRowActions(month: string, onOpen: (state: DialogState) => void) {
@@ -289,15 +279,15 @@ function MonthAction({ detail, onOpen }: { detail: MonthDetail; onOpen: (state: 
   );
 }
 
-function Notices({ detail }: { detail: MonthDetail }) {
+function Notices({ detail, withFunrural }: { detail: MonthDetail; withFunrural: boolean }) {
   const aboutToClose = detail.state !== "closed" && openRequired(detail).length === 1;
-  const showNotLocked = !detail.locks.stock && (detail.state === "closed" || aboutToClose);
+  const showStock = !detail.locks.stock && (detail.state === "closed" || aboutToClose);
   return (
     <div className="flex flex-col gap-3">
-      {showNotLocked ? (
+      {showStock ? (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{MONTH_TEXTS.stockNotLocked}</AlertDescription>
+          <AlertDescription>{MONTH_TEXTS.stockNotice}</AlertDescription>
         </Alert>
       ) : null}
       {detail.changed_after_close ? (
@@ -323,7 +313,7 @@ function Notices({ detail }: { detail: MonthDetail }) {
       {detail.state === "reopened" ? (
         <Alert variant="warning" role="status">
           <LockOpen aria-hidden="true" />
-          <AlertDescription>{MONTH_TEXTS.reopened(detail.locks.stock)}</AlertDescription>
+          <AlertDescription>{MONTH_TEXTS.reopened(withFunrural)}</AlertDescription>
         </Alert>
       ) : null}
     </div>
@@ -332,7 +322,9 @@ function Notices({ detail }: { detail: MonthDetail }) {
 
 function LocksList({ detail, withFunrural }: { detail: MonthDetail; withFunrural: boolean }) {
   const closed = detail.state === "closed";
-  const lines = lockLines(detail.locks.stock).filter((line) => !line.grainMerchantOnly || withFunrural);
+  const lines = LOCK_LINES.filter(
+    (line) => (!line.grainMerchantOnly || withFunrural) && (!line.stockOnly || detail.locks.stock),
+  );
   return (
     <section aria-labelledby="month-locks" className="flex flex-col gap-3">
       <h2 id="month-locks" className="text-lg font-semibold">
@@ -340,15 +332,14 @@ function LocksList({ detail, withFunrural }: { detail: MonthDetail; withFunrural
       </h2>
       <ul className="flex flex-col gap-2">
         {lines.map((line) => {
-          const locked = closed ? line.closed : null;
-          const Icon = locked ? Lock : LockOpen;
+          const Icon = closed ? Lock : LockOpen;
           return (
             <li key={line.key} className="flex items-start gap-2 text-sm">
               <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <span>
                 <span className="font-medium">{line.name}</span>
                 {" · "}
-                {locked ?? (line.closed ? `${MONTH_TEXTS.unlocked}: ${line.open}` : line.open)}
+                {closed ? line.closed : `${MONTH_TEXTS.unlocked}: ${line.open}`}
               </span>
             </li>
           );
@@ -401,7 +392,6 @@ function MonthSkeleton() {
 function MonthView({ month }: { month: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const isOwner = useIsOwner();
   const canOpenPage = useCanOpenReconciliation();
   const company = useActiveCompany();
   const withFunrural = company?.company.kind === "grain_merchant";
@@ -520,7 +510,7 @@ function MonthView({ month }: { month: string }) {
       <p className="sr-only" role="status" aria-live="polite">
         {status}
       </p>
-      <Notices detail={detail} />
+      <Notices detail={detail} withFunrural={withFunrural} />
       <section aria-labelledby="month-accounts" className="flex flex-col gap-3">
         <h2 id="month-accounts" className="text-lg font-semibold">
           {MONTH_TEXTS.accounts}
@@ -563,9 +553,6 @@ function MonthView({ month }: { month: string }) {
           )}
         />
       </section>
-      {isOwner && withFunrural && detail.state !== "closed" ? (
-        <FunruralRecompute key={month} month={month} reopened={detail.state === "reopened"} />
-      ) : null}
       <LocksList detail={detail} withFunrural={withFunrural} />
       <History detail={detail} />
 
@@ -596,6 +583,7 @@ function MonthView({ month }: { month: string }) {
           mode={statementModeOf(target.statement_mode)}
           balanceCents={target.balances.system_cents}
           isLastAccount={isLastOpenAccount(detail, target.account.id)}
+          withFunrural={withFunrural}
           stockLocked={detail.locks.stock}
           onClosed={() => afterWrite(MONTH_TEXTS.accountClosedStatus(target.account.name))}
           onRefresh={refresh}
@@ -612,8 +600,8 @@ function MonthView({ month }: { month: string }) {
           closedAt={target.close?.closed_at ?? null}
           closedByName={target.close?.closed_by_name ?? null}
           preview={target.reopen_preview}
-          stockLocked={detail.locks.stock}
           ownerCount={detail.owner_count}
+          withFunrural={withFunrural}
           onReopened={() => afterWrite("")}
           onRefresh={refresh}
           onCloseAutoFocus={onCloseAutoFocus}
@@ -640,6 +628,7 @@ function MonthView({ month }: { month: string }) {
           open={open}
           onOpenChange={setOpen}
           month={month}
+          withFunrural={withFunrural}
           stockLocked={detail.locks.stock}
           onClosed={() => afterWrite(MONTH_TEXTS.monthClosedStatus)}
           onRefresh={refresh}
@@ -652,6 +641,8 @@ function MonthView({ month }: { month: string }) {
           onOpenChange={setOpen}
           month={month}
           closedAt={detail.closed_at}
+          ownerCount={detail.owner_count}
+          withFunrural={withFunrural}
           stockLocked={detail.locks.stock}
           onReopened={() => afterWrite("")}
           onRefresh={refresh}

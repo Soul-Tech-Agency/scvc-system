@@ -35,7 +35,6 @@ export type DocumentLink = {
   title_id: string | null;
   settlement_id: string | null;
   settlement_reversed: boolean;
-  proves_refund?: boolean;
   linked_by?: PersonRef | null;
   linked_at?: string;
   label?: string | null;
@@ -75,7 +74,6 @@ export type CardBillPaymentLink = { id: string; card_bill_payment_id: string; re
 export type FinanceDocument = {
   id: string;
   type: DocumentType;
-  refund?: boolean;
   file_name: string;
   original_name: string | null;
   captured_at: string | null;
@@ -166,7 +164,6 @@ export type CreateDocumentInput = {
   confirmUnverifiedSignature?: boolean;
   linkExisting?: boolean;
   upgradeExisting?: boolean;
-  refund?: boolean;
   idempotencyKey: string;
 };
 

@@ -10,8 +10,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, Outcome, PERIOD_CLOSED, PRODUCT_NOT_FOUND,
-    movement_action, movement_registered, not_after_now, unavailable_code,
+    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, Outcome, PRODUCT_NOT_FOUND, movement_action,
+    movement_registered, not_after_now, unavailable_code,
 };
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
@@ -189,9 +189,6 @@ impl PostFieldApplicationStockUseCase {
                     .await
             }
             Registration::Overflow(..) => self.reject(actor, &request, INVALID, None).await,
-            Registration::PeriodClosed(_) => {
-                self.reject(actor, &request, PERIOD_CLOSED, None).await
-            }
             Registration::AlreadyProcessed => Ok(PostFieldApplicationStockResponse {
                 data: Outcome::Duplicate,
             }),

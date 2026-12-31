@@ -1,14 +1,12 @@
 pub mod get;
 pub mod list;
 
-use std::collections::HashMap;
-
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::brokerage::Brokerage;
-use crate::enterprise::entities::commission::{Commission, paid_shares, settled_of_live};
+use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -16,8 +14,6 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 pub struct CommissionView {
     pub commission: Commission,
     pub brokerage: Brokerage,
-    /// What is still to pay of it; `None` when it doesn't count in a payable.
-    pub open: Option<i64>,
 }
 
 pub async fn views(
@@ -52,30 +48,6 @@ pub async fn views(
             .push(TitleOrigin::Brokerage(brokerage.id()));
     }
     let labels = load_labels(repositories, ports, company_id, label_ids).await?;
-    let (all, marks) = if ids.is_empty() {
-        (Vec::new(), Vec::new())
-    } else {
-        (
-            repositories
-                .commissions
-                .of_brokerages(company_id, &ids)
-                .await?,
-            repositories
-                .commissions
-                .paid_marks(company_id, &ids)
-                .await?,
-        )
-    };
-    let settled: HashMap<Uuid, i64> = ids
-        .iter()
-        .filter_map(|id| {
-            let of_bill = all
-                .iter()
-                .filter(|commission| commission.brokerage_id() == *id);
-            Some((*id, settled_of_live(labels.title_of(*id)?, of_bill)))
-        })
-        .collect();
-    let paid = paid_shares(&all, &settled, &marks);
     let views = commissions
         .into_iter()
         .filter_map(|commission| {
@@ -83,14 +55,9 @@ pub async fn views(
                 .iter()
                 .find(|brokerage| brokerage.id() == commission.brokerage_id())?
                 .clone();
-            let open = commission
-                .status()
-                .counts()
-                .then(|| commission.counted() - paid.get(&commission.id()).copied().unwrap_or(0));
             Some(CommissionView {
                 commission,
                 brokerage,
-                open,
             })
         })
         .collect();
@@ -115,7 +82,7 @@ pub(crate) mod scenario {
         pub undated: Brokerage,
         pub contract: Contract,
         pub other_contract: Contract,
-        pub deliveries: Vec<Uuid>,
+        pub sales: Vec<Uuid>,
     }
 
     async fn deliver(kit: &Kit, contract: &Contract, occurred_at: &str) -> Uuid {
@@ -128,17 +95,11 @@ pub(crate) mod scenario {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
-                    due_on: None,
-                    version: None,
-                    confirm_end_allocations: None,
-                    confirm_over_contract: None,
                 },
             )
             .await
-            .unwrap()
-            .data
-            .whole_allocation_id()
-            .unwrap()
+            .unwrap();
+        sale.id()
     }
 
     pub async fn build(kit: &Kit) -> Scenario {
@@ -163,7 +124,7 @@ pub(crate) mod scenario {
         );
         let dated = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
         let undated = kit.brokerage(&other_contract, CommissionRate::PerSack(10), None);
-        let deliveries = vec![
+        let sales = vec![
             deliver(kit, &contract, "2026-03-10T15:00:00Z").await,
             deliver(kit, &contract, "2026-03-11T15:00:00Z").await,
             deliver(kit, &other_contract, "2026-04-02T15:00:00Z").await,
@@ -174,7 +135,7 @@ pub(crate) mod scenario {
             undated,
             contract,
             other_contract,
-            deliveries,
+            sales,
         }
     }
 }

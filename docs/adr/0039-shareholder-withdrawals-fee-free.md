@@ -5,8 +5,6 @@
 **Builds on:** ADR 0034 D15 (the service-contract waiver, #84 release A, built on `agent/wv1`, not on `main` yet); ADR 0019 (partner contracts; sócios are Settings `shareholder_ids`, table `finance.settings_shareholders`).
 **Amends:** ADR 0034 D15.1 (the sócio exemption comes first, Delta 15 there) and ADR 0019's context (a sócio's load is fee-free while the switch is on).
 
-> **Amended (user, 2026-12-29): there is no switch any more.** A shareholder's withdrawal has no fee by default, whatever `shareholder_withdrawals_fee_free` says. One withdrawal may still have a fee set or taken out by who has `withdrawal:update`, with the history in the audit (D3). The switch left the screen; its column, its API field and its export column stay with the stored values and decide nothing. Withdrawals registered before are unchanged, and who isn't a shareholder pays as before. Everywhere below, "the switch is on" reads as "always"; D4 and the switch's cases in D8 are history.
-
 ## Context
 
 Every exit from a producer's balance becomes a `Withdrawal` in `finance` (`application/usecases/movement/apply.rs`, `exit`, the `Some(producer_id)` branch): today on `main` it asks `service_contracts.waiving(...)`, else charges the Settings `drying_cleaning_fee_per_sack` and creates the receivable; with no Settings fee it stays `Pending` and is priced later by `settings/update.rs` (`withdrawals.pending`). On `agent/wv1` (D15) the same branch reads `waiver_balances`, calls `withdrawal.waive(&balances)` (allocations, `waived_quantity`) and charges only `charged_quantity`. The company's policy (user, 2026-12-01) is that its sócios pay no fee to take their own grain out.
@@ -17,7 +15,7 @@ Every exit from a producer's balance becomes a `Withdrawal` in `finance` (`appli
 
 - In `exit`, the producer branch, **once, when the withdrawal is created**, in the same transaction as today. The Settings read moves up, before the waiver:
   1. `settings = repositories.settings.get(company)`;
-  2. if `settings.exempts_shareholder(producer_id)` (`producer_id ∈ shareholder_ids`; the switch is no longer read, 2026-12-29): `withdrawal.exempt_as_shareholder()?`; **skip** `waiver_balances` (and with it D15.6's lock step 1: the withdrawal moves no remaining) and skip the fee; no title;
+  2. if `settings.exempts_shareholder(producer_id)` (switch on **and** `producer_id ∈ shareholder_ids`): `withdrawal.exempt_as_shareholder()?`; **skip** `waiver_balances` (and with it D15.6's lock step 1: the withdrawal moves no remaining) and skip the fee; no title;
   3. else exactly as D15 (waiver, then the fee on `charged_quantity`, or `Pending` without a Settings fee).
 - `exempt_as_shareholder()` (domain, `Withdrawal`): refuses an undone withdrawal (`check_chargeable`) and one already charged or waived (`withdrawal_waiver_written`, as `waive`); sets `fee_exemption = Some(FeeExemption::Shareholder)` and `charge_fee(0)`, so it is `Priced`, `fee_per_sack` 0, value 0, **also with no Settings fee** (Q-3: never `Pending`).
 - **Frozen at creation.** `fee_exemption` is written only by `exempt_as_shareholder` at creation and never changes afterwards; no use case reads Settings to revalue an existing withdrawal for this rule. A Settings change (the switch, `shareholder_ids`) recalculates nothing (AC-5). The Settings fee repricing (`settings/update.rs`) touches only `Pending` withdrawals, which an exempt one never is; a sócio's `Pending` withdrawal created before the switch was on is not exempt and is priced as today.
@@ -33,12 +31,12 @@ Every exit from a producer's balance becomes a `Withdrawal` in `finance` (`appli
 
 ### D3 A fee typed by hand (Q-5, AC-6, AC-7, AC-8)
 
-- `PATCH /withdrawals/{id}` with `fee_per_sack` is unchanged and allowed on an exempt withdrawal (`withdrawal:update`): `charge_fee(fee)` values the quantity his balance covered (it has no waived part; all of it when nothing says otherwise, [ADR 0034](0034-service-contracts.md) Delta 17) and creates, updates or (at 0) removes the receivable while it has no settlement, as today. `fee_exemption` stays `Shareholder` as history.
+- `PATCH /withdrawals/{id}` with `fee_per_sack` is unchanged and allowed on an exempt withdrawal (`withdrawal:update`): `charge_fee(fee)` values the whole quantity (it has no waived part) and creates, updates or (at 0) removes the receivable while it has no settlement, as today. `fee_exemption` stays `Shareholder` as history.
 - "Fee set by hand" is **derived**, not stored: `fee_exemption = shareholder` and `fee_per_sack > 0`. The screen shows AC-10's second text from it. No new column or field.
 - Audit as today: `finance.withdrawal.update`, before and after (both carry `fee_exemption`, D7), `subject_ids` the producer.
 - Cancel and reversal: unchanged; an exempt withdrawal without a manual fee has no title, so it ends `Canceled`/`Reverted` with nothing to remove (AC-7). Partner contract link (ADR 0019): unchanged, creates no title (AC-8).
 
-### D4 The switch `shareholder_withdrawals_fee_free` (Q-6, AC-0, AC-11): decides nothing since 2026-12-29
+### D4 The switch `shareholder_withdrawals_fee_free` (Q-6, AC-0, AC-11)
 
 - `finance.settings.shareholder_withdrawals_fee_free BOOLEAN NOT NULL DEFAULT false` (D6). The repository answers `false` for a company with no Settings row (as it defaults the other fields), so a new company starts off.
 - Entity `Settings`: the field, `set_shareholder_withdrawals_fee_free(bool)`, and `exempts_shareholder(partner_id) -> bool`.
@@ -86,7 +84,7 @@ After `20261202100400` (D15). `SET LOCAL lock_timeout = '5s'` at the top of each
 
 ### D8 Tests
 
-- **Domain (`withdrawal.rs`):** `exempt_as_shareholder` gives `Priced`, fee 0, value 0, the mark; refuses an undone, a charged or a waived withdrawal; `waive` refuses an exempt one; `charge_fee(150)` on an exempt one values the quantity his balance covered and keeps the mark; back to 0.
+- **Domain (`withdrawal.rs`):** `exempt_as_shareholder` gives `Priced`, fee 0, value 0, the mark; refuses an undone, a charged or a waived withdrawal; `waive` refuses an exempt one; `charge_fee(150)` on an exempt one values the whole quantity and keeps the mark; back to 0.
 - **Use case (`movement/apply.rs`, fakes):** AC-0 (switch off: a sócio pays; on: exempt; off again: pays); AC-1 (sócio, fee set: no title, mark, audit carries `fee_exemption`); AC-2 (not a sócio, switch on: the fee, as today); AC-3 (sócio, no Settings fee: `Priced` 0, not `Pending`); AC-4 (sócio who is a service client inside the window with remaining: no allocation, `waived_quantity` 0, the contract's remaining unchanged); AC-5 (added later: earlier withdrawal untouched; removed later: the next pays); a Settings fee set afterwards prices only non-exempt `Pending` ones.
 - **Use case (`withdrawal/update.rs`, `cancel.rs`):** AC-6 (manual fee creates the receivable, audit, mark kept; back to 0 removes it); AC-7 (cancel and reversal of an exempt one: nothing to remove, no leveling).
 - **Settings:** `GET`/`PATCH` the field, owner only (403 otherwise), `null` leaves it unchanged, a non-boolean 400, audit before and after, a company without a row answers `false`.

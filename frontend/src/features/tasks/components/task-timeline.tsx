@@ -26,7 +26,7 @@ import { HoldsPage } from "@/lib/page-hold";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useSaveComment, useTaskTimeline, type CommentChange, type TimelineEntry } from "../api/timeline";
-import { COMMENT_MAX, TASK_STATUS_LABELS, observationHref, taskHref } from "../lib/labels";
+import { LONG_TEXT_MAX, TASK_STATUS_LABELS, observationHref, taskHref } from "../lib/labels";
 import { personLabel } from "../lib/person-label";
 import { commentSchema, type CommentInput, type CommentValues } from "../schemas/comment-schema";
 import { ObservationSituationBadge } from "./task-badges";
@@ -99,7 +99,7 @@ function CommentForm({
               if (fieldRef) fieldRef.current = element;
             }}
             rows={3}
-            maxLength={COMMENT_MAX}
+            maxLength={LONG_TEXT_MAX}
             className="max-md:text-base"
           />
         )}

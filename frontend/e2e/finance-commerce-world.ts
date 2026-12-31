@@ -18,7 +18,6 @@ import {
   TITLE_ID,
   WITHDRAWAL_ID,
   aBoardPrice,
-  aCompanyWithdrawal,
   aContract,
   aContractLink,
   aFixation,
@@ -31,7 +30,7 @@ import {
   sacks,
   someSettings,
 } from "@/features/finance/test/factories";
-import { aCompany, aHarvest, aPartner, aProduct, aStockBalance, anInvoice, anInvoicePreview, errorBody, pageOf } from "@/test/factories";
+import { aCompany, aHarvest, aPartner, aProduct, aStockBalance, anInvoice, errorBody, pageOf } from "@/test/factories";
 
 import { waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForContent } from "./support/loading";
@@ -407,21 +406,6 @@ export function worldOf(d: Dataset) {
     status: "reverted",
   };
   const withdrawals = [pricedWithdrawal, pendingWithdrawal, settledWithdrawal, canceledWithdrawal, revertedWithdrawal];
-  const companyWithdrawals = [
-    aCompanyWithdrawal({ ...names, recipient_name: d.partner, reason: d.notes }),
-    aCompanyWithdrawal({
-      ...names,
-      id: id(40),
-      status: "waiting",
-      purpose: null,
-      reason: null,
-      recipient_id: null,
-      recipient_name: null,
-      answered_by_name: null,
-      answered_at: null,
-      cost: null,
-    }),
-  ];
 
   const link = aContractLink({
     ...names,
@@ -474,7 +458,6 @@ export function worldOf(d: Dataset) {
     settledWithdrawal,
     canceledWithdrawal,
     revertedWithdrawal,
-    companyWithdrawals,
     link,
   };
 }
@@ -540,21 +523,8 @@ export function baseHandlers(w: World, extra: Handlers = {}): Handlers {
     "GET /withdrawals/*": byId(w.withdrawals, w.pricedWithdrawal),
     "PATCH /withdrawals/*": () => ({ status: 200, body: { data: w.pricedWithdrawal } }),
     "POST /withdrawals/*/cancel": () => ({ status: 200, body: { data: w.canceledWithdrawal } }),
-    "GET /company-withdrawals": () => ({
-      status: 200,
-      body: {
-        data: w.companyWithdrawals,
-        meta: {
-          page: 1,
-          per_page: 20,
-          total: 2,
-          totals: { quantity: sacks(80), cost: 472_000, quantity_without_cost: sacks(40) },
-        },
-      },
-    }),
     "GET /finance/settings": () => ({ status: 200, body: { data: someSettings({ drying_cleaning_fee_per_sack: null }) } }),
     "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
-    "POST /invoices/issue/preview": () => ({ status: 200, body: { data: anInvoicePreview() } }),
     "GET /fiscal-profile": () => ({ status: 200, body: { data: aFiscalProfile({ environment: "homologation" }) } }),
     "GET /tickets/*": () => ({ status: 200, body: { data: aTicket() } }),
     "GET /movements/*": () => ({ status: 404, body: errorBody("not_found", "Registro não encontrado.") }),

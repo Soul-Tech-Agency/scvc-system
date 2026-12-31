@@ -234,10 +234,7 @@ impl Pg {
         RemoveIntercompanyPaymentUseCase::new(self.sharing.clone())
             .handle(
                 &self.member(&["settlement:delete", "shared_account:use"]),
-                RemoveIntercompanyPaymentRequest {
-                    id: payment_id,
-                    reason: "Lançada em duplicidade.".to_string(),
-                },
+                RemoveIntercompanyPaymentRequest { id: payment_id },
             )
             .await
             .unwrap();

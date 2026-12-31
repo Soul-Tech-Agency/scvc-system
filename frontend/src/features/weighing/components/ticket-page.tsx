@@ -1,6 +1,5 @@
 "use client";
 
-import { Printer } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
@@ -31,11 +30,9 @@ import {
   type Situation,
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { isGrainTicket, participantOf } from "../lib/ticket-view";
 import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { LinkAliasDialog, type LinkCode } from "./link-alias-dialog";
-import { TicketPrint } from "./ticket-print";
 import { DirectionBadge, SituationBadge, TicketMarks } from "./ticket-badges";
 import { TicketDialogs, thirdPartyLabel, type TicketDialog } from "./ticket-dialogs";
 import { HISTORY_ID, HistorySection } from "./change-history";
@@ -48,11 +45,7 @@ import {
   TransportSection,
   WeightsSection,
 } from "./ticket-sections";
-import type { RenderTieNote } from "./ticket-note";
-import { SingleDiscountNotice } from "./single-discount";
-import { WeightCheckNotice } from "./weight-check";
 import { TicketStatusBlock } from "./ticket-status-block";
-import { ManualApprovalDialog, type ManualDecision } from "./manual-approval";
 import { ManualTicketSection, manualCreatedLine } from "./manual-ticket-section";
 import { correctionsOf, sourceOf } from "../api/scale-changes";
 import { isHeldAtScale } from "../api/scale-removals";
@@ -67,7 +60,6 @@ import { ScaleRemovalMarks } from "./scale-removal-parts";
 import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: "Tickets", href: TICKETS_PATH }] as const;
-const REGISTER_PURCHASE = "Registrar compra";
 
 export function ticketTitle(ticket: Pick<Ticket, "scale_code">): string {
   return `Ticket ${ticket.scale_code}`;
@@ -76,17 +68,11 @@ export function ticketTitle(ticket: Pick<Ticket, "scale_code">): string {
 function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): MenuEntry[] {
   const canUpdate = useCan("ticket:update");
   const canDelete = useCan("ticket:delete");
-  const canRegisterPurchase = useCan("purchase:create");
   const canRegisterFreight = useCan("freight:create");
   const canSeeFreights = useCan("freight:read");
   const canSeeHistory = useCan("change_record:read");
   const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
   const held = isHeldAtScale(ticket) ? KEEP_FIRST : null;
-  const partnersGrain =
-    ticket.direction === "inbound" &&
-    !ticket.third_party &&
-    isGrainTicket(ticket) &&
-    !participantOf(ticket, "producer")?.own_stock;
   return [
     ...(canUpdate && !isManualTicket(ticket) && !ticket.do_not_post
       ? [
@@ -96,18 +82,6 @@ function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): M
             onSelect: () => open("third-party"),
             disabledReason: held ?? inStock,
           },
-        ]
-      : []),
-    ...(canRegisterPurchase && partnersGrain
-      ? [
-          ticket.stock_status === "posted"
-            ? { kind: "link" as const, label: REGISTER_PURCHASE, href: `/comercial/compras/nova?ticket=${ticket.id}` }
-            : {
-                kind: "action" as const,
-                label: REGISTER_PURCHASE,
-                onSelect: () => undefined,
-                disabledReason: "Disponível quando o ticket estiver no estoque.",
-              },
         ]
       : []),
     ...(canRegisterFreight
@@ -161,9 +135,8 @@ function CorrectedLine({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, renderTieNote }: {
+function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: {
   extra?: ReactNode;
-  renderTieNote?: RenderTieNote;
   ticket: Ticket;
   timedOut: boolean;
   refreshing: boolean;
@@ -181,7 +154,6 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, re
   const [decision, setDecision] = useState<DecisionMode | null>(null);
   const [lastDecision, setLastDecision] = useState<DecisionMode>("keep");
   const [reasonOpen, setReasonOpen] = useState(false);
-  const [approval, setApproval] = useState<ManualDecision | null>(null);
   const [undoingToMark, setUndoingToMark] = useState<"asked" | "answering" | null>(null);
   const title = ticketTitle(ticket);
   const held = isHeldAtScale(ticket);
@@ -248,9 +220,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, re
   const entries = useMoreActions(ticket, open);
 
   return (
-    <>
-    <TicketPrint ticket={ticket} />
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 print:hidden">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
       <DocumentTitle title={title} />
       <PageHeader
         title={title}
@@ -282,10 +252,6 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, re
                 <Link href={correctionHref(ticket.id)}>Corrigir</Link>
               </Button>
             ) : null}
-            <Button type="button" variant="outline" onClick={() => window.print()}>
-              <Printer aria-hidden="true" data-icon="inline-start" />
-              Imprimir
-            </Button>
             <ActionsMenu label="Mais ações" entries={entries} className="max-sm:size-11" />
           </div>
         }
@@ -307,19 +273,13 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, re
           onRevert: () => open("revert"),
           onDoNotPost: () => open(ticket.stock_status === "posted" ? "undo-to-mark" : "do-not-post"),
           onUndoMark: () => open("undo-mark"),
-          onDecide: (next) => {
-            remember();
-            setApproval(next);
-          },
           onRefresh,
         }}
       />
       {isManual && manual ? <ManualTicketSection ticket={ticket} manual={manual} /> : null}
-      <TicketFacts ticket={ticket} renderTieNote={renderTieNote} />
+      <TicketFacts ticket={ticket} />
       <TransportSection ticket={ticket} onLink={link} />
-      <WeightCheckNotice ticket={ticket} onRefresh={onRefresh} />
       <WeightsSection ticket={ticket} />
-      <SingleDiscountNotice ticket={ticket} onRefresh={onRefresh} />
       <DiscountsSection ticket={ticket} />
       <ParticipantsSection ticket={ticket} onLink={link} />
       <HistorySection key={ticket.id} ticket={ticket} />
@@ -334,20 +294,6 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, re
         onUndoneToMark={() => setUndoingToMark("asked")}
         onCloseAutoFocus={returnFocus}
       />
-      {manual?.approval ? (
-        <ManualApprovalDialog
-          ticket={ticket}
-          version={manual.approval.version}
-          decision={approval}
-          onClose={() => setApproval(null)}
-          onDecided={() => {
-            setUrgent(true);
-            onRefresh();
-          }}
-          onRefresh={onRefresh}
-          onCloseAutoFocus={returnFocus}
-        />
-      ) : null}
       {ticket.scale_removal ? (
         <>
           <ScaleRemovalDecisionDialog
@@ -383,17 +329,10 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, re
         />
       ) : null}
     </div>
-    </>
   );
 }
 
-type TicketPageProps = {
-  id: string;
-  renderExtra?: (ticket: Ticket) => ReactNode;
-  renderTieNote?: RenderTieNote;
-};
-
-function TicketDetail({ id, renderExtra, renderTieNote }: TicketPageProps) {
+function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
   const { ticket, timedOut, restart } = useWaitedTicket(id);
   const ticketError = usePageError(ticket);
   const [seen, setSeen] = useState<Situation | null>(null);
@@ -423,13 +362,7 @@ function TicketDetail({ id, renderExtra, renderTieNote }: TicketPageProps) {
     );
   }
   if (isForbidden(ticketError)) return <ForbiddenState />;
-  if (isNotFound(ticketError)) {
-    return (
-      <NotFoundState listName="tickets" listHref={TICKETS_PATH}>
-        <TextLink href={`${TICKETS_PATH}?removidos=true&periodo=todos`}>Ver tickets removidos</TextLink>
-      </NotFoundState>
-    );
-  }
+  if (isNotFound(ticketError)) return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
   if (!data) {
     return (
       <div className="mx-auto w-full max-w-3xl">
@@ -456,13 +389,12 @@ function TicketDetail({ id, renderExtra, renderTieNote }: TicketPageProps) {
         onRefresh={refresh}
         onGone={refresh}
         extra={renderExtra?.(data)}
-        renderTieNote={renderTieNote}
       />
     </>
   );
 }
 
-export function TicketPage(props: TicketPageProps) {
+export function TicketPage({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
   const canRead = useCan("ticket:read");
-  return canRead ? <TicketDetail {...props} /> : <ForbiddenState />;
+  return canRead ? <TicketDetail id={id} renderExtra={renderExtra} /> : <ForbiddenState />;
 }

@@ -74,7 +74,7 @@ pub struct IdPath {
     security(("session" = [])),
     responses(
         (status = 200, description = "The company's revenue codes (códigos de receita) by code", body = RevenueCodeListBody),
-        (status = 403, description = "Missing `payroll:read` and `payroll_guide:manage` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `payroll:read` (`forbidden`)", body = ErrorBody),
     )
 )]
 pub async fn list(
@@ -99,7 +99,7 @@ pub async fn list(
     request_body = RegisterRevenueCodeBody,
     responses(
         (status = 201, description = "The revenue code", body = RevenueCodeBody),
-        (status = 403, description = "Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 409, description = "The code exists (`revenue_code_exists`)", body = ErrorBody),
         (status = 422, description = "Invalid code, description or component (`invalid`)", body = ErrorBody),
     )

@@ -2,7 +2,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, account_json, check_closed_months, check_without_card, has_card};
+use super::{PERSONAL_FIELDS, account_json, check_without_card, has_card};
 use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::account_of_card;
@@ -10,7 +10,6 @@ use crate::application::usecases::{Repositories, rule};
 
 pub struct RemoveAccountRequest {
     pub id: Uuid,
-    pub confirm_closed_months: bool,
 }
 
 pub struct RemoveAccountResponse {
@@ -49,11 +48,6 @@ impl RemoveAccountUseCase {
             ));
         }
         check_without_card(&self.repositories, actor.company_id(), request.id, false).await?;
-        let confirmed = check_closed_months(
-            actor,
-            view.close.last_closed_month,
-            request.confirm_closed_months,
-        )?;
         let mut account = view.account.clone();
         account.remove();
 
@@ -63,7 +57,6 @@ impl RemoveAccountUseCase {
             .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
         changes.accounts.push(Stored::Changed(account.clone()));
-        changes.closed_months_confirmed = confirmed;
         if let Err(error) = self.repositories.unit_of_work.commit(changes).await {
             return Err(has_card(
                 &self.repositories,
@@ -98,10 +91,7 @@ mod tests {
         let view = RemoveAccountUseCase::new(kit.repositories.clone())
             .handle(
                 &kit.member(&["account:delete"]),
-                RemoveAccountRequest {
-                    id: account.id(),
-                    confirm_closed_months: false,
-                },
+                RemoveAccountRequest { id: account.id() },
             )
             .await
             .unwrap()
@@ -118,53 +108,13 @@ mod tests {
 
         assert!(matches!(
             RemoveAccountUseCase::new(kit.repositories.clone())
-                .handle(
-                    &kit.owner(),
-                    RemoveAccountRequest {
-                        id: account.id(),
-                        confirm_closed_months: false
-                    }
-                )
+                .handle(&kit.owner(), RemoveAccountRequest { id: account.id() })
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "account_has_balance",
                 ..
             }))
         ));
-    }
-
-    #[tokio::test]
-    async fn only_an_owner_who_confirms_removes_an_account_with_closed_months() {
-        let kit = Kit::new();
-        let account = kit.account("Caixa", 0);
-        let month = chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
-        kit.store
-            .close_period(account.company_id(), account.id(), month);
-        let remove = RemoveAccountUseCase::new(kit.repositories.clone());
-
-        for (actor, confirm_closed_months) in [
-            (kit.owner(), false),
-            (kit.member(&["account:delete"]), true),
-        ] {
-            let request = RemoveAccountRequest {
-                id: account.id(),
-                confirm_closed_months,
-            };
-            assert!(matches!(
-                remove.handle(&actor, request).await,
-                Err(UseCaseError::Domain(DomainError::Rule {
-                    code: "account_has_closed_months",
-                    ..
-                }))
-            ));
-        }
-        assert!(!kit.store.state().accounts[0].is_removed());
-
-        let request = RemoveAccountRequest {
-            id: account.id(),
-            confirm_closed_months: true,
-        };
-        assert!(remove.handle(&kit.owner(), request).await.is_ok());
     }
 
     #[tokio::test]
@@ -176,10 +126,7 @@ mod tests {
             RemoveAccountUseCase::new(kit.repositories.clone())
                 .handle(
                     &kit.member(&["account:update"]),
-                    RemoveAccountRequest {
-                        id: account.id(),
-                        confirm_closed_months: false
-                    }
+                    RemoveAccountRequest { id: account.id() }
                 )
                 .await,
             Err(UseCaseError::Forbidden("account:delete"))
@@ -192,13 +139,7 @@ mod tests {
         let account = kit.bank_account("Banco do Brasil", 0);
 
         RemoveAccountUseCase::new(kit.repositories.clone())
-            .handle(
-                &kit.owner(),
-                RemoveAccountRequest {
-                    id: account.id(),
-                    confirm_closed_months: false,
-                },
-            )
+            .handle(&kit.owner(), RemoveAccountRequest { id: account.id() })
             .await
             .unwrap();
 

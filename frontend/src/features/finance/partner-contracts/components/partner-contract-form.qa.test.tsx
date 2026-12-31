@@ -35,7 +35,7 @@ function serveSettings(shareholders: { partner_id: string; partner_name: string 
 function serveLookups() {
   servePartners([aPartner({ id: BUYER_ID, name: "Trading Y" }), aPartner({ id: SELLER_ID, name: "Magno" })]);
   serveProducts([aProduct({ id: PRODUCT_ID, name: "Soja" })]);
-  serveHarvests([aHarvest({ id: HARVEST_ID, name: "Soja 2025/26", ends_on: "2099-12-31" })]);
+  serveHarvests([aHarvest({ id: HARVEST_ID, name: "Soja 2025/26", ends_on: "2026-12-31" })]);
   serveSellerBalance(null);
   serveNextNumber("004/2026");
 }

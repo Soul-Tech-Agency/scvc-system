@@ -93,7 +93,6 @@ export type BoardPriceSelectProps = PickerAriaProps & {
   date: string | null;
   at?: BoardPriceMoment;
   time?: string;
-  latest?: boolean;
   value: string | null;
   onChange: (value: string | null, entry: BoardPrice | null) => void;
   postHref?: string;
@@ -107,10 +106,9 @@ export function BoardPriceSelect({
   id,
   productId,
   productName,
-  date: ownDate,
-  at: ownAt,
+  date,
+  at,
   time = "",
-  latest = false,
   value,
   onChange,
   postHref,
@@ -124,8 +122,6 @@ export function BoardPriceSelect({
   const canRead = useCan("board_price:read");
   const canPost = useCan("board_price:create");
   const [today] = useState(() => todayInBrasilia());
-  const date = latest ? today : ownDate;
-  const at = latest ? "latest" : ownAt;
   const [posting, setPosting] = useState(false);
   const [posted, setPosted] = useState<string | null>(null);
   const ready = canRead && productId !== null && date !== null;
@@ -243,7 +239,7 @@ export function BoardPriceSelect({
         aria-describedby={aria["aria-describedby"]}
         className={cn("text-sm tabular-nums", className)}
       >
-        {latest ? singleBoardPriceText(picked) : momentBoardPriceText(picked, date, time)}
+        {momentBoardPriceText(picked, date, time)}
       </p>
     );
   }

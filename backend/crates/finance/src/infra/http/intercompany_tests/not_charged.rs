@@ -2,13 +2,9 @@
 //! opens both sides together, only by an owner of both, and shows nothing else of the other one.
 use super::*;
 use crate::enterprise::value_objects::calendar::today;
-use crate::infra::http::intercompany_both_sides::BothSidesSwitch;
 use crate::infra::http::{
     NotChargedPreviewKey, intercompany_not_charged_router, with_owner_directory,
 };
-use axum::Extension;
-
-mod both_sides;
 
 const REASON: &str = "Despesa da outra companhia que não será cobrada.";
 const UNDO: &str = "Lançado na conta errada.";
@@ -32,27 +28,18 @@ impl World {
         let api = Api::new(pool).await;
         let (_, payment) = api.pay(1_000).await;
         let (receivable, _) = api.receivable_of(payment["id"].as_str().unwrap()).await;
-        let (pairs, titles) = Self::routers(&api, pool);
         Self {
-            pairs: pairs.layer(Extension(BothSidesSwitch(true))),
-            titles: titles.layer(Extension(BothSidesSwitch(true))),
+            pairs: intercompany_not_charged_router(
+                pool.clone(),
+                api.owners.clone(),
+                NotChargedPreviewKey::new(&[7u8; 32]).unwrap(),
+            ),
+            titles: with_owner_directory(api.finance.clone(), api.owners.clone()),
             payable: id(&payment["expense"]["payable_title_id"]),
             receivable,
             payment,
             api,
         }
-    }
-
-    /// The routes as the release serves them.
-    fn routers(api: &Api, pool: &PgPool) -> (Router, Router) {
-        (
-            intercompany_not_charged_router(
-                pool.clone(),
-                api.owners.clone(),
-                NotChargedPreviewKey::new(&[7u8; 32]).unwrap(),
-            ),
-            with_owner_directory(api.finance.clone(), api.owners.clone()),
-        )
     }
 
     async fn post(
@@ -514,7 +501,7 @@ async fn ac15_each_company_alone_can_t_undo_it(pool: PgPool) {
         let settlement = id(&title["settlements"][0]["id"]);
         let uri = format!("/settlements/{settlement}");
         for (method, body) in [
-            (Method::DELETE, reversal()),
+            (Method::DELETE, None),
             (Method::PATCH, Some(json!({ "amount": 50 }))),
         ] {
             let (status, refused) = api.finance(company_id, method, &uri, body).await;

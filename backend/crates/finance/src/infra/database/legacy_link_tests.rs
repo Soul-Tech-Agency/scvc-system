@@ -6,7 +6,6 @@ use uuid::Uuid;
 use super::commission_reversal_tests::{refused, rows, run};
 use super::company_data_repository::PgCompanyDataRepository;
 use super::export::export_company;
-use super::legacy_link::{LegacyLinking, legacy_link_report, link_legacy_money};
 use super::repositories as pg_repositories;
 use super::testing::{migrate, reapply_after, revert_after};
 use crate::application::usecases::company::purge::{
@@ -124,29 +123,6 @@ impl Sold {
             self.sale,
             literal(title),
             literal(commission)
-        )
-    }
-
-    /// Reverses the receivable and the commission for `code`.
-    fn reversed(&self, code: &str) -> String {
-        let offset = Uuid::now_v7();
-        format!(
-            "INSERT INTO finance.offsets
-               (id, company_id, amount, settled_on, created_at, purpose, reason, reason_code)
-             VALUES ('{offset}', '{0}', 1000, '2026-04-02', now(), 'reversal', 'Estorno', '{code}');
-             INSERT INTO finance.settlements
-               (id, company_id, title_id, installment_number, amount, interest, discount,
-                settled_on, created_at, kind, offset_id)
-             VALUES (gen_random_uuid(), '{0}', '{1}', 1, 1000, 0, 0, '2026-04-02', now(), 'offset',
-                     '{offset}');
-             UPDATE finance.installments SET settled = amount WHERE title_id = '{1}';
-             UPDATE finance.titles SET reversed_by_offset_id = '{offset}' WHERE id = '{1}';
-             INSERT INTO finance.commission_reversals
-               (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_at)
-             VALUES (gen_random_uuid(), '{0}', '{2}', 100, '{code}', 'Estorno', '2026-04-02',
-                     now());
-             UPDATE finance.commissions SET status = 'reversed' WHERE id = '{2}';",
-            self.company, self.title, self.commission
         )
     }
 
@@ -387,7 +363,28 @@ async fn the_view_reads_linked_money_marks_what_was_reversed_and_leaves_removed_
     .concat();
     run(&pool, removal).await.unwrap();
     assert_eq!(allocation_money(&pool).await, linked);
-    run(&pool, sold.reversed("sale_canceled")).await.unwrap();
+    let offset = Uuid::now_v7();
+    let reversal = format!(
+        "INSERT INTO finance.offsets
+           (id, company_id, amount, settled_on, created_at, purpose, reason, reason_code)
+         VALUES ('{offset}', '{0}', 1000, '2026-04-02', now(), 'reversal', 'Venda cancelada',
+                 'sale_canceled');
+         INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, amount, interest, discount,
+            settled_on, created_at, kind, offset_id)
+         VALUES (gen_random_uuid(), '{0}', '{1}', 1, 1000, 0, 0, '2026-04-02', now(), 'offset',
+                 '{offset}');
+         UPDATE finance.installments SET settled = amount WHERE title_id = '{1}';
+         UPDATE finance.titles SET reversed_by_offset_id = '{offset}' WHERE id = '{1}';
+         INSERT INTO finance.commission_reversals
+           (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_at)
+         VALUES (gen_random_uuid(), '{0}', '{2}', 100, 'sale_canceled', 'Venda cancelada',
+                 '2026-04-02', now());
+         UPDATE finance.commissions SET status = 'reversed' WHERE id = '{2}';",
+        sold.company, sold.title, sold.commission
+    );
+
+    run(&pool, reversal).await.unwrap();
 
     assert_eq!(
         allocation_money(&pool).await,
@@ -447,282 +444,4 @@ async fn the_export_carries_the_links_of_the_company_only(pool: PgPool) {
     ] {
         assert!(text.contains(&money), "{text}");
     }
-}
-
-/// The report's `resultado`, `motivo`, and `id` columns.
-async fn report(pool: &PgPool) -> Vec<(String, String, Uuid)> {
-    let bytes = legacy_link_report(pool).await.unwrap().csv().unwrap();
-    String::from_utf8(bytes)
-        .unwrap()
-        .lines()
-        .skip(1)
-        .map(|line| {
-            let fields: Vec<&str> = line.split(';').collect();
-            (
-                fields[0].to_string(),
-                fields[1].to_string(),
-                fields[8].parse().unwrap(),
-            )
-        })
-        .collect()
-}
-
-async fn assert_not_linked(pool: &PgPool, ids: &[Uuid], reason: &str) {
-    let rows = report(pool).await;
-    for id in ids {
-        let (result, why, _) = rows
-            .iter()
-            .find(|(_, _, row)| row == id)
-            .unwrap_or_else(|| panic!("not listed: {reason}"));
-        assert_eq!(result, "Não ligar", "{reason}");
-        assert!(why.contains(reason), "{why}: {reason}");
-    }
-}
-
-async fn linking(pool: &PgPool, approved: &str) -> LegacyLinking {
-    link_legacy_money(pool, approved, false)
-        .await
-        .unwrap()
-        .outcome
-}
-
-async fn code(pool: &PgPool) -> String {
-    legacy_link_report(pool).await.unwrap().code()
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_approved_list_is_linked_once_and_no_money_changes(pool: PgPool) {
-    migrate(&pool).await;
-    let sold = Sold::new(&pool, Uuid::now_v7(), SOLD).await;
-    let undone = Sold::new(&pool, Uuid::now_v7(), SOLD).await;
-    run(&pool, undone.reversed("ticket_reversed"))
-        .await
-        .unwrap();
-    let before = money(&pool).await;
-    let approved = code(&pool).await;
-    assert!(rows(&pool, "sale_allocation_legacy_links").await.is_empty());
-
-    assert_eq!(linking(&pool, &approved).await, LegacyLinking::Linked(4));
-    let links = rows(&pool, "sale_allocation_legacy_links").await;
-    assert_eq!(
-        linking(&pool, &approved).await,
-        LegacyLinking::NothingToLink
-    );
-
-    assert_eq!(rows(&pool, "sale_allocation_legacy_links").await, links);
-    assert_eq!(money(&pool).await, before);
-    let mut expected: Vec<Money> = Vec::new();
-    for (part, reversed) in [(&sold, false), (&undone, true)] {
-        expected.push((
-            part.company,
-            part.allocation,
-            Some(part.title),
-            None,
-            reversed,
-        ));
-        expected.push((
-            part.company,
-            part.allocation,
-            None,
-            Some(part.commission),
-            reversed,
-        ));
-    }
-    let mut read = allocation_money(&pool).await;
-    read.sort();
-    expected.sort();
-    assert_eq!(read, expected);
-    assert!(
-        report(&pool)
-            .await
-            .iter()
-            .all(|(result, _, _)| result == "Já ligada")
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn any_change_after_the_approval_links_nothing(pool: PgPool) {
-    migrate(&pool).await;
-    let company = Uuid::now_v7();
-    let sold = Sold::new(&pool, company, SOLD).await;
-    let paid = format!(
-        "UPDATE finance.installments SET settled = 400 WHERE title_id = '{}';",
-        sold.title
-    );
-    let unmatched = sold.receivable(Uuid::now_v7(), "sale", Uuid::now_v7());
-
-    for change in [paid, unmatched] {
-        let approved = code(&pool).await;
-        run(&pool, change).await.unwrap();
-        assert_eq!(linking(&pool, &approved).await, LegacyLinking::ListChanged);
-    }
-    let approved = code(&pool).await;
-    Sold::new(&pool, company, SOLD).await;
-    assert_eq!(linking(&pool, &approved).await, LegacyLinking::ListChanged);
-
-    assert!(rows(&pool, "sale_allocation_legacy_links").await.is_empty());
-}
-
-#[sqlx::test(migrations = false)]
-async fn two_runs_at_once_link_the_list_once(pool: PgPool) {
-    migrate(&pool).await;
-    Sold::new(&pool, Uuid::now_v7(), SOLD).await;
-    let approved = code(&pool).await;
-
-    let (first, second) = tokio::join!(linking(&pool, &approved), linking(&pool, &approved));
-
-    let runs = [first, second];
-    assert!(runs.contains(&LegacyLinking::Linked(2)), "{runs:?}");
-    assert!(runs.contains(&LegacyLinking::NothingToLink), "{runs:?}");
-    assert_eq!(rows(&pool, "sale_allocation_legacy_links").await.len(), 2);
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_rehearsal_does_everything_and_keeps_nothing(pool: PgPool) {
-    migrate(&pool).await;
-    Sold::new(&pool, Uuid::now_v7(), SOLD).await;
-    Sold::new(&pool, Uuid::now_v7(), SOLD / 2).await;
-    let report = legacy_link_report(&pool).await.unwrap();
-    assert_eq!(report.counts().into_values().collect::<Vec<_>>(), [2, 2]);
-
-    let rehearsal = link_legacy_money(&pool, &report.code(), true)
-        .await
-        .unwrap();
-
-    assert_eq!(rehearsal.outcome, LegacyLinking::Linked(2));
-    assert!(rows(&pool, "sale_allocation_legacy_links").await.is_empty());
-    assert_eq!(
-        linking(&pool, &report.code()).await,
-        LegacyLinking::Linked(2)
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_sale_being_written_makes_the_run_give_up_and_link_nothing(pool: PgPool) {
-    migrate(&pool).await;
-    Sold::new(&pool, Uuid::now_v7(), SOLD).await;
-    let approved = code(&pool).await;
-    let mut writing = pool.begin().await.unwrap();
-    sqlx::query("UPDATE finance.sales SET version = version + 1")
-        .execute(&mut *writing)
-        .await
-        .unwrap();
-
-    let refused = link_legacy_money(&pool, &approved, false).await;
-
-    assert!(refused.is_err());
-    writing.commit().await.unwrap();
-    assert!(rows(&pool, "sale_allocation_legacy_links").await.is_empty());
-}
-
-#[sqlx::test(migrations = false)]
-async fn what_belongs_to_no_current_part_is_listed_with_its_reason_and_never_linked(pool: PgPool) {
-    migrate(&pool).await;
-    let company = Uuid::now_v7();
-    let split = Sold::new(&pool, company, SOLD / 2).await;
-    let typed = Sold::new(&pool, company, SOLD).await;
-    let removed = Sold::new(&pool, company, SOLD).await;
-    let moved = Sold::new(&pool, company, SOLD).await;
-    let changed = Sold::new(&pool, company, SOLD).await;
-    let dropped = Sold::new(&pool, company, SOLD).await;
-    let (lost, waiting, void) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-    let contract = split.contract;
-    let bare = |sale: Uuid, status: &str| {
-        format!(
-            "INSERT INTO finance.sales
-               (id, company_id, movement_id, movement_kind, product_id, quantity, sold_on,
-                occurred_at, contract_id, status, created_at)
-             VALUES ('{sale}', '{company}', gen_random_uuid(), 'exit', gen_random_uuid(), {SOLD},
-                     '2026-03-20', now(), '{contract}', '{status}', now());
-             INSERT INTO finance.sale_allocations
-               (id, company_id, sale_id, contract_id, quantity, position, created_at)
-             VALUES (gen_random_uuid(), '{company}', '{sale}', '{contract}', {SOLD}, 1, now());"
-        )
-    };
-    let setup = [
-        changed.reversed("buyer_changed"),
-        changed.receivable(lost, "sale", Uuid::now_v7()),
-        format!(
-            "UPDATE finance.sale_allocations SET ended_at = now(), end_reason = 'replaced'
-             WHERE id = '{}';
-             UPDATE finance.sales SET contract_id = NULL WHERE id = '{}';
-             UPDATE finance.titles SET deleted_at = now() WHERE id = '{}';
-             UPDATE finance.commissions SET brokerage_id = '{}' WHERE id = '{}';
-             UPDATE finance.commissions SET status = 'canceled' WHERE id = '{}';",
-            typed.allocation,
-            typed.sale,
-            removed.title,
-            split.brokerage,
-            moved.commission,
-            dropped.commission,
-        ),
-        bare(waiting, "pending"),
-        bare(void, "canceled"),
-    ]
-    .concat();
-    run(&pool, setup).await.unwrap();
-
-    for (ids, reason) in [
-        (vec![split.title, split.commission], "está dividida"),
-        (vec![typed.title, typed.commission], "em nenhum contrato"),
-        (vec![removed.title], "foi excluída"),
-        (vec![moved.commission], "não está mais"),
-        (
-            vec![changed.title, changed.commission],
-            "por uma mudança na venda",
-        ),
-        (vec![lost], "não foi encontrada"),
-        (vec![waiting], "sem conta nem comissão"),
-        (vec![void], "venda foi cancelada"),
-        (vec![dropped.commission], "comissão foi cancelada"),
-    ] {
-        assert_not_linked(&pool, &ids, reason).await;
-    }
-    let approved = code(&pool).await;
-    assert_eq!(linking(&pool, &approved).await, LegacyLinking::Linked(3));
-    let mut linked: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT COALESCE(title_id, commission_id) FROM finance.sale_allocation_legacy_links",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    linked.sort();
-    let mut expected = [moved.title, dropped.title, removed.commission];
-    expected.sort();
-    assert_eq!(linked, expected);
-}
-
-#[sqlx::test(migrations = false)]
-async fn rows_that_contradict_each_other_are_listed_and_stop_every_link(pool: PgPool) {
-    migrate(&pool).await;
-    let company = Uuid::now_v7();
-    Sold::new(&pool, company, SOLD).await;
-    let doubled = Sold::new(&pool, company, SOLD).await;
-    let crossed = Sold::new(&pool, company, SOLD).await;
-    let setup = [
-        doubled.receivable(Uuid::now_v7(), "sale_allocation", doubled.allocation),
-        doubled.earn(Uuid::now_v7(), "sale_allocation", doubled.allocation),
-        format!(
-            "UPDATE finance.sales SET contract_id = NULL WHERE id = '{}';",
-            crossed.sale
-        ),
-    ]
-    .concat();
-    run(&pool, setup).await.unwrap();
-
-    assert_not_linked(
-        &pool,
-        &[doubled.title, doubled.commission],
-        "outra conta ou comissão ativa",
-    )
-    .await;
-    assert_not_linked(
-        &pool,
-        &[crossed.title, crossed.commission],
-        "não é o da parte inteira",
-    )
-    .await;
-    let approved = code(&pool).await;
-    assert_eq!(linking(&pool, &approved).await, LegacyLinking::Refused(4));
-    assert!(rows(&pool, "sale_allocation_legacy_links").await.is_empty());
 }

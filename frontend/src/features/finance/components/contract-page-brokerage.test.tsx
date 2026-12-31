@@ -168,17 +168,6 @@ describe("ContractPage, the standard", () => {
 });
 
 describe("ContractPage, the broker", () => {
-  it("reads Compensada when only an encontro de contas closed the broker's conta", async () => {
-    const brokerage = aBrokerage({ title_status: "settled", title_offset_only: true, title_encontro_amount: 9_575 });
-    serve(() => ({ ...brokered, brokerage }));
-    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-
-    await screen.findByRole("heading", { level: 2, name: "Corretor e comissão" });
-
-    expect(within(section("Corretor e comissão")).getByText("Compensada")).toBeInTheDocument();
-    expect(within(section("Corretor e comissão")).queryByText("Paga")).not.toBeInTheDocument();
-  });
-
   it("shows the broker, his commission, what was earned, and his conta", async () => {
     serve(() => brokered);
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
@@ -219,29 +208,8 @@ describe("ContractPage, the broker", () => {
     expect(plain(broker)).not.toContain("R$ 0,00");
     expect(within(broker).queryByRole("link", { name: "Ver as comissões deste contrato" })).not.toBeInTheDocument();
     expect(plain(broker)).toContain(
-      "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as cargas com data a partir de hoje.",
+      "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as entregas daqui em diante.",
     );
-  });
-
-  it.each([
-    [
-      true,
-      undefined,
-      "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda.",
-    ],
-    [
-      null,
-      restrictedTo("contract:read", "contract:update", "partner:read"),
-      "Você não vê os pagamentos do corretor. Se a comissão dele já tem pagamento, mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago, e a data não muda.",
-    ],
-  ])("says that a new amount changes the whole of a fixed commission (paid: %s)", async (paid, membership, text) => {
-    serve(() => ({
-      ...brokered,
-      brokerage: aBrokerage({ rate: { kind: "fixed", value: 100_000 }, title_has_settlements: paid }),
-    }));
-    renderPage(<ContractPage id={SALE_CONTRACT_ID} />, { membership });
-    expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(screen.queryByText(/a partir de hoje/)).not.toBeInTheDocument();
   });
 
   it("sets the broker's date in a dialog, which tells the conta it creates", async () => {
@@ -317,25 +285,6 @@ describe("ContractPage, the broker", () => {
     expect(links).toContain("Margem total após a comissãoR$ 2.450,00 no total");
     expect(links).toContain("Margem bruta por sacaR$ 5,00 / sc");
     expect(within(section("Ligações")).getByRole("link", { name: "011/2026 · Produtor A" })).toBeInTheDocument();
-  });
-
-  it("sends who can't reverse the broker's payment to who can, when removing the contract", async () => {
-    serve(() => brokered);
-    server.use(
-      http.delete("/contracts/{id}", ({ response }) =>
-        response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes.")),
-      ),
-    );
-    renderPage(<ContractPage id={SALE_CONTRACT_ID} />, { membership: restrictedTo("contract:read", "contract:delete") });
-    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
-    const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
-    expect(
-      await within(dialog).findByText(
-        "A conta a pagar do corretor já tem pagamento. Peça a quem pode estornar a baixa dela antes de remover o contrato.",
-      ),
-    ).toBeInTheDocument();
   });
 
   it("warns that the broker leaves with the contract and explains a paid conta", async () => {

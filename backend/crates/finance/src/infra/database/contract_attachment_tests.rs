@@ -423,7 +423,7 @@ async fn the_export_lists_every_attachment_and_hands_the_kept_files_with_it(pool
         .await
         .unwrap();
 
-    let (entries, more) = export_company_page(&pool, pg.kit.company_id, None, 1)
+    let (entries, more) = export_company_page(&pool, pg.kit.company_id, 1)
         .await
         .unwrap();
     RemoveContractAttachmentUseCase::new(pg.repositories.clone(), pg.kit.storage.clone())
@@ -436,7 +436,7 @@ async fn the_export_lists_every_attachment_and_hands_the_kept_files_with_it(pool
         )
         .await
         .unwrap();
-    let (after, _) = export_company_page(&pool, pg.kit.company_id, None, 2)
+    let (after, _) = export_company_page(&pool, pg.kit.company_id, 2)
         .await
         .unwrap();
     let other = export_company(&pool, Uuid::now_v7()).await.unwrap();
@@ -509,7 +509,7 @@ async fn two_numbers_that_read_the_same_in_a_path_are_told_apart(pool: PgPool) {
     pg.sent(slash.id(), pdf("a")).await;
     pg.sent(space.id(), pdf("b")).await;
 
-    let (files, _) = export_company_page(&pool, pg.kit.company_id, None, 1)
+    let (files, _) = export_company_page(&pool, pg.kit.company_id, 1)
         .await
         .unwrap();
 

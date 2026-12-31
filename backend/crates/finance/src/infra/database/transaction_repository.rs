@@ -16,8 +16,7 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 macro_rules! select_transactions {
     () => {
         "SELECT id, company_id, account_id, direction, amount, occurred_on, description, origin,
-                origin_id, category_id, planting_id, version, created_at, deleted_at,
-                reversal_reason
+                origin_id, category_id, planting_id, version, created_at, deleted_at
          FROM finance.transactions"
     };
 }
@@ -27,20 +26,16 @@ macro_rules! entries {
         "WITH ledger AS (
            SELECT t.id, t.company_id, t.account_id, t.direction, t.amount, t.occurred_on,
                   t.description, t.origin, t.origin_id, t.category_id, t.planting_id, t.version,
-                  t.created_at, t.deleted_at, t.reversal_reason
+                  t.created_at, t.deleted_at
            FROM finance.transactions t
-           WHERE t.company_id = $1
-             AND (t.deleted_at IS NULL OR ($9::boolean AND t.origin IN ('manual', 'transfer')))
+           WHERE t.company_id = $1 AND t.deleted_at IS NULL
              AND ($2::uuid IS NULL OR t.account_id = $2)
          ), entries AS (
            SELECT l.*, s.title_id,
-                  CASE WHEN pc.id IS NULL THEN COALESCE(l.category_id, ti.category_id) END
-                    AS effective_category_id,
-                  pc.id IS NOT NULL AS customer_credit,
+                  COALESCE(l.category_id, ti.category_id) AS effective_category_id,
                   other.account_id AS counterpart_account_id
            FROM ledger l
            LEFT JOIN finance.settlements s ON l.origin = 'settlement' AND s.id = l.origin_id
-           LEFT JOIN finance.partner_credits pc ON pc.settlement_id = s.id
            LEFT JOIN finance.titles ti ON ti.id = s.title_id
            LEFT JOIN finance.transactions other
              ON l.origin IN ('transfer', 'card_bill') AND other.origin IN ('transfer', 'card_bill')
@@ -77,7 +72,6 @@ pub(super) struct TransactionRow {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
-    reversal_reason: Option<String>,
 }
 
 impl TransactionRow {
@@ -96,7 +90,6 @@ impl TransactionRow {
             version: self.version,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
-            reversal_reason: self.reversal_reason,
         })
         .map_err(corrupt)
     }
@@ -110,7 +103,6 @@ struct EntryRow {
     title_id: Option<Uuid>,
     effective_category_id: Option<Uuid>,
     counterpart_account_id: Option<Uuid>,
-    customer_credit: bool,
 }
 
 impl EntryRow {
@@ -121,7 +113,6 @@ impl EntryRow {
             category_id: self.effective_category_id,
             title_id: self.title_id,
             counterpart_account_id: self.counterpart_account_id,
-            customer_credit: self.customer_credit,
         })
     }
 }
@@ -148,7 +139,7 @@ impl PgTransactionRepository {
             ", page AS (
                SELECT * FROM entries",
             filter_entries!(),
-            " ORDER BY occurred_on DESC, created_at DESC, id DESC LIMIT $10 OFFSET $11
+            " ORDER BY occurred_on DESC, created_at DESC, id DESC LIMIT $9 OFFSET $10
              ), starts AS MATERIALIZED (
                SELECT s.account_id, s.first_day, s.last_day,
                       a.opening_balance + COALESCE((
@@ -161,14 +152,13 @@ impl PgTransactionRepository {
                JOIN finance.accounts a ON a.id = s.account_id
              ), balances AS (
                SELECT t.id,
-                      (s.balance + SUM(CASE WHEN t.deleted_at IS NOT NULL THEN 0
-                                            WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                      (s.balance + SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
                          OVER (PARTITION BY t.account_id ORDER BY t.occurred_on, t.created_at, t.id))::bigint
                         AS balance_after
                FROM starts s
                JOIN finance.transactions t ON t.account_id = s.account_id
                 AND t.occurred_on BETWEEN s.first_day AND s.last_day
-               WHERE t.company_id = $1 AND (t.deleted_at IS NULL OR $9)
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL
              )
              SELECT page.*, balances.balance_after
              FROM page JOIN balances ON balances.id = page.id
@@ -183,7 +173,6 @@ impl PgTransactionRepository {
         .bind(filter.category_id)
         .bind(id)
         .bind(filter.planting_id)
-        .bind(filter.reversed)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -205,7 +194,6 @@ impl PgTransactionRepository {
         .bind(filter.category_id)
         .bind(id)
         .bind(filter.planting_id)
-        .bind(filter.reversed)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })

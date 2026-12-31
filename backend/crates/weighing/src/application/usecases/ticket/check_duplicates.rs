@@ -187,7 +187,7 @@ mod tests {
         let world = World::new();
         let removed = import_at(&world, "1", "2026-10-13T08:00:00-03:00").await;
         world.store.update_ticket(removed, |ticket| {
-            ticket.remove_for_test();
+            ticket.remove().unwrap();
         });
         import_at(&world, "2", "2026-10-13T09:00:00-03:00").await;
         let actor = owner(world.company_id);

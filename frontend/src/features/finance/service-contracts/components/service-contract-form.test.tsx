@@ -47,22 +47,6 @@ async function heading(name: string | RegExp) {
 }
 
 describe("ServiceContractNewPage", () => {
-  it("leaves the end of the period empty for a harvest that ended before it starts", async () => {
-    setup();
-    serveHarvests([
-      aHarvest({ id: HARVEST_ID, name: "Soja 2000/01", starts_on: "2000-09-01", ends_on: "2001-04-30" }),
-    ]);
-    const { queryClient } = renderPage(<ServiceContractNewPage />, { searchParams: PREFILL });
-    await heading("Serviços e preços");
-    await userEvent.click(screen.getByRole("checkbox", { name: "Limpeza" }));
-    await userEvent.click(screen.getByRole("radio", { name: "Por saca" }));
-    await userEvent.type(screen.getByRole("textbox", { name: /Preço da limpeza/ }), "150");
-    await next();
-    await heading("Período e pagamento");
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(screen.getByRole("textbox", { name: "Período, até" })).toHaveValue("");
-  });
-
   it("registers a contract with a typed price and never sends a trading field", async () => {
     const { bodies } = setup();
     const success = vi.spyOn(notify, "success").mockImplementation(() => undefined as never);
@@ -165,13 +149,13 @@ describe("ServiceContractNewPage", () => {
     await heading(/Estimativa e observações/);
     expect(
       screen.getByText(
-        /^Taxa de secagem e limpeza: as retiradas de Soja deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período \(\d{2}\/\d{2}\/\d{4}\)\. O que passar paga a taxa\.$/,
+        /^Taxa de retirada: as retiradas de Soja deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período \(\d{2}\/\d{2}\/\d{4}\)\. O que passar paga a taxa\.$/,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Isenta taxa de retirada" })).not.toBeInTheDocument();
     await next();
     await heading("Conferir");
-    const term = screen.getByText("Taxa de secagem e limpeza");
+    const term = screen.getByText("Taxa de retirada");
     expect(term.tagName).toBe("DT");
     expect(term.nextElementSibling?.tagName).toBe("DD");
     expect(term.nextElementSibling).toHaveTextContent(
@@ -202,16 +186,6 @@ describe("ServiceContractNewPage", () => {
 });
 
 describe("ServiceContractEditPage", () => {
-  it("sends who can't reverse a medição to who can, on what is locked", async () => {
-    serveServiceContract(aServiceContract());
-    serveLinks([aLink()]);
-    renderPage(<ServiceContractEditPage id={CONTRACT_ID} />, {
-      membership: restrictedTo("service_contract:read", "service_contract:update"),
-    });
-    const locked = "Já há medição confirmada. Peça a quem pode estornar as medições para mudar.";
-    expect((await screen.findAllByText(locked)).length).toBeGreaterThan(0);
-  });
-
   it("locks what a billed contract can no longer change and sends only the changes", async () => {
     serveServiceContract(aServiceContract());
     serveLinks([aLink()]);

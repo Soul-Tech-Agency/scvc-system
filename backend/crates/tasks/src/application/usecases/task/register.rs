@@ -134,7 +134,7 @@ impl RegisterTaskUseCase {
             title_text: &request.title,
             description: request.description.as_deref(),
             notes: request.notes.as_deref(),
-            area_id: Some(request.area_id),
+            area_id: request.area_id,
             sector_id: request.sector_id,
             requester_id,
             rules,
@@ -147,7 +147,7 @@ impl RegisterTaskUseCase {
         require_sector_of_area(
             &*self.lookups.sectors,
             company_id,
-            Some(request.area_id),
+            request.area_id,
             request.sector_id,
         )
         .await?;
@@ -170,9 +170,6 @@ impl RegisterTaskUseCase {
         )
         .await?;
 
-        let without_login =
-            responsibles::without_login(&self.lookups, company_id, task.responsibles(), today)
-                .await?;
         let id = task.id();
         let action = ActionPerformed::new(actor, "tasks.task.register", "task", id)
             .personal_fields(PERSONAL_FIELDS);
@@ -183,7 +180,6 @@ impl RegisterTaskUseCase {
                     action,
                     state: task_state,
                 }],
-                without_login,
                 attempt: attempt.map(|attempt| (attempt.clone(), id)),
                 ..Changes::default()
             })
@@ -446,7 +442,7 @@ mod tests {
                     .handle(
                         &world.owner(),
                         RegisterTaskRequest {
-                            description: Some("a".repeat(10_001)),
+                            description: Some("a".repeat(2_001)),
                             ..request(area.id(), vec![world.joao])
                         }
                     )
@@ -454,7 +450,7 @@ mod tests {
             ),
             (
                 "description",
-                "A descrição deve ter no máximo 10.000 caracteres.".to_string()
+                "A descrição deve ter no máximo 2.000 caracteres.".to_string()
             )
         );
         assert!(world.store.tasks().is_empty());

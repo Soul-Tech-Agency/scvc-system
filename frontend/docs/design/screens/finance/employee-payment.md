@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/pagamentos-a-funcionarios/{id}` · **Layout:** App · **Users:** the financial clerk (checks what was typed, cancels a mistake), the owner · **Permission to open:** owner or `employee_payment:read`; canceling needs `employee_payment:delete`; the links need `title:read` and `employee:read` · **Company kinds:** farm and grain merchant · Desktop first
 
-Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, Usecases: get, cancel, Routes, Errors), `backend/crates/finance/docs/titles-and-settlements.md` (Title, Settlement). Features: `docs/product/features/employee-pay.md` (AC-2a, AC-6, AC-7, AC-8), `docs/product/features/closed-month-payroll.md` (AC-6). Contract: the module's own, as documented; not in `openapi.json` yet (`finance_employee_payment_get`, `finance_employee_payment_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9, 7.1, 8, 9. Model: `input-purchase.md`.
+Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, Usecases: get, cancel, Routes, Errors), `backend/crates/finance/docs/titles-and-settlements.md` (Title, Settlement). Feature: `docs/product/features/employee-pay.md` (AC-2a, AC-6, AC-7, AC-8). Contract: the module's own, as documented; not in `openapi.json` yet (`finance_employee_payment_get`, `finance_employee_payment_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9, 7.1, 8, 9. Model: `input-purchase.md`.
 
 ## Purpose
 
@@ -85,14 +85,10 @@ The due date and the overdue mark come from the conta (`title_next_due_on`, `tit
 | Dias pagos (Diária only) | "4,5 dias" ("1 dia", "0,5 dia") | `days` |
 | Valor de um dia (Diária only) | `Money` per day, display only | derived |
 | Mês de referência | `mm/aaaa` | `reference_month` |
-| Salário bruto, the salary lines (each by its name, a discount as a negative), Vale | the automatic salary before the vales and what they took off, as a negative; only when something was deducted. The same two lines are on the conta a pagar (`title.md`), above "Total", for who has `employee_payment:read` | `gross_amount`, `amount` |
 | Valor | `Money` | `amount` |
-| Descontado do salário | on a vale that came off the salary | `deducted_amount` |
 | Categoria | the category's name | `category_id`, `category_name` |
 | Observações | the text, or "—" | `notes` |
 | Registrado em | `DateTime` (date only) | `created_at` |
-
-An alert above it: "Há vale deste mês não descontado: R$ 500,00." with the button "Descontar" (`POST /employee-payments/{id}/deduct-advances`, `employee_payment:create`), or, when the salary has a payment, the amount to settle by hand and no button. On a vale that passed the salary: "R$ 500,01 deste vale passaram do salário do mês e não foram descontados. Decida com o funcionário como acertar."
 
 ### A conta a pagar
 
@@ -102,13 +98,13 @@ Shown while the payment is Registered. The situation badge (6.9: Em aberto, Parc
 
 | The payment | Text | Action |
 |---|---|---|
-| Registered, the conta without baixa | "Se o valor, o tipo ou o mês estiverem errados, cancele o pagamento e registre de novo. Só o vencimento pode ser mudado direto na conta a pagar." Who can't cancel and register again sees "…peça a quem pode cancelar e registrar de novo." | "Cancelar pagamento" |
-| Registered, the conta with a baixa | the text above and an `Alert` (`warning`): "A conta a pagar tem baixa. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, estorne a baixa e cancele o pagamento." | the button stays available; the API refuses with `title_has_settlements` and the dialog says it |
+| Registered, the conta without baixa | "Se o valor, o tipo ou o mês estiverem errados, cancele o pagamento e registre de novo. Só o vencimento pode ser mudado direto na conta a pagar." | "Cancelar pagamento" |
+| Registered, the conta with a baixa | the text above and an `Alert` (`warning`): "A conta a pagar tem baixa. Estorne a baixa antes de cancelar o pagamento." | the button stays available; the API refuses with `title_has_settlements` and the dialog says it |
 | Canceled | "Nada a corrigir: este pagamento não vale." | none |
 
 ## Cancelar pagamento
 
-`simple` `ConfirmDialog`: title "Cancelar o pagamento de {tipo} de {nome}?" (for a Diária, "Cancelar as diárias de {mm/aaaa} de {nome}?"); text "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, se a conta já tem baixa, estorne a baixa e cancele o pagamento."; the dismiss button is "Voltar" and the confirm is "Cancelar pagamento" (`destructive`), so the two words are never side by side (6.5). Pending "Cancelando…". On success: toast "Pagamento cancelado.", and the page reads the payment again.
+`simple` `ConfirmDialog`: title "Cancelar o pagamento de {tipo} de {nome}?" (for a Diária, "Cancelar as diárias de {mm/aaaa} de {nome}?"); text "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se a conta já tem baixa, estorne a baixa antes."; the dismiss button is "Voltar" and the confirm is "Cancelar pagamento" (`destructive`), so the two words are never side by side (6.5). Pending "Cancelando…". On success: toast "Pagamento cancelado.", and the page reads the payment again.
 
 ## Actions
 
@@ -128,7 +124,6 @@ Shown while the payment is Registered. The situation badge (6.9: Em aberto, Parc
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | 422 `title_has_settlements` (canceling) | `Alert` destructive inside the dialog: the API's message, "A conta já tem baixas. Estorne as baixas antes."; the link "Ver a conta a pagar"; the dialog stays open and the confirm button becomes "Fechar" |
-| 422 `period_closed` (canceling a payment of a closed month, or whose unpaid conta is due in one) | the same `Alert` with the API's message, before any word about the baixa; for the owner, the link "Ir para o fechamento" to that month; the confirm button becomes "Fechar" |
 | 422 `invalid` on `status` (already canceled) | info toast "Esse pagamento já tinha sido cancelado."; the page reads the payment again |
 | 409 `conflict` | toast with the API's message; the page reads the payment again |
 | 403 | toast with the API's message |
@@ -150,7 +145,6 @@ Shown while the payment is Registered. The situation badge (6.9: Em aberto, Parc
 |---|---|
 | employee-pay AC-2a (a Diária shows its days and R$ 100,00 per day; the conta "Diárias 09/2026 (4,5 dias)") | the Diária rows and the title line |
 | AC-6 (canceling an unpaid payment: "Cancelado", its conta gone; one already paid: `title_has_settlements`) | "Cancelar pagamento" and its `Alert` |
-| closed-month-payroll AC-6 (a payment of a closed month isn't canceled) | the dialog's `Alert` |
 | AC-7 (the generated conta's total is fixed; the due date can be changed while unpaid) | "Como corrigir" |
 | AC-8 (without `:delete` no cancel; without `:read` no page) | the menu item is hidden; `ForbiddenState` |
 

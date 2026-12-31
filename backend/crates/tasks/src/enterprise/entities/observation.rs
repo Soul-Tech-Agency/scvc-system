@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn the_text_and_the_point_obey_their_limits() {
         let sector = Some(Uuid::now_v7());
-        let long = "t".repeat(10_001);
+        let long = "t".repeat(2_001);
         let at_the_limit = "t".repeat(2_000);
 
         assert_eq!(

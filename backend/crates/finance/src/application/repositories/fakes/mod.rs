@@ -6,7 +6,6 @@ pub mod card_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
-pub mod company_withdrawal_repository;
 pub mod competence_mover;
 pub mod competence_reader;
 pub mod contract_attachment_repository;
@@ -57,8 +56,6 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
-use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
-use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
@@ -71,18 +68,15 @@ use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
 use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
-use crate::enterprise::entities::partner_credit::{PartnerCredit, PartnerCreditMove};
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
-use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
-use crate::enterprise::entities::withholding_notice::WithholdingNotice;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,24 +86,12 @@ pub struct FakeClose {
     pub month: chrono::NaiveDate,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ContractMarks {
-    pub removed_by: Option<Uuid>,
-    pub removal_seen: bool,
-    pub over_seen: i64,
-    pub outside_seen: i64,
-}
-
 #[derive(Default)]
 pub struct State {
     /// ADR 0045: the live account closes.
     pub period_closes: Vec<FakeClose>,
     /// ADR 0045 R9.3: the live month closes, (company, 1st of the month).
     pub month_closes: Vec<(Uuid, chrono::NaiveDate)>,
-    pub title_authors: std::collections::HashMap<
-        Uuid,
-        crate::application::repositories::traits::title_repository::TitleAuthor,
-    >,
     pub accounts: Vec<Account>,
     pub cards: Vec<Card>,
     /// The marks of ADR 0053 D3, one by transaction.
@@ -121,42 +103,25 @@ pub struct State {
     pub categories: Vec<Category>,
     pub titles: Vec<Title>,
     pub settlements: Vec<Settlement>,
-    pub partner_credits: Vec<PartnerCredit>,
-    pub partner_credit_moves: Vec<PartnerCreditMove>,
-    pub contract_advances: Vec<crate::enterprise::entities::contract_advance::ContractAdvance>,
-    pub contract_advance_moves:
-        Vec<crate::enterprise::entities::contract_advance::ContractAdvanceMove>,
-    pub commission_marks: Vec<crate::enterprise::entities::commission::CommissionMark>,
     pub offsets: Vec<Offset>,
     pub board_prices: Vec<BoardPrice>,
     pub settings: Vec<Settings>,
     pub contracts: Vec<Contract>,
-    pub contract_marks: std::collections::HashMap<Uuid, ContractMarks>,
-    pub tolerance_percents: std::collections::HashMap<Uuid, i32>,
-    pub tolerances: std::collections::HashMap<
-        Uuid,
-        (crate::enterprise::entities::partner_contract::Stamp, i64),
-    >,
     pub contract_attachments: Vec<ContractAttachment>,
     pub fixations: Vec<Fixation>,
     pub links: Vec<ContractLink>,
     pub purchases: Vec<Purchase>,
     pub sales: Vec<Sale>,
     pub allocation_sales: std::collections::HashMap<Uuid, Uuid>,
-    pub company_withdrawals: Vec<CompanyWithdrawal>,
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
     pub employee_payments: Vec<EmployeePayment>,
-    pub repeating_salary_lines: Vec<RepeatingSalaryLines>,
     pub freights: Vec<Freight>,
     pub withholding_taxes: Vec<WithholdingTax>,
-    pub withholding_notices: Vec<WithholdingNotice>,
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholding>,
     pub brokerages: Vec<Brokerage>,
     pub commissions: Vec<Commission>,
-    pub commission_reversals: Vec<CommissionReversal>,
-    pub broker_debit_proposals: Vec<BrokerDebitProposal>,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<HarvestClosing>,
@@ -173,9 +138,6 @@ pub struct State {
     /// Service contracts another request commits just before the next commit that registers one
     /// (a race on the number).
     pub service_contract_race: Vec<crate::enterprise::entities::service_contract::ServiceContract>,
-    /// Purchases another person commits, one at each commit that buys a producer's grain, just
-    /// before it.
-    pub purchase_race: Vec<Purchase>,
     pub sharing_links: Vec<crate::enterprise::entities::sharing_link::SharingLink>,
     pub account_offers: Vec<crate::enterprise::entities::account_offer::AccountOffer>,
     pub intercompany_payments:
@@ -261,14 +223,6 @@ impl FakeFinance {
         self.titles()
             .into_iter()
             .filter(|title| !title.is_removed())
-            .collect()
-    }
-
-    /// Neither removed nor reversed.
-    pub fn active_titles(&self) -> Vec<Title> {
-        self.live_titles()
-            .into_iter()
-            .filter(|title| !title.is_reversed())
             .collect()
     }
 }

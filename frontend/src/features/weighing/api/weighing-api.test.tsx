@@ -11,7 +11,7 @@ import { createTestQueryClient } from "@/test/render";
 import { aParticipantAlias, aScale, aTicket, TICKET_ID } from "../test/factories";
 import { lastQuery, serveMembers, serveScales, serveTickets } from "../test/helpers";
 import { useUpdateParticipantAlias } from "./aliases";
-import { participantAliasKeys, scaleKeys, scaleReviewKeys, ticketKeys } from "./keys";
+import { participantAliasKeys, scaleKeys, ticketKeys } from "./keys";
 import { useEligibleResponsibles } from "./responsibles";
 import { useRemoveScale, useScales } from "./scales";
 import { useRevertTicket, useTicketCount, useTickets, useUpdateTicket } from "./tickets";
@@ -35,12 +35,12 @@ describe("weighing api", () => {
   });
 
   it("reads the tickets with the filters and a count by situation", async () => {
-    const served = serveTickets(() => [aTicket()], { duplicates: 4 });
+    const served = serveTickets(() => [aTicket()], { awaiting: 4 });
     const { Wrapper } = wrapper();
     const tickets = renderHook(() => useTickets({ page: 2, per_page: 20, stock_status: "posted" }), {
       wrapper: Wrapper,
     });
-    const count = renderHook(() => useTicketCount("conferir_duplicado"), { wrapper: Wrapper });
+    const count = renderHook(() => useTicketCount("awaiting_links"), { wrapper: Wrapper });
 
     await waitFor(() => expect(tickets.result.current.data?.data).toHaveLength(1));
     await waitFor(() => expect(count.result.current.data).toBe(4));
@@ -48,14 +48,13 @@ describe("weighing api", () => {
     expect(lastQuery(served).get("stock_status")).toBe("posted");
   });
 
-  it("keeps a corrected ticket and refreshes the lists, the count, and the summary", async () => {
+  it("keeps a corrected ticket and refreshes the lists and counts", async () => {
     server.use(
       http.patch("/tickets/{id}", ({ response }) => response(200).json({ data: aTicket({ corrected: true }) })),
     );
     const { Wrapper, queryClient } = wrapper();
     queryClient.setQueryData(ticketKeys.list({ page: 1 }), { data: [], meta: { page: 1, per_page: 20, total: 0 } });
-    queryClient.setQueryData(ticketKeys.count("conferir_duplicado"), 3);
-    queryClient.setQueryData(scaleReviewKeys.summary(), null);
+    queryClient.setQueryData(ticketKeys.count("rejected"), 3);
     const { result } = renderHook(() => useUpdateTicket(), { wrapper: Wrapper });
 
     await result.current.mutateAsync({ id: TICKET_ID, body: { reason: "Placa", tractor_plate: "AAA1A11" } });
@@ -63,26 +62,22 @@ describe("weighing api", () => {
     expect(queryClient.getQueryData<{ corrected: boolean }>(ticketKeys.detail(TICKET_ID))?.corrected).toBe(true);
     expect(queryClient.getQueryState(ticketKeys.detail(TICKET_ID))?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(ticketKeys.list({ page: 1 }))?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(ticketKeys.count("conferir_duplicado"))?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(scaleReviewKeys.summary())?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(ticketKeys.count("rejected"))?.isInvalidated).toBe(true);
   });
 
   it("asks the stock to undo a launch", async () => {
-    let body: unknown = null;
     server.use(
-      http.post("/tickets/{id}/revert", async ({ request, response }) => {
-        body = await request.json();
-        return response(200).json({ data: aTicket({ stock_status: "reversal_requested" }) });
-      }),
+      http.post("/tickets/{id}/revert", ({ response }) =>
+        response(200).json({ data: aTicket({ stock_status: "reversal_requested" }) }),
+      ),
     );
     const { Wrapper, queryClient } = wrapper();
     const { result } = renderHook(() => useRevertTicket(), { wrapper: Wrapper });
 
-    await result.current.mutateAsync({ id: TICKET_ID, reason: "Peso errado" });
+    await result.current.mutateAsync(TICKET_ID);
     expect(queryClient.getQueryData<{ stock_status: string }>(ticketKeys.detail(TICKET_ID))?.stock_status).toBe(
       "reversal_requested",
     );
-    expect(body).toEqual({ reason: "Peso errado" });
   });
 
   it("refreshes the codes and the tickets after a link", async () => {

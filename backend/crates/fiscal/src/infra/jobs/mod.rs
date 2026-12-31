@@ -21,14 +21,8 @@ use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::usecases::certificate::alert_expiring::{
     AlertExpiringCertificatesRequest, AlertExpiringCertificatesUseCase,
 };
-use crate::application::usecases::invoice::check_corrections::{
-    CheckCorrectionsRequest, CheckCorrectionsUseCase,
-};
 use crate::application::usecases::invoice::check_processing::{
     CheckProcessingInvoicesRequest, CheckProcessingInvoicesUseCase,
-};
-use crate::application::usecases::number_voiding::check::{
-    CheckVoidingsRequest, CheckVoidingsUseCase,
 };
 use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
 use crate::infra::http::{Engines, issuing_deps};
@@ -47,13 +41,7 @@ pub async fn companies_with_processing_notes(pool: &PgPool) -> Result<Vec<Uuid>,
          WHERE (s.status = 'processing' AND s.processing_since < $1)
             OR (s.status = 'authorized' AND s.unanswered_cancel_sent_at < $1
                 AND s.unanswered_cancel_reason IS NOT NULL)
-         UNION
-         SELECT company_id FROM fiscal.invoice_corrections
-         WHERE status = 'sending' AND sent_at < $1
-         UNION
-         SELECT company_id FROM fiscal.number_voidings
-         WHERE status = 'sending' AND sent_at < $1
-         ORDER BY company_id",
+         ORDER BY i.company_id",
     )
     .bind(Utc::now() - PROCESSING_WAIT)
     .fetch_all(pool)
@@ -85,10 +73,8 @@ async fn check_with(
     until: Instant,
     cursor: &ChecksCursor,
 ) -> Result<usize, UseCaseError> {
-    let deps = Arc::new(issuing_deps(&pool, &ports, &engines));
-    let usecase = CheckProcessingInvoicesUseCase::new(deps.clone());
-    let corrections = CheckCorrectionsUseCase::new(deps.clone());
-    let voidings = CheckVoidingsUseCase::new(deps);
+    let usecase =
+        CheckProcessingInvoicesUseCase::new(Arc::new(issuing_deps(&pool, &ports, &engines)));
     let mut companies = companies_with_processing_notes(&pool).await?;
     let resumed = cursor
         .0
@@ -104,15 +90,9 @@ async fn check_with(
         let after = resumed
             .filter(|(company, _)| *company == company_id)
             .and_then(|(_, note)| note);
-        if Instant::now() >= until {
-            tracing::warn!("the time to check the processing notes ran out; the next run goes on");
-            *cursor.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((company_id, after));
-            break;
-        }
-        let actor = Actor::system(request_id, company_id);
         match usecase
             .handle(
-                &actor,
+                &Actor::system(request_id, company_id),
                 CheckProcessingInvoicesRequest {
                     now: Utc::now(),
                     until: Some(until),
@@ -141,54 +121,6 @@ async fn check_with(
             }
             Err(error) => {
                 tracing::error!(company_id = %company_id, error = %error, "processing notes were not checked")
-            }
-        }
-        match corrections
-            .handle(
-                &actor,
-                CheckCorrectionsRequest {
-                    now: Utc::now(),
-                    until: Some(until),
-                },
-            )
-            .await
-        {
-            Ok(response) => {
-                resolved += response.data.len();
-                if response.failed > 0 {
-                    tracing::warn!(
-                        company_id = %company_id,
-                        failed = response.failed,
-                        "some correction letters were not settled"
-                    );
-                }
-            }
-            Err(error) => {
-                tracing::error!(company_id = %company_id, error = %error, "correction letters were not checked")
-            }
-        }
-        match voidings
-            .handle(
-                &actor,
-                CheckVoidingsRequest {
-                    now: Utc::now(),
-                    until: Some(until),
-                },
-            )
-            .await
-        {
-            Ok(response) => {
-                resolved += response.data.len();
-                if response.failed > 0 {
-                    tracing::warn!(
-                        company_id = %company_id,
-                        failed = response.failed,
-                        "some voidings were not settled"
-                    );
-                }
-            }
-            Err(error) => {
-                tracing::error!(company_id = %company_id, error = %error, "voidings were not checked")
             }
         }
     }
@@ -295,9 +227,6 @@ mod tests {
             documents: Arc::new(FakeDocumentDirectory::default()),
             members: Arc::new(FakeMemberDirectory::default()),
             keys: Arc::new(FakeIntegrationKeyDirectory::default()),
-            closed_months: Arc::new(
-                crate::application::ports::fakes::closed_months::FakeClosedMonths::default(),
-            ),
         };
         let engines = Engines {
             nfe: Arc::new(FakeNfeGateway::default()),
@@ -329,61 +258,6 @@ mod tests {
         );
         let cursor = ChecksCursor::default();
         let until = Instant::now() + ROUND_AT_MOST;
-        let company_id = Uuid::now_v7();
-        sqlx::query(
-            "WITH note AS (
-               INSERT INTO fiscal.invoices
-                 (id, company_id, direction, kind, number, issuer_document, issuer_name,
-                  issued_on, total, created_at)
-               VALUES (gen_random_uuid(), $1, 'received', 'other', '1', '11222333000181',
-                       'Emitente', '2026-10-15', 100, now())
-               RETURNING id
-             )
-             INSERT INTO fiscal.invoice_corrections
-               (id, invoice_id, company_id, sequence, text, status, sent_at)
-             SELECT gen_random_uuid(), id, $1, 1, 'A placa correta é ABC1D23', 'sending', now() - interval '4 minutes'
-             FROM note",
-        )
-        .bind(company_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            companies_with_processing_notes(&pool).await.unwrap(),
-            [company_id]
-        );
-        sqlx::query("DELETE FROM fiscal.invoices")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let company_id = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO fiscal.number_voidings
-               (id, company_id, environment, series, first_number, last_number, year, reason,
-                status, sent_at)
-             VALUES (gen_random_uuid(), $1, 'homologation', 1, 3, 4, 2026,
-                     'Números pulados no sistema', 'sending', now() - interval '4 minutes')",
-        )
-        .bind(company_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            companies_with_processing_notes(&pool).await.unwrap(),
-            [company_id]
-        );
-        let (late_ports, late_engines) = empty_ports_and_engines();
-        check_with(
-            pool.clone(),
-            late_ports,
-            late_engines,
-            None,
-            Instant::now(),
-            &cursor,
-        )
-        .await
-        .unwrap();
-        assert_eq!(*cursor.0.lock().unwrap(), Some((company_id, None)));
         assert_eq!(
             check_with(pool, ports, engines, None, until, &cursor)
                 .await

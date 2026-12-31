@@ -470,24 +470,12 @@ mod tests {
     }
 
     async fn send(app: &Router, who: As, method: Method, uri: &str, body: Option<Value>) -> Reply {
-        let cookies = "session=ignored-by-the-router";
-        send_with_cookies(app, cookies, who, method, uri, body).await
-    }
-
-    async fn send_with_cookies(
-        app: &Router,
-        cookies: &str,
-        who: As,
-        method: Method,
-        uri: &str,
-        body: Option<Value>,
-    ) -> Reply {
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
             .header("content-type", "application/json")
             .header("user-agent", "Mozilla/5.0 (test)")
-            .header(COOKIE, cookies)
+            .header(COOKIE, "session=ignored-by-the-router")
             .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
             .unwrap();
         let extensions = request.extensions_mut();
@@ -842,136 +830,6 @@ mod tests {
             assert!(cookie.contains(attribute), "{attribute}");
         }
         assert_eq!(token_of(&cookie).len(), 43);
-    }
-
-    fn cookies_of(reply: &Reply) -> Vec<&str> {
-        reply
-            .headers
-            .get_all(SET_COOKIE)
-            .iter()
-            .map(|cookie| cookie.to_str().unwrap())
-            .collect()
-    }
-
-    fn device_of(reply: &Reply) -> String {
-        let device = cookies_of(reply)
-            .into_iter()
-            .find_map(|cookie| cookie.strip_prefix("device="))
-            .and_then(|rest| rest.split(';').next());
-        device.unwrap().to_string()
-    }
-
-    async fn login_from(pool: &PgPool, app: &Router, user: &DirectoryUser, cookies: &str) -> Reply {
-        let email = user.email.as_ref().unwrap().as_str();
-        plant_login_code(pool, user.id, email, "123456").await;
-        let reply = send_with_cookies(
-            app,
-            cookies,
-            As::Anonymous,
-            Method::POST,
-            "/auth/sessions",
-            Some(json!({ "contact": email, "code": "123456" })),
-        )
-        .await;
-        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-        reply
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_login_also_sets_the_browsers_cookie_for_60_days_and_keeps_only_its_hash(
-        pool: PgPool,
-    ) {
-        migrate(&pool).await;
-        let ana = directory_user("ana@example.com", "+5514999999999", true);
-        let app = app(&pool, vec![ana.clone()]);
-
-        let reply = login_from(&pool, &app, &ana, "theme=dark").await;
-
-        let device = device_of(&reply);
-        assert_eq!(device.len(), 43);
-        let cookies = cookies_of(&reply);
-        assert_eq!(cookies.len(), 2, "{cookies:?}");
-        assert_eq!(
-            cookies[1],
-            format!("device={device}; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=5184000")
-        );
-        let session = authenticate_session(&pool, &token_of(cookies[0])).await;
-        assert_eq!(session.unwrap().unwrap().user_id, ana.id);
-        let stored: Option<String> = sqlx::query_scalar("SELECT device_hash FROM auth.sessions")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(stored.as_deref(), Some(SecretHash::of(&device).as_str()));
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn the_next_login_keeps_the_browsers_cookie_renews_it_and_replaces_a_malformed_one(
-        pool: PgPool,
-    ) {
-        migrate(&pool).await;
-        let ana = directory_user("ana@example.com", "+5514999999999", true);
-        let app = app(&pool, vec![ana.clone()]);
-        let first = login_from(&pool, &app, &ana, "theme=dark").await;
-        let device = device_of(&first);
-
-        let cookies = format!("theme=dark; device={device}; other=1");
-        let again = login_from(&pool, &app, &ana, &cookies).await;
-
-        assert_eq!(cookies_of(&again)[1], cookies_of(&first)[1]);
-        for malformed in ["", "abc", &device[1..], &format!("{device}A")] {
-            let cookies = format!("device={malformed}");
-            let replaced = device_of(&login_from(&pool, &app, &ana, &cookies).await);
-
-            assert_eq!(replaced.len(), 43, "{malformed}");
-            assert!(!replaced.contains(&device[1..]), "{malformed}");
-        }
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn only_a_login_that_succeeds_sets_the_browsers_cookie(pool: PgPool) {
-        migrate(&pool).await;
-        let ana = directory_user("ana@example.com", "+5514999999999", true);
-        let app = app(&pool, vec![ana.clone()]);
-        let opened = login_from(&pool, &app, &ana, "theme=dark").await;
-        let session = authenticate_session(&pool, &token_of(cookies_of(&opened)[0]))
-            .await
-            .unwrap()
-            .unwrap();
-        let cookies = format!("device={}", device_of(&opened));
-
-        for (who, method, uri, body, status) in [
-            (
-                As::Anonymous,
-                Method::POST,
-                "/auth/sessions",
-                Some(json!({ "contact": "ana@example.com", "code": "000000" })),
-                StatusCode::UNPROCESSABLE_ENTITY,
-            ),
-            (
-                As::Anonymous,
-                Method::POST,
-                "/auth/codes",
-                Some(json!({ "contact": "ana@example.com" })),
-                StatusCode::ACCEPTED,
-            ),
-            (
-                As::User(ana.id, Some(session.session_id)),
-                Method::DELETE,
-                "/auth/sessions/current",
-                None,
-                StatusCode::OK,
-            ),
-        ] {
-            let reply = send_with_cookies(&app, &cookies, who, method, uri, body).await;
-
-            assert_eq!(reply.status, status, "{uri}");
-            assert!(
-                cookies_of(&reply)
-                    .iter()
-                    .all(|cookie| !cookie.starts_with("device=")),
-                "{uri}"
-            );
-        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -1443,53 +1301,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn who_does_not_approve_reads_why_a_key_that_sends_tickets_is_refused(pool: PgPool) {
-        migrate(&pool).await;
-        let app = app(&pool, vec![]);
-        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
-        let body = || Some(json!({ "name": "Balança", "permissions": ["ticket:create"] }));
-
-        let refused = send(
-            &app,
-            As::Member(
-                user_id,
-                company_id,
-                &["integration_key:create", "ticket:create"],
-            ),
-            Method::POST,
-            "/integration-keys",
-            body(),
-        )
-        .await;
-        let created = send(
-            &app,
-            As::Member(
-                user_id,
-                company_id,
-                &[
-                    "integration_key:create",
-                    "manual_ticket:manage",
-                    "ticket:create",
-                ],
-            ),
-            Method::POST,
-            "/integration-keys",
-            body(),
-        )
-        .await;
-
-        assert_eq!(refused.status, StatusCode::FORBIDDEN);
-        assert_eq!(
-            refused.body,
-            json!({ "error": {
-                "code": "forbidden",
-                "message": "Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão \"Criar\" em Tickets."
-            } })
-        );
-        assert_eq!(created.status, StatusCode::CREATED);
-    }
-
-    #[sqlx::test(migrations = false)]
     async fn an_integration_cannot_use_the_session_routes(pool: PgPool) {
         migrate(&pool).await;
         let app = app(&pool, vec![]);
@@ -1636,7 +1447,6 @@ mod tests {
         let key_id = created.body["data"]["id"].as_str().unwrap();
         let hashes: Vec<String> = sqlx::query_scalar(
             "SELECT token_hash FROM auth.sessions
-             UNION ALL SELECT device_hash FROM auth.sessions
              UNION ALL SELECT secret_hash FROM auth.integration_keys",
         )
         .fetch_all(&pool)

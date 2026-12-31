@@ -21,8 +21,6 @@ type ContractLinkData = components["schemas"]["ContractLinkData"];
 type LinkedContractData = components["schemas"]["LinkedContractData"];
 type PurchaseData = components["schemas"]["PurchaseData"];
 type SaleData = components["schemas"]["SaleData"];
-type SaleAllocationData = components["schemas"]["SaleAllocationData"];
-type SuggestionCandidateData = components["schemas"]["SuggestionCandidateData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
 type ContractBrokerageData = components["schemas"]["ContractBrokerageData"];
 type CommissionData = components["schemas"]["CommissionData"];
@@ -39,7 +37,6 @@ export function aBrokerage(overrides: Partial<ContractBrokerageData> = {}): Cont
     broker_id: BROKER_ID,
     broker_name: "Valdemar",
     rate: { kind: "per_sack", value: 10 },
-    on_net: false,
     due_on: "2026-06-30",
     commissions_total: 9_575,
     title_id: BROKER_TITLE_ID,
@@ -77,7 +74,6 @@ export function aCommission(overrides: Partial<CommissionData> = {}): Commission
     earned_on: "2026-03-12",
     rate: { kind: "per_sack", value: 10 },
     value: 5_000,
-    open_amount: 5_000,
     status: "earned",
     due_on: "2026-06-30",
     title_id: BROKER_TITLE_ID,
@@ -441,8 +437,6 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     not_charged: [],
     purchase_request_id: null,
     purchase_request_number: null,
-    can_encontro: false,
-    encontros: [],
     ...overrides,
   };
 }
@@ -519,7 +513,6 @@ export function anInputPurchaseItem(overrides: Partial<InputPurchaseItemData> = 
     product_unit: "liter",
     quantity: 2_000_000,
     cost: 1_200_000,
-    stock_cost: overrides.cost ?? 1_200_000,
     ...overrides,
   };
 }
@@ -535,8 +528,6 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
     category_name: "Combustível",
     status: "registered",
     total: 1_200_000,
-    freight_value: null,
-    freight_id: null,
     items: [anInputPurchaseItem()],
     created_at: "2026-10-14T12:00:00Z",
     barter_contract_id: null,
@@ -604,10 +595,8 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     scale_responsible_name: null,
     scale_responsible_user_id: null,
     second_weighing_at: "2026-10-14T13:00:00Z",
-    closed_month: null,
     stock_movement_id: null,
     stock_rejection: null,
-    stock_rejection_title_id: null,
     stock_status: "skipped",
     stock_weight_kg: null,
     tare_weight_kg: 15_000,
@@ -867,38 +856,8 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     competence_source: "purchased_on",
     competence_pending_reason: null,
     competence_warnings: [],
-    withholding_reason: null,
-    producer_note: null,
     ...overrides,
   };
-}
-
-export function aPurchaseAboveContract(overrides: Partial<PurchaseData> = {}): PurchaseData {
-  return aPurchase({
-    contract_number: "015",
-    contract_price_per_sack: 11_000,
-    quantity: sacks(400),
-    value: 4_500_000,
-    items: [
-      {
-        quantity: sacks(400),
-        price_per_sack: 11_250,
-        value: 4_500_000,
-        board_price: null,
-        board_price_effective_at: null,
-        board_price_id: null,
-      },
-    ],
-    gross_value: 4_500_000,
-    net_value: 4_500_000,
-    over_contract: {
-      contract_price_per_sack: 11_000,
-      price_per_sack: 12_000,
-      quantity: sacks(100),
-      value: 1_200_000,
-    },
-    ...overrides,
-  });
 }
 
 export function aSale(overrides: Partial<SaleData> = {}): SaleData {
@@ -947,73 +906,8 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     created_at: "2026-03-12T12:00:00Z",
     allocations: [],
     unallocated_quantity: 0,
-    version: 1,
     ...overrides,
   };
-}
-
-export const SPLIT_CONTRACT_A = "01960000-0000-7000-8000-0000000002a3";
-export const SPLIT_CONTRACT_B = "01960000-0000-7000-8000-0000000002a4";
-
-export function aSaleAllocation(overrides: Partial<SaleAllocationData> = {}): SaleAllocationData {
-  return {
-    ...NO_TITLE,
-    id: "01960000-0000-7000-8000-0000000002f7",
-    commission: null,
-    contract_id: SPLIT_CONTRACT_A,
-    contract_number: "037/2026",
-    contract_partner_name: "Empresa B",
-    contract_price_per_sack: 12_000,
-    contract_pricing: "fixed",
-    contract_status: "open",
-    over_contract: false,
-    position: 1,
-    quantity: 19_219_800,
-    unpriced_quantity: 0,
-    value: 3_843_960,
-    ...overrides,
-  };
-}
-
-export function aSplitCandidate(overrides: Partial<SuggestionCandidateData> = {}): SuggestionCandidateData {
-  return {
-    complete: false,
-    contract_id: SPLIT_CONTRACT_A,
-    delivered: 0,
-    delivery_from: "2026-03-01",
-    has_barter: false,
-    has_brokerage: false,
-    number: "037/2026",
-    over_delivered: false,
-    partner_name: "Empresa B",
-    payment_due_on: null,
-    payment_modality: "on_delivery",
-    payment_term_days: null,
-    premium: null,
-    price_per_sack: 12_000,
-    pricing: "fixed",
-    quantity: sacks(2_000),
-    remaining: sacks(2_000),
-    status: "open",
-    ...overrides,
-  };
-}
-
-export function aTicketToSplit(overrides: Partial<SaleData> = {}): SaleData {
-  return aSale({
-    ...NO_CONTRACT,
-    ticket_id: TICKET_ID,
-    ticket_scale_code: "732",
-    sold_on: "2026-03-05",
-    quantity: 76_500_000,
-    status: "pending",
-    value: null,
-    unpriced_quantity: 76_500_000,
-    unallocated_quantity: 76_500_000,
-    items: [],
-    version: 3,
-    ...overrides,
-  });
 }
 
 export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): WithdrawalData {
@@ -1047,39 +941,8 @@ export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): Withdrawal
     waived_by_service_contract: null,
     waived_quantity: 0,
     charged_quantity: overrides.quantity ?? sacks(300),
-    uncovered_quantity: 0,
     waiver_allocations: [],
     title_has_settlements: false,
-    ...overrides,
-  };
-}
-
-type CompanyWithdrawalData = components["schemas"]["CompanyWithdrawalData"];
-
-export const COMPANY_WITHDRAWAL_ID = "01960000-0000-7000-8000-0000000003c1";
-
-export function aCompanyWithdrawal(overrides: Partial<CompanyWithdrawalData> = {}): CompanyWithdrawalData {
-  return {
-    id: COMPANY_WITHDRAWAL_ID,
-    movement_id: MOVEMENT_ID,
-    ticket_id: TICKET_ID,
-    ticket_scale_code: "48213",
-    product_id: CORN_ID,
-    product_name: "Milho",
-    harvest_id: HARVEST_ID,
-    harvest_name: "Milho 2026",
-    quantity: sacks(40),
-    withdrawn_on: "2026-10-05",
-    status: "answered",
-    purpose: "donation",
-    reason: "Festa da comunidade",
-    recipient_id: PRODUCER_ID,
-    recipient_name: "Maria",
-    answered_by_name: "Ana",
-    answered_at: "2026-10-06T13:00:00Z",
-    can_become_sale: false,
-    cost: 472_000,
-    version: 3,
     ...overrides,
   };
 }

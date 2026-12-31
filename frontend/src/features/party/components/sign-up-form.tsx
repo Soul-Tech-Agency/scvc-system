@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useLayoutEffect, useState } from "react";
+import { useId, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { AuthCard } from "@/components/shared/auth-card";
@@ -29,10 +29,6 @@ import { useRegisterUser } from "../api/users";
 import { signUpSchema, type SignUpInput, type SignUpValues } from "../schemas/sign-up-schema";
 import { RadioChoice } from "./radio-choice";
 
-const EMPTY: SignUpInput = { name: "", document: "", email: "", phone: "", confirmation_channel: "whatsapp" };
-
-const TYPED_KEPT_MS = 30 * 60_000;
-
 const DUPLICATE_CODES = ["email_in_use", "phone_in_use"];
 
 const API_ERRORS: ApiErrorOptions<SignUpInput> = {
@@ -56,19 +52,20 @@ function sendTo(schema: typeof validEmail | typeof validPhone, value: string): s
   return result.success ? `Enviar para ${formatContact(result.data)}` : null;
 }
 
-function sameEmail(before: string | undefined, now: string): boolean {
-  return before?.trim().toLowerCase() === now.trim().toLowerCase();
-}
-
-function SignUpFields({ returnPath }: { returnPath: string | null }) {
+export function SignUpForm({ returnPath }: { returnPath: string | null }) {
   const router = useRouter();
-  const { flow, setFlow } = usePublicFlow();
-  const before = flow?.typed;
+  const { setFlow } = usePublicFlow();
   const register = useRegisterUser();
   const form = useForm<SignUpInput, unknown, SignUpValues>({
     resolver: zodResolver(signUpSchema),
     mode: "onTouched",
-    defaultValues: before ?? EMPTY,
+    defaultValues: {
+      name: "",
+      document: "",
+      email: "",
+      phone: "",
+      confirmation_channel: "whatsapp",
+    },
   });
   const [email, phone] = useWatch({ control: form.control, name: ["email", "phone"] });
   const [announcement, setAnnouncement] = useState("");
@@ -79,34 +76,13 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
   const duplicateHint = (type: string) =>
     DUPLICATE_CODES.includes(type) ? (
       <>
-        Se a conta é sua, use{" "}
+        Se a conta é sua e ainda não foi confirmada, use{" "}
         <Link href={signInHref} className="font-medium text-primary underline underline-offset-4">
           Entrar
         </Link>{" "}
         com o contato pelo qual escolheu receber o código.
       </>
     ) : null;
-
-  const emailHint = (type: string) =>
-    type === "email_in_use" && sameEmail(before?.email, email)
-      ? "Ele ficou no seu cadastro anterior, ainda sem confirmar. Deixe em branco agora e inclua depois, em Meu perfil."
-      : duplicateHint(type);
-
-  const phoneHint = (type: string) =>
-    type === "phone_in_use" && before?.phone === phone ? (
-      <>
-        Ele ficou no seu cadastro anterior, ainda sem confirmar. Se o código chegou,{" "}
-        <Link
-          href={withReturnPath(CONFIRM_PATH, returnPath)}
-          className="font-medium text-primary underline underline-offset-4"
-        >
-          digite o código
-        </Link>
-        . Se não, use outro celular ou espere até 2 dias.
-      </>
-    ) : (
-      duplicateHint(type)
-    );
 
   const onSubmit = async (values: SignUpValues) => {
     const { email: typedEmail, ...rest } = values;
@@ -125,7 +101,6 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
       contact: byWhatsApp || typedEmail === null ? values.phone : typedEmail,
       purpose: "sign_up",
       codeRequestedAt: Date.now(),
-      typed: form.getValues(),
     });
     router.push(withReturnPath(CONFIRM_PATH, returnPath));
   };
@@ -166,7 +141,7 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
           name="phone"
           label="Celular"
           description="É por ele que você entra e recebe o código. Confira os números."
-          errorHint={phoneHint}
+          errorHint={duplicateHint}
           render={({ field, controlProps }) => (
             <PhoneInput {...controlProps} {...field} className="h-11" />
           )}
@@ -177,7 +152,7 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
           label="E-mail"
           optional
           description={hasEmail ? undefined : "Sem e-mail? Deixe em branco. Enviaremos o código pelo WhatsApp."}
-          errorHint={emailHint}
+          errorHint={duplicateHint}
           render={({ field, controlProps }) => (
             <Input
               {...controlProps}
@@ -242,14 +217,6 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
       </Form>
     </AuthCard>
   );
-}
-
-export function SignUpForm({ returnPath }: { returnPath: string | null }) {
-  const { flow, setFlow, typedKey } = usePublicFlow();
-  useLayoutEffect(() => {
-    if (flow?.typed && Date.now() - flow.codeRequestedAt >= TYPED_KEPT_MS) setFlow({ ...flow, typed: undefined });
-  }, [flow, setFlow]);
-  return <SignUpFields key={typedKey} returnPath={returnPath} />;
 }
 
 export function SignUpFromUrl() {

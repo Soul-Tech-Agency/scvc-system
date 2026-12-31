@@ -21,14 +21,13 @@ const OPEN_SETTLEMENT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e6";
 const ENERGY_CATEGORY: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e7";
 const SCOPES: [&str; 3] = [TOKEN, WRITER, FULL];
 const PLANTING: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e8";
-const PAYROLL_ENTRY: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e9";
 const PAYROLL_INVOICE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ea";
 const OPEN_INVOICE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000eb";
 
 fn employees(payroll: bool) -> Router {
     let (records, categories) = if payroll {
         (
-            json!([PAYROLL_TITLE, PAYROLL_SETTLEMENT, PAYROLL_ENTRY]),
+            json!([PAYROLL_TITLE, PAYROLL_SETTLEMENT]),
             json!([PAYROLL_CATEGORY]),
         )
     } else {
@@ -104,7 +103,6 @@ fn finance(resource: String, payroll: bool) -> Router {
             get(|| async {
                 Json(json!({ "data": [
                     { "id": "t1", "origin": "settlement", "origin_id": PAYROLL_SETTLEMENT, "title_id": null, "amount": 3000 },
-                    { "id": PAYROLL_ENTRY, "origin": "manual", "origin_id": null, "title_id": null, "planting_id": PLANTING, "amount": 3000 },
                     { "id": "t2", "origin": "manual", "origin_id": null, "title_id": null, "amount": 50 },
                 ], "meta": { "page": 1, "per_page": 20, "total": 2 } }))
             }),
@@ -190,21 +188,6 @@ async fn finance_lists_drop_payroll_titles_settlements_and_their_transactions_in
             assert!(!error, "{operation_id} {answer}");
             assert_eq!(ids(&answer), vec![kept], "{token} {operation_id}");
         }
-    }
-}
-
-#[tokio::test]
-async fn a_plantio_s_transactions_leave_out_its_manual_payroll_entry_in_every_scope() {
-    let server = server_with(|resource| finance(resource, true)).await;
-    for token in SCOPES {
-        let (error, answer) = read(
-            &server,
-            token,
-            json!({ "operation_id": "finance_transaction_list", "query": { "planting_id": PLANTING } }),
-        )
-        .await;
-        assert!(!error, "{answer}");
-        assert_eq!(ids(&answer), vec!["t2"], "{token}");
     }
 }
 
@@ -301,7 +284,8 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
         } }),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": OPEN_TITLE }, "body": { "category_id": PAYROLL_CATEGORY } }),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": PAYROLL_TITLE }, "body": { "description": "Outra" } }),
-        json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": PAYROLL_SETTLEMENT }, "body": { "reason": "Lançada em duplicidade." } }),
+        json!({ "operation_id": "finance_settlement_update", "path_params": { "id": PAYROLL_SETTLEMENT }, "body": { "amount": 100 } }),
+        json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": PAYROLL_SETTLEMENT } }),
         json!({ "operation_id": "finance_settlement_register", "body": {
             "title_id": PAYROLL_TITLE, "installment_number": 1, "account_id": OPEN_SETTLEMENT,
             "amount": 100, "settled_on": "2026-11-05",

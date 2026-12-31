@@ -5,7 +5,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { randomCpf, randomMobile } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
-import { answerNote } from "./support/producer-note";
 import {
   BACKEND_LOG,
   codeFor,
@@ -313,17 +312,13 @@ test("a conta a receber whose answer was lost is saved once, also after a reload
         await expect(page.getByRole("combobox", { name: "Receber de" })).toContainText("Cliente Reenvio");
         await page.getByRole("textbox", { name: "Descrição" }).fill("Venda no balcão");
         await choose(page, page, "Categoria", "Venda de grão");
-        await page.getByRole("textbox", { name: "Valor total" }).fill(`1.84${saved},00`);
+        await page.getByRole("textbox", { name: "Valor total" }).fill("1.840,00");
         return page.getByRole("button", { name: "Registrar conta a receber" });
       },
     });
     expect(await world.titles("receivable")).toBe(saved);
   }
   await registerAsNew(page);
-  const warning = page.getByRole("alertdialog", { name: "Esta conta parece repetida" });
-  await expect(warning).toContainText("Venda no balcão: R$ 1.842,00");
-  expect(await world.titles("receivable")).toBe(2);
-  await warning.getByRole("button", { name: "Salvar assim mesmo" }).click();
   await expect(page.getByText("Conta a receber registrada.")).toBeVisible();
   expect(await world.titles("receivable")).toBe(3);
 });
@@ -496,14 +491,10 @@ async function grainRecords(world: Awaited<ReturnType<typeof setup>>, type: stri
   return { partnerId, productId, harvestId };
 }
 
-test("a purchase whose answer was lost moves the grain once, also after a reload", async ({ page }) => {
+test("a purchase that leaves the balance negative and whose answer was lost moves the grain once, also after a reload", async ({ page }) => {
   test.setTimeout(150_000);
   const world = await setup(page);
-  const { partnerId, productId, harvestId } = await grainRecords(world, "producer");
-  await world.create("/movements", {
-    kind: "entry",
-    lines: [{ product_id: productId, harvest_id: harvestId, owner_id: partnerId, quantity: 36_000_000 }],
-  });
+  const { productId } = await grainRecords(world, "producer");
   await world.create("/board-prices", { product_id: productId, price_per_sack: 12_000 });
   const count = async () => ({
     purchases: (await world.read<Row[]>("/purchases?per_page=100")).length,
@@ -512,19 +503,21 @@ test("a purchase whose answer was lost moves the grain once, also after a reload
   const grain = async () =>
     (await world.read<{ quantity: number }[]>("/stock-balances?company_stock=true&per_page=100")).map((row) => row.quantity);
   const submit = page.getByRole("button", { name: "Registrar compra", exact: true });
+  const confirm = page.getByRole("button", { name: "Lançar assim" });
   const fill = async () => {
     await choose(page, page, "Produtor", /^Parceiro do Grão/);
     await choose(page, page, "Produto", /^Soja Reenvio/);
     await choose(page, page, "Safra", /^Soja Reenvio 2026/);
     await page.getByRole("textbox", { name: "Quantidade" }).fill("200");
-    await answerNote(page);
     await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
   };
   for (const { reload, saved } of ROUNDS) {
     await open(page, "/comercial/compras/nova");
     await fill();
-    const answers = await loseNextAnswer(page, "/purchases");
     await submit.click();
+    await expect(confirm).toBeVisible();
+    const answers = await loseNextAnswer(page, "/purchases");
+    await confirm.click();
     await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeFocused();
     expect(answers).toEqual([201]);
     if (reload) {
@@ -538,6 +531,7 @@ test("a purchase whose answer was lost moves the grain once, also after a reload
     await expect.poll(grain, { timeout: 30_000 }).toEqual([12_000_000 * saved]);
   }
   await registerAsNew(page);
+  await confirm.click();
   await expect(page.getByText("Compra registrada.")).toBeVisible();
   expect(await count()).toEqual({ purchases: 3, titles: 3 });
   await expect.poll(grain, { timeout: 30_000 }).toEqual([36_000_000]);
@@ -783,18 +777,6 @@ test("a confirmed movement whose answer was lost leaves the partner's balance on
   }
 });
 
-async function approveWaiting(page: Page, world: World): Promise<void> {
-  type Waiting = { manual: { approval: { version: number } } };
-  for (const { id } of await world.read<Row[]>("/tickets?manual_approval=waiting&per_page=100")) {
-    const { manual } = await world.read<Waiting>(`/tickets/${id}`);
-    const approved = await page.context().request.post(`${API_URL}/manual-tickets/${id}/approve`, {
-      headers: { Origin: ORIGIN, "X-Company-Id": world.companyId },
-      data: { version: manual.approval.version },
-    });
-    expect(approved.status(), await approved.text()).toBe(200);
-  }
-}
-
 test("a manual ticket whose answer was lost enters the stock once, also after a reload", async ({ page }) => {
   test.setTimeout(150_000);
   const world = await setup(page);
@@ -807,35 +789,28 @@ test("a manual ticket whose answer was lost enters the stock once, also after a 
       reload,
       fill: async () => {
         const submit = page.getByRole("button", { name: "Registrar ticket", exact: true });
-        const plate = page.getByRole("textbox", { name: "Placa do cavalo" });
-        if (await atLastStep(page, submit)) {
-          await page.getByRole("button", { name: "Editar etapa O ticket" }).click();
-          await plate.fill("ABC1D23");
-          await page.getByRole("button", { name: "Voltar à conferência" }).click();
-          return submit;
-        }
+        if (await atLastStep(page, submit)) return submit;
         await page.getByRole("radio", { name: "Entrada" }).click();
         await choose(page, page, "Produto", /^Soja Reenvio/);
         await choose(page, page, "Produtor", /^Parceiro do Grão/);
-        await plate.fill("ABC1D23");
         await nextStep(page);
         await page.getByRole("textbox", { name: "Peso bruto" }).fill("32500");
         await page.getByRole("textbox", { name: "Tara" }).fill("14500");
         await page.getByRole("textbox", { name: "Hora da 2ª pesagem" }).fill("00:01");
-        await page.getByRole("button", { name: /^Mais dados/ }).click();
+        await nextStep(page);
         await page.getByRole("radio", { name: "Pesado em outra balança" }).click();
+        await nextStep(page);
+        await expect(page.getByRole("heading", { level: 2, name: "Transporte e partes (opcional)" })).toBeVisible();
         await nextStep(page);
         return submit;
       },
     });
     expect(await tickets()).toBe(saved);
-    await approveWaiting(page, world);
     await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([18_000_000 * saved]);
   }
   await registerAsNew(page);
-  await expect(page.getByText(/^Ticket manual .+ registrado\./).first()).toBeVisible();
+  await expect(page.getByText(/^Ticket manual .+ registrado\.$/).first()).toBeVisible();
   expect(await tickets()).toBe(3);
-  await approveWaiting(page, world);
   await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([54_000_000]);
 });
 

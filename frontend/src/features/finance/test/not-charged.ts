@@ -25,7 +25,6 @@ export function aPreview(overrides: Partial<NotChargedPreview> = {}): NotCharged
       kind: "receivable",
       origin: "manual",
       description: "Manutenção L200",
-      partner_id: "0c000000-0000-4000-8000-000000000041",
       partner_name: "Parceiro A",
       issued_on: "2026-11-02",
       amount: 124_000,
@@ -54,7 +53,6 @@ export function anEntry(overrides: Partial<NotChargedEntry> = {}): NotChargedEnt
     created_by_name: "Ana Souza",
     created_at: "2026-12-14T15:00:00Z",
     reversed: null,
-    commission_reversed: false,
     ...overrides,
   };
 }

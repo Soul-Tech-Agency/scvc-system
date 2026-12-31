@@ -486,7 +486,7 @@ impl ScaleRemoval {
             return false;
         }
         self.status = ScaleRemovalStatus::Excluded;
-        self.outcome = if self.automatic && self.resolved_by_user_id.is_none() {
+        self.outcome = if self.automatic {
             RemovalOutcome::ReversedBySystem
         } else {
             RemovalOutcome::ReversedInReview
@@ -543,15 +543,6 @@ impl ScaleRemoval {
         let at = moment(at);
         if self.is_returned() || at < self.detected_at {
             return Err(corrupt("returned_at", "Retorno inválido."));
-        }
-        if self.awaits_a_person_after_system_reversal() {
-            let was_in_review = self.status == ScaleRemovalStatus::InReview;
-            self.wait_for_a_person();
-            self.record(RemovalEventKind::Returned, EventActor::integration(), at);
-            if !was_in_review {
-                self.record(RemovalEventKind::ToReview, EventActor::system(), at);
-            }
-            return Ok(());
         }
         self.status = ScaleRemovalStatus::Returned;
         self.outcome = RemovalOutcome::Returned;
@@ -615,9 +606,6 @@ impl ScaleRemoval {
     }
 
     pub fn owes_links_recheck(&self) -> bool {
-        if self.status == ScaleRemovalStatus::InReview {
-            return self.links_checked_at.is_none();
-        }
         self.status == ScaleRemovalStatus::Excluded
             && self.outcome == RemovalOutcome::ReversedBySystem
             && self.reversed_at.is_some_and(|reversed_at| {
@@ -626,31 +614,22 @@ impl ScaleRemoval {
             })
     }
 
-    /// Reads the links for whoever reviews it. An episode the system had reversed before the
-    /// automatic reversal ended (user, 2026-12-29) goes to review, linked or not.
     pub fn recheck_links(&mut self, links: Vec<TicketLink>, at: DateTime<Utc>) -> bool {
         if !self.owes_links_recheck() {
             return false;
         }
         let at = moment(at);
-        if self.status == ScaleRemovalStatus::InReview {
-            self.links_checked_at = Some(at);
-            if !links.is_empty() {
-                self.add_reason(ReviewReason::Linked);
-            }
-            self.links = links;
-            return true;
-        }
         self.links_checked_at = Some(
             self.reversed_at
                 .map_or(at, |reversed_at| at.max(reversed_at)),
         );
         if !links.is_empty() {
+            self.status = ScaleRemovalStatus::InReview;
+            self.outcome = RemovalOutcome::Pending;
             self.add_reason(ReviewReason::LinkedAfterReversal);
+            self.links = links;
+            self.record(RemovalEventKind::ToReview, EventActor::system(), at);
         }
-        self.links = links;
-        self.send_back_to_review();
-        self.record(RemovalEventKind::ToReview, EventActor::system(), at);
         true
     }
 
@@ -658,70 +637,39 @@ impl ScaleRemoval {
         self.notified_at = Some(moment(at));
     }
 
-    fn send_back_to_review(&mut self) {
-        self.status = ScaleRemovalStatus::InReview;
-        self.outcome = RemovalOutcome::Pending;
-        if self.reasons.is_empty() {
-            self.add_reason(ReviewReason::AutoOff);
-        }
-    }
-
-    fn wait_for_a_person(&mut self) {
-        self.send_back_to_review();
-        self.links_checked_at = None;
-    }
-
-    fn awaits_a_person_after_system_reversal(&self) -> bool {
-        self.automatic
+    pub fn owes_repost_on_return(&self) -> bool {
+        let reversed_by_system = self.status == ScaleRemovalStatus::Excluded
+            && self.outcome == RemovalOutcome::ReversedBySystem;
+        let linked_after_it = self.status == ScaleRemovalStatus::InReview
+            && self.automatic
             && self.reversed_at.is_some()
-            && self.resolved_by_user_id.is_none()
-            && matches!(
-                self.status,
-                ScaleRemovalStatus::Excluded | ScaleRemovalStatus::InReview
-            )
+            && self.reasons.contains(&ReviewReason::LinkedAfterReversal);
+        reversed_by_system || linked_after_it
     }
 
-    /// Back at the scale and still waiting for a person, because the system had reversed it.
-    pub fn is_back_in_review(&self) -> bool {
-        self.status == ScaleRemovalStatus::InReview
-            && self
-                .events
-                .iter()
-                .rev()
-                .map(ScaleRemovalEvent::kind)
-                .find(|kind| {
-                    matches!(
-                        kind,
-                        RemovalEventKind::Returned | RemovalEventKind::Detected
-                    )
-                })
-                == Some(RemovalEventKind::Returned)
+    pub fn awaits_reversal_after_return(&self) -> bool {
+        self.status == ScaleRemovalStatus::Returned
+            && self.automatic
+            && self.reversed_at.is_none()
+            && self.reposted_at.is_none()
     }
 
-    /// Deleted at the scale once more after a return: the same review goes on.
-    pub fn delete_again(&mut self, at: DateTime<Utc>) {
-        self.record(RemovalEventKind::Detected, EventActor::integration(), at);
-    }
-
-    /// The answer to a reversal the system had asked before the ticket came back to the scale: the
-    /// ticket is out of the stock, so a person decides.
-    pub fn review_after_return(&mut self, at: DateTime<Utc>) -> bool {
-        let refused = [ReviewReason::InsufficientStock, ReviewReason::StockRejected]
-            .iter()
-            .any(|reason| self.reasons.contains(reason));
-        if self.status != ScaleRemovalStatus::Returned
-            || !self.automatic
-            || self.reversed_at.is_some()
-            || self.resolved_by_user_id.is_some()
-            || refused
-        {
+    pub fn reversed_after_return(&mut self, at: DateTime<Utc>) -> bool {
+        if !self.awaits_reversal_after_return() {
             return false;
         }
         self.reversed_at = Some(moment(at));
-        self.returned_at = None;
-        self.wait_for_a_person();
         self.record(RemovalEventKind::Reversed, EventActor::system(), at);
-        self.record(RemovalEventKind::ToReview, EventActor::system(), at);
+        true
+    }
+
+    pub fn record_repost(&mut self, at: DateTime<Utc>) -> bool {
+        if self.status != ScaleRemovalStatus::Returned || self.reposted_at.is_some() {
+            return false;
+        }
+        self.outcome = RemovalOutcome::ReturnedReposted;
+        self.reposted_at = Some(moment(at));
+        self.record(RemovalEventKind::Reposted, EventActor::system(), at);
         true
     }
 }
@@ -1171,104 +1119,65 @@ mod tests {
     }
 
     #[test]
-    fn a_clean_recheck_after_the_automatic_reversal_goes_to_review_too() {
+    fn a_clean_recheck_only_marks_the_links_checked() {
         let mut removal = reversed_by_system();
 
         assert!(removal.recheck_links(Vec::new(), at("2026-12-10T17:01:30Z")));
 
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
+        assert_eq!(removal.status(), ScaleRemovalStatus::Excluded);
         assert!(!removal.owes_links_recheck());
         assert!(!removal.recheck_links(Vec::new(), Utc::now()));
     }
 
     #[test]
-    fn a_ticket_the_system_reversed_that_comes_back_waits_in_review_until_a_person_decides() {
+    fn an_automatic_reversal_that_comes_back_is_reposted_once_by_the_system() {
         let mut removal = reversed_by_system();
+        assert!(removal.owes_repost_on_return());
         removal.give_back(at("2026-12-10T18:00:00Z")).unwrap();
 
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.outcome(), RemovalOutcome::Pending);
-        assert!(removal.returned_at().is_none());
-        assert!(removal.is_back_in_review());
-        assert!(removal.owes_links_recheck());
+        assert!(removal.record_repost(at("2026-12-10T18:00:00Z")));
+        assert_eq!(removal.outcome(), RemovalOutcome::ReturnedReposted);
+        assert_eq!(removal.reposted_at(), Some(at("2026-12-10T18:00:00Z")));
+        assert_eq!(kinds(&removal).last(), Some(&RemovalEventKind::Reposted));
+        assert!(!removal.record_repost(Utc::now()));
+    }
 
-        let user = Uuid::now_v7();
-        removal
-            .set_reason(
-                DeletionReason::chosen("test", None).unwrap(),
-                EventActor::user(user),
-                at("2026-12-10T18:01:00Z"),
-            )
-            .unwrap();
-        removal.keep(user, at("2026-12-10T18:02:00Z")).unwrap();
-        removal.give_back(at("2026-12-10T18:03:00Z")).unwrap();
+    #[test]
+    fn a_review_for_a_link_after_the_automatic_reversal_is_reposted_when_the_ticket_comes_back() {
+        let mut removal = reversed_by_system();
+        removal.recheck_links(vec![freight()], at("2026-12-10T17:03:00Z"));
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+
+        assert!(removal.owes_repost_on_return());
+        removal.give_back(at("2026-12-10T18:00:00Z")).unwrap();
+        assert!(removal.record_repost(at("2026-12-10T18:00:00Z")));
         assert_eq!(removal.status(), ScaleRemovalStatus::Returned);
+        assert_eq!(removal.outcome(), RemovalOutcome::ReturnedReposted);
     }
 
     #[test]
-    fn a_new_deletion_after_a_return_replaces_the_return_until_the_next_one() {
-        let mut removal = reversed_by_system();
-        removal.give_back(at("2026-12-10T18:00:00Z")).unwrap();
-
-        removal.delete_again(at("2026-12-10T18:10:00Z"));
-
-        assert!(!removal.is_back_in_review());
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(kinds(&removal).last(), Some(&RemovalEventKind::Detected));
-
-        removal.give_back(at("2026-12-10T18:20:00Z")).unwrap();
-        assert!(removal.is_back_in_review());
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-    }
-
-    #[test]
-    fn a_reversal_a_person_asked_closes_when_the_ticket_comes_back() {
+    fn a_reversal_by_a_person_is_not_reposted_when_the_ticket_comes_back() {
         let mut removal = with_reason();
         removal
             .revert_in_review(ReviewReversal::Request, Uuid::now_v7(), Utc::now())
             .unwrap();
         removal.finish_reversal(Utc::now());
 
+        assert!(!removal.owes_repost_on_return());
         removal.give_back(Utc::now()).unwrap();
-        assert_eq!(removal.status(), ScaleRemovalStatus::Returned);
-        assert!(!removal.review_after_return(Utc::now()));
+        assert!(!removal.awaits_reversal_after_return());
     }
 
     #[test]
-    fn a_return_while_reverting_automatically_goes_to_review_once_reversed() {
+    fn a_return_while_reverting_automatically_waits_for_the_reversal_then_is_reposted() {
         let mut removal = opened();
         removal.revert_automatically(at("2026-12-10T17:01:00Z"));
         removal.give_back(at("2026-12-10T17:01:30Z")).unwrap();
-        assert_eq!(removal.status(), ScaleRemovalStatus::Returned);
 
-        assert!(removal.review_after_return(at("2026-12-10T17:02:00Z")));
-
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert!(removal.returned_at().is_none());
-        assert!(removal.reversed_at().is_some());
-        assert!(!removal.review_after_return(Utc::now()));
-    }
-
-    #[test]
-    fn a_reversal_a_person_asks_after_a_refused_automatic_one_is_the_persons() {
-        let mut removal = opened();
-        removal.revert_automatically(at("2026-12-10T17:01:00Z"));
-        removal.refuse_reversal("insufficient_stock", at("2026-12-10T17:02:00Z"));
-        let user = Uuid::now_v7();
-        removal
-            .set_reason(
-                DeletionReason::chosen("test", None).unwrap(),
-                EventActor::user(user),
-                at("2026-12-10T17:03:00Z"),
-            )
-            .unwrap();
-        removal
-            .revert_in_review(ReviewReversal::Request, user, at("2026-12-10T17:04:00Z"))
-            .unwrap();
-        removal.finish_reversal(at("2026-12-10T17:05:00Z"));
-
-        assert_eq!(removal.outcome(), RemovalOutcome::ReversedInReview);
-        assert!(!removal.owes_links_recheck());
+        assert!(removal.awaits_reversal_after_return());
+        assert!(removal.reversed_after_return(at("2026-12-10T17:02:00Z")));
+        assert!(removal.record_repost(at("2026-12-10T17:02:00Z")));
+        assert_eq!(removal.outcome(), RemovalOutcome::ReturnedReposted);
+        assert!(!removal.reversed_after_return(Utc::now()));
     }
 }

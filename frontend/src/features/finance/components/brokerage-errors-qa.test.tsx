@@ -204,15 +204,11 @@ describe("Editing a contract: what the API answers", () => {
     await userEvent.clear(rate);
     await userEvent.type(rate, "12");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await userEvent.click(await screen.findByRole("radio", { name: "Também para as antigas ainda não pagas" }));
-    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
     expect(rate).toHaveValue("0,12");
 
     server.use(http.patch("/contracts/{id}", () => Response.error()));
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await userEvent.click(await screen.findByRole("radio", { name: "Também para as antigas ainda não pagas" }));
-    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
     expect(rate).toHaveValue("0,12");
     expect(router.push).not.toHaveBeenCalled();

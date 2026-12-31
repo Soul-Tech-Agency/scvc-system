@@ -1,7 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { installAudio } from "@/test/audio";
 import { otherTabChooses, otherTabSignsInAs, otherTabSignsOut } from "@/test/other-tab";
 
 import {
@@ -17,8 +16,6 @@ import {
   useActiveCompanyId,
 } from "./active-company";
 import { DRAFT_PREFIX, draftKey } from "./drafts";
-import { soundFor } from "./notice-sound";
-import { allowNoticeTones } from "./notice-tones";
 
 const PENDING_KEY = "chave_envio:company-1:u1:/titles:payable";
 const draftsInTab = () => Object.keys(window.sessionStorage).filter((key) => key.startsWith(DRAFT_PREFIX));
@@ -356,24 +353,5 @@ describe("the session shared by the tabs", () => {
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
     expect(getActiveCompanyId()).toBeNull();
-  });
-});
-
-describe("the notices that already rang in this tab", () => {
-  it("are forgotten when the company changes and when the session ends", async () => {
-    const { tones } = installAudio();
-    await allowNoticeTones();
-    setActiveCompanyId("company-1");
-    const at = Date.now();
-    const ring = async (times: number) => {
-      soundFor([{ key: "company-1:tickets:t1", count: 1, tone: "urgent", lowerAt: at - 1_000, at }]);
-      await vi.waitFor(() => expect(tones).toHaveLength(times));
-    };
-
-    await ring(1);
-    setActiveCompanyId("company-2");
-    await ring(2);
-    endSharedSession();
-    await ring(3);
   });
 });

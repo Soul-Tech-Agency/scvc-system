@@ -19,7 +19,6 @@ type HarvestData = components["schemas"]["HarvestData"];
 type PlantingFiguresData = components["schemas"]["PlantingFiguresData"];
 type HarvestRecordData = components["schemas"]["HarvestRecordData"];
 type HarvestComparisonData = components["schemas"]["HarvestComparisonData"];
-type MachineData = components["schemas"]["MachineData"];
 type ProductData = components["schemas"]["ProductData"];
 type StockBalanceData = components["schemas"]["StockBalanceData"];
 
@@ -95,8 +94,6 @@ export function anApplication(overrides: Partial<ApplicationData> = {}): Applica
     area_per_pump_m2: 242_000,
     pumps: 1_000,
     operation: "spraying",
-    machine_id: null,
-    machine_name: null,
     notes: null,
     stock_status: "posted",
     stock_rejection: null,
@@ -129,8 +126,6 @@ export function somePlantingCosts(overrides: Partial<PlantingCostsData> = {}): P
       },
     ],
     expenses_total: 1_200_000,
-    interest_total: 0,
-    payroll_hidden: false,
     total: 1_250_000,
     cost_per_hectare: 5_165,
     cost_per_alqueire_paulista: 12_500,
@@ -164,7 +159,6 @@ export function aHarvestRecord(overrides: Partial<HarvestRecordData> = {}): Harv
     destination_id: "01960000-0000-7000-8000-000000000f11",
     destination_name: "Cerealista Boa Safra",
     ticket_code: "48213",
-    ticket: null,
     notes: null,
     created_at: "2026-04-02T21:42:00Z",
     deleted_at: null,
@@ -247,11 +241,6 @@ export function aComparison(overrides: Partial<HarvestComparisonData> = {}): Har
       cost_per_alqueire_paulista: 652_314,
       cost_per_alqueire_mineiro: 1_304_628,
     },
-    applications_total: 50_000,
-    used_outside_fields: 7_000,
-    general_expenses: 23_000,
-    interest_total: 9_000,
-    payroll_hidden: false,
     ...overrides,
   };
 }
@@ -436,30 +425,6 @@ export function serveFields(rows: FieldData[] = [aField()], properties: Property
     http.get("/properties", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       return response(200).json({ data: properties, meta: meta(query, properties.length) });
-    }),
-  );
-  return record;
-}
-
-export function aMachine(overrides: Partial<MachineData> = {}): MachineData {
-  return {
-    id: "01960000-0000-7000-8000-000000000b31",
-    name: "Trator azul",
-    kind: "tractor",
-    identification: null,
-    active: true,
-    created_at: "2026-01-10T12:00:00Z",
-    ...overrides,
-  };
-}
-
-export function serveMachines(rows: MachineData[] = [aMachine()]): Served {
-  const record: Served = { queries: [], bodies: [] };
-  server.use(
-    http.get("/machines", ({ request, response }) => {
-      const query = new URL(request.url).searchParams;
-      record.queries.push(query);
-      return response(200).json({ data: rows, meta: meta(query, rows.length) });
     }),
   );
   return record;

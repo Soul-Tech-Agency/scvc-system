@@ -86,6 +86,7 @@ export interface SetupView {
   start_locked: boolean;
   time_zone: string;
   window_days: number;
+  final_weight_tolerance_kg: string;
   today: string;
   bulk_warning_before: string;
 }
@@ -103,6 +104,7 @@ export interface SetupForm {
   start_date: string;
   time_zone: string | null;
   window_days: string | null;
+  final_weight_tolerance_kg: string | null;
   confirmed_source_change: boolean;
   confirmed_start: boolean;
   confirmed_overwrite: boolean;

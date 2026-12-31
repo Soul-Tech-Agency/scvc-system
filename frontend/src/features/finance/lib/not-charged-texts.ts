@@ -110,7 +110,7 @@ export const NOT_CHARGED_REVERSE_TEXTS: Readonly<Record<ReverseKind, ReverseText
     forbidden: "Só o dono da companhia pode estornar a dívida perdoada.",
   },
   pair: {
-    title: "Estornar o Não cobrado nas duas companhias?",
+    title: "Estornar o Não cobrar nas duas companhias?",
     summary: (description, settledOn, amount) =>
       `${description} · ${formatMoney(amount)} · ${formatCalendarDate(settledOn)}`,
     effect: (amount, company) =>
@@ -160,21 +160,6 @@ export const NOT_CHARGED_TEXTS = {
   closedAfter: (value: string) => `${value} (a conta fica fechada)`,
   installmentLine: (number: number, dueOn: string, closes: number) =>
     `Parcela ${number} · vence ${formatCalendarDate(dueOn)} · fecha ${formatMoney(closes)}`,
-  rowCommission: "Comissão do corretor",
-  commissionQuestion: "Estornar a comissão também?",
-  commissionNo: "Não",
-  commissionYes: "Sim",
-  commissionHelper:
-    "Com Não, o corretor recebe a comissão normalmente. Com Sim, a comissão inteira desta venda é estornada, mesmo que só parte da conta deixe de ser cobrada.",
-  commissionReversed: (value: number | null, broker: string | null) =>
-    [value === null ? "Comissão estornada" : `Comissão estornada: ${formatMoney(value)}`, broker]
-      .filter((part): part is string => Boolean(part))
-      .join(" · "),
-  brokerBill: (before: number, after: number) =>
-    `A conta a pagar do corretor passa de ${formatMoney(before)} para ${formatMoney(after)}.`,
-  brokerDebit: (amount: number) =>
-    `O corretor já recebeu ${formatMoney(amount)} desta comissão. O sistema só registra a proposta de débito: nada é cobrado dele sozinho.`,
-  commissionStays: "A comissão estornada junto com o Não cobrado continua estornada.",
   noBank: "Nenhuma conta do banco é mexida. Só um dono pode estornar, com um motivo.",
   gone: "Esta conta não existe mais.",
   conflict: "Esta conta mudou desde que você abriu. Atualize e tente de novo.",
@@ -192,7 +177,6 @@ export const NOT_CHARGED_TEXTS = {
     reason ? `Estornado por ${memberName(by)} em ${at}: ${reason}` : `Estornado por ${memberName(by)} em ${at}.`,
   intercompanyPrefix: "Não cobrado entre companhias",
   hasNotCharged: "Estorne o Não cobrado antes.",
-  hasNotChargedAsk: "Peça a um dono para estornar o Não cobrado antes.",
   cannotNotCharge: "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada.",
 };
 

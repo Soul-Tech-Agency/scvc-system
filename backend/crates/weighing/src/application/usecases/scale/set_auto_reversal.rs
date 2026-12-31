@@ -9,12 +9,8 @@ use uuid::Uuid;
 use super::ScaleLabels;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
-use crate::application::usecases::rule;
 use crate::enterprise::entities::scale::Scale;
 
-const ENDED: &str = "O estorno automático foi encerrado. Toda exclusão ou alteração feita na balança espera a revisão de uma pessoa.";
-
-/// The automatic reversal ended (user, 2026-12-29): it can only be turned off.
 pub struct SetScaleAutoReversalRequest {
     pub id: Uuid,
     pub enabled: bool,
@@ -61,9 +57,6 @@ impl SetScaleAutoReversalUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("scale"))?;
-        if request.enabled {
-            return Err(rule("auto_reversal_ended", ENDED));
-        }
         let before = auto_reversal_json(&scale);
         if scale.turn_auto_reversal(request.enabled, user_id, Utc::now()) {
             let action = ActionPerformed::new(
@@ -102,12 +95,6 @@ mod tests {
         SetScaleAutoReversalUseCase::new(world.store.clone(), Arc::new(world.memberships()))
     }
 
-    fn stored_on(world: &World) {
-        world.store.update_scale(world.scale.id(), |scale| {
-            scale.turn_auto_resolve_on_for_test(Utc::now() - chrono::Duration::days(30))
-        });
-    }
-
     fn turn(world: &World, enabled: bool) -> SetScaleAutoReversalRequest {
         SetScaleAutoReversalRequest {
             id: world.scale.id(),
@@ -116,57 +103,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_owner_turns_an_old_setting_off_once_with_an_audit() {
+    async fn the_owner_turns_it_on_from_now_and_off_with_an_audit_each_time() {
         let world = World::new();
-        stored_on(&world);
         let owner = owner(world.company_id);
+        let before = Utc::now();
 
-        for _ in 0..2 {
-            let off = usecase(&world)
-                .handle(&owner, turn(&world, false))
-                .await
-                .unwrap();
-            assert!(off.data.auto_resolve_since().is_none());
-            assert!(off.data.auto_resolve_enabled_by_user_id().is_none());
-        }
+        let on = usecase(&world)
+            .handle(&owner, turn(&world, true))
+            .await
+            .unwrap();
 
+        let since = on.data.auto_resolve_since().unwrap();
+        assert!(since >= before - chrono::Duration::milliseconds(1));
+        assert_eq!(on.data.auto_resolve_enabled_by_user_id(), owner.user_id());
+        assert_eq!(on.labels.auto_reversal(world.scale.id()).daily_cap, 3);
+        let off = usecase(&world)
+            .handle(&owner, turn(&world, false))
+            .await
+            .unwrap();
+        assert!(off.data.auto_resolve_since().is_none());
+        assert!(
+            world
+                .store
+                .scale(world.scale.id())
+                .unwrap()
+                .auto_resolve_since()
+                .is_none()
+        );
         let actions = world.store.actions();
-        assert_eq!(actions.len(), 1);
+        assert_eq!(actions.len(), 2);
         assert_eq!(actions[0].action, "weighing.scale.auto_reversal_set");
-        assert!(!actions[0].before.as_ref().unwrap()["auto_resolve_since"].is_null());
-        assert!(actions[0].after.as_ref().unwrap()["auto_resolve_since"].is_null());
+        assert!(actions[0].before.as_ref().unwrap()["auto_resolve_since"].is_null());
+        assert!(!actions[0].after.as_ref().unwrap()["auto_resolve_since"].is_null());
     }
 
     #[tokio::test]
-    async fn nobody_turns_it_on_whatever_is_stored() {
-        for on in [false, true] {
-            let world = World::new();
-            if on {
-                stored_on(&world);
-            }
+    async fn repeating_the_current_state_keeps_the_first_time_and_writes_nothing() {
+        let world = World::new();
+        let owner = owner(world.company_id);
+        let first = usecase(&world)
+            .handle(&owner, turn(&world, true))
+            .await
+            .unwrap()
+            .data;
 
-            let refused = usecase(&world)
-                .handle(&owner(world.company_id), turn(&world, true))
-                .await;
+        let again = usecase(&world)
+            .handle(&owner, turn(&world, true))
+            .await
+            .unwrap()
+            .data;
 
-            assert!(matches!(
-                refused,
-                Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
-                    code: "auto_reversal_ended",
-                    ..
-                }))
-            ));
-            assert!(world.store.actions().is_empty());
-            assert_eq!(
-                world
-                    .store
-                    .scale(world.scale.id())
-                    .unwrap()
-                    .auto_resolve_since()
-                    .is_some(),
-                on
-            );
-        }
+        assert_eq!(again.auto_resolve_since(), first.auto_resolve_since());
+        assert_eq!(world.store.actions().len(), 1);
     }
 
     #[tokio::test]

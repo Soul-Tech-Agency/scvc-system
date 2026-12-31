@@ -44,6 +44,7 @@ export type CloseAccountDialogProps = {
   countedCents?: number;
   countedSummary?: (cents: number) => string;
   isLastAccount: boolean;
+  withFunrural: boolean;
   stockLocked: boolean;
   onClosed: (close: AccountPeriodClose) => void;
   onRefresh: () => void;
@@ -61,6 +62,7 @@ export function CloseAccountDialog({
   countedCents,
   countedSummary = DIALOG_TEXTS.closeSummaryCounted,
   isLastAccount,
+  withFunrural,
   stockLocked,
   onClosed,
   onRefresh,
@@ -107,9 +109,9 @@ export function CloseAccountDialog({
               ? countedSummary(countedCents ?? balanceCents)
               : DIALOG_TEXTS.closeSummaryStatement(balanceCents)}
           </span>
-          {isLastAccount ? <span>{DIALOG_TEXTS.lastAccount(month, stockLocked)}</span> : null}
+          {isLastAccount ? <span>{DIALOG_TEXTS.lastAccount(month, withFunrural, stockLocked)}</span> : null}
           {isLastAccount && !stockLocked ? (
-            <span className="text-muted-foreground">{DIALOG_TEXTS.stockNotLocked}</span>
+            <span className="text-muted-foreground">{DIALOG_TEXTS.stockNotice}</span>
           ) : null}
         </span>
       }

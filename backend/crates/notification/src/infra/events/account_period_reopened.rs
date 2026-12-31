@@ -89,9 +89,9 @@ mod tests {
         subscriber: AccountPeriodReopenedSubscriber,
     }
 
-    fn setup(company_id: Uuid) -> Setup {
+    fn setup(company_id: Uuid, gateway: FakeMessageGateway) -> Setup {
         let repository = Arc::new(FakeDeliveryRepository::default());
-        let gateway = Arc::new(FakeMessageGateway::default());
+        let gateway = Arc::new(gateway);
         let subscriber =
             AccountPeriodReopenedSubscriber::new(SendAccountPeriodReopenedUseCase::new(
                 repository.clone(),
@@ -129,14 +129,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn records_the_inbox_entry_and_sends_nothing() {
+    async fn tells_the_owners_of_the_company_in_the_event() {
         let company_id = Uuid::now_v7();
-        let setup = setup(company_id);
+        let setup = setup(company_id, FakeMessageGateway::default());
         let event = event(company_id, vec![october()]);
 
         setup.subscriber.handle(&event).await.unwrap();
 
-        assert!(setup.gateway.sent().is_empty());
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(
+            sent[0].subject.as_deref(),
+            Some("Conta reaberta em 10/2026")
+        );
+        assert!(sent[1].body.contains(REASON));
         assert!(setup.repository.inbox_has(&InboxEntry {
             event_id: event.id,
             subscriber: "notification.AccountPeriodReopened",
@@ -144,9 +150,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_send_returns_an_error_without_the_reason_or_the_message() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(company_id, FakeMessageGateway::failing_after(0));
+
+        let error = setup
+            .subscriber
+            .handle(&event(company_id, vec![october()]))
+            .await
+            .unwrap_err();
+
+        for shown in [error.to_string(), format!("{error:?}")] {
+            assert!(!shown.contains("energia"), "{shown}");
+            assert!(!shown.contains("reabriu"), "{shown}");
+        }
+    }
+
+    #[tokio::test]
     async fn invalid_months_fail_the_event_without_the_reason() {
         let company_id = Uuid::now_v7();
-        let setup = setup(company_id);
+        let setup = setup(company_id, FakeMessageGateway::default());
 
         let error = setup
             .subscriber
@@ -163,7 +186,7 @@ mod tests {
     #[tokio::test]
     async fn a_payload_that_cannot_be_decoded_fails_without_the_reason() {
         let company_id = Uuid::now_v7();
-        let setup = setup(company_id);
+        let setup = setup(company_id, FakeMessageGateway::default());
         let mut event = event(company_id, vec![october()]);
         event.payload.as_object_mut().unwrap().remove("reopened_by");
 
@@ -171,5 +194,53 @@ mod tests {
 
         assert!(!error.to_string().contains("energia"));
         assert!(setup.gateway.sent().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_notice_names_the_account_in_the_event() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(company_id, FakeMessageGateway::default());
+        let mut event = event(company_id, vec![october()]);
+        event.payload["account_name"] = serde_json::json!("Caixa Sicredi");
+
+        setup.subscriber.handle(&event).await.unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(
+            sent[0].subject.as_deref(),
+            Some("Conta Caixa Sicredi reaberta em 10/2026")
+        );
+        assert!(
+            sent[1]
+                .body
+                .contains("reabriu a conta Caixa Sicredi em 10/2026."),
+            "{}",
+            sent[1].body
+        );
+    }
+
+    #[tokio::test]
+    async fn a_payload_without_the_account_name_says_an_account() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(company_id, FakeMessageGateway::default());
+        let mut event = event(company_id, vec![october()]);
+        event
+            .payload
+            .as_object_mut()
+            .unwrap()
+            .remove("account_name");
+
+        setup.subscriber.handle(&event).await.unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(
+            sent[0].subject.as_deref(),
+            Some("Conta reaberta em 10/2026")
+        );
+        assert!(
+            sent[1].body.contains("reabriu uma conta em 10/2026."),
+            "{}",
+            sent[1].body
+        );
     }
 }

@@ -267,6 +267,7 @@ function MoreFields({ control, startOpen, children }: { control: FormControl; st
               {...controlProps}
               {...field}
               rows={2}
+              maxLength={LONG_TEXT_MAX}
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.stopPropagation();
               }}

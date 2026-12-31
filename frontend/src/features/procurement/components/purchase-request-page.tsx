@@ -16,7 +16,6 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
-import { WarningNote } from "@/components/shared/warning-note";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,21 +31,16 @@ import {
   useProcurementSettings,
   useRequestAwaitingExpense,
   useUnmark,
-  type ProcurementSettings,
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
 import { purchaseRequestKeys } from "../api/keys";
-import { overApprovalText } from "@/lib/expense-preset";
-
-import { approvalFromOf, freePurchase, needsApproval, requestNeedsApproval, rulesFor, skippedApprovalFrom } from "../lib/approval";
 import { expenseState } from "../lib/expense";
 import { chosenText, hasQuotes, lowestAnnouncement, perUnit, quantityText } from "../lib/labels";
 import { REQUESTS_PATH, editRequestHref, historyHref, productHref, taskHref, taskText } from "../lib/paths";
 import { lockedLine, statusBlock, type BlockVariant } from "../lib/status-block";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ApprovalDialog } from "./approval-dialog";
-import type { RenderCategory } from "./bill-fields";
 import { CancelRequestDialog, UndoDialog } from "./cancel-and-undo-dialogs";
 import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
@@ -62,7 +56,7 @@ type Opened =
   | { kind: "remove"; quote: Quote }
   | { kind: "files"; quote: Quote }
   | { kind: "mark"; quote: Quote }
-  | { kind: "buy"; face: BuyFace; quote: Quote | null; approvalFrom?: number | null }
+  | { kind: "buy"; face: BuyFace; quote: Quote | null }
   | { kind: "approval"; approve: boolean }
   | { kind: "cancel" }
   | { kind: "undo"; step: "choice" | "buy" };
@@ -75,6 +69,14 @@ const BLOCK_ICON: Record<BlockVariant, typeof Info> = {
 };
 
 const EDITABLE_QUOTES = ["quoting", "rejected"];
+
+function freeFace(approvalRequired: boolean): BuyFace {
+  return approvalRequired ? "choose-free" : "buy-free";
+}
+
+function freeLabel(approvalRequired: boolean): string {
+  return approvalRequired ? "Escolher loja sem cotação" : "Marcar compra sem cotação";
+}
 
 function usePermissions() {
   return {
@@ -96,11 +98,11 @@ type Permissions = ReturnType<typeof usePermissions>;
 function blockButtons(
   request: PurchaseRequest,
   can: Permissions,
-  settings: ProcurementSettings | undefined,
+  approvalRequired: boolean | undefined,
   open: (opened: Opened) => void,
   placement: "block" | "header",
 ) {
-  const purchase = settings ? freePurchase(settings) : null;
+  const known = approvalRequired !== undefined;
   const full = placement === "header" ? "h-11 w-full" : "";
   const addQuote = can.quoteCreate ? (
     <Button key="add" type="button" className={full} onClick={() => open({ kind: "quote", quote: null })}>
@@ -108,15 +110,15 @@ function blockButtons(
     </Button>
   ) : null;
   const free =
-    can.quoteUpdate && purchase && !hasQuotes(request) ? (
+    can.quoteUpdate && known && !hasQuotes(request) ? (
       <Button
         key="free"
         type="button"
         variant={addQuote ? "outline" : "default"}
         className={full}
-        onClick={() => open({ kind: "buy", face: purchase.face, quote: null, approvalFrom: purchase.approvalFrom })}
+        onClick={() => open({ kind: "buy", face: freeFace(Boolean(approvalRequired)), quote: null })}
       >
-        {purchase.label}
+        {freeLabel(Boolean(approvalRequired))}
       </Button>
     ) : null;
   switch (request.status) {
@@ -157,20 +159,19 @@ function blockButtons(
 
 function StatusBlockView({
   request,
-  settings,
+  approvalRequired,
   can,
   buttons,
   headingRef,
 }: {
   request: PurchaseRequest;
-  settings: ProcurementSettings | undefined;
+  approvalRequired: boolean | undefined;
   can: Permissions;
   buttons: React.ReactNode[];
   headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const block = statusBlock(request, {
-    approvalRequired: requestNeedsApproval(settings, request),
-    approvalFrom: approvalFromOf(settings),
+    approvalRequired,
     canSeePrices: can.seePrices,
     canUndoChoice: can.quoteUpdate,
   });
@@ -184,7 +185,7 @@ function StatusBlockView({
         </h2>
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1 wrap-anywhere text-foreground">
+        <div className="flex flex-col gap-1 text-foreground">
           {block.lines.map((line) => (
             <p key={line}>{line}</p>
           ))}
@@ -242,13 +243,13 @@ function rowButton(
   request: PurchaseRequest,
   quote: Quote,
   can: Permissions,
-  settings: ProcurementSettings | undefined,
+  approvalRequired: boolean | undefined,
   open: (opened: Opened) => void,
   className?: string,
 ) {
   if (!can.quoteUpdate) return null;
-  const choose = needsApproval(settings, quote.total);
-  if (EDITABLE_QUOTES.includes(request.status) && choose !== undefined) {
+  if (EDITABLE_QUOTES.includes(request.status) && approvalRequired !== undefined) {
+    const choose = approvalRequired;
     return (
       <Button
         type="button"
@@ -322,13 +323,13 @@ function moreText(request: PurchaseRequest, quote: Quote): string | null {
 function QuotesSection({
   request,
   can,
-  settings,
+  approvalRequired,
   open,
   unmark,
 }: {
   request: PurchaseRequest;
   can: Permissions;
-  settings: ProcurementSettings | undefined;
+  approvalRequired: boolean | undefined;
   open: (opened: Opened) => void;
   unmark: () => void;
 }) {
@@ -433,7 +434,7 @@ function QuotesSection({
                   </TableCell>
                   <TableCell className="text-right">
                     <span className="flex items-center justify-end gap-2">
-                      {rowButton(request, quote, can, settings, open)}
+                      {rowButton(request, quote, can, approvalRequired, open)}
                       <ActionsMenu label={menuLabel(quote)} entries={quoteEntries(request, quote, can, open, unmark)} />
                     </span>
                   </TableCell>
@@ -463,7 +464,7 @@ function QuotesSection({
                   {`Produto ${formatMoney(quote.product_unit_price)} + mão de obra ${formatMoney(quote.service_unit_price)}, ${per}`}
                 </span>
                 <QuoteFacts request={request} quote={quote} />
-                {rowButton(request, quote, can, settings, open, "mt-1 h-11 w-full")}
+                {rowButton(request, quote, can, approvalRequired, open, "mt-1 h-11 w-full")}
               </li>
             );
           })}
@@ -513,16 +514,12 @@ function RequestView({
   request,
   launched,
   timedOut,
-  renderCategory,
-  onLaunched,
   onArrived,
   onRefresh,
 }: {
   request: PurchaseRequest;
   launched: boolean;
   timedOut: boolean;
-  renderCategory: RenderCategory | undefined;
-  onLaunched: () => void;
   onArrived: () => void;
   onRefresh: () => void;
 }) {
@@ -530,6 +527,7 @@ function RequestView({
   const settings = useProcurementSettings();
   const unmark = useUnmark(request.id);
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const approvalRequired = settings.data?.approval_required;
   const [opened, setOpened] = useState<Opened | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -537,8 +535,7 @@ function RequestView({
   const blockHeading = useRef<HTMLHeadingElement>(null);
 
   const arrived = launched && !request.pending_expense;
-  const [cameFromLaunch, setCameFromLaunch] = useState(launched);
-  if (launched && !cameFromLaunch) setCameFromLaunch(true);
+  const [cameFromLaunch] = useState(launched);
   const recorded = request.status === "bought" && !request.pending_expense;
   const arrival = cameFromLaunch && recorded ? `${expenseState(request) ?? "Despesa lançada"}.` : "";
   useEffect(() => {
@@ -580,11 +577,7 @@ function RequestView({
     (element ?? blockHeading.current)?.focus();
   };
 
-  const rules = rulesFor(settings.data, request);
-  const overApproval = request.expense?.recorded
-    ? overApprovalText(request.expense.amount, skippedApprovalFrom(settings.data, request))
-    : null;
-  const buttons = blockButtons(request, can, rules, open, isDesktop ? "block" : "header");
+  const buttons = blockButtons(request, can, approvalRequired, open, isDesktop ? "block" : "header");
   const canceled = request.status === "canceled";
   const title = `Pedido ${request.number}`;
   const menu = moreEntries(request, can, open);
@@ -597,7 +590,7 @@ function RequestView({
         badges={
           <>
             <RequestStatusBadge status={request.status} />
-            {launched && request.pending_expense ? null : <ExpenseBadge request={request} />}
+            <ExpenseBadge request={request} />
           </>
         }
         description={`${request.requested_by} pediu em ${formatCalendarDate(request.requested_on)}`}
@@ -616,7 +609,7 @@ function RequestView({
       />
       <StatusBlockView
         request={request}
-        settings={rules}
+        approvalRequired={approvalRequired}
         can={can}
         buttons={isDesktop ? buttons : []}
         headingRef={blockHeading}
@@ -633,10 +626,9 @@ function RequestView({
         </Alert>
       ) : null}
       <RequestExpense request={request} waiting={launched} timedOut={timedOut} onRefresh={onRefresh} />
-      {overApproval ? <WarningNote>{overApproval}</WarningNote> : null}
       <RequestDetails request={request} canSeeProduct={can.product} canSeeTask={can.task} />
       {can.seePrices && request.quotes !== null ? (
-        <QuotesSection request={request} can={can} settings={rules} open={open} unmark={() => void takeOff()} />
+        <QuotesSection request={request} can={can} approvalRequired={approvalRequired} open={open} unmark={() => void takeOff()} />
       ) : null}
       {can.history ? (
         <p>
@@ -687,14 +679,9 @@ function RequestView({
         request={request}
         quote={opened?.kind === "buy" ? opened.quote : null}
         face={opened?.kind === "buy" ? opened.face : "buy"}
-        approvalFrom={opened?.kind === "buy" ? opened.approvalFrom : null}
         open={dialogOpen && opened?.kind === "buy"}
-        renderCategory={renderCategory}
         onOpenChange={changeOpen}
-        onDone={(saved, bill) => {
-          if (bill === "created" && saved.pending_expense) onLaunched();
-          afterAction();
-        }}
+        onDone={() => afterAction()}
         onRefresh={refreshAll}
         onCloseAutoFocus={onCloseAutoFocus}
       />
@@ -741,7 +728,7 @@ function RequestSkeleton() {
   );
 }
 
-export function PurchaseRequestPage({ id, renderCategory }: { id: string; renderCategory?: RenderCategory }) {
+export function PurchaseRequestPage({ id }: { id: string }) {
   const canRead = useCan("purchase_request:read");
   const queryClient = useQueryClient();
   const [expense, setExpense] = useQueryState("despesa", parseAsString);
@@ -776,8 +763,6 @@ export function PurchaseRequestPage({ id, renderCategory }: { id: string; render
       request={request.data}
       launched={launched}
       timedOut={timedOut}
-      renderCategory={renderCategory}
-      onLaunched={() => void setExpense("lancada")}
       onArrived={onArrived}
       onRefresh={() => {
         restart();

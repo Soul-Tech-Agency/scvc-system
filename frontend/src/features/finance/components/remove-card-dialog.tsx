@@ -1,9 +1,6 @@
 "use client";
 
-import { useState } from "react";
-
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { isApiError } from "@/lib/api/api-error";
 import { useCompanyWhileOpen } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
 
@@ -29,7 +26,6 @@ export function RemoveCardDialog({
   onCloseAutoFocus,
 }: RemoveCardDialogProps) {
   const remove = useRemoveCard(useCompanyWhileOpen(open) ?? undefined);
-  const [confirmFor, setConfirmFor] = useState<string | null>(null);
   return (
     <ConfirmDialog
       open={open && target !== null}
@@ -38,14 +34,12 @@ export function RemoveCardDialog({
       description={CARD_TEXTS.removeDescription}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
-      codes={["card_has_balance", "account_has_closed_months"]}
-      codeHints={{ account_has_closed_months: CARD_TEXTS.confirmClosedMonths }}
+      codes={["card_has_balance"]}
       onConfirm={async () => {
         if (!target) return;
         try {
-          await remove.mutateAsync({ id: target.id, confirmClosedMonths: confirmFor === target.id });
+          await remove.mutateAsync(target.id);
         } catch (error) {
-          if (isApiError(error) && error.code === "account_has_closed_months") setConfirmFor(target.id);
           if (!isNotFound(error)) throw error;
           onGone();
           return;

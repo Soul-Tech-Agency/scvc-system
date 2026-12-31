@@ -249,16 +249,6 @@ impl ProductAliasRepository for PgProductAliasRepository {
         .await?)
     }
 
-    async fn linked_product_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT DISTINCT product_id FROM weighing.product_aliases
-             WHERE company_id = $1 AND product_id IS NOT NULL",
-        )
-        .bind(company_id)
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
     async fn unlink_product(
         &self,
         company_id: Uuid,

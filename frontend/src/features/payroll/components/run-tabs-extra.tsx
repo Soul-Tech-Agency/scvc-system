@@ -310,7 +310,7 @@ export function RunVersionsTab({
               <TableCell className="whitespace-normal">
                 <DateTime value={version.created_at} />
                 {version.reason ? (
-                  <span className="block text-sm wrap-anywhere text-muted-foreground">{RUN_TABS_TEXTS.reason(version.reason)}</span>
+                  <span className="block text-sm text-muted-foreground">{RUN_TABS_TEXTS.reason(version.reason)}</span>
                 ) : null}
               </TableCell>
               <TableCell>

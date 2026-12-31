@@ -367,26 +367,14 @@ mod tests {
     #[tokio::test]
     async fn a_resend_that_moves_a_skipped_ticket_into_awaiting_links_is_announced_once() {
         let world = World::new();
-        let mut without_product = world.request();
-        without_product.product = None;
-        arrive(
-            &world,
-            AwaitingAlertMode::Immediate,
-            DAY,
-            without_product,
-            None,
-        )
-        .await;
+        let mut avulsa = world.request();
+        avulsa.third_party = true;
+        arrive(&world, AwaitingAlertMode::Immediate, DAY, avulsa, None).await;
         assert!(world.store.alerts().is_empty());
 
-        arrive(
-            &world,
-            AwaitingAlertMode::Immediate,
-            DAY,
-            world.request(),
-            None,
-        )
-        .await;
+        let mut resend = world.request();
+        resend.third_party = false;
+        arrive(&world, AwaitingAlertMode::Immediate, DAY, resend, None).await;
         let mut again = world.request();
         again.gross_weight_kg += 100;
         arrive(&world, AwaitingAlertMode::Immediate, DAY, again, None).await;

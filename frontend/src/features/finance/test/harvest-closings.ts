@@ -26,7 +26,6 @@ export function aClosingTicket(overrides: Partial<ClosingTicketData> = {}): Clos
     second_weighing_at: "2026-04-12T11:12:00Z",
     customer_id: "c1",
     customer_name: "Agro Comércio",
-    refused: null,
     ...overrides,
   };
 }
@@ -64,7 +63,6 @@ export function aClosingProduct(overrides: Partial<ClosingProductData> = {}): Cl
     surplus_status: "recorded",
     surplus_movement_id: MOVEMENT_ID,
     surplus_rejection_code: null,
-    missing_quantity: null,
     tickets: TWO_TICKETS,
     ...overrides,
   };
@@ -77,14 +75,9 @@ export function aPreviewProduct(overrides: Partial<PreviewProductData> = {}): Pr
       surplus_movement_id: null,
       surplus_price_per_sack: null,
       surplus_value: 0,
-      surplus_quantity: 0,
-      missing_quantity: 20_799_000,
     }),
     board_price_id: "bp1",
-    outside_stock: [],
     price_per_sack: 12_000,
-    to_deliver_by_value: { contracts: 0, value: 0 },
-    to_receive_by_value: { contracts: 0, value: 0 },
     ...overrides,
   };
 }
@@ -96,10 +89,8 @@ export function aPreview(overrides: Partial<HarvestClosingPreviewData> = {}): Ha
     harvest_starts_on: "2025-09-01",
     harvest_ends_on: "2026-04-30",
     partial: false,
-    tickets_in_review: 0,
-    tickets_awaiting_approval: 0,
-    total_result: null,
-    totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: null },
+    total_result: 6_059_800,
+    totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_059_800 },
     products: [aPreviewProduct()],
     ...overrides,
   };
@@ -121,7 +112,6 @@ export function aClosing(overrides: Partial<HarvestClosingData> = {}): HarvestCl
     reopened_by_name: null,
     reopen_reason: null,
     partial: false,
-    outdated: false,
     total_result: 6_059_800,
     totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_059_800 },
     products: [aClosingProduct()],

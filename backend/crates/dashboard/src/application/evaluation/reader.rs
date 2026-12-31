@@ -13,8 +13,8 @@ use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCal
 use crate::application::ports::field_figures::{PlantingCost, PlantingYield};
 use crate::application::ports::finance_figures::{
     AccountBalance, AccountMonths, AccountProblem, ByHarvest, CategoryKind, CategoryMonths,
-    CategoryOpen, InterestAndDiscounts, MonthAmount, OpenByDue, OpenContracts, OpenSide,
-    PartnerAmount, Position, ReceivingCapacity, TitlesTotals, TradesOfMonth, WithdrawnMonth,
+    CategoryOpen, MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position,
+    ReceivingCapacity, TitlesTotals, TradesOfMonth, WithdrawnMonth,
 };
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::Product;
@@ -22,7 +22,6 @@ use crate::application::ports::stock_figures::{GrainStock, ThirdPartyGrain};
 use crate::application::ports::weighing_figures::WeighedMonth;
 use crate::enterprise::value_objects::formula::StockOwner;
 use crate::enterprise::value_objects::month_window::MonthWindow;
-use crate::enterprise::value_objects::ready_chart::ChartPeriod;
 
 pub const EVALUATION_LIMIT: Duration = Duration::from_secs(20);
 pub const CALL_LIMIT: Duration = Duration::from_secs(8);
@@ -35,7 +34,6 @@ pub struct SourceReader {
     session: Box<dyn EvaluationSession>,
     company_id: Uuid,
     today: NaiveDate,
-    reads_payroll: bool,
     deadline: Instant,
     calls: usize,
     product_ids: Vec<Uuid>,
@@ -46,7 +44,6 @@ pub struct SourceReader {
     in_progress: Memo<String, Vec<Harvest>>,
     account_balances: Memo<Option<Uuid>, Result<i128, AccountProblem>>,
     cards_owed: Memo<(), i128>,
-    interest_and_discounts: Memo<(), InterestAndDiscounts>,
     titles: Memo<Option<NaiveDate>, TitlesTotals>,
     open_contracts: Memo<Uuid, ByProduct<OpenContracts>>,
     unsigned_contracts: Memo<(), i64>,
@@ -97,7 +94,6 @@ impl SourceReader {
             session,
             company_id,
             today,
-            reads_payroll: false,
             deadline: started + EVALUATION_LIMIT,
             calls: 0,
             product_ids: Vec::new(),
@@ -108,7 +104,6 @@ impl SourceReader {
             in_progress: HashMap::new(),
             account_balances: HashMap::new(),
             cards_owed: HashMap::new(),
-            interest_and_discounts: HashMap::new(),
             titles: HashMap::new(),
             open_contracts: HashMap::new(),
             unsigned_contracts: HashMap::new(),
@@ -126,14 +121,6 @@ impl SourceReader {
 
     pub fn today(&self) -> NaiveDate {
         self.today
-    }
-
-    pub fn reads_payroll(&self) -> bool {
-        self.reads_payroll
-    }
-
-    pub fn set_reads_payroll(&mut self, reads_payroll: bool) {
-        self.reads_payroll = reads_payroll;
     }
 
     pub fn calls_left(&self) -> usize {
@@ -234,19 +221,6 @@ impl SourceReader {
 
     pub async fn cards_owed(&mut self) -> Result<i128, Failure> {
         remembered!(self.cards_owed[()], read!(self, "cards owed", cards_owed()))
-    }
-
-    /// Of the current month, by the day of the payment.
-    pub async fn interest_and_discounts(&mut self) -> Result<InterestAndDiscounts, Failure> {
-        let month = MonthWindow::of(self.today, ChartPeriod::ThisMonth);
-        remembered!(
-            self.interest_and_discounts[()],
-            read!(
-                self,
-                "interest and discounts",
-                interest_and_discounts(month, self.reads_payroll)
-            )
-        )
     }
 
     pub async fn has_credit_card(&mut self) -> Result<bool, Failure> {
@@ -575,13 +549,8 @@ impl SourceReader {
     pub async fn planting_expenses(
         &mut self,
         planting_ids: &[Uuid],
-        with_payroll: bool,
     ) -> Result<HashMap<Uuid, i128>, Failure> {
-        read!(
-            self,
-            "planting expenses",
-            planting_expenses(planting_ids, with_payroll)
-        )
+        read!(self, "planting expenses", planting_expenses(planting_ids))
     }
 
     pub async fn planting_yields(

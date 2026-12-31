@@ -2,7 +2,6 @@ pub mod close;
 pub mod day;
 pub mod get;
 pub mod get_own;
-pub mod notices;
 pub mod reopen;
 
 use std::collections::{HashMap, HashSet};
@@ -17,15 +16,11 @@ use super::{closed_months_of, unique};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::repositories::traits::absence_repository::AbsenceRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
-use crate::application::repositories::traits::work_schedule_repository::WorkScheduleRepository;
-use crate::enterprise::entities::absence::Absence;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
-use crate::enterprise::value_objects::calendar::{date_of, end_of, start_of};
-use crate::enterprise::value_objects::expected_hours::ExpectedHours;
+use crate::enterprise::value_objects::calendar::{end_of, start_of};
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::time_sheet::{SheetDay, TimeSheet};
 
@@ -33,8 +28,6 @@ use crate::enterprise::value_objects::time_sheet::{SheetDay, TimeSheet};
 pub struct SheetSources {
     pub punches: Arc<dyn TimePunchRepository>,
     pub closings: Arc<dyn TimeSheetClosingRepository>,
-    pub schedules: Arc<dyn WorkScheduleRepository>,
-    pub absences: Arc<dyn AbsenceRepository>,
     pub partners: Arc<dyn PartnerDirectory>,
     pub memberships: Arc<dyn MembershipDirectory>,
     pub companies: Arc<dyn CompanyDirectory>,
@@ -69,28 +62,10 @@ impl Documents {
 pub struct TimeSheetView {
     pub employee: Employee,
     pub sheet: TimeSheet,
-    /// Those with a day in the month, by first day.
-    pub absences: Vec<Absence>,
     pub header: SheetHeader,
     pub closing: Option<TimeSheetClosing>,
     pub adjusted: HashSet<Uuid>,
     pub names: HashMap<Uuid, String>,
-}
-
-impl TimeSheetView {
-    fn hours_only(self) -> Self {
-        Self {
-            sheet: self.sheet.hours_only(),
-            absences: Vec::new(),
-            ..self
-        }
-    }
-}
-
-/// An absence may hint at someone's health: a person who reads the time clock is told of it, and an
-/// integration key gets the hours alone (AC-13 of #170).
-pub(crate) fn told_of_absences(actor: &Actor) -> bool {
-    actor.user_id().is_some()
 }
 
 pub fn punch_ids<'a>(days: impl IntoIterator<Item = &'a SheetDay>) -> Vec<Uuid> {
@@ -173,19 +148,7 @@ pub(crate) async fn time_sheet(
         .await?
         .remove(&employee.id())
         .unwrap_or_default();
-    let schedules = sources
-        .schedules
-        .of_employees(company_id, &[employee.id()])
-        .await?;
-    let mut absences = sources
-        .absences
-        .of_employees(company_id, &[employee.id()])
-        .await?;
-    absences.retain(|absence| absence.touches(month));
-    let sheet = TimeSheet::compute(month, &punches, &closed, now).expecting(
-        &ExpectedHours::new(&employee, schedules, &absences),
-        date_of(now),
-    );
+    let sheet = TimeSheet::compute(month, &punches, &closed, now);
     let adjusted = adjusted_punches(
         sources.punches.as_ref(),
         company_id,
@@ -215,7 +178,6 @@ pub(crate) async fn time_sheet(
     Ok(TimeSheetView {
         employee,
         sheet,
-        absences,
         header,
         closing,
         adjusted,

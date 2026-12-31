@@ -11,12 +11,4 @@ pub trait TicketLinkDirectory: Send + Sync {
         company_id: Uuid,
         ticket_id: Uuid,
     ) -> Result<Vec<TicketLink>, UseCaseError>;
-
-    /// The received note tied to the ticket, apart from `links`: the reviews of what the scale
-    /// changed or removed keep those, and say that a note linked there was sent to SEFAZ.
-    async fn received_note(
-        &self,
-        company_id: Uuid,
-        ticket_id: Uuid,
-    ) -> Result<Option<TicketLink>, UseCaseError>;
 }

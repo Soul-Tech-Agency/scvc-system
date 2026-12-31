@@ -6,8 +6,6 @@ use uuid::Uuid;
 use super::title_of;
 use crate::application::repositories::traits::paid_by_other_repository::ReimbursementChange;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::payment_load::PaidLoad;
-use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::{Repositories, period_lock, rule};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -61,7 +59,7 @@ impl UndoPaidByOtherUseCase {
             {
                 return Err(rule(
                     "reimbursement_has_payment",
-                    "Esta parcela já teve pagamento ou encontro de contas depois do reembolso marcado. Estorne antes.",
+                    "Esta parcela já teve pagamento depois do reembolso marcado. Estorne o pagamento antes.",
                 ));
             }
             title.undo_reimbursement(number)?;
@@ -99,7 +97,7 @@ impl UndoPaidByOtherUseCase {
                 .filter(|settlement| settlement.offset_id() == Some(offset.id()))
             {
                 title.unsettle(number, settlement.amount())?;
-                settlement.remove("A marca de pago com cartão de outra pessoa foi desfeita.");
+                settlement.remove();
                 changes.settlements.push(Stored::Changed(settlement));
             }
             let before = json!({
@@ -129,13 +127,6 @@ impl UndoPaidByOtherUseCase {
             .periods
             .push(PeriodTouch::month(company_id, paid_on));
         changes.titles.push(Stored::Changed(title));
-        retire_undone(
-            &self.repositories,
-            actor,
-            PaidLoad::Named(None),
-            &mut changes,
-        )
-        .await?;
         period_lock::commit(&self.repositories, changes).await?;
         Ok(())
     }

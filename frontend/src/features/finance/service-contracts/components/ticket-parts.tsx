@@ -78,7 +78,7 @@ export function NotBillableMark({ ticket, billed }: { ticket: Pick<TicketSummary
 }
 
 export function TitleSituation({ statement, canSeeTitles }: { statement: ServiceStatement; canSeeTitles: boolean }) {
-  if (statement.status === "reversed") return <span className="text-sm">Desfeita com o estorno.</span>;
+  if (statement.status === "reversed") return <span className="text-sm">Removida.</span>;
   if (statement.total === 0 || statement.title_id === null) {
     return <span className="text-sm">Sem conta: o total é R$ 0,00.</span>;
   }
@@ -86,7 +86,7 @@ export function TitleSituation({ statement, canSeeTitles }: { statement: Service
   return (
     <span className="flex flex-col items-start gap-1">
       <span className="flex flex-wrap gap-1">
-        {statement.title_status ? <TitleStatusBadge status={statement.title_status} kind="receivable" offsetOnly={statement.title_offset_only} offsetAmount={statement.title_encontro_amount} /> : null}
+        {statement.title_status ? <TitleStatusBadge status={statement.title_status} kind="receivable" /> : null}
         {statement.title_overdue ? <OverdueBadge /> : null}
       </span>
       <TextLink href={receivablePath(statement.title_id)} className="text-sm">

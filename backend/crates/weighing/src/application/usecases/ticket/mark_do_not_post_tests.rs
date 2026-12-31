@@ -329,7 +329,7 @@ async fn the_reason_is_required_to_mark_and_to_undo() {
             }))
         )
     };
-    let too_long = "a".repeat(10_001);
+    let too_long = "a".repeat(501);
 
     for reason in ["", " ab ", too_long.as_str()] {
         let request = MarkDoNotPostRequest {

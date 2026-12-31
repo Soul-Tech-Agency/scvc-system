@@ -12,7 +12,7 @@ use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
 use crate::application::usecases::{
-    AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, conflict, map_conflict, require_write,
+    PAYROLL_CREATE, actor_id, conflict, map_conflict, require_write,
 };
 use crate::enterprise::entities::allocation::Allocation;
 use crate::enterprise::value_objects::competence::Competence;
@@ -23,10 +23,6 @@ pub struct SetAllocationRequest {
     pub scope: String,
     pub valid_from: NaiveDate,
     pub lines: Vec<ShareRequest>,
-    /// The recorded division the caller saw (`Some(None)`: none): the default for the scope
-    /// `default`, the one in effect in the month for `month`.
-    /// `None` checks nothing.
-    pub expected: Option<Option<Uuid>>,
 }
 
 pub struct SetAllocationResponse {
@@ -112,17 +108,15 @@ impl SetAllocationUseCase {
         .after(Value::Array(
             allocations.iter().map(allocation_json).collect(),
         ))
-        .personal_fields((0..allocations.len()).map(|index| format!("/{index}/lines")))
-        .subject_ids(subjects)
-        .read_permission(AUDIT_READ_PERMISSION);
+        .subject_ids(subjects);
         self.allocation_repository
-            .set(&allocations, request.expected, &action)
+            .set(&allocations, &action)
             .await
             .map_err(|error| {
                 map_conflict(error, "allocations_key", || {
                     conflict(
                         "allocation_changed",
-                        "Este rateio mudou depois que você abriu. Abra de novo, confira e salve.",
+                        "Outra pessoa mudou este rateio agora. Atualize e tente de novo.",
                     )
                 })
             })?;

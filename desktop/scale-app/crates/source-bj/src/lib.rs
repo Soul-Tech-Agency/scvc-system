@@ -36,8 +36,7 @@ pub struct BjConfig {
     pub connection: Connection,
     pub zone: Tz,
     pub skip_product_ids: Vec<String>,
-    /// Tickets weighed from here on follow the scale's final weight to the gram.
-    pub exact_weight_since: DateTime<Utc>,
+    pub final_total_tolerance_kg: rust_decimal::Decimal,
 }
 
 impl BjConfig {
@@ -49,7 +48,7 @@ impl BjConfig {
                 .iter()
                 .map(|v| (*v).to_owned())
                 .collect(),
-            exact_weight_since: DateTime::<Utc>::MAX_UTC,
+            final_total_tolerance_kg: schema::FINAL_TOTAL_TOLERANCE_KG.into(),
         }
     }
 }
@@ -128,7 +127,7 @@ impl BjSource {
         MapOptions {
             zone: self.config.zone,
             skip_product_ids: self.config.skip_product_ids.clone(),
-            exact_weight_since: self.config.exact_weight_since,
+            final_total_tolerance_kg: self.config.final_total_tolerance_kg,
         }
     }
 

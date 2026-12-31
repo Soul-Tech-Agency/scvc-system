@@ -29,7 +29,7 @@ impl ExpenseReportRepository for FakeFinance {
         let state = self.state();
         let within = |date| date >= range.from && date <= range.to;
         let category = |id: Uuid| state.categories.iter().find(|category| category.id() == id);
-        let mut lines: BTreeMap<Key, (i64, i64, i64, i64, i64, i64)> = BTreeMap::new();
+        let mut lines: BTreeMap<Key, (i64, i64, i64, i64, i64)> = BTreeMap::new();
         for title in state.titles.iter().filter(|title| {
             title.company_id() == company_id
                 && !title.is_removed()
@@ -73,16 +73,11 @@ impl ExpenseReportRepository for FakeFinance {
                     Some(
                         OffsetPurpose::NotCharged
                         | OffsetPurpose::IntercompanyNotCharged
-                        | OffsetPurpose::ContractAdvance
                         | OffsetPurpose::Reversal,
                     ) => {}
                     Some(OffsetPurpose::PaidByOther) => {
                         entry.0 += settlement.net();
                         entry.4 += settlement.net();
-                    }
-                    Some(OffsetPurpose::Encontro) => {
-                        entry.0 += settlement.net();
-                        entry.5 += settlement.net();
                     }
                     _ => {
                         entry.0 += settlement.net();
@@ -118,7 +113,7 @@ impl ExpenseReportRepository for FakeFinance {
             .map(
                 |(
                     (category_id, payroll, payee_id),
-                    (paid, offset_paid, due, forgiven, paid_by_other, encontro_paid),
+                    (paid, offset_paid, due, forgiven, paid_by_other),
                 )| {
                     ExpenseLine {
                         category_id,
@@ -129,7 +124,6 @@ impl ExpenseReportRepository for FakeFinance {
                         due,
                         forgiven,
                         paid_by_other,
-                        encontro_paid,
                     }
                 },
             )

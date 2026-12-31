@@ -96,12 +96,12 @@ Step 2, phone (360 px):
 | Tarefa | `Input`, up to 200 characters, `autocomplete="off"`, `enterkeyhint="next"` | yes | empty | "Informe a tarefa." · "Use até 200 caracteres." | `title` |
 | Área | `AreaSelect`; placeholder "Escolha a área" | yes | empty (with a single area, it is preselected) | "Escolha uma área ativa." | `area_id` |
 | Setor (opcional) | `SectorSelect` of the chosen area's sectors; placeholder "Sem setor"; disabled until an area is chosen, with the helper "Escolha a área primeiro." | no | empty | "Escolha um setor ativo desta área." | `sector_id` |
-| Descrição (opcional) | `Textarea`, 3 rows, no limit shown (10.000 at most) | no | empty | "Use até 10.000 caracteres." | `description` |
+| Descrição (opcional) | `Textarea`, 3 rows, up to 2,000 characters | no | empty | "Use até 2.000 caracteres." | `description` |
 | Responsáveis | `ResponsibleCombobox` `multiple`, 1 to 10 (members and current employees, "sem acesso" marked; `employee-responsibles.md`, #77); chips of the chosen labels | yes | empty | "Escolha pelo menos um responsável." · "Escolha no máximo 10 responsáveis." · "Escolha um membro ou um funcionário atual da companhia." | `responsibles` (`[{ kind, id }]`) |
 | Prazo (opcional) | `DateInput` (7.5); any date | no | empty | "Data inválida. Use dd/mm/aaaa." | `deadline` (`yyyy-MM-dd`) |
 | Prioridade | `RadioGroup`: Alta, Média, Baixa (bordered options, 44 px) | yes | Média | "Escolha a prioridade." | `priority` (`high`, `medium`, `low`) |
 | Quem pediu | `MemberCombobox` single | yes | the person registering | "Escolha um membro da companhia." | `requester_id` |
-| Anotações (opcional) | `Textarea` inside the `Collapsible` "Anotações (opcional)", 3 rows, no limit shown (10.000 at most); the collapsible opens by itself with a value or an error | no | empty | "Use até 10.000 caracteres." | `notes` |
+| Anotações (opcional) | `Textarea` inside the `Collapsible` "Anotações (opcional)", 3 rows, up to 2,000 characters; the collapsible opens by itself with a value or an error | no | empty | "Use até 2.000 caracteres." | `notes` |
 
 - **Changing the area clears the sector** (the API wants a sector of that area) and a polite status says "O setor foi limpo." only when a sector was chosen.
 - **A past deadline** is allowed and makes the task Atrasada at once; a helper appears under the field when the date is before today: "Esta data já passou. A tarefa será registrada como atrasada." (not an error).
@@ -143,7 +143,6 @@ The same rules as in `../finance/title-form.md`, "Sending again". What is partic
 
 - **Only what changed is sent**: `PATCH /tasks/{id}` with the dirty fields (`tasks_task_update`); a save with nothing changed sends nothing and the toast is still "Alterações salvas.".
 - **The task's area was removed:** "Área" shows its name followed by "(removida)" as the current value; the person need not change it to save other fields; to change it he chooses an active area ("Escolha uma área ativa." if the API refuses).
-- **A task without an area:** "Área (opcional)" starts empty and the other fields can be saved without choosing one; once chosen, the area can change but not be removed.
 - **A former member** among the responsibles or as the requester stays as a chip "Pedro (não é mais membro)" until the person removes it; he cannot be added again (AC-8). A terminated or purged employee among the responsibles does the same, as "Pedro (desligado)" or "Funcionário removido" (#77, `employee-responsibles.md`). The save is blocked by "Escolha pelo menos um responsável." if nobody who is a member remains.
 - **409 `conflict`** (the task changed at the same time): `Alert` (destructive) at the top of the form with the API's message and "Atualizar", which loads the task again (the party specs' rule, section 9).
 - **Without `task:update`** the route is a `ForbiddenState`; the responsible with no permission never reaches it.

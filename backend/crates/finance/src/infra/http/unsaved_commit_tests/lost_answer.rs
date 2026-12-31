@@ -67,14 +67,6 @@ pub struct LostDocumentAnswer(pub Arc<dyn DocumentRepository>);
 
 #[async_trait]
 impl DocumentRepository for LostDocumentAnswer {
-    async fn refund_proof(
-        &self,
-        company_id: Uuid,
-        settlement_id: Uuid,
-    ) -> Result<RefundProof, RepositoryError> {
-        self.0.refund_proof(company_id, settlement_id).await
-    }
-
     async fn targets(
         &self,
         company_id: Uuid,
@@ -95,9 +87,8 @@ impl DocumentRepository for LostDocumentAnswer {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-        hidden_partners: &[Uuid],
     ) -> Result<Vec<DocumentView>, RepositoryError> {
-        self.0.views(company_id, ids, hidden_partners).await
+        self.0.views(company_id, ids).await
     }
 
     async fn list(
@@ -105,12 +96,9 @@ impl DocumentRepository for LostDocumentAnswer {
         company_id: Uuid,
         filter: &DocumentFilter,
         visibility: Visibility,
-        hidden_partners: &[Uuid],
         page: &PageRequest,
     ) -> Result<(Vec<Uuid>, i64), RepositoryError> {
-        self.0
-            .list(company_id, filter, visibility, hidden_partners, page)
-            .await
+        self.0.list(company_id, filter, visibility, page).await
     }
 
     async fn of_title(
@@ -159,10 +147,9 @@ impl DocumentRepository for LostDocumentAnswer {
         sha256: &str,
         targets: &[LinkTarget],
         see_restricted: bool,
-        hidden_partners: &[Uuid],
     ) -> Result<Option<Uuid>, RepositoryError> {
         self.0
-            .same_bytes(company_id, sha256, targets, see_restricted, hidden_partners)
+            .same_bytes(company_id, sha256, targets, see_restricted)
             .await
     }
 
@@ -170,11 +157,8 @@ impl DocumentRepository for LostDocumentAnswer {
         &self,
         company_id: Uuid,
         access_key: &str,
-        hidden_partners: &[Uuid],
     ) -> Result<Option<KeyHolder>, RepositoryError> {
-        self.0
-            .by_access_key(company_id, access_key, hidden_partners)
-            .await
+        self.0.by_access_key(company_id, access_key).await
     }
 
     async fn version_saved(
@@ -288,12 +272,8 @@ impl DocumentRepository for LostDocumentAnswer {
         &self,
         company_id: Uuid,
         title_ids: &[Uuid],
-        hidden_partners: &[Uuid],
-        sees_restricted: bool,
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError> {
-        self.0
-            .title_documents(company_id, title_ids, hidden_partners, sees_restricted)
-            .await
+        self.0.title_documents(company_id, title_ids).await
     }
 
     async fn settlement_documents(

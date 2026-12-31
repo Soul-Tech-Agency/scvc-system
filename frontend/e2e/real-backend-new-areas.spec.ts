@@ -278,7 +278,7 @@ test.describe("The new areas against the real API", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Dados cadastrados" })).toBeVisible();
     await expect(page.getByText("Parceiro da Auditoria").locator("visible=true").first()).toBeVisible();
 
-    await page.goto("/auditoria/requisicoes?metodo=POST");
+    await page.goto("/auditoria/requisicoes");
     await expect(page.getByRole("heading", { level: 1, name: "Registro de requisições" })).toBeVisible();
     const sent = page.getByRole("link", { name: "Envio" }).first();
     await expect(async () => {
@@ -463,7 +463,7 @@ test.describe("The weighing, finance, commercial, and purge areas against the re
       name: "Soja E2E 2026",
       crop: "soybean",
       starts_on: "2026-01-01",
-      ends_on: inDays(90),
+      ends_on: "2026-12-31",
     });
     const contract = await post<{ id: string }>(space, "/contracts", {
       kind: "purchase",

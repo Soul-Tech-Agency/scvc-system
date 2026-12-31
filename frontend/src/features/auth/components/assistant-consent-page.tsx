@@ -34,7 +34,6 @@ import {
 
 import {
   ASSISTANT_SCOPES,
-  EMPLOYEES_TEXT,
   FULL_ACCESS_OUT_OF_SCOPE,
   FULL_ACCESS_TITLE,
   FULL_SCOPE,
@@ -64,7 +63,8 @@ export const READ_ONLY_REQUEST_TEXT = READ_ONLY_REQUEST_NOTE;
 export function disabledNowText(names: readonly string[]): string {
   return `O assistente foi desativado em ${joinNames(names)}. Confira a escolha e permita de novo.`;
 }
-export const DATA_NOTICE = `O que o assistente lê é enviado ao provedor de IA que você usa com o Claude, incluindo dados pessoais de parceiros. ${EMPLOYEES_TEXT} Peça só o que precisa.`;
+export const DATA_NOTICE =
+  "O que o assistente lê é enviado ao provedor de IA que você usa com o Claude, incluindo dados pessoais de parceiros. Funcionários e ponto nunca são compartilhados. Peça só o que precisa.";
 export const REDIRECT_DELAY_MS = 3_000;
 
 export const browser = {

@@ -3,28 +3,18 @@
 import { useState } from "react";
 
 import { usePurchaseRequest } from "../api/purchase-requests";
-import type { FreePurchase } from "../lib/approval";
 import { ApprovalDialog } from "./approval-dialog";
-import type { RenderCategory } from "./bill-fields";
 import { CancelRequestDialog } from "./cancel-and-undo-dialogs";
 import { ChooseBuyDialog } from "./choose-buy-dialog";
 import { QuoteDialog } from "./quote-dialog";
 
 export type RowAction =
   | { id: string; kind: "quote" | "approve" | "reject" | "cancel" }
-  | { id: string; kind: "buy-free"; purchase: FreePurchase };
+  | { id: string; kind: "buy-free"; approvalRequired: boolean };
 
 export type OpenedRowAction = RowAction & { seq: number };
 
-function LoadedDialogs({
-  action,
-  renderCategory,
-  onClose,
-}: {
-  action: RowAction;
-  renderCategory: RenderCategory | undefined;
-  onClose: () => void;
-}) {
+function LoadedDialogs({ action, onClose }: { action: RowAction; onClose: () => void }) {
   const request = usePurchaseRequest(action.id);
   const [open, setOpen] = useState(true);
   const data = request.data ?? null;
@@ -40,10 +30,8 @@ function LoadedDialogs({
       return (
         <ChooseBuyDialog
           request={data}
-          face={action.purchase.face}
-          approvalFrom={action.purchase.approvalFrom}
+          face={action.approvalRequired ? "choose-free" : "buy-free"}
           open={shown}
-          renderCategory={renderCategory}
           onOpenChange={changeOpen}
           onRefresh={refresh}
           onCloseAutoFocus={closed}
@@ -59,15 +47,7 @@ function LoadedDialogs({
   }
 }
 
-export function RowDialogs({
-  action,
-  renderCategory,
-  onClose,
-}: {
-  action: OpenedRowAction | null;
-  renderCategory: RenderCategory | undefined;
-  onClose: () => void;
-}) {
+export function RowDialogs({ action, onClose }: { action: OpenedRowAction | null; onClose: () => void }) {
   if (!action) return null;
-  return <LoadedDialogs key={action.seq} action={action} renderCategory={renderCategory} onClose={onClose} />;
+  return <LoadedDialogs key={action.seq} action={action} onClose={onClose} />;
 }

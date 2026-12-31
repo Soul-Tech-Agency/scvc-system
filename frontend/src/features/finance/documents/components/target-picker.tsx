@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useTitle, useTitles, type Title } from "@/features/finance/api/titles";
-import { movesNoMoney } from "@/features/finance/lib/settlement-lines";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 
 import type { DocumentTarget, DocumentType, TargetKind } from "../api/types";
@@ -67,8 +66,7 @@ function SettlementList({
       {settlements.map((settlement) => {
         const label = `Baixa de ${formatCalendarDate(settlement.settled_on)}`;
         const full = (settlementInfoOf(settlement).documents_count ?? 0) >= MAX_DOCUMENTS;
-        const offset =
-          settlement.offset !== null || movesNoMoney(settlement.offset_purpose) || Boolean(settlement.card_label);
+        const offset = settlement.offset !== null || Boolean(settlement.card_label);
         const isTaken = taken.has(settlement.id);
         const reason = isTaken ? PICKER_TEXTS.alreadyLinked : offset ? PICKER_TEXTS.offset : full ? PICKER_TEXTS.full : null;
         return (

@@ -75,6 +75,9 @@ describe("brokerage texts", () => {
     expect(originPath("brokerage", "b")).toBe("/financeiro/comissoes?corretagem=b&periodo=todos");
     expect(titleOriginLabel("brokerage")).toBe("Comissão de corretagem");
     expect(generatedTitleHint("brokerage")).toBe("Vem das comissões do corretor.");
+    expect(generatedTitleHint("brokerage", { full: true })).toBe(
+      "Vem das comissões do corretor: sai quando o corretor ou as entregas saírem do contrato.",
+    );
   });
 });
 

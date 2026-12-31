@@ -94,7 +94,7 @@ describe("WithholdingsPage", () => {
     expect(within(rows[1]).getByRole("link", { name: "Pedro" })).toHaveAttribute("href", `/comercial/compras/${pedro.purchase_id}`);
     expect(within(rows[1]).getByText("Funrural · 1,63%")).toBeInTheDocument();
     expect(
-      within(rows[1]).getAllByRole("link", { name: "Competência 03/2026 · vence 20/04/2026, abrir a guia do mês" })[0],
+      within(rows[1]).getAllByRole("link", { name: "Competência 03/2026 · vence 20/04/2026, abrir a conta do mês" })[0],
     ).toHaveAttribute(
       "href",
       `/financeiro/contas-a-pagar/${MONTH_TITLE_ID}`,
@@ -116,9 +116,9 @@ describe("WithholdingsPage", () => {
       "PISR$ 60,00R$ 0,00",
       "TotalR$ 906,95R$ 357,95",
     ]);
-    expect(screen.getByText(/^Revertido: a compra foi desfeita, ou deixou de reter o imposto/)).toBeInTheDocument();
+    expect(screen.getByText(/^Revertido: a compra foi desfeita depois de o imposto do mês ser pago/)).toBeInTheDocument();
     expect(
-      screen.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da guia do mês."),
+      screen.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês."),
     ).toBeInTheDocument();
     expect(
       screen.getByText("O que já foi retido de cada compra também está em Contas a pagar, na categoria «Impostos retidos»."),

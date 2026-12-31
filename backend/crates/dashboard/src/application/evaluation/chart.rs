@@ -145,8 +145,6 @@ pub struct Chart {
     pub empty: bool,
     pub notes: Vec<Note>,
     pub drawing: Drawing,
-    /// How much of what is drawn was paid or received by encontro de contas; `None` without any.
-    pub encontro: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

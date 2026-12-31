@@ -317,7 +317,7 @@ describe("Editing a key when something goes wrong", { timeout: 20_000 }, () => {
     expect(screen.getByRole("checkbox", { name: "Editar Tickets" })).toBeChecked();
   });
 
-  it("unticks the permissions the editor lacks when Limpar is pressed, and sends what is ticked again", async () => {
+  it("keeps the permissions the editor lacks checked when Limpar is pressed, and sends them", async () => {
     serveKey();
     const bodies = recordUpdates();
     renderEdit({
@@ -328,14 +328,13 @@ describe("Editing a key when something goes wrong", { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole("button", { name: "Limpar" }));
 
     expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).not.toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).toBeDisabled();
 
-    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Tickets" }));
     await userEvent.click(save());
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
-    expect(bodies).toEqual([{ permissions: ["ticket:read"], ...OPENED }]);
+    expect(bodies).toEqual([{ permissions: ["ticket:create"], ...OPENED }]);
   });
 
   it("marks only what the editor holds when Marcar tudo is pressed", async () => {

@@ -126,7 +126,7 @@ Not now. After the owner's go-ahead, a button "Converter este cartão" goes at t
 |---|---|
 | Loading (`{}`) | header and notice, `Skeleton` of two account blocks; after 5 s "Ainda lendo. Cartões com muitos anos demoram um pouco." |
 | Empty (`accounts: []`) | `Empty`: "Nenhum cartão para conferir" · "Não há contas de cartão no formato antigo." · "Voltar para Contas e caixa" |
-| Load failed or lost answer | `Alert` `destructive` "Não foi possível carregar os cartões." and "Tentar de novo" |
+| Load failed or lost answer | `Alert` `destructive` "Não foi possível ler os cartões." and "Tentar de novo" |
 | "Calcular" failed or lost | in the block: "Não foi possível calcular. Nada foi mudado." and "Tentar de novo". Safe to repeat: it only reads. What was typed stays |
 | 403 | `ForbiddenState` "Só o dono da companhia pode ver esta tela." |
 | 404 on "Calcular" | "Esta conta mudou ou foi removida. Atualize a lista." and "Atualizar" (reads again, keeps the answers of accounts still listed). If it was the bank account, under its field, and the list is read again |

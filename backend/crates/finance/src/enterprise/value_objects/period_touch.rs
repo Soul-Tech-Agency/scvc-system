@@ -2,7 +2,6 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use super::calendar::first_of_month;
-use crate::enterprise::statement::month_close::STOCK_LOCK_ACTIVE;
 
 /// Which closes refuse a touch, under its month's key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -48,15 +47,6 @@ impl PeriodTouch {
             from_month: false,
             check: PeriodCheck::Every,
         }
-    }
-
-    /// The company's month a stock write is dated in; none while `STOCK_LOCK_ACTIVE` is off.
-    pub fn stock(company_id: Uuid, date: NaiveDate) -> Option<Self> {
-        Self::stock_under(STOCK_LOCK_ACTIVE, company_id, date)
-    }
-
-    fn stock_under(lock_active: bool, company_id: Uuid, date: NaiveDate) -> Option<Self> {
-        lock_active.then(|| Self::month(company_id, date))
     }
 
     /// Every closed month of the company at or after `date`'s month (a new account, an opening
@@ -135,18 +125,6 @@ mod tests {
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
-    }
-
-    #[test]
-    fn a_stock_write_touches_its_month_only_while_the_stock_lock_is_on() {
-        let company_id = Uuid::now_v7();
-        let on = date("2026-10-31");
-
-        assert_eq!(
-            PeriodTouch::stock_under(true, company_id, on),
-            Some(PeriodTouch::month(company_id, on))
-        );
-        assert_eq!(PeriodTouch::stock_under(false, company_id, on), None);
     }
 
     #[test]

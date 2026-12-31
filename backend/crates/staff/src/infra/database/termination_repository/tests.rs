@@ -78,7 +78,6 @@ impl Pg {
                 today: date_of(now),
                 retry_rejected: false,
                 paid: Default::default(),
-                with_payment: Default::default(),
                 raise: None,
             },
             &system(employee.company_id()),
@@ -620,7 +619,7 @@ async fn the_migration_only_adds_an_empty_mark_to_the_rows_that_exist(pool: PgPo
     }
     let rows = async || -> Vec<serde_json::Value> {
         sqlx::query_scalar(
-            "SELECT to_jsonb(e) - 'termination_published_at' - 'expected_to_punch' - 'cost_center_id' FROM staff.employees e ORDER BY id",
+            "SELECT to_jsonb(e) - 'termination_published_at' FROM staff.employees e ORDER BY id",
         )
         .fetch_all(&pool)
         .await

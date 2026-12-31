@@ -25,7 +25,6 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { refreshAfterNotCharged, refreshAfterPair, useReverseNotCharged, type NotChargedEntry } from "../api/not-charged";
-import type { PaymentLoad } from "../api/titles";
 import { NOT_CHARGED_REVERSE_TEXTS, NOT_CHARGED_TEXTS, OTHER_COMPANY, reverseKindOf } from "../lib/not-charged-texts";
 import {
   reverseNotChargedSchema,
@@ -33,7 +32,6 @@ import {
   type ReverseNotChargedFormValues,
 } from "../schemas/not-charged-schema";
 import { NotChargedReasonField } from "./not-charged-reason-field";
-import { usePaymentLoad } from "./payment-load";
 
 export type ReverseNotChargedTarget = {
   entry: NotChargedEntry;
@@ -41,7 +39,6 @@ export type ReverseNotChargedTarget = {
   description: string;
   company: string | null;
   version: number;
-  loads?: readonly PaymentLoad[];
 };
 
 type Problem = { message: string; action: "close" | "refresh" | null };
@@ -62,7 +59,6 @@ function ReverseForm({
   const pairId = target.entry.intercompany_settlement_id;
   const refresh = pairId ? refreshAfterPair : refreshAfterNotCharged;
   const formId = useId();
-  const load = usePaymentLoad(target.loads);
   const [problem, setProblem] = useState<Problem | null>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const form = useForm<ReverseNotChargedFormInput, unknown, ReverseNotChargedFormValues>({
@@ -129,7 +125,6 @@ function ReverseForm({
         pairId,
         reason: values.reason,
         version: target.version,
-        ...load.body,
       });
     } catch (error) {
       fail(error);
@@ -174,7 +169,6 @@ function ReverseForm({
         }}
       >
         <fieldset disabled={reverse.isPending} className="flex min-w-0 flex-col gap-4">
-          {load.field}
           <NotChargedReasonField
             control={form.control}
             name="reason"
@@ -206,7 +200,6 @@ function ReverseForm({
               form={formId}
               variant="destructive"
               pending={reverse.isPending}
-              disabled={load.missing}
               pendingLabel={NOT_CHARGED_TEXTS.reversing}
               className="max-sm:w-full"
             >
@@ -272,7 +265,6 @@ export function ReverseNotChargedDialog({
                     {texts.summary(target.description, target.entry.settled_on, target.entry.amount)}
                   </span>
                   <span>{texts.effect(target.entry.amount, target.company ?? OTHER_COMPANY)}</span>
-                  {target.entry.commission_reversed ? <span>{NOT_CHARGED_TEXTS.commissionStays}</span> : null}
                 </>
               ) : null}
             </div>

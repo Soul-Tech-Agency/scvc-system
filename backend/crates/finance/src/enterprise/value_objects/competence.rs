@@ -43,7 +43,6 @@ pub enum PendingReason {
     HeldEnteringSettled,
     EmptyingSettledMonth,
     HeldInstallments,
-    HeldPeriodClosed,
     AwaitingRecompute,
 }
 
@@ -52,7 +51,6 @@ text_enum!(PendingReason, "competence_pending_reason", "Motivo da competência p
     HeldEnteringSettled => "held_entering_settled",
     EmptyingSettledMonth => "emptying_settled_month",
     HeldInstallments => "held_installments",
-    HeldPeriodClosed => "held_period_closed",
     AwaitingRecompute => "awaiting_recompute",
 });
 
@@ -181,11 +179,14 @@ impl Competence {
         }
     }
 
-    pub fn held(&self, month: NaiveDate, reason: PendingReason) -> Self {
+    pub fn held(&self, resolution: &Resolution, reason: PendingReason) -> Self {
         Self {
             month: self.month,
             source: self.source,
-            pending: Some(PendingCompetence { month, reason }),
+            pending: Some(PendingCompetence {
+                month: resolution.month,
+                reason,
+            }),
             warnings: self.warnings.clone(),
         }
     }
@@ -478,14 +479,6 @@ pub fn resolve(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-
-    #[test]
-    fn a_pending_reason_a_newer_version_saved_is_read() {
-        assert_eq!(
-            "held_period_closed".parse::<PendingReason>().ok(),
-            Some(PendingReason::HeldPeriodClosed)
-        );
-    }
 
     pub fn nfe_key(yymm: &str, model: &str) -> String {
         let body = format!("52{yymm}33009911002506{model}012000000780026730161");

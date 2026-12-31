@@ -4,7 +4,6 @@ pub mod set;
 
 use std::collections::HashSet;
 
-use chrono_tz::America::Sao_Paulo;
 use serde_json::{Value, json};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
@@ -12,7 +11,6 @@ use uuid::Uuid;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
 use crate::enterprise::entities::allocation::{Allocation, AllocationSplit, Share};
 use crate::enterprise::entities::cost_center::CostCenter;
-use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::CostCenterSystemKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,22 +54,6 @@ pub fn administrative(centers: &[CostCenter]) -> Option<Uuid> {
         .iter()
         .find(|center| center.system_key() == Some(CostCenterSystemKey::Administrative))
         .map(CostCenter::id)
-}
-
-/// The centers already removed at the end of the month. The earlier months keep the cost of a
-/// center that existed then.
-pub fn removed_by(centers: &[CostCenter], competence: Competence) -> Vec<Uuid> {
-    centers
-        .iter()
-        .filter(|center| {
-            center
-                .deleted_at()
-                .map(|at| at.with_timezone(&Sao_Paulo).date_naive())
-                .zip(competence.last_day())
-                .is_some_and(|(removed_on, last)| removed_on <= last)
-        })
-        .map(CostCenter::id)
-        .collect()
 }
 
 pub fn allocation_json(allocation: &Allocation) -> Value {

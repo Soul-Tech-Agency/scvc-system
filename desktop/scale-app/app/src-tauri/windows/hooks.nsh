@@ -10,7 +10,7 @@
       MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Não foi possível saber se há tickets ainda não enviados ao sistema. Se houver, eles serão enviados de novo só se você instalar e escolher a data de início de novo.$\r$\n$\r$\nOK apaga os dados e a chave; Cancelar mantém os dados." /SD IDOK IDOK +2
       StrCpy $DeleteAppDataCheckboxState 0
     ${ElseIf} $0 > 0
-      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Tickets que saíram da fila sem ser enviados e ainda estão em Com erro, mais os que ainda esperam envio: $0. Eles serão enviados de novo só se você instalar e escolher a data de início de novo.$\r$\n$\r$\nOK apaga os dados e a chave; Cancelar mantém os dados." /SD IDOK IDOK +2
+      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$0 tickets ainda não foram enviados ao sistema. Eles serão enviados de novo só se você instalar e escolher a data de início de novo.$\r$\n$\r$\nOK apaga os dados e a chave; Cancelar mantém os dados." /SD IDOK IDOK +2
       StrCpy $DeleteAppDataCheckboxState 0
     ${EndIf}
     ${If} $DeleteAppDataCheckboxState = 1

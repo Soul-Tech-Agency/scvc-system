@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-import { aGuide, aPlan, anItem } from "@/features/finance/period-close/test/recompute";
 import { aTitle } from "@/features/finance/test/factories";
 
 import { onPhone } from "./finance-commerce-world";
@@ -45,9 +44,9 @@ test.describe("Impostos retidos: the withheld amounts of the period", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Pedro" }).first()).toBeVisible();
     await expect(page.getByText("Revertido", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText(/^Revertido: a compra foi desfeita, ou deixou de reter o imposto/)).toBeVisible();
+    await expect(page.getByText(/^Revertido: a compra foi desfeita depois de o imposto do mês/)).toBeVisible();
     await expect(
-      page.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da guia do mês."),
+      page.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês."),
     ).toBeVisible();
     await expectAccessible(page);
   });
@@ -186,87 +185,12 @@ test.describe("A compra e os impostos retidos", () => {
     await expectAccessible(page);
   });
 
-  test("corrects the month of the tax from the purchase (#172)", async ({ page }) => {
-    const waiting = pricedWithTax({ competence_pending: "2026-04-01", competence_pending_reason: "awaiting_recompute" });
-    const plan = aPlan(
-      "this-purchase",
-      [anItem(PURCHASE_ID, "2026-03-01", "2026-04-01", 48_900)],
-      [aGuide("2026-03-01", 81_500, 32_600), aGuide("2026-04-01", 32_600, 81_500)],
-    );
-    let purchase = waiting;
-    await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}`, {
-      "GET /purchases/*": () => ({ status: 200, body: { data: purchase } }),
-      "POST /purchase-withholdings/recompute-competence": (request) => {
-        if (request.postDataJSON().mode === "apply") purchase = pricedWithTax({ competence: "2026-04-01" });
-        return { status: 200, body: { data: plan } };
-      },
-    });
-
-    await expect(page.getByText("Pela nota, o mês é 04/2026. Falta o dono confirmar a mudança.")).toBeVisible();
-    await page.getByRole("button", { name: "Simular a mudança" }).click();
-    await expect(page.getByRole("heading", { level: 3, name: "Guias que mudam" })).toBeVisible();
-    await expectAccessible(page);
-
-    await page.getByRole("button", { name: "Aplicar a mudança" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Aplicar a mudança do mês?" });
-    await expect(dialog).toContainText("Funrural de 04/2026");
-    await dialog.getByRole("button", { name: "Aplicar a mudança" }).click();
-
-    await expect(page.getByText("Mês do imposto corrigido.")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toBeFocused();
-    await expect(page.getByRole("button", { name: "Simular a mudança" })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Ver os impostos retidos de 04/2026" })).toBeVisible();
-  });
-
-  test("offers the tax of a note that arrived late and withholds it only on Salvar", { tag: "@visual" }, async ({ page }) => {
-    const bodies: unknown[] = [];
-    let purchase = pricedWithTax({
-      producer_note: "without_note",
-      withholdings: [],
-      withheld_value: 0,
-      net_value: 3_000_000,
-      title_amount: 3_000_000,
-      late_note: {
-        case: "offer",
-        taxes: [{ name: "Funrural", rate: "1.63" }],
-        withheld_total: 48_900,
-        current_net_value: 3_000_000,
-        new_net_value: 2_951_100,
-        closed_month: null,
-      },
-    });
-    await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}`, {
-      "GET /purchases/*": () => ({ status: 200, body: { data: purchase } }),
-      "PATCH /purchases/*": (request) => {
-        bodies.push(request.postDataJSON());
-        purchase = pricedWithTax({ producer_note: "with_note" });
-        return { status: 200, body: { data: purchase } };
-      },
-    });
-
-    const offer = page.getByText(
-      "A nota desta compra chegou. Com ela, o Funrural (1,63%) seria de R$ 489,00, e o produtor receberia R$ 29.511,00 em vez de R$ 30.000,00.",
-    );
-    await expect(offer).toBeVisible();
-    await expectAccessible(page);
-    await page.getByRole("link", { name: "Reter o imposto" }).click();
-
-    await expect(page.getByRole("radio", { name: "Sim, tem nota" })).toBeChecked();
-    await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
-    expect(bodies).toEqual([]);
-    await page.getByRole("button", { name: "Salvar" }).click();
-
-    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toBeVisible();
-    await expect(offer).toHaveCount(0);
-    expect(bodies).toEqual([{ producer_note: "with_note", withholding_tax_ids: [FUNRURAL_ID] }]);
-  });
-
   test("shows the page to change the taxes with one parcela", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax() } }),
     });
 
-    await expect(page.getByRole("heading", { level: 1, name: "Nota do produtor e impostos da compra de Soja" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos da compra de Soja" })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
     await expect(
@@ -291,7 +215,7 @@ test.describe("A compra e os impostos retidos", () => {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax({ title_has_settlements: true }) } }),
     });
 
-    await expect(page.getByText(/^A conta a pagar desta compra já tem baixa, então a nota e os impostos não podem mudar/)).toBeVisible();
+    await expect(page.getByText(/^A conta a pagar desta compra já tem baixa, então os impostos não podem mudar/)).toBeVisible();
     await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expectAccessible(page);
   });
@@ -307,21 +231,6 @@ test.describe("A compra e os impostos retidos", () => {
     await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).toHaveAccessibleDescription(
       "Padrão do imposto: retido.",
     );
-    await expectAccessible(page);
-  });
-
-  test("hides the taxes and asks to confirm on a purchase without a note", { tag: "@visual" }, async ({ page }) => {
-    await openWithholdings(page, "/comercial/compras/nova");
-    await page.getByRole("combobox", { name: "Produtor" }).click();
-    await page.getByRole("option", { name: /^Ana/ }).first().click();
-    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toBeVisible();
-    await page.getByRole("radio", { name: "Não tem nota" }).check();
-    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toHaveCount(0);
-    const confirm = page.getByRole("button", { name: "Confirmar que não haverá retenção de Funrural" });
-    await expect(confirm).toHaveAttribute("aria-pressed", "false");
-    await expectAccessible(page);
-    await confirm.click();
-    await expect(confirm).toHaveAttribute("aria-pressed", "true");
     await expectAccessible(page);
   });
 });
@@ -361,69 +270,11 @@ test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
       "GET /titles/*": () => ({ status: 200, body: { data: { ...MONTHLY, partner_payment_account: null } } }),
     });
 
-    await expect(page.getByText(/^Esta é a guia do mês: ela soma o imposto retido nas compras do mês/)).toBeVisible();
+    await expect(page.getByText(/^Esta conta soma o imposto retido nas compras do mês/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver os impostos retidos" })).toHaveAttribute(
       "href",
       "/financeiro/impostos-retidos",
     );
-    await expectAccessible(page);
-  });
-
-  test("leads from the conta to its purchases that wait for a note", { tag: "@visual" }, async ({ page }) => {
-    const march = {
-      title_id: TITLE_ID,
-      title_description: "Funrural retido em 03/2026",
-      due_on: "2026-04-20",
-      guide_paid: false,
-      purchases_count: 1,
-      amount: 32_600,
-    };
-    const february = {
-      ...march,
-      title_id: "01960000-0000-7000-8000-0000000004b9",
-      title_description: "Funrural retido em 02/2026",
-      due_on: "2026-03-20",
-    };
-    const purchase = {
-      purchase_id: PURCHASE_ID,
-      producer_name: "Pedro",
-      purchased_on: "2026-03-10",
-      product_name: "Soja",
-      gross_value: 2_000_000,
-      tax_name: "Funrural",
-      rate: "1.63",
-      amount: 32_600,
-      producer_note: "with_note",
-    };
-    await openWithholdings(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
-      "GET /titles/*": () => ({
-        status: 200,
-        body: { data: { ...MONTHLY, waiting_for_note: { purchases_count: 1, amount: 32_600 } } },
-      }),
-      "GET /purchase-withholdings/waiting-for-note": () => ({
-        status: 200,
-        body: {
-          data: [february, march],
-          meta: { purchases_count: 2, amount: 65_200, months: ["2026-03-01", "2026-02-01"], paid_purchases_count: 27 },
-        },
-      }),
-      "GET /purchase-withholdings/waiting-for-note/purchases": () => ({
-        status: 200,
-        body: { data: [purchase], meta: { page: 1, per_page: 20, total: 1 } },
-      }),
-    });
-
-    await expect(page.getByText("1 compra desta guia está à espera de nota (R$ 326,00). Confira antes de pagar.")).toBeVisible();
-    await expectAccessible(page);
-    await page.getByRole("link", { name: "Ver as compras" }).click();
-
-    const waiting = page.getByRole("region", { name: "Compras à espera de nota" });
-    const guide = waiting.getByRole("button", { name: /Funrural retido em 03\/2026/ });
-    await expect(guide).toBeFocused();
-    await expect(guide).toHaveAttribute("aria-expanded", "true");
-    await expect(waiting.getByRole("button", { name: /Funrural retido em 02\/2026/ })).toHaveAttribute("aria-expanded", "false");
-    await expect(waiting.getByRole("link", { name: "Anexar nota da compra de Pedro em 10/03/2026" })).toBeVisible();
-    await expect(waiting.getByText("Há também 27 compras sem nota em guias já pagas.")).toBeVisible();
     await expectAccessible(page);
   });
 });

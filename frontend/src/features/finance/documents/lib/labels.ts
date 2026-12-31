@@ -59,7 +59,6 @@ export const DOCUMENT_TEXTS = {
   versionsError: "Não foi possível carregar as versões.",
   unverified: "Assinatura não verificada",
   verified: "Assinatura verificada",
-  refund: "Comprovante da devolução",
   reversed: "Baixa estornada",
   reversedExplained: "A baixa foi estornada. O comprovante continua guardado.",
   reversedPayment: "Pagamento estornado",

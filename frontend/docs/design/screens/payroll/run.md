@@ -110,7 +110,7 @@ A small `Table`, newest first, with a reason line when the member gave one ("Mot
 |---|---|---|---|
 | Corrigir (nova versão) | `payroll:create`, latest version, not reversed | `/folha/nova?corrigir={id}` (the entry form loads this version's data) | none |
 | Estornar folha | `payroll:create`, latest version, not reversed; menu `⋯`, `text-destructive` | the confirmation below | `POST /payroll/runs/{id}/reverse` (`payroll_run_reverse`) |
-| Ver encargos, Ver conciliação (the second not drawn until its page exists) | `payroll:read` | links with `competencia` | none |
+| Ver conciliação, Ver encargos | `payroll:read` | links with `competencia` | none |
 | Ver histórico de alterações | audit readers | `/auditoria` filtered by the record | none |
 
 **Estornar folha (estorno, 6.5):** `ConfirmDialog` `simple`; title "Estornar a folha de 10/2026?"; body "A versão atual deixa de entrar nos relatórios, nas provisões e no custo. O registro e as versões anteriores continuam na tela. Para registrar a folha certa depois, crie uma nova folha."; buttons "Voltar" and "Estornar" (`destructive`); toast "Folha de 10/2026 estornada." Question for the Architect (Q-PF10): when a reversed run had consumed a provision, does the estorno return the balance? Default: yes (derived, nothing to undo by hand). Errors: 409 `conflict` → `Alert` in the dialog with the API's message.

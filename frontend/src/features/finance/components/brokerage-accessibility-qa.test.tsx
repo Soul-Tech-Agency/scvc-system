@@ -369,9 +369,8 @@ describe("The conta of a broker: accessibility", () => {
 
   it("has no serious or critical axe violation on the conta's page and edit form", async () => {
     serveTitle(() => brokerTitle);
-    serveCommissions(() => [aCommission()]);
     const page = renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-    await screen.findByRole("link", { name: "Ver o contrato" });
+    await screen.findByRole("link", { name: "Ver as comissões" });
     expect(await seriousAxeViolations()).toEqual([]);
     page.unmount();
 

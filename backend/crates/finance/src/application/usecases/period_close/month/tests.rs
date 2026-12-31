@@ -17,7 +17,6 @@ use crate::application::usecases::period_close::close::{
 use crate::application::usecases::period_close::reopen::{
     ReopenAccountPeriodRequest, ReopenAccountPeriodResponse, ReopenAccountPeriodUseCase,
 };
-use crate::application::usecases::period_close::reopened::{ListReopenedUseCase, ReopenedPeriod};
 use crate::enterprise::entities::account::{Account, AccountRecord};
 use crate::enterprise::statement::month_close::{MonthCloseCause, MonthState};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -739,53 +738,4 @@ async fn fechar_mes_refuses_a_company_without_accounts() {
         other => panic!("unexpected: {other:?}"),
     }
     assert!(bench.month_rows(JULY).is_empty());
-}
-
-impl Bench {
-    async fn reopened_for(&self, actor: &Actor) -> Vec<ReopenedPeriod> {
-        ListReopenedUseCase::new(self.reader(), self.repository.clone())
-            .handle(actor)
-            .await
-            .unwrap()
-            .data
-    }
-}
-
-#[tokio::test]
-async fn the_other_owners_see_a_reopen_until_a_week_after_it_is_closed_again() {
-    let bench = Bench::new();
-    let cash = bench.only_cash();
-    let (actor, other) = (bench.owner(), bench.owner());
-    bench
-        .close_account_as(&actor, cash.id(), JULY, Some(10_000))
-        .await
-        .unwrap();
-    bench.reopen_month_as(&actor, JULY, REASON).await.unwrap();
-
-    assert!(bench.reopened_for(&actor).await.is_empty());
-    let month_only = bench.reopened_for(&other).await;
-    assert_eq!(month_only.len(), 1);
-    assert_eq!(month_only[0].account_name, None);
-    assert_eq!(month_only[0].months, vec![date(JULY)]);
-    assert_eq!(month_only[0].reason, REASON);
-
-    bench.close_month_as(&actor, JULY).await.unwrap();
-    assert_eq!(bench.reopened_for(&other).await.len(), 1);
-    bench.repository.with(|state| {
-        for close in &mut state.month_closes {
-            close.closed_at -= chrono::TimeDelta::days(8);
-        }
-        for reopen in &mut state.reopens {
-            reopen.at -= chrono::TimeDelta::days(8);
-        }
-    });
-    assert!(bench.reopened_for(&other).await.is_empty());
-
-    bench
-        .reopen_account_as(&actor, cash.id(), JULY)
-        .await
-        .unwrap();
-    let account = bench.reopened_for(&other).await;
-    assert_eq!(account.len(), 1);
-    assert_eq!(account[0].account_name.as_deref(), Some("Caixa"));
 }

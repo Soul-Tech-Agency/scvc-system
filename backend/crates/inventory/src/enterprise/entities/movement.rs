@@ -1,18 +1,11 @@
-use std::collections::BTreeSet;
-
-use chrono::{DateTime, Datelike, Days, NaiveDate, SubsecRound, Utc};
-use chrono_tz::America::Sao_Paulo;
+use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{MovementKind, TransferPurpose, capped_money};
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use uuid::Uuid;
 
-use crate::enterprise::entities::grain_debt_action::sacks_value;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 use crate::enterprise::value_objects::text::REASON;
-
-/// The company, the product, the owner and the harvest of a balance.
-pub type BalanceKey = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MovementLine {
@@ -67,7 +60,7 @@ impl MovementLine {
         self.cost
     }
 
-    pub fn balance_key(&self) -> BalanceKey {
+    pub fn balance_key(&self) -> (Uuid, Uuid, Option<Uuid>, Option<Uuid>) {
         (
             self.company_id,
             self.product_id,
@@ -143,7 +136,6 @@ pub struct MovementRecord {
     pub created_at: DateTime<Utc>,
     pub lines: Vec<MovementLine>,
     pub reversed_by_id: Option<Uuid>,
-    pub input_receipt_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,36 +152,15 @@ pub struct Movement {
     created_at: DateTime<Utc>,
     lines: Vec<MovementLine>,
     reversed_by_id: Option<Uuid>,
-    /// The receipt that brought an entry of an input purchase, and whose entry a reversal undoes.
-    input_receipt_id: Option<Uuid>,
     negative_balance_confirmed: bool,
     /// A reversal of a manual exit, loss or adjustment (ADR 0032 D4: its
     /// partner lines may go below zero on confirmation). Known only while the
     /// reversal is registered; never stored, so `false` on a restored movement.
     reverses_manual: bool,
     reversed_origin: Option<OriginKind>,
-    /// Who is reversing a grain-debt movement; the repository records it on the
-    /// action. Never stored on the movement, so `None` on a restored one.
-    reversed_by_user: Option<Uuid>,
-    /// Why a "Não cobrar" is being undone; the repository records it on the action, never on the
-    /// movement, so `None` on a restored one.
-    waiver_reversal_reason: Option<String>,
-    /// AC-14a: typed by someone who is not the owner, so it may not add to a partner's balance
-    /// below zero. Never stored, so `false` on a restored movement.
-    keeps_partner_debt: bool,
     /// ADR 0055 D3: a covered portion of a ticket's exit, which may not leave
     /// its balance below zero. Never stored, so `false` on a restored movement.
     within_balance: bool,
-    /// EST-12: where undoing a ticket's entry takes the grain out of, and the balance below zero a
-    /// person accepted there. Known only while the reversal is registered; never stored, so `None`
-    /// on a restored movement.
-    undone_from: Option<(BalanceKey, Option<i64>)>,
-    /// The price a person typed for a sale by transfer, in cents per saca. It
-    /// travels in `MovementRegistered` and in the audit, and `finance` keeps it
-    /// on the sale. Never stored here, so `None` on a restored movement.
-    price_per_sack: Option<i64>,
-    /// Grain given from one partner to another without money, apart from an ordinary correction.
-    without_charge: bool,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -214,17 +185,10 @@ impl Movement {
             created_at: shared_kernel::now(),
             lines: draft.lines,
             reversed_by_id: None,
-            input_receipt_id: None,
             negative_balance_confirmed: false,
             reverses_manual: false,
             reversed_origin: None,
-            reversed_by_user: None,
-            waiver_reversal_reason: None,
-            keeps_partner_debt: false,
             within_balance: false,
-            undone_from: None,
-            price_per_sack: None,
-            without_charge: false,
         };
         movement.check()?;
         if movement.occurred_at > movement.created_at {
@@ -240,24 +204,17 @@ impl Movement {
             kind: record.kind,
             origin: record.origin,
             transfer_purpose: record.transfer_purpose,
-            reason: REASON.stored(record.reason.as_deref())?,
+            reason: REASON.optional(record.reason.as_deref())?,
             counterparty_id: record.counterparty_id,
             used_in_harvest_id: record.used_in_harvest_id,
             occurred_at: record.occurred_at,
             created_at: record.created_at,
             lines: record.lines,
             reversed_by_id: record.reversed_by_id,
-            input_receipt_id: record.input_receipt_id,
             negative_balance_confirmed: false,
             reverses_manual: false,
             reversed_origin: None,
-            reversed_by_user: None,
-            waiver_reversal_reason: None,
-            keeps_partner_debt: false,
             within_balance: false,
-            undone_from: None,
-            price_per_sack: None,
-            without_charge: false,
         };
         movement.check()?;
         if !movement.costs_are_known() {
@@ -291,7 +248,6 @@ impl Movement {
             lines,
         })
         .map(|reversal| Self {
-            input_receipt_id: original.input_receipt_id,
             reverses_manual: original.is_manual_stock_change(),
             reversed_origin: Some(original.origin.kind()),
             ..reversal
@@ -306,15 +262,6 @@ impl Movement {
             reason: REASON.optional(reason)?,
             ..self
         })
-    }
-
-    pub fn with_input_receipt(mut self, input_receipt_id: Option<Uuid>) -> Self {
-        self.input_receipt_id = input_receipt_id;
-        self
-    }
-
-    pub fn input_receipt_id(&self) -> Option<Uuid> {
-        self.input_receipt_id
     }
 
     pub fn reverses_manual(&self) -> bool {
@@ -378,89 +325,6 @@ impl Movement {
         self.transfer_purpose
     }
 
-    pub fn giving_without_charge(self) -> Result<Self, DomainError> {
-        let between_partners = self.transfer_purpose == Some(TransferPurpose::Correction)
-            && self.lines.iter().all(|line| line.owner_id.is_some())
-            && self.lines[0].owner_id != self.lines[1].owner_id
-            && self.lines[0].harvest_id == self.lines[1].harvest_id;
-        if !between_partners {
-            return Err(invalid(
-                "without_charge",
-                "Uma transferência sem cobrança vai de um parceiro para outro, na mesma safra.",
-            ));
-        }
-        Ok(Self {
-            without_charge: true,
-            ..self
-        })
-    }
-
-    pub fn is_without_charge(&self) -> bool {
-        self.without_charge
-    }
-
-    pub fn selling_at(self, price_per_sack: i64) -> Result<Self, DomainError> {
-        if self.transfer_purpose != Some(TransferPurpose::Sale) {
-            return Err(invalid(
-                "price_per_sack",
-                "Só uma venda por transferência tem preço.",
-            ));
-        }
-        if price_per_sack <= 0 {
-            return Err(invalid("price_per_sack", "Informe o preço por saca."));
-        }
-        capped_money("price_per_sack", price_per_sack)?;
-        let quantity = self.first_line().quantity().saturating_abs();
-        let value = sacks_value(quantity, price_per_sack).ok_or_else(|| {
-            invalid(
-                "price_per_sack",
-                "O valor da venda passa do limite que o sistema comporta.",
-            )
-        })?;
-        capped_money("price_per_sack", value)?;
-        if value < 1 {
-            return Err(invalid(
-                "price_per_sack",
-                "O valor da venda fica abaixo de R$ 0,01.",
-            ));
-        }
-        Ok(Self {
-            price_per_sack: Some(price_per_sack),
-            ..self
-        })
-    }
-
-    pub fn price_per_sack(&self) -> Option<i64> {
-        self.price_per_sack
-    }
-
-    pub fn reversing_as(mut self, user_id: Option<Uuid>) -> Self {
-        self.reversed_by_user = user_id;
-        self
-    }
-
-    pub fn reversed_by_user(&self) -> Option<Uuid> {
-        self.reversed_by_user
-    }
-
-    pub fn with_waiver_reversal_reason(mut self, reason: String) -> Self {
-        self.waiver_reversal_reason = Some(reason);
-        self
-    }
-
-    pub fn waiver_reversal_reason(&self) -> Option<&str> {
-        self.waiver_reversal_reason.as_deref()
-    }
-
-    pub fn keeping_partner_debt(mut self, keep: bool) -> Self {
-        self.keeps_partner_debt = keep;
-        self
-    }
-
-    pub fn keeps_partner_debt(&self) -> bool {
-        self.keeps_partner_debt
-    }
-
     pub fn confirming_negative_balance(mut self, confirmed: bool) -> Self {
         self.negative_balance_confirmed = confirmed;
         self
@@ -473,15 +337,6 @@ impl Movement {
 
     pub fn within_balance(&self) -> bool {
         self.within_balance
-    }
-
-    pub fn undoing_from(mut self, balance: BalanceKey, accepted: Option<i64>) -> Self {
-        self.undone_from = Some((balance, accepted));
-        self
-    }
-
-    pub fn undone_from(&self) -> Option<(BalanceKey, Option<i64>)> {
-        self.undone_from
     }
 
     /// ADR 0055 D2: the exits of one posting of a ticket share `created_at`,
@@ -513,20 +368,6 @@ impl Movement {
 
     pub fn occurred_at(&self) -> DateTime<Utc> {
         self.occurred_at
-    }
-
-    /// The first day of its month in Brasília, which the financeiro closes.
-    pub fn month(&self) -> NaiveDate {
-        let on = self.occurred_at.with_timezone(&Sao_Paulo).date_naive();
-        on - Days::new(u64::from(on.day0()))
-    }
-
-    /// The company and month whose close refuses it, one per company of its lines.
-    pub fn periods(&self) -> BTreeSet<(Uuid, NaiveDate)> {
-        self.lines
-            .iter()
-            .map(|line| (line.company_id, self.month()))
-            .collect()
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -576,13 +417,10 @@ impl Movement {
             return Err(NotReversible::AlreadyReversed);
         }
         let reversible = match self.kind {
-            MovementKind::Transfer => match self.transfer_purpose {
-                Some(TransferPurpose::Purchase | TransferPurpose::Sale) => true,
-                Some(TransferPurpose::Correction) => {
-                    matches!(self.origin, MovementOrigin::GrainDebtAction(_))
-                }
-                _ => false,
-            },
+            MovementKind::Transfer => matches!(
+                self.transfer_purpose,
+                Some(TransferPurpose::Purchase | TransferPurpose::Sale)
+            ),
             MovementKind::Entry => matches!(self.origin, MovementOrigin::InputPurchase(_)),
             MovementKind::Exit | MovementKind::Loss | MovementKind::Adjustment => {
                 self.is_manual_stock_change()
@@ -1642,7 +1480,6 @@ mod tests {
             created_at: exit.created_at(),
             lines,
             reversed_by_id: None,
-            input_receipt_id: None,
         };
 
         assert!(Movement::restore(record(exit.lines().to_vec())).is_err());
@@ -1816,20 +1653,6 @@ mod tests {
             None,
         ))
         .unwrap();
-        let residue = Movement::new(MovementDraft {
-            origin: MovementOrigin::TicketResidue(Uuid::now_v7()),
-            ..draft(
-                MovementKind::Entry,
-                vec![line(
-                    company_id,
-                    Uuid::now_v7(),
-                    None,
-                    10,
-                    LineCost::Known(0),
-                )],
-            )
-        })
-        .unwrap();
 
         assert_eq!(reversal.reversibility(), Err(NotReversible::IsReversal));
         for movement in [
@@ -1837,7 +1660,6 @@ mod tests {
             correction,
             ticket,
             applied,
-            residue,
         ] {
             assert_eq!(
                 movement.reversibility(),
@@ -1868,18 +1690,6 @@ mod tests {
         assert_eq!(reversal.lines()[0].quantity(), 10);
         assert_eq!(reversal.lines()[0].cost(), LineCost::Known(30));
         assert!(reversal.reverses_manual());
-    }
-
-    #[test]
-    fn the_reversal_of_what_a_receipt_brought_keeps_the_receipt() {
-        let receipt = Uuid::now_v7();
-        let typed = entry(Uuid::now_v7(), Uuid::now_v7(), 1_000, 100);
-        let brought = typed.clone().with_input_receipt(Some(receipt));
-
-        let undone = |entry| Movement::reversal(entry, Utc::now()).unwrap();
-
-        assert_eq!(undone(&brought).input_receipt_id(), Some(receipt));
-        assert_eq!(undone(&typed).input_receipt_id(), None);
     }
 
     #[test]
@@ -1929,31 +1739,5 @@ mod tests {
         let line_harvest = exit.lines()[0].harvest_id().unwrap();
 
         assert_eq!(exit.touched_harvests(), vec![used_in, line_harvest]);
-    }
-
-    #[test]
-    fn restores_a_long_reason_it_would_not_write() {
-        let saved = entry(Uuid::now_v7(), Uuid::now_v7(), 1_000, 100);
-        let long = "é".repeat(10_000);
-
-        let restored = Movement::restore(MovementRecord {
-            id: saved.id,
-            company_id: saved.company_id,
-            kind: saved.kind,
-            origin: saved.origin,
-            transfer_purpose: saved.transfer_purpose,
-            reason: Some(long.clone()),
-            counterparty_id: saved.counterparty_id,
-            used_in_harvest_id: saved.used_in_harvest_id,
-            occurred_at: saved.occurred_at,
-            created_at: saved.created_at,
-            lines: saved.lines.clone(),
-            reversed_by_id: saved.reversed_by_id,
-            input_receipt_id: saved.input_receipt_id,
-        })
-        .unwrap();
-
-        assert_eq!(restored.reason.as_deref(), Some(long.as_str()));
-        assert!(REASON.optional(Some(&long)).is_err());
     }
 }

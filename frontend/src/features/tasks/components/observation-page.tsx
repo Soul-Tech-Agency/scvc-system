@@ -137,7 +137,7 @@ function ObservationView({ observation }: { observation: Observation }) {
         <h2 id="o-que-foi-visto" className="text-lg font-semibold">
           O que foi visto
         </h2>
-        <p className="whitespace-pre-line wrap-anywhere">{observation.text}</p>
+        <p className="whitespace-pre-line break-words">{observation.text}</p>
       </section>
       {observation.situation === "severe" && observation.opened_task === null ? (
         <Alert variant="warning">

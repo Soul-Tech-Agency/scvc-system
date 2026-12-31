@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::corrupt;
 use super::figure_rules::{is_open, is_past_due, open_amount};
 use crate::application::repositories::traits::title_repository::{
-    Presence, TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
+    Presence, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
 use crate::enterprise::entities::title::{Installment, Reimbursement, Title, TitleRecord};
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -303,30 +303,10 @@ pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
     clauses
 }
 
-const OFFSETTABLE: &str = "
-             AND t.origin NOT IN ('employee_payment', 'monthly_withholding',
-                                  'intercompany_receivable', 'intercompany_payable',
-                                  'intercompany_refund_receivable', 'intercompany_refund_payable')
-             AND NOT EXISTS (SELECT 1 FROM finance.categories c
-                             WHERE c.id = t.category_id AND c.company_id = t.company_id
-                               AND (c.is_payroll OR c.system_key = 'withheld_tax'))
-             AND EXISTS (SELECT 1 FROM finance.installments oi
-                         LEFT JOIN finance.title_reimbursements m
-                           ON m.title_id = oi.title_id AND m.installment_number = oi.number
-                             AND m.undone_at IS NULL
-                         WHERE oi.title_id = t.id AND oi.settled < oi.amount
-                           AND COALESCE(m.partner_id, t.partner_id) = $3)
-             AND NOT EXISTS (SELECT 1 FROM finance.shareholder_bill_marks k
-                             WHERE k.title_id = t.id AND k.company_id = t.company_id
-                               AND k.unmarked_at IS NULL)";
-
 /// The list's CTE with the documents clauses spliced into its `WHERE`.
 pub(super) fn filtered_sql(filter: &TitleFilter, tail: &str, q_param: usize) -> String {
     let base = filtered_titles!();
-    let mut clauses = document_clauses(filter, q_param);
-    if filter.offsettable {
-        clauses.push_str(OFFSETTABLE);
-    }
+    let clauses = document_clauses(filter, q_param);
     format!(
         "{}{tail}",
         base.replacen(
@@ -383,52 +363,8 @@ pub(super) async fn titles_by_id(
         .collect())
 }
 
-fn author_of(kind: Option<&str>, user: Option<Uuid>) -> Option<TitleAuthor> {
-    match (kind?, user) {
-        ("user", Some(user)) => Some(TitleAuthor::User(user)),
-        ("assistant", Some(user)) => Some(TitleAuthor::Assistant(user)),
-        ("integration", _) => Some(TitleAuthor::Integration),
-        _ => None,
-    }
-}
-
 #[async_trait]
 impl TitleRepository for PgTitleRepository {
-    async fn author(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<TitleAuthor>, RepositoryError> {
-        let row: Option<(Option<String>, Option<Uuid>)> = sqlx::query_as(
-            "SELECT created_by_kind, created_by FROM finance.titles
-             WHERE company_id = $1 AND id = $2",
-        )
-        .bind(company_id)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.and_then(|(kind, user)| author_of(kind.as_deref(), user)))
-    }
-
-    async fn authors(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, TitleAuthor>, RepositoryError> {
-        let rows: Vec<(Uuid, Option<String>, Option<Uuid>)> = sqlx::query_as(
-            "SELECT id, created_by_kind, created_by FROM finance.titles
-             WHERE company_id = $1 AND id = ANY($2)",
-        )
-        .bind(company_id)
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|(id, kind, user)| Some((id, author_of(kind.as_deref(), user)?)))
-            .collect())
-    }
-
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError> {
         self.load(
             concat!(

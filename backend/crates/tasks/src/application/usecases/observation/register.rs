@@ -186,13 +186,6 @@ impl RegisterObservationUseCase {
                 },
             )
             .await?;
-            changes.without_login = responsibles::without_login(
-                &self.lookups,
-                company_id,
-                opened.task.responsibles(),
-                today(),
-            )
-            .await?;
             changes.new_tasks.push(opened);
         }
         self.unit_of_work.commit(changes).await?;
@@ -349,7 +342,7 @@ mod tests {
         assert_eq!(task.priority(), Priority::High);
         assert_eq!(
             (task.area_id(), task.sector_id()),
-            (Some(area.id()), Some(silo.id()))
+            (area.id(), Some(silo.id()))
         );
         assert_eq!(task.requester_id(), world.ana);
         assert_eq!(task.responsible_ids(), [world.joao]);
@@ -532,7 +525,7 @@ mod tests {
         let area = world.area("Barracão");
         let sector = world.sector(&area, "Oficina", 7, &[]);
         let mut task = world.task(&area, &[world.joao]);
-        task.place(Some(area.id()), Some(sector.id())).unwrap();
+        task.place(area.id(), Some(sector.id()));
         world
             .store
             .commit(Changes {
@@ -601,10 +594,7 @@ mod tests {
             .opened_by(response.data.id())
             .unwrap()
             .clone();
-        assert_eq!(
-            (opened.area_id(), opened.sector_id()),
-            (Some(area.id()), None)
-        );
+        assert_eq!((opened.area_id(), opened.sector_id()), (area.id(), None));
         assert_eq!(opened.requester_id(), world.joao);
         assert_eq!(opened.responsible_ids(), [world.pedro]);
         assert_eq!(opened.priority(), Priority::High);
@@ -757,7 +747,7 @@ mod tests {
         };
 
         let long_text = usecase(&world)
-            .handle(&world.owner(), with("t".repeat(10_001), None))
+            .handle(&world.owner(), with("t".repeat(2_001), None))
             .await;
         let long_point = usecase(&world)
             .handle(
@@ -844,7 +834,7 @@ mod tests {
         let area = world.area("Barracão");
         let oficina = world.sector(&area, "Oficina", 7, &[world.pedro]);
         let mut task = world.task(&area, &[world.joao]);
-        task.place(Some(area.id()), Some(oficina.id())).unwrap();
+        task.place(area.id(), Some(oficina.id()));
         let mut removed = oficina.clone();
         removed.remove(chrono::Utc::now());
         world
@@ -882,10 +872,7 @@ mod tests {
 
         assert_eq!(response.data.sector_id(), None);
         let opened = response.labels.opened_by(response.data.id()).unwrap();
-        assert_eq!(
-            (opened.area_id(), opened.sector_id()),
-            (Some(area.id()), None)
-        );
+        assert_eq!((opened.area_id(), opened.sector_id()), (area.id(), None));
         assert_eq!(
             invalid_field(removed_chosen),
             ("sector_id", "Escolha um setor ativo.".to_string())

@@ -27,22 +27,6 @@ pub struct ErrorOpenAccount {
     pub name: String,
 }
 
-/// A live title that looks like the one being saved, in `possible_duplicate_title`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "http", derive(utoipa::ToSchema))]
-pub struct ErrorDuplicateTitle {
-    /// `null` when the caller may not see the title
-    #[cfg_attr(feature = "http", schema(required = true))]
-    pub id: Option<uuid::Uuid>,
-    /// `null` when the caller may not see the title
-    #[cfg_attr(feature = "http", schema(required = true))]
-    pub description: Option<String>,
-    /// The total, in cents
-    pub amount: i64,
-    /// The first installment's due date
-    pub due_on: chrono::NaiveDate,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StockShortfall {
     pub index: usize,
@@ -88,18 +72,6 @@ pub enum DetailedStatus {
     ServiceUnavailable,
 }
 
-/// ADR 0041 §6c: a contract taken past its quantity by a refused allocation.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "http", derive(utoipa::ToSchema))]
-pub struct ErrorOverContract {
-    pub contract_id: uuid::Uuid,
-    #[cfg_attr(feature = "http", schema(example = "015"))]
-    pub number: String,
-    /// The quantity past the contract's, in grams (> 0).
-    #[cfg_attr(feature = "http", schema(example = 1500000, minimum = 1))]
-    pub excess: i64,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detailed {
     pub status: DetailedStatus,
@@ -112,10 +84,6 @@ pub struct Detailed {
     pub excess_mm: Option<String>,
     pub conflicting_template_id: Option<uuid::Uuid>,
     pub page_count: Option<u32>,
-    pub duplicates: Vec<ErrorDuplicateTitle>,
-    pub title_id: Option<uuid::Uuid>,
-    pub contract_id: Option<uuid::Uuid>,
-    pub over_contract: Vec<ErrorOverContract>,
 }
 
 impl Detailed {
@@ -131,10 +99,6 @@ impl Detailed {
             excess_mm: None,
             conflicting_template_id: None,
             page_count: None,
-            duplicates: Vec::new(),
-            title_id: None,
-            contract_id: None,
-            over_contract: Vec::new(),
         }
     }
 
@@ -150,21 +114,6 @@ impl Detailed {
 
     pub fn with_page_count(mut self, page_count: u32) -> Self {
         self.page_count = Some(page_count);
-        self
-    }
-
-    pub fn with_title(mut self, title_id: uuid::Uuid) -> Self {
-        self.title_id = Some(title_id);
-        self
-    }
-
-    pub fn with_contract(mut self, contract_id: uuid::Uuid) -> Self {
-        self.contract_id = Some(contract_id);
-        self
-    }
-
-    pub fn with_over_contract(mut self, over_contract: Vec<ErrorOverContract>) -> Self {
-        self.over_contract = over_contract;
         self
     }
 }

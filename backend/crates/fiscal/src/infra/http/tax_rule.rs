@@ -104,8 +104,6 @@ pub struct TaxRuleVersionData {
     cfop: String,
     #[schema(value_type = Object)]
     taxes: serde_json::Value,
-    #[schema(value_type = Vec<String>, example = json!(["taxes.icms.cst"]))]
-    pending_taxes: Vec<&'static str>,
     #[schema(required = true)]
     additional_info: Option<String>,
     created_at: DateTime<Utc>,
@@ -120,7 +118,6 @@ impl TaxRuleVersionData {
             nature: version.nature().to_string(),
             cfop: version.cfop().as_str().to_string(),
             taxes: version.taxes().clone(),
-            pending_taxes: version.pending_taxes(),
             additional_info: version.additional_info().map(str::to_string),
             created_at: version.created_at(),
         }
@@ -192,7 +189,7 @@ pub struct TaxRuleListQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterTaxRuleBody,
-        description = "One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` holds the accountant's values as text, never suggested: `icms` (`cst` 00, 20, 40, 41, 50, 51 or 90; `origin`; `base_mode`, `rate`, `base_reduction`, `deferral` and `exemption_reason` when the CST carries them), `pis` and `cofins` (`cst`, `rate` when taxed), `ibs_cbs` (`cst`, `class_code`, `ibs_state_rate`, `ibs_municipal_rate`, `cbs_rate`; empty for a note without the group) and the optional `benefit_code`; a field missing or not carried by the CST answers 422 `invalid` on it (e.g., `taxes.icms.rate`). The content becomes the rule's first version; `valid_from` (optional, today or later in Brasília) is when it starts, empty for \"desde sempre\""
+        description = "One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` is the accountant's data, kept as given (a JSON object): its fields are still being defined with the accountant. The content becomes the rule's first version; `valid_from` (optional, today or later in Brasília) is when it starts, empty for \"desde sempre\""
     ),
     responses(
         (status = 201, description = "The rule", body = TaxRuleBody),

@@ -11,14 +11,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate } from "@/lib/formatters";
 
 import type { Contract, ContractBrokerage } from "../api/contracts";
-import {
-  COMMISSIONS_NO_PERMISSION,
-  FIXED_PAID,
-  FIXED_PAID_UNKNOWN,
-  NO_DATE_BADGE,
-  deliveryCommissionText,
-  rateText,
-} from "../lib/brokerage";
+import { COMMISSIONS_NO_PERMISSION, NO_DATE_BADGE, deliveryCommissionText, rateText } from "../lib/brokerage";
 import { NOT_BY_VALUE_TEXT } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { contractCommissionsPath, partnerPath, titleHref } from "../lib/paths";
@@ -40,9 +33,9 @@ export const BROKERAGE_SECTION_TEXTS = {
   noPayableYet: "Ainda não há: ela nasce quando houver uma comissão ganha.",
   noPayableNoDate: "Ainda não há: ela nasce quando você definir a data.",
   seeCommissions: "Ver as comissões deste contrato",
-  paid: "A conta do corretor já tem pagamento. Se o valor ou a data mudarem, a mudança vale só para as cargas com data a partir de hoje.",
+  paid: "A conta do corretor já tem pagamento. Se o corretor, o valor ou a data mudarem, a mudança vale só para as entregas daqui em diante.",
   unknownPaid:
-    "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as cargas com data a partir de hoje.",
+    "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as entregas daqui em diante.",
 };
 
 export const DELIVERY_COMMISSION_LABEL = "Comissão do corretor";
@@ -76,7 +69,7 @@ function PayableValue({ brokerage }: { brokerage: ContractBrokerage }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       {canReadTitles ? <TextLink href={titleHref(brokerage.title_id, "payable")}>{amount}</TextLink> : amount}
-      {brokerage.title_status ? <TitleStatusBadge status={brokerage.title_status} kind="payable" offsetOnly={brokerage.title_offset_only} offsetAmount={brokerage.title_encontro_amount} /> : null}
+      {brokerage.title_status ? <TitleStatusBadge status={brokerage.title_status} kind="payable" /> : null}
     </span>
   );
 }
@@ -121,17 +114,12 @@ export function BrokerageSection({
     </span>
   );
 
-  const fixed = brokerage.rate.kind === "fixed";
   const paidLine = canReadCommissions
     ? brokerage.title_has_settlements
-      ? fixed
-        ? FIXED_PAID
-        : BROKERAGE_SECTION_TEXTS.paid
+      ? BROKERAGE_SECTION_TEXTS.paid
       : null
     : canUpdate
-      ? fixed
-        ? FIXED_PAID_UNKNOWN
-        : BROKERAGE_SECTION_TEXTS.unknownPaid
+      ? BROKERAGE_SECTION_TEXTS.unknownPaid
       : null;
 
   return (
@@ -157,11 +145,11 @@ export function BrokerageSection({
           value={
             contract.agreed_value != null && brokerage.rate.kind === "fixed" ? (
               <>
-                {`${rateText(brokerage.rate, contract.kind, brokerage.on_net)} · por saca: `}
+                {`${rateText(brokerage.rate, contract.kind)} · por saca: `}
                 <EmptyValue hiddenText={NOT_BY_VALUE_TEXT} />
               </>
             ) : (
-              rateText(brokerage.rate, contract.kind, brokerage.on_net)
+              rateText(brokerage.rate, contract.kind)
             )
           }
         />

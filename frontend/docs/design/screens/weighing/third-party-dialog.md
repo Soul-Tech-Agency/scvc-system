@@ -27,7 +27,7 @@ Marking, desktop:
 |                                                              |
 | Motivo da correção                                           |
 | [__________________________________________________]        |
-| [__________________________________________________]        |
+| [__________________________________________________]  0/500 |
 | Fica registrado com o seu nome, a data e o que mudou.        |
 |                                                              |
 |                    [ Cancelar ] [ Marcar como avulsa ]       |
@@ -46,7 +46,7 @@ Unmarking:
 |                                                              |
 | Motivo da correção                                           |
 | [__________________________________________________]        |
-|                                                              |
+|                                                       0/500  |
 |                                                              |
 |                  [ Cancelar ] [ Desmarcar avulsa ]           |
 +--------------------------------------------------------------+
@@ -79,7 +79,7 @@ For a ticket in the stock the dialog does not open (the item is disabled). If it
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| Motivo da correção | `Textarea`, 3 rows, no counter: the limit is never shown until it is reached | none | yes | empty; autofocus | "Informe o motivo da correção." · "Use pelo menos 3 caracteres." · "Use no máximo 500 caracteres." (counted without the spaces at the ends) | `reason` |
+| Motivo da correção | `Textarea`, 3 rows, counter "0/500" | none | yes | empty; autofocus | "Informe o motivo da correção." · "Use pelo menos 3 caracteres." · "Use no máximo 500 caracteres." (counted without the spaces at the ends) | `reason` |
 
 The flag itself is not a field: the title decides it. The request is `{ third_party: true, reason }` to mark and `{ third_party: false, reason }` to unmark.
 
@@ -132,7 +132,7 @@ From `docs/product/features/third-party-weighing.md`:
 | AC-9 (marking and unmarking are audited as `weighing.ticket.update`, before and after) | the same record as any correction, reachable by "Ver histórico" |
 | AC-1, AC-2, AC-7, AC-8 | the flag sent by the automation, the default, the list filter (`tickets.md`), and the resend conflict: the first, second, and last have no interface of their own |
 
-From `docs/product/features/ticket-correction.md`: AC-2 (the reason is required, at least 3 characters) and AC-3 (the "Corrigido" mark after saving).
+From `docs/product/features/ticket-correction.md`: AC-2 (the reason is required, 3 to 500 characters) and AC-3 (the "Corrigido" mark after saving).
 
 From `docs/product/features/stock-final-weight.md`: AC-7 (a ticket with a final weight of 0 stays «Fora do estoque») and AC-9 (a pesagem avulsa with discounts never goes to the stock): the lines about the weight use the final weight (a decimal string of up to 3 places, written with its comma and without trailing zeros, "33.442,5 kg", never rounded), and a final weight of 0 keeps the ticket out.
 

@@ -2,13 +2,12 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, ScaleReviewKind};
+use shared_kernel::events::{
+    ActionPerformed, EventEnvelope, ScaleReviewKind, TicketStockReversalRequested,
+};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
-use super::{
-    AliasReaders, TicketAliasMap, reversal_requested, review_notice, scale_change_action,
-    stock_json,
-};
+use super::{AliasReaders, TicketAliasMap, review_notice, scale_change_action, stock_json};
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -21,7 +20,8 @@ use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::scale_review::{
     ReviewReason, ScaleChangeStatus, ScaleRemovalStatus, daily_cap,
 };
-use crate::enterprise::value_objects::ticket_link::TicketLink;
+use crate::enterprise::value_objects::stock_status::StockStatus;
+use crate::enterprise::value_objects::ticket_link::blocking;
 use crate::enterprise::value_objects::weights::moment;
 use shared_kernel::events::ScaleAutoReversalCapReached;
 
@@ -131,27 +131,24 @@ impl ResolveScaleChangesUseCase {
             .ticket_repository
             .find_by_id(key.company_id, key.id)
             .await?
+            .filter(Ticket::awaits_scale_change_resolution)
         else {
             return Ok(None);
         };
+        if ticket.stock_in_flight() {
+            return Ok(None);
+        }
         let Some(change) = ticket.pending_scale_change().cloned() else {
             return Ok(None);
         };
-        let now = moment(Utc::now());
-        if change.owes_links() {
-            return self.check_links(&actor, key, ticket, &change, now).await;
-        }
-        if !ticket.awaits_scale_change_resolution() || ticket.stock_in_flight() {
-            return Ok(None);
-        }
         let aliases = TicketAliasMap::load(&self.aliases, key.company_id, &[&ticket]).await?;
+        let now = moment(Utc::now());
 
         if ticket.held_by_scale_removal() {
-            let excluded_since = ticket.pending_scale_removal().is_some_and(|removal| {
-                removal.status() == ScaleRemovalStatus::Excluded
-                    && change.detected_at() <= removal.created_at()
-            });
-            if !excluded_since {
+            let excluded = ticket
+                .pending_scale_removal()
+                .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Excluded);
+            if !excluded {
                 return Ok(None);
             }
             let Some(after) = ticket.supersede_scale_change() else {
@@ -167,6 +164,9 @@ impl ResolveScaleChangesUseCase {
             ));
             return self.save(ticket, vec![record], None, None).await;
         }
+        if ticket.stock().status() != StockStatus::Posted {
+            return Ok(None);
+        }
         let Some(scale) = self
             .scales
             .find_any(key.company_id, ticket.scale_id())
@@ -176,12 +176,23 @@ impl ResolveScaleChangesUseCase {
         };
 
         let gates = gate_reasons(&ticket, &change, &scale);
-        let Some(links) = self.read_links(key).await else {
-            return Ok(None);
+        let links = if gates.is_empty() {
+            match self.links.links(key.company_id, key.id).await {
+                Ok(links) => blocking(links, ticket.direction()),
+                Err(error) => {
+                    tracing::warn!(
+                        ticket_id = %key.id,
+                        company_id = %key.company_id,
+                        %error,
+                        "the ticket's links could not be read; the change waits for the next run"
+                    );
+                    return Ok(None);
+                }
+            }
+        } else {
+            Vec::new()
         };
-        let month_closed = aliases.closed_for_change(&ticket, &change).is_some();
-        let free = gates.is_empty() && links.is_empty() && !month_closed;
-        let (cap, cap_reached) = if free {
+        let (cap, cap_reached) = if gates.is_empty() && links.is_empty() {
             self.cap(&scale, now).await?
         } else {
             (0, false)
@@ -191,17 +202,14 @@ impl ResolveScaleChangesUseCase {
         let mut cap_notice = None;
         let mut review_noticed = false;
         let mut reversal_cap = None;
-        let after = if !free || cap_reached {
-            let mut reasons = gates;
-            if month_closed {
-                reasons.push(ReviewReason::MonthClosed);
-            }
-            if !links.is_empty() {
-                reasons.push(ReviewReason::Linked);
-            }
-            if cap_reached {
-                reasons.push(ReviewReason::DailyCap);
-            }
+        let after = if !gates.is_empty() || !links.is_empty() || cap_reached {
+            let reasons = if !gates.is_empty() {
+                gates
+            } else if !links.is_empty() {
+                vec![ReviewReason::Linked]
+            } else {
+                vec![ReviewReason::DailyCap]
+            };
             let Some(after) = ticket.send_scale_change_to_review(&reasons, links, now) else {
                 return Ok(None);
             };
@@ -232,7 +240,15 @@ impl ResolveScaleChangesUseCase {
             }
             records.push(Recorded {
                 action,
-                events: vec![reversal_requested(&actor, &ticket, movement_id)],
+                events: vec![EventEnvelope::new(
+                    &actor,
+                    &TicketStockReversalRequested {
+                        residue_movement_id: None,
+                        ticket_id: ticket.id(),
+                        company_id: ticket.company_id(),
+                        movement_id,
+                    },
+                )],
             });
             ticket
                 .pending_scale_change()
@@ -271,47 +287,6 @@ impl ResolveScaleChangesUseCase {
             },
         );
         self.save(ticket, records, cap_notice, reversal_cap).await
-    }
-
-    async fn read_links(&self, key: &TicketKey) -> Option<Vec<TicketLink>> {
-        self.links
-            .links(key.company_id, key.id)
-            .await
-            .inspect_err(|error| {
-                tracing::warn!(
-                    ticket_id = %key.id,
-                    company_id = %key.company_id,
-                    %error,
-                    "the ticket's links could not be read; the change waits for the next run"
-                );
-            })
-            .ok()
-    }
-
-    async fn check_links(
-        &self,
-        actor: &Actor,
-        key: &TicketKey,
-        mut ticket: Ticket,
-        change: &ScaleChange,
-        now: DateTime<Utc>,
-    ) -> Result<Option<Ticket>, UseCaseError> {
-        let Some(links) = self.read_links(key).await else {
-            return Ok(None);
-        };
-        let Some(after) = ticket.check_scale_change_links(links, now) else {
-            return Ok(None);
-        };
-        let aliases = TicketAliasMap::load(&self.aliases, key.company_id, &[&ticket]).await?;
-        let record = Recorded::action(scale_change_action(
-            actor,
-            "weighing.ticket.scale_change_links_checked",
-            &ticket,
-            Some(change),
-            &after,
-            &aliases,
-        ));
-        self.save(ticket, vec![record], None, None).await
     }
 
     async fn cap(&self, scale: &Scale, now: DateTime<Utc>) -> Result<(i64, bool), UseCaseError> {

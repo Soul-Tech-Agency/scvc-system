@@ -325,28 +325,26 @@ async fn the_settings_are_written_on_the_first_change(pool: PgPool) {
     let default = repository.get(kit.company_id).await.unwrap();
     repository
         .save(
-            &Settings::restore(kit.company_id, true, Some(50_000)),
+            &Settings::restore(kit.company_id, true),
             &action(&kit.owner(), kit.company_id),
         )
         .await
         .unwrap();
-    let written = repository.get(kit.company_id).await.unwrap();
     repository
         .save(
-            &Settings::restore(kit.company_id, false, None),
+            &Settings::restore(kit.company_id, false),
             &action(&kit.owner(), kit.company_id),
         )
         .await
         .unwrap();
 
     assert!(!default.approval_required());
-    assert_eq!(
-        written,
-        Settings::restore(kit.company_id, true, Some(50_000))
-    );
-    assert_eq!(
-        repository.get(kit.company_id).await.unwrap(),
-        Settings::restore(kit.company_id, false, None)
+    assert!(
+        !repository
+            .get(kit.company_id)
+            .await
+            .unwrap()
+            .approval_required()
     );
     let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM procurement.settings")
         .fetch_one(&pool)
@@ -430,7 +428,7 @@ async fn the_export_writes_the_requests_quotes_and_settings(pool: PgPool) {
     );
     let settings = file(&entries, "compras_internas/configuracoes.csv");
     assert!(
-        settings.ends_with("Exige aprovação;Aprovação a partir de\r\nNão;\r\n"),
+        settings.ends_with("Exige aprovação\r\nNão\r\n"),
         "{settings}"
     );
 }
@@ -974,7 +972,7 @@ async fn the_export_shows_a_purchase_without_a_quote_a_rejection_a_cancellation_
     }
     PgSettingsRepository::new(pool.clone())
         .save(
-            &Settings::restore(kit.company_id, true, Some(50_000)),
+            &Settings::restore(kit.company_id, true),
             &action(&kit.owner(), kit.company_id),
         )
         .await
@@ -1006,7 +1004,7 @@ async fn the_export_shows_a_purchase_without_a_quote_a_rejection_a_cancellation_
     assert!(rows[2].contains(";Não precisa mais;"), "{}", rows[2]);
     let settings = file(&entries, "compras_internas/configuracoes.csv");
     assert!(
-        settings.ends_with("Exige aprovação;Aprovação a partir de\r\nSim;500,00\r\n"),
+        settings.ends_with("Exige aprovação\r\nSim\r\n"),
         "{settings}"
     );
 }
@@ -1061,7 +1059,6 @@ async fn a_request_saved_under_another_company_changes_nothing(pool: PgPool) {
     registered(&repository, &kit, &request).await;
     let hijacked = PurchaseRequest::restore(
         crate::enterprise::entities::purchase_request::RestoredPurchaseRequest {
-            approval_refused: false,
             id: request.id(),
             company_id: other.company_id,
             task_id: None,

@@ -1,9 +1,8 @@
-import { act, configure, screen, waitFor, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { useTaskNoticeQuery } from "@/lib/records/task-notice";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -19,17 +18,6 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-function Notice() {
-  return <p>{`Aviso: ${useTaskNoticeQuery().data?.total ?? "-"}`}</p>;
-}
-
-function setTabVisibility(state: DocumentVisibilityState) {
-  Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
-  act(() => {
-    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-  });
-}
-
 async function menuItems() {
   await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
   const menu = await screen.findByRole("menu");
@@ -41,10 +29,6 @@ async function menuItems() {
 describe("TaskPage", () => {
   beforeEach(() => {
     vi.spyOn(notify, "success");
-  });
-
-  afterEach(() => {
-    Reflect.deleteProperty(document, "visibilityState");
   });
 
   it("lets a responsible with no permission read and move his task, and nothing else (AC-7)", async () => {
@@ -118,106 +102,6 @@ describe("TaskPage", () => {
     expect(field).toHaveValue("Falta a escada");
     await userEvent.clear(field);
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
-  });
-
-  it("marks a new task as seen once when it opens, and reads the notice again (AC-30)", async () => {
-    serveMe(JOAO.user_id);
-    const seen: string[] = [];
-    serveTask(() => aTask({ is_new: seen.length === 0, caller_is_responsible: true }));
-    server.use(
-      http.post("/tasks/{id}/seen", ({ params, response }) => {
-        seen.push(params.id);
-        return response(204).empty();
-      }),
-      http.get("/tasks/mine/notice", ({ response }) => {
-        const count = seen.length === 0 ? 1 : 0;
-        return response(200).json({ data: { new: count, due_today: 0, overdue: 0, total: count } });
-      }),
-    );
-    renderPage(<><Notice /><TaskPage id={TASK_ID} /></>, restrictedTo());
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Trocar lâmpada da moega" })).toBeInTheDocument();
-    expect(await screen.findByText("Aviso: 0")).toBeInTheDocument();
-    expect(seen).toEqual([TASK_ID]);
-  });
-
-  it("stays on the task, without a message, when marking it as seen fails, and shows Sem área", async () => {
-    serveMe(JOAO.user_id);
-    vi.spyOn(notify, "error");
-    let calls = 0;
-    serveTask(aTask({ is_new: true, caller_is_responsible: true, area: null }));
-    server.use(
-      http.post("/tasks/{id}/seen", ({ response }) => {
-        calls += 1;
-        return response.untyped(Response.error());
-      }),
-    );
-    renderPage(<TaskPage id={TASK_ID} />, restrictedTo());
-
-    expect(await screen.findByText("Sem área")).toBeInTheDocument();
-    await waitFor(() => expect(calls).toBe(1));
-    expect(screen.getByRole("heading", { level: 1, name: "Trocar lâmpada da moega" })).toBeInTheDocument();
-    expect(notify.error).not.toHaveBeenCalled();
-  });
-
-  it("waits for a hidden tab to be shown before marking the task as seen, once", async () => {
-    serveMe(JOAO.user_id);
-    let calls = 0;
-    serveTask(aTask({ is_new: true, caller_is_responsible: true }));
-    server.use(
-      http.post("/tasks/{id}/seen", ({ response }) => {
-        calls += 1;
-        return response(204).empty();
-      }),
-    );
-    setTabVisibility("hidden");
-    renderPage(<TaskPage id={TASK_ID} />, restrictedTo());
-    expect(await screen.findByText("Tarefa criada")).toBeInTheDocument();
-    expect(calls).toBe(0);
-
-    setTabVisibility("visible");
-    await waitFor(() => expect(calls).toBe(1));
-
-    setTabVisibility("hidden");
-    setTabVisibility("visible");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(calls).toBe(1);
-  });
-
-  it("never marks a task whose page was left while its tab was hidden", async () => {
-    serveMe(JOAO.user_id);
-    let calls = 0;
-    serveTask(aTask({ is_new: true, caller_is_responsible: true }));
-    server.use(
-      http.post("/tasks/{id}/seen", ({ response }) => {
-        calls += 1;
-        return response(204).empty();
-      }),
-    );
-    setTabVisibility("hidden");
-    const { unmount } = renderPage(<TaskPage id={TASK_ID} />, restrictedTo());
-    expect(await screen.findByText("Tarefa criada")).toBeInTheDocument();
-    unmount();
-
-    setTabVisibility("visible");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(calls).toBe(0);
-  });
-
-  it("asks nothing for a task that isn't new", async () => {
-    serveMe();
-    let calls = 0;
-    serveTask(aTask());
-    server.use(
-      http.post("/tasks/{id}/seen", ({ response }) => {
-        calls += 1;
-        return response(204).empty();
-      }),
-    );
-    renderPage(<TaskPage id={TASK_ID} />);
-
-    expect(await screen.findByText("Tarefa criada")).toBeInTheDocument();
-    expect(calls).toBe(0);
   });
 
   it("answers 403 with the forbidden state, also for an id that does not exist", async () => {

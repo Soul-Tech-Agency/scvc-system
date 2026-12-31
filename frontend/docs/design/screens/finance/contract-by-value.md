@@ -7,7 +7,7 @@ Spec: `docs/product/features/contract-by-value.md`. Rules: `backend/crates/finan
 
 Figures: `agreed_value`, `delivered_value`, `missing_value` (cents); `delivered`, `unpriced_delivered` (grams). Over = `delivered_value − agreed_value` when positive. A contract is by value when `agreed_value` isn't `null` (`quantity`, `missing`, and `uncovered` are `null` then).
 
-**The switch:** on since slice 9. The API has no field that says contracts by value are open, only the 422 `contract_by_value_unavailable`, so the screens use the constant `CONTRACTS_BY_VALUE_OFFERED` (`src/features/finance/lib/contracts-by-value.ts`), `true`, changed with the backend's `CONTRACTS_BY_VALUE_OPEN`. With `false`, the form doesn't draw "O contrato é por", and a contract by value opens for reading only. The page, the list, and the figures always follow the contract.
+**While the switch is off:** the API has no field that says contracts by value are open, only the 422 `contract_by_value_unavailable`. The screens use the constant `CONTRACTS_BY_VALUE_OFFERED` (`src/features/finance/lib/contracts-by-value.ts`), `false`, changed with the backend's `CONTRACTS_BY_VALUE_OPEN` in slice 9 (proposed). While it is `false`, the form doesn't draw "O contrato é por", and a contract by value opens for reading only. The page, the list, and the figures always follow the contract.
 
 ## 1. Form (`/comercial/contratos/novo`, `/{id}/editar`)
 
@@ -88,27 +88,21 @@ Contracts by value add 0 to every saca figure; what is left of contracts by valu
 
 ## 6. Farm's position (slice 8)
 
-`harvest-position-farm.md` keeps its six cards. The figures come from each contract's `agreed_value`, `missing_value`, `delivered`, and `unpriced_delivered`; the count under "Vendido em contrato" is of every sale contract, in either mode.
+`harvest-position-farm.md` keeps its six cards. The figures come from each contract's `agreed_value`, `missing_value`, `delivered`, and `unpriced_delivered`; the count under "Vendido em contrato" is of the contracts by quantity.
 
 | Card | With contracts by value |
 |---|---|
 | Vendido em contrato | sum of `quantity` plus, for each contract by value, its `delivered`; under the note, "Mais R$ 64.000,00 em 1 contrato por valor" (open ones, `missing_value`) |
-| A vender | as today over that sum; note adds "A vender desconta só o que já foi entregue nos contratos por valor." while there is an open one |
+| A vender | as today over that sum; note adds "A vender não desconta contratos por valor." while there is an open one |
 | Entregue | includes their `delivered` |
 | A entregar | contracts by value are left out |
 | Fixado | their `delivered` priced (`delivered − unpriced_delivered`) |
 
 Table: "Quantidade" shows the value "R$ 100.000,00" with "por valor" under it; "A entregar" shows "R$ 64.000,00"; "Fixado" shows the badge "Fixo". "Encerrado sem entregar" counts only contracts by quantity; a closed one by value adds "Encerrado sem entregar em contratos por valor: R$ 64.000,00".
 
-### 6.1 Harvest closing of a grain merchant (AC-8)
-
-"Fechar safra" (`harvest-closing-form.md`), in the coverage of each grain: under "A entregar em contratos de venda" and "A receber em contratos de compra", the line of section 5, "Mais R$ 64.000,00 em 1 contrato por valor", from `to_deliver_by_value` and `to_receive_by_value`; with any of the two, "Sem contar contratos por valor." after the coverage. A kept closing doesn't have these figures: under the coverage it always says "Contratos por valor não entram nestas sacas. O que falta neles hoje está em Contratos."
-
-An answer of `GET /harvest-closings/preview` without the two fields draws no line.
-
 ## 7. Printing (slice 3)
 
-In the issue of a contract by value, when the template uses a quantity: `Alert` `warning` above "Emitir": "Este contrato é por valor. A quantidade de sacas vai sair como «—»." Issuing stays allowed. It is a page, not a dialog, so the focus starts as in `../printable_forms/document-issue.md`, which has the details.
+In the issue of a contract by value, when the template uses a quantity: `Alert` `warning` above "Emitir": "Este contrato é por valor. A quantidade de sacas vai sair como «—»." Issuing stays allowed; "Cancelar" has the initial focus.
 
 ## States and accessibility
 
@@ -116,13 +110,13 @@ Loading, empty, error, no permission, and 409 are those of each screen (`contrac
 
 ## Acceptance criteria
 
-AC-1, AC-3, AC-3a, AC-7, AC-7a, AC-11, AC-19 section 1 · AC-4, AC-5, AC-6, AC-17 sections 2, 3 · AC-3c section 4 · AC-8 sections 5, 6, 6.1 · AC-10 sections 2, 3 · AC-12 section 2 · AC-16 section 7.
+AC-1, AC-3, AC-3a, AC-7, AC-7a, AC-11, AC-19 section 1 · AC-4, AC-5, AC-6, AC-17 sections 2, 3 · AC-3c section 4 · AC-8 sections 5, 6 · AC-10 sections 2, 3 · AC-12 section 2 · AC-16 section 7.
 
 ## Gaps and choices
 
 | # | Point | Designed with |
 |---|---|---|
-| 1 | Solved in slice 6: the contract's answers carry `agreed_value`, `delivered_value`, `missing_value` | the bodies of `POST` and `PATCH` take `agreed_value`, in the OpenAPI spec since the switch is on |
+| 1 | Solved in slice 6: the contract's answers carry `agreed_value`, `delivered_value`, `missing_value` | the bodies of `POST` and `PATCH` take `agreed_value`, but the OpenAPI spec leaves it out while the switch is off |
 | 2 | Solved in slice 6: `by_value` (`contracts`, `value`) in each open side of the totals; `to_deliver_by_value` and `to_receive_by_value` in the harvest position | an open contract by value already complete is in neither |
 | 3 | Solved in slice 6: `uses_quantity` in the print templates | section 7 |
 | 4 | Farm: how delivered sacas of a contract by value count in "Vendido em contrato" (AC-8 says they count) | section 6; confirm "Fixado" counts the priced ones |

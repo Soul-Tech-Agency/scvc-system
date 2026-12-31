@@ -10,7 +10,6 @@ use super::{
     CONTRACTS_BY_VALUE_OPEN, contract_by_value_unavailable, contract_json, detail_label_ids,
     ensure_number_free,
 };
-use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_views, check_barter};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
@@ -79,7 +78,7 @@ pub async fn check_harvest(
     company_id: Uuid,
     harvest_id: Uuid,
     crop: Option<&str>,
-) -> Result<HarvestInfo, UseCaseError> {
+) -> Result<(), UseCaseError> {
     let harvest = ports
         .harvests
         .find(company_id, &[harvest_id])
@@ -93,7 +92,7 @@ pub async fn check_harvest(
             "A safra é de outra cultura, não da cultura do produto.",
         ));
     }
-    Ok(harvest)
+    Ok(())
 }
 
 /// The figures of a contract nothing was delivered, fixed or linked to.
@@ -155,7 +154,6 @@ fn registration(
     }
     if let Some(book) = book {
         book.write(&mut changes);
-        changes.periods.extend(book.touched_months());
     }
     changes
 }
@@ -170,8 +168,8 @@ impl RegisterContractUseCase {
     }
 
     #[cfg(test)]
-    pub fn without_by_value(mut self) -> Self {
-        self.by_value_open = false;
+    pub fn opening_by_value(mut self) -> Self {
+        self.by_value_open = true;
         self
     }
 
@@ -403,16 +401,11 @@ impl RegisterContractUseCase {
                 .as_ref()
                 .filter(|_| actor.has("commission:read"))
                 .map(|book| BrokerageOwed {
-                    payable_encontro: 0,
                     commissions_total: book.total(),
                     payable: book.payable().cloned(),
                     payable_not_charged: 0,
-                    payable_reversed: 0,
                 }),
             shortfall_title_id: None,
-            tolerated: None,
-            tolerance_percent: None,
-            within_tolerance: false,
             brokerage,
             quality_items: quality
                 .map(|quality| quality.items().clone())
@@ -421,7 +414,6 @@ impl RegisterContractUseCase {
                 .await?
                 .remove(&contract.id()),
             attachments: Vec::new(),
-            advances: None,
             contract,
         };
         self.respond(actor, data, false).await
@@ -1279,9 +1271,6 @@ mod tests {
                     broker_id: Some(kit.broker),
                     rate,
                     due_on: Some(due_on.map(date)),
-                    on_net: None,
-                    applies_to: None,
-                    previous_due_on: None,
                 }),
                 ..sale(kit, None)
             }
@@ -1428,29 +1417,6 @@ mod tests {
             assert_eq!(payable.partner_id(), Some(kit.broker));
             assert_eq!(payable.installments()[0].due_on(), date("2026-06-30"));
             assert_eq!(response.data.owed.unwrap().commissions_total, 50_000);
-        }
-
-        #[tokio::test]
-        async fn a_broker_s_bill_due_in_a_closed_month_is_not_created() {
-            let kit = Kit::new();
-            let june = date("2026-06-01");
-            kit.store.close_month(kit.company_id, june);
-
-            let refused = register(
-                &kit,
-                brokered(
-                    &kit,
-                    rate("fixed", Some(RateValueInput::Cents(50_000))),
-                    Some("2026-06-30"),
-                ),
-            )
-            .await;
-
-            assert!(matches!(
-                refused,
-                Err(UseCaseError::PeriodClosed { month, .. }) if month == june
-            ));
-            assert!(kit.brokerages().is_empty());
         }
 
         #[tokio::test]

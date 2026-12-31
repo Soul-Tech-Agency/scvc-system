@@ -13,16 +13,13 @@ import {
   SALE_ID,
   TITLE_ID,
   aCategory,
-  aCommission,
   aPurchase,
   aSale,
   aTitle,
 } from "../test/factories";
 import {
-  lastQuery,
   renderPage,
   serveCategories,
-  serveCommissions,
   serveContract,
   serveNoInvoices,
   servePartners,
@@ -109,7 +106,6 @@ const brokerTitle = aTitle({
 describe("the conta of a broker", () => {
   it("explains where it comes from and links to its commissions", async () => {
     serveTitle(() => brokerTitle);
-    const commissions = serveCommissions(() => [aCommission({ contract_id: SALE_CONTRACT_ID })]);
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     await screen.findByRole("heading", { level: 1, name: brokerTitle.description });
     expect(
@@ -126,29 +122,11 @@ describe("the conta of a broker", () => {
       `/financeiro/comissoes?corretagem=${BROKERAGE_ID}&periodo=todos`,
     );
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    await screen.findByRole("menuitem", { name: "Ver histórico" });
-    expect(screen.queryByRole("menuitem", { name: /Remover/ })).not.toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-
-    expect(screen.getByText("A data desta conta vem do contrato.")).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "Ver o contrato" })).toHaveAttribute(
-      "href",
-      `/comercial/contratos/${SALE_CONTRACT_ID}`,
+    const remove = await screen.findByRole("menuitem", { name: /Remover/ });
+    expect(remove).toHaveAccessibleDescription(
+      "Vem das comissões do corretor: sai quando o corretor ou as entregas saírem do contrato.",
     );
-    expect(lastQuery(commissions).get("brokerage_id")).toBe(BROKERAGE_ID);
   });
-
-  it.each([[["title:read"]], [["title:read", "contract:read"]], [["title:read", "commission:read"]]])(
-    "says the date comes from the contract without its link for a member with %j",
-    async (permissions) => {
-      serveTitle(() => brokerTitle);
-      const commissions = serveCommissions(() => [aCommission()]);
-      renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo(...permissions) });
-      expect(await screen.findByText("A data desta conta vem do contrato.")).toBeInTheDocument();
-      expect(screen.queryByRole("link", { name: "Ver o contrato" })).not.toBeInTheDocument();
-      expect(commissions.queries).toHaveLength(0);
-    },
-  );
 
   it("names the origin without a link for a member without commission:read", async () => {
     serveTitle(() => brokerTitle);
@@ -160,17 +138,12 @@ describe("the conta of a broker", () => {
 
   it("keeps its parcelas in the edit form, whose date comes from the contract", async () => {
     serveTitle(() => brokerTitle);
-    serveCommissions(() => [aCommission({ contract_id: SALE_CONTRACT_ID })]);
     servePartners([]);
     serveCategories([aCategory({ id: EXPENSE_ID })]);
     renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
     expect(
       await screen.findByText("A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato."),
     ).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "Ver o contrato" })).toHaveAttribute(
-      "href",
-      `/comercial/contratos/${SALE_CONTRACT_ID}`,
-    );
     await waitFor(() => expect(screen.queryByRole("textbox", { name: /Vencimento da parcela/ })).not.toBeInTheDocument());
   });
 });

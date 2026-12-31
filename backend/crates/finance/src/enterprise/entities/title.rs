@@ -92,6 +92,10 @@ impl Installment {
         self.amount - self.settled
     }
 
+    pub fn status(&self) -> InstallmentStatus {
+        status_of(self.amount, self.settled)
+    }
+
     pub fn is_overdue(&self, today: NaiveDate) -> bool {
         self.open() > 0 && self.due_on < today
     }
@@ -216,13 +220,8 @@ pub fn title_status(title: &Title, live_not_charged: i64, reversed: i64) -> &'st
 
 /// The installment's status by the same rule: `reversed` is its own reversed share.
 pub fn installment_status(installment: &Installment, reversed: i64) -> &'static str {
-    figures_status(installment.amount(), installment.settled(), reversed)
-}
-
-/// The same rule over the figures alone.
-pub fn figures_status(amount: i64, settled: i64, reversed: i64) -> &'static str {
-    only_reversed(settled, amount - settled, reversed)
-        .unwrap_or_else(|| status_of(amount, settled).as_str())
+    only_reversed(installment.settled(), installment.open(), reversed)
+        .unwrap_or_else(|| installment.status().as_str())
 }
 
 fn only_reversed(settled: i64, open: i64, reversed: i64) -> Option<&'static str> {
@@ -343,7 +342,7 @@ impl Title {
             company_id: record.company_id,
             kind: record.kind,
             partner_id: record.partner_id,
-            description: DESCRIPTION.stored_required(&record.description)?,
+            description: DESCRIPTION.required(&record.description)?,
             category_id: record.category_id,
             origin: record.origin,
             planting_id: record.planting_id,
@@ -473,6 +472,10 @@ impl Title {
         self.reversed_by_offset_id.is_some()
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "R2 1-0c2 writes the first re-issue")
+    )]
     pub fn number_after(&mut self, last: i16) -> Result<(), DomainError> {
         self.origin_seq = last.checked_add(1).ok_or_else(|| DomainError::Invalid {
             field: "origin_seq",
@@ -520,15 +523,6 @@ impl Title {
         self.installments
             .iter()
             .any(|installment| installment.reimbursement.is_some())
-    }
-
-    /// What the title can't go below: its settled part, or all of it when it is owed to who paid.
-    pub fn held(&self) -> i64 {
-        if self.is_reimbursed() {
-            self.amount()
-        } else {
-            self.settled()
-        }
     }
 
     /// Why a title that [`has_settlements`](Self::has_settlements) can't change.
@@ -606,25 +600,13 @@ impl Title {
             .ok_or_else(installment_not_found)
     }
 
-    pub fn reimbursement_of(&self, number: i16) -> Option<&Reimbursement> {
+    /// Who is owed the installment by a mark made after a settlement of `settled_at`: reversing
+    /// that settlement would make the company owe them more than they paid.
+    pub fn owed_after(&self, number: i16, settled_at: DateTime<Utc>) -> Option<Uuid> {
         self.installments
             .iter()
             .find(|installment| installment.number == number)
             .and_then(Installment::reimbursement)
-    }
-
-    /// Who the installment is between the company and: whoever paid it for the company, or the
-    /// title's partner.
-    pub fn creditor_of(&self, number: i16) -> Option<Uuid> {
-        self.reimbursement_of(number)
-            .map(|owed| owed.partner_id)
-            .or(self.partner_id)
-    }
-
-    /// Who is owed the installment by a mark made after a settlement of `settled_at`: reversing
-    /// that settlement would make the company owe them more than they paid.
-    pub fn owed_after(&self, number: i16, settled_at: DateTime<Utc>) -> Option<Uuid> {
-        self.reimbursement_of(number)
             .filter(|owed| settled_at <= owed.created_at)
             .map(|owed| owed.partner_id)
     }
@@ -794,6 +776,22 @@ impl Title {
         Ok(())
     }
 
+    pub fn resettle(
+        &mut self,
+        number: i16,
+        old_amount: i64,
+        new_amount: i64,
+    ) -> Result<(), DomainError> {
+        if self.is_reversed() {
+            return Err(title_reversed());
+        }
+        let mut resettled = self.clone();
+        resettled.unsettle(number, old_amount)?;
+        resettled.settle(number, new_amount)?;
+        *self = resettled;
+        Ok(())
+    }
+
     pub fn grow(&mut self, value: i64) -> Result<(), DomainError> {
         if self.is_reimbursed() {
             return Err(title_has_reimbursement());
@@ -802,46 +800,6 @@ impl Title {
             return Err(invalid_installments("Informe ao menos uma parcela."));
         };
         installment.amount = cents(i128::from(installment.amount) + i128::from(value))?;
-        Ok(())
-    }
-
-    /// Adds `value` to the unsettled installment due on `due_on`, or appends one. The others keep
-    /// their numbers, dates and amounts. A new one is numbered after `named` too, the highest one a
-    /// reversed payment names, so no other takes its place in the history.
-    pub fn grow_due(
-        &mut self,
-        due_on: NaiveDate,
-        value: i64,
-        named: i16,
-    ) -> Result<(), DomainError> {
-        if self.is_reimbursed() {
-            return Err(title_has_reimbursement());
-        }
-        cents(i128::from(self.amount()) + i128::from(value))?;
-        let same = self
-            .installments
-            .iter_mut()
-            .find(|installment| installment.due_on == due_on && installment.settled == 0);
-        if let Some(installment) = same {
-            installment.amount += value;
-            return Ok(());
-        }
-        let number = self
-            .installments
-            .iter()
-            .map(Installment::number)
-            .max()
-            .unwrap_or(0)
-            .max(named)
-            .checked_add(1)
-            .ok_or_else(|| invalid_installments("Parcelas demais."))?;
-        self.installments.push(Installment {
-            number,
-            due_on,
-            amount: value,
-            settled: 0,
-            reimbursement: None,
-        });
         Ok(())
     }
 
@@ -946,6 +904,10 @@ impl Title {
         }
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+    )]
     pub fn reverse(&mut self, draft: ReversalDraft) -> Result<PlannedOffset, DomainError> {
         if self.is_reversed() {
             return Err(title_reversed());
@@ -963,21 +925,9 @@ impl Title {
             });
         }
         let full = match (self.kind, self.origin.kind()) {
-            (
-                TitleKind::Receivable,
-                TitleOriginKind::Sale
-                | TitleOriginKind::SaleAllocation
-                | TitleOriginKind::Withdrawal
-                | TitleOriginKind::ServiceStatement
-                | TitleOriginKind::ContractShortfall,
-            )
-            | (
-                TitleKind::Payable,
-                TitleOriginKind::Purchase
-                | TitleOriginKind::InputPurchase
-                | TitleOriginKind::Freight
-                | TitleOriginKind::ContractShortfall,
-            ) => true,
+            (TitleKind::Receivable, TitleOriginKind::Sale | TitleOriginKind::SaleAllocation) => {
+                true
+            }
             (TitleKind::Receivable, TitleOriginKind::Fixation) => false,
             _ => {
                 return Err(DomainError::Invalid {
@@ -1281,6 +1231,33 @@ mod tests {
     }
 
     #[test]
+    fn resettling_replaces_the_amount_and_never_passes_what_is_owed_without_it() {
+        let mut title = title(
+            TitleOrigin::Manual,
+            vec![installment("2026-09-30", 5_000_000)],
+        );
+        title.settle(1, 4_800_000).unwrap();
+
+        title.resettle(1, 4_800_000, 5_000_000).unwrap();
+        assert_eq!(title.status(), InstallmentStatus::Settled);
+        assert_eq!(title.open_amount(), 0);
+
+        let before = title.clone();
+        assert!(matches!(
+            title.resettle(1, 5_000_000, 5_200_000),
+            Err(DomainError::Rule {
+                code: "settlement_exceeds_installment",
+                ..
+            })
+        ));
+        assert_eq!(title, before);
+
+        title.resettle(1, 5_000_000, 3_000_000).unwrap();
+        assert_eq!(title.status(), InstallmentStatus::Partial);
+        assert!(title.is_overdue(date("2026-10-01")));
+    }
+
+    #[test]
     fn an_open_installment_past_its_due_date_is_overdue() {
         let mut title = title(
             TitleOrigin::Manual,
@@ -1505,35 +1482,6 @@ mod tests {
         receivable.shrink(300).unwrap();
         assert_eq!(receivable.amount(), 1_200);
         assert!(!receivable.can_shrink(1_200));
-    }
-
-    #[test]
-    fn a_later_load_never_changes_a_paid_installment_or_a_date_set_by_hand() {
-        let mut receivable = title(
-            TitleOrigin::Fixation(Uuid::now_v7()),
-            vec![
-                installment("2026-04-14", 1_000),
-                installment("2026-05-02", 700),
-            ],
-        );
-        receivable.settle(1, 400).unwrap();
-
-        receivable.grow_due(date("2026-04-14"), 500, 0).unwrap();
-        receivable.grow_due(date("2026-04-14"), 200, 0).unwrap();
-
-        let found: Vec<_> = receivable
-            .installments()
-            .iter()
-            .map(|each| (each.number(), each.due_on(), each.amount(), each.settled()))
-            .collect();
-        assert_eq!(
-            found,
-            [
-                (1, date("2026-04-14"), 1_000, 400),
-                (2, date("2026-05-02"), 700, 0),
-                (3, date("2026-04-14"), 700, 0),
-            ]
-        );
     }
 
     #[test]
@@ -1970,7 +1918,6 @@ mod tests {
             created_by: None,
             sale_id: None,
             amount,
-            due_on: None,
         }
     }
 
@@ -2044,6 +1991,7 @@ mod tests {
 
         for result in [
             title.unsettle(1, 500),
+            title.resettle(1, 500, 400),
             title
                 .reverse(reversal(ReversalReason::SaleCanceled, None))
                 .map(|_| ()),
@@ -2077,62 +2025,10 @@ mod tests {
     }
 
     #[test]
-    fn the_bill_of_an_undone_purchase_or_withdrawal_is_reversed_in_full_and_retired() {
-        for (mut bill, reason) in [
-            (
-                title(
-                    TitleOrigin::Purchase(Uuid::now_v7()),
-                    vec![installment("2026-04-10", 200)],
-                ),
-                ReversalReason::PurchaseUndone,
-            ),
-            (
-                title(
-                    TitleOrigin::InputPurchase(Uuid::now_v7()),
-                    vec![installment("2026-04-10", 200)],
-                ),
-                ReversalReason::InputPurchaseUndone,
-            ),
-            (
-                receivable(TitleOrigin::Withdrawal(Uuid::now_v7()), &[200]),
-                ReversalReason::WithdrawalUndone,
-            ),
-            (
-                title(
-                    TitleOrigin::Freight(Uuid::now_v7()),
-                    vec![installment("2026-04-10", 200)],
-                ),
-                ReversalReason::FreightUndone,
-            ),
-            (
-                receivable(TitleOrigin::ServiceStatement(Uuid::now_v7()), &[200]),
-                ReversalReason::StatementReversed,
-            ),
-            (
-                receivable(TitleOrigin::ContractShortfall(Uuid::now_v7()), &[200]),
-                ReversalReason::ContractReopened,
-            ),
-            (
-                title(
-                    TitleOrigin::ContractShortfall(Uuid::now_v7()),
-                    vec![installment("2026-04-10", 200)],
-                ),
-                ReversalReason::ContractReopened,
-            ),
-        ] {
-            let planned = bill.reverse(reversal(reason, None)).unwrap();
-
-            assert_eq!(planned.offset.amount(), 200);
-            assert!(bill.is_reversed());
-            assert_eq!(bill.open_amount(), 0);
-        }
-    }
-
-    #[test]
     fn rejects_reversing_any_other_title_or_a_partial_sale_reversal() {
         let mut manual = receivable(TitleOrigin::Manual, &[500]);
         let mut payable = title(
-            TitleOrigin::Brokerage(Uuid::now_v7()),
+            TitleOrigin::Purchase(Uuid::now_v7()),
             vec![installment("2026-04-10", 200)],
         );
         let mut sale = receivable(TitleOrigin::Sale(Uuid::now_v7()), &[500]);
@@ -2189,34 +2085,5 @@ mod tests {
         let planned = title.reverse(draft).unwrap();
 
         assert_eq!(planned.offset.reason(), Some(expected.as_str()));
-    }
-
-    #[test]
-    fn restores_a_long_description_it_would_not_write() {
-        let saved = title(TitleOrigin::Manual, vec![installment("2026-04-10", 200)]);
-        let long = "é".repeat(10_000);
-
-        let restored = Title::restore(TitleRecord {
-            id: saved.id,
-            company_id: saved.company_id,
-            kind: saved.kind,
-            partner_id: saved.partner_id,
-            description: long.clone(),
-            category_id: saved.category_id,
-            origin: saved.origin,
-            planting_id: saved.planting_id,
-            purchase_request_id: saved.purchase_request_id,
-            fiscal_invoice_id: saved.fiscal_invoice_id,
-            installments: saved.installments.clone(),
-            version: saved.version,
-            created_at: saved.created_at,
-            deleted_at: saved.deleted_at,
-            origin_seq: saved.origin_seq,
-            reversed_by_offset_id: saved.reversed_by_offset_id,
-        })
-        .unwrap();
-
-        assert_eq!(restored.description(), long);
-        assert!(DESCRIPTION.required(&"a".repeat(201)).is_err());
     }
 }

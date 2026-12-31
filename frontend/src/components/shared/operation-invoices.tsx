@@ -4,9 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState } from "react";
 
-import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useFileDownload } from "@/components/shared/download-button";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
@@ -45,9 +44,7 @@ import {
   fetchInvoices,
   invoiceKeys,
   isHomologation,
-  isUnsentAfterSaleChange,
   issueStatusOf,
-  unsentNoteText,
   type Invoice,
   type InvoiceListParams,
   type InvoiceOperation,
@@ -61,22 +58,17 @@ export const OPERATION_INVOICES_PAGE_SIZE = 100;
 export const OPERATION_INVOICES_TEXTS = {
   issue: "Emitir nota fiscal",
   attach: "Anexar nota",
-  notPriced: "A nota só é emitida para uma venda precificada.",
+  notPriced: "Só uma venda precificada recebe nota fiscal.",
+  noSaleNote: "Esta venda ainda não tem nota fiscal.",
   openNote: "Abrir a nota",
   seeNote: "Ver nota",
   danfe: "Baixar DANFE (PDF)",
   sefaz: "A SEFAZ",
-  outside: "Emitida fora do sistema",
-  askAnother: "Emitir outra nota para esta venda?",
-  issueAnother: "Emitir outra nota",
-  back: "Voltar",
 } as const;
 
-const LIST_TEXTS: Readonly<Record<InvoiceOperation, { empty: string; caption: string }>> = {
-  sale: {
-    empty: "Esta venda ainda não tem nota fiscal.",
-    caption: "Notas fiscais desta venda",
-  },
+const RECEIVED_TEXTS: Readonly<
+  Record<Exclude<InvoiceOperation, "sale">, { empty: string; caption: string }>
+> = {
   purchase: {
     empty: "Nenhuma nota anexada a esta compra.",
     caption: "Notas fiscais desta compra",
@@ -90,6 +82,8 @@ const LIST_TEXTS: Readonly<Record<InvoiceOperation, { empty: string; caption: st
     caption: "Notas fiscais deste frete",
   },
 };
+
+const SALE_CAPTION = "Notas fiscais desta venda";
 
 export type OperationInvoicesSale = Omit<IssueInvoiceSale, "id"> & {
   priced: boolean;
@@ -106,16 +100,7 @@ export type OperationInvoicesProps =
   | {
       operation: Exclude<InvoiceOperation, "sale">;
       operationId: string;
-      empty?: ReactNode;
     };
-
-function outsideNotesText(notes: readonly Invoice[]): string {
-  if (notes.length === 1) {
-    return `Esta venda já tem a nota ${notes[0].number}, emitida fora do sistema por ${notes[0].issuer_name}. Se emitir outra, a venda fica com duas notas.`;
-  }
-  const numbers = new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(notes.map((note) => note.number));
-  return `Esta venda já tem as notas ${numbers}, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota.`;
-}
 
 export function settledStatusText(invoice: Invoice): string | null {
   const status = issueStatusOf(invoice);
@@ -169,17 +154,9 @@ function InvoiceActions({ invoice }: { invoice: Invoice }) {
   );
 }
 
-function Situation({ invoice, received }: { invoice: Invoice; received: boolean }) {
+function SituationBadges({ invoice }: { invoice: Invoice }) {
   const status = issueStatusOf(invoice);
-  if (!status && received) return <EmptyValue />;
-  if (!status) {
-    return (
-      <span className="flex flex-col whitespace-normal wrap-anywhere">
-        {OPERATION_INVOICES_TEXTS.outside}
-        <span className="text-muted-foreground">{invoice.issuer_name}</span>
-      </span>
-    );
-  }
+  if (!status) return <EmptyValue />;
   return (
     <span className="flex flex-wrap gap-1">
       <InvoiceStatusBadge status={status} />
@@ -209,7 +186,7 @@ function InvoiceRows({
                 {`Nota ${invoice.number}`}
               </Link>
               {received ? <span className="text-muted-foreground">{invoice.issuer_name}</span> : null}
-              <Situation invoice={invoice} received={received} />
+              <SituationBadges invoice={invoice} />
               <span className="text-muted-foreground">
                 <DateTime value={invoice.issued_on} format="date" /> · <Money value={invoice.total} />
               </span>
@@ -251,7 +228,7 @@ function InvoiceRows({
               </TableCell>
               {received ? <TableCell>{invoice.issuer_name}</TableCell> : null}
               <TableCell>
-                <Situation invoice={invoice} received={received} />
+                <SituationBadges invoice={invoice} />
               </TableCell>
               <TableCell className="text-right">
                 <DateTime value={invoice.issued_on} format="date" />
@@ -282,14 +259,12 @@ export function OperationInvoices(props: OperationInvoicesProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const issueButton = useRef<HTMLButtonElement>(null);
   const [issuing, setIssuing] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const wantsAnother = useRef(false);
   const [announcement, setAnnouncement] = useState("");
   const wait = useWaitWindow(ANOTHER_MODULE_WINDOW);
   const params: InvoiceListParams = {
     operation,
     operation_id: operationId,
-    direction: isSale ? undefined : "received",
+    direction: isSale ? "issued" : "received",
     per_page: OPERATION_INVOICES_PAGE_SIZE,
   };
   const list = useQuery({
@@ -321,16 +296,11 @@ export function OperationInvoices(props: OperationInvoicesProps) {
   const statuses = invoices?.map(issueStatusOf) ?? [];
   const blocking = statuses.some((status) => status === "processing" || status === "authorized");
   const rejected = invoices?.find((invoice) => issueStatusOf(invoice) === "rejected");
-  const outside = invoices?.filter((invoice) => invoice.direction === "received") ?? [];
   const sale = props.operation === "sale" ? props.sale : null;
-  const texts = LIST_TEXTS[operation];
-  const empty = props.operation === "sale" || props.empty === undefined ? texts.empty : props.empty;
+  const receivedTexts = props.operation === "sale" ? null : RECEIVED_TEXTS[props.operation];
   const showIssue =
     sale !== null && canCreate && (!canRead || (invoices !== undefined && !blocking && !rejected));
   const issueDisabled = sale !== null && !sale.priced;
-  const showAttach = canCreate && (!isSale || !canRead || !list.isPending);
-  const noNotes = canRead && invoices?.length === 0;
-  const hint = showIssue && issueDisabled ? OPERATION_INVOICES_TEXTS.notPriced : noNotes ? empty : null;
 
   const focusHeading = (event: Event) => {
     if (issueButton.current?.isConnected) return;
@@ -355,8 +325,8 @@ export function OperationInvoices(props: OperationInvoicesProps) {
         ) : invoices && invoices.length > 0 ? (
           <InvoiceRows
             invoices={invoices}
-            caption={texts.caption}
-            received={!isSale}
+            caption={receivedTexts?.caption ?? SALE_CAPTION}
+            received={receivedTexts !== null}
           />
         ) : null
       ) : null}
@@ -373,38 +343,45 @@ export function OperationInvoices(props: OperationInvoicesProps) {
         <Alert variant="warning" role="status">
           <TriangleAlert aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-2">
-            <p>
-              {isUnsentAfterSaleChange(rejected)
-                ? unsentNoteText(rejected.number)
-                : `A nota ${rejected.number} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota.`}
-            </p>
+            <p>{`A nota ${rejected.number} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota.`}</p>
             <Button asChild variant="outline" size="sm" className="text-foreground max-md:h-11">
               <Link href={invoiceHref(rejected)}>{OPERATION_INVOICES_TEXTS.openNote}</Link>
             </Button>
           </AlertDescription>
         </Alert>
       ) : null}
-      {showIssue || showAttach || hint ? (
-        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-end">
-          {hint ? (
-            <p id={reasonId} className="text-sm text-muted-foreground md:mr-auto">
-              {hint}
+      {sale && showIssue ? (
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          {issueDisabled ? (
+            <p id={reasonId} className="text-sm text-muted-foreground">
+              {OPERATION_INVOICES_TEXTS.notPriced}
             </p>
-          ) : null}
-          {sale && showIssue ? (
-            <Button
-              ref={issueButton}
-              type="button"
-              variant={sale.primary && outside.length === 0 ? "default" : "outline"}
-              disabled={issueDisabled}
-              aria-describedby={issueDisabled ? reasonId : undefined}
-              onClick={() => (outside.length > 0 ? setAsking(true) : setIssuing(true))}
-              className="max-md:w-full"
-            >
-              {OPERATION_INVOICES_TEXTS.issue}
-            </Button>
-          ) : null}
-          {showAttach ? (
+          ) : canRead && invoices?.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{OPERATION_INVOICES_TEXTS.noSaleNote}</p>
+          ) : (
+            <span />
+          )}
+          <Button
+            ref={issueButton}
+            type="button"
+            variant={sale.primary ? "default" : "outline"}
+            disabled={issueDisabled}
+            aria-describedby={issueDisabled ? reasonId : undefined}
+            onClick={() => setIssuing(true)}
+            className="max-md:w-full"
+          >
+            {OPERATION_INVOICES_TEXTS.issue}
+          </Button>
+        </div>
+      ) : null}
+      {receivedTexts && (canCreate || (canRead && invoices?.length === 0)) ? (
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          {canRead && invoices?.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{receivedTexts.empty}</p>
+          ) : (
+            <span />
+          )}
+          {canCreate ? (
             <Button asChild variant="outline" className="max-md:w-full">
               <Link href={attachHref(operation, operationId, pathname)}>
                 {OPERATION_INVOICES_TEXTS.attach}
@@ -416,25 +393,6 @@ export function OperationInvoices(props: OperationInvoicesProps) {
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      {sale ? (
-        <ConfirmDialog
-          open={asking}
-          onOpenChange={setAsking}
-          title={OPERATION_INVOICES_TEXTS.askAnother}
-          description={outsideNotesText(outside)}
-          confirmLabel={OPERATION_INVOICES_TEXTS.issueAnother}
-          cancelLabel={OPERATION_INVOICES_TEXTS.back}
-          variant="default"
-          onConfirm={() => {
-            wantsAnother.current = true;
-          }}
-          onCloseAutoFocus={() => {
-            if (!wantsAnother.current) return;
-            wantsAnother.current = false;
-            setIssuing(true);
-          }}
-        />
-      ) : null}
       {sale && props.operation === "sale" ? (
         <IssueInvoiceDialog
           open={issuing}

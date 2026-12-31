@@ -2,18 +2,15 @@
 //! D1.6, Delta 2 D2.2/D2.3, Delta 3b, Delta 4). B, the expense's company, pays its payable with an
 //! account A offered to it; one commit writes B's settlement and payable, and A's `Out` and
 //! receivable. Only names cross the companies.
-pub mod both_sides;
 pub mod list;
 pub mod not_charged;
 pub mod refund;
 pub mod register;
 pub mod remove;
 pub mod remove_refund;
-pub mod reverse_both_sides;
 #[cfg(test)]
 mod tests;
 
-use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -25,21 +22,13 @@ use crate::application::repositories::traits::unit_of_work::{
 };
 use crate::application::usecases::card::{check_bills, over_purchase, purchase_has_refund};
 use crate::application::usecases::period_lock::{
-    check_undone_accounts, closed_months, first_closed, intercompany_closed, saved_transactions,
+    check_undone_accounts, first_closed, first_closed_month, intercompany_closed,
+    saved_transactions,
 };
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing};
 use crate::application::usecases::{invalid, rule};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
-
-/// Who reads the description, the account and the reason of a payment in both companies' audits:
-/// a payment that is, or may be, of payroll takes the payroll permission.
-fn audit_readers(payroll: Option<bool>) -> &'static str {
-    match payroll {
-        Some(false) => "title:read",
-        _ => PAYROLL_READ,
-    }
-}
 
 pub const ACCOUNT_NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";
 pub const PAYABLE_ONLY: &str = "Só contas a pagar podem ser pagas com a conta de outra companhia.";
@@ -227,30 +216,16 @@ impl Counterparties<'_> {
         }
     }
 
-    /// The closed month of either company, the paying one first (AC-36), before anything that A's
-    /// card refuses. With a card the flow touches only the paying company's month.
-    pub(crate) async fn check_months(
+    /// The paying company's closed month (AC-36), before anything that A's card refuses.
+    pub(crate) async fn check_expense_month(
         &self,
         repositories: &crate::application::usecases::Repositories,
         changes: &crate::application::repositories::traits::unit_of_work::Changes,
     ) -> Result<(), UseCaseError> {
-        for touch in &changes.periods {
-            if touch.account_id.is_some() {
-                continue;
-            }
-            if let Some(month) = closed_months(repositories, touch.company_id, &[touch.month])
-                .await?
-                .first()
-            {
-                let name = if touch.company_id == self.account_company_id {
-                    self.account_company_name
-                } else {
-                    self.expense_company_name
-                };
-                return Err(intercompany_closed(name, *month));
-            }
+        match first_closed_month(repositories, changes).await? {
+            Some(month) => Err(intercompany_closed(self.expense_company_name, month)),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// The pre-check, last of every check of the flow (R8.4 b).
@@ -289,8 +264,8 @@ impl Counterparties<'_> {
         }
     }
 
-    /// Saves the flow's changes. A month closed since the check is named with its own company; what
-    /// A's card refuses meanwhile stays unexplained to B.
+    /// Saves the flow's changes. The refusal names the month of the company that pays only when it
+    /// is its own: the commit may also find a month that A closed since the check.
     pub(crate) async fn commit(
         &self,
         repositories: &crate::application::usecases::Repositories,
@@ -306,8 +281,8 @@ impl Counterparties<'_> {
         let Some(closed) = closed_period_of(&error) else {
             return Err(commit_error(error));
         };
-        if matches!(closed, ClosedPeriod::Month { .. }) {
-            self.check_months(repositories, &touched).await?;
+        if self.card.is_some() && matches!(closed, ClosedPeriod::Month { .. }) {
+            self.check_expense_month(repositories, &touched).await?;
         }
         Err(self.refusal(closed))
     }

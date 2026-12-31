@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::history::GrainDebtHistoryResponse;
 use crate::application::ports::board_price_directory::BoardPriceDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::shareholder_directory::ShareholderDirectory;
 use crate::application::ports::user_directory::UserDirectory;
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtRepository,
@@ -21,10 +22,8 @@ use crate::application::repositories::traits::movement_repository::{
     MovementRecords, NegativeBalance, Shortfall,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
-use crate::application::usecases::movement::reverse::GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE;
 use crate::application::usecases::movement::{
     balance_overflow, brasilia_date, movement_json, movement_registered_payload,
-    negative_balances_json, period_closed,
 };
 use crate::application::usecases::{LabelIds, load_labels, rule};
 use crate::enterprise::entities::grain_debt_action::{
@@ -38,11 +37,8 @@ use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const GRAIN_DEBT: &str = "grain_debt";
 
-pub const CONFIRMATION_REQUIRED: &str = if GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE {
-    "Confira quantidade e preço antes de cobrar."
-} else {
-    "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço."
-};
+pub const CONFIRMATION_REQUIRED: &str =
+    "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.";
 
 pub struct ChargeGrainDebtRequest {
     pub owner_id: Uuid,
@@ -58,8 +54,6 @@ pub struct ChargeGrainDebtRequest {
 
 pub struct ChargeGrainDebtResponse {
     pub data: GrainDebtHistoryResponse,
-    /// The company's own balance the charge left below zero, if any.
-    pub negative_balance: Option<NegativeBalance>,
     /// The charge an earlier request with the same key saved; this one saved nothing.
     pub replayed: bool,
 }
@@ -69,36 +63,25 @@ pub struct ChargeGrainDebtUseCase {
     product_repository: Arc<dyn ProductRepository>,
     harvest_repository: Arc<dyn HarvestRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
+    shareholder_directory: Arc<dyn ShareholderDirectory>,
     board_price_directory: Arc<dyn BoardPriceDirectory>,
     user_directory: Arc<dyn UserDirectory>,
 }
 
-fn grouped(whole: i128) -> String {
-    let whole = whole.to_string();
+pub fn sacks_text(grams: i64) -> String {
+    let hundredths = (i128::from(grams).abs() * 100 + 30_000) / 60_000;
+    let whole = (hundredths / 100).to_string();
     let mut grouped = String::new();
     for (index, digit) in whole.chars().enumerate() {
-        if index > 0 && (whole.len() - index).is_multiple_of(3) {
+        if index > 0 && (whole.len() - index) % 3 == 0 {
             grouped.push('.');
         }
         grouped.push(digit);
     }
-    grouped
+    format!("{grouped},{:02}", hundredths % 100)
 }
 
-pub fn sacks_text(grams: i64) -> String {
-    let hundredths = (i128::from(grams).abs() * 100 + 30_000) / 60_000;
-    format!("{},{:02}", grouped(hundredths / 100), hundredths % 100)
-}
-
-/// "1.200,5 kg"
-pub(super) fn kilograms_text(grams: i64) -> String {
-    let fraction = format!("{:03}", grams % 1_000);
-    let fraction = fraction.trim_end_matches('0');
-    let comma = if fraction.is_empty() { "" } else { "," };
-    format!("{}{comma}{fraction} kg", grouped(i128::from(grams / 1_000)))
-}
-
-pub(super) fn harvest_label(harvest: Option<&Harvest>) -> String {
+fn harvest_label(harvest: Option<&Harvest>) -> String {
     harvest.map_or_else(
         || "sem safra".to_string(),
         |harvest| harvest.name().to_string(),
@@ -111,6 +94,7 @@ impl ChargeGrainDebtUseCase {
         product_repository: Arc<dyn ProductRepository>,
         harvest_repository: Arc<dyn HarvestRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
+        shareholder_directory: Arc<dyn ShareholderDirectory>,
         board_price_directory: Arc<dyn BoardPriceDirectory>,
         user_directory: Arc<dyn UserDirectory>,
     ) -> Self {
@@ -119,6 +103,7 @@ impl ChargeGrainDebtUseCase {
             product_repository,
             harvest_repository,
             partner_directory,
+            shareholder_directory,
             board_price_directory,
             user_directory,
         }
@@ -147,9 +132,7 @@ impl ChargeGrainDebtUseCase {
         )
         .await?;
         match outcome {
-            Outcome::Saved((action, negative)) => {
-                self.respond(actor, action, negative, false).await
-            }
+            Outcome::Saved(action) => self.respond(actor, action, false).await,
             Outcome::Replayed(id) => {
                 let action = self
                     .grain_debt_repository
@@ -157,7 +140,7 @@ impl ChargeGrainDebtUseCase {
                     .await?
                     .filter(|action| action.reversal().is_none())
                     .ok_or_else(record_removed)?;
-                self.respond(actor, action, None, true).await
+                self.respond(actor, action, true).await
             }
         }
     }
@@ -168,7 +151,7 @@ impl ChargeGrainDebtUseCase {
         user_id: Uuid,
         request: ChargeGrainDebtRequest,
         attempt: Option<&Attempt>,
-    ) -> Result<(GrainDebtAction, Option<NegativeBalance>), UseCaseError> {
+    ) -> Result<GrainDebtAction, UseCaseError> {
         let now = Utc::now();
         check_charge(
             request.quantity,
@@ -204,6 +187,17 @@ impl ChargeGrainDebtUseCase {
             return Err(rule(
                 "grain_debt_charge_not_grain",
                 "Só dívidas de grão são cobradas em dinheiro.",
+            ));
+        }
+        if self
+            .shareholder_directory
+            .shareholder_ids(company_id)
+            .await?
+            .contains(&request.owner_id)
+        {
+            return Err(rule(
+                "shareholder_debt_in_account",
+                "A dívida de sócio é cobrada na conta corrente dele.",
             ));
         }
 
@@ -264,10 +258,10 @@ impl ChargeGrainDebtUseCase {
         )?;
 
         let category = product.category().category();
-        let records = |settled: &[Movement], negatives: &[NegativeBalance]| {
+        let records = |settled: &[Movement], _: &[NegativeBalance]| {
             let actions = settled
                 .iter()
-                .map(|movement| charge_action(actor, &action, movement, negatives))
+                .map(|movement| charge_action(actor, &action, movement))
                 .collect();
             let events = settled
                 .iter()
@@ -293,7 +287,7 @@ impl ChargeGrainDebtUseCase {
             )
             .await?
         {
-            ChargeOutcome::Charged(_, negative) => Ok((action, negative.map(|negative| *negative))),
+            ChargeOutcome::Charged(_) => Ok(action),
             ChargeOutcome::DebtNotFound => Err(UseCaseError::NotFound(GRAIN_DEBT)),
             ChargeOutcome::DebtChanged => Err(UseCaseError::Conflict {
                 code: "grain_debt_changed",
@@ -318,7 +312,6 @@ impl ChargeGrainDebtUseCase {
             )),
             ChargeOutcome::Overflow(line) => Err(balance_overflow(line)),
             ChargeOutcome::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
-            ChargeOutcome::PeriodClosed(closed) => Err(period_closed(closed, None)),
         }
     }
 
@@ -326,7 +319,6 @@ impl ChargeGrainDebtUseCase {
         &self,
         actor: &Actor,
         action: GrainDebtAction,
-        negative_balance: Option<NegativeBalance>,
         replayed: bool,
     ) -> Result<ChargeGrainDebtResponse, UseCaseError> {
         let company_id = actor.company_id();
@@ -342,10 +334,6 @@ impl ChargeGrainDebtUseCase {
             },
         )
         .await?;
-        let residues = self
-            .grain_debt_repository
-            .residue_product_ids(company_id, &[action.product_id()])
-            .await?;
         let users = self
             .user_directory
             .names(company_id, &[action.created_by()])
@@ -355,7 +343,6 @@ impl ChargeGrainDebtUseCase {
             data: GrainDebtHistoryResponse {
                 data: vec![action],
                 labels,
-                residues,
                 users,
                 titles: HashMap::new(),
                 shows_money: true,
@@ -363,7 +350,6 @@ impl ChargeGrainDebtUseCase {
                 shows_people: true,
                 meta: PageMeta::new(&page, 1),
             },
-            negative_balance,
             replayed,
         })
     }
@@ -438,12 +424,7 @@ fn own_stock_short(
     }
 }
 
-fn charge_action(
-    actor: &Actor,
-    action: &GrainDebtAction,
-    movement: &Movement,
-    negatives: &[NegativeBalance],
-) -> ActionPerformed {
+fn charge_action(actor: &Actor, action: &GrainDebtAction, movement: &Movement) -> ActionPerformed {
     let reference = action.reference();
     ActionPerformed::new(
         actor,
@@ -464,7 +445,6 @@ fn charge_action(
         "reference_board_price_id": reference.board_price_id,
         "reference_price_per_sack": reference.price_per_sack,
         "movement": movement_json(movement),
-        "negative_balances": negative_balances_json(negatives),
     }))
     .subject_ids([action.owner_id()])
 }
@@ -478,6 +458,7 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::board_price_directory::FakeBoardPriceDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::application::repositories::fakes::grain_debt_repository::FakeGrainDebtRepository;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
@@ -524,7 +505,7 @@ mod tests {
         let debts = Arc::new(
             FakeGrainDebtRepository::default()
                 .with_balance(key(&soybean, Some(partner)), -300 * SACK)
-                .with_balance(key(&soybean, Some(socio)), -200 * SACK)
+                .with_balance(key(&soybean, Some(socio)), -10 * SACK)
                 .with_balance(key(&soybean, None), own)
                 .with_balance((company_id, quirera.id(), Some(partner), None), -5 * SACK)
                 .with_balance((company_id, quirera.id(), None, None), 50 * SACK)
@@ -544,6 +525,7 @@ mod tests {
                     .with(company_id, partner, "João da Silva")
                     .with(company_id, socio, "Sócio Um"),
             ),
+            Arc::new(FakeShareholderDirectory::default().with(company_id, socio)),
             Arc::new(FakeBoardPriceDirectory::default().with(
                 company_id,
                 soybean.id(),
@@ -785,7 +767,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_a_residue_product_and_a_non_grain_product() {
+    async fn refuses_a_residue_product_a_non_grain_product_and_a_socio() {
         let world = world();
         let cases = [
             (
@@ -808,6 +790,15 @@ mod tests {
                 },
                 "grain_debt_charge_not_grain",
             ),
+            (
+                ChargeGrainDebtRequest {
+                    owner_id: world.socio,
+                    expected_open_quantity: 10 * SACK,
+                    quantity: SACK,
+                    ..request(&world)
+                },
+                "shareholder_debt_in_account",
+            ),
         ];
 
         for (request, expected) in cases {
@@ -821,42 +812,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_socios_debt_is_charged_like_anyones() {
-        let world = world();
+    async fn refuses_when_the_company_stock_is_short_and_writes_nothing() {
+        let world = world_with(50 * SACK);
 
-        let response = charge(
-            &world,
-            &world.owner,
-            ChargeGrainDebtRequest {
-                owner_id: world.socio,
-                quantity: 200 * SACK,
-                price_per_sack: 6_000,
-                expected_open_quantity: 200 * SACK,
-                ..request(&world)
-            },
-        )
-        .await
-        .unwrap();
+        let result = charge(&world, &world.owner, request(&world)).await;
 
-        let action = &response.data.data[0];
-        assert_eq!(action.owner_id(), world.socio);
-        assert_eq!(action.value(), Some(1_200_000));
-        assert!(response.negative_balance.is_none());
-        assert_eq!(world.debts.charges().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_charge_past_the_company_stock_is_accepted_and_says_so() {
-        let world = world_with(80 * SACK);
-
-        let response = charge(&world, &world.owner, request(&world)).await.unwrap();
-
-        let negative = response.negative_balance.unwrap();
-        assert_eq!(negative.owner_id, None);
-        assert_eq!(negative.quantity, -20 * SACK);
-        let records = world.debts.records();
-        let after = records[0].actions[0].after.as_ref().unwrap();
-        assert_eq!(after["negative_balances"][0]["quantity"], -20 * SACK);
+        let Err(UseCaseError::StockShortfall {
+            code,
+            message,
+            shortfall,
+            ..
+        }) = result
+        else {
+            panic!("expected a stock shortfall");
+        };
+        assert_eq!(code, "insufficient_stock");
+        assert_eq!(
+            message,
+            "O estoque da companhia não tem 100,00 sc de Soja em Soja 2025/26 para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar."
+        );
+        assert_eq!(shortfall.current, 50 * SACK);
+        assert_nothing_written(&world);
     }
 
     #[tokio::test]
@@ -971,12 +947,5 @@ mod tests {
         assert_eq!(sacks_text(60_000_000_000), "1.000.000,00");
         assert_eq!(sacks_text(299), "0,00");
         assert_eq!(sacks_text(300), "0,01");
-    }
-
-    #[test]
-    fn kilograms_are_written_with_no_more_decimals_than_they_need() {
-        assert_eq!(kilograms_text(300_000), "300 kg");
-        assert_eq!(kilograms_text(1_200_500), "1.200,5 kg");
-        assert_eq!(kilograms_text(45), "0,045 kg");
     }
 }

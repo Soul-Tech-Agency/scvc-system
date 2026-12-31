@@ -11,21 +11,20 @@ use super::employee_repository::{
 use super::termination_repository::publish_in;
 use super::{INBOX, conflict, corrupt};
 use crate::application::repositories::traits::salary_ledger_repository::{
-    LedgerSummary, LedgerWrite, SalaryLedgerRepository,
+    LedgerSummary, SalaryLedgerRepository,
 };
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchRecord};
 use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary_history::SalaryHistory;
-use crate::enterprise::value_objects::salary_stops::{SalaryStop, SalaryStops};
 
 macro_rules! select_launches {
     () => {
         "SELECT id, company_id, employee_id, due_month, reference_month, amount, due_on,
                 category_id, status, rejection_code, employee_payment_id, title_id, attempts,
-                last_requested_at, withdrawal_requested_at, pending_amount, amount_change_id,
-                worked_days, pending_worked_days, scheduled_amount, stopped, version, created_at
+                last_requested_at, withdrawal_requested_at, pending_amount, amount_change_id, version,
+                created_at
          FROM staff.salary_launches"
     };
 }
@@ -49,10 +48,6 @@ struct LaunchRow {
     withdrawal_requested_at: Option<DateTime<Utc>>,
     pending_amount: Option<i64>,
     amount_change_id: Option<Uuid>,
-    worked_days: Option<i16>,
-    pending_worked_days: Option<i16>,
-    scheduled_amount: Option<i64>,
-    stopped: bool,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -77,10 +72,6 @@ impl LaunchRow {
             withdrawal_requested_at: self.withdrawal_requested_at,
             pending_amount: self.pending_amount,
             amount_change_id: self.amount_change_id,
-            worked_days: self.worked_days,
-            pending_worked_days: self.pending_worked_days,
-            scheduled_amount: self.scheduled_amount,
-            stopped: self.stopped,
             version: self.version,
             created_at: self.created_at,
         })
@@ -147,30 +138,6 @@ pub(super) async fn lock_partner_employees(
     Ok(employees)
 }
 
-/// The months the person's other records launched, are withdrawing, or kept as paid. Read
-/// without a lock: the answer that changes one asks the waiting months again (`answer_in`).
-async fn held_elsewhere(
-    conn: &mut PgConnection,
-    employee: &Employee,
-) -> Result<Vec<SalaryLaunch>, RepositoryError> {
-    launches(
-        sqlx::query_as::<_, LaunchRow>(concat!(
-            select_launches!(),
-            " WHERE company_id = $1 AND employee_id <> $2
-                AND employee_id IN (SELECT id FROM staff.employees
-                                    WHERE company_id = $1 AND partner_id = $3)
-                AND (status IN ('launched', 'withdrawing', 'kept')
-                     OR (status = 'requested' AND withdrawal_requested_at IS NOT NULL))
-              ORDER BY due_month, created_at, id"
-        ))
-        .bind(employee.company_id())
-        .bind(employee.id())
-        .bind(employee.partner_id())
-        .fetch_all(&mut *conn)
-        .await?,
-    )
-}
-
 async fn insert_launch(
     conn: &mut PgConnection,
     launch: &SalaryLaunch,
@@ -179,8 +146,8 @@ async fn insert_launch(
         "INSERT INTO staff.salary_launches
            (id, company_id, employee_id, due_month, reference_month, amount, due_on, category_id,
             status, rejection_code, employee_payment_id, title_id, attempts, last_requested_at,
-            withdrawal_requested_at, version, created_at, worked_days)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+            withdrawal_requested_at, version, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
          ON CONFLICT (company_id, employee_id, due_month) WHERE status <> 'withdrawn' DO NOTHING
          RETURNING id",
     )
@@ -201,7 +168,6 @@ async fn insert_launch(
     .bind(launch.withdrawal_requested_at())
     .bind(launch.version())
     .bind(launch.created_at())
-    .bind(launch.worked_days())
     .fetch_optional(&mut *conn)
     .await?;
     // Under the employee row's lock nobody else inserts this month: a conflict here is a
@@ -221,8 +187,7 @@ async fn update_launch(
          SET amount = $3, due_on = $4, category_id = $5, status = $6, rejection_code = $7,
              employee_payment_id = $8, title_id = $9, attempts = $10, last_requested_at = $11,
              withdrawal_requested_at = $12, pending_amount = $14, amount_change_id = $15,
-             worked_days = $16, scheduled_amount = $17, pending_worked_days = $18,
-             stopped = $19, version = version + 1
+             version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $13",
     )
     .bind(launch.id())
@@ -240,10 +205,6 @@ async fn update_launch(
     .bind(launch.version())
     .bind(launch.pending_amount())
     .bind(launch.amount_change_id())
-    .bind(launch.worked_days())
-    .bind(launch.scheduled_amount())
-    .bind(launch.pending_worked_days())
-    .bind(launch.stopped())
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
@@ -304,61 +265,6 @@ async fn write_history(
     Ok(())
 }
 
-/// The months the employee's launches are stopped for (FOL F7).
-async fn load_stops(
-    conn: &mut PgConnection,
-    company_id: Uuid,
-    employee_id: Uuid,
-) -> Result<SalaryStops, RepositoryError> {
-    let rows: Vec<(NaiveDate, Option<NaiveDate>, String)> = sqlx::query_as(
-        "SELECT first_month, last_month, reason FROM staff.salary_stops
-         WHERE company_id = $1 AND employee_id = $2 ORDER BY first_month",
-    )
-    .bind(company_id)
-    .bind(employee_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    let rows = rows
-        .into_iter()
-        .map(|(first, last, reason)| {
-            Ok(SalaryStop {
-                first: Month::restore(first).map_err(corrupt)?,
-                last: last.map(Month::restore).transpose().map_err(corrupt)?,
-                reason,
-            })
-        })
-        .collect::<Result<Vec<_>, RepositoryError>>()?;
-    Ok(SalaryStops::new(rows))
-}
-
-/// Replaces the employee's stops by the ones a stop or a resume left, under his row's lock.
-async fn write_stops(
-    conn: &mut PgConnection,
-    employee: &Employee,
-    stops: &SalaryStops,
-) -> Result<(), RepositoryError> {
-    sqlx::query("DELETE FROM staff.salary_stops WHERE company_id = $1 AND employee_id = $2")
-        .bind(employee.company_id())
-        .bind(employee.id())
-        .execute(&mut *conn)
-        .await?;
-    for stop in stops.rows() {
-        sqlx::query(
-            "INSERT INTO staff.salary_stops
-               (employee_id, company_id, first_month, last_month, reason)
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(employee.id())
-        .bind(employee.company_id())
-        .bind(stop.first.first_day())
-        .bind(stop.last.map(Month::first_day))
-        .bind(&stop.reason)
-        .execute(&mut *conn)
-        .await?;
-    }
-    Ok(())
-}
-
 /// Locks the rows, decides, writes the rows, the audit and the events.
 pub(super) async fn run(
     conn: &mut PgConnection,
@@ -368,14 +274,9 @@ pub(super) async fn run(
     origin: &Actor,
     now: DateTime<Utc>,
 ) -> Result<LedgerEffects, UseCaseError> {
-    let mut rows = lock_rows(conn, employee.company_id(), employee.id()).await?;
-    rows.extend(held_elsewhere(conn, employee).await?);
+    let rows = lock_rows(conn, employee.company_id(), employee.id()).await?;
     let history = load_history(conn, employee.company_id(), employee.id()).await?;
-    let stops = load_stops(conn, employee.company_id(), employee.id()).await?;
-    let effects = decide(employee, &rows, &history, &stops, command, origin, now)?;
-    if let Some(changed) = &effects.stops {
-        write_stops(conn, employee, changed).await?;
-    }
+    let effects = decide(employee, &rows, &history, command, origin, now)?;
     if let Some(changed) = &effects.history {
         write_history(conn, employee, changed, now).await?;
     }
@@ -431,8 +332,7 @@ pub(crate) async fn save_in(
     Ok(effects)
 }
 
-/// The body of [`SalaryLedgerRepository::answer`] on a transaction the caller owns. The person's
-/// records are locked in id order, then the ones with a month waiting for this answer ask again.
+/// The body of [`SalaryLedgerRepository::answer`] on a transaction the caller owns.
 pub(crate) async fn answer_in(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -447,30 +347,22 @@ pub(crate) async fn answer_in(
     let Some(launch_id) = command.launch_id() else {
         return Ok(false);
     };
-    let found: Option<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT e.id, e.partner_id FROM staff.salary_launches l
-         JOIN staff.employees e ON e.id = l.employee_id AND e.company_id = l.company_id
-         WHERE l.company_id = $1 AND l.id = $2",
+    let employee_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM staff.salary_launches WHERE company_id = $1 AND id = $2",
     )
     .bind(company_id)
     .bind(launch_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((employee_id, partner_id)) = found else {
+    let Some(employee_id) = employee_id else {
         return Ok(false);
     };
-    let records = lock_partner_employees(conn, company_id, partner_id).await?;
-    let Some(employee) = records.iter().find(|record| record.id() == employee_id) else {
+    let Some(employee) = lock_employee_any(conn, company_id, employee_id).await? else {
         return Ok(false);
     };
-    let effects = run(conn, employee, &[], command, origin, now)
+    let effects = run(conn, &employee, &[], command, origin, now)
         .await
         .map_err(into_repository)?;
-    for record in records.iter().filter(|record| record.id() != employee_id) {
-        run(conn, record, &[], &LedgerCommand::AskWaiting, origin, now)
-            .await
-            .map_err(into_repository)?;
-    }
     Ok(!effects.is_empty())
 }
 
@@ -504,48 +396,6 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
         let effects = save_in(&mut tx, employee, actions, command, origin, now).await?;
         tx.commit().await.map_err(RepositoryError::from)?;
         Ok(effects)
-    }
-
-    async fn change_kind(
-        &self,
-        ended: LedgerWrite<'_>,
-        started: LedgerWrite<'_>,
-        origin: &Actor,
-        now: DateTime<Utc>,
-    ) -> Result<(LedgerEffects, LedgerEffects), UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
-        update_employee(&mut tx, ended.employee).await?;
-        write_salary(&mut tx, ended.employee, now).await?;
-        insert_employee(&mut tx, started.employee).await?;
-        write_salary(&mut tx, started.employee, now).await?;
-        let withdrawn = run(
-            &mut tx,
-            ended.employee,
-            ended.actions,
-            ended.command,
-            origin,
-            now,
-        )
-        .await?;
-        let launched = run(
-            &mut tx,
-            started.employee,
-            started.actions,
-            started.command,
-            origin,
-            now,
-        )
-        .await?;
-        publish_in(
-            &mut tx,
-            ended.employee.company_id(),
-            ended.employee.id(),
-            origin,
-            now,
-        )
-        .await?;
-        tx.commit().await.map_err(RepositoryError::from)?;
-        Ok((withdrawn, launched))
     }
 
     async fn apply(
@@ -648,15 +498,6 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
         })
     }
 
-    async fn stops(
-        &self,
-        company_id: Uuid,
-        employee_id: Uuid,
-    ) -> Result<SalaryStops, RepositoryError> {
-        let mut conn = self.pool.acquire().await?;
-        load_stops(&mut conn, company_id, employee_id).await
-    }
-
     async fn held_months(
         &self,
         company_id: Uuid,
@@ -699,8 +540,7 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
             "SELECT company_id FROM staff.employee_salaries
              UNION
              SELECT company_id FROM staff.salary_launches
-             WHERE status IN ('requested', 'rejected', 'withdrawing')
-                OR (rejection_code = 'period_closed' AND pending_amount IS NOT NULL)
+             WHERE status IN ('requested', 'rejected')
              ORDER BY company_id",
         )
         .fetch_all(&self.pool)
@@ -719,9 +559,7 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
                AND (e.terminated_on IS NULL OR e.terminated_on >= $2)
              UNION
              SELECT employee_id FROM staff.salary_launches
-             WHERE company_id = $1
-               AND (status IN ('requested', 'rejected', 'withdrawing')
-                    OR (rejection_code = 'period_closed' AND pending_amount IS NOT NULL))
+             WHERE company_id = $1 AND status IN ('requested', 'rejected')
              ORDER BY 1",
         )
         .bind(company_id)

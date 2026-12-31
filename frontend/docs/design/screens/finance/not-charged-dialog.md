@@ -81,7 +81,7 @@ Fields, rules and messages: `patterns-not-charged.md` section 3. Mapping:
 | Valor que não será cobrado | `amount` (cents) | `MoneyInput`; default `open_amount`; helper "Em aberto: {R$}." from `open_amount` |
 | Data | `settled_on` | `DateInput`, max today (Brasília) |
 | Motivo | `reason` | trimmed on send |
-| Estornar a comissão também? | `reverse_commission` | In step 2, not in step 1: only the preview knows whether the conta has a commission (`commission.present`). `RadioGroup`, "Não" preselected; each answer asks a new preview, and only "Sim" sends the field. Helper: "Com Não, o corretor recebe a comissão normalmente. Com Sim, a comissão inteira desta venda é estornada, mesmo que só parte da conta deixe de ser cobrada." |
+| Estornar a comissão também? | `reverse_commission` (boolean; provisional name) | **Not drawn and not sent until slice N1d.** The N1c backend has no such field in the request (`deny_unknown_fields`), its preview always answers `commission.present: false`, and a conta with a live commission is refused. When N1d lands: `RadioGroup`, "Não" preselected, drawn only when the preview says the conta has a commission |
 | (hidden) | `version` | the conta's `version` read when the dialog opened |
 
 A payable (decided): title "Dívida perdoada pelo credor", the amount label "Valor perdoado", the motivo label "Motivo", and under the description an `Alert` `info`: "A conta fica fechada neste valor, sem pagamento. A despesa, a categoria e o custo do plantio não mudam." (proposed).
@@ -123,7 +123,8 @@ A payable (decided): title "Dívida perdoada pelo credor", the amount label "Val
 - "Fica em aberto" at R$ 0,00 reads "R$ 0,00 (a conta fica fechada)" (proposed) so the consequence is a sentence, not only a figure; above 0 it reads "R$ {x}" alone.
 - "Confirmar" (`destructive`; pending "Confirmando…") calls `POST /titles/{id}/not-charged` with the same body plus `preview_token`. On 201 the answer carries the conta with its `not_charged` lines: the page uses it and still reads the list again.
 - A large amount is shown exactly like a small one: no threshold, no second question (D-13).
-- With "Sim", the preview adds "Comissão do corretor": "Comissão estornada: {R$} · {corretor}", "A conta a pagar do corretor passa de {R$} para {R$}." and, when he was already paid, the `Alert` `warning` "O corretor já recebeu {R$} desta comissão. O sistema só registra a proposta de débito: nada é cobrado dele sozinho." With "Não", nothing is added.
+- **Slice N1d, not N1c:** the commission question in the wireframes above and the block below are drawn only when N1d exists; until then the preview's `commission` is `{ present: false, ... }` and nothing of it is shown (the step-2 line "A comissão não muda." is not drawn either).
+- With "Sim" the preview adds the commission block (`commission_reversal`, `broker_debit_proposal`; provisional names, figures from the API; texts in `patterns-not-charged.md` section 3). The broker debit is a **proposal** the preview shows, not something the person edits here; the answer of the register says whether it was created. Illustrative figures only.
 - Errors: `patterns-not-charged.md` section 3 (409 `preview_stale` returns to the new preview in this same step).
 
 ## 3. The conta's page (`title.md`) changes
@@ -186,7 +187,7 @@ Ver o histórico desta conta
 
 ### "Remover" and "Editar" with a live Não cobrado
 
-"Remover" is disabled with the second line "Estorne o Não cobrado antes." (approved; for who isn't an owner, "Peça a um dono para estornar o Não cobrado antes."; the existing "Estorne as baixas antes." stays when there is a baixa). The origin's own cancel screens show the API's refusal "Estorne o Não cobrado antes." (approved) in their `Alert` (AC-7). A Não cobrado line has no "Editar": it is never edited (AC-6); `PATCH /settlements/{id}` is not called.
+"Remover" is disabled with the second line "Estorne o Não cobrado antes." (approved; the existing "Estorne as baixas antes." stays when there is a baixa). The origin's own cancel screens show the API's refusal "Estorne o Não cobrado antes." (approved) in their `Alert` (AC-7). A Não cobrado line has no "Editar": it is never edited (AC-6); `PATCH /settlements/{id}` is not called.
 
 ### History
 
@@ -252,6 +253,7 @@ AC-1 (the line: conta page, history), AC-2 (owner only: not drawn; 403 text), AC
 6. **`not_charged[]`** carries `purpose` and `intercompany_settlement_id`, but the id is always `null` until the pair (N2) is built.
 6a. **Names `null`.** `created_by_name` and `reversed.by_name` come `null` when the member is no longer found; the screen writes "(não é mais membro)" (section 3 and `patterns-not-charged.md` section 4).
 6b. **`not_charged[]` is oldest first;** the screen reads it backwards.
-7. **Commission (Z-5).** Built for the conta of a sale. The conta of a purchase or of a fixation with a live commission is still refused (`not_charged_commission_pending`, `can_not_charge` `false`). A line whose `commission_reversed` is `true` says in the estorno dialog "A comissão estornada junto com o Não cobrado continua estornada."
+7. **Commission (Z-5), slice N1d.** Not in N1c: the request has no `reverse_commission`, the preview's `commission.present` is always `false`, and a conta with a live commission is refused (`not_charged_commission_pending`, and `can_not_charge` is `false`).
+7a. **(older text, kept for N1d)** The title or its preview needs `has_commission`; the request needs `reverse_commission`; the preview needs `commission_reversal` (amount, broker name) and `broker_debit_proposal` (amount, broker name, present only when the commission was paid). Names are provisional until the ADR amendment (`reverse_commission`) is final; the screen follows the final names.
 8. **Assistant.** A preview prepared by the assistant needs a way to open the dialog at step 2 (a link with the preview's reference, or the owner re-running the preview); the Architect decides. The apply is never the assistant's.
 9. **No `schema.ts` change by this spec**: the frontend integration task regenerates it from the final `openapi.json`.

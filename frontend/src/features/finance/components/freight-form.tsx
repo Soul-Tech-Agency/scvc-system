@@ -80,8 +80,6 @@ import {
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { OPERATION_PATHS, ticketPath, titleHref } from "../lib/paths";
-import { useSettlementAdvice } from "../lib/settlement-advice";
-import { useCanAll } from "../lib/use-can-all";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   freightFormSchema,
@@ -107,7 +105,6 @@ export const FREIGHT_FORM_TEXTS = {
   otherPays: "O outro lado paga",
   otherPaysSentence: "O outro lado paga este frete. Aqui ele fica só registrado, sem conta a pagar.",
   payerLocked: "Para mudar quem paga, remova este frete e registre outro.",
-  payerLockedAsk: "Para mudar quem paga, peça a quem pode remover e registrar o frete de novo.",
   method: "Forma de cobrança",
   dueOn: "Vencimento da conta a pagar",
   informed: "Valor informado pela transportadora",
@@ -334,8 +331,6 @@ function FreightFormBody({ mode }: { mode: Mode }) {
   const access = useTicketAccess();
   const canReadPartners = useCan("partner:read");
   const canReadFreights = useCan("freight:read");
-  const canRedo = useCanAll("freight:delete", "freight:create", "partner:read");
-  const advice = useSettlementAdvice();
   const leavePath = canReadFreights ? OPERATION_PATHS.freights : "/";
   const [ticket, setTicket] = useState<Ticket | null>(mode.kind === "create" ? mode.ticket : null);
   const editTicket = useQuery({
@@ -647,7 +642,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-1">
-            <p>{advice(FREIGHT_FORM_TEXTS.settled)}</p>
+            <p>{FREIGHT_FORM_TEXTS.settled}</p>
             {current.title_id ? (
               <Link href={titleHref(current.title_id, "payable")} className="font-medium">
                 {FREIGHT_FORM_TEXTS.seeTitle}
@@ -736,9 +731,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
               value={current.company_pays ? FREIGHT_FORM_TEXTS.companyPays : FREIGHT_FORM_TEXTS.otherPays}
             />
           </LabeledValueList>
-          <p className="text-sm text-muted-foreground">
-            {canRedo ? FREIGHT_FORM_TEXTS.payerLocked : FREIGHT_FORM_TEXTS.payerLockedAsk}
-          </p>
+          <p className="text-sm text-muted-foreground">{FREIGHT_FORM_TEXTS.payerLocked}</p>
         </div>
       ) : withTicket && ticketDirection ? (
         <div role="status">

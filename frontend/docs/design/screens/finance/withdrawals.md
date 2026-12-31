@@ -1,6 +1,6 @@
 # Retiradas
 
-**Route:** `/comercial/retiradas` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee of the retiradas that wait, check what is charged), the owner or manager; read-only for anyone with only `withdrawal:read` · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** both; a farm sees it read-only, without the fee ("On a farm" below; company-kinds.md)
+**Route:** `/comercial/retiradas` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee of the retiradas that wait, check what is charged), the owner or manager; read-only for anyone with only `withdrawal:read` · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/board-price-and-settings.md` (Settings), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement step 4 and 5, Titles). Contract: `src/infra/http/withdrawal.rs` (`finance_withdrawal_*`) and `settings.rs`. Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
 
@@ -47,17 +47,9 @@ Phone (360 px): the period and the situation inline; the other three filters ins
 
 **Contrato de sócio (#75):** the third line "Contrato de sócio {número}" in "Retirada" and the row menu items "Ligar a contrato de sócio", "Trocar o contrato de sócio" and "Desligar do contrato de sócio" are in `partner-contract-link.md`.
 
-**On a farm** (user, 2026-12-29): grain of another owner that left the farm's stock, and nothing about the fee. What changes:
-
-- the description is "Quando o grão de outro dono sai do estoque da fazenda, a saída aparece aqui.", and the empty list says the same plus "Escolha um período maior para ver mais.";
-- no attention strip, no columns "Taxa" and "Valor", no sócio badges, no filter "Sócio"; `GET /finance/settings` and the count of the waiting ones are not asked;
-- the situation is **Registrada** (`success`, `CircleCheck`), **Cancelada** (`outline`, `Ban`) or **Desfeita**; the filter "Situação" has Todas and Canceladas;
-- a farm buys no grain: "{x} sc a comprar" is "{x} sc além do saldo", and the badge **Grão a comprar** is **Além do saldo**;
-- the row menu has only the links ("Ver retirada", "Ver conta a receber" when there is one, "Ver movimento", "Ver histórico").
-
 ## Components
 
-`PageHeader` (no primary button: a retirada is never created here; with `sale:read`, the link "Ver retiradas da companhia" ("Ver retiradas da fazenda" on a farm) to `company-withdrawals.md`), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `Dialog` (the fee, `withdrawal.md`), `ConfirmDialog` (`simple`: não cobrar), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+`PageHeader` (no primary button: a retirada is never created here), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `Dialog` (the fee, `withdrawal.md`), `ConfirmDialog` (`simple`: não cobrar), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
 
 ## The attention strip
 
@@ -80,7 +72,7 @@ The default view is the last 30 days, newest `withdrawn_on` first (the API's ord
 | Produtor | "Produtor: Todos" | `PartnerCombobox`, first option "Todos os produtores" | `produtor` (the id) | `producer_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. No "Sem safra" option: the list takes `harvest_id` only (Q76) | `safra` (an id) | `harvest_id` |
-| Situação | "Situação: Todas" | Todas; Sem taxa (`pending`; choosing it changes the period to "Todo o período", unless another one is chosen with it: what waits is usually old); Taxa definida (`priced`); Não cobradas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
+| Situação | "Situação: Todas" | Todas; Sem taxa (`pending`); Taxa definida (`priced`); Não cobradas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
 | (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
 | (chip) Um movimento | "Só deste movimento" with an `X`, when opened from a stock movement | none | `movimento` (the id) | `movement_id` |
 
@@ -94,10 +86,10 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 |---|---|---|---|
 | Retirada | the producer's name as a link to `/comercial/retiradas/{id}` ("Produtor removido" when `producer_name` is `null`); below it `withdrawn_on` | left | `producer_name`, `withdrawn_on` |
 | Produto · Safra | the product's name ("Produto removido" when `product_name` is `null`), then the harvest's name, "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | left | `product_name`, `harvest_id`, `harvest_name` |
-| Quantidade | `Quantity` in sacas with the kilos under it; then "{x} sc a comprar" while Sem taxa or Taxa definida, when part or all of it passed the producer's balance (EST-18) | right, `tabular-nums` | `quantity`, `uncovered_quantity` |
+| Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
 | Taxa | `Money` with `per="sc"`; "—" while Sem taxa (`charge` is `null`) | right, `tabular-nums` | `charge.fee_per_sack` |
 | Valor | `Money`; "—" while Sem taxa; "R$ 0,00" for a fee of zero | right, `tabular-nums` | `charge.value` |
-| Situação | the badge of 6.9 (Sem taxa, Taxa definida, Não cobrada, Desfeita); beside it **Isenta pelo contrato** (`outline` neutral, `FileSignature`) when all the sacas were waived, or **Isenção parcial** (same look) and "{isenta} sc isentas" under the quantity when part was (#84 W1, `service-contract-waiver.md` section 4), or **Grão a comprar** (`outline`, `Info`) when none of the grain was his | left | `status`, `waived_quantity`, `charged_quantity` |
+| Situação | the badge of 6.9 (Sem taxa, Taxa definida, Não cobrada, Desfeita); beside it **Isenta pelo contrato** (`outline` neutral, `FileSignature`) when all the sacas were waived, or **Isenção parcial** (same look) and "{isenta} sc isentas" under the quantity when part was (#84 W1, `service-contract-waiver.md` section 4) | left | `status`, `waived_quantity`, `charged_quantity` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 ## Row actions
@@ -107,12 +99,12 @@ The menu button is named "Ações da retirada de {produtor}".
 | Item | Visible when | What it does |
 |---|---|---|
 | Ver retirada | always | goes to `/comercial/retiradas/{id}` |
-| Definir taxa | owner or `withdrawal:update`; Sem taxa or Taxa definida, with something to charge (`charged_quantity` above 0) or a conta (`title_id`). Disabled with the second line "A cobrança já tem baixa." when the conta has a baixa (`title_has_settlements`) | opens the dialog of `withdrawal.md` |
+| Definir taxa | owner or `withdrawal:update`; Sem taxa or Taxa definida. Disabled with the second line "A cobrança já tem baixa." when the conta has a baixa (`title_has_settlements`) | opens the dialog of `withdrawal.md` |
 | Ver conta a receber | owner or `title:read`, and the retirada has one (`title_id` is not `null`; a fee of zero makes none) | goes to `/financeiro/contas-a-receber/{title_id}` |
 | Ver ticket | owner or `ticket:read`, and the retirada came from a ticket | goes to `/balanca/tickets/{id}` |
 | Ver movimento | owner or `movement:read` | goes to `/estoque/movimentos/{movement_id}` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=withdrawal&registro={id}` |
-| Não cobrar | owner or `withdrawal:update`; as "Definir taxa"; separated by a `Separator`, `text-destructive`. Disabled with "A cobrança já tem baixa." when it has a baixa | the confirmation of `withdrawal.md` |
+| Não cobrar | owner or `withdrawal:update`; Sem taxa or Taxa definida; separated by a `Separator`, `text-destructive`. Disabled with "A cobrança já tem baixa." when it has a baixa | the confirmation of `withdrawal.md` |
 
 ## Actions
 
@@ -131,7 +123,7 @@ The menu button is named "Ações da retirada de {produtor}".
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty (the default filters) | `Empty` with icon `PackageOpen`, title "Nenhuma retirada neste período", text "Quando um produtor tira do armazém o grão que é dele, a saída aparece aqui com a taxa de secagem e limpeza a cobrar. Escolha um período maior para ver mais.", button "Mudar o período" |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma retirada corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
-| Empty, "Sem taxa" | the same as the filtered one, with the text "Nenhuma retirada está sem taxa no período e nos filtros escolhidos." |
+| Empty, "Sem taxa" | the same as the filtered one, with the text "Nenhuma retirada está sem taxa." (a good result, said as such) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Error in the strip | the strip is not drawn; the list works |
 | No permission | `ForbiddenState` |

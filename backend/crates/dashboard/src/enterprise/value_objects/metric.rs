@@ -33,10 +33,6 @@ pub enum Metric {
     ReceivableOverdue,
     PayableOverdue,
     CardsOwed,
-    InterestPaid,
-    InterestReceived,
-    DiscountObtained,
-    DiscountGiven,
     Stock,
     NegativeCount,
     ContractsToDeliver,
@@ -61,10 +57,6 @@ impl Metric {
         Self::ReceivableOverdue,
         Self::PayableOverdue,
         Self::CardsOwed,
-        Self::InterestPaid,
-        Self::InterestReceived,
-        Self::DiscountObtained,
-        Self::DiscountGiven,
         Self::Stock,
         Self::NegativeCount,
         Self::ContractsToDeliver,
@@ -87,10 +79,6 @@ impl Metric {
             Self::ReceivableOverdue => "finance.receivable_overdue",
             Self::PayableOverdue => "finance.payable_overdue",
             Self::CardsOwed => "finance.cards_owed",
-            Self::InterestPaid => "finance.interest_paid",
-            Self::InterestReceived => "finance.interest_received",
-            Self::DiscountObtained => "finance.discount_obtained",
-            Self::DiscountGiven => "finance.discount_given",
             Self::Stock => "inventory.stock",
             Self::NegativeCount => "inventory.negative_count",
             Self::ContractsToDeliver => "finance.contracts_to_deliver",
@@ -135,10 +123,6 @@ impl Metric {
             Self::ReceivableOverdue
             | Self::PayableOverdue
             | Self::CardsOwed
-            | Self::InterestPaid
-            | Self::InterestReceived
-            | Self::DiscountObtained
-            | Self::DiscountGiven
             | Self::NegativeCount
             | Self::UnsignedContracts => &[],
         }
@@ -163,11 +147,6 @@ impl Metric {
     /// Whether it has a value at the end of a past month.
     pub fn has_month_end(self) -> bool {
         matches!(self, Self::AccountBalance | Self::Stock | Self::BoardPrice)
-    }
-
-    /// Whether it adds up payroll, which only who reads payroll gets in the sum.
-    pub fn counts_payroll(self) -> bool {
-        matches!(self, Self::InterestPaid | Self::DiscountObtained)
     }
 
     pub fn served_to(self, kind: CompanyKind) -> bool {
@@ -214,10 +193,6 @@ mod tests {
                 "finance.receivable_overdue",
                 "finance.payable_overdue",
                 "finance.cards_owed",
-                "finance.interest_paid",
-                "finance.interest_received",
-                "finance.discount_obtained",
-                "finance.discount_given",
                 "inventory.stock",
                 "inventory.negative_count",
                 "finance.contracts_to_deliver",

@@ -87,7 +87,6 @@ pub fn competence_action(
         "competence": competence_json(after),
         "outcome": item.outcome.map(|outcome| outcome.as_str()),
         "withholding_months": months,
-        "reverted_tax_ids": item.reverted,
         "trigger": audit.trigger.as_str(),
         "forced": audit.forced,
         "replay": audit.replay,
@@ -149,7 +148,6 @@ pub fn plan_digest(request: &PlanRequest, plan: &Plan) -> String {
                 "competence": item.competence,
                 "resolved": item.resolved,
                 "outcome": item.outcome.map(|outcome| outcome.as_str()),
-                "reverted": item.reverted,
                 "amounts": amounts.iter().map(|(tax_id, amount)| json!({
                     "tax_id": tax_id,
                     "amount": amount,
@@ -204,7 +202,6 @@ mod tests {
                 source: None,
                 warnings: vec![],
                 amounts: vec![(Uuid::from_u128(1), 48_900)],
-                reverted: vec![],
                 outcome: Some(Outcome::Move),
                 before: Competence::of_purchase(purchased_on),
                 after: None,
@@ -221,7 +218,6 @@ mod tests {
                 settled,
                 overpaid_after: 0,
                 delta: -48_900,
-                held_difference: 0,
             }],
         }
     }

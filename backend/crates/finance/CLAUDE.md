@@ -24,7 +24,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/brokerage.md` | `Brokerage`, `Commission` | brokers, commissions, the margin |
 | `docs/quality-standards.md` | `QualityStandard`, `QualityItem` | quality standards |
 | `docs/withholdings.md` | withheld taxes (Funrural), the net payable, the month's payable | withheld taxes, a purchase's value or payable |
-| `docs/purchases-sales-withdrawals.md` | `Purchase`, `Sale`, `Withdrawal`, `CompanyWithdrawal`; most list orders and bodies | purchases, sales, withdrawals, a list order or body |
+| `docs/purchases-sales-withdrawals.md` | `Purchase`, `Sale`, `Withdrawal`; most list orders and bodies | purchases, sales, withdrawals, a list order or body |
 | `docs/stock-and-pricing.md` | registering a purchase, pricing, due dates | purchases, sales, contracts, fixations |
 | `docs/input-purchases.md` | `InputPurchase` | purchases of supplies |
 | `docs/employee-payments.md` | `EmployeePayment` | payments to employees |
@@ -39,7 +39,6 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/board-price-and-settings.md` | `BoardPrice` (the lousa), `Settings` | the lousa or the finance settings |
 | `docs/harvest-position.md` | the harvest position, `HarvestClosing` | a harvest's figures or its closing |
 | `docs/company-kinds.md` | what a farm sees | any screen-facing feature |
-| `docs/cash-forecast.md` | the cash forecast (FIN-S4) | "Previsão do caixa", or a status that undoes an operation |
 | `docs/receiving-capacity.md` | the receiving capacity | the receiving-capacity panel |
 | `docs/categories-and-report.md` | `Category`, the report by category | categories or the report |
 | `docs/expense-report.md` | the sócios' expense report (ADR 0020) | that report, or `finance.installments` writes |
@@ -47,7 +46,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/sharing-links.md` | `SharingLink`, `AccountOffer` (ADR 0025 S1-A) | links, offers, anything across two companies |
 | `docs/intercompany-payments.md` | `IntercompanyPayment` (ADR 0025 S1-B) | these payments, kind or origin `intercompany` |
 | `docs/shareholder-position.md` | the sócio's position (#128, ADR 0042 D8) | the sócio's position, or anything that must never count it |
-| `docs/period-close.md` | statements, reconciliation, close and reopen, the locks (#129, ADR 0045; the month lock built in part) | any write dated in the past, statements, or closes |
+| `docs/period-close.md` | statements, reconciliation, close and reopen, the locks (#129, ADR 0045; not built) | any write dated in the past, statements, or closes |
 | `docs/integration.md` | concurrency, ports, queries, events, inbox, audit | a usecase that writes, a port, query, or event |
 
 ## Money, prices, and quantities
@@ -65,7 +64,6 @@ Exported in `pub const PERMISSIONS`:
 account:create  account:read  account:update  account:delete
 transaction:create  transaction:read  transaction:update  transaction:delete
 title:create  title:read  title:update  title:delete
-title_without_salary:read  salary:read
 settlement:create  settlement:read  settlement:update  settlement:delete
 contract:create  contract:read  contract:update  contract:delete
 fixation:create  fixation:read  fixation:delete
@@ -90,7 +88,6 @@ service_contract:create  service_contract:read  service_contract:update  service
 service_statement:create  service_statement:read  service_statement:delete
 shareholder_account:read  shareholder_account:post
 bank_statement:create  bank_statement:reconcile
-price:negotiate
 ```
 
 Their notes (owner-granted, what grants nothing on what, decided but not built): `docs/routes-and-permissions.md`.
@@ -105,5 +102,5 @@ Routes: `docs/routes-and-permissions.md`; each topic file adds the fields, filte
 
 1. **Funrural not withheld (accountant A1, open):** whether a producer "na folha" still has the SENAR withheld, whether a CNPJ producer never has withholding, other cases. PO recommendation if SENAR stays due: a second tax in the registry. Nothing changes until the answer (`docs/withholdings.md`).
 2. **PIS/COFINS on service revenue (accountant A4, open):** on the service contracts' revenue (#84) and the drying fee; asked with the NFS-e (fiscal Pending 5). Revenue only, no tax (S18), until then.
-3. **"Negociar preço" (#97):** who starts with `price:negotiate` at the release (Q1 of `docs/product/features/lousa-suggested-price.md`); blocks only turning on the refusal.
-4. **The withdrawal fee when the grain the producer did not have is covered later (EST-18, user, open):** by a delivery, by "Abater com o saldo" or by a corrected ticket. Not charged until the answer; the quantity is shown (`docs/purchases-sales-withdrawals.md`, Withdrawal).
+3. **Removing an account with live closes (#129, Code Reviewer M2):** whether an account `remove` stays free while the account has live closes (today it is free: no balance moves, `docs/period-close.md`), or is refused until a reopen. Until the user answers, nothing changes.
+4. **"Negociar preço" (#97):** who starts with `price:negotiate` at the release (Q1 of `docs/product/features/lousa-suggested-price.md`); blocks only turning on the refusal.

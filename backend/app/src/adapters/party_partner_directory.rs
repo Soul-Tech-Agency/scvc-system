@@ -2,12 +2,10 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
-use shared_kernel::value_objects::Phone;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 const SEARCH_LIMIT: u32 = 200;
-const CNPJ_LENGTH: usize = 14;
 
 pub struct PartyPartnerDirectory {
     pool: PgPool,
@@ -119,16 +117,6 @@ impl finance::PartnerDirectory for PartyPartnerDirectory {
             .collect())
     }
 
-    async fn employee_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
-        Ok(
-            crate::middleware::employee_partner_ids(&self.pool, company_id)
-                .await?
-                .into_iter()
-                .map(|partner| partner.id)
-                .collect(),
-        )
-    }
-
     async fn summaries(
         &self,
         company_id: Uuid,
@@ -231,16 +219,6 @@ impl staff::PartnerDirectory for PartyPartnerDirectory {
             })
             .collect())
     }
-
-    async fn phone(&self, company_id: Uuid, id: Uuid) -> Result<Option<Phone>, UseCaseError> {
-        Ok(
-            party::find_partners_for_print(&self.pool, company_id, &[id])
-                .await?
-                .into_iter()
-                .find(|partner| !partner.removed)
-                .and_then(|partner| partner.phone),
-        )
-    }
 }
 
 #[async_trait]
@@ -286,28 +264,6 @@ impl payroll::PartnerDirectory for PartyPartnerDirectory {
             .map(|partner| (partner.id, partner.name))
             .collect())
     }
-
-    async fn company_names(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        Ok(party::find_employee_partners(&self.pool, company_id, ids)
-            .await?
-            .into_iter()
-            .filter(|partner| {
-                ids.contains(&partner.id)
-                    && partner
-                        .document
-                        .as_ref()
-                        .is_some_and(|document| document.len() == CNPJ_LENGTH)
-            })
-            .map(|partner| (partner.id, partner.name))
-            .collect())
-    }
 }
 
 #[cfg(test)]
@@ -318,8 +274,7 @@ mod tests {
 
     use super::*;
     use crate::adapters::testing::{
-        company_of, partner_of, partner_without_document_of, payment_account_of, second_cnpj_of,
-        sign_up,
+        company_of, partner_of, partner_without_document_of, payment_account_of, sign_up,
     };
 
     #[sqlx::test]
@@ -576,60 +531,6 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn payroll_names_only_the_payees_with_a_cnpj_for_the_guides(pool: PgPool) {
-        party::migrate(&pool).await.unwrap();
-        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
-        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
-        let person = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
-        let agency = partner_of(&pool, ana, company_id, "Receita Fictícia", "11444777000161").await;
-        let directory = PartyPartnerDirectory::new(pool);
-
-        let names =
-            payroll::PartnerDirectory::company_names(&directory, company_id, &[person, agency])
-                .await
-                .unwrap();
-        let elsewhere =
-            payroll::PartnerDirectory::company_names(&directory, Uuid::now_v7(), &[agency])
-                .await
-                .unwrap();
-
-        assert_eq!(names.len(), 1);
-        assert_eq!(names[&agency], "Receita Fictícia");
-        assert!(elsewhere.is_empty());
-    }
-
-    #[sqlx::test]
-    async fn payroll_finds_a_payee_by_any_of_its_cnpjs(pool: PgPool) {
-        party::migrate(&pool).await.unwrap();
-        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
-        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
-        let agency = partner_of(&pool, ana, company_id, "Receita Fictícia", "11444777000161").await;
-        second_cnpj_of(&pool, company_id, agency, "11444777000242").await;
-        let directory = PartyPartnerDirectory::new(pool);
-
-        let found = payroll::PartnerDirectory::find_by_documents(
-            &directory,
-            company_id,
-            &["11444777000242".to_string()],
-        )
-        .await
-        .unwrap();
-        let names = payroll::PartnerDirectory::company_names(&directory, company_id, &[agency])
-            .await
-            .unwrap();
-
-        assert_eq!(
-            found,
-            [payroll::DirectoryPartner {
-                id: agency,
-                document: "11444777000242".to_string(),
-                name: "Receita Fictícia".to_string(),
-            }]
-        );
-        assert_eq!(names[&agency], "Receita Fictícia");
-    }
-
-    #[sqlx::test]
     async fn finance_gets_a_bad_stored_document_as_none_not_an_error(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
         let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
@@ -807,35 +708,6 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-    }
-
-    #[sqlx::test]
-    async fn staff_reads_the_main_phone_of_a_partner_of_the_company_not_removed(pool: PgPool) {
-        party::migrate(&pool).await.unwrap();
-        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
-        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
-        let joao = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
-        let ze = partner_without_document_of(&pool, ana, company_id, "Zé", &["employee"]).await;
-        let directory = PartyPartnerDirectory::new(pool.clone());
-        let phone = async |company_id, id| {
-            staff::PartnerDirectory::phone(&directory, company_id, id)
-                .await
-                .unwrap()
-                .map(|phone| phone.as_str().to_string())
-        };
-
-        assert_eq!(
-            phone(company_id, joao).await.as_deref(),
-            Some("+5514988887777")
-        );
-        assert_eq!(phone(company_id, ze).await, None);
-        assert_eq!(phone(Uuid::now_v7(), joao).await, None);
-        sqlx::query("UPDATE party.partners SET deleted_at = now() WHERE id = $1")
-            .bind(joao)
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert_eq!(phone(company_id, joao).await, None);
     }
 
     #[sqlx::test]

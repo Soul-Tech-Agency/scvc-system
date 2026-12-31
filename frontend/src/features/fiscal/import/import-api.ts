@@ -197,7 +197,5 @@ export function uploadFile(
 }
 
 export async function linkInvoice(invoiceId: string, operation: string, operationId: string): Promise<void> {
-  await send("PATCH", `/invoices/${invoiceId}`, {
-    body: { operation, operation_id: operationId, expected_operation_id: null },
-  });
+  await send("PATCH", `/invoices/${invoiceId}`, { body: { operation, operation_id: operationId } });
 }

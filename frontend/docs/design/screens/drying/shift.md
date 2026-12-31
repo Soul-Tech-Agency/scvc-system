@@ -155,7 +155,7 @@ Title "Editar o turno {período} de {data}", description "O secador, a data e o 
 | Operador | `OperatorSelect` (a `Select` over `GET /member-names?per_page=100`, which any member can read) | yes | the current operator | "Escolha o operador." | `operator_user_id` |
 | Ajudante (opcional) | `Input`, text, max 200 characters | no | the current text | "Use no máximo 200 caracteres." | `helper_name` (`null` clears) |
 | Grão (opcional) | `ProductCombobox` over the Grãos, with a clear button | no | the current grain | "Escolha um grão." | `product_id` (`null` clears) |
-| Observações (opcional) | `Textarea`, 2 rows, no limit shown (10.000 at most) | no | the current text | "Use no máximo 10.000 caracteres." | `notes` (`null` clears) |
+| Observações (opcional) | `Textarea`, 2 rows, up to 200 characters | no | the current text | "Use no máximo 200 caracteres." | `notes` (`null` clears) |
 
 Save sends only the fields that changed: `PATCH /drying-shifts/{id}` (`drying_shift_update`); an unknown field is a 400 `bad_request`. On 200: the dialog closes, toast "Alterações salvas.", the page reads again. A 409 `conflict` (the shift or one of its readings changed at the same time) is an `Alert` in the dialog with the API's message and "Atualizar".
 

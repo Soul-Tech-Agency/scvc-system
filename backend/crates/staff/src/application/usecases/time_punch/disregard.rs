@@ -92,10 +92,9 @@ impl DisregardPunchUseCase {
         .before(punch_json(&before, None))
         .after(punch_json(&punch, Some(adjustment.reason())))
         .personal_fields(["/reason"])
-        .read_permission("time_punch:read")
         .subject_ids(subjects(&employee));
         self.time_punch_repository
-            .save(&punch, Some(&adjustment), &months, &action)
+            .save(&punch, &adjustment, &months, &action)
             .await?;
         punch.mark_saved();
 
@@ -105,8 +104,7 @@ impl DisregardPunchUseCase {
             actor.company_id(),
             &[punch.id()],
         )
-        .await?
-        .of_the_change(actor, Some(&adjustment));
+        .await?;
         Ok(DisregardPunchResponse {
             data: punch,
             labels,
@@ -119,9 +117,6 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{
         World, at, date, days_ago, integration, invalid_field, member, owner, rule_code,
-    };
-    use crate::application::usecases::time_punch::change::{
-        ChangePunchRequest, ChangePunchUseCase,
     };
     use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
     use crate::enterprise::value_objects::adjustment_kind::AdjustmentKind;
@@ -165,39 +160,6 @@ mod tests {
             world.store.actions()[0].action,
             "staff.time_punch.disregard"
         );
-    }
-
-    #[tokio::test]
-    async fn an_earlier_reason_is_not_answered_without_time_punch_read() {
-        let world = World::new();
-        let punch = world.punch(&world.jose, at(days_ago(2), "07:58"));
-        ChangePunchUseCase::new(
-            world.store.clone(),
-            world.store.clone(),
-            world.store.clone(),
-            Arc::new(world.memberships()),
-        )
-        .handle(
-            &owner(world.company_id),
-            ChangePunchRequest {
-                id: punch.id(),
-                punched_at: Some(at(days_ago(2), "07:50")),
-                reason: Some("Atestado".to_string()),
-                version: None,
-            },
-        )
-        .await
-        .unwrap();
-
-        let response = usecase(&world)
-            .handle(&world.manager(&["time_punch:update"]), request(punch.id()))
-            .await
-            .unwrap();
-
-        let adjustments = response.labels.adjustments_of(punch.id());
-        assert_eq!(adjustments.len(), 1);
-        assert_eq!(adjustments[0].kind(), AdjustmentKind::Disregard);
-        assert!(response.labels.adjusted(punch.id()));
     }
 
     #[tokio::test]
@@ -287,7 +249,6 @@ mod tests {
         assert_eq!(after["reason"], "Marcação em duplicidade");
         assert_eq!(before["punched_at"], after["punched_at"]);
         assert_eq!(action.personal_fields, ["/reason"]);
-        assert_eq!(action.read_permission.as_deref(), Some("time_punch:read"));
         assert!(action.subject_ids.contains(&world.jose.partner_id()));
         assert!(action.subject_ids.contains(&world.jose_user));
     }

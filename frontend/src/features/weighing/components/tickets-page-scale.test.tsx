@@ -45,7 +45,7 @@ describe("TicketsPage, what the scale did", () => {
     expect(screen.queryByRole("menuitem", { name: "Corrigir" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Marcar como avulsa/ })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("menuitem", { name: /Marcar como avulsa/ })).toHaveTextContent(
-      "Decida a exclusão na balança antes de alterar o ticket.",
+      "Use «Manter no sistema» antes de alterar o ticket.",
     );
   });
 

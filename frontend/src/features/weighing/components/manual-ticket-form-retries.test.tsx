@@ -20,8 +20,8 @@ import {
 } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
-import { manualTicketKeys, scaleReviewKeys, ticketKeys } from "../api/keys";
-import { MANUAL_TICKET_ID, aManualTicket, openMoreData, reachReview, serveManual, serveRecords } from "../test/manual";
+import { manualTicketKeys, ticketKeys } from "../api/keys";
+import { MANUAL_TICKET_ID, aManualTicket, reachReview, serveManual, serveRecords } from "../test/manual";
 import { ManualTicketPage } from "./manual-ticket-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -42,15 +42,14 @@ const ticket: RegisterCase = {
   another: "Registrar e adicionar outro",
   steps: true,
   confirmation: { flag: "weight_confirmed", code: "weight_confirmation_required", button: "Confirmar e registrar" },
-  refreshed: [ticketKeys.lists(), ticketKeys.counts(), scaleReviewKeys.summary(), manualTicketKeys.all],
+  refreshed: [ticketKeys.lists(), ticketKeys.counts(), manualTicketKeys.all],
   serve: () => {
     serveRecords();
     serveManual();
   },
   fill: () => reachReview(),
   edit: async () => {
-    await press("Editar etapa As pesagens");
-    await openMoreData();
+    await press("Editar etapa Motivo e documento");
     await type("Nº do documento de origem (opcional)", "8841");
     await press("Voltar à conferência");
     await screen.findByRole("heading", { level: 2, name: "Conferir" });

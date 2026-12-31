@@ -45,7 +45,7 @@ test.describe("a computer and a phone", () => {
     await expect(link).toHaveCSS("text-decoration-line", "underline");
   });
 
-  test("prints a list with its title and rows, and without filters, menus and actions", async ({ page }) => {
+  test("prints a list with its title, notices and rows, and without filters, menus and actions", async ({ page }) => {
     await openAs(page, "/balanca/tickets");
     const menu = page.getByRole("button", { name: /^Ações do ticket/ }).first();
     const filters = page.getByRole("group", { name: "Filtros da lista" });
@@ -56,6 +56,7 @@ test.describe("a computer and a phone", () => {
 
     for (const each of [menu, filters, create]) await expect(each).toBeHidden();
     await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Tickets que precisam de você" })).toBeVisible();
     await expect(page.getByRole("link", { name: "48213" })).toBeVisible();
     await expect(page.getByRole("row").filter({ hasText: "48213" })).toHaveCSS("break-inside", "avoid");
   });

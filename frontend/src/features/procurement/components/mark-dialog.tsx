@@ -18,7 +18,7 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useMark, type PurchaseRequest, type Quote } from "../api/purchase-requests";
-import { cheaperText, requestSummary } from "../lib/labels";
+import { TEXT_MAX, cheaperText, requestSummary } from "../lib/labels";
 import type { RequestChange } from "../lib/request-changes";
 import { useFrozenRequest } from "../lib/use-frozen-request";
 import { optionalText } from "../schemas/procurement-schemas";
@@ -77,6 +77,7 @@ function MarkForm({ request, quote, changes, onDone, onClose, onRefresh }: Props
                 {...controlProps}
                 {...field}
                 rows={2}
+                maxLength={TEXT_MAX}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") event.stopPropagation();
                 }}

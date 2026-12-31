@@ -13,7 +13,9 @@ use serde_json::{Value, json};
 
 use super::writes::{SALARY_TITLE, SALE_TITLE, Shared, write_api};
 use super::{FULL, server_with};
-use crate::corrections::{SALARY_REOPENED, SALARY_SETTLED};
+use crate::corrections::{
+    SALARY_REOPENED, SALARY_REOPENED_BY_UPDATE, SALARY_SETTLED, SALARY_SETTLED_BY_UPDATE,
+};
 
 const MANUAL_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
@@ -25,6 +27,10 @@ const SALARY_SETTLEMENT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e2";
 enum Salary {
     /// A register that leaves the installment paid.
     SettledByRegister,
+    /// A correction that leaves the installment paid.
+    SettledByUpdate,
+    /// A correction that gives the installment an open amount again.
+    ReopenedByUpdate,
     /// An estorno.
     ReopenedByEstorno,
 }
@@ -33,6 +39,8 @@ enum Salary {
 fn kind_of(line: &str) -> Option<Salary> {
     [
         (SALARY_SETTLED, Salary::SettledByRegister),
+        (SALARY_SETTLED_BY_UPDATE, Salary::SettledByUpdate),
+        (SALARY_REOPENED_BY_UPDATE, Salary::ReopenedByUpdate),
         (SALARY_REOPENED, Salary::ReopenedByEstorno),
     ]
     .into_iter()
@@ -100,8 +108,12 @@ fn register(title: &str, amount: i64) -> Value {
     })
 }
 
+fn correct(id: &str, body: Value) -> Value {
+    json!({ "operation_id": "finance_settlement_update", "path_params": { "id": id }, "body": body })
+}
+
 fn remove(id: &str) -> Value {
-    json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": id }, "body": { "reason": "Lançada em duplicidade." } })
+    json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": id } })
 }
 
 fn item_effects(answer: &Value) -> Vec<Vec<Salary>> {
@@ -192,6 +204,56 @@ async fn an_estorno_alone_states_the_reopening_only_for_the_salary_title() {
         item_effects(&manual),
         vec![Vec::<Salary>::new()],
         "{manual}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
+async fn a_salary_correction_that_does_not_move_the_open_amount_has_no_line() {
+    let (server, _) = server().await;
+
+    for body in [
+        json!({ "interest": 50 }),
+        json!({ "discount": 10 }),
+        json!({ "settled_on": "2026-10-21" }),
+        json!({ "amount": 300 }),
+    ] {
+        let answer = preview(&server, json!([correct(SALARY_SETTLEMENT, body.clone())])).await;
+        assert_eq!(
+            item_effects(&answer),
+            vec![Vec::<Salary>::new()],
+            "{body}: {answer}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
+async fn a_correction_past_the_open_amount_settles_and_a_correction_to_exactly_zero_open_too() {
+    let (server, _) = server().await;
+
+    // open is 1000 before: 300 -> 1300 leaves 0; 300 -> 1500 leaves -200.
+    for amount in [1300, 1500] {
+        let answer = preview(
+            &server,
+            json!([correct(SALARY_SETTLEMENT, json!({ "amount": amount }))]),
+        )
+        .await;
+        assert_eq!(
+            item_effects(&answer),
+            vec![vec![Salary::SettledByUpdate]],
+            "{amount}: {answer}"
+        );
+    }
+    let answer = preview(
+        &server,
+        json!([correct(SALARY_SETTLEMENT, json!({ "amount": 1299 }))]),
+    )
+    .await;
+    assert_eq!(
+        item_effects(&answer),
+        vec![Vec::<Salary>::new()],
+        "{answer}"
     );
 }
 

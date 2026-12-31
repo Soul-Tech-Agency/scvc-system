@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use shared_kernel::events::InboxEntry;
-use shared_kernel::value_objects::Channel;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -13,8 +12,6 @@ use crate::application::repositories::traits::delivery_repository::DeliveryRepos
 use crate::enterprise::entities::delivery::Delivery;
 use crate::enterprise::value_objects::delivery::awaiting_link::Personal;
 use crate::enterprise::value_objects::delivery::content::Content;
-
-const SENT_OUTSIDE_THE_SYSTEM: bool = false;
 
 pub struct SendAccountPeriodReopenedRequest {
     pub account_name: Option<String>,
@@ -29,8 +26,6 @@ pub struct SendAccountPeriodReopenedResponse {
     pub data: Vec<Delivery>,
 }
 
-/// The bell replaced the e-mail and WhatsApp of this notice (user, 2026-12-29): the event is only
-/// recorded as handled.
 pub struct SendAccountPeriodReopenedUseCase {
     delivery_repository: Arc<dyn DeliveryRepository>,
     recipient_directory: Arc<dyn RecipientDirectory>,
@@ -75,9 +70,7 @@ impl SendAccountPeriodReopenedUseCase {
             company_months: request.company_months,
             reason: request.reason,
         };
-        content.render(Channel::WhatsApp, &self.app_name)?;
         let outgoing = owners(&members)
-            .filter(|_| SENT_OUTSIDE_THE_SYSTEM)
             .flat_map(|owner| Outgoing::by_email_and_whatsapp(owner, content.clone()))
             .collect();
 
@@ -98,14 +91,16 @@ impl SendAccountPeriodReopenedUseCase {
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
+    use shared_kernel::value_objects::Channel;
 
     use super::*;
     use crate::application::gateways::fakes::message_gateway::FakeMessageGateway;
     use crate::application::ports::fakes::recipient_directory::FakeRecipientDirectory;
     use crate::application::repositories::fakes::delivery_repository::FakeDeliveryRepository;
     use crate::application::usecases::delivery::fixtures::{
-        APP_NAME, ana, bruno, inbox, owner, user_actor,
+        APP_NAME, ana, bruno, carla, inbox, member, owner, user_actor,
     };
+    use crate::enterprise::value_objects::delivery::template::Template;
 
     const REASON: &str = "Nota de energia lançada na conta errada";
 
@@ -147,26 +142,159 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_reopen_is_recorded_as_handled_and_nothing_is_sent() {
+    async fn ac36_tells_each_owner_by_email_and_whatsapp() {
+        let company_id = Uuid::now_v7();
+        let (ana, bruno, carla) = (ana(), bruno(), carla());
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&ana), member(&carla), owner(&bruno)]),
+        );
+
+        let deliveries = setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(ana.user_id))
+            .await
+            .unwrap()
+            .data;
+
+        let sent: Vec<(Channel, String)> = setup
+            .gateway
+            .sent()
+            .into_iter()
+            .map(|message| (message.channel, message.destination))
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                (Channel::Email, "ana@example.com".to_string()),
+                (Channel::WhatsApp, "+5514999999999".to_string()),
+                (Channel::Email, "bruno@example.com".to_string()),
+                (Channel::WhatsApp, "+5514988888888".to_string()),
+            ]
+        );
+        assert!(
+            deliveries
+                .iter()
+                .all(|delivery| delivery.template() == Template::AccountPeriodReopened)
+        );
+    }
+
+    #[tokio::test]
+    async fn ac36_the_notice_says_who_reopened_what_and_the_reason() {
         let company_id = Uuid::now_v7();
         let (ana, bruno) = (ana(), bruno());
         let setup = setup(
             FakeRecipientDirectory::default()
                 .with_members(company_id, vec![owner(&ana), owner(&bruno)]),
         );
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(bruno.user_id))
+            .await
+            .unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(
+            sent[0].subject.as_deref(),
+            Some("Conta Caixa reaberta em 10/2026")
+        );
+        let body = format!(
+            "{} reabriu a conta Caixa em 10/2026 e 11/2026. Com isso, o mês 10/2026 também foi reaberto no financeiro. Motivo: «{REASON}». Se você não reconhece essa reabertura, confira no Safra.",
+            bruno.name
+        );
+        assert_eq!(sent[0].body, body);
+        assert_eq!(sent[1].body, body);
+    }
+
+    #[tokio::test]
+    async fn a_reopen_by_someone_no_longer_a_member_is_said_to_come_from_a_member() {
+        let company_id = Uuid::now_v7();
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana())]));
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(Uuid::now_v7()))
+            .await
+            .unwrap();
+
+        assert!(
+            setup.gateway.sent()[0]
+                .body
+                .starts_with("Um membro reabriu a conta Caixa")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_owners_of_another_company_are_not_told() {
+        let (company_id, other_company) = (Uuid::now_v7(), Uuid::now_v7());
+        let ana = ana();
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![member(&ana)])
+                .with_members(other_company, vec![owner(&bruno())]),
+        );
         let request = request(ana.user_id);
         let entry = request.inbox;
 
-        let deliveries = setup
+        setup
             .usecase
             .handle(&Actor::system(None, company_id), request)
             .await
-            .unwrap()
-            .data;
+            .unwrap();
 
-        assert!(deliveries.is_empty());
         assert!(setup.gateway.sent().is_empty());
         assert!(setup.repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn an_event_already_in_the_inbox_sends_nothing() {
+        let company_id = Uuid::now_v7();
+        let ana = ana();
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]));
+        let first = request(ana.user_id);
+        let again = SendAccountPeriodReopenedRequest {
+            inbox: first.inbox,
+            ..request(ana.user_id)
+        };
+        let actor = Actor::system(None, company_id);
+        setup.usecase.handle(&actor, first).await.unwrap();
+
+        let second = setup.usecase.handle(&actor, again).await.unwrap();
+
+        assert!(second.data.is_empty());
+        assert_eq!(setup.gateway.sent().len(), 2);
+        assert_eq!(setup.repository.all().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_audit_record_holds_the_template_and_never_the_reason() {
+        let company_id = Uuid::now_v7();
+        let ana = ana();
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]));
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(ana.user_id))
+            .await
+            .unwrap();
+
+        let actions = setup.repository.actions();
+        assert_eq!(actions.len(), 2);
+        assert_eq!(
+            actions[0].after.as_ref().unwrap()["template"],
+            "account_period_reopened"
+        );
+        for action in &actions {
+            assert_eq!(action.subject_ids, [ana.user_id]);
+            let stored = serde_json::to_string(action).unwrap();
+            for text in ["energia", "Caixa"] {
+                assert!(!stored.contains(text), "{stored}");
+            }
+        }
     }
 
     #[tokio::test]
@@ -217,5 +345,79 @@ mod tests {
             Err(UseCaseError::Forbidden("system"))
         ));
         assert!(setup.gateway.sent().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failed_send_keeps_the_reason_out_of_the_error_and_the_retry_sends_only_the_rest() {
+        let company_id = Uuid::now_v7();
+        let ana = ana();
+        let directory =
+            FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]);
+        let repository = Arc::new(FakeDeliveryRepository::default());
+        let failing = Arc::new(FakeMessageGateway::failing_after(1));
+        let actor = Actor::system(None, company_id);
+        let first = request(ana.user_id);
+        let inbox_entry = first.inbox;
+        let directory = Arc::new(directory);
+
+        let error = SendAccountPeriodReopenedUseCase::new(
+            repository.clone(),
+            directory.clone(),
+            failing.clone(),
+            APP_NAME.to_string(),
+        )
+        .handle(&actor, first)
+        .await
+        .err()
+        .unwrap();
+
+        for shown in [error.to_string(), format!("{error:?}")] {
+            assert!(!shown.contains("energia"), "{shown}");
+            assert!(!shown.contains("reabriu"), "{shown}");
+        }
+        assert_eq!(failing.sent().len(), 1);
+        assert!(!repository.inbox_has(&inbox_entry));
+
+        let healthy = Arc::new(FakeMessageGateway::default());
+        let retried = SendAccountPeriodReopenedUseCase::new(
+            repository.clone(),
+            directory,
+            healthy.clone(),
+            APP_NAME.to_string(),
+        )
+        .handle(
+            &actor,
+            SendAccountPeriodReopenedRequest {
+                inbox: inbox_entry,
+                ..request(ana.user_id)
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(retried.data.len(), 1);
+        assert_eq!(healthy.sent()[0].channel, Channel::WhatsApp);
+        assert_eq!(repository.all().len(), 2);
+        assert!(repository.inbox_has(&inbox_entry));
+    }
+
+    #[tokio::test]
+    async fn the_deliveries_returned_never_show_the_reason() {
+        let company_id = Uuid::now_v7();
+        let ana = ana();
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]));
+
+        let deliveries = setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(ana.user_id))
+            .await
+            .unwrap()
+            .data;
+
+        for delivery in &deliveries {
+            assert!(!format!("{delivery:?}").contains("energia"));
+        }
+        assert!(!format!("{:?}", request(ana.user_id).reason).contains("energia"));
     }
 }

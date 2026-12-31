@@ -7,49 +7,35 @@ use crate::application::usecases::Repositories;
 
 const TITLE_HAS_SETTLEMENTS: &str = "title_has_settlements";
 pub const NOT_CHARGED_LIVE: &str = "Estorne o Não cobrado antes.";
-pub const ENCONTRO_LIVE: &str = "Estorne o encontro de contas antes.";
 
 /// The refusal a path answers: a `title_has_settlements` gets the NC-19 text when any of
-/// `title_ids` has a live `not_charged` or `creditor_forgave`, or says to reverse the encontro when
-/// one has a live `encontro`; any other refusal is kept.
+/// `title_ids` has a live `not_charged` or `creditor_forgave`; any other refusal is kept.
 pub async fn settled_refusal(
     repositories: &Repositories,
     company_id: Uuid,
     title_ids: &[Uuid],
     refusal: impl Into<UseCaseError>,
 ) -> UseCaseError {
-    let mut refusal = refusal.into();
-    let settled = match &refusal {
-        UseCaseError::Domain(DomainError::Rule { code, .. }) => *code == TITLE_HAS_SETTLEMENTS,
-        UseCaseError::Detailed(detailed) => detailed.code == TITLE_HAS_SETTLEMENTS,
-        _ => false,
-    };
-    if !settled {
+    let refusal = refusal.into();
+    if !matches!(
+        &refusal,
+        UseCaseError::Domain(DomainError::Rule {
+            code: TITLE_HAS_SETTLEMENTS,
+            ..
+        })
+    ) {
         return refusal;
     }
-    let settlements = &repositories.settlements;
-    let text = match settlements.has_live_encontro(company_id, title_ids).await {
-        Ok(true) => Ok(Some(ENCONTRO_LIVE)),
-        Ok(false) => settlements
-            .has_live_not_charged(company_id, title_ids)
-            .await
-            .map(|live| live.then_some(NOT_CHARGED_LIVE)),
-        Err(error) => Err(error),
-    };
-    match text {
-        Ok(Some(text)) => {
-            match &mut refusal {
-                UseCaseError::Domain(DomainError::Rule { message, .. }) => {
-                    *message = text.to_string();
-                }
-                UseCaseError::Detailed(detailed) => {
-                    detailed.message = text.to_string();
-                }
-                _ => {}
-            }
-            refusal
-        }
-        Ok(None) => refusal,
+    match repositories
+        .settlements
+        .has_live_not_charged(company_id, title_ids)
+        .await
+    {
+        Ok(true) => UseCaseError::Domain(DomainError::Rule {
+            code: TITLE_HAS_SETTLEMENTS,
+            message: NOT_CHARGED_LIVE.to_string(),
+        }),
+        Ok(false) => refusal,
         Err(error) => error.into(),
     }
 }
@@ -92,7 +78,6 @@ pub mod testing {
             settled_on: today(),
             reason: "Combinado com o dono: não será cobrado.".to_string(),
             version: title.version(),
-            reverse_commission: false,
         };
         let preview_token =
             PreviewNotChargedUseCase::new(kit.repositories.clone(), kit.ports.clone(), key())
@@ -119,13 +104,13 @@ pub mod testing {
 
     /// The path refused with its `title_has_settlements` and the NC-19 text.
     pub fn assert_refused_for_not_charged<T: std::fmt::Debug>(result: Result<T, UseCaseError>) {
-        let (code, message) = match result {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => (code, message),
-            Err(UseCaseError::Detailed(detailed)) => (detailed.code, detailed.message),
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "title_has_settlements");
+                assert_eq!(message, NOT_CHARGED_LIVE);
+                assert_eq!(message, "Estorne o Não cobrado antes.");
+            }
             other => panic!("expected the Não cobrar refusal, got {other:?}"),
-        };
-        assert_eq!(code, "title_has_settlements");
-        assert_eq!(message, NOT_CHARGED_LIVE);
-        assert_eq!(message, "Estorne o Não cobrado antes.");
+        }
     }
 }

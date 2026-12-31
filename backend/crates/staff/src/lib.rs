@@ -6,31 +6,25 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::company_directory::{CompanyDirectory, DirectoryCompany};
-pub use application::ports::cost_center_directory::CostCenterDirectory;
 pub use application::ports::finance_directory::{
     DirectoryCategory, DirectoryCategoryKind, DirectoryPaidSalary, DirectorySalaryPayment,
     FinanceDirectory,
 };
-pub use application::ports::membership_directory::{
-    DirectoryAccount, DirectoryMember, MembershipDirectory,
-};
+pub use application::ports::membership_directory::{DirectoryMember, MembershipDirectory};
 pub use application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
-pub use application::ports::time_clock_limits::{NameShown, TimeClockLimits};
 pub use application::usecases::employee::publish_terminations::TerminationRunCounts;
 pub use application::usecases::salary::access::FINANCE_PERMISSIONS;
 pub use application::usecases::salary::run::LaunchRunCounts;
 pub use infra::database::export::export_company;
-pub use infra::database::payroll_queries::{
-    PayrollEmployee, count_employees_with_cost_center, find_payroll_employees,
-};
+pub use infra::database::payroll_queries::{PayrollEmployee, find_payroll_employees};
 pub use infra::database::queries::{
     EmployeePartners, EmployeePerson, find_employee_partner_ids, find_employee_people,
-    find_employee_salary_flags, is_employee_linked,
+    find_employee_salary_flags,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router_with_finance};
-pub use infra::jobs::{clear_time_clock_invitations, launch_salaries, publish_terminations};
+pub use infra::jobs::{launch_salaries, publish_terminations};
 
 pub const PERMISSIONS: &[&str] = &[
     "employee:create",
@@ -232,15 +226,6 @@ mod tests {
         for (statement, expected) in cases {
             assert_eq!(refused_by(statement, &pool).await, expected);
         }
-        let informed = |month: &'static str| {
-            sqlx::query("UPDATE staff.employee_salaries SET informed_paid_month = $1::date")
-                .bind(month)
-        };
-        assert_eq!(
-            refused_by(informed("2026-10-02"), &pool).await,
-            "employee_salaries_informed_paid_month_check"
-        );
-        assert_eq!(refused_by(informed("2026-10-01"), &pool).await, "accepted");
 
         let launch = |due_month: &'static str,
                       due_on: &'static str,
