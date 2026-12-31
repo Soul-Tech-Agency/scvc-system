@@ -810,6 +810,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   start_date: "Começa em",
   started_on: "Começou em",
   statement_id: "Extrato",
+  statement_line_id: "Linha do extrato",
   statement_mode: "Extrato bancário",
   status: "Situação",
   step: "Etapa",

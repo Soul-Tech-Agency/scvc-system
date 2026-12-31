@@ -14,7 +14,10 @@ use crate::application::repositories::traits::sale_repository::SaleFilter;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::undo_sale;
-use crate::application::usecases::fixtures::{Kit, date, moment, sacks, unique_name};
+use crate::application::usecases::fixtures::{
+    Kit, date, inbox, moment, sacks, system, unique_name,
+};
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::reversal::{asked_by, retire_undone};
 use crate::application::usecases::sale::reallocation::LineRequest;
@@ -1347,6 +1350,77 @@ async fn a_correction_ends_the_shares_corrected_with_its_note(pool: PgPool) {
             Some("Contrato trocado na digitação".to_string())
         )
     );
+}
+
+/// The buyer of the load, an additional buyer of the contract it went to and the broker of the one
+/// it left: the ones the history names.
+#[sqlx::test(migrations = false)]
+async fn whoever_is_forgotten_takes_the_note_of_the_corrected_load_with_him(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let first = pg.contract(Pricing::ToBeFixed).await;
+    let twin = pg.contract(Pricing::ToBeFixed).await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg.split(&sale, &[(&first, sacks(100))]).await;
+    pg.split(&saved, &[(&twin, sacks(100))]).await;
+    for (sql, contract, partner_id) in [
+        (
+            "INSERT INTO finance.contract_buyers (contract_id, partner_id, company_id, added_at)
+             VALUES ($1, $2, $3, now())",
+            &twin,
+            pg.kit.supplier,
+        ),
+        (
+            "INSERT INTO finance.brokerages
+               (id, contract_id, broker_id, company_id, rate_kind, rate_value, ended_at, created_at)
+             VALUES (gen_random_uuid(), $1, $2, $3, 'per_sack', 10, now(), now())",
+            &first,
+            pg.kit.broker,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(contract.id())
+            .bind(partner_id)
+            .bind(pg.kit.company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let note_without = async |actor: Actor, partner_id: Uuid| {
+        sqlx::query(
+            "UPDATE finance.sale_allocations
+             SET end_reason = 'corrected', correction_note = 'Contrato trocado'
+             WHERE ended_at IS NOT NULL",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        ForgetEncontroReasonsUseCase::new(pg.repositories.clone())
+            .handle(&actor, partner_id, inbox("finance.PartnerPurged"))
+            .await
+            .unwrap();
+        let note: String = sqlx::query_scalar(
+            "SELECT correction_note FROM finance.sale_allocations WHERE ended_at IS NOT NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        note
+    };
+
+    assert_eq!(
+        note_without(pg.kit.system(), Uuid::now_v7()).await,
+        "Contrato trocado"
+    );
+    assert_eq!(
+        note_without(system(Uuid::now_v7()), pg.kit.buyer).await,
+        "Contrato trocado"
+    );
+    for partner_id in [pg.kit.buyer, pg.kit.supplier, pg.kit.broker] {
+        assert_eq!(
+            note_without(pg.kit.system(), partner_id).await,
+            "Removido a pedido do titular"
+        );
+    }
 }
 
 #[sqlx::test(migrations = false)]
