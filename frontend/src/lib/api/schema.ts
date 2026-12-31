@@ -15143,7 +15143,8 @@ export interface components {
             amount: number;
             /**
              * Format: date
-             * @description The day the money moved: not after today, nor before the account's opening or the advance it gives back
+             * @description The day the money moved: not after today, nor before the account's opening or the advance it
+             *     gives back
              */
             returned_on: string;
         };

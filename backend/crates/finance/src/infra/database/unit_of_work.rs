@@ -431,31 +431,39 @@ async fn write_transaction(
             } else {
                 lock_undone_account(conn, transaction).await?;
             }
-            let updated = sqlx::query(
-                "UPDATE finance.transactions
-                 SET account_id = $3, amount = $4, occurred_on = $5, description = $6,
-                     category_id = $7, planting_id = $8, deleted_at = $9, reversal_reason = $11,
-                     version = version + 1
-                 WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND version = $10",
-            )
-            .bind(transaction.id())
-            .bind(transaction.company_id())
-            .bind(transaction.account_id())
-            .bind(transaction.amount())
-            .bind(transaction.occurred_on())
-            .bind(transaction.description())
-            .bind(transaction.origin().category_id())
-            .bind(transaction.planting_id())
-            .bind(transaction.deleted_at())
-            .bind(transaction.version())
-            .bind(transaction.reversal_reason())
-            .execute(&mut *conn)
-            .await
-            .map_err(write_error)?;
-            expect_one(updated.rows_affected(), "transactions")?;
+            update_transaction(conn, transaction).await?;
         }
     }
     Ok(())
+}
+
+/// The only statement that changes a transaction; it refuses one changed since it was read.
+async fn update_transaction(
+    conn: &mut PgConnection,
+    transaction: &Transaction,
+) -> Result<(), RepositoryError> {
+    let updated = sqlx::query(
+        "UPDATE finance.transactions
+         SET account_id = $3, amount = $4, occurred_on = $5, description = $6,
+             category_id = $7, planting_id = $8, deleted_at = $9, reversal_reason = $11,
+             version = version + 1
+         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND version = $10",
+    )
+    .bind(transaction.id())
+    .bind(transaction.company_id())
+    .bind(transaction.account_id())
+    .bind(transaction.amount())
+    .bind(transaction.occurred_on())
+    .bind(transaction.description())
+    .bind(transaction.origin().category_id())
+    .bind(transaction.planting_id())
+    .bind(transaction.deleted_at())
+    .bind(transaction.version())
+    .bind(transaction.reversal_reason())
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    expect_one(updated.rows_affected(), "transactions")
 }
 
 type TouchedRow = (Uuid, Uuid, Uuid, NaiveDate);
@@ -3933,6 +3941,7 @@ impl PgUnitOfWork {
         super::partner_credits::write_moves(&mut tx, &changes.partner_credit_moves).await?;
         if let Some(entry) = &changes.linked_entry {
             super::contract_advances::hold_linked_entry(&mut tx, entry).await?;
+            update_transaction(&mut tx, entry).await?;
         }
         super::contract_advances::write(&mut tx, &changes.contract_advances).await?;
         super::contract_advances::write_moves(&mut tx, &changes.contract_advance_moves).await?;

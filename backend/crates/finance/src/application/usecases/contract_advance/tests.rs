@@ -1566,6 +1566,16 @@ async fn sold(kit: &Kit) -> (Contract, ContractAdvance, Sale, Title) {
     .await
 }
 
+/// The same with 60 of the sacas still without a price: the only kind of sale with a bill that may
+/// be canceled.
+async fn sold_in_part(kit: &Kit) -> (Contract, ContractAdvance, Sale, Title) {
+    let contract = contract_of(kit, ContractKind::Sale, Pricing::Fixed(12_000));
+    let (contract, advance, sale, _) = sold_on(kit, contract).await;
+    let sale = allocate(kit, &sale, &contract, sacks(40)).await.unwrap();
+    let title = bill_of(kit, &sale);
+    (contract, advance, sale, title)
+}
+
 async fn sold_on(kit: &Kit, contract: Contract) -> (Contract, ContractAdvance, Sale, Title) {
     let account = kit.account("Banco Exemplo", 0);
     let line = save(kit, &kit.owner(), request(&contract, &account, 100_000))
@@ -1695,7 +1705,10 @@ async fn a_purchase_the_stock_rejects_gives_the_deduction_back() {
 async fn an_undone_or_canceled_sale_gives_what_was_deducted_back_to_its_contract() {
     for canceled in [false, true] {
         let kit = Kit::new();
-        let (contract, _, sale, title) = sold(&kit).await;
+        let (contract, _, sale, title) = match canceled {
+            true => sold_in_part(&kit).await,
+            false => sold(&kit).await,
+        };
         deduct(&kit, &kit.owner(), &title, 100_000).await.unwrap();
         let targets = UndoTargets {
             movement_ids: vec![sale.movement_id()],
@@ -1724,7 +1737,7 @@ async fn an_undone_or_canceled_sale_gives_what_was_deducted_back_to_its_contract
 #[tokio::test]
 async fn a_sale_deducted_in_a_closed_month_is_not_canceled() {
     let kit = Kit::new();
-    let (contract, advance, sale, title) = sold(&kit).await;
+    let (contract, advance, sale, title) = sold_in_part(&kit).await;
     deducted_on(&kit, &advance, &title, 100_000, "2026-04-05");
     kit.store.close_month(kit.company_id, date("2026-04-01"));
 

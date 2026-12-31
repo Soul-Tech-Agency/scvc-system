@@ -3426,6 +3426,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/tolerance")
                 && !path.ends_with("/tolerance-percent")
                 && !path.ends_with("/deduct-advances")
+                && path != "/contract-advance-returns/{id}/reverse"
             {
                 "201"
             } else if method == "delete"
