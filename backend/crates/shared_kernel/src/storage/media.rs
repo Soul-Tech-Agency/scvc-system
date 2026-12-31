@@ -13,8 +13,7 @@ const MP4_BRANDS: &[&[u8; 4]] = &[
     b"MSNV", b"dash", b"mmp4",
 ];
 
-pub const PHOTO_OR_VIDEO_REFUSED: &str =
-    "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).";
+pub const PHOTO_OR_VIDEO_REFUSED: &str = "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).";
 
 const PHOTO_OR_VIDEO: MediaPolicy = MediaPolicy {
     kinds: &[MediaKind::Photo, MediaKind::Video],
@@ -298,11 +297,11 @@ mod tests {
 
         assert_eq!(
             message_of(error),
-            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+            "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
         );
         assert_eq!(
             PHOTO_OR_VIDEO_REFUSED,
-            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+            "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
         );
     }
 

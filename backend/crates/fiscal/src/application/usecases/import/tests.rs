@@ -40,7 +40,7 @@ use crate::application::usecases::invoice::hand_restore::AttachRefusal;
 use crate::application::usecases::invoice::remove::{RemoveInvoiceRequest, RemoveInvoiceUseCase};
 use crate::enterprise::entities::invoice_import::{Decision, ImportBatch};
 use crate::enterprise::value_objects::import::{
-    EXPAND_AGAIN_AFTER, ZIP_NOT_OPENED, signature_message,
+    EXPAND_AGAIN_AFTER, ResultCode, ZIP_NOT_OPENED, signature_message,
 };
 use crate::enterprise::value_objects::invoice::{InvoiceOperation, OperationKind};
 use crate::infra::database::import_repository::PgImportRepository;
@@ -1510,7 +1510,7 @@ async fn a_failing_zip_leaves_no_object_and_never_blocks_another_companys_zip(po
     let refused = zip_of_batch(stuck.get(stuck_id).await);
     assert_eq!(refused["id"], stuck_zip["id"]);
     assert_eq!(refused["result_code"], "zip_invalid");
-    assert_eq!(refused["message"], ZIP_NOT_OPENED);
+    assert_eq!(refused["message"], ResultCode::ZipInvalid.message());
     assert_eq!(storage.keys().len(), 1);
     assert_eq!(
         stuck
@@ -1518,6 +1518,31 @@ async fn a_failing_zip_leaves_no_object_and_never_blocks_another_companys_zip(po
             .await,
         0
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_zip_the_storage_never_gave_back_says_that_the_fault_is_ours(pool: PgPool) {
+    let world = world(&pool).await;
+    let id = world.batch().await;
+    world
+        .upload(id, "a.zip", zip_of(&[("a.xml", received_xml(73).1)]))
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE fiscal.invoice_import_files
+         SET expand_attempts = 4, created_at = created_at - interval '1 hour'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    world.storage.fail_gets(true);
+
+    assert_eq!(expand_zips(&world.deps).await.unwrap(), 0);
+
+    let batch = world.get(id).await;
+    let refused = &batch["files"][0];
+    assert_eq!(refused["result_code"], "zip_invalid");
+    assert_eq!(refused["message"], ZIP_NOT_OPENED);
 }
 
 #[sqlx::test(migrations = false)]

@@ -145,13 +145,19 @@ pub async fn expand_one(
 ) -> Result<(), UseCaseError> {
     let mut written = Vec::new();
     let expanded = expand_staged(deps, &zip, slow, &mut written).await;
-    if expanded.is_err() {
-        expansion_failed(deps, &zip, written).await;
+    if let Err(error) = &expanded {
+        let failed_here = matches!(error, UseCaseError::Gateway { .. });
+        expansion_failed(deps, &zip, written, failed_here).await;
     }
     expanded
 }
 
-async fn expansion_failed(deps: &ImportDeps, zip: &ImportRow, written: Vec<String>) {
+async fn expansion_failed(
+    deps: &ImportDeps,
+    zip: &ImportRow,
+    written: Vec<String>,
+    failed_here: bool,
+) {
     if !written.is_empty() {
         let unrecorded = written.clone();
         let company_id = zip.company_id;
@@ -187,7 +193,7 @@ async fn expansion_failed(deps: &ImportDeps, zip: &ImportRow, written: Vec<Strin
         && attempts >= MAX_EXPAND_ATTEMPTS
     {
         tracing::info!(import_file_id = %zip.id, code = "zip_invalid", "zip refused after repeated failures");
-        let _ = refuse_zip(deps, zip, ResultCode::ZipInvalid, true).await;
+        let _ = refuse_zip(deps, zip, ResultCode::ZipInvalid, failed_here).await;
     }
 }
 
