@@ -59,6 +59,7 @@ function serveList(initial: Invoice[]) {
       reads.count += 1;
       return response(200).json(pageOf(current));
     }),
+    http.get("/invoices/issue/recipients", ({ response }) => response(200).json({ data: { documents: [] } })),
     http.get("/fiscal-profile", ({ response }) =>
       response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),
     ),

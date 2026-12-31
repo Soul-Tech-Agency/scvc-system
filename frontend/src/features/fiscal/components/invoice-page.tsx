@@ -214,7 +214,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const queryError = usePageError(query);
   const invoice = query.data;
   const retry = useRetryInvoice(id);
-  const { data: retryRecipient } = useRetryRecipient(invoice);
+  const retryRecipient = useRetryRecipient(invoice);
   const operationTarget = useOperationTarget();
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -639,7 +639,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
                 </ul>
               </div>
             ) : null}
-            {retryRecipient ? (
+            {retryRecipient && refusal?.code !== "recipient_document_removed" ? (
               <p>
                 {`Para: ${[retryRecipient.unit_name, formatDocument(retryRecipient.document)].filter(Boolean).join(" · ")}`}
               </p>
