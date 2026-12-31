@@ -310,6 +310,59 @@ describe("ScaleReviewPage", () => {
     expect(within(await screen.findByRole("dialog")).getByText(LINKS_NOT_READ)).toBeInTheDocument();
   });
 
+  it.each([
+    ["with its number", "4821", "A nota 4821 continua ligada ao ticket."],
+    ["with no number for who can't see notes", null, "A nota continua ligada ao ticket."],
+  ])("says before accepting a deletion that the received note stays tied, %s", async (_what, reference, text) => {
+    serveSummary();
+    serveQueue(() => [aTicket({ scale_removal: aScaleRemoval({ reasons: ["auto_off"] }) })]);
+    server.use(
+      http.get("/tickets/{id}/links", ({ response }) =>
+        response(200).json({ data: [{ kind: "nfe", reference, record_id: "n1", detail: null }] }),
+      ),
+    );
+    renderPage(<ScaleReviewPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/continua emitida/)).not.toBeInTheDocument();
+  });
+
+  it("accepts a deletion when what is linked now can't be read", async () => {
+    serveSummary();
+    serveQueue(() => [
+      aTicket({
+        scale_removal: aScaleRemoval({
+          reasons: ["auto_off"],
+          reason: "duplicate",
+          reason_set_at: "2026-12-03T14:00:00Z",
+          reason_set_by: { kind: "user", user_id: "u1", name: "Ana" },
+        }),
+      }),
+    ]);
+    let reads = 0;
+    const accepted: string[] = [];
+    server.use(
+      http.get("/tickets/{id}/links", ({ response }) => {
+        reads += 1;
+        return response(500).json(errorBody("internal", "Erro interno."));
+      }),
+      http.post("/tickets/{id}/scale-removal/revert", ({ params, response }) => {
+        accepted.push(params.id);
+        return response(200).json({ data: aTicket({ scale_removal: aScaleRemoval({ status: "reverting" }) }) });
+      }),
+    );
+    const { queryClient } = renderPage(<ScaleReviewPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Aceitar" }));
+    await waitFor(() => expect(accepted).toEqual([TICKET_ID]));
+  });
+
   it("shows the error with a retry and the forbidden state", async () => {
     serveSummary();
     serveScales([aScale()]);

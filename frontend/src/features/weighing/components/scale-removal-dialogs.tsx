@@ -33,7 +33,7 @@ import {
   type TicketLink,
 } from "../api/scale-removals";
 import { oldRedoOf, useRejectScaleRedo } from "../api/scale-changes";
-import type { Ticket } from "../api/tickets";
+import { useTicketLinks, type Ticket } from "../api/tickets";
 import { revertWarning } from "../lib/closed-month";
 import { NETWORK_TEXT, REFRESH_LABEL, correctionHref } from "../lib/labels";
 import {
@@ -58,6 +58,7 @@ import {
   type ReasonPreset,
 } from "./scale-removal-reason-fields";
 import { kilos, movementWord } from "./stock-dialogs";
+import { NoteStays } from "./undo-links";
 
 export type DecisionMode = "revert" | "keep" | "keep-correct";
 
@@ -228,6 +229,7 @@ export function ScaleRemovalDecisionDialog({
   const removal = removalOf(ticket);
   const revert = useRevertScaleRemoval();
   const keep = useKeepScaleRemoval();
+  const links = useTicketLinks(ticket.id, open && mode === "revert");
   const form = useScaleRemovalReasonForm(removal, ticket);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -304,8 +306,14 @@ export function ScaleRemovalDecisionDialog({
       };
 
   let body: ReactNode;
-  if (mode === "revert") body = <RevertBody ticket={ticket} />;
-  else body = <KeepBody ticket={ticket} correct={mode === "keep-correct"} />;
+  if (mode === "revert") {
+    body = (
+      <>
+        <RevertBody ticket={ticket} />
+        <NoteStays links={links} />
+      </>
+    );
+  } else body = <KeepBody ticket={ticket} correct={mode === "keep-correct"} />;
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>

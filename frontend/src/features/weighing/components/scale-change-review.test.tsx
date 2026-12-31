@@ -122,6 +122,31 @@ describe("ScaleReviewPage, Alterações", () => {
     expect(await screen.findByText("Nenhuma alteração da balança para revisar.")).toBeInTheDocument();
   });
 
+  it("says before accepting a change that the received note stays tied, and reads nothing to keep the ticket", async () => {
+    serveSummary();
+    serveScales([aScale()]);
+    serveTickets(() => [aB3Ticket({ scale_change: aScaleChange() })]);
+    let reads = 0;
+    server.use(
+      http.get("/tickets/{id}/links", ({ response }) => {
+        reads += 1;
+        return response(200).json({ data: [{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }] });
+      }),
+    );
+    const { queryClient } = renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Manter como está: ticket 48213" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(reads).toBe(0);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });
+    expect(await within(dialog).findByText("A nota 4821 continua ligada ao ticket.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/continua emitida/)).not.toBeInTheDocument();
+  });
+
   it("keeps the dialog open with the API's message and Atualizar on scale_change_not_in_review", async () => {
     serveSummary();
     serveScales([aScale()]);
