@@ -226,6 +226,7 @@ const APPLICATION_ONLY_TEXT =
 
 const PARTNER_DEBT_OWNER_ONLY =
   "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Não cobrar.";
+const NO_LONGER_NEGATIVE = "O saldo de quem recebe já não está negativo. Confira antes de registrar.";
 
 function salePriceSentence(markup: number): string {
   return `O financeiro cobra a última lousa lançada mais ${formatMoney(markup)} por saca. Se não houver nenhuma lousa, a venda fica sem preço até alguém que pode editar vendas informar.`;
@@ -574,7 +575,7 @@ function MovementForm() {
   const [initial] = useState(() => defaultsFrom(url, new Date(), canPriceSale, kinds));
   const [hasPreset] = useState(() => Object.values(url).some((value) => value !== null));
   const [covered, setCovered] = useState(() =>
-    url.destino ? { owner: url.destino, harvest: url.safra } : null,
+    url.destino ? { owner: url.destino, harvest: url.safra, quantity: url.quantidade } : null,
   );
   const register = useRegisterMovement();
   const { renew: renewKey } = useRegisterKey(REGISTER_MOVEMENT_PATH);
@@ -687,8 +688,11 @@ function MovementForm() {
   const confirmable = changesOwner || (kind === "adjustment" && direction === "decrease");
   const ownerId = ownerIdOf(owner) || null;
   const destinationOwnerId = changesOwner ? ownerIdOf(values.destinationOwner ?? COMPANY_OWNER) : null;
+  const toCovered =
+    covered !== null && (changesOwner || sale) && values.destinationOwner === covered.owner;
+  const receivingHarvest = correction ? (values.destinationHarvest ?? null) : harvest;
   const destinationBalances = useOwnerBalances(productId, values.destinationOwner ?? null, {
-    enabled: changesOwner && stock.canSeeBalances && product !== undefined,
+    enabled: (changesOwner || toCovered) && stock.canSeeBalances && product !== undefined,
   });
   const ownerNameInBalances = namedOwner(stock.balances);
   const destinationNameInBalances = namedOwner(destinationBalances.data?.data);
@@ -773,10 +777,16 @@ function MovementForm() {
 
   const takesIn = kind === "entry" || (kind === "adjustment" && direction === "increase");
   const receiving = changesOwner
-    ? destinationOwnerId &&
-      balanceIn(destinationBalances.data?.data, harvestIdOf(values.destinationHarvest ?? null))
+    ? destinationOwnerId && balanceIn(destinationBalances.data?.data, harvestIdOf(receivingHarvest))
     : takesIn && ownerId && balanceIn(stock.balances, harvestIdOf(harvest));
   const coversDebt = !isOwner && Boolean(receiving && receiving.quantity < 0);
+  const noLongerNegative =
+    toCovered &&
+    receivingHarvest === covered?.harvest &&
+    destinationBalances.data !== undefined &&
+    (balanceIn(destinationBalances.data.data, harvestIdOf(receivingHarvest))?.quantity ?? 0) >= 0 &&
+    !register.isPending &&
+    !register.isSuccess;
 
   const blockers = [
     ...(coversDebt ? [PARTNER_DEBT_OWNER_ONLY] : []),
@@ -785,9 +795,17 @@ function MovementForm() {
     ...((sale || free) && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
   ];
 
+  const fillCoveredQuantity = (receives: boolean) => {
+    if (!covered) return;
+    const current = form.getValues("quantity");
+    if (current !== null && current !== covered.quantity) return;
+    form.setValue("quantity", receives ? covered.quantity : null);
+  };
+
   const chooseKind = (next: string) => {
     const chosen = MANUAL_KINDS.find((each) => each === next);
     if (!chosen) return;
+    fillCoveredQuantity(false);
     form.setValue("transferType", null);
     form.setValue("direction", null);
     form.setValue("destinationCompany", null);
@@ -801,6 +819,7 @@ function MovementForm() {
   const chooseTransferType = (next: string) => {
     const oneHarvest = next === "sale" || next === "free";
     const target = next === "correction" || (oneHarvest && covered?.owner !== COMPANY_OWNER) ? covered : null;
+    fillCoveredQuantity(target !== null);
     const destinationHarvest = next === "correction" ? (target?.harvest ?? null) : null;
     form.setValue("destinationCompany", null);
     form.setValue("destinationProduct", null);
@@ -816,6 +835,8 @@ function MovementForm() {
   };
 
   const chooseProduct = () => {
+    fillCoveredQuantity(false);
+    if (toCovered) form.setValue("destinationOwner", null);
     if (covered && correction) form.setValue("destinationHarvest", null);
     setCovered(null);
     form.setValue("destinationProduct", null);
@@ -1567,6 +1588,12 @@ function MovementForm() {
           {earlierRecordActions}
           {missingAlert}
           {blockingNotice}
+          {noLongerNegative ? (
+            <Alert variant="warning" role="status">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription>{NO_LONGER_NEGATIVE}</AlertDescription>
+            </Alert>
+          ) : null}
           {destinationFields}
           {reasonField}
           {details}

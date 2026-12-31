@@ -115,8 +115,10 @@ The API now sends negative owners and `owing_total`; `house_total` and `third_pa
 - **What comes filled.** The form opens on "Tipo", as every transfer does, and the balance goes to the side the type gives it:
   - "Correção de dono ou safra": the owner and the harvest of "Para". "De" is empty: the clerk chooses another producer or "Estoque da companhia" (ADR 0013).
   - "Venda" and "Transferência sem cobrança": the partner of "Para" and the one "Safra" of both sides. The company is never the buyer, so its own balance fills nothing.
-  - "Para outra companhia": nothing.
-- Another product, or "Registrar e adicionar outro", forgets the balance.
+  - "Para outra companhia", or another kind of movement: nothing.
+  - The quantity comes only with a type that receives the balance. The others leave it empty, because they would move the grain the wrong way.
+- Choosing a product, or "Registrar e adicionar outro", forgets the whole balance: the quantity, the harvest and the owner in "Para". A quantity or a partner the person put in its place stays.
+- **Covered meanwhile.** Going back, reloading or an old list would cover the balance twice. In "Para onde", while "Para" is still that owner and harvest and the balance is zero or above, an `Alert` `warning` says "O saldo de quem recebe já não está negativo. Confira antes de registrar." It never blocks, and needs `stock_balance:read`.
 - A `destino`, `produto` or `safra` that is not found clears the field (as `dono` does today). No new transfer purpose is created.
 - Whoever isn't the owner of the company covers a partner's balance only with "Venda": for the other types the form shows "Só o dono pode lançar entrada em saldo negativo de parceiro. …" (AC-14a of `inventory-reality.md`).
 

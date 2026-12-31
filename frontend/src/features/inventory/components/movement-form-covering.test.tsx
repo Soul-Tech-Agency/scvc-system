@@ -2,19 +2,26 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aHarvest, aPartner, aProduct, aStockBalance } from "@/test/factories";
-import { resetNavigation } from "@/test/navigation";
+import type { StockBalance } from "@/lib/records/stock-balances";
+import { aCompany, aHarvest, aPartner, aProduct, aStockBalance } from "@/test/factories";
+import { resetNavigation, router } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
 
 import { renderPage } from "../test/helpers";
 import {
+  chooseKind,
   chooseProduct,
   continueStep,
+  diesel,
+  dieselBalance,
   freezeClock,
+  grainBalances,
   joao,
   newHarvest,
   oldHarvest,
   quantityBox,
   serveMovementForm,
+  sister,
   soja,
   stepHeading,
   type FormHarness,
@@ -29,7 +36,30 @@ configure({ asyncUtilTimeout: 8_000 });
 const PRODUCT_STEP = "Produto e quantidade";
 const DESTINATION_STEP = "Para onde";
 const CORRECTION = "Correção de dono ou safra";
+const FREE = "Transferência sem cobrança";
+const NO_LONGER_NEGATIVE = "O saldo de quem recebe já não está negativo. Confira antes de registrar.";
 const maria = aPartner({ id: "pm", name: "Maria de Souza" });
+const milho = aProduct({ id: "p2", name: "Milho", subcategory: "corn" });
+const milhoHarvest = aHarvest({ ...newHarvest, id: "h3", name: "Milho 2026", crop: "corn" });
+const milhoBalance = aStockBalance({ product_id: "p2", harvest_id: "h3", harvest_name: "Milho 2026" });
+
+const missingIn = (harvest_id: string) =>
+  aStockBalance({
+    product_id: "p1",
+    owner_id: "pj",
+    owner_name: joao.name,
+    harvest_id,
+    quantity: -1_800_000,
+    negative: true,
+  });
+
+let ofJoao: StockBalance[];
+
+function balances(query: URLSearchParams): StockBalance[] {
+  if (query.get("product_id") === "p2") return [milhoBalance];
+  if (query.get("owner_id") === "pj") return ofJoao;
+  return query.get("product_id") === "d1" ? [dieselBalance] : grainBalances;
+}
 
 function missingOfJoao(harvest: "h1" | "h2") {
   return `?tipo=transfer&produto=p1&destino=pj&safra=${harvest}&quantidade=1800000`;
@@ -51,6 +81,11 @@ async function takeFrom(owner: string | RegExp) {
   await userEvent.click(await screen.findByRole("option", { name: owner }));
 }
 
+async function backToKind() {
+  await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+  await stepHeading("Tipo");
+}
+
 async function register() {
   await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
   await waitFor(() => expect(harness.sent).toHaveLength(1));
@@ -59,7 +94,14 @@ async function register() {
 describe("MovementFormPage opened to cover a balance below zero", () => {
   beforeEach(() => {
     resetNavigation();
-    harness = serveMovementForm({ partners: [joao, maria] });
+    ofJoao = [missingIn("h1"), missingIn("h2")];
+    harness = serveMovementForm({
+      products: [diesel, soja, milho],
+      harvests: [newHarvest, oldHarvest, milhoHarvest],
+      partners: [joao, maria],
+      companies: [aCompany(), sister],
+      balances,
+    });
     freezeClock();
   });
 
@@ -79,6 +121,8 @@ describe("MovementFormPage opened to cover a balance below zero", () => {
     await continueStep(DESTINATION_STEP);
     await waitFor(() => expect(picker("Para", "Dono")).toHaveTextContent("João da Silva"));
     expect(picker("Para", "Safra")).toHaveTextContent("Soja 2025/26");
+    expect(screen.queryByText(NO_LONGER_NEGATIVE)).not.toBeInTheDocument();
+    ofJoao = [];
     await register();
 
     expect(harness.sent[0]).toEqual({
@@ -89,6 +133,35 @@ describe("MovementFormPage opened to cover a balance below zero", () => {
         { product_id: "p1", owner_id: "pj", harvest_id: "h1", quantity: 1_800_000 },
       ],
     });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/estoque/movimentos"));
+    expect(screen.queryByText(NO_LONGER_NEGATIVE)).not.toBeInTheDocument();
+  });
+
+  it.each([CORRECTION, "Venda"])("warns in %s that the balance was covered meanwhile", async (type) => {
+    ofJoao = [missingIn("h2")];
+    renderPage(<MovementFormPage />, { searchParams: missingOfJoao("h1") });
+
+    await chooseTransfer(type);
+    if (type === CORRECTION) await takeFrom("Estoque da companhia");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    await continueStep(DESTINATION_STEP);
+    expect(await screen.findByText(NO_LONGER_NEGATIVE)).toBeInTheDocument();
+
+    await userEvent.click(picker("Para", "Dono"));
+    await userEvent.click(await screen.findByRole("option", { name: /Maria de Souza/ }));
+    await waitFor(() => expect(screen.queryByText(NO_LONGER_NEGATIVE)).not.toBeInTheDocument());
+  });
+
+  it("tells who isn't the owner, before sending, that only a sale covers a partner's balance", async () => {
+    renderPage(<MovementFormPage />, {
+      searchParams: missingOfJoao("h1"),
+      membership: restrictedTo("movement:create", "product:read", "harvest:read", "partner:read", "stock_balance:read"),
+    });
+
+    await userEvent.click(await screen.findByRole("radio", { name: FREE }));
+    expect(await screen.findByText(/^Só o dono pode lançar entrada em saldo negativo de parceiro\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Venda" }));
+    await waitFor(() => expect(screen.queryByText(/^Só o dono pode lançar/)).not.toBeInTheDocument());
   });
 
   it("sells from the company's stock in the harvest of that balance", async () => {
@@ -117,6 +190,8 @@ describe("MovementFormPage opened to cover a balance below zero", () => {
     const { unmount } = renderPage(<MovementFormPage />, { searchParams: missingOfCompany });
     await chooseTransfer("Venda");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    expect(quantityBox()).toHaveValue("");
+    await userEvent.type(quantityBox(), "10");
     await continueStep(DESTINATION_STEP);
     expect(picker("Para", "Dono")).toHaveTextContent("Escolha o parceiro");
     unmount();
@@ -139,24 +214,52 @@ describe("MovementFormPage opened to cover a balance below zero", () => {
     });
   });
 
-  it("leaves that balance's harvest behind when the product changes", async () => {
-    const milho = aProduct({ id: "p2", name: "Milho", subcategory: "corn" });
-    const milhoHarvest = aHarvest({ ...newHarvest, id: "h3", name: "Milho 2026", crop: "corn" });
-    harness = serveMovementForm({
-      products: [soja, milho],
-      harvests: [newHarvest, oldHarvest, milhoHarvest],
-      partners: [joao, maria],
-      balances: () => [aStockBalance({ product_id: "p2", harvest_id: "h3", harvest_name: "Milho 2026" })],
-    });
+  it.each([CORRECTION, FREE, "Venda"])("leaves the whole balance behind when the product changes in %s", async (type) => {
     renderPage(<MovementFormPage />, { searchParams: missingOfJoao("h1") });
 
-    await chooseTransfer(CORRECTION);
+    await chooseTransfer(type);
+    expect(quantityBox()).toHaveValue("1800");
     await chooseProduct(/^Milho/);
-    await takeFrom(/Maria de Souza/);
-    await waitFor(() => expect(picker("De", "Safra")).toHaveTextContent("Milho 2026"));
+    expect(quantityBox()).toHaveValue("");
+    if (type !== "Venda") await takeFrom(/Maria de Souza/);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Milho 2026"));
+    await userEvent.type(quantityBox(), "10");
     await continueStep(DESTINATION_STEP);
 
-    await waitFor(() => expect(picker("Para", "Safra")).toHaveTextContent("Milho 2026"));
+    expect(picker("Para", "Dono")).toHaveTextContent("Escolha o parceiro");
+    if (type === CORRECTION) {
+      await waitFor(() => expect(picker("Para", "Safra")).toHaveTextContent("Milho 2026"));
+    }
+  });
+
+  it("fills the quantity only in the types that receive that balance", async () => {
+    renderPage(<MovementFormPage />, { searchParams: missingOfJoao("h1") });
+
+    await chooseTransfer("Venda");
+    expect(quantityBox()).toHaveValue("1800");
+    await backToKind();
+    await chooseTransfer("Para outra companhia");
+    expect(quantityBox()).toHaveValue("");
+    await backToKind();
+    await chooseTransfer(CORRECTION);
+    expect(quantityBox()).toHaveValue("1800");
+    await backToKind();
+    await chooseKind("Saída");
+    await continueStep(PRODUCT_STEP);
+    expect(quantityBox()).toHaveValue("");
+  });
+
+  it("keeps a quantity typed by hand, whatever the type and the product", async () => {
+    renderPage(<MovementFormPage />, { searchParams: missingOfJoao("h1") });
+
+    await chooseTransfer("Venda");
+    await userEvent.clear(quantityBox());
+    await userEvent.type(quantityBox(), "950");
+    await backToKind();
+    await chooseTransfer("Para outra companhia");
+    expect(quantityBox()).toHaveValue("950");
+    await chooseProduct(/^Milho/);
+    expect(quantityBox()).toHaveValue("950");
   });
 
   it("fills nothing of the first transfer in another one", async () => {

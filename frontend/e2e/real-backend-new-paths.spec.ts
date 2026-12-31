@@ -275,3 +275,57 @@ test("unticks only the permission that a key was refused, and saving again works
   await expect.poll(async () => (await keys()).length).toBe(1);
   await member.page.context().close();
 });
+
+test("covers a producer's missing grain from the menu of Saldos, and warns who opens the same address again", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "cobrirsaldo");
+  const soy = await grain(world);
+  const line = { product_id: soy.productId, harvest_id: soy.harvestId };
+  const producer = await newPartner(world, "Produtor E2E", "producer");
+  await api(world, "post", "/movements", { kind: "entry", lines: [{ ...line, quantity: sacks(1000) }] });
+  await api(world, "post", "/movements", {
+    kind: "exit",
+    confirm_negative_balance: true,
+    lines: [{ ...line, owner_id: producer.id, quantity: sacks(50) }],
+  });
+  const row = page.getByRole("row").filter({ hasText: "Produtor E2E" });
+  const covered = page.getByText("O saldo de quem recebe já não está negativo. Confira antes de registrar.");
+  const fill = async () => {
+    const next = page.getByRole("button", { name: "Continuar", exact: true });
+    const picker = (side: "De" | "Para", name: "Dono" | "Safra") =>
+      page.getByRole("group", { name: side, exact: true }).getByRole("combobox", { name, exact: true });
+    await page.getByRole("radio", { name: "Correção de dono ou safra" }).check();
+    await next.click();
+    await expect(page.getByRole("textbox", { name: "Quantidade" })).toHaveValue("3000");
+    await picker("De", "Dono").click();
+    await page.getByRole("option", { name: "Estoque da companhia" }).click();
+    await expect(picker("De", "Safra")).toContainText("Safra E2E");
+    await next.click();
+    await expect(picker("Para", "Dono")).toContainText("Produtor E2E");
+    await expect(picker("Para", "Safra")).toContainText("Safra E2E");
+  };
+
+  await open(page, "/estoque/saldos?safra=todas");
+  await expect(row).toContainText("Saldo negativo");
+  await page.getByRole("button", { name: "Ações de Soja E2E, Produtor E2E, Safra E2E" }).click();
+  await page.getByRole("menuitem", { name: "Registrar transferência" }).click();
+  await expect(page).toHaveURL(/\/estoque\/movimentos\/novo\?/);
+  const address = page.url();
+  await fill();
+  await checkAccessible(page);
+  await picture(page, "g12-04-cobrir-saldo-negativo");
+  await expect(covered).toHaveCount(0);
+  await page.getByRole("button", { name: "Registrar transferência", exact: true }).click();
+  await expect(page).toHaveURL(/\/estoque\/movimentos$/);
+
+  await open(page, "/estoque/saldos?safra=todas&zerados=true");
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText("Saldo negativo");
+
+  await open(page, address);
+  await fill();
+  await expect(covered).toBeVisible();
+  await checkAccessible(page);
+});
