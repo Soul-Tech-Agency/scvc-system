@@ -3,12 +3,13 @@ import { server } from "@/test/msw/server";
 
 import type {
   AdvanceReversal,
+  BillAdvance,
   ContractAdvance,
   ContractAdvanceMove,
   ContractAdvances,
   LinkableTransaction,
 } from "../api/contract-advances";
-import { TITLE_ID } from "./factories";
+import { CONTRACT_ID, TITLE_ID, aTitle, anInstallment } from "./factories";
 
 export const ADVANCE_ID = "01960000-0000-7000-8000-0000000000ad";
 
@@ -87,4 +88,31 @@ export function serveLinkable(read: (query: URLSearchParams) => LinkableTransact
     }),
   );
   return asked;
+}
+
+export function aBillAdvance(overrides: Partial<BillAdvance> = {}): BillAdvance {
+  return {
+    contract_id: CONTRACT_ID,
+    contract_number: "012/2027",
+    balance: 2_000_000,
+    available: 2_000_000,
+    tax_withheld: 0,
+    items: [{ paid_on: "2027-02-05", balance: 2_000_000 }],
+    ...overrides,
+  };
+}
+
+export function aLoadBill(overrides: Parameters<typeof aTitle>[0] = {}) {
+  return aTitle({
+    description: "Compra de Soja em 10/02/2027",
+    partner_name: "João",
+    origin: "purchase",
+    origin_id: "01960000-0000-7000-8000-000000000201",
+    origin_status: "priced",
+    amount: 4_800_000,
+    open_amount: 4_800_000,
+    installments: [anInstallment({ due_on: "2027-03-10", amount: 4_800_000, open: 4_800_000 })],
+    contract_advance: aBillAdvance(),
+    ...overrides,
+  });
 }

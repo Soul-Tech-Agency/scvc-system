@@ -99,6 +99,10 @@ When a credit card receives (AC-27), the value is a credit in the bill of the da
 
 COR K6 (user, 2026-12-29). On a broker's payable, with `commission:read` and not paying with another company's account, "Comissões pagas (opcional)" lists the brokerage's commissions with something open, oldest first: "Comissão de {data} · falta {valor}", each with a checkbox; marked, a field for the amount paid of it, filled with what is open. "Sem marcar nenhuma, o pagamento vale para as mais antigas." With one marked, "Valor pago" is their sum and read only.
 
+### A bill with an advance to deduct
+
+`contract-advances.md`, section 6 (AC-21): on a load's bill whose contract has a balance, a warning under the title, "Este contrato tem {saldo} de adiantamento para abater.", with "Abater adiantamento", which closes this dialog and opens that one. It blocks nothing and never takes the first focus. While `CONTRACT_ADVANCES_OFFERED` is off, nothing is read or shown.
+
 ## Actions
 
 | Action | What it does | Call |

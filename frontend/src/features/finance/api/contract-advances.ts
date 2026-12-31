@@ -1,11 +1,13 @@
 import { useInfiniteQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { isApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { contractKeys, linkableTransactionKeys } from "./keys";
+import { refreshAfterNotCharged } from "./not-charged";
 import { refreshAfterMoney } from "./transactions";
 
 export type ContractAdvances = components["schemas"]["ContractAdvancesData"];
@@ -16,9 +18,12 @@ export type SavedContractAdvance = components["schemas"]["SavedContractAdvanceDa
 export type RegisterContractAdvanceBody = components["schemas"]["RegisterContractAdvanceBody"];
 export type LinkContractAdvanceBody = components["schemas"]["LinkContractAdvanceBody"];
 export type LinkableTransaction = components["schemas"]["LinkableTransactionData"];
+export type BillAdvance = components["schemas"]["TitleContractAdvanceData"];
+export type DeductContractAdvanceBody = components["schemas"]["DeductContractAdvanceBody"];
 
 export const REGISTER_ADVANCE_PATH = "/contracts/{id}/advances";
 export const LINK_ADVANCE_PATH = "/contracts/{id}/advances/link";
+export const DEDUCT_ADVANCE_PATH = "/titles/{id}/advance-deductions";
 
 export async function registerContractAdvance(
   contractId: string,
@@ -46,6 +51,21 @@ export async function linkContractAdvance(
     headers: companyHeaders(companyId),
   });
   return { advance: dataOf(result).data, alreadySaved: result.response.status === 200 };
+}
+
+export async function deductContractAdvance(
+  titleId: string,
+  body: DeductContractAdvanceBody,
+  key: string,
+  companyId?: string,
+): Promise<{ alreadySaved: boolean }> {
+  const result = await api.POST(DEDUCT_ADVANCE_PATH, {
+    params: { path: { id: titleId }, header: { "Idempotency-Key": key } },
+    body,
+    headers: companyHeaders(companyId),
+  });
+  dataOf(result);
+  return { alreadySaved: result.response.status === 200 };
 }
 
 export async function reverseContractAdvance({
@@ -120,6 +140,31 @@ export function useLinkContractAdvance() {
     onSuccess: () => refreshAdvances(queryClient),
     onError: (error) => {
       if (mayHaveBeenSaved(error)) void refreshAdvances(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
+  });
+}
+
+export function useDeductContractAdvance() {
+  const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(DEDUCT_ADVANCE_PATH);
+  return useMutation({
+    mutationFn: ({
+      titleId,
+      openCompanyId,
+      answerLost,
+      ...body
+    }: DeductContractAdvanceBody & { titleId: string; openCompanyId?: string; answerLost?: boolean }) => {
+      const { companyId, send } = keyOf(titleId, openCompanyId);
+      return send(async (key) =>
+        refuseUnexpectedRepeat(await deductContractAdvance(titleId, body, key, companyId), answerLost),
+      );
+    },
+    onSuccess: () => refreshAfterNotCharged(queryClient),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error) || (isApiError(error) && error.code === "conflict")) {
+        void refreshAfterNotCharged(queryClient);
+      }
       return refreshPermissionsOnForbidden(queryClient, error);
     },
   });

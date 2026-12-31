@@ -6,11 +6,11 @@ Feature: `docs/product/features/contract-advances.md` (its 2026-12-30 decisions 
 
 **Base copy and staleness.** Checked against the `r-compra` copy of the design docs and `features/finance`. Newer working copies (`socio-safra/w`) already have the "Comprovante da devolução", the "Deixar como crédito do cliente" choice and the customer credit notice on the conta, which `r-compra` lacks. The close dialog in both copies still says "O contrato fecha sem cobrar essa diferença", although `title.md` already names the origin `contract_shortfall`. The sócio's position may also have changed (SOC-12 moved it to `/parceiros/{partner_id}/posicao`; "Pago em nome do sócio" was removed from the conta). `frontend-dev` checks `main` before building.
 
-**API names of slices 5 and later are proposals**; those of slices 1 to 4 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
+**API names of slices 7 and later are proposals**; those of slices 1 to 6 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
 
-**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal), with one part waiting for the API: the strip of section 9. The wireframes show the buttons of every slice; only those of a built slice are drawn.
+**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal), with one part waiting for the API: the strip of section 9; **and the first part of slice 6** (section 5, except the contract block's button, and section 6, except the contract's loads, "Desfazer" in its block, and the undo of a load). The wireframes show the buttons of every slice; only those of a built slice are drawn.
 
-**Switch:** "Registrar adiantamento" and "Ligar lançamento que já existe" are offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar" or "Desligar do contrato", which the server accepts either way.
+**Switch:** "Registrar adiantamento", "Ligar lançamento que já existe" and everything of "Abater adiantamento" (the dialog, its buttons, the notice, the warning in "Dar baixa") are offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar" or "Desligar do contrato", which the server accepts either way; a deduction that exists keeps its row and its "Desfazer abatimento".
 
 ## Slices
 
@@ -203,9 +203,9 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 
 ## 5. Abater adiantamento (slices 6 and 9)
 
-One `Dialog` `sm:max-w-md`, used everywhere.
+One `Dialog`, used everywhere (`deduct-advance-dialog.tsx`). It reads `GET /titles/{id}` each time it opens: `contract_advance` is the proposal (`balance`, `available`, `tax_withheld`, and `items`, the oldest first) and `open_amount` what is missing.
 
-**Opens by itself**, once, only for the person who just created the bill on screen: after "Registrar compra" (on the purchase page, when the bill appears), after "Definir preço" or "Definir comprador e preço", and after "Registrar fixação" (slice 9). It needs `settlement:create`, `contract:read`, `title:read`. A price from the lousa, a job, the assistant or a key opens nothing: the buttons wait (AC-20). A load split across contracts asks once per bill with balance, one after the other, the contract in the description. Closing it leaves everything right.
+**Opens by itself**, once, only for the person who just created the bill on screen: after "Registrar compra" (on the purchase page, when the bill appears), after "Definir preço" or "Definir comprador e preço", and after "Registrar fixação" (slice 9). It needs `settlement:create`, `contract:read`, `title:read`. The purchases and sales lists ask too, after their "Definir preço"; "Dividir entre contratos" asks on the sale's page. A purchase whose bill the stock still has to allow waits for it on the page (`lib/advance-offers.ts`). A price from the lousa, a job, the assistant or a key opens nothing: the buttons wait (AC-20). A load split across contracts asks once per bill with balance, one after the other, the contract in the description. Closing it leaves everything right.
 
 **Opens by button** "Abater adiantamento": contract block, bill page, purchase and sale pages ("No financeiro"), and the warning in "Dar baixa".
 
@@ -230,11 +230,11 @@ One `Dialog` `sm:max-w-md`, used everywhere.
 
 - The question line is `role="status"` and follows the typed amount. Sale: "a receber". When nothing is left: "Abater R$ 39.000,00 do adiantamento? A conta fica quitada." With balance left over, a second line "Sobram R$ 21.000,00 de adiantamento."
 - Purchase with withheld tax: under "Falta pagar", "Já sem o imposto retido. O imposto não muda."
-- The person never picks which advance: oldest first (AC-17). With more than one used, a line "Sai do adiantamento de 05/02 (R$ 20.000,00) e de 10/02 (R$ 10.000,00)." (from the proposal; recalculated by `GET /titles/{id}/advance-proposal?amount=`).
+- The person never picks which advance: oldest first (AC-17). With more than one used, a line "Sai do adiantamento de 05/02/2027 (R$ 20.000,00) e de 10/02/2027 (R$ 10.000,00)." (worked out from `items` for the typed amount).
 - No date field: it is today.
 - No bank account and no comprovante.
 - Initial focus on "Valor a abater"; Enter submits "Abater". "Agora não", Esc and X store nothing.
-- `POST /titles/{id}/advance-deductions` `{ amount, version }` with `Idempotency-Key`. Pending "Abatendo…". Success: toast "Abatido do adiantamento."
+- `POST /titles/{id}/advance-deductions` `{ amount, version }` with `Idempotency-Key`. After a lost answer the same dialog sends the same amount, version and key, so nothing is deducted twice; opened again, it reads the bill again and the usual "Registrar outro" question answers an earlier send. Pending "Abatendo…". Success: toast "Abatido do adiantamento."
 
 | State | What the person sees |
 |---|---|
@@ -249,15 +249,15 @@ One `Dialog` `sm:max-w-md`, used everywhere.
 
 **Conta page (`title.md`)**
 
-- "A conta": row "Abatido do adiantamento: R$ 20.000,00" (only above 0), between "Pago" and "Em aberto", with a link "Ver o contrato".
+- "A conta": row "Abatido do adiantamento: R$ 20.000,00" (`advance_amount`, only above 0), between "Pago" and "Em aberto"; "Pago" leaves it out. "Ver o contrato" beside it only while the bill still has something to deduct: the answer names the contract only then.
 - Header: `outline` "Abater adiantamento" after "Dar baixa" (which stays primary).
 - With a balance and the bill open, an `Alert` info (same place and form as the customer credit notice): "Este contrato tem R$ 20.000,00 de adiantamento para abater."
-- "Baixas": one row per deduction, shaped like the barter's compensation: in "Conta", "Abatido do adiantamento de 05/02/2027"; no "Corrigir", no "Comprovante" line; action "Desfazer abatimento". Listas and reports use the label "Abatido do adiantamento".
+- "Baixas": one row per deduction, shaped like the barter's compensation: in "Conta", "Abatido do adiantamento" (no date: one deduction can come from several advances); no "Corrigir", no "Comprovante" line; action "Desfazer abatimento". Listas and reports use the label "Abatido do adiantamento".
 - "Não cobrar" and encontro de contas offer at most the open amount (API; AC-42). An advance never appears in the encontro dialog.
 
-**Desfazer abatimento** (also "Desfazer" in the contract block): `ConfirmDialog`, required reason "Motivo" (the offset reversal's rule and message). Title "Desfazer o abatimento de R$ 20.000,00?", text "A conta volta a ficar em aberto nesse valor e o saldo do adiantamento volta. O banco não muda." Confirm "Desfazer abatimento"; `POST /offsets/{id}/reverse` (existing). Success "Abatimento desfeito." Deduction dated in a closed month: the API's `period_closed` message and the line "Só o dono pode reabrir o mês." (AC-37).
+**Desfazer abatimento** (also "Desfazer" in the contract block): `ConfirmDialog`, required reason "Motivo" (the offset reversal's rule and message). Title "Desfazer o abatimento de R$ 20.000,00?", text "A conta volta a ficar em aberto nesse valor e o saldo do adiantamento volta. O banco não muda." Confirm "Desfazer abatimento"; `POST /offsets/{id}/reverse` with `title_id` and the bill's `version`, read at that moment. Already undone (404): "Esse abatimento já foi desfeito.". Success "Abatimento desfeito." Deduction dated in a closed month: the API's `period_closed` message and the line "Só o dono pode reabrir o mês." (AC-37).
 
-**"Dar baixa" (`settlement-dialog.md`)**: with a balance that fits this bill, an `Alert` warning under the title: "Este contrato tem R$ 20.000,00 de adiantamento para abater." and the `outline` button "Abater adiantamento", which closes this dialog and opens section 5. It never blocks "Dar baixa" (AC-21) and does not take the first focus.
+**"Dar baixa" (`settlement-dialog.md`)**: with a balance that fits this bill, an `Alert` warning under the title: "Este contrato tem R$ 20.000,00 de adiantamento para abater." and the `outline` button "Abater adiantamento", which closes this dialog and opens section 5. It never blocks "Dar baixa" (AC-21) and does not take the first focus. The dialog reads the bill for it only for a load's bill (`purchase`, `sale`, `sale_allocation`) and only with the switch on.
 
 **Loads on the contract (AC-11).** The "Entregas" table (purchase contract a fixar: "Fixações") gains, with `title:read`, "Valor da conta", "Abatido", "Pago" (sale: "Recebido") and "Em aberto", all right-aligned; "Valor" of the load stays. Below 1280 px each row is a block with these as pairs. A load with no bill shows "Sem conta ainda". A row with something to deduct has "Abater adiantamento" (name "Abater adiantamento da carga de 10/02/2027"). On a sale contract a fixar the bills belong to fixations: the same columns go on "Fixações" (slice 9), not on the loads. API: `bill_amount`, `bill_advance_deducted`, `bill_paid`, `bill_open`, `title_id` per row.
 

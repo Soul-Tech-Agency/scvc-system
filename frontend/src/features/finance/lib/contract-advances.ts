@@ -1,10 +1,16 @@
 import type { components } from "@/lib/api/schema";
 import { formatCount, formatDate, formatMoney } from "@/lib/formatters";
 
-import type { AdvanceReversal, ContractAdvance, LinkableTransaction } from "../api/contract-advances";
+import type {
+  AdvanceReversal,
+  BillAdvance,
+  ContractAdvance,
+  LinkableTransaction,
+} from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
 import type { Transaction } from "../api/transactions";
 import { kindOfContract, type ContractKind } from "./contracts";
+import type { TitleKind } from "./labels";
 import { memberName } from "./not-charged-texts";
 
 export const CONTRACT_ADVANCES_OFFERED: boolean = false;
@@ -52,6 +58,31 @@ export const ADVANCE_TEXTS = {
   unlinking: "Desligando…",
   unlinked: "Lançamento desligado do contrato.",
   alreadyUnlinked: "Esse lançamento já foi desligado do contrato.",
+  deduct: "Abater adiantamento",
+  deductConfirm: "Abater",
+  deducting: "Abatendo…",
+  deductDone: "Abatido do adiantamento.",
+  notNow: "Agora não",
+  deductOf: "Adiantamento do contrato",
+  deductBalance: "Saldo do adiantamento",
+  deductAmount: "Valor a abater",
+  taxAside: "Já sem o imposto retido. O imposto não muda.",
+  nothingToDeduct: "Não há o que abater: o saldo ou a conta mudou.",
+  deductLoadError: "Não foi possível carregar o adiantamento.",
+  deductConflict: "O saldo ou a conta mudou: outra pessoa mexeu agora. Nada foi abatido. Atualize e confira.",
+  deductedOnBill: "Abatido do adiantamento",
+  undoDeduction: "Desfazer abatimento",
+  undoingDeduction: "Desfazendo…",
+  undoDeductionText:
+    "A conta volta a ficar em aberto nesse valor e o saldo do adiantamento volta. O banco não muda.",
+  deductionUndone: "Abatimento desfeito.",
+  alreadyUndone: "Esse abatimento já foi desfeito.",
+  onlyOwnerReopens: "Só o dono pode reabrir o mês.",
+};
+
+export const OWED_ON_BILL_TEXTS: Readonly<Record<TitleKind, { label: string; left: string }>> = {
+  payable: { label: "Falta pagar nesta conta", left: "a pagar" },
+  receivable: { label: "Falta receber nesta conta", left: "a receber" },
 };
 
 export const UNLINK_REASON = {
@@ -177,4 +208,40 @@ export function entryAdvanceHint({ linked }: EntryAdvance): string {
   return linked
     ? "Este lançamento é de um adiantamento. Desligue o lançamento do contrato antes."
     : "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato.";
+}
+
+export function advanceToDeductText({ balance }: Pick<BillAdvance, "balance">): string {
+  return `Este contrato tem ${formatMoney(balance)} de adiantamento para abater.`;
+}
+
+export function billOfAdvanceText(description: string, advance: BillAdvance | null | undefined): string {
+  return advance?.contract_number ? `${description} · contrato ${advance.contract_number}` : description;
+}
+
+export function deductionText(
+  { balance, items }: Pick<BillAdvance, "balance" | "items">,
+  { amount, open, kind }: { amount: number; open: number; kind: TitleKind },
+): string {
+  const left = open - amount;
+  const spare = balance - amount;
+  let missing = amount;
+  const taken = items.flatMap((item) => {
+    const part = Math.min(missing, item.balance);
+    missing -= part;
+    return part > 0 ? [`de ${formatDate(item.paid_on)} (${formatMoney(part)})`] : [];
+  });
+  return [
+    `Abater ${formatMoney(amount)} do adiantamento?`,
+    left > 0 ? `Ficam ${formatMoney(left)} ${OWED_ON_BILL_TEXTS[kind].left}.` : "A conta fica quitada.",
+    spare > 0 ? `Sobram ${formatMoney(spare)} de adiantamento.` : "",
+    taken.length > 1
+      ? `Sai do adiantamento ${new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(taken)}.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function undoDeductionTitle(amount: number): string {
+  return `Desfazer o abatimento de ${formatMoney(amount)}?`;
 }

@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ChevronRight, CircleAlert } from "lucide-react";
+import { Building2, ChevronRight, CircleAlert, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useForm, useFormState, useWatch } from "react-hook-form";
 
@@ -63,6 +63,7 @@ import {
 import { titleQueryOptions, type Installment, type PaymentLoad, type Title } from "../api/titles";
 import { CARD_TEXTS, receivedOnCardText, reverseCreditText, reversePurchaseText } from "../lib/card-texts";
 import { paidWithOf, useSentPayment } from "../lib/use-paid-with";
+import { ADVANCE_TEXTS, advanceToDeductText } from "../lib/contract-advances";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import {
   ACCOUNTS_NO_PERMISSION,
@@ -76,6 +77,7 @@ import { isNotFound } from "../lib/page-errors";
 import { pendingReimbursementOf } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
 import { titleHref } from "../lib/paths";
+import { useCanDeductAdvance } from "../lib/use-can-deduct-advance";
 import { usePoliteText } from "../lib/use-polite-text";
 import { EXPLAINED_REVERSAL_REASON, REVERSAL_REASON } from "../lib/reversal-reason";
 import { REDO_TEXTS, keepProofsLabel, redoNotice, redoTitle } from "../lib/settlement-redo";
@@ -131,6 +133,7 @@ import { REVERSE_TEXTS, expenseCardReverseDescription, expenseReverseDescription
 import { AccountSelect } from "./account-select";
 import { CardPurchasePreview } from "./card-purchase-preview";
 import { CommissionPicker, markedPayments, type CommissionMarks } from "./commission-picker";
+import { DeductAdvanceDialog } from "./deduct-advance-dialog";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
 import { usePaymentLoad } from "./payment-load";
 
@@ -918,6 +921,8 @@ export function buyerNotPaidText(cents: number): string {
   return `O comprador ainda não pagou: ${formatMoney(cents)} em aberto nas vendas do contrato. A comissão pode ser paga mesmo assim.`;
 }
 
+const LOAD_ORIGINS: readonly string[] = ["purchase", "sale", "sale_allocation"];
+
 export function settlementDialogTitle(title: Pick<Title, "description">): string {
   return `Dar baixa em ${title.description}`;
 }
@@ -932,7 +937,17 @@ export function SettlementDialog({
   onSettled,
   onCloseAutoFocus,
 }: SettlementDialogProps) {
-  const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const openingDeduction = useRef(false);
+  const returnFocus = useReturnFocus((event) => {
+    if (openingDeduction.current) {
+      openingDeduction.current = false;
+      event.preventDefault();
+      return;
+    }
+    onCloseAutoFocus?.(event);
+  });
+  const canDeduct = useCanDeductAdvance();
+  const [deducting, setDeducting] = useState<string | null>(null);
   const register = useRegisterSettlement();
   const registerIntercompany = useRegisterIntercompanyPayment();
   const pending = register.isPending || registerIntercompany.isPending;
@@ -942,11 +957,13 @@ export function SettlementDialog({
   const sendingInParts = busy && isReleased("finance_document");
   if (failure && (!open || title?.id !== failure.titleId)) setFailure(null);
   const canAttach = useCan("settlement:create");
-  const brokerBill = useQuery({
+  const mayHaveAdvance = canDeduct && title !== null && LOAD_ORIGINS.includes(title.origin);
+  const bill = useQuery({
     ...titleQueryOptions(title?.id ?? "", companyId),
-    enabled: open && title?.origin === "brokerage",
+    enabled: open && (title?.origin === "brokerage" || mayHaveAdvance),
   });
-  const owedByBuyers = brokerBill.data?.contract_sales_open_amount ?? 0;
+  const owedByBuyers = bill.data?.contract_sales_open_amount ?? 0;
+  const advance = mayHaveAdvance ? bill.data?.contract_advance : null;
   const canShowReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
 
   const giveUp = () => {
@@ -966,6 +983,7 @@ export function SettlementDialog({
   };
 
   return (
+    <>
     <Dialog open={open && title !== null} onOpenChange={changeOpen}>
       <DialogContent
         className="grid-cols-[minmax(0,1fr)] sm:max-w-lg"
@@ -1005,6 +1023,27 @@ export function SettlementDialog({
                 <WarningNote>{buyerNotPaidText(owedByBuyers)}</WarningNote>
               </p>
             ) : null}
+            {advance && advance.available > 0 ? (
+              <Alert variant="warning" role="status">
+                <TriangleAlert aria-hidden="true" />
+                <AlertDescription className="flex flex-col items-start gap-3">
+                  <p>{advanceToDeductText(advance)}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="text-foreground"
+                    disabled={pending || busy}
+                    onClick={() => {
+                      openingDeduction.current = true;
+                      setDeducting(title.id);
+                      onOpenChange(false);
+                    }}
+                  >
+                    {ADVANCE_TEXTS.deduct}
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <SettlementForm
               key={`${title.id}-${installmentNumber ?? "next"}`}
               register={register}
@@ -1026,6 +1065,16 @@ export function SettlementDialog({
         ) : null}
       </DialogContent>
     </Dialog>
+    {canDeduct ? (
+      <DeductAdvanceDialog
+        titleId={deducting}
+        companyId={companyId}
+        onClose={() => setDeducting(null)}
+        onDeducted={onSettled}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+    ) : null}
+    </>
   );
 }
 
