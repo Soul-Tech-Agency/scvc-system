@@ -49,7 +49,11 @@ const hard = (text: string) => text.replaceAll("R$ ", "R$\u00a0");
 const asksAbout = (open: string) =>
   hard(`O salário de 12/2026 tem ${open} em aberto. Este pagamento é uma parte dele?`);
 
-function setup({ amount = 300_000, open = amount, installments = 1 } = {}) {
+function setup({
+  amount = 300_000,
+  open = amount,
+  installments = 1,
+}: { amount?: number; open?: number; installments?: number } = {}) {
   sessionStorage.clear();
   servePartners([aPartner({ id: EMPLOYEE_ID, name: "José da Silva", types: ["employee"] })]);
   serveCategories([aCategory({ name: "Salários" })]);

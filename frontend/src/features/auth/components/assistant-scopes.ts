@@ -46,7 +46,7 @@ export function fullAccessPoints({
           `Em ${joinNames(ownerFull)}, você é proprietário: o assistente também poderá fazer o que só o proprietário faz, exceto apagar de forma definitiva.`,
         ]
       : []),
-    "Isso inclui dados de funcionários e o ponto: os dados pessoais de funcionários, como documentos, CPF e batidas, serão enviados ao provedor de IA que você usa.",
+    "Dados de funcionários e o ponto ficam de fora: o assistente não lê nem altera, e nada deles é enviado ao provedor de IA.",
     "Nada é apagado de forma definitiva: o assistente nunca exclui para sempre, nem apaga a empresa nem purga um registro. Um registro removido fica registrado, mas não volta para as telas.",
     "Alguns tipos de registro, quando removidos, não poderão ser recuperados. O assistente avisa na prévia.",
     "Antes de cada alteração, o assistente mostra uma prévia do que vai mudar, e só grava depois da sua confirmação. Cada prévia mostra a empresa.",
@@ -70,7 +70,7 @@ export function notEnabledLine(company: { name: string; owner: boolean }): strin
 }
 
 export const FULL_ACCESS_OUT_OF_SCOPE =
-  "Fica de fora: apagar de forma definitiva, criar companhia, mudar seu contato de login, remover sua conta e enviar o certificado A1.";
+  "Fica de fora: funcionários e ponto, apagar de forma definitiva, criar companhia, mudar seu contato de login, remover sua conta e enviar o certificado A1.";
 
 export const READ_ONLY_REQUEST_NOTE = "Este pedido só pede consulta.";
 export const ALLOW_LABEL = "Permitir";
