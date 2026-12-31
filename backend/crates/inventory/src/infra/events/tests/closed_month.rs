@@ -247,6 +247,7 @@ async fn a_grain_purchase_accepted_before_its_month_closed_enters_once(pool: PgP
             harvest_id: None,
             quantity: 600,
             occurred_at: last_minute(),
+            fiscal_invoice_id: None,
         })
         .await;
 

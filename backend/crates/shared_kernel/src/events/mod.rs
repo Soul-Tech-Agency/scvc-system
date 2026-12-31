@@ -790,6 +790,7 @@ mod tests {
                 harvest_id: None,
                 quantity: 1,
                 occurred_at: now(),
+                fiscal_invoice_id: Some(id()),
             },
             "PurchaseRegistered",
             false,
@@ -801,6 +802,7 @@ mod tests {
                 "harvest_id",
                 "quantity",
                 "occurred_at",
+                "fiscal_invoice_id",
             ],
         );
         assert_event(

@@ -1165,6 +1165,7 @@ mod tests {
                 harvest_id: None,
                 quantity,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             };
             let bought = purchase(world.joao, 3_000);
             let too_much = PurchaseRegistered {
@@ -1213,6 +1214,7 @@ mod tests {
                 harvest_id: None,
                 quantity,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             }
         }
 
@@ -1460,6 +1462,7 @@ mod tests {
                     harvest_id: None,
                     quantity,
                     occurred_at: Utc::now(),
+                    fiscal_invoice_id: None,
                 })
                 .collect();
 
@@ -1584,6 +1587,7 @@ mod tests {
                 harvest_id: None,
                 quantity: 10,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             };
             let input = InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
@@ -1670,6 +1674,7 @@ mod tests {
                 harvest_id: None,
                 quantity: 10,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             };
 
             world.deliver(&purchase).await;

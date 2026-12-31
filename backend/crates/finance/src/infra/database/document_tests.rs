@@ -55,7 +55,7 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::FiscalNoteChanged;
 use shared_kernel::nfe::{
     AccessKey, ChainTrust, ContentDigest, Duplicatas, Environment, NfeData, NfeKind, NoteDirection,
-    Party, SignatureProblem, SignatureVerdict,
+    NoteItems, Party, SignatureProblem, SignatureVerdict,
 };
 use shared_kernel::storage::OriginalName;
 use shared_kernel::value_objects::Document as PersonDocument;
@@ -148,6 +148,8 @@ impl FakeNfe {
                 recipient: None,
                 total: 10_000,
                 duplicatas: Duplicatas::None,
+                nature: None,
+                items: NoteItems::None,
                 future_delivery: None,
                 protocol: None,
                 content_digest: digest,
