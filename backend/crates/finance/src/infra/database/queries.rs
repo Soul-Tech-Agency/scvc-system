@@ -25,6 +25,7 @@ use crate::application::queries::sale::{
 };
 use crate::application::queries::scheduled_salary::{SalaryPayment, ScheduledSalaryPayment};
 use crate::application::queries::settings::SettingsSummary;
+use crate::application::usecases::broker_debit::BROKER_DEBIT_ACTIVE;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 
@@ -753,6 +754,16 @@ pub async fn find_partner_open_items(
     company_id: Uuid,
     partner_id: Uuid,
 ) -> Result<PartnerOpenItems, RepositoryError> {
+    partner_open_items(pool, company_id, partner_id, BROKER_DEBIT_ACTIVE).await
+}
+
+/// With `debits`, one proposed to the broker and still to be decided is something open.
+pub(super) async fn partner_open_items(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_id: Uuid,
+    debits: bool,
+) -> Result<PartnerOpenItems, RepositoryError> {
     let (title, contract): (bool, bool) = sqlx::query_as(
         "SELECT
            EXISTS (SELECT 1 FROM finance.titles t
@@ -771,7 +782,17 @@ pub async fn find_partner_open_items(
                       WHERE b.company_id = $1 AND b.broker_id = $2
                         AND (k.status = 'pending'
                              OR (b.due_on IS NULL AND k.status IN ('earned', 'reverted')
-                                 AND k.value > 0))),
+                                 AND k.value > 0)))
+           OR ($3::boolean AND EXISTS (
+                SELECT 1 FROM finance.broker_debit_proposals p
+                WHERE p.company_id = $1 AND p.broker_id = $2
+                  AND (SELECT e.kind FROM finance.broker_debit_events e
+                       WHERE e.proposal_id = p.id AND e.company_id = p.company_id
+                       ORDER BY e.seq DESC LIMIT 1) IS DISTINCT FROM 'canceled'
+                  AND COALESCE((SELECT e.kind FROM finance.broker_debit_events e
+                                WHERE e.proposal_id = p.id AND e.company_id = p.company_id
+                                  AND e.kind IN ('confirmed', 'declined', 'reopened')
+                                ORDER BY e.seq DESC LIMIT 1), 'reopened') = 'reopened')),
            EXISTS (SELECT 1 FROM finance.contracts c
                    WHERE c.company_id = $1 AND c.closed_at IS NULL AND c.deleted_at IS NULL
                      AND (c.partner_id = $2
@@ -793,6 +814,7 @@ pub async fn find_partner_open_items(
     )
     .bind(company_id)
     .bind(partner_id)
+    .bind(debits)
     .fetch_one(pool)
     .await?;
     Ok(PartnerOpenItems { title, contract })

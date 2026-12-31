@@ -123,7 +123,7 @@ A payable (decided): title "Dívida perdoada pelo credor", the amount label "Val
 - "Fica em aberto" at R$ 0,00 reads "R$ 0,00 (a conta fica fechada)" (proposed) so the consequence is a sentence, not only a figure; above 0 it reads "R$ {x}" alone.
 - "Confirmar" (`destructive`; pending "Confirmando…") calls `POST /titles/{id}/not-charged` with the same body plus `preview_token`. On 201 the answer carries the conta with its `not_charged` lines: the page uses it and still reads the list again.
 - A large amount is shown exactly like a small one: no threshold, no second question (D-13).
-- With "Sim", the preview adds "Comissão do corretor": "Comissão estornada: {R$} · {corretor}", "A conta a pagar do corretor passa de {R$} para {R$}." and, when he was already paid, the `Alert` `warning` "O corretor já recebeu {R$} desta comissão. O sistema só registra a proposta de débito: nada é cobrado dele sozinho." With "Não", nothing is added.
+- With "Sim", the preview adds "Comissão do corretor": "Comissão estornada: {R$} · {corretor}", "A conta a pagar do corretor passa de {R$} para {R$}." and, when he was already paid, the `Alert` `warning` "O corretor já recebeu {R$} desta comissão. Ao confirmar, ele passa a dever esse valor: sai uma conta a receber que vence hoje." when the preview says `broker_debit_confirms`, and otherwise (the server has the debits off, or the broker was removed) "… O sistema só registra a proposta de débito: nada é cobrado dele sozinho." With "Não", nothing is added.
 - Errors: `patterns-not-charged.md` section 3 (409 `preview_stale` returns to the new preview in this same step).
 
 ## 3. The conta's page (`title.md`) changes

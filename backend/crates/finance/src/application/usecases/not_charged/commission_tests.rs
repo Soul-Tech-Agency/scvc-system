@@ -33,6 +33,7 @@ use crate::enterprise::entities::commission::{Commission, CommissionRecord};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::value_objects::broker_debit::BrokerDebitEventKind;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
@@ -129,7 +130,10 @@ impl Sold {
             .store
             .live_titles()
             .into_iter()
-            .filter(|title| title.kind() == TitleKind::Receivable)
+            .filter(|title| {
+                title.kind() == TitleKind::Receivable
+                    && !matches!(title.origin(), TitleOrigin::BrokerDebit(_))
+            })
             .max_by_key(Title::open_amount)
             .unwrap()
     }
@@ -324,6 +328,114 @@ async fn yes_on_a_paid_commission_keeps_what_was_paid_and_only_proposes_the_debi
         .collect();
     assert_eq!(proposed, [3_000]);
     assert!(state.transactions.is_empty());
+}
+
+impl Sold {
+    /// "Não cobrar" of the whole bill with the commission, with the debits on. Answers whether the
+    /// preview said that it confirms the broker's debit.
+    async fn waive_charging_the_broker(&self) -> bool {
+        let (repositories, ports) = (&self.kit.repositories, &self.kit.ports);
+        let previewed = PreviewNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+            .confirming_debits()
+            .handle(&self.owner, input(&self.bill(), 6_000_000, true))
+            .await
+            .unwrap()
+            .data;
+        RegisterNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+            .confirming_debits()
+            .handle(
+                &self.owner,
+                RegisterNotChargedRequest {
+                    input: input(&self.bill(), 6_000_000, true),
+                    preview_token: previewed.preview_token.unwrap(),
+                    retry: None,
+                },
+            )
+            .await
+            .unwrap();
+        previewed.commission.broker_debit_confirms
+    }
+
+    fn debit_bill(&self) -> Option<Title> {
+        let state = self.kit.store.state();
+        let origin = TitleOrigin::BrokerDebit(state.broker_debit_proposals.first()?.id());
+        let mut titles = state.titles.iter();
+        titles.find(|title| title.origin() == origin).cloned()
+    }
+}
+
+#[tokio::test]
+async fn the_waiver_creates_the_bill_in_the_same_commit() {
+    let sold = sold().await;
+    sold.kit.pay(&sold.payable().unwrap(), 3_000);
+    let commits = sold.kit.store.commits();
+
+    assert!(sold.waive_charging_the_broker().await);
+
+    assert_eq!(sold.kit.store.commits(), commits + 1);
+    let bill = sold.debit_bill().unwrap();
+    assert_eq!(
+        (bill.kind(), bill.partner_id(), bill.open_amount()),
+        (TitleKind::Receivable, Some(sold.kit.broker), 3_000)
+    );
+    assert_eq!(bill.installments()[0].due_on(), today());
+    let event = sold.kit.store.state().broker_debit_events[0].clone();
+    assert_eq!(
+        (event.seq, event.kind, event.amount, event.title_id),
+        (1, BrokerDebitEventKind::Confirmed, 3_000, Some(bill.id()))
+    );
+    assert_eq!(event.created_by, sold.owner.user_id());
+    let actions = sold.kit.store.actions();
+    let action = actions
+        .iter()
+        .find(|action| action.action == "finance.title.not_charged")
+        .unwrap();
+    let change = &action.after.as_ref().unwrap()["broker_debit_changes"][0];
+    assert_eq!(change["title_id"], bill.id().to_string());
+}
+
+#[tokio::test]
+async fn the_waiver_charges_nothing_from_a_removed_broker_an_unpaid_one_or_while_off() {
+    for case in ["removed", "unpaid", "off"] {
+        let sold = sold().await;
+        if case != "unpaid" {
+            sold.kit.pay(&sold.payable().unwrap(), 3_000);
+        }
+        if case == "removed" {
+            sold.kit
+                .partners
+                .remove(sold.kit.company_id, sold.kit.broker);
+        }
+
+        let confirms = if case == "off" {
+            let previewed = sold.preview(6_000_000, true).await;
+            sold.not_charge(6_000_000, true).await;
+            previewed.commission.broker_debit_confirms
+        } else {
+            sold.waive_charging_the_broker().await
+        };
+
+        assert!(!confirms, "{case}");
+        assert!(sold.debit_bill().is_none(), "{case}");
+        let state = sold.kit.store.state();
+        assert!(state.broker_debit_events.is_empty(), "{case}");
+        let proposed = usize::from(case != "unpaid");
+        assert_eq!(state.broker_debit_proposals.len(), proposed, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn undoing_the_waiver_keeps_the_bill() {
+    let sold = sold().await;
+    sold.kit.pay(&sold.payable().unwrap(), 3_000);
+    sold.waive_charging_the_broker().await;
+
+    sold.undo().await;
+
+    let bill = sold.debit_bill().unwrap();
+    assert!(!bill.is_removed() && !bill.is_reversed());
+    assert_eq!(bill.open_amount(), 3_000);
+    assert_eq!(sold.kit.store.state().broker_debit_events.len(), 1);
 }
 
 #[tokio::test]

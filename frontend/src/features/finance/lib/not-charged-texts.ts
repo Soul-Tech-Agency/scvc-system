@@ -172,8 +172,12 @@ export const NOT_CHARGED_TEXTS = {
       .join(" · "),
   brokerBill: (before: number, after: number) =>
     `A conta a pagar do corretor passa de ${formatMoney(before)} para ${formatMoney(after)}.`,
-  brokerDebit: (amount: number) =>
-    `O corretor já recebeu ${formatMoney(amount)} desta comissão. O sistema só registra a proposta de débito: nada é cobrado dele sozinho.`,
+  brokerDebit: (amount: number, confirms: boolean) =>
+    `O corretor já recebeu ${formatMoney(amount)} desta comissão. ${
+      confirms
+        ? "Ao confirmar, ele passa a dever esse valor: sai uma conta a receber que vence hoje."
+        : "O sistema só registra a proposta de débito: nada é cobrado dele sozinho."
+    }`,
   commissionStays: "A comissão estornada junto com o Não cobrado continua estornada.",
   noBank: "Nenhuma conta do banco é mexida. Só um dono pode estornar, com um motivo.",
   gone: "Esta conta não existe mais.",

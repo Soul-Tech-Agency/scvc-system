@@ -67,6 +67,13 @@ impl Debits {
         ))
     }
 
+    pub fn find(&self, proposal_id: Uuid) -> Option<&BrokerDebit> {
+        self.0
+            .iter()
+            .map(|debit| &debit.state)
+            .find(|state| state.proposal_id == proposal_id)
+    }
+
     /// What they add up to.
     pub fn worth(&self) -> i64 {
         self.0.iter().map(|debit| debit.state.amount).sum()

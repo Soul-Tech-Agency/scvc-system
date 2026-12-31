@@ -622,6 +622,31 @@ describe("Não cobrar: the broker's commission", () => {
     expect(served.registers[0]).toMatchObject({ reverse_commission: true, preview_token: "v1.reversed" });
   });
 
+  it.each<[string, boolean | undefined, string]>([
+    [
+      "the debit he takes on when confirming makes it",
+      true,
+      "O corretor já recebeu R$ 30,00 desta comissão. Ao confirmar, ele passa a dever esse valor: sai uma conta a receber que vence hoje.",
+    ],
+    [
+      "only a proposal while the server doesn't confirm it",
+      undefined,
+      "O corretor já recebeu R$ 30,00 desta comissão. O sistema só registra a proposta de débito: nada é cobrado dele sozinho.",
+    ],
+  ])("says %s", async (_, broker_debit_confirms, text) => {
+    const preview = aPreview({
+      commission: { ...reversed.commission, broker_debit_confirms },
+      preview_token: "v1.reversed",
+    });
+    serveTitle(() => receivable());
+    serveNotCharged({ title: () => receivable(), previews: [left, preview] });
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Sim" }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+  });
+
   it("is not asked on a conta without a commission", async () => {
     serveTitle(() => receivable());
     serveNotCharged({ title: () => receivable() });

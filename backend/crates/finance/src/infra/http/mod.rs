@@ -474,6 +474,8 @@ pub fn router(
         )
         .route("/broker-debits", get(broker_debit::list))
         .route("/broker-debits/{id}", get(broker_debit::get))
+        .route("/broker-debits/{id}/confirm", post(broker_debit::confirm))
+        .route("/broker-debits/{id}/decline", post(broker_debit::decline))
         .route("/commissions", get(commission::list))
         .route("/commissions/{id}", get(commission::get))
         .route("/quality-standards", get(quality_standard::list))
@@ -1252,6 +1254,8 @@ pub struct StatementsApiDoc;
         withholding::purchases_waiting,
         broker_debit::list,
         broker_debit::get,
+        broker_debit::confirm,
+        broker_debit::decline,
         commission::list,
         commission::get,
         quality_standard::list,
@@ -1721,6 +1725,8 @@ pub struct StatementsApiDoc;
         broker_debit::BrokerDebitDetailData,
         broker_debit::BrokerDebitBody,
         broker_debit::BrokerDebitListBody,
+        broker_debit::ConfirmBrokerDebitBody,
+        broker_debit::DeclineBrokerDebitBody,
         commission::CommissionData,
         commission::CommissionBody,
         commission::CommissionTotalsData,

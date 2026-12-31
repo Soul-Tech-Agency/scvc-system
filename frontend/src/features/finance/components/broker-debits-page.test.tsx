@@ -99,7 +99,7 @@ describe("BrokerDebitsPage", () => {
       "R$ 40,00Comissão: R$ 50,00Já estava paga: R$ 40,00",
     );
     expect(within(row).getByText("Para decidir")).toBeInTheDocument();
-    expect(buttonsOf(row)).toEqual(["Histórico"]);
+    expect(buttonsOf(row)).toEqual(["Confirmar", "Recusar", "Histórico"]);
   });
 
   it.each<[string, Partial<BrokerDebit>, string, string]>([
@@ -153,13 +153,36 @@ describe("BrokerDebitsPage", () => {
     expect(buttonsOf(row)).toEqual(["Histórico"]);
   });
 
-  it("says that the return of a removed broker can only be refused", async () => {
+  it("only lets the return of a removed broker be refused", async () => {
     serveBrokerDebits(() => [aBrokerDebit({ broker_name: null })]);
     renderPage(<BrokerDebitsPage />);
     const row = await firstRow();
     expect(within(row).getByText("Parceiro removido")).toBeInTheDocument();
     expect(within(row).getByText("O corretor foi removido: só dá para recusar.")).toBeInTheDocument();
-    expect(buttonsOf(row)).toEqual(["Histórico"]);
+    expect(buttonsOf(row)).toEqual(["Recusar", "Histórico"]);
+  });
+
+  it.each<[string, ReturnType<typeof restrictedTo> | undefined, string[], string | null]>([
+    ["the owner", undefined, ["Confirmar", "Recusar", "Histórico"], null],
+    [
+      "who registers contas",
+      restrictedTo(...READER, "title:create"),
+      ["Confirmar", "Histórico"],
+      "Para recusar uma devolução, peça a um dono.",
+    ],
+    ["who only reads", restrictedTo(...READER), ["Histórico"], "Para confirmar ou recusar uma devolução, peça a um dono."],
+  ])("offers %s only what this person can do", async (_name, membership, buttons, ask) => {
+    serveBrokerDebits(() => [aBrokerDebit()]);
+    renderPage(<BrokerDebitsPage />, { membership });
+    expect(buttonsOf(await firstRow())).toEqual(buttons);
+    expect(screen.queryByText(/peça a um dono/)?.textContent ?? null).toBe(ask);
+  });
+
+  it("sends nobody to an owner when nothing waits", async () => {
+    serveBrokerDebits(() => [aBrokerDebit(confirmed)]);
+    renderPage(<BrokerDebitsPage />, { searchParams: "?situacao=confirmed", membership: restrictedTo(...READER) });
+    await firstRow();
+    expect(screen.queryByText(/peça a um dono/)).not.toBeInTheDocument();
   });
 
   it("filters by situation and by broker", async () => {
@@ -328,7 +351,7 @@ describe("on the phone and for a screen reader", () => {
     expect(card).toHaveTextContent("Já estava paga: R$ 40,00");
     expect(card).toHaveTextContent("Venda de 12/03/2026");
     expect(card).toHaveTextContent("Diminuiu de R$ 40,00 para R$ 30,00: parte do pagamento ao corretor foi estornada.");
-    expect(buttonsOf(card)).toEqual(["Histórico"]);
+    expect(buttonsOf(card)).toEqual(["Confirmar", "Recusar", "Histórico"]);
     expect(await seriousAxeViolations()).toEqual([]);
   });
 

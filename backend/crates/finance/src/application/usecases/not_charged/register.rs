@@ -5,20 +5,27 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::commission::forgiven_marks;
+use super::commission::{confirmed_debits, forgiven_marks};
 use super::token::PreviewKey;
 use super::{
     NotChargedInput, READ_PERMISSION, check, claims, offset_summary, preview_stale,
     require_owner_on_screen, title_summary,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::brokerage::{bill_months, books_json, brokers, write_books};
+use crate::application::usecases::broker_debit::BROKER_DEBIT_ACTIVE;
+use crate::application::usecases::broker_debit::charge::{Charge, charge};
+use crate::application::usecases::brokerage::{
+    Book, bill_months, books_json, brokers, write_books,
+};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::settlement::marked_json;
 use crate::application::usecases::title::{TitleView, label_ids};
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
 };
+use crate::enterprise::entities::broker_debit::BrokerDebit;
+use crate::enterprise::value_objects::broker_debit::BrokerDebitEventKind;
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct RegisterNotChargedRequest {
@@ -38,6 +45,7 @@ pub struct RegisterNotChargedUseCase {
     repositories: Repositories,
     ports: Ports,
     key: PreviewKey,
+    confirms_debits: bool,
 }
 
 impl RegisterNotChargedUseCase {
@@ -46,12 +54,14 @@ impl RegisterNotChargedUseCase {
             repositories,
             ports,
             key,
+            confirms_debits: BROKER_DEBIT_ACTIVE,
         }
     }
 
     /// A2.3: one commit writes the offset, its settlements (oldest due first) and the title's new
     /// version, with no account and no transaction, and, when asked, the commission taken back
-    /// with the broker's bill. The token must match what was previewed now.
+    /// with the broker's bill, and what he was already paid of it charged. The token must match what
+    /// was previewed now.
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -104,6 +114,10 @@ impl RegisterNotChargedUseCase {
             &checked.planned.settlements,
         )
         .await?;
+        let mut changes = Changes::default();
+        let charged = self
+            .charge_brokers(actor, user_id, books, &mut changes)
+            .await?;
         let mut after = json!({
             "title": title_summary(&checked.title),
             "offset": offset_summary(offset),
@@ -121,6 +135,9 @@ impl RegisterNotChargedUseCase {
             && let Some(object) = after.as_object_mut()
         {
             object.insert("commissions".to_string(), books_json(books));
+            if !charged.is_empty() {
+                object.insert("broker_debit_changes".to_string(), json!(charged));
+            }
         }
         let action = ActionPerformed::new(
             actor,
@@ -132,7 +149,7 @@ impl RegisterNotChargedUseCase {
         .personal_fields(["/reason", "/title/description"])
         .read_permission(READ_PERMISSION)
         .subject_ids(checked.title.partner_id().into_iter().chain(brokers(books)));
-        let mut changes = Changes::audited(action);
+        changes.actions.insert(0, action);
         write_books(books, &mut changes);
         changes
             .periods
@@ -147,6 +164,45 @@ impl RegisterNotChargedUseCase {
         changes.commission_marks.extend(marks);
         period_lock::commit(&self.repositories, changes).await?;
         Ok(())
+    }
+
+    /// What was already paid of the commission taken back is owed by its broker from today on.
+    async fn charge_brokers(
+        &self,
+        actor: &Actor,
+        by: Uuid,
+        books: &[Book],
+        changes: &mut Changes,
+    ) -> Result<Vec<serde_json::Value>, UseCaseError> {
+        let mut charged = Vec::new();
+        if !self.confirms_debits {
+            return Ok(charged);
+        }
+        for (book, proposal) in confirmed_debits(&self.ports, actor.company_id(), books).await? {
+            let mut debit = BrokerDebit::proposed(proposal);
+            let charge_of = Charge {
+                broker_id: proposal.broker_id(),
+                due_on: today(),
+                by,
+            };
+            let title_id = charge(
+                &self.repositories,
+                &self.ports,
+                actor,
+                book.contract(),
+                &mut debit,
+                charge_of,
+                changes,
+            )
+            .await?;
+            charged.push(json!({
+                "id": proposal.id(),
+                "kind": BrokerDebitEventKind::Confirmed.as_str(),
+                "amount_after": proposal.amount(),
+                "title_id": title_id,
+            }));
+        }
+        Ok(charged)
     }
 
     async fn respond(
@@ -182,5 +238,14 @@ impl RegisterNotChargedUseCase {
             labels,
             replayed,
         })
+    }
+}
+
+#[cfg(test)]
+impl RegisterNotChargedUseCase {
+    /// Lets the tests confirm the broker's debit while a release has it off.
+    pub fn confirming_debits(mut self) -> Self {
+        self.confirms_debits = true;
+        self
     }
 }

@@ -3651,6 +3651,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/cancel")
                 && !path.ends_with("/reopen")
                 && !path.ends_with("/restore")
+                && !path.starts_with("/broker-debits/")
                 && path != "/card-entries/{id}/move"
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
@@ -3808,7 +3809,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 244);
+    assert_eq!(total, 246);
 }
 
 impl Api {
@@ -7357,6 +7358,33 @@ async fn the_brokers_debits_are_empty_while_off_and_only_for_who_reads_them(pool
             let (status, _) = api.call(Some(&lacking), Method::GET, uri, None).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{uri} {lacking:?}");
         }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn no_debit_is_confirmed_or_declined_while_off(pool: PgPool) {
+    let api = api(&pool).await;
+    let id = Uuid::now_v7();
+    for (act, body) in [
+        ("confirm", json!({ "version": 1, "due_on": "2099-01-10" })),
+        (
+            "decline",
+            json!({ "version": 1, "reason": "Combinado com o corretor." }),
+        ),
+    ] {
+        let uri = format!("/broker-debits/{id}/{act}");
+        let mut unknown = body.clone();
+        unknown["amount"] = json!(1);
+        for (body, expected) in [
+            (body.clone(), (StatusCode::NOT_FOUND, "not_found")),
+            (unknown, (StatusCode::BAD_REQUEST, "bad_request")),
+        ] {
+            let (status, code) = api.error(Method::POST, &uri, Some(body)).await;
+            assert_eq!((status, code.as_str()), expected, "{act}");
+        }
+        let reads = ["commission:read", "title:read"];
+        let (status, _) = api.call(Some(&reads), Method::POST, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{act}");
     }
 }
 

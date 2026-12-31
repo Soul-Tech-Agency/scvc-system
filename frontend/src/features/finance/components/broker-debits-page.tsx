@@ -21,7 +21,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -47,6 +47,7 @@ import { MISSING_PARTNER_LABEL, useMissingPartner } from "../lib/missing-records
 import { isForbidden } from "../lib/page-errors";
 import { COMMISSIONS_PATH, salePath, titleHref } from "../lib/paths";
 import { useCanAll } from "../lib/use-can-all";
+import { BrokerDebitDialog, type BrokerDebitDecision } from "./broker-debit-dialog";
 import { COMMISSIONS_TEXTS, ContractLine } from "./commissions-page";
 import { BrokerDebitStatusBadge } from "./finance-badges";
 import { PartnerValue, SackQuantity } from "./operation-parts";
@@ -60,6 +61,12 @@ type FilterValues = {
   corretor: string | null;
   situacao: (typeof BROKER_DEBIT_FILTERS)[number]["value"] | null;
 };
+
+function useDecisions() {
+  const canConfirm = useCan("title:create");
+  const canDecline = useIsOwner();
+  return { canConfirm, canDecline };
+}
 
 function Broker({ debit }: { debit: BrokerDebit }) {
   return (
@@ -140,18 +147,31 @@ function Summary({ debit }: { debit: BrokerDebit }) {
   );
 }
 
-function HistoryButton({ debit, onClick }: { debit: BrokerDebit; onClick: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      className="max-md:h-11"
-      aria-label={`Histórico da devolução de ${formatMoney(debit.amount)} de ${brokerOf(debit)}, venda de ${formatCalendarDate(debit.sold_on)}`}
-      onClick={onClick}
-    >
-      {BROKER_DEBIT_TEXTS.history}
+function RowButtons({
+  debit,
+  onDecide,
+  onHistory,
+}: {
+  debit: BrokerDebit;
+  onDecide: (action: BrokerDebitDecision["action"]) => void;
+  onHistory: () => void;
+}) {
+  const { canConfirm, canDecline } = useDecisions();
+  const waiting = debit.status === "waiting";
+  const which = `devolução de ${formatMoney(debit.amount)} de ${brokerOf(debit)}, venda de ${formatCalendarDate(debit.sold_on)}`;
+  const button = (label: string, name: string, onClick: () => void) => (
+    <Button type="button" variant="outline" size="sm" className="max-md:h-11" aria-label={name} onClick={onClick}>
+      {label}
     </Button>
+  );
+  return (
+    <span className="flex flex-col gap-2">
+      {waiting && canConfirm && debit.broker_name !== null
+        ? button(BROKER_DEBIT_TEXTS.confirm, `Confirmar ${which}`, () => onDecide("confirm"))
+        : null}
+      {waiting && canDecline ? button(BROKER_DEBIT_TEXTS.decline, `Recusar ${which}`, () => onDecide("decline")) : null}
+      {button(BROKER_DEBIT_TEXTS.history, `Histórico da ${which}`, onHistory)}
+    </span>
   );
 }
 
@@ -214,14 +234,25 @@ function BrokerDebitsList() {
   });
   const debitsError = usePageError(debits);
   const brokerMissing = useMissingPartner(filters.corretor);
+  const { canConfirm, canDecline } = useDecisions();
+  const [decision, setDecision] = useState<BrokerDebitDecision | null>(null);
+  const [deciding, setDeciding] = useState(false);
 
   if (isForbidden(debitsError)) return <ForbiddenState />;
 
+  const rows = debits.data?.data;
   const total = debits.data?.meta.total;
   const isFiltered = activeKeys.length > 0;
 
   const buttons = (debit: BrokerDebit) => (
-    <HistoryButton debit={debit} onClick={() => void setProposal(debit.id)} />
+    <RowButtons
+      debit={debit}
+      onDecide={(action) => {
+        setDecision({ debit, action });
+        setDeciding(true);
+      }}
+      onHistory={() => void setProposal(debit.id)}
+    />
   );
 
   const helper = createDataTableColumnHelper<BrokerDebit>();
@@ -257,6 +288,8 @@ function BrokerDebitsList() {
       cell: (info) => buttons(info.row.original),
     }),
   ]);
+
+  const asks = canDecline ? null : canConfirm ? BROKER_DEBIT_TEXTS.askDecline : BROKER_DEBIT_TEXTS.askBoth;
 
   return (
     <div className="flex flex-col">
@@ -309,7 +342,7 @@ function BrokerDebitsList() {
       <DataTable<BrokerDebit>
         caption={BROKER_DEBIT_TEXTS.caption}
         columns={columns}
-        data={debits.data?.data}
+        data={rows}
         total={total}
         getRowId={(debit) => debit.id}
         isPending={debits.isPending}
@@ -340,7 +373,11 @@ function BrokerDebitsList() {
           </div>
         )}
       />
+      {asks && rows?.some((debit) => debit.status === "waiting") ? (
+        <p className="mt-4 text-sm text-muted-foreground">{asks}</p>
+      ) : null}
       <HistoryDialog id={proposal} onClose={() => void setProposal(null)} />
+      {decision ? <BrokerDebitDialog decision={decision} open={deciding} onOpenChange={setDeciding} /> : null}
     </div>
   );
 }
