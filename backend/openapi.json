@@ -129570,7 +129570,7 @@
           },
           "posted_without_harvest": {
             "type": "boolean",
-            "description": "`true` while an inbound ticket is `posted` \"Sem safra\"; absent otherwise. `posted` with neither this nor `posted_harvest_id`: not known"
+            "description": "`true` while an inbound ticket of grain is `posted` \"Sem safra\"; absent otherwise. `posted` with neither this nor `posted_harvest_id`: not known, or not grain"
           },
           "product": {
             "oneOf": [

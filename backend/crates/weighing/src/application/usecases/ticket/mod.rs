@@ -610,14 +610,23 @@ impl TicketLabels {
         self.products.get(&id)
     }
 
-    /// The ticket's product usually comes with discounts, so none is checked by a person.
-    pub fn expects_discounts(&self, ticket: &Ticket) -> bool {
+    fn linked_product(&self, ticket: &Ticket) -> Option<&CatalogProduct> {
         ticket
             .product()
             .and_then(|product| self.aliases.product(product.alias_id()))
             .and_then(ProductAlias::product_id)
             .and_then(|id| self.product(id))
+    }
+
+    /// The ticket's product usually comes with discounts, so none is checked by a person.
+    pub fn expects_discounts(&self, ticket: &Ticket) -> bool {
+        self.linked_product(ticket)
             .is_some_and(CatalogProduct::expects_discounts)
+    }
+
+    pub fn is_grain(&self, ticket: &Ticket) -> bool {
+        self.linked_product(ticket)
+            .is_some_and(CatalogProduct::is_grain)
     }
 
     pub fn product_name(&self, id: Uuid) -> Option<&str> {

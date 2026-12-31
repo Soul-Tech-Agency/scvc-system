@@ -1294,6 +1294,9 @@ impl Ticket {
         Ok(sent.without(&repeated))
     }
 
+    /// A plate repeats any value people replaced, because the scale may have agreed with one of
+    /// them. Another field repeats only the scale's own: a weight typed and replaced may be the one
+    /// the scale really changes to now.
     fn repeats_what_was_corrected(&self, sent: &FieldChange, last_version: LastVersion) -> bool {
         let mut since_the_scale = self
             .corrections
@@ -1301,17 +1304,17 @@ impl Ticket {
             .rev()
             .filter(|correction| correction.fields.contains(&sent.field))
             .take_while(|correction| correction.source == CorrectionSource::User);
+        let replaced = |correction: &TicketCorrection| {
+            correction.changes.iter().flatten().any(|corrected| {
+                corrected.field == sent.field && corrected.before.repeats(&sent.after)
+            })
+        };
         match last_version {
             LastVersion::AsSent => since_the_scale.next().is_some(),
             LastVersion::AsTheTicket => false,
-            LastVersion::Unknown => {
-                !self.already_waits(sent)
-                    && since_the_scale
-                        .flat_map(|correction| correction.changes.iter().flatten())
-                        .any(|corrected| {
-                            corrected.field == sent.field && corrected.before.repeats(&sent.after)
-                        })
-            }
+            LastVersion::Unknown if self.already_waits(sent) => false,
+            LastVersion::Unknown if sent.is_transport() => since_the_scale.any(replaced),
+            LastVersion::Unknown => since_the_scale.last().is_some_and(replaced),
         }
     }
 

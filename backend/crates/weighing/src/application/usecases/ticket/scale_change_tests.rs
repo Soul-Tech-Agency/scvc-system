@@ -951,6 +951,28 @@ async fn the_second_plate_a_person_typed_stays_when_the_scale_repeats_the_first(
 }
 
 #[tokio::test]
+async fn a_weight_a_person_typed_and_replaced_waits_when_the_scale_really_changes_to_it() {
+    let bench = Bench::new();
+    let ticket = bench.world.ticket_in(StockStatus::Rejected).await;
+    for typed in [33_100, 33_050] {
+        bench
+            .correct(UpdateTicketRequest {
+                gross_weight_kg: Some(typed),
+                ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+            })
+            .await;
+    }
+
+    let refused = bench
+        .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    assert_eq!(bench.waiting(&ticket), ["gross_weight_kg"]);
+    assert_eq!(bench.stored(&ticket).gross_weight_kg(), 33_050);
+}
+
+#[tokio::test]
 async fn a_weight_waiting_over_a_corrected_one_still_waits_when_the_scale_sends_it_again() {
     let bench = Bench::new();
     let ticket = bench.world.ticket_in(StockStatus::Rejected).await;

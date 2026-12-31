@@ -2104,6 +2104,30 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_entry_of_a_product_that_is_not_grain_says_nothing_of_a_harvest(pool: PgPool) {
+        let api = api_with_products(&pool, |world| {
+            FakeProductCatalog::default().with(
+                world.company_id,
+                CatalogProduct {
+                    id: world.soybean,
+                    name: "Soja".to_string(),
+                    measured_in_kilograms: true,
+                    category: "seed".to_string(),
+                    subcategory: Some("soybean".to_string()),
+                    unit: "kilogram".to_string(),
+                },
+            )
+        })
+        .await;
+
+        let posted = posted_in(&api, &pool, "inbound", Some(None)).await;
+
+        assert_eq!(posted["product"]["product_category"], "seed");
+        assert_eq!(posted.get("posted_harvest_id"), None);
+        assert_eq!(posted.get("posted_without_harvest"), None);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_ticket_posted_before_the_stock_told_the_harvest_shows_none(pool: PgPool) {
         let api = api(&pool).await;
 

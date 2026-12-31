@@ -1476,7 +1476,7 @@ pub struct TicketData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     posted_harvest_id: Option<Uuid>,
-    /// `true` while an inbound ticket is `posted` "Sem safra"; absent otherwise. `posted` with neither this nor `posted_harvest_id`: not known
+    /// `true` while an inbound ticket of grain is `posted` "Sem safra"; absent otherwise. `posted` with neither this nor `posted_harvest_id`: not known, or not grain
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[schema(required = false)]
     posted_without_harvest: bool,
@@ -1666,7 +1666,8 @@ impl TicketData {
             without_harvest: stock.without_harvest(),
             posted_harvest_id: posted_harvest.flatten(),
             posted_without_harvest: posted_harvest == Some(None)
-                && ticket.direction() == Direction::Inbound,
+                && ticket.direction() == Direction::Inbound
+                && labels.is_grain(ticket),
             stock_negative_balance: stock.negative_balance().map(|balance| {
                 TicketNegativeBalanceData {
                     harvest_id: balance.harvest_id(),
