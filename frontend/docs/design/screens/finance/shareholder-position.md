@@ -175,14 +175,14 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 | Em aberto | `Money`, `font-medium`: the figure that counts | right | `open_amount` |
 
 - **Purchase line** (origin `purchase`, `purchase` not `null`, AC-29): a second line in the same row group, `text-sm`, three `LabeledValue` pairs side by side: "Bruto" `gross_value`, "Retido" `withheld`, "Líquido" `net_value`, and `text-muted-foreground`: "A conta é pelo líquido. Os impostos retidos são os registrados na compra." Also "Compra de {occurred_on}" as its label. The three values are `Money` with `tabular-nums`. Below 768 px the pairs stack.
-- **Total** (`tfoot`): "Total" and the sum of "Em aberto" (= `company_owes.total` while `ledger_balance` is `null`).
+- **Total** (`tfoot`): "Total" and the sum of "Em aberto" (= `company_owes.total` less `company_owes.to_return.total`, while `ledger_balance` is `null`).
 - **Ledger line:** when `company_owes.ledger_balance` is not `null` (after S1), a row "Saldo da conta corrente" would be added by the S1 spec. S0 draws nothing for `null`.
 - **Footnote** (`text-muted-foreground`): "Não entram: salários e o que já foi pago ao sócio."
 - **Empty** (`open_payables` empty): one line "Nenhuma conta a pagar em aberto ao sócio." and the total "R$ 0,00".
 
 ### Section "O sócio deve à Cerealista" (AC-26, AC-26a, AC-25)
 
-`h2` with the total at the right (`shareholder_owes.total`), then three sub-blocks (`h3`), each with its own subtotal. The sum of the three subtotals equals the section total (the grain subtotal counts only lines with a price).
+`h2` with the total at the right (`shareholder_owes.total`), then its sub-blocks (`h3`), each with its own subtotal. The sum of the subtotals equals the section total (the grain subtotal counts only lines with a price).
 
 **a) "Contas pagas pela Cerealista em nome do sócio"** (`paid_bills`, subtotal `paid_bills.total`)
 
@@ -229,6 +229,10 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 **d) "Adiantamentos a abater"** (`advances`, subtotal `advances.total`; `contract-advances.md`, section 11)
 
 Only when the total is above zero, with or without the switch of the advances: it is part of "O sócio deve" and of the net. One line per purchase contract, "Compra {número} (aberto)" or "(encerrado)" and its balance, a link to the contract; without `contract:read` the API sends no contract and the line reads "Contrato de compra (aberto)", as plain text. Footnote: "Pago antes do grão. Sai daqui quando é abatido em uma carga ou devolvido." It is printed, and in the CSV each contract has a row after "Grão devido".
+
+**e) "Dinheiro que o sócio tem a devolver"** (`shareholder_owes.to_return`), and in "A Cerealista deve ao sócio", under the table, **"Dinheiro a devolver ao sócio"** (`company_owes.to_return`)
+
+What was paid of bills whose operation was undone. Each only when it comes and its total isn't zero (absent while the server's switch is off): an `h3` with the subtotal, one line per bill with its description (a link with `title:read`: Contas a pagar on his side, Contas a receber on the Cerealista's), "Último pagamento: {data}" and the amount. Footnote: "Já pago em contas de operações desfeitas. Sai daqui quando as baixas são estornadas." Printed, and in the CSV one row per bill, with the heading in "Bloco", "Último pagamento" in "Detalhe" and its date, after the rows of the side it belongs to. The blocks of a side add up to its total.
 
 ### Section "Fazendas do sócio" (SOC-P7; user, 2026-12-30; only when `farm_debts` or `farms_not_linked` has items)
 

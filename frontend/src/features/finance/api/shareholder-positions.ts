@@ -21,6 +21,7 @@ export type ShareholderPayableLine = Schemas["PayableLine"];
 export type ShareholderTitleLine = Schemas["TitleLine"];
 export type ShareholderPaidBillLine = Schemas["PaidBillLine"];
 export type ShareholderAdvanceLine = Schemas["ShareholderAdvanceLine"];
+export type ShareholderReturns = Schemas["PositionReturns"];
 export type ShareholderGrainDebtLine = Schemas["GrainDebtLine"];
 export type ShareholderFarmDebtLine = Schemas["FarmDebtLine"];
 export type ShareholderNotChargedLine = Schemas["NotChargedLine"];

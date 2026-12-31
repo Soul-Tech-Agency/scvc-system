@@ -14,8 +14,12 @@ export function hasAdvanceToDeduct({ title_id, title_advance_available, title_op
   return title_id !== null && title_open_amount !== 0 && (title_advance_available ?? 0) > 0;
 }
 
-export function fixationToDeduct({ receivable_id, receivable_advance_available }: Fixation): string | null {
-  return (receivable_advance_available ?? 0) > 0 ? receivable_id : null;
+export function fixationToDeduct({
+  receivable_id,
+  receivable_advance_available,
+  receivable_open_amount,
+}: Fixation): string | null {
+  return receivable_open_amount !== 0 && (receivable_advance_available ?? 0) > 0 ? receivable_id : null;
 }
 
 export function offerOf(load: Load): AdvanceOffer {

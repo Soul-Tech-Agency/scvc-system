@@ -538,7 +538,7 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
               </TableRow>
             </TableHeader>
             <TableBody>
-              {barter.input_purchases.map((purchase: BarterPurchase) => (
+              {barter.input_purchases.map((purchase) => (
                 <TableRow key={purchase.id} className="h-10 hover:bg-transparent">
                   <TableCell className="px-3 text-right tabular-nums">{date(purchase)}</TableCell>
                   <TableCell className="px-3">{invoiceText(purchase.invoice_number)}</TableCell>
@@ -555,7 +555,7 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
         </div>
       ) : (
         <ul aria-label={CONTRACT_PAGE_TEXTS.barterPurchases} className="flex flex-col gap-3">
-          {barter.input_purchases.map((purchase: BarterPurchase) => (
+          {barter.input_purchases.map((purchase) => (
             <li key={purchase.id} className="flex flex-col gap-1 surface p-3 text-sm">
               <span className="font-medium tabular-nums">
                 {date(purchase)} · {invoiceText(purchase.invoice_number)}

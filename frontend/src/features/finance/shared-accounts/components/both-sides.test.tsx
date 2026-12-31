@@ -190,7 +190,9 @@ describe("paying only one side", () => {
 
     await userEvent.click(await settle());
     const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Acerto entre companhias" });
-    expect(await within(dialog).findByText(BOTH_SIDES_TEXTS.useBoth)).toBeInTheDocument();
+    expect(await within(dialog).findByText(BOTH_SIDES_TEXTS.useBoth)).toHaveTextContent(
+      "ou quando a data é anterior à abertura das contas de uma das duas.",
+    );
     expect(await seriousAxeViolations(dialog)).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Baixar nas duas companhias" }));
     const paysBoth = await screen.findByRole("dialog", { name: "Baixar nas duas companhias" });
@@ -198,8 +200,11 @@ describe("paying only one side", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 
-  it("warns, before “Dar baixa”, that the other company's side doesn't change", async () => {
-    serveTitle(() => aBalance({ can_settle_both_sides: false, one_side_settlement: "alone" }));
+  it.each([
+    ["to who can't pay both", false],
+    ["when the other company has no account for it", true],
+  ])("warns, before “Dar baixa”, that the other company's side doesn't change, %s", async (_, can_settle_both_sides) => {
+    serveTitle(() => aBalance({ can_settle_both_sides, one_side_settlement: "alone" }));
     serveAccounts([anAccount()]);
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     await userEvent.click(await settle());
