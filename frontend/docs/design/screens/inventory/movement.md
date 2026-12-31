@@ -104,7 +104,7 @@ The audit record holds who did it and when in both.
 | Estornar a compra de Soja?                                 |
 | O estoque volta ao que era antes. O movimento original     |
 | continua no histórico e um movimento de estorno é criado.  |
-| O financeiro cancela a compra e remove a conta a pagar     |
+| O financeiro cancela a compra e estorna a conta a pagar    |
 | dela. Se a conta já tem baixa, o estorno é recusado:       |
 | estorne antes as baixas da conta.                          |
 |                                                            |

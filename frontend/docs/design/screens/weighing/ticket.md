@@ -150,7 +150,7 @@ Phone (360 px): the title is two lines (code, then the badges); "Corrigir" and t
 | Badges | direction (Entrada or Saída), the situation, and the marks "Corrigido" and "Avulsa" that apply (6.9) |
 | Description | on a corrected ticket: "Corrigido em {data hora} por {nome}. Ver correções" (the link scrolls to "Correções"); the data are the last of `corrections[]` (`corrected_at`, `user_name`); "Ex-membro" when `user_id` is set and `user_name` is `null`, which is a user who is no longer a member; when `user_id` is `null` the last correction is the scale's resend and the line is "Corrigido pela balança em {data hora}. Ver correções" |
 | Button "Corrigir" | `outline`; owner or `ticket:update`; goes to `/balanca/tickets/{id}/corrigir` |
-| Menu "Mais ações" (`MoreHorizontal`) | "Marcar como avulsa" / "Desmarcar pesagem avulsa" (owner or `ticket:update`; disabled with the second line "Desfaça o lançamento antes." while the ticket is in the stock); "Registrar frete" (owner or `freight:create`; goes to `/financeiro/fretes/novo?ticket={id}`, `screens/finance/freight-form.md`); "Ver fretes do ticket" (owner or `freight:read`; goes to `/financeiro/fretes?ticket={id}`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `ticket:delete`, `text-destructive`; disabled with "Desfaça o lançamento antes." while the ticket is in the stock) |
+| Menu "Mais ações" (`MoreHorizontal`) | "Marcar como avulsa" / "Desmarcar pesagem avulsa" (owner or `ticket:update`; disabled with the second line "Desfaça o lançamento antes." while the ticket is in the stock); "Registrar compra" (owner or `purchase:create`; only on the entry of a partner's grain: absent on an exit, on the company's own stock, on a pesagem avulsa and on a product not linked to grain; goes to `/comercial/compras/nova?ticket={id}`, `screens/finance/purchase-form.md`; in every situation other than No estoque it is disabled, with the second line "Disponível quando o ticket estiver no estoque."); "Registrar frete" (owner or `freight:create`; goes to `/financeiro/fretes/novo?ticket={id}`, `screens/finance/freight-form.md`); "Ver fretes do ticket" (owner or `freight:read`; goes to `/financeiro/fretes?ticket={id}`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `ticket:delete`, `text-destructive`; disabled with "Desfaça o lançamento antes." while the ticket is in the stock) |
 
 The stock actions (link, relaunch, undo the launch) are not in the header: they live in the status block, next to the words that explain them.
 
@@ -345,11 +345,11 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 |                                                              |
 | O financeiro cancela a venda ou a retirada que essa saída    |
 | gerou. O valor da venda é estornado na conta a receber, que  |
-| continua no histórico; a conta da retirada é removida. Se a  |
-| conta já tem baixa, o lançamento não é desfeito: estorne a   |
-| baixa antes. Ao relançar o ticket, o financeiro cria a venda |
-| ou a retirada de novo. Uma venda nova começa sem o preço que |
-| você tinha digitado.                                         |
+| continua no histórico; a conta da retirada também continua,  |
+| como Estornada. Se a conta já tem baixa, o lançamento não é  |
+| desfeito: estorne a baixa antes. Ao relançar o ticket, o     |
+| financeiro cria a venda ou a retirada de novo. Uma venda     |
+| nova começa sem o preço que você tinha digitado.             |
 |                                                              |
 | Se o grão já saiu do estoque, o estoque pode recusar.        |
 |                                                              |
@@ -424,6 +424,7 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 | Ver o que acontece se desfizer (an entry already used) | goes to `undo-used-entry.md` | none |
 | Relançar no estoque | the dialog above | `POST /tickets/{id}/repost` (`weighing_ticket_repost`) |
 | Remover | the confirmation above | `DELETE /tickets/{id}` (`weighing_ticket_remove`) |
+| Registrar compra (menu "Mais ações", owner or `purchase:create`) | goes to `/comercial/compras/nova?ticket={id}`: the form opens filled by this ticket, and nothing is saved before its own button (`screens/finance/purchase-form.md`) | none |
 | Registrar frete (menu "Mais ações", owner or `freight:create`) | goes to `/financeiro/fretes/novo?ticket={id}`: the form opens with this ticket chosen and, on saving, comes back to the ticket (`screens/finance/freight-form.md`) | none |
 | Ver fretes do ticket (menu "Mais ações", owner or `freight:read`) | goes to `/financeiro/fretes?ticket={id}`: the list opens with the chip "Só deste ticket: {código}" and without a period (`screens/finance/freights.md`) | none |
 | Ver o movimento; Ver todos os movimentos | navigate | none |
@@ -480,6 +481,12 @@ From `docs/product/features/ticket-correction.md`:
 | AC-13 (a removed ticket is 404) | the not-found state |
 | AC-14 (the audit holds the whole ticket before and after) | "Ver o histórico deste ticket" |
 | AC-15 (finance follows revert and repost) | the financial paragraph of the undo confirmation, by direction (settled with the finance screens) |
+
+From `docs/product/features/note-on-ticket.md`:
+
+| AC | Where |
+|---|---|
+| AC-1 and AC-4, the ticket's half (who sees "Registrar compra", where, and when it is off) | the menu "Mais ações" |
 
 From `docs/product/features/third-party-weighing.md`:
 
