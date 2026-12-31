@@ -185,7 +185,7 @@ AC-43 (typing), AC-44 (typing) and AC-45 of `docs/product/features/farm-input-re
 
 Only while `input_receipts_active` of `GET /finance/settings` is `true`; with it `false` or missing (an older server), the form and its body are the ones above.
 
-While the settings are being read, a submit waits for them. When their read fails, nothing is registered: "Não foi possível conferir se a compra pode ser registrada antes de o insumo chegar.", with "Tentar de novo", and the buttons that register are off until it is read.
+While the settings are being read, a submit waits for them; if the question appears, the focus goes to it with "Informe se o insumo já chegou." When their read fails, nothing is registered: "Não foi possível conferir se a compra pode ser registrada antes de o insumo chegar.", with "Tentar de novo", and the buttons that register are off until it is read.
 
 - `RadioField` after "Categoria", required, **nothing marked** on a new form, after "Registrar e adicionar outra" and from a pedido: "Informe se o insumo já chegou." Sent as `awaits_delivery`.
   - "Já chegou": "Tudo o que está na compra entra no estoque agora, com a data da compra. Se chegou em outro dia, em partes ou com diferença, escolha “Ainda não chegou” e use “Receber”."

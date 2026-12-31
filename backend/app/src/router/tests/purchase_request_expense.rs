@@ -341,6 +341,10 @@ async fn one_receipt_of_a_paid_input_purchase_goes_back_and_the_whole_does_not(p
          INSERT INTO finance.input_receipts
            (id, company_id, input_purchase_id, received_on, received_by, created_at)
          SELECT $1, company_id, id, current_date, $1, now() FROM waiting",
+        "INSERT INTO finance.input_receipt_items
+           (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+         SELECT $1, input_purchase_id, line, quantity, 0, 0
+         FROM finance.input_purchase_items WHERE input_purchase_id = $2",
     ] {
         sqlx::query(statement)
             .bind(receipt)

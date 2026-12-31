@@ -252,10 +252,7 @@ describe("O insumo já chegou?", () => {
       expect(bodies).toEqual([]);
     });
 
-    it.each([
-      ["asks when they say yes", read, "Informe se o insumo já chegou."],
-      ["says so when they fail", failed, UNREAD],
-    ])("waits for them on a submit, and %s", async (_, settle, text) => {
+    const submitWhileReading = async (settle: () => Response) => {
       let release = () => {};
       const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -270,8 +267,31 @@ describe("O insumo já chegou?", () => {
       await fill();
       await press(SUBMIT);
       release();
-      expect(await screen.findByText(text)).toBeInTheDocument();
+    };
+
+    it("waits for them on a submit, says so when they fail, and registers nothing", async () => {
+      await submitWhileReading(failed);
+      expect(await screen.findByText(UNREAD)).toBeInTheDocument();
       expect(bodies).toEqual([]);
+    });
+
+    it("waits for them on a submit, goes to the question, and registers once it is answered", async () => {
+      await submitWhileReading(read);
+      expect(await screen.findByText("Informe se o insumo já chegou.")).toBeInTheDocument();
+      await waitFor(async () =>
+        expect(within(await question()).getByRole("radio", { name: "Já chegou" })).toHaveFocus(),
+      );
+      const leaving = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBe(true);
+
+      await press(SUBMIT);
+      expect(await screen.findByText("Informe se o insumo já chegou.")).toBeInTheDocument();
+      expect(bodies).toEqual([]);
+      await answer("Ainda não chegou");
+      await press(SUBMIT);
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).toMatchObject({ awaits_delivery: true });
     });
   });
 
