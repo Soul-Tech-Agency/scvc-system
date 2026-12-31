@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -144,6 +144,7 @@ function ReceiveForm({
   const { renew: renewKey } = useRegisterKey(RECEIVE_INPUT_PATH, given.id);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
+  const refusedRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const [purchase, setPurchase] = useState(given);
   const [today] = useState(() => todayInBrasilia());
@@ -187,6 +188,10 @@ function ReceiveForm({
     revalidate();
     setFilled(true);
   };
+
+  useEffect(() => {
+    if (refused !== null) refusedRef.current?.focus();
+  }, [refused]);
 
   const refresh = async () => {
     try {
@@ -232,7 +237,7 @@ function ReceiveForm({
       warnOnLeave={false}
       className="gap-6"
     >
-      {refused === null ? null : <RefreshAlert message={refused} onRefresh={() => void refresh()} />}
+      {refused === null ? null : <RefreshAlert alertRef={refusedRef} message={refused} onRefresh={() => void refresh()} />}
       <EarlierRecordActions
         onRegisterAsNew={() => {
           renewKey();

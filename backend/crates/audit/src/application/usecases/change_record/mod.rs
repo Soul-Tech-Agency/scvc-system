@@ -15,7 +15,8 @@ const ABSENCE_ACTIONS: &str = "staff.employee.absence_";
 pub const MOVEMENT_ACTIONS: &str = "inventory.movement.";
 /// The values that only a person reads, as in the answer of the record itself, and how their
 /// actions start: the grain merchant's ticket copied on a harvest record, and why the company took
-/// its grain, who received it and who said so.
+/// its grain, who received it and who said so, and why a purchase of farm inputs or its receipt was
+/// undone.
 const FOR_PEOPLE_ONLY: &[(&str, &[&str])] = &[
     ("farming.harvest_record.", &["/ticket"]),
     (
@@ -30,6 +31,8 @@ const FOR_PEOPLE_ONLY: &[(&str, &[&str])] = &[
             "/company_withdrawal/answered_by",
         ],
     ),
+    ("finance.input_purchase.undo", &["/reason"]),
+    ("finance.input_receipt.undo", &["/reason"]),
 ];
 
 fn hidden_from_assistant(actor: &Actor, permission: &str) -> bool {
