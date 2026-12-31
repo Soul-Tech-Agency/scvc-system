@@ -10,18 +10,21 @@ import { aBrokerage, aCommission, aTitle, anInstallment } from "../test/factorie
 import { renderPage, serveCommissions, serveTitle } from "../test/helpers";
 import { BrokerLeftoverDialog, type Leftover } from "./broker-leftover-dialog";
 
-const byRate = vi.hoisted(() => ({ offered: false }));
+const byRate = vi.hoisted((): { offered: boolean | null } => ({ offered: null }));
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
-vi.mock("../lib/brokerage", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/brokerage")>()),
-  get LEFTOVER_BY_RATE_OFFERED() {
-    return byRate.offered;
-  },
-}));
+vi.mock("../lib/brokerage", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../lib/brokerage")>();
+  return {
+    ...original,
+    get LEFTOVER_BY_RATE_OFFERED() {
+      return byRate.offered ?? original.LEFTOVER_BY_RATE_OFFERED;
+    },
+  };
+});
 
 beforeEach(() => {
-  byRate.offered = false;
+  byRate.offered = null;
 });
 
 const fixed = { kind: "fixed", value: 100_000 };
@@ -73,8 +76,7 @@ it("sends the choice to pay the current broker too, with what an earlier one pas
 it.each([
   ["per saca", perSack],
   ["a percentage", percentage],
-])("asks the same of a commission %s when it is offered, from the total of the bill", async (_, rate) => {
-  byRate.offered = true;
+])("asks the same of a commission %s, from the total of the bill", async (_, rate) => {
   serveTitle(() => aBill(9_575, 4_575));
   serveCommissions(() => []);
   const answer = ask(rate, "R$ 0,12 por saca de cada venda");
@@ -99,6 +101,7 @@ it.each([
   ["per saca", perSack],
   ["a percentage", percentage],
 ])("only says what is left of a commission %s while the choice is not offered", async (_, rate) => {
+  byRate.offered = false;
   serveTitle(() => aBill(9_575, 4_575));
   serveCommissions(() => []);
   const answer = ask(rate, "R$ 0,12 por saca de cada venda");

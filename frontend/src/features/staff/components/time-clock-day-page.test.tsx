@@ -112,7 +112,7 @@ describe("TimeClockDayPage", () => {
       employees: [
         away("e1", "João Lima", "vacation"),
         away("e2", "Maria Souza", "day_off"),
-        away("e3", "Ana Souza", "holiday"),
+        away("e3", "Ana Souza", null),
         away("e4", "Rui Alves", "justified_absence"),
         away("e5", "Caio Reis", "absence"),
         aDayEmployee({ situation: "vacation" }),
@@ -142,6 +142,45 @@ describe("TimeClockDayPage", () => {
     expect(worked).not.toHaveTextContent("Férias");
     expect(screen.getByText("6 funcionários · 0 em andamento · 1 sem marcação")).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it.each([
+    {
+      day: "a holiday",
+      date: "2026-10-12",
+      title: "Ponto de 12/10/2026",
+      home: "holiday",
+      worked: "holiday",
+      shown: ["—sem marcação", "Feriado"],
+      summary: "2 funcionários · 0 sem marcação",
+    },
+    {
+      day: "a day that misses a punch",
+      date: "2026-10-13",
+      title: "Ponto de 13/10/2026",
+      home: "missing",
+      worked: null,
+      shown: ["Sem marcação", "Sem marcação"],
+      summary: "2 funcionários · 1 sem marcação",
+    },
+  ] as const)("shows on $day who stayed home, and the punches of who came", async ({ date, title, home, worked, shown, summary }) => {
+    serveDay({
+      employees: [
+        aDayEmployee({ employee_id: "e2", employee_name: "Maria Souza", situation: home, pairs: [] }),
+        aDayEmployee({ situation: worked, pairs: [aPair(`${date}T11:00:00Z`, `${date}T16:00:00Z`)] }),
+      ],
+    });
+    serveEmployees([]);
+    renderPage(<TimeClockDayPage />, { searchParams: `?dia=${date}` });
+
+    const table = await screen.findByRole("table", { name: title });
+    const cellsOf = (name: RegExp) =>
+      within(within(table).getByRole("row", { name })).getAllByRole("cell").map((cell) => cell.textContent);
+    const stayed = cellsOf(/Maria Souza/);
+    expect([stayed[1], stayed[3]]).toEqual(shown);
+    const came = cellsOf(/José da Silva/);
+    expect([came[1], came[3]]).toEqual(["08:00 → 13:00", ""]);
+    expect(screen.getByText(summary)).toBeInTheDocument();
   });
 
   it("says every reason a day is to check", async () => {

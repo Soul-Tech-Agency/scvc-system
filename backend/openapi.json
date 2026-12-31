@@ -109125,6 +109125,40 @@
           }
         }
       },
+      "OutsideStockData": {
+        "type": "object",
+        "required": [
+          "harvest_id",
+          "harvest_name",
+          "quantity",
+          "earlier"
+        ],
+        "properties": {
+          "earlier": {
+            "type": "boolean",
+            "description": "Sem safra, or in a harvest that started before this one"
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2024/25"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6000000
+          }
+        }
+      },
       "OwnAdjustmentData": {
         "type": "object",
         "required": [
@@ -112566,7 +112600,8 @@
             "type": "object",
             "required": [
               "board_price_id",
-              "price_per_sack"
+              "price_per_sack",
+              "outside_stock"
             ],
             "properties": {
               "board_price_id": {
@@ -112575,6 +112610,16 @@
                   "null"
                 ],
                 "format": "uuid"
+              },
+              "outside_stock": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/OutsideStockData"
+                },
+                "description": "The company's grain of the product that this harvest's account doesn't use: sem safra, or in another harvest already started; `null` without `stock_balance:read`"
               },
               "price_per_sack": {
                 "type": [

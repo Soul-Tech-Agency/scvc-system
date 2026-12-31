@@ -227,11 +227,11 @@ const PARTNER_DEBT_OWNER_ONLY =
   "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Não cobrar.";
 
 function salePriceSentence(markup: number): string {
-  return `O financeiro cobra a última lousa lançada mais ${formatMoney(markup)} por saca. Se não houver nenhuma lousa, a venda fica sem preço: abra a venda e informe o preço.`;
+  return `O financeiro cobra a última lousa lançada mais ${formatMoney(markup)} por saca. Se não houver nenhuma lousa, a venda fica sem preço até alguém que pode editar vendas informar.`;
 }
 
 const NO_BOARD_PRICE = "Não há lousa lançada para este produto. Informe o preço.";
-const FARM_SALE_PRICE = "A venda fica sem preço: peça a quem pode editar vendas que abra a venda e informe o preço.";
+const FARM_SALE_PRICE = "A venda fica sem preço até alguém que pode editar vendas informar.";
 
 function referencePriceSentence(reference: number, markup: number): string {
   return `Última lousa mais ${formatMoney(markup)}: ${formatMoney(reference)} por saca.`;

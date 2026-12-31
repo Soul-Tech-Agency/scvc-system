@@ -345,9 +345,29 @@ describe("the coming months", () => {
     await user.click(screen.getByRole("button", { name: "Próximo mês" }));
     const november = await screen.findByRole("table", { name: "Ponto de novembro de 2026" });
     await waitFor(() => expect(within(november).getByRole("row", { name: /^03 ter/ })).toHaveTextContent("Férias"));
+    expect(
+      screen.getByRole("heading", { name: "Situação: Folha de novembro: o mês ainda não começou" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Você já pode ver aqui as ausências registradas para este mês.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /folha/i })).not.toBeInTheDocument();
     await user.click(within(november).getByRole("button", { name: "Ações do dia 03/11/2026" }));
+    expect(itemNames()).toEqual(["Ver as marcações", "Remover ausência"]);
     await user.click(screen.getByRole("menuitem", { name: "Remover ausência" }));
     expect(await screen.findByRole("alertdialog")).toHaveAccessibleDescription(/^Férias de 03\/11 a 12\/11\./);
+  });
+
+  it.each([
+    ["16/10/2026", ["Ver as marcações", "Incluir marcação", "Registrar ausência"], 1],
+    ["17/10/2026", ["Ver as marcações", "Registrar ausência"], 0],
+  ] as const)("take no punch, which is included only until today: %s", async (date, items, buttons) => {
+    serveSheet(aSheet(), TODAY);
+    servePunches([]);
+    const { user, openDay } = await openSheet();
+    await openDay(date);
+    expect(itemNames()).toEqual(items);
+    await user.click(screen.getByRole("menuitem", { name: "Ver as marcações" }));
+    const day = within(await screen.findByRole("dialog", { name: `Marcações de José da Silva em ${date}` }));
+    expect(day.queryAllByRole("button", { name: "Incluir marcação" })).toHaveLength(buttons);
   });
 
   it("don't open for who has no absences", async () => {
@@ -373,8 +393,8 @@ describe("Meu ponto", () => {
     expect(within(totals).getByText("1 feriado, 1 falta justificada, 1 dia sem marcação")).toBeInTheDocument();
     expect(within(totals).getByText(NOTE)).toBeInTheDocument();
 
-    expect(screen.getByRole("region", { name: "Daqui para a frente" })).toHaveTextContent(
-      /^Daqui para a frenteFolga em 17\/10Férias de 19\/10 a 30\/10$/,
+    expect(screen.getByRole("region", { name: "Ausências até 30/11" })).toHaveTextContent(
+      /^Ausências até 30\/11Folga em 17\/10Férias de 19\/10 a 30\/10$/,
     );
 
     const items = screen.getAllByRole("listitem");
@@ -407,9 +427,9 @@ describe("Meu ponto", () => {
     );
     renderPage(<MyTimePage />);
 
-    const ahead = await screen.findByRole("region", { name: "Daqui para a frente" });
+    const ahead = await screen.findByRole("region", { name: "Ausências até 30/11" });
     await waitFor(() =>
-      expect(ahead).toHaveTextContent(/^Daqui para a frenteFérias de 28\/10 a 06\/11Folga em 20\/11$/),
+      expect(ahead).toHaveTextContent(/^Ausências até 30\/11Férias de 28\/10 a 06\/11Folga em 20\/11$/),
     );
     expect([...months.bodies].sort()).toEqual(["2026-10", "2026-11"]);
   });
@@ -431,7 +451,7 @@ describe("Meu ponto", () => {
     );
     renderPage(<MyTimePage />, { searchParams });
     expect(await screen.findAllByRole("listitem")).not.toHaveLength(0);
-    expect(screen.queryByRole("region", { name: "Daqui para a frente" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^Ausências até/ })).not.toBeInTheDocument();
     expect(months.bodies).toEqual([month]);
   });
 
@@ -448,12 +468,12 @@ describe("Meu ponto", () => {
     );
     renderPage(<MyTimePage />);
 
-    const ahead = await screen.findByRole("region", { name: "Daqui para a frente" });
+    const ahead = await screen.findByRole("region", { name: "Ausências até 30/11" });
     expect(within(ahead).getByText("Não foi possível ver as ausências do mês que vem.")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(16);
     fails = false;
     await userEvent.click(within(ahead).getByRole("button", { name: "Tentar de novo" }));
-    await waitFor(() => expect(ahead).toHaveTextContent(/^Daqui para a frenteFolga em 20\/11$/));
+    await waitFor(() => expect(ahead).toHaveTextContent(/^Ausências até 30\/11Folga em 20\/11$/));
   });
 
   it("isn't empty in a month with only an absence, and stays as it was without expected hours", async () => {
@@ -568,6 +588,7 @@ describe("the printed sheet", () => {
     expect(within(paper).getByText(COUNTS)).toBeInTheDocument();
     const declaration = within(paper).getByText(/^Declaro que as marcações acima/);
     expect(within(paper).getByText(NOTE).compareDocumentPosition(declaration)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(declaration.closest("section")).toHaveTextContent(/Folha de 10\/2026\. Declaro que as marcações .*Empregador/);
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 

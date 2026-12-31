@@ -14,6 +14,7 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
 import { DateTime, Money, Quantity } from "@/components/shared/formatted-values";
+import { WITHOUT_HARVEST_LABEL } from "@/components/shared/harvest-select";
 import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -54,7 +55,15 @@ import {
   type PreviewProduct,
 } from "../api/harvest-closings";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { COMMERCIAL_PATHS, HARVESTS_PATH, harvestClosingPath, harvestPath, ticketPath } from "../lib/paths";
+import {
+  COMMERCIAL_PATHS,
+  HARVESTS_PATH,
+  harvestClosingPath,
+  harvestPath,
+  newMovementPath,
+  ticketPath,
+} from "../lib/paths";
+import { useCanAll } from "../lib/use-can-all";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   awaitsChoice,
@@ -96,6 +105,12 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   missingHelp:
     "Você pode fechar assim: as cargas continuam recusadas e sem venda. Para elas virarem venda, registre a entrada que falta antes de fechar. Depois de fechar, registre a entrada e relance cada ticket; se a entrada for uma compra ou um ticket manual, ou se a carga for um ticket manual, um dono precisa reabrir a safra antes.",
   leftOut: "Deixadas de fora: continuam recusadas e sem venda.",
+  outsideTitle: "Grão da companhia fora desta safra",
+  outsideCorrect: "Registrar correção de safra",
+  outsideEarlier:
+    "A conta abaixo não usa este grão. Se ele saiu nesta safra, passe para ela antes de fechar: o que saiu além do estoque diminui.",
+  outsideClosed: "Se a safra de origem já foi fechada, o fechamento dela vai aparecer como desatualizado.",
+  outsideLater: "De safra que começou depois: não passe para esta, a não ser que as cargas sejam desse grão.",
   included: "Cargas incluídas",
   minusStock: "Menos o estoque da companhia na safra",
   plusNegative: "Mais o estoque negativo da companhia na safra",
@@ -320,14 +335,80 @@ function LoadsTable({ product, control }: { product: PreviewProduct; control: Fo
   );
 }
 
+function correctionPath(productId: string, harvestId: string | null): string {
+  return `${newMovementPath("transfer")}&produto=${productId}&dono=companhia&safra=${harvestId ?? "sem-safra"}`;
+}
+
+function GrainOutside({ product, harvestName }: { product: PreviewProduct; harvestName: string }) {
+  const canCorrect = useCanAll("movement:create", "product:read", "harvest:read");
+  const places = (product.outside_stock ?? []).map((place) => ({
+    ...place,
+    name: place.harvest_name ?? WITHOUT_HARVEST_LABEL,
+  }));
+  const earlier = places.filter((place) => place.earlier);
+  const later = places.filter((place) => !place.earlier);
+  if (places.length === 0) return null;
+  return (
+    <Alert variant="warning" role="status">
+      <TriangleAlert aria-hidden="true" />
+      <AlertTitle>{HARVEST_CLOSING_FORM_TEXTS.outsideTitle}</AlertTitle>
+      <AlertDescription className="flex flex-col gap-2 [&_p:not(:last-child)]:mb-0">
+        {earlier.length > 0 ? (
+          <>
+            <ul>
+              {earlier.map((place) => (
+                <li key={place.harvest_id} className="flex flex-wrap items-center gap-x-3">
+                  {`${place.name}: ${sacks(place.quantity)}`}
+                  {canCorrect ? (
+                    <a
+                      href={correctionPath(product.product_id, place.harvest_id)}
+                      target="_blank"
+                      rel="noopener"
+                      className="font-medium underline underline-offset-4 max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                    >
+                      {HARVEST_CLOSING_FORM_TEXTS.outsideCorrect}
+                      {" "}<span className="sr-only">{`(${place.name}, ${HARVEST_CLOSING_FORM_TEXTS.newTab})`}</span>
+                    </a>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <p>{HARVEST_CLOSING_FORM_TEXTS.outsideEarlier}</p>
+            <p>
+              {canCorrect
+                ? `No movimento, escolha «Correção de dono ou safra» e, em «Para», a safra ${harvestName}. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza.`
+                : `Peça a quem pode corrigir o estoque para passar este grão para a safra ${harvestName}.`}
+            </p>
+            {canCorrect && earlier.some((place) => place.harvest_id !== null) ? (
+              <p>{HARVEST_CLOSING_FORM_TEXTS.outsideClosed}</p>
+            ) : null}
+          </>
+        ) : null}
+        {later.length > 0 ? (
+          <>
+            <ul>
+              {later.map((place) => (
+                <li key={place.harvest_id}>{`${place.name}: ${sacks(place.quantity)}`}</li>
+              ))}
+            </ul>
+            <p>{HARVEST_CLOSING_FORM_TEXTS.outsideLater}</p>
+          </>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function SurplusSection({
   product,
   control,
+  harvestName,
   harvestStart,
   onBackToBoard,
 }: {
   product: PreviewProduct;
   control: FormControl;
+  harvestName: string;
   harvestStart: string | null;
   onBackToBoard: () => void;
 }) {
@@ -362,6 +443,7 @@ function SurplusSection({
             ) : null}
           </div>
           {hasLoads ? <LoadsTable product={product} control={control} /> : null}
+          {beyond > 0 ? <GrainOutside product={product} harvestName={harvestName} /> : null}
           <dl className="flex flex-col gap-1 tabular-nums">
             {[
               [HARVEST_CLOSING_FORM_TEXTS.included, includedQuantity(product, included)],
@@ -866,6 +948,7 @@ function ClosingForm({
               <SurplusSection
                 product={product}
                 control={form.control}
+                harvestName={preview.harvest_name ?? ""}
                 harvestStart={preview.harvest_starts_on}
                 onBackToBoard={() =>
                   form.setValue(`products.${product.product_id}.price`, product.price_per_sack, { shouldValidate: true, shouldDirty: true })

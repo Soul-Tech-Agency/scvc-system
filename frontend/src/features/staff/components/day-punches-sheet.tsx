@@ -17,7 +17,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useCheckRole, useDayPunches, type DisregardedPunch, type Pair, type TimePunch } from "../api/time-clock";
 import { managerLines } from "../lib/adjustments";
 import { employeeTimeHref } from "../lib/labels";
-import { ROLE_LABELS, closedMonthText, dayPunchIds, instantDate, longDate, marksOf, punchRoles, type Mark } from "../lib/time";
+import { ROLE_LABELS, closedMonthText, dayPunchIds, instantDate, longDate, marksOf, punchRoles, todayIn, type Mark } from "../lib/time";
 import { InfoLine } from "./dialog-parts";
 import { PunchDialog, type PunchAction } from "./punch-dialogs";
 import { MarkBadges } from "./staff-badges";
@@ -81,7 +81,7 @@ function DayContent({
   const long = day.pairs.find((pair) => pair.long && pair.saida);
   const incomplete = day.pairs.find((pair) => !pair.saida && pair.incomplete);
   const month = day.date.slice(0, 7);
-  const addButton = canUpdate ? (
+  const addButton = canUpdate && day.date <= todayIn() ? (
     <Button
       type="button"
       variant="outline"

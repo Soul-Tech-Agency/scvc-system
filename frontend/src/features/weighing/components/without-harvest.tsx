@@ -68,7 +68,7 @@ export function SelectTicket({ ticket, selection }: { ticket: Ticket; selection:
       aria-label={`Marcar o ticket ${ticket.scale_code}`}
       checked={selection.chosen.some((chosen) => chosen.id === ticket.id)}
       onCheckedChange={(checked) => selection.toggle(ticket.id, checked === true)}
-      className="max-md:size-6"
+      className="max-md:size-6 max-md:after:-inset-y-3"
     />
   );
 }

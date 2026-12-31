@@ -282,6 +282,23 @@ describe("EmployeeTimeSheetPage", () => {
     await waitFor(() => expect(reasons).toEqual([{ reason: "O funcionário pediu para corrigir a saída" }]));
   });
 
+  it.each([
+    { who: "who closes the month", membership: undefined, step: "feche o mês com a data da assinatura" },
+    {
+      who: "who only reads",
+      membership: restrictedTo("time_punch:read"),
+      step: "entregue a quem ajusta o ponto, para fechar o mês",
+    },
+  ])("tells $who what to do with the signed sheet", async ({ membership, step }) => {
+    serveSheet(october, NOVEMBER);
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10", membership });
+    expect(
+      await screen.findByText(
+        `Imprima a folha, peça para José da Silva assinar e ${step}. Depois de fechado, as marcações não mudam.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("says the current month has not ended and is read-only with only time_punch:read", async () => {
     vi.setSystemTime(new Date("2026-10-16T17:30:00Z"));
     serveSheet(october, "2026-10-16T17:30:00Z");
@@ -369,6 +386,21 @@ describe("TimeSheetPrintPage", () => {
     expect(screen.getByText(`${warning} ${next}`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Imprimir" })).toBeEnabled();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it.each([
+    { who: "who closes the month", membership: undefined, next: "feche o mês." },
+    {
+      who: "who only reads",
+      membership: restrictedTo("time_punch:read"),
+      next: "peça a quem ajusta o ponto para fechar o mês.",
+    },
+  ])("tells $who what comes after the signature", async ({ membership, next }) => {
+    serveSheet(aSheet(), NOVEMBER);
+    renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />, { membership });
+    expect(
+      await screen.findByText(`Confira a folha antes de imprimir. Depois que José da Silva assinar, ${next}`),
+    ).toBeInTheDocument();
   });
 
   it("tells on the page which day misses a punch, instead of asking for the signature", async () => {

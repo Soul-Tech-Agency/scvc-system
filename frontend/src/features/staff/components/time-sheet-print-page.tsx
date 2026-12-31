@@ -216,7 +216,9 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
           <p>{`Mês fechado em ${formatDate(closing.created_at)}. Folha assinada em ${formatCalendarDate(closing.signed_on)}.`}</p>
         ) : null}
         {toCheck ? <p className="font-semibold">{toCheck}</p> : null}
-        <p>{DECLARATION}</p>
+        <p>
+          <span className="font-semibold">{`Folha de ${formatYearMonth(sheet.month)}.`}</span> {DECLARATION}
+        </p>
         <div className="mt-10 grid grid-cols-2 gap-8">
           <div className="flex flex-col border-t pt-1">
             <span>Funcionário</span>
@@ -289,7 +291,8 @@ function PrintView({ id, month }: { id: string; month: string }) {
           <Alert variant="info">
             <Info aria-hidden="true" />
             <AlertDescription>
-              {`Confira a folha antes de imprimir. Depois que ${data.employee_name ?? "o funcionário"} assinar, feche o mês.`}
+              {`Confira a folha antes de imprimir. Depois que ${data.employee_name ?? "o funcionário"} assinar, `}
+              {canUpdate ? "feche o mês." : "peça a quem ajusta o ponto para fechar o mês."}
             </AlertDescription>
           </Alert>
         ) : (

@@ -16997,6 +16997,19 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
+        OutsideStockData: {
+            /** @description Sem safra, or in a harvest that started before this one */
+            earlier: boolean;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Soja 2024/25 */
+            harvest_name: string | null;
+            /**
+             * Format: int64
+             * @example 6000000
+             */
+            quantity: number;
+        };
         OwnAdjustmentData: {
             /** Format: date-time */
             adjusted_at: string;
@@ -18188,6 +18201,8 @@ export interface components {
         PreviewProductData: components["schemas"]["ClosingProductData"] & {
             /** Format: uuid */
             board_price_id: string | null;
+            /** @description The company's grain of the product that this harvest's account doesn't use: sem safra, or in another harvest already started; `null` without `stock_balance:read` */
+            outside_stock: components["schemas"]["OutsideStockData"][] | null;
             /**
              * Format: int64
              * @example 12000

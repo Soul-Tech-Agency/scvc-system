@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -661,6 +661,117 @@ describe("HarvestClosingFormPage", () => {
     serveClosings(() => []);
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
     expect(await screen.findByRole("heading", { name: "Safra não encontrada" })).toBeInTheDocument();
+  });
+});
+
+describe("the company's grain outside the harvest", () => {
+  const TITLE = "Grão da companhia fora desta safra";
+  const OLDER_ID = "01960000-0000-7000-8000-0000000007h1";
+  const withoutHarvest = { harvest_id: null, harvest_name: null, quantity: 6_000_000, earlier: true };
+  const older = { harvest_id: OLDER_ID, harvest_name: "Soja 2024/25", quantity: 2_400_000, earlier: true };
+  const newer = {
+    harvest_id: "01960000-0000-7000-8000-0000000007h2",
+    harvest_name: "Soja 2026/27",
+    quantity: 1_800_000,
+    earlier: false,
+  };
+
+  async function findNotice() {
+    return within((await screen.findByText(TITLE)).parentElement!);
+  }
+
+  function beyond() {
+    return text(screen.getByText("Saiu além do estoque", { selector: "dt" }).parentElement);
+  }
+
+  it("says where it is and how to bring it, and leaves the account as it was", async () => {
+    servePreview(() => aPreview({ products: [aPreviewProduct({ outside_stock: [withoutHarvest, older, newer] })] }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    const notice = await findNotice();
+    for (const [name, amount, harvest] of [
+      ["Sem safra", "100,00 sc", "sem-safra"],
+      ["Soja 2024/25", "40,00 sc", OLDER_ID],
+    ]) {
+      expect(notice.getByText(`${name}: ${amount}`)).toBeInTheDocument();
+      expect(notice.getByRole("link", { name: `Registrar correção de safra (${name}, abre em outra aba)` })).toHaveAttribute(
+        "href",
+        `/estoque/movimentos/novo?tipo=transfer&produto=${POSITION_PRODUCT_ID}&dono=companhia&safra=${harvest}`,
+      );
+    }
+    expect(notice.getByText("Soja 2026/27: 30,00 sc")).toBeInTheDocument();
+    expect(notice.getAllByRole("link")).toHaveLength(2);
+    expect(
+      notice.getByText(
+        "No movimento, escolha «Correção de dono ou safra» e, em «Para», a safra Soja 2025/26. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza.",
+      ),
+    ).toBeInTheDocument();
+    expect(notice.getByText(/^Se a safra de origem já foi fechada/)).toBeInTheDocument();
+    expect(notice.getByText(/^De safra que começou depois: não passe para esta/)).toBeInTheDocument();
+    expect(beyond()).toBe("Saiu além do estoque346,65 sc (20.799 kg)");
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("sends who can't correct the stock to who can", async () => {
+    servePreview(() => aPreview({ products: [aPreviewProduct({ outside_stock: [older] })] }));
+    renderPage(<HarvestClosingFormPage />, {
+      searchParams: SEARCH,
+      membership: restrictedTo(
+        "harvest_closing:create",
+        "stock_balance:read",
+        "stock_entry_exit:create",
+        "product:read",
+        "harvest:read",
+      ),
+    });
+
+    const notice = await findNotice();
+    expect(
+      notice.getByText("Peça a quem pode corrigir o estoque para passar este grão para a safra Soja 2025/26."),
+    ).toBeInTheDocument();
+    expect(notice.queryByRole("link")).not.toBeInTheDocument();
+    expect(notice.queryByText(/Correção de dono ou safra|safra de origem/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["none is outside", { outside_stock: [] }],
+    ["the person can't see the balances", { outside_stock: null }],
+    ["the stock covers the loads", { outside_stock: [withoutHarvest], company_stock: 30_000_000 }],
+  ])("says nothing when %s", async (_, product) => {
+    servePreview(() => aPreview({ products: [aPreviewProduct(product)] }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText("Saiu além do estoque", { selector: "dt" })).toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
+  it("goes away with the loads left out, and speaks of no closed harvest for grain without one", async () => {
+    servePreview(() => aPreview({ products: [aPreviewProduct({ outside_stock: [withoutHarvest] })] }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect((await findNotice()).queryByText(/safra de origem/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Incluir todas as cargas de Soja" }));
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
+  it("updates the account once the grain was brought and the page reads again", async () => {
+    let brought = false;
+    servePreview(() =>
+      aPreview({
+        products: [aPreviewProduct(brought ? { company_stock: 6_000_000 } : { outside_stock: [withoutHarvest] })],
+      }),
+    );
+    serveClosings(() => []);
+    const { queryClient } = renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await findNotice();
+    brought = true;
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(beyond()).toBe("Saiu além do estoque246,65 sc (14.799 kg)"));
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
   });
 });
 

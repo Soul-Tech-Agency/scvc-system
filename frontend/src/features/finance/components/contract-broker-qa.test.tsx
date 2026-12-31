@@ -249,7 +249,7 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     expect(screen.queryByRole("button", { name: "Mudar a data" })).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        "A conta do corretor já tem pagamento. Se o corretor, o valor ou a data mudarem, a mudança vale só para as cargas com data a partir de hoje.",
+        "A conta do corretor já tem pagamento. Se o valor ou a data mudarem, a mudança vale só para as cargas com data a partir de hoje.",
       ),
     ).toBeInTheDocument();
   });
@@ -413,15 +413,22 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     }
   });
 
-  it("still lets a date change after a payment when the commission is not a fixed amount, and says it applies from now on", async () => {
+  it.each([
+    [
+      "who chooses about what is left",
+      undefined,
+      "A comissão deste corretor já tem pagamento. Mudar o valor ou a data vale para as cargas com data a partir de hoje. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta pagar a ele.",
+    ],
+    [
+      "who can't read his bill",
+      restrictedTo("contract:read", "contract:update", "harvest:read", "product:read", "partner:read", "commission:read"),
+      "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
+    ],
+  ])("lets %s change the date after a payment when the commission is not a fixed amount", async (_, membership, notice) => {
     const paid = aSaleContract({ brokerage: aBrokerage({ title_has_settlements: true, title_status: "partial" }) });
     const patches = editSetup(paid);
-    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
-    expect(
-      await screen.findByText(
-        "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
-      ),
-    ).toBeInTheDocument();
+    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />, { membership });
+    expect(await screen.findByText(notice)).toBeInTheDocument();
     const date = screen.getByRole("textbox", { name: /Data de pagamento ao corretor/ });
     await userEvent.clear(date);
     await userEvent.type(date, "31072026");
@@ -553,20 +560,25 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
       await waitFor(() => expect(patches[1]).toEqual({ brokerage: null }));
     });
 
-    it("sends no choice for a commission per saca while it is not offered", async () => {
-      const patches = editSetup(paid({ rate: { kind: "per_sack", value: 10 } }));
-      serveTitle(() => aBill(9_575, 4_575));
-      renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
-      await replaceWithMarcos();
-      await screen.findByText("Valdemar ainda tem R$ 45,75 a receber neste contrato. Ele continua com esse valor.");
-      await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    it.each([{ kind: "per_sack", value: 10 }, { kind: "percentage", value: "0.50" }])(
+      "passes what is left of a commission $kind too, beside the new broker's own rate",
+      async (rate) => {
+        const patches = editSetup(paid({ rate }));
+        serveTitle(() => aBill(9_575, 4_575));
+        serveCommissions(() => []);
+        renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+        await passToMarcos();
 
-      await waitFor(() =>
-        expect(patches).toEqual([
-          { brokerage: { broker_id: MARCOS_ID, rate: { kind: "per_sack", value: 10 }, due_on: "2026-06-30" } },
-        ]),
-      );
-    });
+        await waitFor(() =>
+          expect(patches).toEqual([
+            {
+              brokerage: { broker_id: MARCOS_ID, rate, due_on: "2026-06-30" },
+              brokerage_leftover: { keeps: 5_000, passes: 4_575, reason: "Saiu" },
+            },
+          ]),
+        );
+      },
+    );
 
     it.each([
       ["keeps", "O corretor fica com no mínimo o que já recebeu e no máximo o valor combinado."],

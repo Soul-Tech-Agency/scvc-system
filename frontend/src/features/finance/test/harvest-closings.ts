@@ -81,6 +81,7 @@ export function aPreviewProduct(overrides: Partial<PreviewProductData> = {}): Pr
       missing_quantity: 20_799_000,
     }),
     board_price_id: "bp1",
+    outside_stock: [],
     price_per_sack: 12_000,
     ...overrides,
   };

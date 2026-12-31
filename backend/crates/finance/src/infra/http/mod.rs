@@ -1524,6 +1524,7 @@ pub struct StatementsApiDoc;
         harvest_closing::ClosingProductData,
         harvest_closing::ClosingTotals,
         harvest_closing::HarvestClosingData,
+        harvest_closing::OutsideStockData,
         harvest_closing::PreviewProductData,
         harvest_closing::HarvestClosingPreviewData,
         harvest_closing::HarvestClosingBody,

@@ -99,7 +99,7 @@ import { BrokerageContractLink, OriginLink } from "./title-origin";
 export const TITLE_FORM_TEXTS = {
   descriptionHelp: "Exemplo: Conta de energia de outubro.",
   payeeHelp:
-    "Deixe vazio para contas como energia, taxas e impostos. Se quiser, escolha quem recebe. Na guia da folha, escolha quem recebe: sem ele, o contador não a encontra.",
+    "Deixe vazio para contas como energia, taxas e impostos. Se quiser, escolha quem recebe. Na guia da folha, escolha um favorecido com CNPJ: sem ele, o contador não a encontra.",
   clearPayee: "Limpar favorecido",
   payeeCleared: "Favorecido removido.",
   total: "Valor total",
