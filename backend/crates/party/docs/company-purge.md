@@ -51,7 +51,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 |---|---|---|---|
 | `purge_already_scheduled` | 422 | Já existe um pedido para apagar esta companhia. | company `request_purge` while the company has a request `Scheduled` or `Exporting` |
 | `purge_not_cancelable` | 422 | A exportação da companhia já começou e o pedido não pode mais ser cancelado. | company `cancel_purge` of a request `Exporting` |
-| `company_purge_day_limit` | 429 | Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo amanhã. | company `request_purge` by who already asked for 3 purges in the last 24 hours |
+| `company_purge_day_limit` | 429 | Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo mais tarde. | company `request_purge` by who already asked for 3 purges in the last 24 hours |
 
 ## Purging a company
 
