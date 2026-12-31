@@ -89,7 +89,7 @@ Texts the shared components carry that are not on any screen's layout: accessibl
 | The three buttons of the photos (`attachments.md`) | "Tirar foto", "Gravar vídeo", "Escolher da galeria" (phones); "Escolher arquivos" (desktop); the `fieldset` "Adicionar fotos e vídeos" | each is the visible label of its input |
 | A file row | "Remover da lista: Foto 2", "Tentar de novo o envio de Foto 2", "Cancelar envio de Foto 2"; one toast at the end, "Foto enviada." or "3 arquivos enviados." | an interrupted, unsent or refused file is announced; never one announcement per percent |
 | A thumbnail | "Abrir foto 2 de 3" · "Abrir vídeo 1 de 1"; its menu "Ações da foto 2" | the observation's text is the text alternative of its media |
-| The viewer | `dialog` titled "Foto 2 de 3"; buttons "Foto anterior", "Próxima foto", "Fechar", "Tocar vídeo (12,4 MB)", "Baixar vídeo (12,4 MB)" | arrows move between files, except inside the video's own controls |
+| The viewer | `dialog` titled "Foto 2 de 3", or "2 de 3 · Foto" when there are photos and videos; buttons "Foto anterior", "Próxima foto", "Fechar", "Tocar vídeo (12,4 MB)", "Baixar vídeo (12,4 MB)" | arrows move between files, except inside the video's own controls |
 | **Staff** (`screens/staff/`): the punch button | "Registrar ponto"; described by the line "O próximo ponto será uma Saída." | the success `Alert` is `role="status"` and the failure `role="alert"`; focus stays on the button |
 | A punch row | "Entrada às 07:58" | the role is a word, never only an icon |
 | A day item of Meu ponto | "16 de outubro, quinta-feira, 8h04 trabalhadas, ajustado" | date, hours, marks |

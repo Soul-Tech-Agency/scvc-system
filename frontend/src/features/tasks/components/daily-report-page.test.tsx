@@ -227,6 +227,9 @@ describe("DailyReportPage", () => {
       if (isLink) expect(shown).toHaveAttribute("href", href);
       else expect(shown.closest("a")).toBeNull();
     }
+    expect((await itemsOf("telhado"))[0]).toBe(
+      "MédiaGoteira sobre os sacos de aduboNa tarefa nº 7Abriu a tarefa nº 12 · A fazerAna Souza · 08:32Abrir",
+    );
   });
 
   it("opens the photos and videos that were not removed, and gives the focus back (AC-22)", async () => {
@@ -260,7 +263,7 @@ describe("DailyReportPage", () => {
     expect(await seriousAxeViolations(container)).toEqual([]);
     const second = files.getByRole("button", { name: "Abrir foto 2 de 2" });
     await userEvent.click(second);
-    const viewer = within(await screen.findByRole("dialog", { name: "Foto 2 de 2" }));
+    const viewer = within(await screen.findByRole("dialog", { name: "2 de 3 · Foto" }));
     const alt = "Foto 2 de 2 da observação de 17/10/2026, Oficina, telhado";
     expect(await viewer.findByRole("img", { name: alt })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");

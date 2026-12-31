@@ -83,7 +83,7 @@ The row is the app's `UploadFileRow`. Every state has an icon and words; color i
 
 | Rule | Message |
 |---|---|
-| Not a photo (JPG, PNG, WEBP; a HEIC becomes JPEG) or a video (MP4, MOV, WEBM) | "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
+| Not a photo (JPG, PNG, WEBP; a HEIC becomes JPEG) or a video (MP4, MOV, WEBM) | "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
 | Empty file | "O arquivo está vazio." |
 | A photo that cannot be decoded (a damaged file, HEIC included) | "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP." |
 | An MP4 or MOV that cannot be read | "Não foi possível ler este vídeo. Escolha de novo ou grave outro." |
@@ -175,15 +175,16 @@ The app's shared viewer (`components/shared/media-viewer.tsx`; an item with no `
 
 ```
 +----------------------------------------------------+
-| Foto 2 de 3                                   [x]  |
+| 2 de 3 · Foto                                 [x]  |
 | Ana Souza · 17/10/2026 às 08:33                    |
 |                                                    |
 | [ <  ]        (the photo, object-contain)    [ > ] |
 +----------------------------------------------------+
 ```
 
+- **The title** counts photos and videos together, as the arrows walk through them: "2 de 3 · Foto", "3 de 3 · Vídeo". When every file is of the same kind it reads "Foto 2 de 3".
 - **A photo:** shows the 320 px preview at once, stretched and softened, while the whole photo downloads (`GET .../attachments/{attachment_id}`, a blob); then the whole photo replaces it. "Carregando a foto…" sits over the preview meanwhile. If the download fails: "Não foi possível carregar a foto.", the API's message and "Tentar de novo".
-- **A video** is not downloaded on opening: it shows the `Play` icon, "O vídeo é baixado inteiro antes de tocar. Se puder, use o Wi-Fi." and the button "Tocar vídeo (12,4 MB)". The route cannot be played straight by `<video src>` (the session), so the video is **downloaded whole as a blob**, up to 60 MB: the button gives place to a `Progress` with "Baixando o vídeo… 40%" and then to a native `<video controls playsInline>`, which starts because the person asked for it; nothing else in these screens plays by itself. The video takes the focus the button left, unless the person moved it meanwhile, and is named like the viewer's title ("Vídeo 1 de 1"). If the download fails: "Não foi possível baixar o vídeo.", the message and "Tentar de novo".
+- **A video** is not downloaded on opening: it shows the `Play` icon, "O vídeo é baixado inteiro antes de tocar. Se puder, use o Wi-Fi." and the button "Tocar vídeo (12,4 MB)". The route cannot be played straight by `<video src>` (the session), so the video is **downloaded whole as a blob**, up to 60 MB: the button gives place to a `Progress` with "Baixando o vídeo… 40%" and then to a native `<video controls playsInline>`, which starts because the person asked for it; nothing else in these screens plays by itself. The video takes the focus the button left, unless the person moved it meanwhile, and is named like the viewer's title ("3 de 3 · Vídeo"). If the download fails: "Não foi possível baixar o vídeo.", the message and "Tentar de novo".
 - **A video the browser cannot play** (an iPhone's HEVC on a computer, a `.mov` that Chrome refuses): "Este navegador não consegue tocar este vídeo." and the button **"Baixar vídeo (12,4 MB)"**, which saves the blob with the name from `Content-Disposition` (`2026-10-17-1.mov`). (file-storage AC-10, tasks AC-22)
 - **"Baixar vídeo" is also offered under a video that plays** (`outline`), so a manager can keep it.
 - **Previous and next:** `ghost` icon buttons "Foto anterior" / "Próxima foto" ("Vídeo anterior" / "Próximo vídeo" when the neighbor is a video), `ArrowLeft` and `ArrowRight` keys (inside the video's own controls they are the video's), disabled at the ends: the button that had the focus gives it to the dialog, and the keys go on working. A video that is playing stops when the person moves.

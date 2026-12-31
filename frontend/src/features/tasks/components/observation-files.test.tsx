@@ -635,12 +635,12 @@ describe("ObservationFiles, the saved ones", () => {
     serve([anAttachment({ id: "attachment-0", kind: "video", content_type: "video/mp4" }), anAttachment()]);
     open();
     await userEvent.click(await tile("foto 1 de 1"));
-    const seen = within(await screen.findByRole("dialog", { name: "Foto 1 de 1" }));
+    const seen = within(await screen.findByRole("dialog", { name: "2 de 2 · Foto" }));
     expect(seen.getByText("Ana Souza · 17/10/2026 às 08:33")).toBeInTheDocument();
     const alt = "Foto 1 de 1 da observação de 17/10/2026, Moega, telhado";
     expect(await seen.findByRole("img", { name: alt })).toHaveAttribute("src", PICTURE_URL);
     await userEvent.click(seen.getByRole("button", { name: "Vídeo anterior" }));
-    const played = within(await screen.findByRole("dialog", { name: "Vídeo 1 de 1" }));
+    const played = within(await screen.findByRole("dialog", { name: "1 de 2 · Vídeo" }));
     expect(played.getByRole("button", { name: "Tocar vídeo (1,8 MB)" })).toBeInTheDocument();
   });
 

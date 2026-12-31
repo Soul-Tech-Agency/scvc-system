@@ -483,7 +483,7 @@ describe("NewObservationPage", () => {
     const clip = await rowOf("Vídeo 1");
     await waitFor(() => expect(clip).toHaveTextContent("Pronto"));
     expect(await rowOf("Arquivo 1")).toHaveTextContent(
-      "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).",
+      "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).",
     );
     expect(screen.getByText("Fotos: 1 de 10 · Vídeos: 1 de 3")).toBeInTheDocument();
     expect(screen.queryByText(/IMG_0001|MOV_0001|nota\.txt/)).not.toBeInTheDocument();

@@ -16,6 +16,7 @@ export type PageHeaderProps = {
   description?: ReactNode;
   count?: ReactNode;
   actions?: ReactNode;
+  actionsBesideTitle?: boolean;
   links?: readonly HeaderLink[];
   primaryAction?: ReactNode;
   breadcrumb?: ReactNode;
@@ -28,6 +29,7 @@ export function PageHeader({
   description,
   count,
   actions,
+  actionsBesideTitle = false,
   links = [],
   primaryAction,
   breadcrumb,
@@ -38,7 +40,12 @@ export function PageHeader({
   return (
     <div className={cn("flex flex-col gap-3 pb-6", className)}>
       {breadcrumb}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div
+        className={cn(
+          "flex gap-4 sm:flex-row sm:items-start sm:justify-between",
+          actionsBesideTitle ? "items-start justify-between" : "flex-col",
+        )}
+      >
         <div className="flex min-w-0 flex-col gap-1">
           {badges ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
