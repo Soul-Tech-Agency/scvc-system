@@ -12,12 +12,13 @@ use super::{
     INSUFFICIENT_STOCK, INVALID, MOVEMENT_NOT_FOUND, Outcome, PERIOD_CLOSED, PRODUCT_NOT_FOUND,
     movement_action, movement_registered, place_of, undone_operations,
 };
+use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::undo_check::UndoCheck;
 use crate::application::repositories::traits::movement_repository::{
     MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
-use crate::application::usecases::require_system;
+use crate::application::usecases::{require_system, unique};
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
@@ -39,6 +40,7 @@ pub struct ReverseTicketStockUseCase {
     movement_repository: Arc<dyn MovementRepository>,
     product_repository: Arc<dyn ProductRepository>,
     undo_check: Arc<dyn UndoCheck>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
 }
 
 impl ReverseTicketStockUseCase {
@@ -46,11 +48,13 @@ impl ReverseTicketStockUseCase {
         movement_repository: Arc<dyn MovementRepository>,
         product_repository: Arc<dyn ProductRepository>,
         undo_check: Arc<dyn UndoCheck>,
+        harvest_closings: Arc<dyn HarvestClosingDirectory>,
     ) -> Self {
         Self {
             movement_repository,
             product_repository,
             undo_check,
+            harvest_closings,
         }
     }
 
@@ -137,7 +141,9 @@ impl ReverseTicketStockUseCase {
         let undone_from = match movement.kind() {
             MovementKind::Entry => {
                 let place = place_of(&movement, &moves);
-                let accepted = self.accepted(&movement, place.3, request.asked).await?;
+                let accepted = self
+                    .accepted(&movement, &moves, place.3, request.asked)
+                    .await?;
                 Some((place, accepted))
             }
             _ => None,
@@ -243,24 +249,39 @@ impl ReverseTicketStockUseCase {
     }
 
     /// EST-12: the balance below zero the person who asked accepted to leave, while the grain is
-    /// still where that person saw it.
+    /// still where that person saw it and none of its harvests was closed since.
     async fn accepted(
         &self,
         entry: &Movement,
+        moves: &[Movement],
         harvest_id: Option<Uuid>,
         asked: Option<(Uuid, DateTime<Utc>)>,
     ) -> Result<Option<i64>, UseCaseError> {
         let Some((user_id, asked_at)) = asked else {
             return Ok(None);
         };
-        Ok(self
+        let company_id = entry.company_id();
+        let Some(acceptance) = self
             .movement_repository
-            .find_entry_reversal_acceptance(entry.company_id(), entry.id(), user_id)
+            .find_entry_reversal_acceptance(company_id, entry.id(), user_id)
             .await?
             .filter(|acceptance| {
                 acceptance.harvest_id == harvest_id && acceptance.holds_at(asked_at)
             })
-            .map(|acceptance| acceptance.balance_after))
+        else {
+            return Ok(None);
+        };
+        let harvests = unique(
+            std::iter::once(entry)
+                .chain(moves)
+                .flat_map(Movement::touched_harvests)
+                .collect(),
+        );
+        let closed = self
+            .harvest_closings
+            .in_force(company_id, &harvests)
+            .await?;
+        Ok(closed.is_empty().then_some(acceptance.balance_after))
     }
 
     fn reversed(
@@ -318,6 +339,7 @@ mod tests {
     use shared_kernel::value_objects::TransferPurpose;
 
     use super::*;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
     use crate::application::ports::undo_check::UndoAccounts;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
@@ -428,6 +450,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -539,8 +562,13 @@ mod tests {
             movements: &Arc<FakeMovementRepository>,
             asked_by: Option<Uuid>,
         ) -> Outcome {
-            self.undo_with(movements, asked_by, FakeUndoCheck::default())
-                .await
+            self.undo_with(
+                movements,
+                asked_by,
+                FakeUndoCheck::default(),
+                FakeHarvestClosingDirectory::default(),
+            )
+            .await
         }
 
         async fn undo_with(
@@ -548,11 +576,13 @@ mod tests {
             movements: &Arc<FakeMovementRepository>,
             asked_by: Option<Uuid>,
             undo_check: FakeUndoCheck,
+            closings: FakeHarvestClosingDirectory,
         ) -> Outcome {
             ReverseTicketStockUseCase::new(
                 movements.clone(),
                 Arc::new(FakeProductRepository::with(vec![self.product.clone()])),
                 Arc::new(undo_check),
+                Arc::new(closings),
             )
             .handle(
                 &system(self.product.company_id()),
@@ -702,11 +732,60 @@ mod tests {
             let movements = Arc::new(used.stock(50).with_acceptance(used.acceptance()));
 
             let outcome = used
-                .undo_with(&movements, Some(used.person), undo_check)
+                .undo_with(
+                    &movements,
+                    Some(used.person),
+                    undo_check,
+                    FakeHarvestClosingDirectory::default(),
+                )
                 .await;
 
             assert_eq!(outcome, Outcome::Rejected(code));
             assert_eq!(movements.balance(used.key(None)).0, 50);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_harvest_closed_after_the_acceptance_refuses_what_it_would_leave_below_zero() {
+        let used = Used::new();
+        let company_id = used.product.company_id();
+        let (left, now_in) = (Uuid::now_v7(), Uuid::now_v7());
+
+        for (closed, in_place, passes) in [
+            (now_in, 50, false),
+            (left, 50, false),
+            (Uuid::now_v7(), 50, true),
+            (now_in, 500, true),
+        ] {
+            let movements = Arc::new(
+                used.stock(0)
+                    .with_move_of(used.posted.id(), used.correction(None, Some(left)))
+                    .with_move_of(used.posted.id(), used.correction(Some(left), Some(now_in)))
+                    .with_balance(used.key(Some(left)), 0, 0)
+                    .with_balance(used.key(Some(now_in)), in_place, 0)
+                    .with_acceptance(EntryReversalAcceptance {
+                        harvest_id: Some(now_in),
+                        ..used.acceptance()
+                    }),
+            );
+
+            let outcome = used
+                .undo_with(
+                    &movements,
+                    Some(used.person),
+                    FakeUndoCheck::default(),
+                    FakeHarvestClosingDirectory::default().closed(company_id, closed),
+                )
+                .await;
+
+            let balance = movements.balance(used.key(Some(now_in))).0;
+            if passes {
+                assert!(matches!(outcome, Outcome::Registered(_)), "{outcome:?}");
+                assert_eq!(balance, in_place - 500);
+            } else {
+                assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+                assert_eq!(balance, in_place);
+            }
         }
     }
 
@@ -735,6 +814,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         let undo = || ReverseTicketStockRequest {
             asked: Some((person, Utc::now())),
@@ -815,6 +895,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -846,6 +927,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -879,6 +961,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -936,6 +1019,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
 
         let outcome = usecase
@@ -992,6 +1076,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -1043,6 +1128,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -1071,6 +1157,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::default()),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -1098,6 +1185,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
 
         for movement_id in [posted.id(), manual.id(), Uuid::now_v7()] {
@@ -1133,6 +1221,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product, removed])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
 
         assert_eq!(
@@ -1163,6 +1252,7 @@ mod tests {
                 Arc::new(FakeMovementRepository::default()),
                 Arc::new(FakeProductRepository::default()),
                 Arc::new(FakeUndoCheck::default()),
+                Arc::new(FakeHarvestClosingDirectory::default()),
             )
             .handle(
                 &member(company_id, &["movement:create"]),
@@ -1219,6 +1309,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -1260,6 +1351,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request)
         .await
@@ -1293,6 +1385,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request)
         .await
@@ -1322,6 +1415,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         let first = request(ticket_id, posted.id());
         let again = ReverseTicketStockRequest {
@@ -1360,6 +1454,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         let first = request(ticket_id, spent.id());
         let again = ReverseTicketStockRequest {
@@ -1402,6 +1497,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(company_id), request(Uuid::now_v7(), posted.id()))
         .await
@@ -1452,6 +1548,7 @@ mod tests {
                 movements.clone(),
                 Arc::new(FakeProductRepository::with(vec![product.clone()])),
                 Arc::new(FakeUndoCheck::default()),
+                Arc::new(FakeHarvestClosingDirectory::default()),
             )
             .handle(&system(company_id), request)
             .await
@@ -1485,6 +1582,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(&system(Uuid::now_v7()), request(ticket_id, posted.id()))
         .await
@@ -1514,6 +1612,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             undo_check.clone(),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(
             &system(product.company_id()),
@@ -1541,6 +1640,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::closed("2026-10-01".parse().unwrap())),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(
             &system(product.company_id()),
@@ -1565,6 +1665,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
             Arc::new(FakeUndoCheck::default().with_account(account, 3)),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(
             &system(product.company_id()),
@@ -1605,6 +1706,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product, residue])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         let undo = || ReverseTicketStockRequest {
             residue_movement_id: Some(entered.id()),
@@ -1683,6 +1785,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product, residue])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(
             &system(company_id),
@@ -1729,6 +1832,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product, residue])),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .handle(
             &system(company_id),

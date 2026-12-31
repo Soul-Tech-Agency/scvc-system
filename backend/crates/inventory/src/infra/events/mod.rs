@@ -15,6 +15,7 @@ use sqlx::PgPool;
 
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::company_stock::purge::PurgeCompanyStockUseCase;
 use crate::application::usecases::grain_debt::forget_reasons::ForgetWaiverReasonsUseCase;
@@ -60,6 +61,7 @@ pub fn subscribers(
     companies: Arc<dyn CompanyDirectory>,
     undo_guard: Arc<dyn UndoGuard>,
     closed_months: Arc<dyn ClosedMonths>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     subscribers_with(
         pool,
@@ -67,6 +69,7 @@ pub fn subscribers(
         companies,
         undo_guard,
         closed_months,
+        harvest_closings,
         OutboundHarvest::OldestFirst,
     )
 }
@@ -78,6 +81,7 @@ pub fn subscribers_with(
     companies: Arc<dyn CompanyDirectory>,
     undo_guard: Arc<dyn UndoGuard>,
     closed_months: Arc<dyn ClosedMonths>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
     outbound_harvest: OutboundHarvest,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let grain_debts = Arc::new(PgGrainDebtRepository::new(
@@ -107,7 +111,12 @@ pub fn subscribers_with(
             ),
         )),
         Arc::new(TicketStockReversalRequestedSubscriber::new(
-            ReverseTicketStockUseCase::new(movements.clone(), products.clone(), undo_guard),
+            ReverseTicketStockUseCase::new(
+                movements.clone(),
+                products.clone(),
+                undo_guard,
+                harvest_closings,
+            ),
         )),
         Arc::new(InputPurchaseRegisteredSubscriber::new(
             RegisterInputPurchaseEntriesUseCase::new(movements.clone(), products.clone()),
@@ -148,6 +157,7 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::closed_months::FakeClosedMonths;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
 
@@ -159,6 +169,7 @@ mod tests {
             Arc::new(FakeCompanyDirectory::default()),
             Arc::new(FakeUndoCheck::default()),
             Arc::new(FakeClosedMonths::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
     }
 
@@ -298,6 +309,7 @@ mod tests {
                     Arc::new(FakeCompanyDirectory::default()),
                     Arc::new(FakeUndoCheck::default()),
                     closed_months.clone(),
+                    Arc::new(FakeHarvestClosingDirectory::default()),
                 ),
                 closed_months,
                 pool,
@@ -1311,16 +1323,15 @@ mod tests {
             .execute(&world.pool)
             .await
             .unwrap();
-            sqlx::query(
+            let accepted = sqlx::query(
                 "INSERT INTO inventory.entry_reversal_acceptances
                    (movement_id, accepted_by, company_id, balance_after, accepted_at)
-                 VALUES ($1, $1, $2, -1, now())",
+                 SELECT id, id, company_id, -1, now() FROM inventory.movements",
             )
-            .bind(Uuid::now_v7())
-            .bind(world.company_id)
             .execute(&world.pool)
             .await
             .unwrap();
+            assert_eq!(accepted.rows_affected(), 1);
 
             world
                 .deliver(&shared_kernel::events::CompanyPurged {

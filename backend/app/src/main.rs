@@ -31,10 +31,11 @@ use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
 use crate::adapters::{
-    FarmingPlantingDirectory, FinanceClosedMonths, FinanceSalaryDirectory, FinanceUndoGuard,
-    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyPartnerDirectory, PartyRecipientDirectory,
-    ProcurementPurchaseRequestDirectory, StaffEmployeeLinks, WeighingTicketDirectory,
+    FarmingPlantingDirectory, FinanceClosedMonths, FinanceHarvestClosingDirectory,
+    FinanceSalaryDirectory, FinanceUndoGuard, InventoryHarvestCatalog, InventoryProductCatalog,
+    InventoryStockDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyPartnerDirectory,
+    PartyRecipientDirectory, ProcurementPurchaseRequestDirectory, StaffEmployeeLinks,
+    WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -319,6 +320,7 @@ fn subscribers(
         Arc::new(PartyCompanyDirectory::new(pool.clone())),
         Arc::new(FinanceUndoGuard::new(pool.clone())),
         Arc::new(FinanceClosedMonths::apart(pool)),
+        Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
     ));
     subscribers.extend(weighing::subscribers(
         pool.clone(),

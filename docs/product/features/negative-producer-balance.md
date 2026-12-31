@@ -22,8 +22,8 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · 
 - **AC-D2.** Without the acceptance, or without the reason of the undo, nothing is written.
 - **AC-D3.** Given a balance that changed since the page was opened, when the member accepts or undoes, then nothing is written and it asks again.
 - **AC-D4.** The purchase and its payment are not touched.
-- **AC-D5.** An automatic process never undoes such an entry: a ticket changed or deleted at the scale, a job, an integration key and the assistant are refused as before.
-- **AC-D6.** A closed month and a harvest that is closed refuse it, and the page says which one to reopen.
+- **AC-D5.** An automatic process never undoes such an entry: a ticket changed or deleted at the scale, a job and an integration key are refused as before. The assistant can't accept; undoing the ticket for a person, it passes only with what that same person accepted in the last 10 minutes.
+- **AC-D6.** A closed month and a harvest that is closed refuse it, and the page says which one to reopen. One closed between the acceptance and the undo refuses the undo.
 
 ## Amendment 2026-12-30: a purchase never passes the balance (CVR-13 and question 3)
 

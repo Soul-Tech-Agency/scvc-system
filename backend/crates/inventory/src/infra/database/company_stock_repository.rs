@@ -97,8 +97,6 @@ impl CompanyStockRepository for PgCompanyStockRepository {
                         DELETE FROM inventory.grain_debt_actions WHERE company_id = $1),
                       dismissals AS (
                         DELETE FROM inventory.negative_balance_dismissals WHERE company_id = $1),
-                      acceptances AS (
-                        DELETE FROM inventory.entry_reversal_acceptances WHERE company_id = $1),
                       movements AS (DELETE FROM inventory.movements m WHERE ",
             own_movements!(),
             " RETURNING 1),

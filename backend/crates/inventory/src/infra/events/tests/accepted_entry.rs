@@ -9,7 +9,6 @@ use uuid::Uuid;
 
 use super::delivered::{World, world};
 use super::*;
-use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
 use crate::application::usecases::fixtures::owner;
 use crate::application::usecases::movement::accept_entry_reversal::{
     AcceptEntryReversalRequest, AcceptEntryReversalUseCase, EntryReversalPreview,
@@ -104,9 +103,9 @@ impl Used {
             .unwrap();
     }
 
-    fn asked_by(&self, caller: CallerKind) -> EventEnvelope {
+    fn asked_by(&self, caller: &Caller) -> EventEnvelope {
         EventEnvelope::new(
-            &Caller::new(None, caller),
+            caller,
             &TicketStockReversalRequested {
                 residue_movement_id: None,
                 ticket_id: self.ticket_id,
@@ -117,7 +116,7 @@ impl Used {
     }
 
     async fn undo(&self, actor: &Actor) {
-        let envelope = self.asked_by(*actor.caller().kind());
+        let envelope = self.asked_by(actor.caller());
         self.world.deliver_envelope(&envelope).await;
         self.world.deliver_envelope(&envelope).await;
     }
@@ -194,15 +193,36 @@ async fn without_the_acceptance_of_who_asks_the_entry_stays(pool: PgPool) {
     used.accept(&ana).await;
     used.undo(&owner(used.world.company_id)).await;
     for automatic in [CallerKind::System, CallerKind::Integration(ana_id)] {
-        used.world.deliver_envelope(&used.asked_by(automatic)).await;
+        used.world
+            .deliver_envelope(&used.asked_by(&Caller::new(None, automatic)))
+            .await;
     }
-    let mut late = used.asked_by(CallerKind::User(ana_id));
+    let mut late = used.asked_by(ana.caller());
     late.occurred_at = Utc::now() + TimeDelta::minutes(11);
     used.world.deliver_envelope(&late).await;
 
     assert_eq!(used.refusals().await, ["insufficient_stock"; 5]);
     assert_eq!(used.joaos().await, 50);
     assert_eq!(used.world.movements().await.total, 2);
+}
+
+/// `weighing_ticket_revert` run by the assistant asks as the person it works for, who saw the
+/// number and accepted it.
+#[sqlx::test(migrations = false)]
+async fn an_undo_asked_through_the_assistant_uses_only_what_the_same_person_accepted(pool: PgPool) {
+    let used = Used::new(pool).await;
+    let ana = owner(used.world.company_id);
+    let assistant = |actor: &Actor| actor.clone().with_assistant_connection(Uuid::now_v7());
+    assert_eq!(used.preview(&assistant(&ana)).await.preview_token, None);
+    used.accept(&ana).await;
+
+    used.undo(&assistant(&owner(used.world.company_id))).await;
+    assert_eq!(used.refusals().await, ["insufficient_stock"]);
+    assert_eq!(used.joaos().await, 50);
+    used.undo(&assistant(&ana)).await;
+
+    assert_eq!(used.refusals().await.len(), 1);
+    assert_eq!(used.joaos().await, -450);
 }
 
 #[sqlx::test(migrations = false)]
@@ -252,7 +272,7 @@ async fn two_people_who_accepted_at_once_undo_it_one_time(pool: PgPool) {
     let used = Used::new(pool).await;
     let [ana, maria] = [owner(used.world.company_id), owner(used.world.company_id)];
     tokio::join!(used.accept(&ana), used.accept(&maria));
-    let [first, second] = [&ana, &maria].map(|actor| used.asked_by(*actor.caller().kind()));
+    let [first, second] = [&ana, &maria].map(|actor| used.asked_by(actor.caller()));
     let subscriber = used
         .world
         .subscribers
