@@ -199,7 +199,7 @@ test.describe("Vínculos entre companhias", () => {
     await expect(links.getByRole("button", { name: "Vincular fazenda" })).toHaveCount(0);
     await links.getByRole("button", { name: `Desfazer o vínculo com ${owner.name}` }).click();
     await expect(page.getByRole("alertdialog")).toContainText(
-      `Esta fazenda deixa de ver o saldo, os tickets e as saídas dela na ${owner.name}. Para vincular de novo, peça ao dono da cerealista.`,
+      `Esta fazenda deixa de ver o saldo, os tickets e as saídas dela na ${owner.name}. Os tickets já escolhidos em colheitas continuam na fazenda. Para vincular de novo, peça ao dono da cerealista.`,
     );
   });
 
