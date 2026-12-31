@@ -20,8 +20,10 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 pub struct UpdateDiscountAliasBody {
     moisture: Option<bool>,
     impurity: Option<bool>,
-    /// The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change. Only a person
+    /// The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change (`tickets`). Only a person
     received_tickets: Option<u32>,
+    /// Goes with `received_tickets`, never alone: how many of them that answer says would have two moistures (`with_two_moistures`)
+    received_with_two_moistures: Option<u32>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -223,16 +225,16 @@ pub async fn received_tickets(
     params(("id" = Uuid, Path, description = "The discount alias's id")),
     request_body(
         content = UpdateDiscountAliasBody,
-        description = "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards unless `received_tickets` comes with it (or alone, for the mark the code has); `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes"
+        description = "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards unless `received_tickets` and `received_with_two_moistures` come with it (or without it, for the mark the code has); `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes"
     ),
     responses(
         (status = 200, description = "The discount kind with its mark", body = DiscountAliasBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `discount_alias:update`, or an integration key with `received_tickets` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `discount_alias:update`, or an integration key with the received tickets (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such discount kind in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The code was changed at the same time (`conflict`), or another number of tickets would change now, told in the message, and nothing was written (`received_tickets_changed`)", body = ErrorBody),
-        (status = 422, description = "Moisture and impurity at once (`discount_mark_conflict`)", body = ErrorBody),
+        (status = 409, description = "The code was changed at the same time (`conflict`), or either number of received tickets is another now, told in the message, and nothing was written (`received_tickets_changed`)", body = ErrorBody),
+        (status = 422, description = "Moisture and impurity at once (`discount_mark_conflict`), or only one of the two numbers of received tickets (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -251,6 +253,7 @@ pub async fn update(
                 moisture: body.moisture,
                 impurity: body.impurity,
                 received_tickets: body.received_tickets,
+                received_with_two_moistures: body.received_with_two_moistures,
             },
         )
         .await?;

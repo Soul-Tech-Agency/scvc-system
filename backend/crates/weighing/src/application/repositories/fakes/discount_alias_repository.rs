@@ -106,13 +106,13 @@ impl DiscountAliasRepository for FakeStore {
         &self,
         alias: &DiscountAlias,
         action: &ActionPerformed,
-        received: Option<u32>,
+        received: Option<ReceivedTickets>,
     ) -> Result<Option<ReceivedTickets>, RepositoryError> {
         if let Some(seen) = received {
             let now = self
                 .received_tickets(alias.company_id(), alias.id(), alias.moisture())
                 .await?;
-            if now.tickets != i64::from(seen) {
+            if now != seen {
                 return Ok(Some(now));
             }
         }

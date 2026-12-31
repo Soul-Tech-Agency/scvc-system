@@ -25292,9 +25292,14 @@ export interface components {
             moisture?: boolean | null;
             /**
              * Format: int32
-             * @description The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change. Only a person
+             * @description The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change (`tickets`). Only a person
              */
             received_tickets?: number | null;
+            /**
+             * Format: int32
+             * @description Goes with `received_tickets`, never alone: how many of them that answer says would have two moistures (`with_two_moistures`)
+             */
+            received_with_two_moistures?: number | null;
         };
         UpdateDryerBody: {
             name?: string | null;
@@ -38048,7 +38053,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards unless `received_tickets` comes with it (or alone, for the mark the code has); `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
+        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards unless `received_tickets` and `received_with_two_moistures` come with it (or without it, for the mark the code has); `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateDiscountAliasBody"];
@@ -38082,7 +38087,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `discount_alias:update`, or an integration key with `received_tickets` (`forbidden`) */
+            /** @description Missing `discount_alias:update`, or an integration key with the received tickets (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -38100,7 +38105,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The code was changed at the same time (`conflict`), or another number of tickets would change now, told in the message, and nothing was written (`received_tickets_changed`) */
+            /** @description The code was changed at the same time (`conflict`), or either number of received tickets is another now, told in the message, and nothing was written (`received_tickets_changed`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -38109,7 +38114,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Moisture and impurity at once (`discount_mark_conflict`) */
+            /** @description Moisture and impurity at once (`discount_mark_conflict`), or only one of the two numbers of received tickets (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -2949,7 +2949,13 @@ mod tests {
         );
         let arrived = send_ticket(&api, &scale, "9002").await;
         received.push(arrived.parse().unwrap());
-        let (late, refused) = mark(json!({ "moisture": true, "received_tickets": 1 })).await;
+        let (half, refused) = mark(json!({ "moisture": true, "received_tickets": 2 })).await;
+        assert_eq!(half, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["field"], "received_with_two_moistures");
+        let (late, refused) = mark(
+            json!({ "moisture": true, "received_tickets": 1, "received_with_two_moistures": 0 }),
+        )
+        .await;
         assert_eq!(late, StatusCode::CONFLICT);
         assert_eq!(refused["error"]["code"], "received_tickets_changed");
         let message = refused["error"]["message"].as_str().unwrap();
@@ -2962,7 +2968,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{next_only}");
         assert_eq!(moistures(&pool, company_id, &received).await, [0, 0]);
         assert_eq!(counted(true).await["tickets"], 2);
-        let (status, reached) = mark(json!({ "received_tickets": 2 })).await;
+        let (status, reached) =
+            mark(json!({ "received_tickets": 2, "received_with_two_moistures": 0 })).await;
         assert_eq!(status, StatusCode::OK, "{reached}");
         assert_eq!(moistures(&pool, company_id, &received).await, [1, 1]);
         let day = "2026-10-13".parse().unwrap();
@@ -2977,7 +2984,10 @@ mod tests {
         received.push(last.parse().unwrap());
         assert_eq!(moistures(&pool, company_id, &received).await, [1, 1, 0]);
         assert_eq!(counted(false).await["tickets"], 2);
-        let (status, repaired) = mark(json!({ "moisture": false, "received_tickets": 2 })).await;
+        let (status, repaired) = mark(
+            json!({ "moisture": false, "received_tickets": 2, "received_with_two_moistures": 0 }),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{repaired}");
         assert_eq!(moistures(&pool, company_id, &received).await, [0, 0, 0]);
 
