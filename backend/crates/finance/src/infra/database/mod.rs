@@ -37,6 +37,7 @@ pub mod intercompany_repository;
 pub mod legacy_link;
 pub mod month_close_repository;
 pub mod monthly_withholding_repository;
+pub mod old_exits;
 pub mod paid_by_other_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
@@ -266,6 +267,8 @@ mod long_text_migration_tests;
 mod not_charged_tests;
 #[cfg(test)]
 mod offset_purpose_migration_tests;
+#[cfg(test)]
+mod old_exits_tests;
 #[cfg(test)]
 mod partner_contract_tests;
 #[cfg(test)]

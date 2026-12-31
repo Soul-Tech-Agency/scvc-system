@@ -179,7 +179,7 @@ async fn trade(world: &NegativeStockWorld<'_>) -> Trade {
     Trade { buyer, account }
 }
 
-async fn own_grain(world: &NegativeStockWorld<'_>) {
+pub(super) async fn own_grain(world: &NegativeStockWorld<'_>) {
     let producer = world
         .producer("Produtor", "(14) 98888-7777", "529.982.247-25")
         .await;
@@ -197,7 +197,7 @@ async fn own_grain(world: &NegativeStockWorld<'_>) {
     world.api.dispatcher.deliver_pending().await;
 }
 
-async fn shipped(
+pub(super) async fn shipped(
     world: &NegativeStockWorld<'_>,
     buyer: &str,
     external_id: &str,
