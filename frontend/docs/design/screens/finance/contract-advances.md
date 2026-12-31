@@ -8,7 +8,7 @@ Feature: `docs/product/features/contract-advances.md` (its 2026-12-30 decisions 
 
 **API names of slices 9 and later are proposals**; those of slices 1 to 8 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
 
-**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal); **the first part of slice 6** (sections 5 and 6, except the undo of a load); **slice 7** (section 11); **and slice 8** (sections 7 and 8). The wireframes show the buttons of every slice; only those of a built slice are drawn.
+**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal); **the first part of slice 6** (sections 5 and 6, except the ticket's undo); **slice 7** (section 11); **and slice 8** (sections 7 and 8). The wireframes show the buttons of every slice; only those of a built slice are drawn.
 
 **Switch:** "Registrar adiantamento", "Ligar lançamento que já existe" and everything of "Abater adiantamento" (the dialog, its buttons, the notice, the warning in "Dar baixa"), "Registrar devolução" and the strip of section 9 are offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar" or "Desligar do contrato", and the "Estornar" of a return, which the server accepts either way; a deduction that exists keeps its row and its "Desfazer abatimento".
 
@@ -264,7 +264,7 @@ One `Dialog`, used everywhere (`deduct-advance-dialog.tsx`). It reads `GET /titl
 
 **Refusals on other screens (AC-31, AC-32):** undoing a load, changing its price or buyer, or moving it to another contract answers "Desfaça o abatimento do adiantamento antes." Show it in that dialog's `Alert`, with "Ver a conta". Nothing is typed again.
 
-**Undoing a load (AC-29):** the existing undo confirmation (`ReverseMovementDialog`, or "Desfazer lançamento" on the ticket) adds "R$ 20.000,00 voltam para o adiantamento do contrato." when its bill has a deduction. No comprovante, because no money came back. With money paid, today's `title_has_settlements` refusal and the existing baixa estorno (with its comprovante) come first. These dialogs belong to inventory and weighing: shared change.
+**Undoing a load (AC-29):** the existing undo confirmation (`ReverseMovementDialog`, on the purchase, the sale, their lists and the stock movement) shows "R$ 20.000,00 voltam para o adiantamento do contrato." in an info `Alert`, instead of the warning about a baixa, when deductions are all that settled its bills (a divided sale adds up its parts; `lib/records/returned-advance.ts`). The purchase's and the sale's pages don't ask to undo a baixa then, and a purchase's taxes ask to undo the deduction. **Not built: "Desfazer lançamento" on the ticket**, whose links don't bring the deducted value. No comprovante, because no money came back. With money paid, the warning tells only the money, and today's `title_has_settlements` refusal and the existing baixa estorno (with its comprovante) come first.
 
 ## 7. Registrar devolução (slice 8)
 
