@@ -8,7 +8,9 @@ use scale_core::engine::{
     Command, Engine, EngineConfig, Overall, SendStep, change_log_diagnostics, list_of, status_of,
 };
 use scale_core::store::{ItemState, ListKind, Store};
-use scale_core::{ReadPosition, SkipReason, SourceRead, StartPoint, TicketProblem};
+use scale_core::{
+    ReadNote, ReadPosition, SkipReason, SourceRead, StartPoint, TicketProblem, texts,
+};
 
 fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 10, 29, 12, 0, 0).unwrap()
@@ -1559,22 +1561,32 @@ async fn items_waiting_over_20_days_show_when_they_leave_the_queue() {
     );
 }
 
-fn held(t: scale_core::ScaleTicket, scale_kg: i64) -> SourceRead {
+const HELD_C1: &str =
+    "Ticket C1: o peso final não bate com o da balança (sistema 100 kg, balança 90 kg).";
+
+fn held(id: u32, second: DateTime<chrono::FixedOffset>, notes: Vec<ReadNote>) -> SourceRead {
     SourceRead::Held {
-        ticket: t,
-        notes: vec![],
+        ticket: ticket(id, second),
+        notes,
         problem: TicketProblem::FinalWeightMismatch {
             system_kg: rust_decimal::Decimal::from(100),
-            scale_kg: rust_decimal::Decimal::from(scale_kg),
+            scale_kg: rust_decimal::Decimal::from(90),
         },
     }
 }
 
+fn refused(result: Result<String, scale_core::engine::EngineError>) -> String {
+    match result {
+        Err(scale_core::engine::EngineError::Refused(text)) => text,
+        other => panic!("{other:?}"),
+    }
+}
+
 #[tokio::test]
-async fn a_held_ticket_is_counted_apart_and_reenviar_sends_it_anyway() {
+async fn a_held_ticket_is_counted_apart_and_enters_only_when_it_is_fixed_at_the_scale() {
     let source = FakeSource::default();
     let api = FakeApi::default();
-    source.put(1, held(ticket(1, brt(2026, 10, 20, 8, 0)), 90));
+    source.put(1, held(1, brt(2026, 10, 20, 8, 0), vec![]));
     source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
     let mut e = engine(&source, &api);
     read_all(&mut e, now()).await;
@@ -1591,54 +1603,105 @@ async fn a_held_ticket_is_counted_apart_and_reenviar_sends_it_anyway() {
     assert_eq!(errors.total, 0, "a held ticket is not an error");
     let page = list_of(e.store(), ListKind::Held, 0, 20).unwrap();
     assert_eq!(page.total, 1);
-    assert!(page.rows[0].can_resend);
+    assert!(!page.rows[0].can_resend);
     assert!(page.rows[0].second_weighing_at.is_some());
+    assert_eq!(page.rows[0].text.as_deref(), Some(HELD_C1));
     assert_eq!(
-        page.rows[0].text.as_deref(),
-        Some("Ticket C1: o peso final não bate com o da balança (sistema 100 kg, balança 90 kg).")
+        page.rows[0].hint.as_deref(),
+        Some(
+            "Não entra no sistema enquanto o peso não for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho."
+        )
     );
 
-    let text = e.resend("1", now()).await.unwrap();
-    assert_eq!(text, "Ticket C1: na fila para envio.");
-    e.read_cycle(now()).await.unwrap();
-    e.edit_scan(now()).await.unwrap();
+    assert_eq!(refused(e.resend_code("C1", now()).await), HELD_C1);
+    assert_eq!(refused(e.resend("1", now()).await), HELD_C1);
+    let counts = e.status(now()).unwrap().counts;
     assert_eq!(
-        e.status(now()).unwrap().counts.pending,
-        1,
-        "the reads keep the forced item"
+        (counts.pending, counts.held),
+        (0, 1),
+        "nothing goes to the queue"
     );
-    drain(&mut e, now()).await;
-    assert_eq!(api.received().len(), 2);
-    e.read_cycle(now()).await.unwrap();
+
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
     e.edit_scan(now()).await.unwrap();
     drain(&mut e, now()).await;
-    assert_eq!(
-        api.received().len(),
-        2,
-        "the content sent anyway is not held again"
-    );
+    assert_eq!(api.received().len(), 2, "fixed, it enters by itself");
     assert_eq!(e.status(now()).unwrap().counts.held, 0);
-
-    source.put(1, held(ticket(1, brt(2026, 10, 20, 9, 0)), 80));
-    e.edit_scan(now()).await.unwrap();
-    drain(&mut e, now()).await;
-    assert_eq!(api.received().len(), 2, "a new held version waits again");
-    assert_eq!(e.status(now()).unwrap().counts.held, 1);
 }
 
 #[tokio::test]
-async fn a_held_ticket_refused_by_the_system_stays_in_the_errors() {
+async fn content_the_system_already_has_is_not_held_and_reenviar_sends_it_again() {
     let source = FakeSource::default();
     let api = FakeApi::default();
-    source.put(1, held(ticket(1, brt(2026, 10, 20, 8, 0)), 90));
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
     let mut e = engine(&source, &api);
     read_all(&mut e, now()).await;
-    e.resend("1", now()).await.unwrap();
+    drain(&mut e, now()).await;
+    source.put(1, held(1, brt(2026, 10, 20, 8, 0), vec![]));
+    e.edit_scan(now()).await.unwrap();
+    assert_eq!(e.status(now()).unwrap().counts.held, 0);
+    let sent = list_of(e.store(), ListKind::Sent, 0, 20).unwrap();
+    assert!(sent.rows[0].can_resend);
+
+    let text = e.resend("1", now()).await.unwrap();
+    assert_eq!(text, "Ticket C1: na fila para envio.");
     api.status(422, Some("invalid"));
     drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 2);
     e.edit_scan(now()).await.unwrap();
-    let status = e.status(now()).unwrap();
-    assert_eq!((status.counts.failed, status.counts.held), (1, 0));
+    let counts = e.status(now()).unwrap().counts;
+    assert_eq!(
+        (counts.failed, counts.held),
+        (1, 0),
+        "a refusal of it stays in the errors"
+    );
+
+    source.put(1, held(1, brt(2026, 10, 20, 9, 0), vec![]));
+    e.edit_scan(now()).await.unwrap();
+    assert_eq!(refused(e.resend("1", now()).await), HELD_C1);
+    let counts = e.status(now()).unwrap().counts;
+    assert_eq!(
+        (counts.pending, counts.held),
+        (0, 1),
+        "a new content is held"
+    );
+    assert_eq!(api.received().len(), 2);
+}
+
+#[tokio::test]
+async fn a_ticket_held_by_a_discount_the_app_does_not_know_asks_for_the_support() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let sixth = |percentage: i64| {
+        vec![ReadNote::DiscountNotSent {
+            discount_id: "6".into(),
+            percentage: rust_decimal::Decimal::from(percentage),
+        }]
+    };
+    source.put(1, held(1, brt(2026, 10, 20, 8, 0), sixth(1)));
+    source.put(2, held(2, brt(2026, 10, 21, 8, 0), sixth(0)));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    let page = list_of(e.store(), ListKind::Held, 0, 20).unwrap();
+    let row = |id: &str| page.rows.iter().find(|r| r.external_id == id).unwrap();
+    assert_eq!(row("1").text.as_deref(), Some(HELD_C1));
+    let hint = "A balança usa um desconto que o aplicativo ainda não conhece (código 6). Não mude o ticket. Fale com o suporte.";
+    assert_eq!(row("1").hint.as_deref(), Some(hint));
+    assert_eq!(
+        row("2").hint.as_deref(),
+        Some(texts::HELD),
+        "at 0% it takes nothing from the weight"
+    );
+    let answer = refused(e.resend_code("C1", now()).await);
+    assert_eq!(answer, format!("{HELD_C1} {hint}"));
+    assert!(
+        e.store()
+            .recent_activity(10)
+            .unwrap()
+            .iter()
+            .any(|a| a.message == answer),
+        "the diagnostics carry the code"
+    );
 }
 
 #[tokio::test]
@@ -1679,7 +1742,7 @@ async fn a_pending_ticket_whose_final_weight_turns_wrong_is_held_not_sent() {
     let mut e = engine(&source, &api);
     read_all(&mut e, now()).await;
     assert_eq!(e.status(now()).unwrap().counts.pending, 1);
-    source.put(1, held(ticket(1, brt(2026, 10, 20, 8, 0)), 90));
+    source.put(1, held(1, brt(2026, 10, 20, 8, 0), vec![]));
     e.edit_scan(now()).await.unwrap();
     let status = e.status(now()).unwrap();
     assert_eq!((status.counts.pending, status.counts.held), (0, 1));
@@ -1688,14 +1751,4 @@ async fn a_pending_ticket_whose_final_weight_turns_wrong_is_held_not_sent() {
         api.received().is_empty(),
         "the same content pending before is not sent"
     );
-
-    e.resend("1", now()).await.unwrap();
-    e.edit_scan(now()).await.unwrap();
-    assert_eq!(
-        e.status(now()).unwrap().counts.pending,
-        1,
-        "the forced send is recorded"
-    );
-    drain(&mut e, now()).await;
-    assert_eq!(api.received().len(), 1);
 }

@@ -1,6 +1,6 @@
 # A ticket enters only with the scale's own weight: the end of "Enviar mesmo assim" (backlog #179, number proposed)
 
-**Status:** specified (2026-12-30), ready to build; no question for the owner · **Track:** Full (the weight is the producer's grain) · **Module:** the scale program (`desktop/scale-app`); the site changes nothing · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-13), and item 58 of the list of 2026-12-30 · **Completes:** [scale-app](scale-app.md), slices 1 and 2 (#62) · **Rules:** [Queue and answers](../../../desktop/scale-app/docs/queue.md), [Reading the scale's database](../../../desktop/scale-app/docs/bj-source.md)
+**Status:** built (2026-12-30), waits for the next version of the scale program; no question for the owner · **Track:** Full (the weight is the producer's grain) · **Module:** the scale program (`desktop/scale-app`); the site changes nothing · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-13), and item 58 of the list of 2026-12-30 · **Completes:** [scale-app](scale-app.md), slices 1 and 2 (#62) · **Rules:** [Queue and answers](../../../desktop/scale-app/docs/queue.md), [Reading the scale's database](../../../desktop/scale-app/docs/bj-source.md)
 
 All names and figures here are invented. 1 sc = 60 kg.
 
@@ -18,7 +18,7 @@ Ticket 48213: net weight 30.000 kg, discounts of 1.500 kg, so 28.500 kg. Someone
 
 ## What the program does
 
-| | Installed at the scale (0.1.1) | In the code, not published | With this spec |
+| | Installed at the scale (0.1.1) | In the code before this | With this spec |
 |---|---|---|---|
 | Difference that passes by itself | up to 1 kg, and a setting takes it from 0 to 100 kg | less than 1 gram, no setting (built) | the same |
 | Bigger difference | held in "Retidos (peso final)" | the same | the same |

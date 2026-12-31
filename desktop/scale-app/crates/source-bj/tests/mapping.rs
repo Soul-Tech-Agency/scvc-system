@@ -615,6 +615,10 @@ fn other_discount_ids_are_noted_not_sent() {
             kind: 9,
             percentage: dec("3"),
         },
+        RawDiscount {
+            kind: 6,
+            percentage: dec("0.0004"),
+        },
     ];
     let mut raw = inbound();
     raw.final_total = Some(dec("27200"));
@@ -622,9 +626,16 @@ fn other_discount_ids_are_noted_not_sent() {
     assert_eq!(t.discounts.len(), 1);
     assert_eq!(
         notes,
-        vec![ReadNote::DiscountNotSent {
-            discount_id: "9".to_owned()
-        }]
+        vec![
+            ReadNote::DiscountNotSent {
+                discount_id: "6".to_owned(),
+                percentage: dec("0"),
+            },
+            ReadNote::DiscountNotSent {
+                discount_id: "9".to_owned(),
+                percentage: dec("3"),
+            }
+        ]
     );
 }
 
@@ -1040,7 +1051,7 @@ fn trailer_plates_are_both_columns_trimmed_and_blank_ones_dropped() {
 }
 
 #[test]
-fn a_held_ticket_carries_the_ticket_that_reenviar_sends() {
+fn a_held_ticket_carries_the_ticket_as_the_scale_has_it() {
     let mut raw = inbound();
     raw.final_total = Some(dec("31000"));
     match map_ticket(&raw, &related(), &options()) {

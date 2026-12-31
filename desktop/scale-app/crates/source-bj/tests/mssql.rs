@@ -299,7 +299,8 @@ async fn bj_adapter_against_sql_server() {
             assert_eq!(
                 notes,
                 &[ReadNote::DiscountNotSent {
-                    discount_id: "9".to_owned()
+                    discount_id: "9".to_owned(),
+                    percentage: rust_decimal::Decimal::from(2),
                 }]
             );
         }

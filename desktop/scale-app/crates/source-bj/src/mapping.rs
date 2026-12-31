@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -152,16 +152,17 @@ fn map_discounts(
     scale_final: Option<Decimal>,
 ) -> Result<(Vec<Discount>, Vec<ReadNote>, Decimal), TicketProblem> {
     let mut highest: HashMap<i32, (Decimal, Decimal)> = HashMap::new();
-    let mut ignored = BTreeSet::new();
+    let mut ignored: BTreeMap<i32, Decimal> = BTreeMap::new();
     for row in raw {
-        if discount_name(row.kind).is_none() {
-            ignored.insert(row.kind);
-            continue;
-        }
         // `Porcentagem` is a float: 13.000000000000002 must reach the backend as 13 (3 places at most).
         let percentage = row
             .percentage
             .round_dp_with_strategy(PERCENTAGE_PLACES, RoundingStrategy::MidpointAwayFromZero);
+        if discount_name(row.kind).is_none() {
+            let largest = ignored.entry(row.kind).or_default();
+            *largest = percentage.max(*largest);
+            continue;
+        }
         if percentage < Decimal::ZERO || percentage > Decimal::from(100) {
             return Err(TicketProblem::DiscountOutOfRange {
                 discount_id: row.kind.to_string(),
@@ -231,9 +232,10 @@ fn map_discounts(
             weight_kg: sent,
         });
     }
-    for kind in ignored {
+    for (kind, percentage) in ignored {
         notes.push(ReadNote::DiscountNotSent {
             discount_id: kind.to_string(),
+            percentage,
         });
     }
     Ok((discounts, notes, total_kg))

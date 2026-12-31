@@ -182,6 +182,8 @@ pub struct ListRow {
     pub second_weighing_at: Option<DateTime<Utc>>,
     pub sent_at: Option<DateTime<Utc>>,
     pub text: Option<String>,
+    /// What to do about a held ticket, under its text.
+    pub hint: Option<String>,
     pub blocked: bool,
     pub next_try_at: Option<DateTime<Utc>>,
     pub corrected: bool,
@@ -224,13 +226,21 @@ pub fn list_of(
                 }
                 ListKind::Ignored | ListKind::Held => e.problem.clone(),
             };
+            let (text, hint) = match (kind, text) {
+                (ListKind::Held, Some(stored)) => match stored.split_once('\n') {
+                    Some((text, hint)) => (Some(text.to_string()), Some(hint.to_string())),
+                    None => (Some(stored), Some(texts::HELD.to_string())),
+                },
+                (_, text) => (text, None),
+            };
             ListRow {
-                can_resend: kind != ListKind::Ignored,
+                can_resend: matches!(kind, ListKind::Errors | ListKind::Sent),
                 external_id: e.external_id,
                 scale_code: code,
                 second_weighing_at: e.second_weighing_at,
                 sent_at: e.sent_at,
                 text,
+                hint,
                 blocked: e.blocked,
                 next_try_at: e.next_attempt_at,
                 corrected: e.corrected,
@@ -597,29 +607,27 @@ impl Engine {
                 problem,
             } => {
                 let fp = body::fingerprint(&ticket);
-                if manual {
-                    let handled = self.handle(
-                        SourceRead::Finished {
-                            ticket: ticket.clone(),
-                            notes,
-                        },
-                        now,
-                        true,
-                    )?;
-                    if matches!(handled, Handled::Queued(_)) {
-                        self.store.override_hold(&ticket.external_id, &fp)?;
-                    }
-                    return Ok(handled);
-                }
                 if self.store.held_passes(&ticket.external_id, &fp)? {
-                    return self.handle(SourceRead::Finished { ticket, notes }, now, false);
+                    return self.handle(SourceRead::Finished { ticket, notes }, now, manual);
                 }
                 self.store.clear_open(&ticket.external_id)?;
                 let second = ticket.second_weighing_at.with_timezone(&Utc);
                 if !self.config.start.includes(second) {
                     return Ok(Handled::Nothing);
                 }
-                let text = texts::problem(&problem, Some(&ticket.scale_code), &ticket.external_id);
+                let mut text =
+                    texts::problem(&problem, Some(&ticket.scale_code), &ticket.external_id);
+                let unknown = notes.iter().find_map(|n| match n {
+                    ReadNote::DiscountNotSent {
+                        discount_id,
+                        percentage,
+                    } if !percentage.is_zero() => Some(discount_id),
+                    _ => None,
+                });
+                if let Some(discount_id) = unknown {
+                    text = format!("{text}\n{}", texts::unknown_discount(discount_id));
+                }
+                let shown = text.replace('\n', " ");
                 if self.store.hold(
                     &ticket.external_id,
                     Some(&ticket.scale_code),
@@ -633,10 +641,10 @@ impl Engine {
                         "held",
                         Some(&ticket.external_id),
                         Some(&ticket.scale_code),
-                        text.clone(),
+                        shown.clone(),
                     )?;
                 }
-                Ok(Handled::NotQueued(text))
+                Ok(Handled::NotQueued(shown))
             }
             SourceRead::Skipped {
                 external_id,

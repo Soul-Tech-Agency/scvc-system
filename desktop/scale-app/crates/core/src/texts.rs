@@ -72,7 +72,7 @@ pub fn note(note: &ReadNote, scale_code: &str) -> String {
         ReadNote::ProductIgnored { product_id } => {
             format!("Ticket {scale_code}: linha do produto {product_id} ignorada.")
         }
-        ReadNote::DiscountNotSent { discount_id } => {
+        ReadNote::DiscountNotSent { discount_id, .. } => {
             format!("Ticket {scale_code}: desconto {discount_id} não é enviado.")
         }
         ReadNote::DiscountRounded {
@@ -224,6 +224,16 @@ pub fn sql_name(message: &str) -> Option<&str> {
 pub fn cancelled(scale_code: Option<&str>, external_id: &str) -> String {
     let code = code_or(scale_code, external_id);
     format!("Ticket {code}: excluído ou cancelado na balança, não enviado.")
+}
+
+/// Under a held ticket (#179).
+pub const HELD: &str = "Não entra no sistema enquanto o peso não for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho.";
+
+/// Under a ticket held by a discount the app does not know (#179, AC-6): the scale is right.
+pub fn unknown_discount(discount_id: &str) -> String {
+    format!(
+        "A balança usa um desconto que o aplicativo ainda não conhece (código {discount_id}). Não mude o ticket. Fale com o suporte."
+    )
 }
 
 pub const ALREADY_QUEUED: &str = "Este ticket já está na fila.";

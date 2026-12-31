@@ -57,6 +57,7 @@ export interface RowView {
   title: string;
   detail: string | null;
   text: string | null;
+  hint: string | null;
   next_try: string | null;
   corrected: boolean;
   can_resend: boolean;
