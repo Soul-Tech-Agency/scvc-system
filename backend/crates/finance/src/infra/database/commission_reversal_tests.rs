@@ -206,7 +206,7 @@ async fn list(
 
 pub(super) async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
     sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT t::text FROM finance.{table} t ORDER BY 1"
+        "SELECT jsonb_strip_nulls(to_jsonb(t))::text FROM finance.{table} t ORDER BY 1"
     )))
     .fetch_all(pool)
     .await
