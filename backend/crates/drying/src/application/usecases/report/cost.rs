@@ -30,6 +30,7 @@ pub struct DryingCostReportResponse {
     pub data: DryingCost,
     pub category_names: HashMap<Uuid, String>,
     pub products: Vec<ProductGrain>,
+    pub payroll_left_out: bool,
 }
 
 pub struct DryingCostReportUseCase {
@@ -156,6 +157,7 @@ impl DryingCostReportUseCase {
             data: DryingCost::new(&expenses, &grain, fee),
             category_names,
             products,
+            payroll_left_out: without_payroll,
         })
     }
 }
@@ -345,12 +347,17 @@ mod tests {
                 .iter()
                 .find(|line| line.category_id == world.salarios)
                 .map(|line| line.total);
-            (response.data.lines.len(), paid, response.data.cost)
+            (
+                response.data.lines.len(),
+                paid,
+                response.data.cost,
+                response.payroll_left_out,
+            )
         };
 
         assert_eq!(
             read(&assistant, "2026-02-01", "2026-03-31").await,
-            (3, Some(2_400_000), 7_400_000)
+            (3, Some(2_400_000), 7_400_000, false)
         );
         for (from, to) in [
             ("2026-02-01", "2026-02-01"),
@@ -358,13 +365,13 @@ mod tests {
             ("2026-01-31", "2026-02-28"),
             ("2026-02-01", "2026-04-30"),
         ] {
-            let (lines, paid, cost) = read(&assistant, from, to).await;
-            assert_eq!((lines, paid), (2, None), "{from} to {to}");
+            let (lines, paid, cost, left_out) = read(&assistant, from, to).await;
+            assert_eq!((lines, paid, left_out), (2, None, true), "{from} to {to}");
             assert!(cost == 0 || cost == 5_000_000, "{from} to {to}: {cost}");
         }
         assert_eq!(
             read(&person, "2026-02-01", "2026-02-01").await,
-            (3, Some(2_400_000), 2_400_000)
+            (3, Some(2_400_000), 2_400_000, false)
         );
     }
 

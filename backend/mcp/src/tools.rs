@@ -490,6 +490,9 @@ impl Assistant {
         } else {
             privacy::apply(operation_id, &mut body, &employees).map_err(ToolFailure::new)?;
         }
+        if let Some(note) = crate::payroll_note::note(operation_id, &body) {
+            body["note"] = Value::String(note);
+        }
         Ok(body)
     }
 

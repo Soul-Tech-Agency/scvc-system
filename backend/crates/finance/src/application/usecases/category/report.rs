@@ -24,6 +24,8 @@ pub struct CategoryReportLine {
 
 pub struct CategoryReportResponse {
     pub data: Vec<CategoryReportLine>,
+    /// Only in a call of the assistant whose period isn't whole months that ended.
+    pub payroll_left_out: bool,
 }
 
 pub struct CategoryReportUseCase {
@@ -46,8 +48,9 @@ impl CategoryReportUseCase {
 
         ensure_categories(&self.repositories, actor).await?;
         let by_assistant = actor.caller().assistant_connection_id().is_some();
+        let payroll_left_out = by_assistant && !period.covers_whole_months(today());
         let categories = &self.repositories.categories;
-        let totals = if by_assistant && !period.covers_whole_months(today()) {
+        let totals = if payroll_left_out {
             categories
                 .report_without_payroll(actor.company_id(), from, to)
                 .await?
@@ -89,6 +92,7 @@ impl CategoryReportUseCase {
                     },
                 )
                 .collect(),
+            payroll_left_out,
         })
     }
 }

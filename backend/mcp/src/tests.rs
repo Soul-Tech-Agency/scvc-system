@@ -25,6 +25,7 @@ mod negative_balance;
 mod negative_balance_qa;
 mod negative_manual;
 mod not_charged_preview;
+mod payroll_note;
 mod payroll_records;
 mod qa_ac8c;
 mod qa_inline_depth;

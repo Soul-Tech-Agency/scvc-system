@@ -10396,6 +10396,8 @@ export interface components {
         };
         CategoryReportBody: {
             data: components["schemas"]["CategoryReportLineData"][];
+            /** @description Only `true`, and only for the assistant: no figure holds the payroll */
+            payroll_left_out?: boolean | null;
         };
         CategoryReportLineData: {
             /** Format: uuid */
@@ -12101,6 +12103,8 @@ export interface components {
             /** Format: date */
             from: string;
             items: components["schemas"]["ReportItemData"][];
+            /** @description Only `true`, and only for the assistant: no figure holds the payroll */
+            payroll_left_out?: boolean | null;
             products: components["schemas"]["ReportProductData"][];
             /**
              * Format: int64
@@ -14211,6 +14215,11 @@ export interface components {
         ExpenseRangeData: {
             /** Format: date */
             from: string;
+            /**
+             * @description Only `true`, and only for the assistant: this range isn't whole months already ended, so
+             *     its figures hold no payroll
+             */
+            payroll_left_out?: boolean | null;
             /** Format: date */
             to: string;
         };
@@ -42394,7 +42403,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The drying and cleaning cost of the period, computed on each read: money in cents, weights in kg, sacas in hundredths; the figures per saca are null without grain, and the fee and the difference null while the fee is not set. For the assistant, a period that isn't whole months already ended has no payroll: neither its categories nor an employee's pay in another one, in no figure */
+            /** @description The drying and cleaning cost of the period, computed on each read: money in cents, weights in kg, sacas in hundredths; the figures per saca are null without grain, and the fee and the difference null while the fee is not set. For the assistant, a period that isn't whole months already ended has no payroll (then `payroll_left_out` is `true`): neither its categories nor an employee's pay in another one, in no figure */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -46700,7 +46709,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period, less what a reversal took from them; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a "Não cobrar"; `not_charged`, the live "Não cobrado" and "Perdoado pelo credor" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back; `reversed`, what reversals took back in the period from its titles, already out of `due`. For the assistant, a period that isn't whole months already ended has no payroll: neither its categories nor an employee's pay in another one */
+            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period, less what a reversal took from them; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a "Não cobrar"; `not_charged`, the live "Não cobrado" and "Perdoado pelo credor" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back; `reversed`, what reversals took back in the period from its titles, already out of `due`. For the assistant, a period that isn't whole months already ended has no payroll (then `payroll_left_out` is `true`): neither its categories nor an employee's pay in another one */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -46869,7 +46878,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, what went on someone else's card and is not paid back included and also in `paid_by_other`, never a "Perdoado pelo credor", plus manual outgoing lançamentos), and `forgiven` ("Perdoado pelo credor": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out), and for the assistant unless the period and both comparisons are whole months already ended. `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
+            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, what went on someone else's card and is not paid back included and also in `paid_by_other`, never a "Perdoado pelo credor", plus manual outgoing lançamentos), and `forgiven` ("Perdoado pelo credor": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out), and for the assistant unless the period is whole months already ended; a comparison that isn't holds no payroll either, and `payroll_left_out` marks each such range. `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -11670,6 +11670,42 @@ mod tests {
         assert_eq!(report["data"]["total"]["paid"], 5_000);
     }
 
+    #[sqlx::test]
+    async fn the_three_reports_tell_the_assistant_when_the_payroll_is_left_out(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "read").await;
+        payroll_expense_in_march(&api, &session, &company).await;
+
+        for (report, mark) in [
+            ("/finance/reports/expenses", "/data/period/payroll_left_out"),
+            ("/finance/reports/categories", "/payroll_left_out"),
+            ("/drying/reports/cost", "/data/payroll_left_out"),
+        ] {
+            for (range, left_out) in [
+                ("from=2026-03-05&to=2026-03-05", true),
+                ("from=2026-03-01&to=2026-03-31", false),
+            ] {
+                let path = format!("{report}?{range}");
+                let (status, answer) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+                assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+                assert_eq!(
+                    answer.pointer(mark).cloned(),
+                    left_out.then_some(json!(true)),
+                    "{path}"
+                );
+                let (status, _, on_screen) = api
+                    .call("GET", &path, Some(&session), Some(&company), None)
+                    .await;
+                assert_eq!(status, StatusCode::OK, "{path}: {on_screen}");
+                assert_eq!(on_screen.pointer(mark), None, "{path}");
+            }
+        }
+    }
+
     #[test]
     fn no_scope_narrowed_from_the_member_carries_the_payroll_permission() {
         for (scope, permissions) in auth::assistant_scope_permissions() {
