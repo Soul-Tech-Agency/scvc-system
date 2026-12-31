@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { aDay } from "../test/factories";
+import { aDay, aSheet } from "../test/factories";
 import {
+  comingAbsences,
   comparedPeriod,
   countsText,
   differenceText,
@@ -86,6 +87,18 @@ describe("the absences", () => {
     expect(removalText({ id: "a2", kind: "day_off", starts_on: "2026-10-17", ends_on: "2026-10-17" })).toBe(
       "Folga em 17/10. Para mudar, registre de novo.",
     );
+  });
+
+  it("tells the ones still ahead, the one under way included, once each", () => {
+    const absence = (id: string, starts_on: string, ends_on: string) => ({ id, kind: "vacation" as const, starts_on, ends_on });
+    const over = absence("a1", "2026-10-05", "2026-10-16");
+    const underWay = absence("a2", "2026-10-15", "2026-10-17");
+    const crossing = absence("a3", "2026-10-28", "2026-11-06");
+    const next = absence("a4", "2026-11-20", "2026-11-20");
+    const october = aSheet({ absences: [over, underWay, crossing] });
+    const november = aSheet({ month: "2026-11", absences: [crossing, next] });
+    expect(comingAbsences([october, november], "2026-10-16")).toEqual([underWay, crossing, next]);
+    expect(comingAbsences([october, undefined], "2026-10-16")).toEqual([underWay, crossing]);
   });
 
   it("lists up to eight days without a punch and without an absence", () => {

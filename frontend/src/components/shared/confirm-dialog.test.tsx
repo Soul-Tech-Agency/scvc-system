@@ -470,6 +470,19 @@ describe("ConfirmDialog, extra lines and notices", () => {
     expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled();
   });
 
+  it("reads the notice with the description only when the host asks for it", async () => {
+    const description = "Ele sai da lista de parceiros. Esta ação não pode ser desfeita.";
+    const notice = <p>Ele tem saldo no estoque.</p>;
+    const { rerender } = render(<Harness onConfirm={vi.fn()} notice={notice} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveAccessibleDescription(description);
+    rerender(<Harness onConfirm={vi.fn()} notice={notice} noticeDescribes />);
+    expect(dialog).toHaveAccessibleDescription(`Ele tem saldo no estoque. ${description}`);
+    rerender(<Harness onConfirm={vi.fn()} notice={null} noticeDescribes />);
+    expect(dialog).toHaveAccessibleDescription(description);
+  });
+
   it("shows the host's notice inside the dialog", async () => {
     render(<Harness onConfirm={vi.fn()} notice={<p>A conta a pagar desta compra tem baixa.</p>} />);
     await userEvent.click(screen.getByRole("button", { name: "Remover João" }));

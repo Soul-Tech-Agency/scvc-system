@@ -123,10 +123,10 @@ What each part holds (the data are the sheet's: company, employee, days, totals,
 
 | Rule | Value |
 |---|---|
-| Page | `@page { size: A4 portrait; margin: 15mm; }` |
+| Page | `@page { size: A4 portrait; margin: 10mm 15mm; }`: 277 mm of height, less margin above and below than the pattern, so a month fits |
 | Colors | the print forces the light tokens (`color-scheme: light`); text is `foreground` on `background`; no other color; table borders are `border` 0.5pt solid |
-| Type | IBM Plex Sans 10pt; numbers `tabular-nums`; row text 9pt; the title 14pt semibold; never below 9pt |
-| Rows | `tr { break-inside: avoid }`; `thead { display: table-header-group }` so the two header rows repeat on every page; target: a normal month fits **one page** (31 rows at about 5.5 mm), and a longer one (many rows with 3 or more pairs) goes to a second page **by whole rows**, never in the middle of a line |
+| Type | IBM Plex Sans 9pt, with lines of 1.2; numbers `tabular-nums`; the title 14pt semibold; never below 9pt |
+| Rows | `tr { break-inside: avoid }`; `thead { display: table-header-group }` so the two header rows repeat on every page; 0.4 mm above and below the text, so a row is about 4.9 mm. A month of 31 days fits **one page**, with or without expected hours, up to about four rows with a second line; a longer one (a line for each disregarded punch, 4 or more pairs in a day) goes to a second page **by whole rows**, never in the middle of a line. `e2e/staff-expected-hours.spec.ts` prints the three and counts the pages |
 | The end | the totals, the legend, the declaration, and the signatures are one block that never splits (`break-inside: avoid`); if it does not fit under the last row, the whole block goes to the next page |
 | Hidden when printing | the sidebar, header, banners, `PageHeader`, alerts, buttons, and the browser's focus rings (`print:hidden`) |
 | Page numbers | "Página 1 de 2" at the bottom center with `@page` margin boxes, where the browser supports them; the running line names the owner of every page where it does not |
@@ -182,6 +182,6 @@ The sheet is for paper; on a phone it is readable (full width, the "Marcações"
 
 - **Title (decided).** "Folha de ponto" is the screen's word (the module's glossary says "Espelho de ponto (folha mensal)"). "Espelho de ponto" is also the name of a document of the REP regime; to avoid suggesting it, the page says "Folha de ponto". To confirm with the accountant later, together with the declaration's text.
 - **The date line and the names (decided).** "Data da assinatura: ___" and the names under the signature lines are not in the feature spec; they stay, because they help the manager type the date in "Fechar mês" and tell the lines apart. To confirm with the accountant later.
-- **One page with expected hours** was not measured: the block that never splits grew by about four lines. Before the first sheet with a difference is signed, the accountant sees one (`docs/product/features/expected-hours.md`, slice 5).
+- Before the first sheet with a difference is signed, the accountant sees one (`docs/product/features/expected-hours.md`, slice 5).
 - **"Folha parcial"** needs the server's now (`meta.server_time`), the same as `employee-home.md`.
 - The sheet response must carry the company's name and document and the employee's name, CPF, function, and admission (the module's docs say the header does).

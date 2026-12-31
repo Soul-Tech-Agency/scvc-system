@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -291,6 +292,20 @@ describe("EmployeeTimeSheetPage", () => {
   });
 });
 
+function KeptPrintPage() {
+  const [shown, setShown] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setShown((visible) => !visible)}>
+        Trocar de página
+      </button>
+      <Activity mode={shown ? "visible" : "hidden"}>
+        <TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />
+      </Activity>
+    </>
+  );
+}
+
 describe("TimeSheetPrintPage", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -319,6 +334,19 @@ describe("TimeSheetPrintPage", () => {
     expect(screen.queryByText(/REP/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Imprimir" })).toBeEnabled();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("hides the rest of the paper only while it is the page on the screen", async () => {
+    serveSheet(october, NOVEMBER);
+    renderPage(<KeptPrintPage />);
+    await screen.findByRole("article");
+    const rules = [...document.querySelectorAll("style")].find((style) => style.textContent?.includes("@page"));
+    expect(rules?.media).toBe("");
+    await userEvent.click(screen.getByRole("button", { name: "Trocar de página" }));
+    expect(rules?.isConnected).toBe(true);
+    expect(rules?.media).toBe("not all");
+    await userEvent.click(screen.getByRole("button", { name: "Trocar de página" }));
+    expect(rules?.media).toBe("");
   });
 
   it.each([

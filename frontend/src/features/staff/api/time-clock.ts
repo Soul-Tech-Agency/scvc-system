@@ -6,6 +6,7 @@ import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
+import { isNotFound } from "../lib/page-errors";
 import { addDays, type PunchRole } from "../lib/time";
 import { staffKeys, timeKeys } from "./keys";
 
@@ -255,6 +256,8 @@ export function useWorkSchedules(employeeId: string) {
     queryKey: timeKeys.schedules(employeeId),
     queryFn: async ({ signal }) =>
       dataOf(await api.GET("/employees/{id}/work-schedules", { params: { path: { id: employeeId } }, signal })).data,
+    staleTime: "static",
+    gcTime: 0,
   });
 }
 
@@ -270,21 +273,32 @@ function useExpectedHoursMutation<TVariables, TResult>(mutationFn: (variables: T
 
 export function useSetWorkSchedule(employeeId: string) {
   return useExpectedHoursMutation(
-    async ({ startsOn, minutes }: { startsOn: string; minutes: number[] }) =>
+    async ({ startsOn, minutes, updatedAt }: { startsOn: string; minutes: number[]; updatedAt: string | null }) =>
       dataOf(
         await api.PUT("/employees/{id}/work-schedules/{starts_on}", {
           params: { path: { id: employeeId, starts_on: startsOn } },
-          body: { minutes },
+          body: { minutes, updated_at: updatedAt },
         }),
       ).data,
   );
 }
 
 export function useRemoveWorkSchedule(employeeId: string) {
-  return useExpectedHoursMutation(async (startsOn: string) => {
-    await api.DELETE("/employees/{id}/work-schedules/{starts_on}", {
-      params: { path: { id: employeeId, starts_on: startsOn } },
-    });
+  const queryClient = useQueryClient();
+  return useExpectedHoursMutation(async ({ starts_on, updated_at }: WorkSchedule) => {
+    let wasThere = true;
+    try {
+      await api.DELETE("/employees/{id}/work-schedules/{starts_on}", {
+        params: { path: { id: employeeId, starts_on }, query: { updated_at } },
+      });
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+      wasThere = false;
+    }
+    queryClient.setQueryData<WorkSchedule[]>(timeKeys.schedules(employeeId), (schedules) =>
+      schedules?.filter((schedule) => schedule.starts_on !== starts_on),
+    );
+    return wasThere;
   });
 }
 

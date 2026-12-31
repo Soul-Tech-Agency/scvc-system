@@ -397,7 +397,37 @@ describe("the time clock invitation on the employee's page", () => {
 
     const notices = within(dialog).queryAllByText(/cadastro de José da Silva/);
     expect(notices.map((notice) => notice.textContent)).toEqual(text ? [text] : []);
+    expect(dialog).toHaveAccessibleDescription(
+      `${text ? `${text} ` : ""}A conta do celular (14)\u00a099999-9999 está no nome de José S. P. Confira se é a mesma pessoa. Ela vai ver só o que é dela.`,
+    );
     expect(within(dialog).getByRole("button", { name: "É esta pessoa, liberar" })).toBeEnabled();
+  });
+
+  it("compares the phone of the invitation there is now, not of the one when the page opened", async () => {
+    serveEmployee(anEmployee());
+    const current = serveAccess({ ...REGISTERED, differs_from_register: false });
+    serveName();
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const release = await screen.findByRole("button", { name: "Liberar o ponto" });
+    current.access = { ...REGISTERED, differs_from_register: true };
+    await user.click(release);
+    const dialog = await screen.findByRole("alertdialog", { name: "Liberar o ponto para José da Silva?" });
+    expect(within(dialog).getByText(/^Este celular é diferente do que está no cadastro/)).toBeInTheDocument();
+  });
+
+  it("doesn't ask when it can't read the invitation again", async () => {
+    serveEmployee(anEmployee());
+    serveAccess(REGISTERED);
+    serveName();
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const release = await screen.findByRole("button", { name: "Liberar o ponto" });
+    server.use(http.get("/employees/{id}/time-clock", ({ response }) => response.untyped(Response.error())));
+    await user.click(release);
+    expect(await screen.findByText("Sem conexão com o servidor. Confira a internet e tente de novo.")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(release).toHaveFocus());
   });
 
   it("asks for a new look when something changed before the confirmation", async () => {

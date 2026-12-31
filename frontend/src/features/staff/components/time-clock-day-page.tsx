@@ -29,6 +29,7 @@ import { isForbidden } from "../lib/page-errors";
 import { TO_CHECK_MARKS, addDays, marksOf, pairText, spokenPair, todayIn, weekdayLong } from "../lib/time";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { DayPunchesSheet } from "./day-punches-sheet";
+import { DaySituationBadge } from "./expected-hours";
 import { CreateLink } from "@/components/shared/list-parts";
 import { PunchDialog, type PunchAction } from "./punch-dialogs";
 import { KindBadge, MarkBadges } from "./staff-badges";
@@ -56,9 +57,17 @@ export function checkText(item: DayToCheck): { first: string; second: string | n
   };
 }
 
+function awayOf({ pairs, situation }: DayEmployee): "vacation" | "day_off" | null {
+  return pairs.length === 0 && (situation === "vacation" || situation === "day_off") ? situation : null;
+}
+
+function isMissing(row: DayEmployee): boolean {
+  return row.pairs.length === 0 && row.disregarded.length === 0 && awayOf(row) === null;
+}
+
 export function summaryText(rows: readonly DayEmployee[], isToday: boolean): string {
   const parts = [employeeCountText(rows.length)];
-  const empty = rows.filter((row) => row.pairs.length === 0 && row.disregarded.length === 0).length;
+  const empty = rows.filter(isMissing).length;
   if (isToday) {
     parts.push(`${rows.filter((row) => row.pairs.some((pair) => pair.in_progress)).length} em andamento`);
     parts.push(`${empty} sem marcação`);
@@ -162,13 +171,18 @@ function DayNav({ date, today, onChange }: { date: string; today: string; onChan
 }
 
 function Situation({ row, isToday }: { row: DayEmployee; isToday: boolean }) {
-  if (row.pairs.length === 0 && row.disregarded.length === 0) {
-    return <span className="text-muted-foreground">{isToday ? "Sem marcação ainda" : "Sem marcação"}</span>;
-  }
-  return <MarkBadges marks={marksOf(row)} />;
+  if (isMissing(row)) return <span className="text-muted-foreground">{isToday ? "Sem marcação ainda" : "Sem marcação"}</span>;
+  const away = awayOf(row);
+  return (
+    <span className="flex flex-wrap gap-1">
+      {away ? <DaySituationBadge situation={away} /> : null}
+      <MarkBadges marks={marksOf(row)} />
+    </span>
+  );
 }
 
 function Pairs({ row }: { row: DayEmployee }) {
+  if (awayOf(row)) return <EmptyValue hiddenText="sem marcação" />;
   if (row.pairs.length === 0) return <span className="text-muted-foreground">Sem marcação</span>;
   return (
     <span className="flex flex-col tabular-nums">
@@ -320,7 +334,7 @@ function DayView() {
                         <Situation row={row} isToday={isToday} />
                       </span>
                       <KindBadge kind={row.kind} />
-                      <Pairs row={row} />
+                      {awayOf(row) ? null : <Pairs row={row} />}
                       {row.pairs.length > 0 ? <Duration minutes={row.minutes} className="tabular-nums" /> : null}
                     </button>
                     <ActionsMenu label={`Ações de ${employeeName(row)}`} entries={entriesFor(selectedOf(row))} />

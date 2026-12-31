@@ -197,7 +197,7 @@ function SheetView({ id }: { id: string }) {
   const canReadEmployees = useCan("employee:read");
   const [param, setParam] = useQueryState("mes", parseAsString);
   const [current] = useState(() => currentMonthInBrasilia());
-  const month = isYearMonth(param) && param <= current ? param : current;
+  const month = isYearMonth(param) ? param : current;
   const sheet = useTimeSheet(id, month);
   const sheetError = usePageError(sheet);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -284,7 +284,7 @@ function SheetView({ id }: { id: string }) {
       <MonthNav
         month={month}
         min={data?.admitted_on.slice(0, 7) ?? null}
-        max={current}
+        max={data?.employee_kind === "registered" ? null : current}
         onChange={(next) => void setParam(next === current ? null : next)}
       />
       <p aria-live="polite" className="sr-only">

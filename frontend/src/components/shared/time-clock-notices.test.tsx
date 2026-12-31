@@ -1,9 +1,12 @@
-import { screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Toaster } from "@/components/ui/sonner";
+import { forgetNoticeSounds } from "@/lib/notice-sound";
 import type { Membership } from "@/lib/permissions";
-import type { TimeClockNotices } from "@/lib/records/time-clock-notices";
+import { TIME_CLOCK_NOTICES_KEY, type TimeClockNotices } from "@/lib/records/time-clock-notices";
 import { aCompany } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -16,14 +19,16 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 
 const EDITOR: Membership = { role: "restricted", permissions: ["time_punch:read", "time_punch:update"] };
 
+function body(data: Partial<TimeClockNotices["data"]>): TimeClockNotices {
+  return { data: { incomplete: [], own_adjustments: [], own_closings: [], own_expected_changes: [], ...data } };
+}
+
 function serve(data: Partial<TimeClockNotices["data"]>) {
   let calls = 0;
   server.use(
     http.get("/time-sheets/notices", ({ response }) => {
       calls += 1;
-      return response(200).json({
-        data: { incomplete: [], own_adjustments: [], own_closings: [], own_expected_changes: [], ...data },
-      });
+      return response(200).json(body(data));
     }),
   );
   return () => calls;
@@ -72,10 +77,15 @@ describe("the time clock in the bell", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Avisos: 4" }));
 
     expect(
-      screen.getByText("José mudou de 16/10/2026 às 07:58 para 16/10/2026 às 07:50. Motivo: Esqueci de bater"),
+      screen.getByText(
+        "José mudou de 16/10/2026 às 07:58 para 16/10/2026 às 07:50. Feito em 17/10/2026 às 09:00. Motivo: Esqueci de bater",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByText("José incluiu 16/10/2026 às 17:30. Motivo: Esqueci de bater")).toBeInTheDocument();
-    expect(screen.getByText("José desconsiderou 16/10/2026 às 08:01. Motivo: Esqueci de bater")).toBeInTheDocument();
+    for (const change of ["incluiu 16/10/2026 às 17:30", "desconsiderou 16/10/2026 às 08:01"]) {
+      expect(
+        screen.getByText(`José ${change}. Feito em 17/10/2026 às 09:00. Motivo: Esqueci de bater`),
+      ).toBeInTheDocument();
+    }
     expect(screen.getByText("José fechou 10/2026 em 03/11/2026 às 09:00.")).toBeInTheDocument();
   });
 
@@ -108,13 +118,84 @@ describe("the time clock in the bell", () => {
 
     expect(screen.getByRole("link", { name: /Registrou a própria ausência/ })).toHaveAttribute("href", "/ponto");
     for (const text of [
-      "José mudou o próprio horário previsto, a partir de 01/10/2026.",
-      "José removeu o próprio horário previsto, que valia a partir de 01/09/2026.",
-      "José registrou a própria ausência, de 19/10/2026 a 30/10/2026.",
-      "José removeu a própria ausência, em 14/10/2026.",
+      "José mudou o próprio horário previsto, a partir de 01/10/2026. Feito em 17/10/2026 às 09:00.",
+      "José removeu o próprio horário previsto, que valia a partir de 01/09/2026. Feito em 17/10/2026 às 09:01.",
+      "José registrou a própria ausência, de 19/10/2026 a 30/10/2026. Feito em 17/10/2026 às 09:02.",
+      "José removeu a própria ausência, em 14/10/2026. Feito em 17/10/2026 às 09:03.",
     ]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
+  });
+
+  describe("when another change arrives", () => {
+    const ADJUSTMENT = {
+      id: "a1",
+      user_name: "Ana",
+      kind: "change" as const,
+      before: "2026-10-12T10:58:00Z",
+      after: "2026-10-12T10:50:00Z",
+      reason: "Esqueci de bater",
+      adjusted_at: "2026-10-12T12:00:00Z",
+    };
+    const SCHEDULE = {
+      user_name: "Ana",
+      subject: "schedule" as const,
+      removed: false,
+      starts_on: "2026-10-01",
+      ends_on: null,
+      changed_at: "2026-10-13T12:00:00.123456Z",
+    };
+    const ABSENCE = {
+      ...SCHEDULE,
+      subject: "absence" as const,
+      starts_on: "2026-10-19",
+      ends_on: "2026-10-30",
+      changed_at: "2026-10-14T12:00:00Z",
+    };
+
+    beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-14T11:00:00Z") }));
+
+    afterEach(() => {
+      act(() => void toast.dismiss());
+      forgetNoticeSounds();
+      vi.useRealTimers();
+    });
+
+    async function openedWith(data: Partial<TimeClockNotices["data"]>) {
+      serve(data);
+      const { queryClient } = renderInCompany(
+        <>
+          <NoticeBell kind="farm" membership={EDITOR} />
+          <Toaster customAriaLabel="Notificações" />
+        </>,
+        { company: aCompany({ kind: "farm" }) },
+      );
+      await waitFor(() => expect(queryClient.getQueryData(TIME_CLOCK_NOTICES_KEY)).toBeDefined());
+      vi.setSystemTime(new Date("2026-10-14T12:01:00Z"));
+      return (next: Partial<TimeClockNotices["data"]>) =>
+        act(() => void queryClient.setQueryData(TIME_CLOCK_NOTICES_KEY, body(next)));
+    }
+
+    it("speaks of the newest one, and opens the bell on it, above the older ones", async () => {
+      const arrive = await openedWith({ own_adjustments: [ADJUSTMENT] });
+
+      arrive({ own_adjustments: [ADJUSTMENT], own_expected_changes: [ABSENCE] });
+
+      expect(await screen.findByText("Registrou a própria ausência.")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Ver avisos" }));
+      const newest = await screen.findByRole("link", { name: /Registrou a própria ausência/ });
+      await waitFor(() => expect(newest).toHaveFocus());
+      const older = screen.getByRole("link", { name: /Ajuste no próprio ponto/ });
+      expect(newest.compareDocumentPosition(older)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it("tells again of the same schedule when it is changed again", async () => {
+      const arrive = await openedWith({ own_expected_changes: [SCHEDULE] });
+
+      arrive({ own_expected_changes: [{ ...SCHEDULE, changed_at: "2026-10-14T12:00:00.654321Z" }] });
+
+      expect(await screen.findByText("Mudou o próprio horário previsto.")).toBeInTheDocument();
+    });
   });
 
   it("asks for nothing to who does not edit the punches", async () => {

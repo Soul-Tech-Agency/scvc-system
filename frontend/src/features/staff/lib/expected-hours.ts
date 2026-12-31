@@ -85,11 +85,21 @@ export function spokenTotals(sheet: Pick<TimeSheet, "totals">): string {
   return `, previsto ${formatDuration(hours.expected_minutes)}, diferença ${spokenDifference(hours.difference_minutes)}`;
 }
 
-export function removalText({ kind, starts_on, ends_on }: Absence): string {
+export function absenceText({ kind, starts_on, ends_on }: Absence): string {
   const name = ABSENCE_LABELS[kind];
   return starts_on === ends_on
-    ? `${name} em ${shortDate(starts_on)}. Para mudar, registre de novo.`
-    : `${name} de ${shortDate(starts_on)} a ${shortDate(ends_on)}. O período inteiro é removido. Para mudar, registre de novo.`;
+    ? `${name} em ${shortDate(starts_on)}`
+    : `${name} de ${shortDate(starts_on)} a ${shortDate(ends_on)}`;
+}
+
+export function removalText(absence: Absence): string {
+  const whole = absence.starts_on === absence.ends_on ? "" : " O período inteiro é removido.";
+  return `${absenceText(absence)}.${whole} Para mudar, registre de novo.`;
+}
+
+export function comingAbsences(sheets: readonly (TimeSheet | undefined)[], today: string): Absence[] {
+  const ahead = sheets.flatMap((sheet) => sheet?.absences ?? []).filter(({ ends_on }) => ends_on > today);
+  return [...new Map(ahead.map((absence) => [absence.id, absence])).values()];
 }
 
 const LISTED_DATES = 8;
