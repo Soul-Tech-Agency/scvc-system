@@ -200,7 +200,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
   const duplicate = document.warnings.duplicates.length > 0;
   const summary = summaryOf(document.type, document.fields);
   const typeLabel = document.refund ? DOCUMENT_TEXTS.refund : TYPE_LABELS[document.type];
-  const kept = document.refund === true && document.links.some((link) => link.proves_refund);
+  const kept = document.refund === true && document.links.some((link) => link.settlement_reversed);
   const accessKey = typeof document.fields?.access_key === "string" ? document.fields.access_key : null;
   const unverified = document.signature !== undefined && document.signature !== null && document.signature !== "valid";
   const viewLabel = mode === "download" ? DOCUMENT_TEXTS.download : DOCUMENT_TEXTS.view;

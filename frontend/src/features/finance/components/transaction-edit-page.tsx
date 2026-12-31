@@ -37,11 +37,9 @@ import { plantingKeys } from "@/lib/records/plantings";
 import type { UpdateTransactionBody, VersionedTransaction } from "../api/correction-contract";
 import { categoryKeys } from "../api/keys";
 import { transactionQueryOptions, useTransaction, useUpdateTransaction } from "../api/transactions";
-import { ADVANCE_TEXTS, advanceOfEntry, entryAdvanceHint, type EntryAdvance } from "../lib/contract-advances";
-import { CATEGORIES_NO_PERMISSION, REMOVED_ACCOUNT_LABEL, REMOVED_CATEGORY_LABEL } from "../lib/labels";
+import { CATEGORIES_NO_PERMISSION, REMOVED_ACCOUNT_LABEL } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { FINANCE_PATHS, contractPath, historyPath, titlePath } from "../lib/paths";
-import { useCanAll } from "../lib/use-can-all";
+import { FINANCE_PATHS, historyPath, titlePath } from "../lib/paths";
 import { monthPeriodQuery } from "../lib/period";
 import {
   transactionFormSchema,
@@ -65,14 +63,9 @@ export const TRANSACTION_EDIT_TEXTS = {
   kindLabel: "Tipo de lançamento",
   kinds: { entrada: "Entrada", saida: "Saída", transferencia: "Transferência entre contas" } as Record<EditKind, string>,
   kindHelp: {
-    entrada: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.",
-    saida: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.",
-    transferencia: "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados.",
-  } as Record<EditKind, string>,
-  kindAsk: {
-    entrada: "Conta, valor, data e tipo não mudam. Para corrigir, peça a quem pode estornar e lançar de novo.",
-    saida: "Conta, valor, data e tipo não mudam. Para corrigir, peça a quem pode estornar e lançar de novo.",
-    transferencia: "Contas, valor e data não mudam. Para corrigir, peça a quem pode estornar e lançar de novo. A descrição muda nos dois lados.",
+    entrada: "Conta, valor, data e tipo não mudam. Para corrigir, remova o lançamento e lance de novo.",
+    saida: "Conta, valor, data e tipo não mudam. Para corrigir, remova o lançamento e lance de novo.",
+    transferencia: "Contas, valor e data não mudam. Para corrigir, remova a transferência e lance de novo. A descrição muda nos dois lados.",
   } as Record<EditKind, string>,
   submit: "Salvar",
   pending: "Salvando…",
@@ -84,7 +77,6 @@ export const TRANSACTION_EDIT_TEXTS = {
   transferConflict: "Esta transferência foi alterada por outra pessoa. Atualize e tente de novo.",
   conflictLoses: "Ao atualizar, o que você digitou é trocado pelo que está salvo.",
   fromSettlement: "Este lançamento é de uma baixa: estorne a baixa e registre outra.",
-  fromSettlementAsk: "Este lançamento é de uma baixa: peça a quem pode estornar a baixa e registrar outra.",
   seeTitle: "Ver a conta",
   back: "Voltar",
   notFoundTitle: "Lançamento não encontrado",
@@ -101,7 +93,6 @@ const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
     transaction_edit_ended: "alert",
     transaction_on_card: "alert",
     transaction_of_card_bill: "alert",
-    transaction_of_contract_advance: "category",
     conflict: "none",
     not_found: "none",
     forbidden: "alert",
@@ -199,12 +190,6 @@ function MoreDetails({
 
 function KindValue({ kind }: { kind: EditKind }) {
   const helpId = useId();
-  const canRedo = useCanAll(
-    "transaction:delete",
-    "transaction:create",
-    "account:read",
-    ...(kind === "transferencia" ? [] : ["category:read"]),
-  );
   return (
     <div className="flex flex-col gap-1">
       <LabeledValueList>
@@ -214,25 +199,8 @@ function KindValue({ kind }: { kind: EditKind }) {
         />
       </LabeledValueList>
       <p id={helpId} className="text-sm text-muted-foreground">
-        {(canRedo ? TRANSACTION_EDIT_TEXTS.kindHelp : TRANSACTION_EDIT_TEXTS.kindAsk)[kind]}
+        {TRANSACTION_EDIT_TEXTS.kindHelp[kind]}
       </p>
-    </div>
-  );
-}
-
-function AdvanceCategory({ name, advance }: { name: string | null; advance: EntryAdvance }) {
-  const canSeeContracts = useCan("contract:read");
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <LabeledValueList className="w-full">
-        <LabeledValue label="Categoria" value={name ?? REMOVED_CATEGORY_LABEL} />
-      </LabeledValueList>
-      <p className="text-sm text-muted-foreground">{entryAdvanceHint(advance)}</p>
-      {canSeeContracts ? (
-        <TextLink href={contractPath(advance.contract_id)} className="text-sm">
-          {ADVANCE_TEXTS.seeContract}
-        </TextLink>
-      ) : null}
     </div>
   );
 }
@@ -263,8 +231,7 @@ function EditForm({
   const [conflict, setConflict] = useState(false);
   const alertRef = useRef<HTMLDivElement>(null);
   const plantingHidden = kind === "saida" && !showsPlanting && saved.planting_id !== null;
-  const advance = advanceOfEntry(saved);
-  const blockers = !transfer && !advance && !canReadCategories ? [CATEGORIES_NO_PERMISSION] : [];
+  const blockers = !transfer && !canReadCategories ? [CATEGORIES_NO_PERMISSION] : [];
   const sides = sidesOf(saved);
 
   useInitialFocus(true, () => form.setFocus("description"));
@@ -375,8 +342,7 @@ function EditForm({
           <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
         )}
       />
-      {advance ? <AdvanceCategory name={saved.category_name} advance={advance} /> : null}
-      {transfer || advance ? null : (
+      {transfer ? null : (
         <FormField
           control={form.control}
           name="category"
@@ -416,14 +382,13 @@ function EditForm({
 function FromSettlement({ transaction, back }: { transaction: VersionedTransaction; back: string | null }) {
   const router = useRouter();
   const canSeeTitles = useCan("title:read");
-  const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
   const direction = transaction.direction === "in" ? "in" : "out";
   return (
     <div className="flex flex-col items-start gap-4">
       <Alert variant="info" role="status">
         <Info aria-hidden="true" />
         <AlertDescription className="flex flex-col items-start gap-1">
-          <p>{canRedo ? TRANSACTION_EDIT_TEXTS.fromSettlement : TRANSACTION_EDIT_TEXTS.fromSettlementAsk}</p>
+          <p>{TRANSACTION_EDIT_TEXTS.fromSettlement}</p>
           {canSeeTitles && transaction.title_id ? (
             <Link href={titlePath(transaction.title_id, direction)} className="font-medium">
               {TRANSACTION_EDIT_TEXTS.seeTitle}

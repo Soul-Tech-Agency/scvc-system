@@ -8,10 +8,8 @@ import {
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 import { valueOf } from "@/lib/grain-value";
-import { gramsToSacaHundredths } from "@/lib/units";
 
 import type { RegisterPurchaseBody, UpdatePurchaseBody } from "../api/purchases";
-import type { PurchasePart } from "../lib/commercial";
 import type { Pricing } from "../lib/contracts";
 import type { InstallmentInput } from "../lib/installments";
 import { brasiliaMoment, brasiliaParts, instantMoment, isTime } from "../lib/moment";
@@ -72,10 +70,7 @@ export type PurchasePriceInput = {
   contractPricing: Pricing | null;
   contractPrice: number | null;
   contractPremium: number | null;
-  above?: number;
 };
-
-export type RemainingOf = (contractId: string | null) => number | null;
 
 export type PurchaseFormInput = PurchasePriceInput & {
   producer: string | null;
@@ -93,8 +88,6 @@ export type PurchaseFormInput = PurchasePriceInput & {
   usualTaxes: WithholdingChoice[];
   withholdingReason: string;
 };
-
-export type AvailableOf = (input: Pick<PurchaseFormInput, "producer" | "product" | "harvest">) => number | null;
 
 export type PurchaseFormValues = RegisterPurchaseBody;
 
@@ -126,10 +119,7 @@ export function pricePerSackOf(input: PurchasePriceInput): number | null {
       : null;
   }
   if (input.pricing === "contract") {
-    if (input.contractPricing === "fixed") {
-      const typed = input.above ? input.price : undefined;
-      return typed === undefined || typeof typed === "number" ? input.contractPrice : null;
-    }
+    if (input.contractPricing === "fixed") return input.contractPrice;
     if (input.contractPricing === "to_be_fixed" && input.boardPricePrice !== null) {
       return input.boardPricePrice + (input.contractPremium ?? 0);
     }
@@ -140,51 +130,6 @@ export function pricePerSackOf(input: PurchasePriceInput): number | null {
 export function purchaseValueOf(quantity: NumberFieldValue, price: number | null): number | null {
   if (typeof quantity !== "number" || quantity <= 0 || price === null) return null;
   return valueOf(quantity, price);
-}
-
-export function purchaseQuantityOf<T extends NumberFieldValue>(
-  { quantity, unit }: { quantity: T; unit: ContractQuantityUnit },
-  available: number | null,
-  remaining: number | null,
-): T | number {
-  if (unit !== "sc" || typeof quantity !== "number" || quantity <= 0 || available === null || available <= 0) {
-    return quantity;
-  }
-  const readsAsBalance = gramsToSacaHundredths(quantity) === gramsToSacaHundredths(available);
-  const wouldPassContract = remaining !== null && quantity <= remaining && available > remaining;
-  return readsAsBalance && !wouldPassContract ? available : quantity;
-}
-
-export function aboveContractOf(
-  input: Pick<PurchasePriceInput, "pricing" | "contractPricing">,
-  quantity: NumberFieldValue | undefined,
-  remaining: number | null,
-): number {
-  if (input.pricing !== "contract" || input.contractPricing !== "fixed") return 0;
-  return typeof quantity === "number" && remaining !== null ? Math.max(0, quantity - remaining) : 0;
-}
-
-function priceAboveOf(input: PurchasePriceInput): number | null {
-  return input.above && typeof input.price === "number" && input.price !== input.contractPrice ? input.price : null;
-}
-
-export function purchasePartsOf(input: PurchasePriceInput, quantity: NumberFieldValue): PurchasePart[] | null {
-  const price = priceAboveOf(input);
-  const above = input.above ?? 0;
-  if (price === null || input.contractPrice === null || typeof quantity !== "number") return null;
-  return [
-    { quantity: quantity - above, price: input.contractPrice, above: false },
-    { quantity: above, price, above: true },
-  ]
-    .filter((part) => part.quantity > 0)
-    .map((part) => ({ ...part, value: valueOf(part.quantity, part.price) }));
-}
-
-export function purchaseGrossOf(input: PurchasePriceInput, quantity: NumberFieldValue): number | null {
-  const parts = purchasePartsOf(input, quantity);
-  return parts
-    ? parts.reduce((total, part) => total + part.value, 0)
-    : purchaseValueOf(quantity, pricePerSackOf(input));
 }
 
 export function needsBoardPrice(input: Pick<PurchasePriceInput, "pricing" | "contractPricing">): boolean {
@@ -202,7 +147,7 @@ export function priceIssues(input: PurchasePriceInput, missingBoardPrice = PURCH
   if (input.pricing === "contract" && input.contract === null) {
     issues.push({ path: ["contract"], message: PURCHASE_MESSAGES.contract });
   }
-  const typed = (needsBoardPrice(input) || Boolean(input.above)) && input.price !== undefined;
+  const typed = needsBoardPrice(input) && input.price !== undefined;
   if (typed) {
     if (input.price === null || input.price === undefined) issues.push({ path: ["price"], message: PURCHASE_MESSAGES.price });
     else if (isInvalidNumber(input.price)) issues.push({ path: ["price"], message: input.price.invalid });
@@ -240,14 +185,11 @@ export function priceBodyOf(input: PurchasePriceInput): UpdatePurchaseBody {
     };
   }
   if (input.pricing === "contract" && input.contract !== null) {
-    const priceAbove = priceAboveOf(input);
     return {
       contract: {
         contract_id: input.contract,
         ...(input.contractPricing === "to_be_fixed" ? { board_price_id: input.boardPrice } : {}),
       },
-      price_per_sack: priceAbove ?? undefined,
-      over_contract_quantity: priceAbove === null ? undefined : input.above,
     };
   }
   return {};
@@ -267,15 +209,17 @@ const priceShape = {
   contractPremium: z.number().nullable(),
 };
 
-export function purchasePriceSchema(quantity: number, remainingOf: RemainingOf, missingBoardPrice?: string) {
+function priceSchema(missingBoardPrice?: string) {
   return z.object(priceShape).transform((values, context): PurchasePriceValues => {
-    const price = { ...values, above: aboveContractOf(values, quantity, remainingOf(values.contract)) };
-    const issues = priceIssues(price, missingBoardPrice);
+    const issues = priceIssues(values, missingBoardPrice);
     for (const issue of issues) context.addIssue({ code: "custom", message: issue.message, path: issue.path, input: values });
     if (issues.length > 0) return z.NEVER;
-    return priceBodyOf(price);
+    return priceBodyOf(values);
   });
 }
+
+export const purchasePriceSchema = priceSchema();
+export const purchasePriceAtMomentSchema = priceSchema(PURCHASE_MESSAGES.noBoardPriceInDialog);
 
 const purchaseDate = dateSchema({ requiredMessage: PURCHASE_MESSAGES.date });
 
@@ -302,12 +246,7 @@ function sentMoment(
   return at === null ? null : { purchased_on: date, purchased_at: brasiliaMoment(date, time) };
 }
 
-export function purchaseFormSchema(
-  now: () => number,
-  held: SentMoment | null = null,
-  remainingOf: RemainingOf = () => null,
-  availableOf: AvailableOf = () => null,
-) {
+export function purchaseFormSchema(now: () => number, held: SentMoment | null = null) {
   return z
     .object({
       ...priceShape,
@@ -335,14 +274,12 @@ export function purchaseFormSchema(
       if (values.producer === null) add(["producer"], PURCHASE_MESSAGES.producer);
       if (values.product === null) add(["product"], PURCHASE_MESSAGES.product);
       if (values.harvest === null) add(["harvest"], PURCHASE_MESSAGES.harvest);
-      const remaining = remainingOf(values.pricing === "contract" ? values.contract : null);
-      const quantity = purchaseQuantityOf(values, availableOf(values), remaining);
+      const quantity = values.quantity;
       if (quantity === null) add(["quantity"], QUANTITY_MESSAGES.required);
       else if (isInvalidNumber(quantity)) add(["quantity"], quantity.invalid);
       else if (quantity <= 0) add(["quantity"], QUANTITY_MESSAGES.positive);
       const moment = held ?? sentMoment(values, now(), add);
-      const price = { ...values, above: aboveContractOf(values, quantity, remaining) };
-      for (const issue of priceIssues(price, PURCHASE_MESSAGES.noBoardPrice)) {
+      for (const issue of priceIssues(values, PURCHASE_MESSAGES.noBoardPrice)) {
         if (moment || issue.path[0] !== "boardPrice") add(issue.path, issue.message);
       }
       const note = values.producerNote;
@@ -358,7 +295,7 @@ export function purchaseFormSchema(
       const priced = values.pricing === "spot" || values.pricing === "contract";
       const split = priced && values.payment === "installments";
       if (split) {
-        const gross = purchaseGrossOf(price, quantity);
+        const gross = purchaseValueOf(values.quantity, pricePerSackOf(values));
         const expected = withholdingBreakdown(gross, withholdings ?? []).net;
         for (const issue of installmentIssues(values.installments, expected)) {
           add(["installments", ...issue.path], issue.message);
@@ -371,7 +308,7 @@ export function purchaseFormSchema(
         harvest_id: values.harvest === WITHOUT_HARVEST ? null : values.harvest,
         quantity,
         ...moment,
-        ...priceBodyOf(price),
+        ...priceBodyOf(values),
         producer_note: producerNoteOf(note),
         ...(withholdings ? { withholding_tax_ids: withholdings.map((choice) => choice.tax_id) } : {}),
         ...(leftOut ? { withholding_reason: values.withholdingReason.trim() } : {}),

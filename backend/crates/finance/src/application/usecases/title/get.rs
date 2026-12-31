@@ -7,7 +7,6 @@ use super::{TitleView, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
-use crate::application::usecases::commercial::sale_bill_origins;
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
@@ -15,14 +14,12 @@ use crate::application::usecases::document::summary::{
 use crate::application::usecases::encontro::{self, TitleEncontro};
 use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::partner_credit::{
-    CUSTOMER_CREDIT_ACTIVE, NamedPartnerCredit, allow_moves, credits_of_title, require_keeper,
+    CUSTOMER_CREDIT_ACTIVE, NamedPartnerCredit, credits_of_title, require_person,
 };
-use crate::application::usecases::payment_load::{PaymentLoad, loads_to_choose};
 use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::shareholder;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels, reads_reasons};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::partner_credit::PartnerCredit;
-use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -45,11 +42,6 @@ pub struct GetTitleResponse {
     pub can_keep_as_credit: Vec<Uuid>,
     /// The credits of the customer of a receivable, whatever bill they came from.
     pub customer_credits: Vec<NamedPartnerCredit>,
-    /// The loads to choose from when the caller reverses a payment of a fixation's bill.
-    pub payment_loads: Vec<PaymentLoad>,
-    /// The payments of this bill that were reversed, and whether the caller is shown why.
-    pub reversed_payments: Vec<Settlement>,
-    pub reads_reasons: bool,
     pub shareholder_mark: Option<TitleShareholderMark>,
     /// `None` on a payroll title for who lacks `payroll:read`.
     pub author: Option<NamedAuthor>,
@@ -110,18 +102,16 @@ impl GetTitleUseCase {
             .settlements
             .of_title(actor.company_id(), title.id())
             .await?;
-        let reversed_payments = self
-            .repositories
-            .settlements
-            .reversed_payments(actor.company_id(), title.id())
-            .await?;
-        let mut ids = super::with_not_charged_history(
-            label_ids(std::iter::once(&title), &settlements),
-            &title,
-        );
-        ids.accounts
-            .extend(reversed_payments.iter().filter_map(Settlement::account_id));
-        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            super::with_not_charged_history(
+                label_ids(std::iter::once(&title), &settlements),
+                &title,
+            ),
+        )
+        .await?;
         let partner_payment_account = match title.partner_id() {
             Some(partner_id)
                 if title.kind() == TitleKind::Payable
@@ -168,7 +158,7 @@ impl GetTitleUseCase {
             }
         }
 
-        let can_keep_as_credit = if self.credit_active && require_keeper(actor).is_ok() {
+        let can_keep_as_credit = if self.credit_active && require_person(actor).is_ok() {
             settlements
                 .iter()
                 .filter(|settlement| PartnerCredit::can_keep(&title, settlement))
@@ -177,18 +167,8 @@ impl GetTitleUseCase {
         } else {
             Vec::new()
         };
-        let mut customer_credits =
+        let customer_credits =
             credits_of_title(&self.repositories, &self.ports, actor, &title).await?;
-        if self.credit_active && !customer_credits.is_empty() {
-            allow_moves(&self.repositories, actor, &title, &mut customer_credits).await?;
-        }
-
-        let payment_loads = match title.origin() {
-            TitleOrigin::Fixation(id) if actor.has("settlement:delete") => {
-                loads_to_choose(&self.repositories, actor.company_id(), id).await?
-            }
-            _ => Vec::new(),
-        };
 
         let shareholder_mark = if actor.has(shareholder::READ) {
             match self
@@ -251,9 +231,6 @@ impl GetTitleUseCase {
             refund_proofs_missing,
             can_keep_as_credit,
             customer_credits,
-            payment_loads,
-            reversed_payments,
-            reads_reasons: reads_reasons(actor),
             shareholder_mark,
             author,
         })
@@ -327,7 +304,32 @@ impl GetTitleUseCase {
         if contract.is_none_or(|contract| contract.kind() != ContractKind::Sale) {
             return Ok(None);
         }
-        let origins = sale_bill_origins(&self.repositories, company_id, contract_id).await?;
+        let mut origins = Vec::new();
+        for sale in self
+            .repositories
+            .sales
+            .of_contract(company_id, contract_id)
+            .await?
+        {
+            if sale.contract_id() == Some(contract_id) {
+                origins.push(TitleOrigin::Sale(sale.id()));
+            }
+            origins.extend(
+                sale.allocations()
+                    .active()
+                    .iter()
+                    .filter(|allocation| allocation.target_id() == contract_id)
+                    .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
+            );
+        }
+        origins.extend(
+            self.repositories
+                .fixations
+                .of_contract(company_id, contract_id)
+                .await?
+                .iter()
+                .map(|fixation| TitleOrigin::Fixation(fixation.id())),
+        );
         let titles = self
             .repositories
             .titles
@@ -399,79 +401,6 @@ mod tests {
         .unwrap();
         kit.store.seed(|state| state.titles.push(title.clone()));
         title
-    }
-
-    #[tokio::test]
-    async fn the_loads_of_a_fixations_payment_are_shown_only_to_who_reverses_payments() {
-        use crate::application::usecases::sale::reallocation::LineRequest;
-        use crate::application::usecases::sale::set_allocations::{
-            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
-        };
-
-        let kit = Kit::new();
-        let contract = kit.contract(
-            ContractKind::Sale,
-            1_000,
-            Pricing::ToBeFixed,
-            PaymentModality::OnFixation,
-            Some(0),
-            None,
-        );
-        let fixation = kit.fixation(&contract, 200, 12_500, "2026-03-01");
-        let mut sales = Vec::new();
-        for _ in 0..2 {
-            let sale = kit.sale(kit.buyer, 100, "2026-03-05T15:00:00Z");
-            let request = SetSaleAllocationsRequest {
-                id: sale.id(),
-                version: sale.version(),
-                allocations: vec![LineRequest {
-                    contract_id: contract.id(),
-                    quantity: crate::application::usecases::fixtures::sacks(100),
-                }],
-                remainder_price_per_sack: None,
-                confirm_over_contract: false,
-                confirm_end_allocations: false,
-                correction: None,
-            };
-            SetSaleAllocationsUseCase::new(
-                kit.repositories.clone(),
-                kit.ports.clone(),
-                kit.fiscal_notes.clone(),
-            )
-            .handle(&kit.owner(), request)
-            .await
-            .unwrap();
-            sales.push(sale.id());
-        }
-        kit.store.seed(|state| {
-            let undone = state.sales.iter_mut().find(|sale| sale.id() == sales[1]);
-            undone.unwrap().undo(true);
-        });
-        let bill = kit
-            .store
-            .live_titles()
-            .into_iter()
-            .find(|title| title.origin() == TitleOrigin::Fixation(fixation.id()))
-            .unwrap();
-        let mut shown = Vec::new();
-        for granted in [
-            &["title:read"][..],
-            &["title:read", "settlement:delete"][..],
-        ] {
-            let answer = GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.member(granted), GetTitleRequest { id: bill.id() })
-                .await
-                .unwrap();
-            let loads: Vec<(Uuid, bool)> = answer
-                .payment_loads
-                .iter()
-                .map(|load| (load.sale_id, load.undone))
-                .collect();
-            shown.push(loads);
-        }
-        assert!(shown[0].is_empty());
-        shown[1].sort_by_key(|(id, _)| sales.iter().position(|sale| sale == id));
-        assert_eq!(shown[1], [(sales[0], false), (sales[1], true)]);
     }
 
     #[tokio::test]
@@ -570,76 +499,6 @@ mod tests {
         .await;
 
         assert_eq!(response.partner_payment_account, Some(pix()));
-    }
-
-    #[tokio::test]
-    async fn a_reversed_payment_stays_on_the_bill_with_what_was_stated() {
-        use crate::application::usecases::settlement::register::{
-            RegisterSettlementRequest, RegisterSettlementUseCase,
-        };
-        use crate::application::usecases::settlement::remove::{
-            RemoveSettlementRequest, RemoveSettlementUseCase,
-        };
-
-        let kit = Kit::new();
-        let account = kit.account("Caixa", 0);
-        let bill = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
-        let pay = async |amount: i64| {
-            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    RegisterSettlementRequest {
-                        card_id: None,
-                        installments: None,
-                        retry: None,
-                        title_id: bill.id(),
-                        version: None,
-                        installment_number: 1,
-                        account_id: account.id(),
-                        amount,
-                        interest: 0,
-                        discount: 0,
-                        settled_on: date("2026-04-10"),
-                    },
-                )
-                .await
-                .unwrap()
-                .data
-        };
-        let paid = pay(400).await;
-        assert!(
-            get_as(&kit, &kit.owner(), &bill)
-                .await
-                .reversed_payments
-                .is_empty()
-        );
-        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .stating_no_money_moved(true)
-            .handle(
-                &kit.owner(),
-                RemoveSettlementRequest {
-                    id: paid.id(),
-                    reason: "Digitei na conta errada.".to_string(),
-                },
-            )
-            .await
-            .unwrap();
-        pay(300).await;
-
-        let shown = get_as(&kit, &kit.owner(), &bill).await;
-
-        assert_eq!(shown.data.settlements.len(), 1);
-        assert_eq!(shown.reversed_payments.len(), 1);
-        let reversed = &shown.reversed_payments[0];
-        assert_eq!((reversed.id(), reversed.net()), (paid.id(), 400));
-        assert!(reversed.no_money_moved() && shown.reads_reasons);
-        assert_eq!(reversed.reversal_reason(), Some("Digitei na conta errada."));
-        assert_eq!(shown.labels.account(account.id()), Some("Caixa"));
-        let clerk = get_as(&kit, &kit.member(&["title:read"]), &bill).await;
-        assert_eq!(clerk.reversed_payments.len(), 1);
-        assert!(!clerk.reads_reasons);
-        let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
-        assert!(!get_as(&kit, &assistant, &bill).await.reads_reasons);
     }
 
     #[tokio::test]

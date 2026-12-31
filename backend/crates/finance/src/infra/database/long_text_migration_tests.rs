@@ -1,7 +1,6 @@
 use sqlx::PgPool;
 
 use super::testing::{migrate, revert_after};
-
 /// Inserts `length` characters where only `constraint` of `table` judges them.
 async fn probe(
     pool: &PgPool,

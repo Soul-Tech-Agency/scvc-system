@@ -10,6 +10,7 @@ export const UNDO_LABEL = "Desfazer lançamento";
 export const AGREE_LABEL = "Eu concordo, desfazer";
 export const NOTHING_LINKED = "Nada está ligado a este ticket.";
 export const LINKS_ERROR = "Não foi possível ver o que está ligado a este ticket.";
+export const UNDO_REASON_REQUIRED = "Escreva por que o lançamento está sendo desfeito.";
 
 type LinksQuery = ReturnType<typeof useTicketLinks>;
 

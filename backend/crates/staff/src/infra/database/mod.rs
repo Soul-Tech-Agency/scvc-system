@@ -1,4 +1,3 @@
-pub mod absence_repository;
 pub mod company_data_repository;
 pub mod employee_repository;
 pub mod export;
@@ -8,10 +7,8 @@ mod qa_payroll_queries_tests;
 pub mod queries;
 pub mod salary_ledger_repository;
 pub mod termination_repository;
-pub mod time_clock_invitation_repository;
 pub mod time_punch_repository;
 pub mod time_sheet_closing_repository;
-pub mod work_schedule_repository;
 pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};
@@ -30,15 +27,14 @@ fn conflict(table: &str) -> RepositoryError {
     RepositoryError::Conflict(table.to_string())
 }
 
-/// Locks the employee's row and returns his last day, `None` while he has none, and the version of
-/// his record.
+/// Locks the employee's row and returns his last day, `None` while he has none.
 async fn lock_employee(
     conn: &mut PgConnection,
     company_id: Uuid,
     employee_id: Uuid,
-) -> Result<(Option<chrono::NaiveDate>, i64), RepositoryError> {
-    let locked: Option<(Option<chrono::NaiveDate>, i64)> = sqlx::query_as(
-        "SELECT terminated_on, version FROM staff.employees
+) -> Result<Option<chrono::NaiveDate>, RepositoryError> {
+    let locked: Option<Option<chrono::NaiveDate>> = sqlx::query_scalar(
+        "SELECT terminated_on FROM staff.employees
          WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
          FOR UPDATE",
     )
@@ -49,12 +45,13 @@ async fn lock_employee(
     locked.ok_or_else(|| conflict("staff.employees"))
 }
 
-async fn closed_months(
+async fn check_closed_months(
     conn: &mut PgConnection,
     company_id: Uuid,
     employee_id: Uuid,
-) -> Result<Vec<Month>, RepositoryError> {
-    let months: Vec<chrono::NaiveDate> = sqlx::query_scalar(
+    expected: &[Month],
+) -> Result<(), RepositoryError> {
+    let stored: Vec<chrono::NaiveDate> = sqlx::query_scalar(
         "SELECT month FROM staff.time_sheet_closings
          WHERE company_id = $1 AND employee_id = $2 AND reopened_at IS NULL
          ORDER BY month",
@@ -63,21 +60,10 @@ async fn closed_months(
     .bind(employee_id)
     .fetch_all(&mut *conn)
     .await?;
-    months
-        .into_iter()
-        .map(|month| Month::restore(month).map_err(corrupt))
-        .collect()
-}
-
-async fn check_closed_months(
-    conn: &mut PgConnection,
-    company_id: Uuid,
-    employee_id: Uuid,
-    expected: &[Month],
-) -> Result<(), RepositoryError> {
-    let mut expected = expected.to_vec();
+    let mut expected: Vec<chrono::NaiveDate> =
+        expected.iter().map(|month| month.first_day()).collect();
     expected.sort();
-    if closed_months(conn, company_id, employee_id).await? == expected {
+    if stored == expected {
         Ok(())
     } else {
         Err(conflict("staff.time_sheet_closings"))

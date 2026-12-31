@@ -262,7 +262,7 @@ describe("Withdrawal page: sócios", () => {
     renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Não cobrada" })).toBeInTheDocument();
     expect(screen.getByText("Sócio · sem taxa")).toBeInTheDocument();
-    expect(screen.getByText("Nada a receber: a retirada não é cobrada.")).toBeInTheDocument();
+    expect(screen.getByText("Removida.")).toBeInTheDocument();
   });
 
   it("opens Definir taxa at R$ 0,00 with the audit note and sends the fee", async () => {

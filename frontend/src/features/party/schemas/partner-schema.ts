@@ -16,8 +16,6 @@ export const STATE_REGISTRATION_MAX_DIGITS = 14;
 
 export const PERSON_KINDS = ["individual", "company"] as const satisfies readonly PartnerPersonKind[];
 
-export const PARTNER_FORM_TYPES: readonly PartnerType[] = [...PARTNER_TYPES, "supplier", "employee"];
-
 export const MAX_PARTNER_PHONES = 5;
 export const PHONE_LABEL_MAX = 30;
 
@@ -45,8 +43,8 @@ export function typedStateRegistration(text: string): string {
   return digits.slice(0, STATE_REGISTRATION_MAX_DIGITS);
 }
 
-export function isPartnerType(value: unknown): value is PartnerType {
-  return typeof value === "string" && (PARTNER_FORM_TYPES as readonly string[]).includes(value);
+function isPartnerType(value: unknown): value is PartnerType {
+  return typeof value === "string" && (PARTNER_TYPES as readonly string[]).includes(value);
 }
 
 const phoneRowSchema = z.object({

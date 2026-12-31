@@ -8,21 +8,20 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { formatDateTime } from "@/lib/formatters";
-import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 import { useRefusedBill } from "../api/refused-bill";
 import { repostWarning, waitsForMonth } from "../lib/closed-month";
-import { isManualTicket, manualOf } from "../lib/manual-ticket";
+import { isManualTicket } from "../lib/manual-ticket";
 import type { Ticket } from "../api/tickets";
 import { canBeCovered, duplicateLines, exitKindAndQuantity, exitWhenAndWho } from "../lib/do-not-post";
-import { SEE_UNDO_LABEL, undoEntryHref } from "../lib/entry-reversal";
 import {
   EX_MEMBER,
   SITUATION_LABELS,
   correctionHref,
+  isRepostable,
   situationOf,
   ticketHref,
   type Situation,
@@ -42,7 +41,6 @@ import { HeldChangeNotice, WaitingForMonth } from "./closed-month-notice";
 import { DO_NOT_POST_LABEL } from "./do-not-post-dialog";
 import { useExitHref } from "./do-not-post-parts";
 import type { LinkCode } from "./link-alias-dialog";
-import { ManualApprovalContent, RELAUNCH_TO_APPROVE, type ManualDecision } from "./manual-approval";
 import { POST_ANYWAY_LABEL } from "./repost-ticket-dialog";
 import { kilos, movementWord } from "./stock-dialogs";
 import { SITUATION_LOOK } from "./ticket-badges";
@@ -63,8 +61,6 @@ const ALERT_VARIANT: Readonly<Record<Situation, "default" | "success" | "warning
   reverted: "default",
   conferir_duplicado: "warning",
   nao_lancado: "default",
-  esperando_aprovacao: "warning",
-  aprovacao_recusada: "destructive",
 };
 
 export function productCode(ticket: Ticket): LinkCode | null {
@@ -109,7 +105,6 @@ export type StatusActions = {
   onRevert: () => void;
   onDoNotPost: () => void;
   onUndoMark: () => void;
-  onDecide: (decision: ManualDecision) => void;
   onRefresh: () => void;
 };
 
@@ -253,6 +248,7 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
     buttons.push({ key: "do-not-post", node: () => <DoNotPostButton ticket={ticket} actions={actions} /> });
   }
 
+  const responsible = ticket.scale_responsible_name;
   return (
     <>
       <p>
@@ -266,7 +262,12 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
       ) : null}
       {needsSomeone ? <p>{ASK_FOR_LINKS}</p> : null}
       <p>Depois do vínculo, o ticket entra no estoque em cerca de 1 minuto.</p>
-      <p>Enquanto isso, o ticket aparece no sininho do sistema, para quem pode ver os tickets.</p>
+      <p>
+        {responsible
+          ? `Tickets sem vínculo há mais de 24 horas geram um aviso por WhatsApp para o responsável da balança, ${responsible}.`
+          : "Tickets sem vínculo há mais de 24 horas geram um aviso por WhatsApp para o responsável da balança."}
+      </p>
+      {ticket.alerted_at ? <p>{`Último aviso: ${formatDateTime(ticket.alerted_at)}.`}</p> : null}
       {buttons.length > 0 ? (
         <Buttons>
           {buttons.map((button, index) => (
@@ -283,7 +284,6 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
 function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
   const canRevert = useCanTouchStock();
   const canSeeMovements = useCan("movement:read");
-  const canRegister = useCanAny(REGISTER_MOVEMENT);
   const producer = participantOf(ticket, "producer");
   const product = ticket.product;
   const productText = product
@@ -303,11 +303,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
       : ticket.harvest_name === null
         ? "Safra: não encontrada (escolhida)"
         : `Safra: ${ticket.harvest_name} (escolhida)`;
-  const refusal = ticket.stock_rejection
-    ? reversalRejection(ticket.stock_rejection, ticket.closed_month, canRegister)
-    : null;
-  const canSeeUndo =
-    canRevert && ticket.direction === "inbound" && ticket.stock_rejection === "insufficient_stock";
+  const refusal = ticket.stock_rejection ? reversalRejection(ticket.stock_rejection) : null;
   return (
     <>
       <p>
@@ -324,7 +320,6 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
       ) : (
         <p>{`Peso lançado: ${kilos(stockWeightOf(ticket))} (peso final)`}</p>
       )}
-      <ResidueText ticket={ticket} productText={productText} />
       <p>{harvest}</p>
       <HeldChangeNotice ticket={ticket} />
       {canSeeMovements ? (
@@ -353,15 +348,6 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
             <p>{refusal.text}</p>
             <RefusedBill id={ticket.stock_rejection_title_id} />
             {refusal.code ? <p className="text-muted-foreground">{`Código: ${refusal.code}`}</p> : null}
-            {canSeeUndo ? (
-              <Button
-                asChild
-                variant="outline"
-                className={cn(OUTLINE, "mt-2 max-md:h-auto max-md:min-h-12 max-md:whitespace-normal")}
-              >
-                <Link href={undoEntryHref(ticket.id)}>{SEE_UNDO_LABEL}</Link>
-              </Button>
-            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -374,45 +360,6 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
         </Buttons>
       ) : null}
     </>
-  );
-}
-
-const RESIDUE_SETTINGS = "na página «Resíduo da limpeza», em Estoque.";
-
-function ResidueText({ ticket, productText }: { ticket: Ticket; productText: string }) {
-  const canOpenSettings = useCan("product:read");
-  const canSeeMovements = useCan("movement:read");
-  if (ticket.residue) {
-    const { weight_kg, product_name, movement_id } = ticket.residue;
-    return (
-      <p>
-        {`Resíduo gerado: ${kilos(weight_kg)} de ${product_name ?? "um produto removido"}`}
-        {canSeeMovements ? (
-          <>
-            {". "}
-            <TextLink href={`/estoque/movimentos/${movement_id}`} className="max-md:py-2">
-              Ver o movimento do resíduo
-            </TextLink>
-          </>
-        ) : null}
-      </p>
-    );
-  }
-  if (!ticket.residue_skipped) return null;
-  return (
-    <p>
-      {ticket.residue_skipped === "no_residue_product"
-        ? `Resíduo não lançado: defina o produto do resíduo de ${productText} ${RESIDUE_SETTINGS}`
-        : `Resíduo não lançado: o produto do resíduo de ${productText} foi removido ou não é medido em quilos. Escolha outro ${RESIDUE_SETTINGS}`}
-      {canOpenSettings ? (
-        <>
-          {" "}
-          <TextLink href="/estoque/residuo-da-limpeza" className="max-md:py-2">
-            Abrir Resíduo da limpeza
-          </TextLink>
-        </>
-      ) : null}
-    </p>
   );
 }
 
@@ -438,7 +385,7 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
   const producer = participantOf(ticket, "producer");
   const product = productCode(ticket);
-  if (waitsForMonth(ticket) && ticket.closed_month) return <WaitingForMonth ticket={ticket} />;
+  if (waitsForMonth(ticket) && ticket.closed_month) return <WaitingForMonth month={ticket.closed_month} />;
   let fix: ReactNode = null;
   let fixIsLink = false;
   if (cause.fix === "product" && product && canLinkProduct) {
@@ -469,7 +416,7 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
       </Button>
     );
   }
-  const repost = canRepost ? (
+  const repost = canRepost && isRepostable(ticket) ? (
     <Button
       type="button"
       variant={fixIsLink ? "outline" : "default"}
@@ -482,7 +429,7 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   return (
     <>
       <p>O estoque não registrou este ticket.</p>
-      {ticket.old_ticket_in_review ? <WaitingForMonth ticket={ticket} /> : <p>{cause.text}</p>}
+      <p>{cause.text}</p>
       {cause.code ? <p className="text-muted-foreground">{`Código: ${cause.code}`}</p> : null}
       {fix || repost ? (
         <Buttons>
@@ -607,8 +554,7 @@ export function TicketStatusBlock({
   const mark = ticket.do_not_post;
   const Icon = SITUATION_LOOK[situation].icon;
   const label = SITUATION_LABELS[situation];
-  const refusalShown =
-    (status === "rejected" && situation !== "esperando_aprovacao") || (status === "posted" && ticket.stock_rejection !== null);
+  const refusalShown = status === "rejected" || (status === "posted" && ticket.stock_rejection !== null);
   const waitingJob = status === "awaiting_links" && linksComplete(ticket);
   const stillWaiting =
     timedOut && (status === "requested" || status === "reversal_requested" || waitingJob) ? (
@@ -627,10 +573,6 @@ export function TicketStatusBlock({
       break;
     case "conferir_duplicado":
       content = <DuplicateContent ticket={ticket} actions={actions} />;
-      break;
-    case "esperando_aprovacao":
-    case "aprovacao_recusada":
-      content = <ManualApprovalContent ticket={ticket} onDecide={actions.onDecide} />;
       break;
     case "skipped":
       content = <SkippedText ticket={ticket} />;
@@ -656,7 +598,6 @@ export function TicketStatusBlock({
       content = (
         <>
           <p>O ticket não conta mais no estoque. Corrija o que for preciso e relance o ticket.</p>
-          {manualOf(ticket)?.approval?.status === "waiting" ? <p>{RELAUNCH_TO_APPROVE}</p> : null}
           {ticket.closed_month ? <p>{repostWarning(ticket.closed_month)}</p> : null}
           {canRepost ? (
             <Buttons>

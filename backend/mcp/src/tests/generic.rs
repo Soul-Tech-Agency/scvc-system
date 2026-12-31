@@ -121,10 +121,6 @@ async fn full() -> (super::Server, Shared) {
                         { "id": STEP, "text": "Medir", "position": 1, "done": false, "done_by": null },
                         { "id": OTHER_CONNECTION, "text": "Cotar", "position": 2, "done": true,
                           "done_by": by_an_employee() },
-                        { "id": ACCOUNT, "text": "Conferir", "position": 3, "done": true,
-                          "done_by": { "kind": "member", "id": ACCOUNT, "user_id": ACCOUNT,
-                                       "name": "Beto da Conta", "member": false, "access": false,
-                                       "status": "removed" } },
                     ] }))
                 }),
             )
@@ -682,44 +678,6 @@ async fn b5_a_partner_edit_names_what_stays_missing_and_a_complete_one_has_no_li
 }
 
 #[tokio::test]
-async fn an_edited_contract_by_value_previews_with_its_value_and_the_price_of_each_load() {
-    let server = server_with(|resource| {
-        write_api(resource, Shared::default()).route(
-            "/contracts/{id}",
-            get(|Path(id): Path<String>| async move {
-                Json(json!({ "data": {
-                    "id": id, "kind": "purchase", "number": "005/2026", "quantity": null,
-                    "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 11_800,
-                    "premium": null,
-                } }))
-            }),
-        )
-    })
-    .await;
-
-    let (is_error, shown) = preview(
-        &server,
-        FULL,
-        json!([{
-            "operation_id": "finance_contract_update",
-            "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-0000000000d4" },
-            "body": { "price_per_sack": 12_000 },
-        }]),
-    )
-    .await;
-
-    assert!(!is_error, "{shown}");
-    assert_eq!(
-        item_lines(&shown, "finance_contract_update"),
-        [
-            "Empresa: Fazenda Boa",
-            "Contrato por valor: R$ 100.000,00, sem quantidade de sacas.",
-            "Preço fixo: R$ 120,00 por saca.",
-        ]
-    );
-}
-
-#[tokio::test]
 async fn b5_preview_write_says_a_partner_may_be_incomplete_and_how_to_remind_the_member() {
     let (server, _) = full().await;
     let body: Value = server
@@ -952,15 +910,6 @@ async fn full_with_settlement() -> (super::Server, Shared) {
                     } }))
                 }),
             )
-            .route(
-                "/transactions/{id}",
-                get(|Path(id): Path<String>| async move {
-                    Json(json!({ "data": {
-                        "id": id, "account_name": "Banco A", "direction": "out", "amount": 300,
-                        "occurred_on": "2026-10-20", "description": "Luz", "origin": "manual",
-                    } }))
-                }),
-            )
     })
     .await;
     (server, ledger)
@@ -1045,64 +994,6 @@ async fn an_estorno_reason_cannot_pass_for_a_line_of_the_system_and_shows_whole(
             format!("Motivo (continuação): {}”", "a".repeat(200)),
         ]
     );
-}
-
-#[tokio::test]
-async fn an_estorno_typed_by_mistake_says_what_the_member_states() {
-    let (server, _) = full_with_settlement().await;
-    let stated = crate::enrichers::NO_MONEY_MOVED;
-    let mut item = estorno();
-    item["body"] = json!({ "reason": "Digitei na conta errada.", "no_money_moved": true });
-
-    let (error, answer) = preview(&server, FULL, json!([item.clone()])).await;
-
-    assert!(!error, "{answer}");
-    let write = &answer["apply"]["items"][0];
-    assert_eq!(write["body"]["no_money_moved"], true);
-    for shown in [&answer["items"][0]["lines"], &write["summary"]] {
-        assert!(shown.to_string().contains(stated), "{shown}");
-    }
-    item["body"]["reason"] = json!("engano");
-    let (error, answer) = preview(&server, FULL, json!([item])).await;
-    assert!(error, "{answer}");
-    let (error, answer) = preview(&server, FULL, json!([estorno()])).await;
-    assert!(!error, "{answer}");
-    assert!(!answer.to_string().contains(stated), "{answer}");
-}
-
-#[tokio::test]
-async fn an_entry_is_reversed_only_with_a_reason() {
-    let (server, _) = full_with_settlement().await;
-    let remove = |body: Value| {
-        json!([{
-            "operation_id": "finance_transaction_remove",
-            "path_params": { "id": TITLE },
-            "body": body,
-        }])
-    };
-
-    let (error, answer) = preview(
-        &server,
-        FULL,
-        remove(json!({ "reason": "Lancei duas vezes." })),
-    )
-    .await;
-
-    assert!(!error, "{answer}");
-    let write = &answer["apply"]["items"][0];
-    assert_eq!(write["body"]["reason"], "Lancei duas vezes.");
-    let lines = answer["items"][0]["lines"].to_string();
-    for shown in [
-        crate::enrichers::ENTRY_REVERSED,
-        "Motivo: “Lancei duas vezes.”",
-    ] {
-        assert!(lines.contains(shown), "{lines}");
-    }
-    assert!(!lines.contains("não volta para as telas"), "{lines}");
-    for body in [json!({}), json!({ "reason": "engano" })] {
-        let (error, answer) = preview(&server, FULL, remove(body)).await;
-        assert!(error, "{answer}");
-    }
 }
 
 #[tokio::test]
@@ -1228,6 +1119,9 @@ fn the_full_scope_reaches_no_assistant_protocol_operation_and_no_purge() {
                 ),
                 "{id} is reachable by full"
             );
+        }
+        if id == "party_company_cancel_purge" {
+            continue;
         }
         assert!(
             !id.ends_with("_purge")
@@ -1693,16 +1587,6 @@ async fn the_steps_never_name_the_employee_who_did_them() {
 }
 
 #[tokio::test]
-async fn the_steps_never_name_a_former_member() {
-    let (server, _) = full().await;
-    let steps = json!({ "operation_id": "tasks_task_step_list", "path": { "id": TASK } });
-    let (error, answer) = server.call_as(FULL, "read", steps).await;
-    assert!(!error, "{answer}");
-    assert!(answer.contains("Conferir"), "{answer}");
-    assert!(!answer.contains("Beto"), "{answer}");
-}
-
-#[tokio::test]
 async fn the_timeline_never_names_the_employee_and_says_there_is_more() {
     let (server, _) = full().await;
     let read = json!({ "operation_id": "tasks_task_timeline_list", "path": { "id": TASK } });
@@ -1782,17 +1666,20 @@ async fn a_list_only_removal_shows_the_listed_record() {
 }
 
 #[tokio::test]
-async fn a_scheduled_company_purge_is_not_cancelled_by_the_assistant() {
-    let (server, ledger) = full().await;
+async fn cancelling_a_purge_names_the_company_and_the_date() {
+    let (server, _) = full().await;
     let (error, answer) = preview(
         &server,
         FULL,
         json!([{ "operation_id": "party_company_cancel_purge" }]),
     )
     .await;
-    assert!(error, "{answer}");
-    assert!(answer.as_str().unwrap().contains("Operação não disponível"));
-    assert!(ledger.lock().unwrap().previews.is_empty());
+    assert!(!error, "{answer}");
+    let lines = answer["items"][0]["lines"].to_string();
+    assert!(
+        lines.contains("Fazenda Boa") && lines.contains("2026-10-29"),
+        "{lines}"
+    );
 }
 
 #[tokio::test]

@@ -1,7 +1,5 @@
 import type { components } from "@/lib/api/schema";
 
-export const MANUAL_APPROVAL_OFFERED: boolean = true;
-
 type Schemas = components["schemas"];
 
 export type TicketOrigin = Schemas["TicketOriginData"];

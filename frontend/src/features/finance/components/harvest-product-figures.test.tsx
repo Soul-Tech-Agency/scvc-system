@@ -64,31 +64,6 @@ describe("HarvestProductFigures", () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
-  it("says in reais what is left of contracts by value, apart from the sacas (#149 AC-8)", async () => {
-    const { unmount } = renderFigures(
-      aProductPosition({
-        to_deliver_by_value: { contracts: 1, value: 6_400_000 },
-        to_receive_by_value: { contracts: 2, value: 1_250_000 },
-      }),
-    );
-    const coverage = await screen.findByRole("table", { name: "Cobertura das vendas de Soja" });
-    const row = (name: string) => text(within(coverage).getByRole("rowheader", { name }).closest("tr"));
-    expect(row("A entregar em contratos de venda")).toBe(
-      "A entregar em contratos de venda2.000,00 scMais R$ 64.000,00 em 1 contrato por valor",
-    );
-    expect(row("A receber em contratos de compra")).toBe(
-      "A receber em contratos de compra500,00 scMais R$ 12.500,00 em 2 contratos por valor",
-    );
-    expect(screen.getByText("Faltam 500,00 sc para cobrir as vendas")).toBeInTheDocument();
-    expect(screen.getByText("Sem contar contratos por valor.")).toBeInTheDocument();
-    expect(await seriousAxeViolations()).toEqual([]);
-    unmount();
-
-    renderFigures();
-    await screen.findByRole("table", { name: "Cobertura das vendas de Soja" });
-    expect(screen.queryByText(/por valor/)).not.toBeInTheDocument();
-  });
-
   it("names the missing prices and links the unpriced sales only to who reads them", async () => {
     const product = aProductPosition({
       average_sale_price: null,
@@ -163,11 +138,5 @@ describe("HarvestProductFigures", () => {
     expect(
       coverageSum({ to_deliver: 60_000_000, company_stock: 60_000_000, to_receive: 30_000_000, uncovered: -30_000_000 }),
     ).toBe("1.000,00 − (1.000,00 + 500,00) = −500,00 sc");
-  });
-
-  it("keeps the minus sign of the company's own negative stock in the coverage sum", () => {
-    expect(
-      coverageSum({ to_deliver: 60_000_000, company_stock: -24_000_000, to_receive: 30_000_000, uncovered: 54_000_000 }),
-    ).toBe("1.000,00 − (−400,00 + 500,00) = 900,00 sc");
   });
 });

@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { notify } from "@/lib/notify";
 import { setViewportWidth } from "@/test/match-media";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -95,27 +94,6 @@ describe("TemplatesPage", () => {
     expect(field).toHaveValue("Ficha nova");
     await user.keyboard("{Escape}");
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
-  });
-
-  it("removes a template that was never published, with the same word from the menu to the notice", async () => {
-    const user = userEvent.setup();
-    const success = vi.spyOn(notify, "success").mockReturnValue("t");
-    const removed: unknown[] = [];
-    serveTemplates(ROWS);
-    server.use(
-      http.delete(url("/printable-forms/templates/:id"), ({ params }) => {
-        removed.push(params.id);
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-    renderForms(<TemplatesPage />, { membership: OWNER_ALL });
-    await user.click(await screen.findByRole("button", { name: "Ações do modelo Ficha de compra" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Remover modelo…" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Remover o modelo Ficha de compra?" });
-    await user.click(within(dialog).getByRole("button", { name: "Remover" }));
-
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Modelo removido."));
-    expect(removed).toEqual([ROWS[1].id]);
   });
 
   it("puts a name in use on the field", async () => {

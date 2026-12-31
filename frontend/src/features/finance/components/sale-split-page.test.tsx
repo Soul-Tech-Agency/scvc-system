@@ -387,18 +387,6 @@ describe("SaleSplitPage", () => {
     expect(router.push).toHaveBeenCalledWith(`/comercial/contratos/${SPLIT_CONTRACT_B}`);
   });
 
-  it("sends who can't reverse a baixa to who can, on a locked line", async () => {
-    serveSplit(() =>
-      aTicketToSplit({
-        allocations: [aSaleAllocation({ title_id: TITLE_ID, title_has_settlements: true })],
-        unallocated_quantity: 57_280_200,
-      }),
-    );
-    renderPage(<SaleSplitPage id={SALE_ID} />, { membership: restrictedTo("sale:read", "sale:update", "contract:read") });
-    const asked = "Esta venda já tem recebimento. Peça a quem pode estornar as baixas para mudar a divisão.";
-    expect((await screen.findAllByText(asked)).length).toBeGreaterThan(1);
-  });
-
   it("asks for the reason when the server says the sale has a note, and sends it", async () => {
     const message = "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo.";
     const success = vi.spyOn(notify, "success");
@@ -470,14 +458,7 @@ describe("SaleSplitPage", () => {
     await waitFor(() => expect(bodies.at(-1)).toEqual(plainBody));
   });
 
-  it.each([
-    ["who can reverse the baixas", undefined, "Estorne as baixas antes"],
-    [
-      "who can't",
-      restrictedTo("sale:read", "sale:update", "contract:read"),
-      "Peça a quem pode estornar as baixas antes",
-    ],
-  ])("asks for the reason, and explains to %s a fixation's account partly received", async (_, membership, step) => {
+  it("asks for the reason, and explains the refusal, when a fixation's account is partly received", async () => {
     const toBeFixed = { ...candidates[0]!, pricing: "to_be_fixed", price_per_sack: null };
     const whole = aSale({ version: 3 });
     const sale = {
@@ -505,7 +486,7 @@ describe("SaleSplitPage", () => {
       ],
       { candidates: [toBeFixed, candidates[1]!], lines: [] },
     );
-    renderPage(<SaleSplitPage id={SALE_ID} />, { membership });
+    renderPage(<SaleSplitPage id={SALE_ID} />);
     const line = await quantity(1);
     expect(screen.getByText("A conta da fixação já tem baixa: a parte paga não pode sair deste contrato.")).toBeInTheDocument();
     await userEvent.clear(line);
@@ -523,7 +504,8 @@ describe("SaleSplitPage", () => {
     await waitFor(() => expect(reason).toHaveFocus());
     await userEvent.type(reason, "Peso trocado");
     await confirm();
-    const below = `A conta da fixação ficaria abaixo do que já foi recebido. ${step} ou deixe mais peso neste contrato.`;
+    const below =
+      "A conta da fixação ficaria abaixo do que já foi recebido. Estorne as baixas antes ou deixe mais peso neste contrato.";
     expect(await screen.findByText(below)).toBeInTheDocument();
     expect(await quantity(1)).toHaveAccessibleDescription(expect.stringContaining(below));
     expect(bodies.at(-1)).toEqual({

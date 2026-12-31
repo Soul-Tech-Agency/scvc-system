@@ -114,7 +114,6 @@ async fn a_farms_own_fertilizer_leaving_in_a_closed_month_waits_for_the_month_fi
         Arc::new(FakeCompanyDirectory::default().farm(world.company_id)),
         Arc::new(FakeUndoCheck::default()),
         world.closed_months.clone(),
-        Arc::new(FakeHarvestClosingDirectory::default()),
     );
     world.closed_months.close(world.company_id, november());
     let exit = |at| TicketStockRequested {
@@ -180,7 +179,6 @@ async fn a_ticket_over_three_harvests_in_a_closed_month_writes_none_of_its_exits
         Arc::new(FakeCompanyDirectory::default()),
         Arc::new(FakeUndoCheck::default()),
         world.closed_months.clone(),
-        Arc::new(FakeHarvestClosingDirectory::default()),
         OutboundHarvest::OldestFirst,
     );
     world.closed_months.close(world.company_id, november());

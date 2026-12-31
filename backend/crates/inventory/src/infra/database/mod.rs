@@ -37,8 +37,6 @@ fn write_error(error: sqlx::Error) -> RepositoryError {
 }
 
 #[cfg(test)]
-mod company_negative_tests;
-#[cfg(test)]
 mod long_text_migration_tests;
 #[cfg(test)]
 pub(crate) mod testing {

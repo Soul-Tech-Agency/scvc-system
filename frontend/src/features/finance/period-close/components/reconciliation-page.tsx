@@ -521,12 +521,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
       {!isDesktop ? (
         <PhoneToggle value={phoneList} onChange={(value) => void setPhoneParam(value)} data={reconciliation} />
       ) : null}
-      {editable && bothEmpty && reconciliation.balances.difference_cents ? (
-        <Alert variant="info" role="note">
-          <Info aria-hidden="true" />
-          <AlertDescription>{RECONCILIATION_TEXTS.checkBalances}</AlertDescription>
-        </Alert>
-      ) : null}
       {allDone ? (
         <Alert variant="success" role="status">
           <CheckCircle2 aria-hidden="true" />

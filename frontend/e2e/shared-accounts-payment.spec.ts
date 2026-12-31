@@ -343,7 +343,7 @@ test.describe("A side: statement label and Estornar pagamento (AC-11, AC-30, AC-
       ...extra,
     });
 
-  test("label, origin line, owner menu (Estornar pagamento, Estornar disabled with hint, no Corrigir)", async ({ page }) => {
+  test("label, origin line, owner menu (Estornar pagamento, Remover disabled with hint, no Corrigir)", async ({ page }) => {
     await open(page, statement(), "/financeiro/lancamentos");
     await expect(page.getByText("Pagamento da Cerealista Pioneiro: Energia de setembro").first()).toBeVisible();
     await expect(page.getByText(/Pago para a Cerealista Pioneiro · cria uma conta a receber/).first()).toBeVisible();
@@ -351,7 +351,7 @@ test.describe("A side: statement label and Estornar pagamento (AC-11, AC-30, AC-
     await page.getByRole("button", { name: /Ações do lançamento/ }).first().click();
     await expect(page.getByRole("menuitem", { name: "Estornar pagamento", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Corrigir" })).toHaveCount(0);
-    await expect(page.getByRole("menuitem", { name: /^Estornar\s*Vem de um pagamento/ })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: /Remover/ })).toBeDisabled();
   });
 
   test("owner reverses from A: dialog title, DELETE, toast", { tag: "@visual" }, async ({ page }) => {

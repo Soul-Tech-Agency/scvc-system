@@ -17,6 +17,11 @@ impl ProductInfo {
     pub fn is_grain(&self) -> bool {
         self.category == GRAIN
     }
+
+    /// Soybean has none (user): a load beyond the stock is an entry not recorded yet.
+    pub fn has_technical_surplus(&self) -> bool {
+        self.subcategory.as_deref() != Some("soybean")
+    }
 }
 
 #[async_trait]

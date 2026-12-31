@@ -12,7 +12,6 @@ export const handlers = [
   http.get("/permissions", ({ response }) =>
     response(200).json({ data: [], implied: {}, not_configured: [] }),
   ),
-  http.get("/payroll/cost-centers", ({ response }) => response(200).json({ data: [] })),
   http.get("/health", ({ response }) =>
     response(200).json({ data: { status: "ok" } }),
   ),
@@ -53,16 +52,11 @@ export const handlers = [
   http.get("/intercompany-settlements/differing", ({ response }) => response(200).json({ data: [] })),
   http.get("/contracts/notices", ({ response }) => response(200).json({ data: [] })),
   http.get("/time-sheets/notices", ({ response }) =>
-    response(200).json({ data: { incomplete: [], own_adjustments: [], own_closings: [], own_expected_changes: [] } }),
+    response(200).json({ data: { incomplete: [], own_adjustments: [], own_closings: [] } }),
   ),
   http.get("/period-closes/reopened", ({ response }) => response(200).json({ data: [] })),
   http.get("/period-closes/changed", ({ response }) => response(200).json({ data: [] })),
   http.get("/movements/changes", ({ response }) => response(200).json({ data: [], total: 0 })),
-  http.get("/movements/{id}/reversal-preview", ({ response }) =>
-    response(404).json({ error: { code: "not_found", message: "Registro não encontrado.", field: null } }),
-  ),
-  http.get("/payment-account-changes", ({ response }) => response(200).json({ data: [], total: 0 })),
-  http.get("/payment-account-changes/companies", ({ response }) => response(200).json({ data: [] })),
   http.get("/withholding-notices", ({ response }) => response(200).json({ data: [] })),
   http.get("/tickets", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
@@ -71,16 +65,10 @@ export const handlers = [
     response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 }, last_reported_at: null }),
   ),
   http.get("/tickets/{id}/links", ({ response }) => response(200).json({ data: [] })),
-  http.get("/discount-aliases/{id}/received-tickets", ({ response }) =>
-    response(200).json({ data: { tickets: 0, with_two_moistures: 0 } }),
-  ),
   http.get("/stock-balances", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
   ),
   http.get("/scale-reviews/summary", ({ response }) =>
     response(200).json({ data: { removals: 0, changes: 0, reasons_pending: 0, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
-  ),
-  http.get("/tasks/mine/notice", ({ response }) =>
-    response(200).json({ data: { new: 0, due_today: 0, overdue: 0, total: 0 } }),
   ),
 ];

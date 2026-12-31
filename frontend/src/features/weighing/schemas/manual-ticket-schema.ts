@@ -10,15 +10,8 @@ import {
   type ManualReason,
   type ManualTicketBody,
 } from "../lib/manual-ticket";
-import { NO_MANUAL_DISCOUNTS, manualDiscountsTotal, type ManualDiscountsInput } from "../lib/manual-discounts";
 import type { Direction } from "../api/tickets";
-import {
-  brasiliaInstant,
-  isTime,
-  manualDiscountIssues,
-  manualDiscountPercentages,
-  normalizePlate,
-} from "./correction-schema";
+import { brasiliaInstant, isTime, normalizePlate } from "./correction-schema";
 
 import {
   MANUAL_GROSS_CONFIRM_FROM_KG,
@@ -47,7 +40,6 @@ export const MANUAL_MESSAGES = {
   direction: "Escolha o sentido.",
   product: "Escolha o produto.",
   producer: "Escolha o produtor ou o estoque da companhia.",
-  plate: "Informe a placa do cavalo.",
   gross: "Informe o peso bruto.",
   grossBelowTare: "O peso bruto não pode ser menor que a tara.",
   grossAboveMax: MANUAL_LIMIT_MESSAGES.grossAboveMax,
@@ -60,6 +52,7 @@ export const MANUAL_MESSAGES = {
   time: "Hora inválida. Use hh:mm.",
   future: "A data da pesagem não pode ser depois de agora.",
   secondBeforeFirst: "A 2ª pesagem não pode ser antes da 1ª.",
+  reason: "Escolha o motivo.",
   reasonText: "Explique o motivo.",
   reasonTextShort: "Use pelo menos 10 caracteres.",
   reasonTextLong: TEXT_TOO_LONG,
@@ -77,7 +70,6 @@ export type ManualTicketInput = {
   records: string;
   gross_weight_kg: NumberFieldValue;
   tare_weight_kg: NumberFieldValue;
-  manual_discounts: ManualDiscountsInput;
   second_date: string;
   second_time: string;
   first_date: string;
@@ -102,7 +94,6 @@ export function manualTicketDefaults(today: string): ManualTicketInput {
     records: "",
     gross_weight_kg: null,
     tare_weight_kg: null,
-    manual_discounts: { ...NO_MANUAL_DISCOUNTS },
     second_date: today,
     second_time: "",
     first_date: "",
@@ -126,11 +117,6 @@ export function keptForAnother(values: ManualTicketInput, today: string): Manual
     reason: values.reason,
     second_date: values.second_date,
   };
-}
-
-export function hasTypedAny(values: ManualTicketInput, names: readonly (keyof ManualTicketInput)[]): boolean {
-  const empty = manualTicketDefaults("");
-  return names.some((name) => JSON.stringify(values[name]) !== JSON.stringify(empty[name]));
 }
 
 const LINE_BREAKS = /\r\n|\r|\n/g;
@@ -161,15 +147,6 @@ export function netKilos(values: Pick<ManualTicketInput, "gross_weight_kg" | "ta
   const tare = wholeKilos(values.tare_weight_kg);
   if (gross === null || tare === null || gross < tare) return null;
   return gross - tare;
-}
-
-export function finalGrams(
-  values: Pick<ManualTicketInput, "direction" | "gross_weight_kg" | "tare_weight_kg" | "manual_discounts">,
-): number | null {
-  const net = netKilos(values);
-  if (net === null) return null;
-  const percentages = values.direction === "inbound" ? manualDiscountPercentages(values.manual_discounts) : {};
-  return net * 1000 - manualDiscountsTotal(net * 1000, percentages ?? {});
 }
 
 export function needsWeightConfirmation(gross: number | null): boolean {
@@ -225,7 +202,6 @@ export function manualTicketIssues(values: ManualTicketInput, now: number = Date
   if (!isDirection(values.direction)) issues.push({ path: "direction", message: MANUAL_MESSAGES.direction });
   if (!values.product_id) issues.push({ path: "product_id", message: MANUAL_MESSAGES.product });
   if (!values.producer) issues.push({ path: "producer", message: MANUAL_MESSAGES.producer });
-  if (!normalizePlate(values.tractor_plate)) issues.push({ path: "tractor_plate", message: MANUAL_MESSAGES.plate });
   const gross = numberIssue(values.gross_weight_kg, "gross_weight_kg", MANUAL_MESSAGES.gross);
   const tare = numberIssue(values.tare_weight_kg, "tare_weight_kg", MANUAL_MESSAGES.tare);
   if (gross) issues.push(gross);
@@ -240,11 +216,6 @@ export function manualTicketIssues(values: ManualTicketInput, now: number = Date
   } else if (!gross && grossKg !== null && tareKg !== null && grossKg < tareKg) {
     issues.push({ path: "gross_weight_kg", message: MANUAL_MESSAGES.grossBelowTare });
   }
-  if (values.direction !== "outbound") {
-    for (const { path, message } of manualDiscountIssues(values.manual_discounts)) {
-      issues.push({ path: path.join("."), message });
-    }
-  }
   const second = weighingIssues("second", values.second_date, values.second_time, now);
   const first = weighingIssues("first", values.first_date, values.first_time, now);
   issues.push(...second, ...first);
@@ -255,6 +226,7 @@ export function manualTicketIssues(values: ManualTicketInput, now: number = Date
       issues.push({ path: "second_date", message: MANUAL_MESSAGES.secondBeforeFirst });
     }
   }
+  if (!isManualReason(values.reason)) issues.push({ path: "reason", message: MANUAL_MESSAGES.reason });
   if (values.reason === "other") {
     const message = reasonTextIssue(values.reason_text);
     if (message) issues.push({ path: "reason_text", message });
@@ -280,7 +252,6 @@ export const manualTicketSchema = z
     records: z.string(),
     gross_weight_kg: z.custom<NumberFieldValue>(),
     tare_weight_kg: z.custom<NumberFieldValue>(),
-    manual_discounts: z.custom<ManualDiscountsInput>(),
     second_date: z.string(),
     second_time: z.string(),
     first_date: z.string(),
@@ -313,8 +284,7 @@ export function manualTicketBody(
   const gross = wholeKilos(values.gross_weight_kg);
   const tare = wholeKilos(values.tare_weight_kg);
   const second = weighingInstant(values.second_date, values.second_time);
-  const plate = normalizePlate(values.tractor_plate);
-  if (!isDirection(values.direction) || !plate) return null;
+  if (!isDirection(values.direction) || !isManualReason(values.reason)) return null;
   if (!values.product_id || !values.producer || gross === null || tare === null || !second) return null;
   const ownStock = values.producer === OWN_STOCK;
   const partners: ManualPartners = {};
@@ -324,9 +294,9 @@ export function manualTicketBody(
   if (values.driver) partners.driver = values.driver;
   if (values.grain_merchant) partners.grain_merchant = values.grain_merchant;
   const first = weighingInstant(values.first_date, values.first_time);
+  const plate = normalizePlate(values.tractor_plate);
   const trailers = trailerPlates(values);
   const document = singleLine(values.source_document).trim();
-  const discounts = values.direction === "inbound" ? manualDiscountPercentages(values.manual_discounts) : null;
   const harvest = withHarvest && values.harvest_id !== LET_STOCK_CHOOSE ? values.harvest_id : null;
   return {
     direction: values.direction,
@@ -336,12 +306,11 @@ export function manualTicketBody(
     harvest_id: harvest,
     gross_weight_kg: gross,
     tare_weight_kg: tare,
-    ...(discounts && Object.keys(discounts).length > 0 ? { manual_discounts: discounts } : {}),
     ...(first ? { first_weighing_at: first } : {}),
     second_weighing_at: second,
-    tractor_plate: plate,
+    ...(plate ? { tractor_plate: plate } : {}),
     ...(trailers.length > 0 ? { trailer_plates: trailers } : {}),
-    ...(isManualReason(values.reason) ? { reason: values.reason } : {}),
+    reason: values.reason,
     ...(values.reason === "other" ? { reason_text: singleLine(values.reason_text).trim() } : {}),
     ...(document ? { source_document: document } : {}),
     weight_confirmed: weightConfirmed,

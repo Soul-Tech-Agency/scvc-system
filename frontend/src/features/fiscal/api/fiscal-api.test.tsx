@@ -331,27 +331,6 @@ describe("operation reads", () => {
     expect((await fetchRecentOperations("sale"))[0].label).toBe("Venda de Milho · Empresa B");
   });
 
-  it("offers no canceled or undone operation, and marks the one a note is already linked to", async () => {
-    server.use(
-      http.get("/purchases", ({ response }) =>
-        response(200).json(
-          pageOf([aPurchase({ id: "p1", status: "canceled" }), aPurchase({ id: "p2", status: "reverted" }), aPurchase()]),
-        ),
-      ),
-      http.get("/sales", ({ response }) => response(200).json(pageOf([aSale({ status: "canceled" })]))),
-      http.get("/purchases/{id}", ({ response }) => response(200).json({ data: aPurchase({ status: "canceled" }) })),
-      http.get("/sales/{id}", ({ response }) => response(200).json({ data: aSale({ status: "reverted" }) })),
-    );
-
-    expect((await fetchRecentOperations("purchase")).map((option) => option.id)).toEqual([aPurchase().id]);
-    expect(await fetchRecentOperations("sale")).toEqual([]);
-    expect(await fetchOperation("purchase", "p1")).toMatchObject({
-      label: "Compra de Soja · Ana · Cancelada",
-      summary: "Compra de Soja · Ana · Cancelada · 12/10/2026",
-    });
-    expect((await fetchOperation("sale", "s1")).label).toBe("Venda de Milho · Empresa B · Desfeita");
-  });
-
   it("reads one operation and the buyer of a sale", async () => {
     server.use(
       http.get("/sales/{id}", ({ response }) => response(200).json({ data: aSale({ buyer_id: "b1" }) })),

@@ -31,38 +31,20 @@ pub struct Effective {
     pub allocation_id: Option<Uuid>,
 }
 
-/// The latest default from this month or before, even in a month that has a division of its own.
-pub fn default_in_effect(
-    allocations: &[Allocation],
-    employee_id: Uuid,
-    competence: Competence,
-) -> Option<&Allocation> {
-    allocations
-        .iter()
-        .filter(|allocation| {
-            allocation.is_live()
-                && allocation.employee_id() == employee_id
-                && allocation.scope() == AllocationScope::Default
-                && allocation.valid_from() <= competence
-        })
-        .max_by_key(|allocation| allocation.valid_from())
-}
-
-/// The split a cost goes by. A default that still has a center of `removed` is pending: the
-/// employee came back after his center was removed.
 pub fn effective(
     allocations: &[Allocation],
     employee_id: Uuid,
     competence: Competence,
     employee_field: Option<Uuid>,
     administrative: Uuid,
-    removed: &[Uuid],
 ) -> Effective {
-    if let Some(month) = allocations.iter().find(|allocation| {
-        allocation.is_live()
-            && allocation.employee_id() == employee_id
-            && allocation.scope() == AllocationScope::Month
-            && allocation.valid_from() == competence
+    let live = || {
+        allocations.iter().filter(move |allocation| {
+            allocation.is_live() && allocation.employee_id() == employee_id
+        })
+    };
+    if let Some(month) = live().find(|allocation| {
+        allocation.scope() == AllocationScope::Month && allocation.valid_from() == competence
     }) {
         return Effective {
             source: AllocationSource::Month,
@@ -71,15 +53,16 @@ pub fn effective(
             allocation_id: Some(month.id()),
         };
     }
-    if let Some(default) = default_in_effect(allocations, employee_id, competence) {
+    if let Some(default) = live()
+        .filter(|allocation| {
+            allocation.scope() == AllocationScope::Default && allocation.valid_from() <= competence
+        })
+        .max_by_key(|allocation| allocation.valid_from())
+    {
         return Effective {
             source: AllocationSource::Default,
             split: default.split().clone(),
-            pending: default
-                .split()
-                .shares()
-                .iter()
-                .any(|share| removed.contains(&share.cost_center_id)),
+            pending: false,
             allocation_id: Some(default.id()),
         };
     }
@@ -201,14 +184,14 @@ mod tests {
         );
         let october = month(2026, 10);
 
-        let fallback = effective(&[], employee, october, None, admin, &[]);
+        let fallback = effective(&[], employee, october, None, admin);
         assert_eq!(
             (fallback.source, fallback.pending),
             (AllocationSource::Fallback, true)
         );
         assert_eq!(fallback.split.shares()[0].cost_center_id, admin);
 
-        let staff = effective(&[], employee, october, Some(field), admin, &[]);
+        let staff = effective(&[], employee, october, Some(field), admin);
         assert_eq!(
             (staff.source, staff.pending),
             (AllocationSource::EmployeeField, false)
@@ -221,11 +204,11 @@ mod tests {
             default,
             employee,
         )];
-        let by_default = effective(&allocations, employee, october, Some(field), admin, &[]);
+        let by_default = effective(&allocations, employee, october, Some(field), admin);
         assert_eq!(by_default.source, AllocationSource::Default);
         assert_eq!(by_default.split.shares()[0].cost_center_id, default);
         assert_eq!(
-            effective(&allocations, employee, month(2026, 8), None, admin, &[]).source,
+            effective(&allocations, employee, month(2026, 8), None, admin).source,
             AllocationSource::Fallback
         );
 
@@ -236,27 +219,11 @@ mod tests {
             override_,
             employee,
         ));
-        let by_month = effective(&allocations, employee, october, Some(field), admin, &[]);
+        let by_month = effective(&allocations, employee, october, Some(field), admin);
         assert_eq!(by_month.split.shares()[0].cost_center_id, override_);
         assert_eq!(
-            effective(&allocations, employee, month(2026, 11), None, admin, &[]).source,
+            effective(&allocations, employee, month(2026, 11), None, admin).source,
             AllocationSource::Default
-        );
-        let returned = effective(
-            &allocations,
-            employee,
-            month(2026, 11),
-            None,
-            admin,
-            &[default],
-        );
-        assert_eq!(
-            (returned.source, returned.pending),
-            (AllocationSource::Default, true)
-        );
-        assert_eq!(
-            default_in_effect(&allocations, employee, october).map(Allocation::id),
-            returned.allocation_id
         );
         assert!(!needs_snapshot(&allocations, employee, october));
         assert!(needs_snapshot(&allocations, Uuid::now_v7(), october));
@@ -268,7 +235,7 @@ mod tests {
             admin,
             employee,
         )];
-        assert!(effective(&snapshot, employee, october, None, admin, &[]).pending);
+        assert!(effective(&snapshot, employee, october, None, admin).pending);
     }
 
     #[test]

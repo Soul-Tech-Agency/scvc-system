@@ -142,7 +142,7 @@ Under the table, only when the conta has such a baixa: "Uma baixa paga com a con
 +--------------------------------------------------------------+
 ```
 
-- `DELETE /intercompany-payments/{payment_id}` (`finance_intercompany_payment_remove`), not `DELETE /settlements/{id}` (which answers `settlement_intercompany`). It asks for "Motivo do estorno" and sends it as `reason` (`settlement-dialog.md`), on both companies' sides; with `refund_proof_required`, also what happened with the money ("O que aconteceu com o dinheiro", there). Destructive confirm, pending "Estornando…", focus starts on "Cancelar".
+- `DELETE /intercompany-payments/{payment_id}` (`finance_intercompany_payment_remove`), not `DELETE /settlements/{id}` (which answers `settlement_intercompany`). It asks for "Motivo do estorno" and sends it as `reason` (`settlement-dialog.md`), on both companies' sides. Destructive confirm, pending "Estornando…", focus starts on "Cancelar".
 - 204: toast "Baixa estornada."; the conta reloads; focus to the "Baixas" heading.
 - 404 (already estornada, here or by A): close, toast "Essa baixa não existe mais.", reload.
 - 422 `intercompany_title_has_settlements`: `Alert` destructive in the dialog with the API's message ("O acerto entre as companhias já tem baixas. Estorne-as antes.") and the link "Ver o acerto" (as above).
@@ -179,7 +179,7 @@ A lançamento with `origin: intercompany` and `intercompany: { payment_id, compa
 - **Saída:** the amount, as any saída; the balance after follows (AC-18).
 - **Row menu:**
   - "Estornar pagamento" — **owner of A only** (U-6 b, AC-30), `text-destructive`, after a `Separator`. Not drawn after B was purged.
-  - "Estornar" is disabled for everyone, second line "Vem de um pagamento da {company_name}: use Estornar pagamento." (owner) or "Vem de um pagamento da {company_name}: só um dono desta companhia ou a {company_name} pode estornar." (others). The API refuses it (`transaction_from_intercompany_payment`).
+  - "Remover" is disabled for everyone, second line "Vem de um pagamento da {company_name}: use Estornar pagamento." (owner) or "Vem de um pagamento da {company_name}: só um dono desta companhia ou a {company_name} pode estornar." (others). The API refuses it (`transaction_from_intercompany_payment`).
   - "Corrigir" (ADR 0022) is not drawn.
 
 ### Estornar pagamento in A (`ConfirmDialog`, `simple`, AC-30)
@@ -199,7 +199,6 @@ A lançamento with `origin: intercompany` and `intercompany: { payment_id, compa
 - `DELETE /intercompany-payments/{payment_id}` from A. It works even when the companies no longer share an owner (no shared-owner check on A's side, D2.2) and after the offer was withdrawn.
 - 204: toast "Pagamento estornado."; the extrato reloads; focus to the page heading.
 - 404 (B estornou first): close, toast "Este pagamento já foi estornado.", reload.
-- 422 `refund_proof_required`: `Alert` with the API's message (the proof goes in the baixa, in the other company), and the two radios of `settlement-dialog.md` appear, without the file field: "Foi digitado por engano…" sends `no_money_moved: true`.
 - 422 `intercompany_title_has_settlements`: `Alert` with the API's message and the link "Ver a conta a receber".
 - 422 `intercompany_payment_side_purged`: `Alert` with the API's message, only "Fechar".
 - 403 (no longer an owner): `Alert` with the API's message; the role is refreshed and the item disappears.

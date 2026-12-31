@@ -9,7 +9,6 @@ pub mod category;
 pub mod commission;
 pub mod commission_reversal;
 pub mod contract;
-pub mod contract_advance;
 pub mod contract_attachment;
 pub mod contract_link;
 pub mod credit_card;

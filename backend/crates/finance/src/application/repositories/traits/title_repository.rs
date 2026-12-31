@@ -142,6 +142,7 @@ pub trait TitleRepository: Send + Sync {
     ) -> Result<Vec<Title>, RepositoryError>;
 
     /// As `by_origins` with the reversed ones, by `origin_seq` (ADR 0037 R2 §14.2).
+    #[allow(dead_code)]
     async fn by_origins_with_history(
         &self,
         company_id: Uuid,

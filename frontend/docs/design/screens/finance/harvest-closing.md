@@ -24,7 +24,7 @@ Desktop, the closing of the feature's example (AC-2), the sobra recorded:
 | Fechada em 30/04/2026 por Ana Souza.                                         |
 |                                                                              |
 | (i) Estes números ficaram guardados em 30/04/2026 e não mudam, mesmo que a   |
-|     safra continue recebendo vendas e tickets da balança.                    |
+|     safra continue recebendo compras, vendas e tickets.                      |
 |                                                                              |
 | Resultado total                                                              |
 | R$ 60.598,00                                                                 |
@@ -80,7 +80,7 @@ stateDiagram-v2
 | `Rejected` | **Não lançada no estoque** (`destructive`, `XCircle`) | the cause and what to do, below |
 | none (no sobra) | no badge | "Sem sobra técnica nesta safra." (when the closing took loads and the company's balance covered them: "Sem sobra técnica: o estoque da companhia já cobria as cargas.") |
 
-**Nothing taken as sobra, of any grain** (`missing_quantity` not `null`): the block is titled "Cargas recusadas de {produto}" and has no badge. With something missing: "Falta entrada: {246,65 sc} ({14.799 kg})", "Quando a safra foi fechada, estas cargas estavam recusadas por falta de entrada e sem venda. Veja a situação de cada uma no ticket.", "Para virarem venda, registre a entrada que falta e relance cada ticket. O fechamento vai aparecer como desatualizado; para atualizar os números, reabra e feche de novo. Se a entrada for uma compra ou um ticket manual, ou se a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento." (who isn't an owner reads "… para atualizar os números, peça a um dono para reabrir a safra e feche de novo. …"), and the table of the loads with `refused` `lacks_entry` (hidden caption "Cargas que ficaram sem entrada, de {produto}"). The loads with `left_out` come after "Deixadas de fora: continuam recusadas e sem venda." in their own table (hidden caption "Cargas deixadas de fora, de {produto}"), with no entry asked. The loads posted again, beside any of these, come after "As outras cargas cabiam no estoque da companhia e foram lançadas de novo." in their own table. With no refused load kept, "O estoque da companhia já cobria as cargas." or, with no load, "Nenhuma carga ficou sem entrada.". With something missing and no load that lacks an entry (the company's own negative), the block is titled "Estoque negativo de {produto}" and says "Quando a safra foi fechada, o estoque da companhia estava negativo. O saldo volta ao certo quando a entrada que falta for registrada." A sobra with loads left out shows them in the same "Cargas deixadas de fora" table.
+**A grain without sobra** (soybean; `missing_quantity` not `null`): the block is titled "Cargas recusadas de {produto}" and has no badge. With something missing: "Falta entrada: {246,65 sc} ({14.799 kg})", "Quando a safra foi fechada, estas cargas estavam recusadas por falta de entrada e sem venda. Veja a situação de cada uma no ticket.", "Para virarem venda, registre a entrada que falta e relance cada ticket. Se a entrada ou a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.", and the table of the loads with `refused` `lacks_entry` (hidden caption "Cargas que ficaram sem entrada, de {produto}"). The loads with `left_out` come after "Deixadas de fora: continuam recusadas e sem venda." in their own table (hidden caption "Cargas deixadas de fora, de {produto}"), with no entry asked. The loads posted again, beside any of these, come after "As outras cargas cabiam no estoque da companhia e foram lançadas de novo." in their own table. With no refused load kept, "O estoque da companhia já cobria as cargas." or, with no load, "Nenhuma carga ficou sem entrada.".
 
 **A rejected sobra** (AC-9): an `Alert` `destructive` (`role="status"`) inside the block with the title "A sobra não foi lançada no estoque" and, by `surplus_rejection_code`:
 
@@ -91,7 +91,7 @@ stateDiagram-v2
 | `harvest_not_found` | "A safra {Soja 2025/26} não existe mais no estoque." |
 | any other | "O estoque recusou a sobra." and, in `text-muted-foreground`, "Código: {código}" |
 
-Then, always: "O fechamento continua guardado, mas as cargas continuam recusadas pelo estoque. Registre a sobra à mão com um ajuste de estoque e relance os tickets. Se a carga for um ticket manual, um dono precisa reabrir a safra antes." with the buttons "Registrar ajuste" (`outline`; owner or `movement:create`; goes to `/estoque/movimentos/novo?tipo=adjustment&produto={product_id}&dono=companhia&safra={harvest_id}`, the form opens with the kind, the product, the owner, and the harvest chosen) and, per load, "Ver o ticket".
+Then, always: "O fechamento continua guardado, mas as cargas continuam recusadas pelo estoque. Registre a sobra à mão com um ajuste de estoque e relance os tickets." with the buttons "Registrar ajuste" (`outline`; owner or `movement:create`; goes to `/estoque/movimentos/novo?tipo=adjustment&produto={product_id}&dono=companhia&safra={harvest_id}`, the form opens with the kind, the product, the owner, and the harvest chosen) and, per load, "Ver o ticket". The text says nothing about reopening (slice 2).
 
 **The loads** ("Sobra técnica" lists the closing's tickets of the product): a small real table with the hidden caption "Cargas que formaram a sobra de {produto}", the columns Ticket (`ticket_scale_code`), Pesado em (`second_weighing_at`), Comprador (`customer_name`, "—" when there is none), Quantidade (`Quantity`, sc and kg), and the link "Ver o ticket" (`/balanca/tickets/{ticket_id}`, owner or `ticket:read`). The sentence under the table, when the status is `Recorded`: "As cargas voltam para o estoque logo depois do ajuste e viram vendas aos compradores. Veja a situação de cada uma no ticket." The page does not read the tickets' own situation (one call per ticket would be the price of a column); the link is the way.
 
@@ -123,8 +123,8 @@ flowchart TD
 |   então. A sobra já lançada entra no resultado do novo       |
 |   fechamento; só as cargas recusadas depois formam sobra     |
 |   nova.                                                      |
-| • Compras e retiradas digitadas à mão voltam a ser aceitas.  |
-|   Vendas e tickets da balança continuam como antes.          |
+| • Compras, vendas, retiradas e tickets continuam sendo       |
+|   aceitos, como antes.                                       |
 |                                                              |
 | Motivo da reabertura                                         |
 | [__________________________________________________]        |
@@ -180,7 +180,7 @@ While any product has `surplus_status` `Requested`, the page reads the closing a
 |---|---|
 | Breadcrumb | "Safras / {safra} / Fechamento": the list (`/estoque/safras`) and the harvest (`/estoque/safras/{harvest_id}`); below 640 px a single link to the harvest. Hidden from who may not read the harvests |
 | Title | "Fechamento da safra {harvest_name}" |
-| Badge | `Parcial` (`warning`, `TriangleAlert`; title "Havia compras ou vendas sem preço quando a safra foi fechada.") when `partial`; `Desatualizado` (`warning`, `TriangleAlert`; title "O estoque da safra mudou depois do fechamento.") when `outdated`; absent otherwise |
+| Badge | `Parcial` (`warning`, `TriangleAlert`; title "Havia compras ou vendas sem preço quando a safra foi fechada.") when `partial`; absent otherwise |
 | Description | "Fechada em {closed_at} por {closed_by_name}." with the date as `dd/MM/yyyy`; "Ex-membro" when the name is `null` |
 | Menu "Mais ações" (`MoreHorizontal`, slice 2, **owner only**) | "Reabrir safra" (opens the dialog below), shown while the closing is in force. Disabled with the second line "Espere o estoque responder." while any sobra is `Aguardando o estoque`. Absent for anyone who is not an owner (the menu itself is then absent). The menu button is named "Mais ações do fechamento" |
 | Button on a reopened closing (owner or `harvest_closing:create`) | "Fechar safra de novo" (`default`), only when the harvest has no closing in force; goes to `/comercial/fechamentos-de-safra/novo?safra={harvest_id}`. When another closing is already in force, the page says so with the link "Ver o fechamento em vigor" |
@@ -191,12 +191,12 @@ A closing is never removed. In slice 1 (until reopening ships) the page has no m
 
 | Block | Content | API field |
 |---|---|---|
-| The notice | `Alert` `info`: "Estes números ficaram guardados em {30/04/2026} e não mudam, mesmo que a safra continue recebendo vendas e tickets da balança." When `outdated`, in its place an `Alert` `warning` (`role="status"`): title "Este fechamento está desatualizado", text "O estoque da safra mudou depois do fechamento. Os números abaixo são os que ficaram guardados em {30/04/2026}. Para guardar os números de agora, reabra a safra e feche de novo." (who isn't an owner: "…, peça a um dono para reabrir a safra e feche de novo.") | `closed_at`, `outdated` |
+| The notice | `Alert` `info`: "Estes números ficaram guardados em {30/04/2026} e não mudam, mesmo que a safra continue recebendo compras, vendas e tickets." | `closed_at` |
 | Resultado total | `Money` in `text-3xl`; below, "Resultado bruto {R$ 19.000,00} + Sobra já lançada {R$ 41.598,00} + Sobra técnica {R$ 10.000,00}", each part shown only when it exists (a closing with no sobra shows only the bruto; "Sobra já lançada" only after a reopening; with no result, only the sobras); "—" with the hidden text "não calculado" when none exists | `total_result`, and the products' `gross_result`, `carried_surplus_value`, `surplus_value` |
 | Per product (an `h2` with its name) | the figures (`kept`), then the sobra block | `products[]` and `owners[]` filtered by `product_id` |
 | Parcial explanation | when `partial`, under the notice: "Havia {n} sc sem preço quando a safra foi fechada: o resultado é parcial." per product with `bought_unpriced` or `sold_unpriced` above 0 (the figures show them too) | `bought_unpriced`, `sold_unpriced` |
 | The sobra | after a reopening, first the line "Sobra já lançada: {quantity} · {value}" (the sobra the reopened closings recorded); then the quantity in sc and kg, the price per saca, the value; the status; the loads | `carried_surplus_quantity`, `carried_surplus_value`, `surplus_quantity`, `surplus_price_per_sack`, `surplus_value`, `surplus_status`, `surplus_movement_id`, `surplus_rejection_code`, `tickets[]` |
-| The last line | "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo. Se a carga for um ticket manual, um dono precisa reabrir a safra antes." (AC-10; the second way is slice 2 and is written for an owner only), shown when the company is a cerealista | none |
+| The last line | "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo." (AC-10; the second way is slice 2 and is written for an owner only), shown when the company is a cerealista | none |
 
 The balances (owners) of a closing are kept "as before the sobra", and the sobra apart (the decision): the owners table never includes it, and the sentence under it says so: "Saldos de antes da sobra. A sobra fica à parte." The group "Da casa" is the one the sócios defined **at the closing**, not today's; the line under the owners therefore does not offer "Mudar os sócios".
 

@@ -111,19 +111,6 @@ pub struct OffsetDraft {
     pub created_by: Uuid,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WaiveDraft {
-    pub id: Uuid,
-    pub owner_id: Uuid,
-    pub product_id: Uuid,
-    pub harvest_id: Option<Uuid>,
-    pub quantity: i64,
-    pub reason: String,
-    pub reference: BoardPriceReference,
-    pub movement_id: Uuid,
-    pub created_by: Uuid,
-}
-
 pub fn check_charge(
     quantity: i64,
     price_per_sack: i64,
@@ -219,27 +206,6 @@ impl GrainDebtAction {
         })
     }
 
-    pub fn waive(draft: WaiveDraft, created_at: DateTime<Utc>) -> Result<Self, DomainError> {
-        Self::restore(GrainDebtActionRecord {
-            id: draft.id,
-            kind: GrainDebtActionKind::Waive,
-            owner_id: draft.owner_id,
-            product_id: draft.product_id,
-            harvest_id: draft.harvest_id,
-            from_harvest_id: None,
-            quantity: draft.quantity,
-            price_per_sack: None,
-            due_on: None,
-            reference_board_price_id: draft.reference.board_price_id,
-            reference_price_per_sack: draft.reference.price_per_sack,
-            reason: Some(draft.reason),
-            movement_id: draft.movement_id,
-            created_by: draft.created_by,
-            created_at,
-            reversal: None,
-        })
-    }
-
     pub fn due_on(&self) -> Option<NaiveDate> {
         match self.terms {
             GrainDebtActionTerms::Charge { due_on, .. } => due_on,
@@ -252,11 +218,11 @@ impl GrainDebtAction {
             return Err(invalid("quantity", "A quantidade deve ser maior que zero."));
         }
         if record.reversal.as_ref().is_some_and(|reversal| {
-            reversal.reason.is_none() && record.kind == GrainDebtActionKind::Waive
+            reversal.reason.is_some() != (record.kind == GrainDebtActionKind::Waive)
         }) {
             return Err(invalid(
                 "reversal_reason",
-                "O estorno de um «Não cobrar» tem motivo.",
+                "Só o estorno de um «Não cobrar» tem motivo.",
             ));
         }
         let reference = BoardPriceReference {
@@ -534,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn the_reversal_of_a_waiver_needs_a_reason_and_that_of_a_charge_may_have_one() {
+    fn only_the_reversal_of_a_waiver_has_a_reason() {
         let reversal = GrainDebtActionReversal {
             movement_id: Uuid::now_v7(),
             reversed_by: Uuid::now_v7(),
@@ -554,7 +520,7 @@ mod tests {
                 reversal: Some(reversal.clone()),
                 ..charge()
             })
-            .is_ok()
+            .is_err()
         );
         assert!(
             GrainDebtAction::restore(GrainDebtActionRecord {

@@ -78,7 +78,7 @@ export function NotBillableMark({ ticket, billed }: { ticket: Pick<TicketSummary
 }
 
 export function TitleSituation({ statement, canSeeTitles }: { statement: ServiceStatement; canSeeTitles: boolean }) {
-  if (statement.status === "reversed") return <span className="text-sm">Desfeita com o estorno.</span>;
+  if (statement.status === "reversed") return <span className="text-sm">Removida.</span>;
   if (statement.total === 0 || statement.title_id === null) {
     return <span className="text-sm">Sem conta: o total é R$ 0,00.</span>;
   }

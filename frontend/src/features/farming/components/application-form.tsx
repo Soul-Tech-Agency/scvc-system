@@ -601,7 +601,6 @@ function ItemsField({
     name: "doseAreaUnit",
   });
   const canSeeStock = useCan("stock_balance:read");
-  const canCancel = useCan("field_application:delete");
   const stocks = useBalances(
     items.map((item) => item.product),
     canSeeStock,
@@ -759,9 +758,7 @@ function ItemsField({
             planting
               ? `${planting.field_name ?? REMOVED_FIELD_LABEL} em ${planting.harvest_name ?? REMOVED_HARVEST_LABEL}`
               : ""
-          }. Para corrigir depois, ${
-            canCancel ? "cancele a aplicação" : "peça a quem pode cancelar a aplicação"
-          } e registre outra.`}
+          }. Para corrigir depois, cancele a aplicação e registre outra.`}
           {estimate !== null ? (
             <>
               {" Custo estimado: "}

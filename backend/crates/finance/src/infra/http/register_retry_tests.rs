@@ -480,7 +480,6 @@ async fn delivered(http: &Http, contract: &Value, sacks: i64) -> Uuid {
             residue_of_ticket_id: None,
             reverses_transfer_purpose: None,
             actor_user_id: None,
-            covered_quantity: None,
             movement_id,
             company_id: http.kit.company_id,
             product_id: http.kit.soybean.id,
@@ -1063,23 +1062,18 @@ async fn a_replayed_purchase_keeps_the_moment_saved_first(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_replay_answers_the_saved_purchase_with_no_balance_left(pool: PgPool) {
+async fn a_replay_repeats_no_negative_balance_and_needs_no_other_confirmation(pool: PgPool) {
     let http = Http::new(&pool).await;
     let mut case = purchase(&http).await;
-    case.body["quantity"] = json!(1_000 * SACK);
+    case.body["quantity"] = json!(1_200 * SACK);
+    case.body["confirm_negative_balance"] = json!(true);
     let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
-    case.saved(&http, &clerk, Some(key)).await;
+    let saved = case.saved(&http, &clerk, Some(key)).await;
 
-    let another = case
-        .refused(&http, &clerk, Uuid::now_v7(), &case.body)
-        .await;
-    case.repeated(&http, &clerk, key).await;
+    let again = case.repeated(&http, &clerk, key).await;
 
-    assert_eq!(another, "purchase_above_balance");
-    assert_eq!(
-        http.count("SELECT count(*) FROM finance.purchases").await,
-        1
-    );
+    assert_eq!(saved["negative_balances"].as_array().unwrap().len(), 1);
+    assert_eq!(again["negative_balances"], json!([]));
 }
 
 #[sqlx::test(migrations = false)]

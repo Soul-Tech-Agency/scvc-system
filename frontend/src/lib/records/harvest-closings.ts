@@ -10,11 +10,6 @@ export type HarvestClosingPage = components["schemas"]["HarvestClosingListBody"]
 
 export const HARVEST_CLOSINGS_PATH = "/comercial/fechamentos-de-safra";
 
-export const OUTDATED_CLOSING = {
-  label: "Desatualizado",
-  title: "O estoque da safra mudou depois do fechamento.",
-};
-
 const IN_FORCE_PAGE_SIZE = 100;
 const MAX_IN_FORCE_PAGES = 50;
 

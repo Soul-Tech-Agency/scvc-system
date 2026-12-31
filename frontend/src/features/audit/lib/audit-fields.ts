@@ -1,9 +1,8 @@
 import { parseISO } from "date-fns";
 
 import { COMPANY_KIND_LABEL, ROLE_LABEL } from "@/components/shared/company-badges";
-import { formatCount, formatDuration } from "@/lib/formatters";
+import { formatCount } from "@/lib/formatters";
 import { maskCep } from "@/lib/masks";
-import { formatYearMonth } from "@/lib/month";
 import { PARTNER_TYPE_LABELS } from "@/lib/records/partners";
 import { isCalendarDate } from "@/lib/validators";
 
@@ -43,83 +42,6 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   bank_account_id: "Conta do débito",
   card_id: "Cartão",
   purchased_at: "Hora da compra",
-  reversal_reason: "Motivo do estorno",
-  no_money_moved: "Digitado por engano, nenhum dinheiro saiu nem entrou",
-  differs_from_register: "Celular diferente do cadastro",
-  residue_product_id: "Produto do resíduo",
-  received_tickets: "Tickets já recebidos que mudaram",
-  received_with_two_moistures: "Ficaram com duas umidades",
-  "brokerage_leftover.keeps": "Fica com o corretor que saiu",
-  "brokerage_leftover.passes": "Passa ao novo corretor",
-  "brokerage_leftover.reason": "Motivo da escolha sobre o que faltava pagar ao corretor",
-  difference_due_on: "Vencimento da diferença",
-  partner_id: "Parceiro",
-  user_id: "Conta de acesso",
-  employee_id: "Funcionário",
-  employees: "Funcionários",
-  job_title: "Função",
-  admitted_on: "Admissão",
-  terminated_on: "Desligamento",
-  notes: "Observações",
-  expected_to_punch: "Aparece mesmo sem marcação",
-  cost_center_id: "Setor",
-  deleted_at: "Removido em",
-  new_employee_id: "Novo cadastro",
-  new_kind: "Novo tipo",
-  phone_ending: "Final do celular",
-  invited_at: "Convidado em",
-  punched_at: "Horário",
-  origin: "Origem",
-  disregarded: "Desconsiderada",
-  chosen_role: "Escolha do funcionário",
-  role_accepted: "Escolha aceita",
-  reason: "Motivo",
-  month: "Mês",
-  signed_on: "Data da assinatura",
-  closed_by: "Fechado por",
-  reopened_at: "Reaberto em",
-  reopened_by: "Reaberto por",
-  reopen_reason: "Motivo da reabertura",
-  long_nights: "Jornadas com mais de 12 horas",
-  roles_to_check: "Entradas e saídas por conferir",
-  punch_id: "Marcação",
-  date: "Data",
-  minutes: "Horas",
-  absence_id: "Ausência",
-  starts_on: "Início",
-  ends_on: "Fim",
-  amount: "Valor",
-  previous_amount: "Valor anterior",
-  scheduled_amount: "Valor pelo salário",
-  finance_amount: "Valor no financeiro",
-  amount_changed_months: "Meses que mudaram de valor",
-  history: "Valores anteriores",
-  until: "Até",
-  due_rule: "Regra do vencimento",
-  pay_day: "Dia do pagamento",
-  category_id: "Categoria",
-  starts_month: "Primeiro mês do salário",
-  starts_reference_month: "Vale a partir do mês",
-  previous_month: "Mês anterior",
-  previous_month_since: "Meses anteriores, desde",
-  previous_month_paid: "Meses anteriores já pagos",
-  salary_launches: "Salários lançados",
-  launch_id: "Salário do mês",
-  due_month: "Mês do vencimento",
-  reference_month: "Mês de referência",
-  due_on: "Vencimento",
-  settled_due_month: "Mês que foi pago",
-  launched_due_months: "Meses lançados",
-  launched_months: "Meses lançados",
-  canceled_months: "Meses cancelados",
-  first_month: "Primeiro mês",
-  last_month: "Último mês",
-  employee_payment_id: "Pagamento a funcionário",
-  title_id: "Conta",
-  outcome: "Resultado",
-  code: "Código",
-  change_id: "Pedido de mudança",
-  stale_change_id: "Pedido de mudança anterior",
 };
 
 export const NESTED_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -135,34 +57,13 @@ export const NESTED_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string
   },
 };
 
-const EMPLOYMENT_KINDS = { registered: "Registrado", contractor: "PJ", day_laborer: "Diarista" };
-
 export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   types: PARTNER_TYPE_LABELS,
   role: ROLE_LABEL,
-  kind: {
-    ...COMPANY_KIND_LABEL,
-    ...EMPLOYMENT_KINDS,
-    vacation: "Férias",
-    day_off: "Folga",
-    justified_absence: "Falta justificada",
-    absence: "Falta",
-  },
-  new_kind: EMPLOYMENT_KINDS,
-  origin: { employee: "Funcionário", manager: "Gestor" },
-  chosen_role: { entrada: "Entrada", saida: "Saída" },
-  due_rule: { fifth_business_day: "5º dia útil", fixed_day: "Dia fixo" },
-  outcome: {
-    changed: "Alterado",
-    refused: "Recusado",
-    withdrawing: "Cancelamento pedido",
-    withdrawn: "Cancelado",
-    kept: "Mantido",
-  },
-  reason: { replaced_by_manual: "Substituído por um pagamento registrado à mão" },
+  kind: COMPANY_KIND_LABEL,
 };
 
-export type FieldKind = "phone" | "document" | "money" | "cep" | "duration" | "month";
+export type FieldKind = "phone" | "document" | "money" | "cep";
 
 const FIELD_KINDS: Readonly<Record<string, FieldKind>> = {
   phone: "phone",
@@ -170,17 +71,8 @@ const FIELD_KINDS: Readonly<Record<string, FieldKind>> = {
   cost: "money",
   value: "money",
   price: "money",
-  amount: "money",
-  previous_amount: "money",
-  scheduled_amount: "money",
-  finance_amount: "money",
-  minutes: "duration",
-  until: "month",
-  previous_month_since: "month",
   zip: "cep",
 };
-const MONTH_KEY = /(?:^|_)months?$/;
-const WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
 
 export type FieldPath = readonly (string | number)[];
 
@@ -200,7 +92,6 @@ export type FieldDisplay =
   | { type: "empty" }
   | { type: "anonymized" }
   | { type: "restricted" }
-  | { type: "other_company" }
   | { type: "text"; text: string }
   | { type: "phone"; value: string }
   | { type: "document"; value: string }
@@ -215,13 +106,11 @@ export type RecordName =
 
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const MONTH = /^(\d{4}-\d{2})(?:-01)?$/;
 const CEP = /^\d{8}$/;
 const YES = "Sim";
 const NO = "Não";
 const ANONYMIZED_TEXT = "Dado anonimizado";
 const RESTRICTED_TEXT = "Dado restrito";
-const OTHER_COMPANY_KEYS: readonly FieldPath[number][] = ["product_id", "owner_id", "harvest_id"];
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -351,9 +240,7 @@ export function diffRows(before: unknown, after: unknown): DiffRow[] {
 
 export function fieldKind(path: FieldPath): FieldKind | null {
   const key = lastKey(path);
-  if (key === null) return null;
-  if (Object.hasOwn(FIELD_KINDS, key)) return FIELD_KINDS[key];
-  return MONTH_KEY.test(key) ? "month" : null;
+  return key !== null && Object.hasOwn(FIELD_KINDS, key) ? FIELD_KINDS[key] : null;
 }
 
 function lastKey(path: FieldPath): string | null {
@@ -365,7 +252,6 @@ function lastKey(path: FieldPath): string | null {
 }
 
 function valueLabel(path: FieldPath, value: string): string {
-  if (fieldKind(path) === "month") return formatYearMonth(MONTH.exec(value)?.[1]) || value;
   const key = lastKey(path);
   if (key === null || !Object.hasOwn(VALUE_LABELS, key)) return value;
   const labels = VALUE_LABELS[key];
@@ -380,29 +266,20 @@ function isDateTime(value: string): boolean {
   );
 }
 
-function itemText(path: FieldPath, value: unknown, index: number): string {
+function itemText(path: FieldPath, value: unknown): string {
   if (value === ANONYMIZED_VALUE) return ANONYMIZED_TEXT;
   if (value === RESTRICTED_VALUE) return RESTRICTED_TEXT;
   if (typeof value === "boolean") return value ? YES : NO;
   if (typeof value === "string") return valueLabel(path, value);
-  if (typeof value === "number" && Number.isSafeInteger(value) && fieldKind(path) === "duration") {
-    return `${WEEKDAYS[index]} ${formatDuration(value)}`;
-  }
   return JSON.stringify(value) ?? "";
-}
-
-function isOtherCompanyValue(path: FieldPath): boolean {
-  if (path.length !== 3 || typeof path[1] !== "number") return false;
-  if (path[0] === "negative_balances" && path[2] === "quantity") return true;
-  return (path[0] === "lines" || path[0] === "negative_balances") && OTHER_COMPANY_KEYS.includes(path[2]);
 }
 
 export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
   if (value === null || value === undefined || value === "") return { type: "empty" };
   if (value === ANONYMIZED_VALUE) return { type: "anonymized" };
-  if (value === RESTRICTED_VALUE) return { type: isOtherCompanyValue(path) ? "other_company" : "restricted" };
+  if (value === RESTRICTED_VALUE) return { type: "restricted" };
   if (Array.isArray(value)) {
-    return value.length === 0 ? { type: "empty" } : { type: "text", text: value.map((item, index) => itemText(path, item, index)).join(", ") };
+    return value.length === 0 ? { type: "empty" } : { type: "text", text: value.map((item) => itemText(path, item)).join(", ") };
   }
   if (isPlainObject(value)) {
     return Object.keys(value).length === 0 ? { type: "empty" } : { type: "text", text: JSON.stringify(value) };
@@ -413,15 +290,12 @@ export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
     if (kind === "phone") return { type: "phone", value };
     if (kind === "document") return { type: "document", value };
     if (kind === "cep" && CEP.test(value)) return { type: "text", text: maskCep(value) };
-    const label = valueLabel(path, value);
-    if (label !== value) return { type: "text", text: label };
     if (isDateTime(value)) return { type: "datetime", value };
     if (CALENDAR_DATE.test(value) && isCalendarDate(value)) return { type: "date", value };
-    return { type: "text", text: value };
+    return { type: "text", text: valueLabel(path, value) };
   }
-  if (typeof value === "number" && Number.isSafeInteger(value)) {
-    if (kind === "money") return { type: "money", cents: value };
-    if (kind === "duration") return { type: "text", text: formatDuration(value) };
+  if (typeof value === "number" && kind === "money" && Number.isSafeInteger(value)) {
+    return { type: "money", cents: value };
   }
   return { type: "text", text: String(value) };
 }

@@ -6,9 +6,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::actor_directory::ActorDirectory;
-pub use infra::database::entity_changes::{
-    EntityChange, LatestChange, changes_by_others, entity_changes, latest_changes_by_author,
-};
+pub use infra::database::entity_changes::{EntityChange, changes_by_others, entity_changes};
 pub use infra::database::export::{export_company, export_company_page};
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

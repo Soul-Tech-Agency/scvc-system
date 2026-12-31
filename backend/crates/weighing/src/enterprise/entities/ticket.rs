@@ -24,14 +24,13 @@ use crate::enterprise::value_objects::discount_values::{
 use crate::enterprise::value_objects::do_not_post::DoNotPost;
 use crate::enterprise::value_objects::manual_ticket::MANUAL_GROSS_CONFIRM_FROM_KG;
 use crate::enterprise::value_objects::manual_ticket::{
-    ManualApproval, ManualDecision, ManualTicketData, SourceDocument, TicketOrigin,
+    ManualTicketData, SourceDocument, TicketOrigin,
 };
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::presence::SettledReport;
 use crate::enterprise::value_objects::reason::Reason;
-use crate::enterprise::value_objects::residue::{ResidueAnswer, TicketResidue};
 use crate::enterprise::value_objects::scale_review::{
     EventActor, NOTICE_WINDOW, ReviewGates, ReviewReason, ScaleChangeStatus, ScaleRemovalStatus,
 };
@@ -66,20 +65,13 @@ const IN_STOCK_HARVEST: &str =
 /// The refusal of a ticket that waits for a person because one marked "Não
 /// lançar" has the same tractor plate, direction and day (#150).
 pub const POSSIBLE_DUPLICATE: &str = "possible_duplicate";
-/// The refusals of a manual ticket out of the stock until a responsible person approves it.
+/// What the next version writes on a manual ticket while nobody approved it.
 pub const AWAITING_APPROVAL: &str = "awaiting_approval";
 pub const APPROVAL_REFUSED: &str = "approval_refused";
 pub const SCALE_RESEND_REASON: &str = "Corrigido pela balança";
 pub const MAX_REMOVALS_PER_DAY: usize = 5;
 pub const MAX_CHANGES_PER_DAY: usize = 5;
 const CHANGE_WINDOW: Duration = Duration::hours(24);
-const CHECKED_TOGETHER: [&str; 5] = [
-    "tare_weight_kg",
-    "gross_weight_kg",
-    "first_weighing_at",
-    "second_weighing_at",
-    "discounts",
-];
 const REMOVAL_WINDOW: Duration = Duration::hours(24);
 const REMOVED_AT_SCALE: &str =
     "Este ticket foi excluído na balança. Decida a exclusão antes de alterá-lo.";
@@ -89,13 +81,6 @@ fn rule(code: &'static str, message: &str) -> DomainError {
         code,
         message: message.to_string(),
     }
-}
-
-fn not_awaiting_approval() -> DomainError {
-    rule(
-        "manual_ticket_not_waiting",
-        "Este ticket não está esperando aprovação.",
-    )
 }
 
 fn rank(partner_type: PartnerType) -> usize {
@@ -346,7 +331,6 @@ pub struct TicketStock {
     posted_anyway_for: Option<String>,
     ever_posted: Option<bool>,
     without_harvest: bool,
-    residue: Option<ResidueAnswer>,
 }
 
 impl TicketStock {
@@ -366,7 +350,6 @@ impl TicketStock {
             posted_anyway_for: None,
             ever_posted: Some(false),
             without_harvest: false,
-            residue: None,
         }
     }
 
@@ -414,33 +397,6 @@ impl TicketStock {
     pub fn with_without_harvest(mut self, without_harvest: bool) -> Self {
         self.without_harvest = without_harvest;
         self
-    }
-
-    pub fn with_residue(mut self, residue: Option<ResidueAnswer>) -> Self {
-        self.residue = residue;
-        self
-    }
-
-    /// The answer of the last posting: an entry of residue goes out with the ticket's movement,
-    /// and the reason there was none stays until the ticket is sent again.
-    pub fn residue_answer(&self) -> Option<ResidueAnswer> {
-        self.residue.filter(|answer| match answer {
-            ResidueAnswer::Recorded(_) => self.status.holds_movement(),
-            ResidueAnswer::Skipped(_) => {
-                self.status.holds_movement() || self.status == StockStatus::Reverted
-            }
-        })
-    }
-
-    pub fn residue(&self) -> Option<TicketResidue> {
-        match self.residue_answer() {
-            Some(ResidueAnswer::Recorded(residue)) => Some(residue),
-            _ => None,
-        }
-    }
-
-    pub fn residue_movement_id(&self) -> Option<Uuid> {
-        self.residue().map(|residue| residue.movement_id())
     }
 
     /// A person said the ticket belongs to no harvest; a harvest chosen later wins.
@@ -504,7 +460,6 @@ impl TicketStock {
             posted_anyway_for: None,
             ever_posted: None,
             without_harvest: false,
-            residue: None,
         })
     }
 
@@ -585,7 +540,6 @@ pub struct TicketLinks {
     pub producer: ParticipantLink,
     pub customer_id: Option<Uuid>,
     pub no_stock: bool,
-    pub impurity_grams: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -596,7 +550,6 @@ pub struct StockRequest {
     pub counterparty_id: Option<Uuid>,
     pub harvest_id: Option<Uuid>,
     pub quantity_grams: i64,
-    pub impurity_grams: Option<i64>,
     pub occurred_at: DateTime<Utc>,
 }
 
@@ -649,20 +602,18 @@ pub struct TicketRecord {
     pub removal_reason: Option<String>,
     pub removed_by_user_id: Option<Uuid>,
     pub warns_single_discount: bool,
-    pub warns_no_discount: bool,
     pub single_discount_approval: Option<SingleDiscountApproval>,
     pub warns_heavy_weight: bool,
     pub weight_check: Option<WeightCheck>,
     pub version: i32,
 }
 
-#[derive(Clone)]
 pub struct ParticipantChange {
     pub partner_type: PartnerType,
     pub participant: Option<Participant>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct TicketChanges {
     pub scale_code: Option<String>,
     pub direction: Option<Direction>,
@@ -676,41 +627,6 @@ pub struct TicketChanges {
     pub participants: Vec<ParticipantChange>,
     pub discounts: Option<Vec<Discount>>,
     pub third_party: Option<bool>,
-}
-
-impl TicketChanges {
-    fn without(mut self, fields: &[&str]) -> Self {
-        for field in fields {
-            match *field {
-                "scale_code" => self.scale_code = None,
-                "direction" => self.direction = None,
-                "tare_weight_kg" => self.tare_weight_kg = None,
-                "gross_weight_kg" => self.gross_weight_kg = None,
-                "first_weighing_at" => self.first_weighing_at = None,
-                "second_weighing_at" => self.second_weighing_at = None,
-                "tractor_plate" => self.tractor_plate = None,
-                "trailer_plates" => self.trailer_plates = None,
-                "product" => self.product = None,
-                "discounts" => self.discounts = None,
-                "third_party" => self.third_party = None,
-                participant => self
-                    .participants
-                    .retain(|change| participant_field(change.partner_type) != participant),
-            }
-        }
-        self
-    }
-}
-
-/// The scale's last version, its driver and its carrier aside, as far as its fingerprint tells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LastVersion {
-    /// The one it sends now.
-    AsSent,
-    /// The ticket as it is: the scale had agreed with what a person corrected.
-    AsTheTicket,
-    /// Another one: only the history tells what a person corrected.
-    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -744,7 +660,6 @@ pub struct Ticket {
     removal_reason: Option<String>,
     removed_by_user_id: Option<Uuid>,
     warns_single_discount: bool,
-    warns_no_discount: bool,
     single_discount_approval: Option<SingleDiscountApproval>,
     warns_heavy_weight: bool,
     weight_check: Option<WeightCheck>,
@@ -815,10 +730,6 @@ fn split_changes(ticket: &Ticket, changes: TicketChanges) -> (TicketChanges, Tic
         }
     }
     (now, stock)
-}
-
-fn participant_field(partner_type: PartnerType) -> String {
-    format!("participants.{}", partner_type.as_str())
 }
 
 fn discount_weights(discounts: &[Discount]) -> Vec<(Uuid, i64)> {
@@ -908,7 +819,6 @@ impl Ticket {
             removal_reason: None,
             removed_by_user_id: None,
             warns_single_discount: true,
-            warns_no_discount: true,
             single_discount_approval: None,
             warns_heavy_weight: true,
             weight_check: None,
@@ -955,7 +865,6 @@ impl Ticket {
             removal_reason: record.removal_reason,
             removed_by_user_id: record.removed_by_user_id,
             warns_single_discount: record.warns_single_discount,
-            warns_no_discount: record.warns_no_discount,
             single_discount_approval: record.single_discount_approval,
             warns_heavy_weight: record.warns_heavy_weight,
             weight_check: record.weight_check,
@@ -1082,40 +991,20 @@ impl Ticket {
     pub fn has_single_discount(&self) -> bool {
         self.warns_single_discount
             && self.direction == Direction::Inbound
-            && self.discounts_above_zero() == 1
-    }
-
-    fn discounts_above_zero(&self) -> usize {
-        self.discounts
-            .iter()
-            .filter(|discount| discount.weight_grams() > 0)
-            .count()
-    }
-
-    /// `false` on a ticket registered before the warning existed.
-    pub fn warns_no_discount(&self) -> bool {
-        self.warns_no_discount
-    }
-
-    /// An inbound ticket that goes to the stock with no discount above 0 kg.
-    pub fn has_no_discount(&self) -> bool {
-        self.warns_no_discount
-            && self.direction == Direction::Inbound
-            && self.stock.status() != StockStatus::Skipped
-            && self.discounts_above_zero() == 0
-    }
-
-    /// One discount only, or none on a product that usually has them (`expects_discounts`).
-    pub fn has_discount_to_check(&self, expects_discounts: bool) -> bool {
-        self.has_single_discount() || (expects_discounts && self.has_no_discount())
+            && self
+                .discounts
+                .iter()
+                .filter(|discount| discount.weight_grams() > 0)
+                .count()
+                == 1
     }
 
     pub fn single_discount_approval(&self) -> Option<&SingleDiscountApproval> {
         self.single_discount_approval.as_ref()
     }
 
-    pub fn discount_check_waits(&self, expects_discounts: bool) -> bool {
-        self.has_discount_to_check(expects_discounts) && self.single_discount_approval.is_none()
+    pub fn single_discount_waits(&self) -> bool {
+        self.has_single_discount() && self.single_discount_approval.is_none()
     }
 
     pub fn approve_single_discount(
@@ -1123,12 +1012,11 @@ impl Ticket {
         user_id: Uuid,
         reason: Reason,
         at: DateTime<Utc>,
-        expects_discounts: bool,
     ) -> Result<(), DomainError> {
-        if !self.discount_check_waits(expects_discounts) {
+        if !self.single_discount_waits() {
             return Err(rule(
                 "single_discount_not_waiting",
-                "Este ticket não tem desconto para conferir.",
+                "Este ticket não tem desconto único para conferir.",
             ));
         }
         self.single_discount_approval = Some(SingleDiscountApproval {
@@ -1235,116 +1123,12 @@ impl Ticket {
             .any(|correction| correction.source == CorrectionSource::User)
     }
 
-    fn field_corrected_by_hand(&self, field: &str) -> bool {
-        self.corrections.iter().any(|correction| {
-            correction.source == CorrectionSource::User
-                && correction.fields.iter().any(|corrected| corrected == field)
-        })
-    }
-
     /// A plate a person corrected on a ticket never posted: the scale's one waits for "Aceitar".
     fn keeps_plate(&self, field: &str) -> bool {
-        !self.was_ever_posted() && self.field_corrected_by_hand(field)
-    }
-
-    /// The driver or the carrier a person chose, or took off.
-    pub fn transport_set_by_hand(&self, partner_type: PartnerType) -> bool {
-        matches!(partner_type, PartnerType::Driver | PartnerType::Carrier)
-            && self.field_corrected_by_hand(&participant_field(partner_type))
-    }
-
-    /// What the scale really changed. A field a person corrected, sent again as the scale had it,
-    /// stays as the person left it, and so does a whole change a person refused, until the scale
-    /// agrees with the ticket. Weights, times and discounts that don't hold together without theirs
-    /// come whole. When the scale goes back on a change still waiting, what that version had filled
-    /// in goes back too.
-    pub fn news_of(
-        &self,
-        sent: TicketChanges,
-        last_version: LastVersion,
-    ) -> Result<TicketChanges, DomainError> {
-        let changes = self.edit(sent.clone())?.changes;
-        let only_transport =
-            last_version == LastVersion::AsSent && self.pending_scale_change().is_none();
-        let mut repeated: Vec<&str> = changes
-            .iter()
-            .filter(|change| {
-                (only_transport && !change.is_driver_or_carrier())
-                    || self.repeats_what_was_corrected(change, last_version)
-                    || (last_version != LastVersion::AsTheTicket
-                        && self.repeats_what_was_refused(change, &changes))
-            })
-            .map(|change| change.field.as_str())
-            .collect();
-        let news = sent.clone().without(&repeated);
-        let next = self.edit(news.clone())?.next;
-        let holds_together = check_body(
-            next.tare_weight_kg,
-            next.gross_weight_kg,
-            next.first_weighing_at,
-            next.second_weighing_at,
-            &next.participants,
-            &next.discounts,
-        )
-        .is_ok();
-        if holds_together {
-            return Ok(news);
-        }
-        repeated.retain(|field| !CHECKED_TOGETHER.contains(field));
-        Ok(sent.without(&repeated))
-    }
-
-    /// A plate repeats any value people replaced, because the scale may have agreed with one of
-    /// them. Another field repeats only the scale's own: a weight typed and replaced may be the one
-    /// the scale really changes to now.
-    fn repeats_what_was_corrected(&self, sent: &FieldChange, last_version: LastVersion) -> bool {
-        let mut since_the_scale = self
-            .corrections
-            .iter()
-            .rev()
-            .filter(|correction| correction.fields.contains(&sent.field))
-            .take_while(|correction| correction.source == CorrectionSource::User);
-        let replaced = |correction: &TicketCorrection| {
-            correction.changes.iter().flatten().any(|corrected| {
-                corrected.field == sent.field && corrected.before.repeats(&sent.after)
-            })
-        };
-        match last_version {
-            LastVersion::AsSent => since_the_scale.next().is_some(),
-            LastVersion::AsTheTicket => false,
-            LastVersion::Unknown if self.already_waits(sent) => false,
-            LastVersion::Unknown if sent.is_transport() => since_the_scale.any(replaced),
-            LastVersion::Unknown => since_the_scale.last().is_some_and(replaced),
-        }
-    }
-
-    fn already_waits(&self, sent: &FieldChange) -> bool {
-        self.pending_scale_change().is_some_and(|change| {
-            change
-                .changes()
-                .iter()
-                .any(|waiting| waiting.field == sent.field && waiting.after.repeats(&sent.after))
-        })
-    }
-
-    /// The last decision on the field was "Manter como está", and the same change comes whole.
-    fn repeats_what_was_refused(&self, sent: &FieldChange, all: &[FieldChange]) -> bool {
-        self.scale_changes
-            .iter()
-            .rev()
-            .filter(|change| change.status() != ScaleChangeStatus::Superseded)
-            .find(|change| {
-                change
-                    .changes()
-                    .iter()
-                    .any(|decided| decided.field == sent.field)
-            })
-            .is_some_and(|change| {
-                change.status() == ScaleChangeStatus::Declined
-                    && change
-                        .changes()
-                        .iter()
-                        .all(|refused| all.iter().any(|change| change.same_as(refused)))
+        !self.was_ever_posted()
+            && self.corrections.iter().any(|correction| {
+                correction.source == CorrectionSource::User
+                    && correction.fields.iter().any(|corrected| corrected == field)
             })
     }
 
@@ -1424,6 +1208,10 @@ impl Ticket {
         if edited.changes.is_empty() {
             return Ok(wrote);
         }
+        if self.kept_the_system_version_of(&edited.changes) {
+            self.last_sent_fingerprint = Some(fingerprint.to_string());
+            return Ok(true);
+        }
         let second_weighing_at = self.second_weighing_at;
         let detected = DetectedChange {
             fingerprint,
@@ -1464,6 +1252,13 @@ impl Ticket {
             }
         }
         Ok(wrote)
+    }
+
+    /// The last decision on the ticket kept the system's version of these same differences.
+    fn kept_the_system_version_of(&self, changes: &[FieldChange]) -> bool {
+        self.latest_scale_change().is_some_and(|change| {
+            change.status() == ScaleChangeStatus::Declined && change.same_changes(changes)
+        })
     }
 
     fn close_scale_change_by_import(&mut self, fingerprint: &str, at: DateTime<Utc>) {
@@ -2027,12 +1822,6 @@ impl Ticket {
         self.version
     }
 
-    /// What the ticket would ask of the stock if it were sent now. It changes nothing.
-    pub fn stock_request(&self, links: &TicketLinks) -> Result<StockRequest, StockStatus> {
-        let mut sent = self.clone();
-        sent.send_to_stock(links).ok_or(sent.stock.status)
-    }
-
     fn send_to_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
         self.stock.rejection = None;
         self.stock.negative_balance = None;
@@ -2052,12 +1841,6 @@ impl Ticket {
             self.stock.status = StockStatus::AwaitingLinks;
             return None;
         };
-        if let Some(code) = self.approval_missing() {
-            self.stock.status = StockStatus::Rejected;
-            self.stock.rejection = Some(code.to_string());
-            self.stock.weight_grams = None;
-            return None;
-        }
         self.stock.status = StockStatus::Requested;
         self.stock.weight_grams = Some(quantity_grams);
         self.stock.posted_harvest = None;
@@ -2071,7 +1854,6 @@ impl Ticket {
             },
             harvest_id: self.stock.harvest_id,
             quantity_grams,
-            impurity_grams: links.impurity_grams,
             occurred_at: self.second_weighing_at,
         })
     }
@@ -2092,11 +1874,6 @@ impl Ticket {
     /// The ticket as `admit_in_harvest` left it, without what the stock answered since.
     pub fn without_stock_answers(mut self, harvest_id: Option<Uuid>, links: &TicketLinks) -> Self {
         self.stock = TicketStock::skipped();
-        if let TicketOrigin::Manual(manual) = &mut self.origin
-            && manual.approval.is_required()
-        {
-            manual.approval = ManualApproval::Waiting;
-        }
         self.admit_in_harvest(harvest_id, links);
         self
     }
@@ -2128,17 +1905,18 @@ impl Ticket {
 
     pub fn ensure_repostable(&self) -> Result<(), DomainError> {
         self.ensure_not_held_by_scale_removal()?;
-        if self.waits_for_approval() {
+        if self.is_rejected_with(AWAITING_APPROVAL) {
             return Err(rule(
                 "manual_ticket_awaiting_approval",
-                "Este ticket manual só entra no estoque depois que um responsável aprovar.",
+                "Este ticket manual espera a aprovação de um responsável. Por enquanto, ele não \
+                 pode ser aprovado nem relançado.",
             ));
         }
-        if self.is_refused_in_approval() {
+        if self.is_rejected_with(APPROVAL_REFUSED) {
             return Err(rule(
                 "manual_ticket_refused",
-                "Um responsável recusou este ticket manual. Corrija o ticket para pedir a aprovação \
-                 de novo.",
+                "Um responsável recusou este ticket manual. Por enquanto, ele não pode ser \
+                 aprovado nem relançado.",
             ));
         }
         match self.stock.status {
@@ -2202,98 +1980,13 @@ impl Ticket {
         self.stock.posted_anyway_for = self.load_key();
     }
 
-    pub fn waits_as_possible_duplicate(&self) -> bool {
-        self.stock.status == StockStatus::Rejected
-            && self.stock.rejection.as_deref() == Some(POSSIBLE_DUPLICATE)
-    }
-
-    /// The refusal that keeps a manual ticket out of the stock while nobody approved it.
-    fn approval_missing(&self) -> Option<&'static str> {
-        match self.manual()?.approval {
-            ManualApproval::Waiting => Some(AWAITING_APPROVAL),
-            ManualApproval::Refused(..) => Some(APPROVAL_REFUSED),
-            ManualApproval::NotRequired | ManualApproval::Approved(_) => None,
-        }
-    }
-
     fn is_rejected_with(&self, code: &str) -> bool {
         self.stock.status == StockStatus::Rejected && self.stock.rejection.as_deref() == Some(code)
     }
 
-    pub fn waits_for_approval(&self) -> bool {
-        self.is_rejected_with(AWAITING_APPROVAL)
-    }
-
-    pub fn is_refused_in_approval(&self) -> bool {
-        self.is_rejected_with(APPROVAL_REFUSED)
-    }
-
-    /// Approves a manual ticket that waits, or one refused before, and sends it to the stock.
-    pub fn approve_manual(
-        &mut self,
-        user_id: Uuid,
-        at: DateTime<Utc>,
-        links: &TicketLinks,
-    ) -> Result<Option<StockRequest>, DomainError> {
-        if !self.waits_for_approval() && !self.is_refused_in_approval() {
-            return Err(not_awaiting_approval());
-        }
-        self.decide_manual(ManualApproval::Approved(ManualDecision {
-            at: moment(at),
-            user_id,
-        }));
-        Ok(self.send_to_stock(links))
-    }
-
-    pub fn refuse_manual(
-        &mut self,
-        user_id: Uuid,
-        reason: Reason,
-        at: DateTime<Utc>,
-    ) -> Result<(), DomainError> {
-        if !self.waits_for_approval() {
-            return Err(not_awaiting_approval());
-        }
-        self.decide_manual(ManualApproval::Refused(
-            ManualDecision {
-                at: moment(at),
-                user_id,
-            },
-            reason.as_str().to_string(),
-        ));
-        self.stock.rejection = Some(APPROVAL_REFUSED.to_string());
-        Ok(())
-    }
-
-    fn decide_manual(&mut self, approval: ManualApproval) {
-        if let TicketOrigin::Manual(manual) = &mut self.origin {
-            manual.approval = approval;
-        }
-    }
-
-    /// Who approved saw other data: a change in what reaches the stock ends an approval, and any
-    /// correction puts a refused ticket back to wait. A ticket typed before the rule was approved
-    /// by nobody, so with the rule on (`approval_active`) the change asks for the first approval.
-    pub fn end_approval(&mut self, moves: bool, approval_active: bool) -> bool {
-        let ends = match self.manual().map(|manual| &manual.approval) {
-            Some(ManualApproval::NotRequired) => moves && approval_active,
-            Some(ManualApproval::Approved(_)) => moves,
-            Some(ManualApproval::Refused(..)) => true,
-            Some(ManualApproval::Waiting) | None => false,
-        };
-        if ends {
-            self.decide_manual(ManualApproval::Waiting);
-        }
-        ends
-    }
-
-    /// `end_approval` for a change made without a repost: a refused ticket waits at once, any
-    /// other when it is relaunched.
-    pub fn ask_approval_again(&mut self, moves: bool, approval_active: bool) {
-        if self.end_approval(moves, approval_active) && self.stock.status == StockStatus::Rejected {
-            self.stock.rejection = Some(AWAITING_APPROVAL.to_string());
-            self.stock.weight_grams = None;
-        }
+    pub fn waits_as_possible_duplicate(&self) -> bool {
+        self.stock.status == StockStatus::Rejected
+            && self.stock.rejection.as_deref() == Some(POSSIBLE_DUPLICATE)
     }
 
     /// Which tickets can be marked "Não lançar" (#150 AC-2): one that an exit can
@@ -2440,13 +2133,8 @@ impl Ticket {
         self.stock.movement_id = Some(movement_id);
         self.stock.negative_balance = negative_balance;
         self.stock.posted_harvest = harvest;
-        self.stock.residue = None;
         self.stock.ever_posted = Some(true);
         true
-    }
-
-    pub fn record_residue(&mut self, answer: Option<ResidueAnswer>) {
-        self.stock.residue = answer;
     }
 
     pub fn record_rejected(&mut self, code: &str) -> bool {
@@ -2526,7 +2214,6 @@ impl Ticket {
         reason: Reason,
         changes: TicketChanges,
         source_document: Option<Option<SourceDocument>>,
-        approval_active: bool,
     ) -> Result<bool, DomainError> {
         if self.held_by_scale_removal() {
             return Err(rule("ticket_removed_at_scale", REMOVED_AT_SCALE));
@@ -2550,20 +2237,17 @@ impl Ticket {
             ));
             manual.source_document = document;
         }
-        let moves = self
-            .apply_edit(
-                Amendment::User(user_id, reason.as_str()),
-                edited,
-                IN_STOCK_CORRECTION,
-            )?
-            .ok_or_else(|| {
-                rule(
-                    "ticket_unchanged",
-                    "A correção não altera nenhum campo do ticket.",
-                )
-            })?;
-        self.ask_approval_again(moves, approval_active);
-        Ok(moves)
+        self.apply_edit(
+            Amendment::User(user_id, reason.as_str()),
+            edited,
+            IN_STOCK_CORRECTION,
+        )?
+        .ok_or_else(|| {
+            rule(
+                "ticket_unchanged",
+                "A correção não altera nenhum campo do ticket.",
+            )
+        })
     }
 
     #[cfg(test)]
@@ -2744,7 +2428,7 @@ impl Ticket {
                 .retain(|participant| participant.partner_type != change.partner_type);
             next.participants.extend(change.participant.clone());
             changed(
-                &participant_field(change.partner_type),
+                &format!("participants.{}", change.partner_type.as_str()),
                 FieldValue::Participant(current),
                 FieldValue::Participant(change.participant),
                 stock,
@@ -2918,8 +2602,6 @@ impl Ticket {
 mod tests {
     use std::str::FromStr;
 
-    use shared_kernel::events::ResidueSkipped;
-
     use super::*;
 
     #[test]
@@ -2932,7 +2614,6 @@ mod tests {
             source_document: None,
             created_by_user_id: Uuid::now_v7(),
             via_assistant: false,
-            approval: ManualApproval::NotRequired,
         };
         let ticket = Ticket::new_manual(
             Uuid::now_v7(),
@@ -2950,179 +2631,6 @@ mod tests {
         assert_eq!(ticket.origin().as_str(), "manual");
         assert_eq!(ticket.manual(), Some(&manual));
         assert_eq!(Ticket::new(draft()).unwrap().origin(), &TicketOrigin::Scale);
-    }
-
-    fn manual_ticket(approval: ManualApproval) -> Ticket {
-        Ticket::new_manual(
-            Uuid::now_v7(),
-            draft(),
-            ManualTicketData {
-                number: 1,
-                reason: crate::enterprise::value_objects::manual_ticket::ManualReason::PaperTicket,
-                source_document: None,
-                created_by_user_id: Uuid::now_v7(),
-                via_assistant: false,
-                approval,
-            },
-        )
-        .unwrap()
-    }
-
-    fn approval(ticket: &Ticket) -> &ManualApproval {
-        &ticket.manual().unwrap().approval
-    }
-
-    fn reweigh(ticket: &mut Ticket, approval_active: bool) {
-        ticket
-            .correct_manual(
-                Uuid::now_v7(),
-                reason(),
-                TicketChanges {
-                    gross_weight_kg: Some(34_000),
-                    ..Default::default()
-                },
-                None,
-                approval_active,
-            )
-            .unwrap();
-    }
-
-    fn reword(ticket: &mut Ticket) {
-        let document = SourceDocument::restore("000123".to_string(), "000123".to_string());
-        ticket
-            .correct_manual(
-                Uuid::now_v7(),
-                reason(),
-                TicketChanges::default(),
-                Some(Some(document)),
-                true,
-            )
-            .unwrap();
-    }
-
-    #[test]
-    fn a_waiting_manual_ticket_never_asks_for_the_stock_until_it_is_approved() {
-        let mut ticket = manual_ticket(ManualApproval::Waiting);
-
-        assert_eq!(ticket.admit(&linked()), None);
-        assert!(ticket.waits_for_approval());
-        assert_eq!(ticket.stock().weight_grams(), None);
-        assert_eq!(ticket.request_stock(&linked()), None);
-        assert_eq!(ticket.restock(&linked()), None);
-        assert!(matches!(
-            ticket.repost(None, &linked()),
-            Err(DomainError::Rule {
-                code: "manual_ticket_awaiting_approval",
-                ..
-            })
-        ));
-
-        let approver = Uuid::now_v7();
-        let request = ticket
-            .approve_manual(approver, Utc::now(), &linked())
-            .unwrap()
-            .unwrap();
-        assert_eq!(request.quantity_grams, ticket.final_weight_grams());
-        assert_eq!(ticket.stock().status(), StockStatus::Requested);
-        assert_eq!(ticket.stock().rejection(), None);
-        assert_eq!(approval(&ticket).decision().unwrap().user_id, approver);
-        assert!(matches!(
-            ticket.approve_manual(approver, Utc::now(), &linked()),
-            Err(DomainError::Rule {
-                code: "manual_ticket_not_waiting",
-                ..
-            })
-        ));
-    }
-
-    #[test]
-    fn while_the_rule_is_off_a_ticket_typed_before_it_never_waits() {
-        let mut ticket = manual_ticket(ManualApproval::NotRequired);
-
-        assert!(ticket.admit(&linked()).is_some());
-        ticket.record_rejected("insufficient_stock");
-        reweigh(&mut ticket, false);
-        assert_eq!(approval(&ticket), &ManualApproval::NotRequired);
-        assert!(ticket.repost(None, &linked()).unwrap().is_some());
-    }
-
-    #[test]
-    fn with_the_rule_on_a_ticket_typed_before_it_waits_only_when_what_reaches_the_stock_changed() {
-        let mut ticket = manual_ticket(ManualApproval::NotRequired);
-        assert!(ticket.admit(&linked()).is_some());
-        ticket.record_posted(Uuid::now_v7(), None);
-        ticket.revert().unwrap();
-        ticket.record_reversed();
-
-        reword(&mut ticket);
-        assert_eq!(approval(&ticket), &ManualApproval::NotRequired);
-        assert!(ticket.clone().repost(None, &linked()).unwrap().is_some());
-
-        reweigh(&mut ticket, true);
-        assert_eq!(approval(&ticket), &ManualApproval::Waiting);
-        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
-        assert_eq!(ticket.repost(None, &linked()).unwrap(), None);
-        assert!(ticket.waits_for_approval());
-    }
-
-    #[test]
-    fn a_refused_ticket_waits_again_after_any_correction_and_can_still_be_approved() {
-        let mut ticket = manual_ticket(ManualApproval::Waiting);
-        ticket.admit(&linked());
-        ticket
-            .refuse_manual(Uuid::now_v7(), reason(), Utc::now())
-            .unwrap();
-        assert!(ticket.is_refused_in_approval());
-        assert_eq!(
-            approval(&ticket).refusal_reason(),
-            Some("Placa digitada errada")
-        );
-        assert!(
-            ticket
-                .refuse_manual(Uuid::now_v7(), reason(), Utc::now())
-                .is_err()
-        );
-        assert!(matches!(
-            ticket.repost(None, &linked()),
-            Err(DomainError::Rule {
-                code: "manual_ticket_refused",
-                ..
-            })
-        ));
-        assert!(
-            ticket
-                .clone()
-                .approve_manual(Uuid::now_v7(), Utc::now(), &linked())
-                .unwrap()
-                .is_some()
-        );
-
-        reword(&mut ticket);
-        assert!(ticket.waits_for_approval());
-        assert_eq!(approval(&ticket), &ManualApproval::Waiting);
-    }
-
-    #[test]
-    fn only_a_correction_that_moves_the_stock_ends_an_approval() {
-        let mut ticket = manual_ticket(ManualApproval::Waiting);
-        ticket.admit(&linked());
-        ticket
-            .approve_manual(Uuid::now_v7(), Utc::now(), &linked())
-            .unwrap();
-        ticket.record_posted(Uuid::now_v7(), None);
-        reword(&mut ticket);
-        assert_eq!(approval(&ticket).as_str(), "approved");
-
-        ticket.revert().unwrap();
-        ticket.record_reversed();
-        let mut untouched = ticket.clone();
-        assert!(untouched.repost(None, &linked()).unwrap().is_some());
-
-        reweigh(&mut ticket, true);
-        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
-        assert_eq!(approval(&ticket), &ManualApproval::Waiting);
-        assert_eq!(ticket.repost(None, &linked()).unwrap(), None);
-        assert!(ticket.waits_for_approval());
     }
 
     fn product() -> TicketProduct {
@@ -3180,7 +2688,6 @@ mod tests {
             producer: ParticipantLink::Partner(Uuid::now_v7()),
             customer_id: Some(Uuid::now_v7()),
             no_stock: false,
-            impurity_grams: None,
         }
     }
 
@@ -3496,55 +3003,6 @@ mod tests {
     }
 
     #[test]
-    fn the_residue_goes_with_the_load_and_leaves_with_its_reversal() {
-        let residue = TicketResidue::new(Uuid::now_v7(), Uuid::now_v7(), 600_000).unwrap();
-        let mut ticket = ticket_in(StockStatus::Requested);
-        ticket.record_posted(Uuid::now_v7(), None);
-        ticket.record_residue(Some(ResidueAnswer::Recorded(residue)));
-        assert_eq!(ticket.stock().residue(), Some(residue));
-
-        ticket.revert().unwrap();
-        assert_eq!(
-            ticket.stock().residue_movement_id(),
-            Some(residue.movement_id())
-        );
-        let mut refused = ticket.clone();
-        refused.record_reversal_rejected("invalid", None);
-        assert_eq!(refused.stock().residue(), Some(residue));
-
-        ticket.record_reversed();
-        assert_eq!(ticket.stock().residue_answer(), None);
-        let request = ticket
-            .repost(
-                None,
-                &TicketLinks {
-                    impurity_grams: Some(500_000),
-                    ..linked()
-                },
-            )
-            .unwrap()
-            .unwrap();
-        assert_eq!(request.impurity_grams, Some(500_000));
-        ticket.record_posted(Uuid::now_v7(), None);
-        assert_eq!(ticket.stock().residue_answer(), None);
-    }
-
-    #[test]
-    fn why_there_was_no_residue_stays_until_the_ticket_is_sent_again() {
-        let skipped = ResidueAnswer::Skipped(ResidueSkipped::NoResidueProduct);
-        let mut ticket = ticket_in(StockStatus::Requested);
-        ticket.record_posted(Uuid::now_v7(), None);
-        ticket.record_residue(Some(skipped));
-        ticket.revert().unwrap();
-        ticket.record_reversed();
-        assert_eq!(ticket.stock().residue_answer(), Some(skipped));
-        assert_eq!(ticket.stock().residue_movement_id(), None);
-
-        ticket.repost(None, &linked()).unwrap();
-        assert_eq!(ticket.stock().residue_answer(), None);
-    }
-
-    #[test]
     fn a_reversal_ends_reverted_without_movement_or_back_in_the_stock_with_the_code() {
         let mut reverted = ticket_in(StockStatus::Posted);
         let movement_id = reverted.stock().movement_id().unwrap();
@@ -3589,6 +3047,27 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_manual_ticket_not_approved_in_the_next_version_never_goes_to_the_stock() {
+        for (rejection, refusal) in [
+            (AWAITING_APPROVAL, "manual_ticket_awaiting_approval"),
+            (APPROVAL_REFUSED, "manual_ticket_refused"),
+        ] {
+            let mut ticket = ticket_in(StockStatus::Requested);
+            assert!(ticket.record_rejected(rejection));
+
+            let reposted = ticket.repost(None, &linked());
+
+            assert!(
+                matches!(&reposted, Err(DomainError::Rule { code, .. }) if *code == refusal),
+                "{reposted:?}"
+            );
+            assert_eq!(ticket.restock(&linked()), None);
+            assert_eq!(ticket.stock().status(), StockStatus::Rejected);
+            assert_eq!(ticket.stock().rejection(), Some(rejection));
+        }
     }
 
     #[test]

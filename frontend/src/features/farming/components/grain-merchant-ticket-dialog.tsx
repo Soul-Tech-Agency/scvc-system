@@ -37,7 +37,7 @@ export const TICKET_DIALOG_TEXTS = {
   until: "até",
   loading: "Carregando os tickets…",
   notLinked: "Nenhuma cerealista está vinculada a esta fazenda.",
-  forbidden: "Você não tem permissão para ver os tickets desta cerealista. Peça ao dono da cerealista, ou preencha a colheita à mão.",
+  forbidden: "Você não tem permissão para ver os tickets desta cerealista.",
   partnerRemoved: "O cadastro da fazenda nesta cerealista foi removido.",
   empty: "Nenhum ticket neste período.",
   more: "Mostramos só os 100 mais novos. Diminua o período para ver os outros.",

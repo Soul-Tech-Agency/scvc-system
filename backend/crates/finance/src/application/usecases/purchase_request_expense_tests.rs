@@ -134,7 +134,6 @@ async fn reverse_entries(kit: &Kit, purchase: Uuid) {
                     residue_of_ticket_id: None,
                     reverses_transfer_purpose: None,
                     actor_user_id: None,
-                    covered_quantity: None,
                     movement_id: Uuid::now_v7(),
                     company_id: kit.company_id,
                     product_id: kit.diesel.id,

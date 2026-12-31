@@ -76,7 +76,6 @@ The kinds of record and the actions are shown in words. A registry in `features/
 | `entity` | Label |
 |---|---|
 | `partner` | Parceiro |
-| `partner_payment_account` | Conta para pagamento do parceiro |
 | `member` | Membro |
 | `company` | Companhia |
 | `integration_key` | Chave de integração |
@@ -154,7 +153,6 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 |---|---|
 | `inventory.movement.register` | Registro de movimento |
 | `inventory.movement.reverse` | Estorno de movimento |
-| `inventory.residue_setting.update` | Alteração do produto do resíduo (the entity is the grain product) |
 | `party.company_purge_request.register` | Pedido para apagar a companhia |
 | `party.company_purge_request.confirm` | Confirmação do pedido para apagar a companhia |
 | `party.company_purge_request.cancel` | Cancelamento do pedido para apagar a companhia |
@@ -177,8 +175,6 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `finance.settlement.remove` | Estorno de baixa |
 | `finance.account.transfer` | Transferência entre contas |
 | `finance.contract.close` | Encerramento de contrato |
-| `finance.contract_advance.register` | Registro de adiantamento de contrato (the entity is the contract) |
-| `finance.contract_advance.reverse` | Estorno de adiantamento de contrato (the same) |
 | `finance.sale.cancel` | Cancelamento de venda |
 | `finance.withdrawal.cancel` | Não cobrança de retirada |
 | `finance.settings.update` | Alteração das configurações do financeiro (when it changes the sócios or the terms, the record names the sócios before and after as subjects) |
@@ -201,45 +197,20 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `monitoring.company_removed` | Remoção das câmeras da companhia |
 | `monitoring.company_purged` | Apagamento dos dados das câmeras |
 | `tasks.task.change_status` | Mudança de status de tarefa |
-| `tasks.task.seen` | Tarefa marcada como vista |
 | `tasks.daily_report.send` | Envio do relatório do dia |
 | `staff.employee.register` | Cadastro de funcionário |
 | `staff.employee.update` | Alteração de funcionário |
 | `staff.employee.terminate` | Desligamento de funcionário |
 | `staff.employee.remove` | Remoção de funcionário |
-| `staff.employee.change_kind` | Mudança do tipo de funcionário |
-| `staff.employee.invite` | Convite para bater o ponto |
-| `staff.employee.show_account_name` | Nome da conta visto para liberar o ponto |
-| `staff.employee.work_schedule_set` | Alteração do horário previsto |
-| `staff.employee.work_schedule_remove` | Remoção do horário previsto |
-| `staff.employee.absence_register` | Registro de ausência |
-| `staff.employee.absence_remove` | Remoção de ausência |
-| `staff.employee.salary_set` | Salário informado ou alterado |
-| `staff.employee.salary_raise` | Novo valor do salário |
-| `staff.employee.salary_stop` | Salário parou de ser lançado |
-| `staff.employee.salary_resume` | Salário voltou a ser lançado |
-| `staff.employee.salary_launch` | Salário do mês lançado |
-| `staff.employee.salary_launch_edit` | Correção do salário do mês |
-| `staff.employee.salary_launch_cancel` | Cancelamento do salário do mês |
-| `staff.employee.salary_launch_settled` | Próximos salários lançados após o pagamento |
-| `staff.employee.salary_launch_amount` | Resposta do financeiro sobre o valor do salário |
-| `staff.employee.salary_launch_amount_resent` | Valor do salário enviado de novo ao financeiro |
 | `staff.time_punch.register` | Registro de ponto |
 | `staff.time_punch.change` | Alteração de marcação |
 | `staff.time_punch.disregard` | Marcação desconsiderada |
-| `staff.time_punch.check_role` | Entrada ou Saída conferida |
 | `staff.time_sheet_closing.register` | Fechamento do mês |
 | `staff.time_sheet_closing.reopen` | Reabertura do mês |
-| `staff.partner_purged` | Dados do parceiro apagados dos funcionários |
-| `staff.company_purged` | Apagamento dos dados dos funcionários |
-| `staff.salary_launch_run` | Rotina que lança os salários |
-| `staff.termination_run` | Rotina que avisa os desligamentos |
 | `farming.application.cancel` | Cancelamento de aplicação |
 | `farming.application.resend` | Aplicação lançada de novo |
 | `farming.application.apply_stock_result` | Resposta do estoque à aplicação |
 | `<module>.<event>` (a subscriber that erased or unlinked data, for example `weighing.partner_purged`) | the code as it came |
-
-Every action and saved field of `staff` has a name, and `features/audit/lib/staff-server.test.ts` reads the module's Rust files to keep it so: a new one without a name fails there.
 
 ## Columns
 

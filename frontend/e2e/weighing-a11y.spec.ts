@@ -16,7 +16,6 @@ import {
   requested,
   reverted,
   skipped,
-  umidade,
   weighing,
 } from "./weighing-mock";
 
@@ -28,7 +27,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await openAs(page, "/balanca/balancas");
 
     await expect(page.getByRole("table", { name: "Lista de balanças" }).or(page.getByRole("list", { name: "Lista de balanças" }))).toBeVisible();
-    await expect(page.getByText("Escolha outro responsável.").first()).toBeVisible();
+    await expect(page.getByText("Os avisos vão para os donos.").first()).toBeVisible();
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Ações de Balança da matriz" }).first().click();
@@ -107,7 +106,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await openAs(page, "/balanca/balancas/s3");
 
     await expect(page.getByRole("combobox", { name: "Responsável" })).toContainText("Ex-membro");
-    await expect(page.getByText("Escolha outro responsável: esta pessoa não vê mais os avisos.")).toBeVisible();
+    await expect(page.getByText("Escolha outro responsável: esta pessoa não recebe mais o aviso.")).toBeVisible();
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Remover balança" }).click();
@@ -297,8 +296,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await openAs(page, `/balanca/tickets/${posted.id}`);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
-    await expect(dialog.getByRole("textbox", { name: "Motivo" })).toBeVisible();
+    await expect(page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" })).toBeVisible();
     await dialogOk(page);
   });
 
@@ -458,8 +456,7 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
     await openAs(page, `/balanca/tickets/${posted.id}/corrigir`);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
-    await expect(dialog.getByRole("textbox", { name: "Motivo" })).toBeVisible();
+    await expect(page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" })).toBeVisible();
     await dialogOk(page);
   });
 
@@ -573,40 +570,6 @@ test.describe("Códigos da balança: accessibility in every state", () => {
     // A 500 is retried twice (lib/query-client.ts shouldRetry, 1 s + 2 s backoff) before the error shows.
     await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible({ timeout: 15_000 });
     await expectAccessible(page);
-  });
-
-  test("the question about the tickets already received, by keyboard and on a 320 px phone", { tag: "@visual" }, async ({ page }) => {
-    if (isPhone(page)) await page.setViewportSize({ width: 320, height: 640 });
-    const bodies: unknown[] = [];
-    let received = { tickets: 200, with_two_moistures: 3 };
-    await openAs(
-      page,
-      "/balanca/codigos/descontos",
-      weighing({
-        "GET /discount-aliases/*/received-tickets": () => ({ status: 200, body: { data: received } }),
-        "PATCH /discount-aliases/*": (request) => {
-          bodies.push(request.postDataJSON());
-          received = { tickets: 0, with_two_moistures: 0 };
-          return { status: 200, body: { data: umidade } };
-        },
-      }),
-    );
-
-    const button = page.getByRole("button", { name: "Valer para os já recebidos: Umidade (código 1)" });
-    await expect(button).toBeVisible();
-    if (isPhone(page)) expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(43);
-    await expectAccessible(page);
-
-    await button.press("Enter");
-    const dialog = page.getByRole("alertdialog", { name: "Marcar «Umidade» como umidade também nos tickets já recebidos?" });
-    await expect(dialog.getByRole("button", { name: "Só os próximos" })).toBeFocused();
-    await expect(dialog.getByText("Medição já emitida não muda.")).toBeVisible();
-    await dialogOk(page);
-
-    await dialog.getByRole("button", { name: "Valer para os já recebidos" }).press("Enter");
-    await expect(dialog).toBeHidden();
-    await expect(button).toBeHidden();
-    expect(bodies).toEqual([{ moisture: true, received_tickets: 200, received_with_two_moistures: 3 }]);
   });
 
   test("a list for a member who may read only one of the lists", { tag: "@visual" }, async ({ page }) => {

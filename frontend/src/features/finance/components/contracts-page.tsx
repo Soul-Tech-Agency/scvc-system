@@ -16,6 +16,7 @@ import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { HarvestSelect } from "@/components/shared/harvest-select";
 import { LoadingState } from "@/components/shared/loading-state";
+import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
@@ -30,10 +31,10 @@ import { usePageError } from "@/lib/page-hold";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
 import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
-import { ContractsHeader } from "./contracts-tabs";
+import { ContractsTabs } from "./contracts-tabs";
 import type { ContractListParams, ContractsTotalsParams } from "../api/keys";
-import { advanceBalanceText, contractRemovalHint } from "../lib/contract-advances";
 import {
+  CONTRACT_HAS_DELIVERIES,
   CONTRACT_KIND_TEXTS,
   MODALITY_TEXTS,
   NO_NUMBER_TEXT,
@@ -242,11 +243,6 @@ function BrokerLine({ contract }: { contract: Contract }) {
   );
 }
 
-function AdvanceLine({ contract }: { contract: Contract }) {
-  const text = advanceBalanceText(contract);
-  return text ? <span className="text-sm tabular-nums wrap-anywhere">{text}</span> : null;
-}
-
 const SITUATION_OPTIONS = [
   { value: "closed", label: "Encerrados" },
   { value: "todos", label: "Todos" },
@@ -324,7 +320,7 @@ export function useContractActions() {
         kind: "destructive",
         label: "Remover",
         onSelect: handlers.remove,
-        disabledHint: contractRemovalHint(contract),
+        disabledHint: contract.delivered > 0 || contract.fixed > 0 ? CONTRACT_HAS_DELIVERIES : null,
       });
     }
     return actions;
@@ -462,7 +458,6 @@ function ContractsList() {
             <span className="wrap-anywhere">{productLine(info.row.original)}</span>
           </span>
           <BrokerLine contract={info.row.original} />
-          <AdvanceLine contract={info.row.original} />
         </span>
       ),
     }),
@@ -740,12 +735,13 @@ function ContractsList() {
 
   return (
     <div className="flex flex-col">
-      <ContractsHeader
+      <PageHeader
         title={CONTRACTS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : contractCountText(total)} />}
         description={CONTRACTS_TEXTS.description}
         primaryAction={createLink}
       />
+      <ContractsTabs />
       <div className="mb-4">
         {filterArea}
         {filters.parceiro && partnerChipName ? (
@@ -789,7 +785,6 @@ function ContractsList() {
               {[contract.number ? null : NO_NUMBER_TEXT, productLine(contract)].filter(Boolean).join(" · ")}
             </span>
             <BrokerLine contract={contract} />
-            <AdvanceLine contract={contract} />
             <span className="flex flex-wrap items-center gap-1.5 text-sm tabular-nums">
               <span>{`${contract.agreed_value != null ? formatMoney(contract.agreed_value) : sacks(contract.quantity)} · `}</span>
               <ContractPrice contract={contract} />

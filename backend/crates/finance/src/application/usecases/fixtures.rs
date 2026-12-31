@@ -1000,31 +1000,6 @@ impl Kit {
         brokerage
     }
 
-    /// As if the broker had left at that moment, so a load may be dated before or after it.
-    pub fn end_brokerage(&self, id: Uuid, ended_at: &str) {
-        use crate::enterprise::entities::brokerage::{Brokerage, BrokerageRecord};
-
-        self.store.seed(|state| {
-            let old = state
-                .brokerages
-                .iter_mut()
-                .find(|brokerage| brokerage.id() == id)
-                .unwrap();
-            *old = Brokerage::restore(BrokerageRecord {
-                id,
-                company_id: old.company_id(),
-                contract_id: old.contract_id(),
-                broker_id: old.broker_id(),
-                rate: old.rate(),
-                due_on: old.due_on(),
-                ended_at: Some(moment(ended_at)),
-                created_at: old.created_at(),
-                on_net: old.on_net(),
-                leftover: old.leftover(),
-            });
-        });
-    }
-
     pub fn brokerages(&self) -> Vec<crate::enterprise::entities::brokerage::Brokerage> {
         self.store.state().brokerages.clone()
     }

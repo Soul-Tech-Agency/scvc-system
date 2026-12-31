@@ -97,7 +97,6 @@ export const ENCONTRO_LIST_TEXTS = {
   reversedLine: (by: string, at: string, reason: string) => `Estornado por ${by} em ${at}: ${reason}`,
   explained: "Encontro de contas não movimenta conta bancária nem caixa.",
   removeHint: "Estorne o encontro de contas antes.",
-  removeHintAsk: "Peça a um dono para estornar o encontro de contas antes.",
 } as const;
 
 export const ENCONTRO_REVERSE_TEXTS = {

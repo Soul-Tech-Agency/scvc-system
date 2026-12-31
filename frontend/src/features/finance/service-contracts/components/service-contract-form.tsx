@@ -50,7 +50,6 @@ import { isCalendarDate } from "@/lib/validators";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "../../components/detail-parts";
 import { SuggestedNumberInput } from "../../components/suggested-number-input";
 import { isForbidden, isNotFound } from "../../lib/page-errors";
-import { askToReverse } from "../../lib/settlement-advice";
 import { usePoliteText } from "../../lib/use-polite-text";
 import {
   REGISTER_SERVICE_CONTRACT_PATH,
@@ -382,9 +381,6 @@ function useServiceSteps({
   const canReadPartners = useCan("partner:read");
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
-  const billedLock = useCan("service_statement:delete")
-    ? SERVICE_FORM_TEXTS.billedLock
-    : askToReverse(SERVICE_FORM_TEXTS.billedLock);
   const values = useWatch({ control: form.control });
   const product = values.product ?? null;
   const productQuery = useQuery({
@@ -520,7 +516,7 @@ function useServiceSteps({
 
   const harvestField =
     current && locks.billed ? (
-      <Locked reason={billedLock}>
+      <Locked reason={SERVICE_FORM_TEXTS.billedLock}>
         <LabeledValue label={SERVICE_FORM_TEXTS.harvest} value={current.harvest_name} />
       </Locked>
     ) : (
@@ -559,7 +555,7 @@ function useServiceSteps({
 
   const servicesStep =
     current && locks.billed ? (
-      <Locked reason={billedLock}>
+      <Locked reason={SERVICE_FORM_TEXTS.billedLock}>
         <LabeledValue
           label={SERVICE_FORM_TEXTS.services}
           value={
@@ -600,7 +596,7 @@ function useServiceSteps({
 
   const paymentFields =
     current && locks.billed ? (
-      <Locked reason={billedLock}>
+      <Locked reason={SERVICE_FORM_TEXTS.billedLock}>
         <LabeledValue label={SERVICE_FORM_TEXTS.modality} value={paymentSentence({ modality: current.payment_modality, days: current.payment_term_days, dueOn: current.payment_due_on })} />
       </Locked>
     ) : (

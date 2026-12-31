@@ -75,25 +75,6 @@ impl finance::TicketDirectory for WeighingTicketDirectory {
         .collect())
     }
 
-    async fn manual_tickets_awaiting_approval(
-        &self,
-        company_id: Uuid,
-        product_ids: &[Uuid],
-        harvest_id: Uuid,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
-    ) -> Result<i64, UseCaseError> {
-        Ok(weighing::count_manual_tickets_awaiting_approval(
-            &self.pool,
-            company_id,
-            product_ids,
-            harvest_id,
-            from,
-            to,
-        )
-        .await?)
-    }
-
     async fn service_tickets(
         &self,
         company_id: Uuid,
@@ -512,81 +493,6 @@ mod tests {
                 old_one_in_review: false,
             }]
         );
-    }
-
-    #[sqlx::test]
-    async fn a_refused_load_deleted_at_the_scale_is_not_offered_to_the_closing(pool: PgPool) {
-        weighing::migrate(&pool).await.unwrap();
-        let company_id = Uuid::now_v7();
-        let soy = Uuid::now_v7();
-        let deleted = refused_own_stock_exit(&pool, company_id, soy).await;
-        sqlx::query(
-            "INSERT INTO weighing.ticket_scale_removals
-               (id, ticket_id, status, outcome, detected_at, created_at)
-             VALUES ($1, $2, 'in_review', 'pending', now(), now())",
-        )
-        .bind(Uuid::now_v7())
-        .bind(deleted)
-        .execute(&pool)
-        .await
-        .unwrap();
-        let directory = WeighingTicketDirectory::new(pool);
-
-        let exits = finance::TicketDirectory::refused_own_stock_exits(
-            &directory,
-            company_id,
-            &[soy],
-            Uuid::now_v7(),
-            "2026-03-01T00:00:00-03:00".parse().unwrap(),
-            "2026-03-31T23:59:59-03:00".parse().unwrap(),
-        )
-        .await
-        .unwrap();
-
-        assert!(exits.is_empty());
-    }
-
-    #[sqlx::test]
-    async fn finance_counts_the_manual_tickets_awaiting_approval_of_the_company_only(pool: PgPool) {
-        weighing::migrate(&pool).await.unwrap();
-        let company_id = Uuid::now_v7();
-        let another = Uuid::now_v7();
-        let soy = Uuid::now_v7();
-        refused_own_stock_exit(&pool, company_id, soy).await;
-        for company in [company_id, another] {
-            let waiting = refused_own_stock_exit(&pool, company, soy).await;
-            sqlx::query(
-                "WITH manual AS (
-                   INSERT INTO weighing.manual_tickets
-                     (ticket_id, company_id, number, reason, created_by_user_id, approval_required)
-                   VALUES ($1, $2, 1, 'paper_ticket', $3, true))
-                 UPDATE weighing.ticket_stock SET stock_rejection = 'awaiting_approval'
-                 WHERE ticket_id = $1",
-            )
-            .bind(waiting)
-            .bind(company)
-            .bind(Uuid::now_v7())
-            .execute(&pool)
-            .await
-            .unwrap();
-        }
-        let directory = WeighingTicketDirectory::new(pool);
-
-        for (company, count) in [(company_id, 1), (another, 1), (Uuid::now_v7(), 0)] {
-            assert_eq!(
-                finance::TicketDirectory::manual_tickets_awaiting_approval(
-                    &directory,
-                    company,
-                    &[soy],
-                    Uuid::now_v7(),
-                    "2026-03-01T00:00:00-03:00".parse().unwrap(),
-                    "2026-03-31T23:59:59-03:00".parse().unwrap(),
-                )
-                .await
-                .unwrap(),
-                count
-            );
-        }
     }
 
     struct ServiceSeed {

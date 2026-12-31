@@ -11,7 +11,6 @@ import {
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 
-import { ABSENCE_KINDS, DAY_MINUTES, parseHours } from "../lib/expected-hours";
 import { startsMessage } from "../lib/salary-change";
 
 export const TEXT_MAX_LENGTH = 200;
@@ -103,7 +102,6 @@ const salaryShape = {
   salary_category_id: z.string(),
   previous_month_paid: z.enum(["paid", "unpaid"]),
   expected_to_punch: z.boolean().nullable(),
-  cost_center_id: z.string().nullable(),
 };
 
 export function employeeSchema({ dayLaborer, found }: { dayLaborer: boolean; found: boolean }) {
@@ -250,38 +248,3 @@ export type PunchInput = { date: string; time: string; reason: string };
 export type PunchValues = { date: string; time: string; reason: string };
 
 export const disregardSchema = z.object({ date: z.string(), time: z.string(), reason: reasonSchema() });
-
-const hoursSchema = z.string().transform((raw, context) => {
-  const minutes = parseHours(raw);
-  if (minutes !== null && minutes <= DAY_MINUTES) return minutes;
-  const message =
-    minutes !== null
-      ? "Informe de 0h00 a 24h00 em cada dia."
-      : raw.trim() === ""
-        ? "Informe as horas (use 0h00 para o dia sem trabalho)."
-        : "Use horas e minutos, como 7h30.";
-  context.addIssue({ code: "custom", message, input: raw });
-  return z.NEVER;
-});
-
-export const workScheduleSchema = z.object({
-  starts_on: dateSchema({ requiredMessage: "Informe a data." }),
-  hours: z.array(hoursSchema),
-});
-
-export type WorkScheduleInput = z.input<typeof workScheduleSchema>;
-export type WorkScheduleValues = z.output<typeof workScheduleSchema>;
-
-export const absenceSchema = z
-  .object({
-    kind: z.string().pipe(z.enum(ABSENCE_KINDS, { error: "Escolha o tipo." })),
-    starts_on: dateSchema({ requiredMessage: "Informe o primeiro dia." }),
-    ends_on: dateSchema({ requiredMessage: "Informe o último dia." }),
-  })
-  .superRefine(({ starts_on, ends_on }, context) => {
-    if (ends_on >= starts_on) return;
-    context.addIssue({ code: "custom", message: "O último dia não pode ser antes do primeiro.", path: ["ends_on"], input: ends_on });
-  });
-
-export type AbsenceInput = z.input<typeof absenceSchema>;
-export type AbsenceValues = z.output<typeof absenceSchema>;

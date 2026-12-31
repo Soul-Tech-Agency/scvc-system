@@ -111,22 +111,6 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
     expect(screen.queryByText(/manual_ticket|Tickets manuais/)).not.toBeInTheDocument();
   });
 
-  it("never offers a key anything over a linked ticket, whatever the action", async () => {
-    server.use(
-      http.get("/permissions", ({ response }) =>
-        response(200).json({
-          data: [...KEY_CATALOG, "linked_ticket:manage", "linked_ticket:update"],
-          implied: {},
-          not_configured: [],
-        }),
-      ),
-    );
-    renderInCompany(<IntegrationKeyCreatePage />);
-
-    expect(await screen.findByRole("checkbox", { name: "Criar Tickets" })).toBeInTheDocument();
-    expect(screen.queryByText(/linked_ticket|ligados? a nota/)).not.toBeInTheDocument();
-  });
-
   it.each(["grain_merchant", "farm"] as const)("offers Negociar preço, unchecked, to a key of a grain merchant only (%s)", async (kind) => {
     server.use(
       http.get("/permissions", ({ response }) =>

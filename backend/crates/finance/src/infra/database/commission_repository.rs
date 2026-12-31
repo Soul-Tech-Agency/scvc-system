@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -12,9 +12,7 @@ use super::figure_rules::{encontro_shares, reversed_shares};
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
-use crate::enterprise::entities::commission::{
-    Commission, CommissionLoad, CommissionMark, CommissionRecord,
-};
+use crate::enterprise::entities::commission::{Commission, CommissionMark, CommissionRecord};
 use crate::enterprise::value_objects::commission_origin::{CommissionOrigin, CommissionOriginKind};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 
@@ -183,53 +181,6 @@ impl CommissionRepository for PgCommissionRepository {
         Ok(ids.into_iter().collect())
     }
 
-    async fn loads(
-        &self,
-        company_id: Uuid,
-        brokerage_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, CommissionLoad>, RepositoryError> {
-        let rows: Vec<(Uuid, Uuid, bool, Option<DateTime<Utc>>)> = sqlx::query_as(
-            "SELECT c.id, COALESCE(s.ticket_id, s.id, p.id),
-                    CASE WHEN r.id IS NOT NULL OR a.ended_at IS NOT NULL THEN true
-                         WHEN s.status = 'reverted' AND a.quantity < s.quantity THEN false
-                         ELSE COALESCE(s.status, p.status) IN ('canceled', 'reverted') END,
-                    COALESCE(r.created_at, u.created_at)
-             FROM finance.commissions c
-             LEFT JOIN finance.commission_reversals r ON r.commission_id = c.id
-             LEFT JOIN finance.sale_allocations a
-               ON c.origin = 'sale_allocation' AND a.id = c.origin_id
-             LEFT JOIN finance.sales s
-               ON s.id = CASE c.origin WHEN 'sale' THEN c.origin_id ELSE a.sale_id END
-             LEFT JOIN finance.purchases p ON c.origin = 'purchase' AND p.id = c.origin_id
-             LEFT JOIN LATERAL (
-               SELECT max(o.created_at) AS created_at
-               FROM finance.titles t
-               JOIN finance.offsets o ON o.id = t.reversed_by_offset_id
-               WHERE t.company_id = c.company_id AND t.origin = 'purchase' AND t.origin_id = p.id
-             ) u ON true
-             WHERE c.company_id = $1 AND c.brokerage_id = ANY($2)
-               AND COALESCE(s.id, p.id) IS NOT NULL
-               AND r.reason_code IS DISTINCT FROM 'not_charged'",
-        )
-        .bind(company_id)
-        .bind(brokerage_ids)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(commission_id, id, undone, undone_at)| {
-                (
-                    commission_id,
-                    CommissionLoad {
-                        id,
-                        undone,
-                        undone_at,
-                    },
-                )
-            })
-            .collect())
-    }
-
     async fn list(
         &self,
         company_id: Uuid,
@@ -313,8 +264,7 @@ impl CommissionRepository for PgCommissionRepository {
                         COALESCE(SUM(s.value) FILTER (WHERE b.due_on IS NULL), 0)::bigint,
                         COALESCE(SUM(s.value - s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
                         COALESCE(SUM(s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
-                        COALESCE(SUM(LEAST(s.encontro, s.share))
-                          FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
+                        COALESCE(SUM(s.encontro) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
                  FROM finance.commissions c
                  LEFT JOIN shares s ON s.id = c.id",
                 filter_commissions!()
@@ -339,25 +289,6 @@ impl CommissionRepository for PgCommissionRepository {
                 settled_by_encontro,
             },
         })
-    }
-
-    async fn last_undone_at(
-        &self,
-        company_id: Uuid,
-        brokerage_id: Uuid,
-    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT COALESCE(
-               (SELECT max(p.created_at) FROM finance.broker_debit_proposals p
-                WHERE p.company_id = $1 AND p.brokerage_id = $2),
-               (SELECT max(r.created_at) FROM finance.commission_reversals r
-                JOIN finance.commissions c ON c.id = r.commission_id AND c.company_id = r.company_id
-                WHERE r.company_id = $1 AND c.brokerage_id = $2))",
-        )
-        .bind(company_id)
-        .bind(brokerage_id)
-        .fetch_one(&self.pool)
-        .await?)
     }
 
     async fn paid_marks(

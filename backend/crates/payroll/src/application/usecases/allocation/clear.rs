@@ -7,7 +7,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
-use crate::application::usecases::{AUDIT_READ_PERMISSION, PAYROLL_CREATE, require_write};
+use crate::application::usecases::{PAYROLL_CREATE, require_write};
 use crate::enterprise::value_objects::competence::Competence;
 
 pub struct ClearMonthAllocationRequest {
@@ -41,9 +41,7 @@ impl ClearMonthAllocationUseCase {
             "payroll_allocation",
             request.employee_id,
         )
-        .after(json!({ "employee_id": request.employee_id, "month": competence.first_day(), "cleared": true }))
-        .personal_fields(["/month"])
-        .read_permission(AUDIT_READ_PERMISSION);
+        .after(json!({ "employee_id": request.employee_id, "month": competence.first_day(), "cleared": true }));
         if !self
             .allocation_repository
             .clear_month(actor.company_id(), request.employee_id, competence, &action)

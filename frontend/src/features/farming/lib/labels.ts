@@ -3,7 +3,6 @@ import { Ban, CircleCheck, CircleX, Hourglass, type LucideIcon } from "lucide-re
 import type { StatusBadgeVariant } from "@/components/shared/status-badge";
 import type { components } from "@/lib/api/schema";
 import { formatCount } from "@/lib/formatters";
-import { formatYearMonth } from "@/lib/month";
 
 export type ApplicationStatus = components["schemas"]["StockStatusData"];
 export type FieldOperation = components["schemas"]["FieldOperationData"];
@@ -75,11 +74,7 @@ export const MACHINE_KINDS = [
 export { REMOVED_FIELD_LABEL, REMOVED_HARVEST_LABEL } from "@/lib/records/plantings";
 export const REMOVED_PRODUCT_LABEL = "Produto removido";
 
-function closedMonthThenText(startedOn: string): string {
-  return `O mês ${formatYearMonth(startedOn.slice(0, 7))} estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes.`;
-}
-
-export function rejectionText(code: string, productName: string | null, startedOn: string): string {
+export function rejectionText(code: string, productName: string | null): string {
   const product = productName ?? REMOVED_PRODUCT_LABEL;
   switch (code) {
     case "insufficient_stock":
@@ -91,7 +86,7 @@ export function rejectionText(code: string, productName: string | null, startedO
     case "harvest_not_found":
       return "A safra do plantio foi removida.";
     case "period_closed":
-      return `${closedMonthThenText(startedOn)} Depois, lance de novo.`;
+      return "Mês fechado no financeiro. Depois que um dono reabrir o mês, lance de novo.";
     case "invalid":
       return "O estoque recusou a quantidade.";
     default:
@@ -99,12 +94,12 @@ export function rejectionText(code: string, productName: string | null, startedO
   }
 }
 
-export function cancelRejectionText(code: string, startedOn: string): string {
+export function cancelRejectionText(code: string): string {
   switch (code) {
     case "movement_not_found":
       return "O estoque não encontrou as saídas desta aplicação. O cancelamento não foi feito.";
     case "period_closed":
-      return closedMonthThenText(startedOn);
+      return "O mês desta aplicação está fechado no financeiro. Depois que um dono reabrir o mês, cancele de novo.";
     case "invalid":
       return "O estoque não conseguiu devolver os produtos desta aplicação. O cancelamento não foi feito.";
     default:

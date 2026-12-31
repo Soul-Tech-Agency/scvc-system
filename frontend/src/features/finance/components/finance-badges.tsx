@@ -15,7 +15,6 @@ import {
   Coins,
   CreditCard,
   HandCoins,
-  Info,
   Landmark,
   Lock,
   PencilLine,
@@ -29,7 +28,6 @@ import {
 } from "lucide-react";
 
 import { StatusBadge } from "@/components/shared/status-badge";
-import { useActiveCompany } from "@/lib/account/active-company-context";
 import { formatQuantity } from "@/lib/units";
 
 import {
@@ -42,7 +40,6 @@ import { byEncontro } from "../lib/encontro-texts";
 import { ALLOCATION_STATUS_TEXTS, type AllocationStatus } from "../lib/sale-split";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
 import { NOT_CHARGED_KIND_TEXTS, notChargedSeal, notChargedWordsOf } from "../lib/not-charged-texts";
-import { WITHDRAWAL_WAIVER_TEXTS, grainToBuy } from "../lib/withdrawal-waiver";
 import type { Withdrawal } from "../api/withdrawals";
 import {
   FREIGHT_TERMS_TEXTS,
@@ -135,7 +132,7 @@ function StatusOfTitle({
       />
     );
   }
-  if (status === "reversed") return <StatusBadge variant="secondary" icon={Undo2} label="Estornada" />;
+  if (status === "reversed") return <StatusBadge variant="secondary" icon={Undo2} label="Estornado" />;
   if (status === "open") return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
   return <StatusBadge variant="outline" icon={CircleHelp} label={status} />;
 }
@@ -356,30 +353,12 @@ export function CommercialStatusBadge({
   return <StatusBadge variant="outline" icon={CircleDashed} label={status} />;
 }
 
-export function WithdrawalStatusBadge({ status }: { status: string }) {
-  const isFarm = useActiveCompany()?.company.kind === "farm";
-  return isFarm ? <InputPurchaseStatusBadge status={status} /> : <CommercialStatusBadge status={status} record="withdrawal" />;
-}
-
 export function ShareholderBadge({ withdrawal }: { withdrawal: Pick<Withdrawal, "fee_exemption" | "charge"> }) {
-  const isFarm = useActiveCompany()?.company.kind === "farm";
   const kind = shareholderCase(withdrawal);
-  if (isFarm || kind === null) return null;
+  if (kind === null) return null;
   return kind === "manual" ? (
     <StatusBadge variant="outline" icon={PencilLine} label={SHAREHOLDER_TEXTS.manualBadge} />
   ) : (
     <StatusBadge variant="outline" icon={UserRound} label={SHAREHOLDER_TEXTS.feeFreeBadge} />
   );
-}
-
-export function GrainToBuyBadge({
-  withdrawal,
-}: {
-  withdrawal: Pick<Withdrawal, "status" | "quantity" | "uncovered_quantity">;
-}) {
-  const isFarm = useActiveCompany()?.company.kind === "farm";
-  const label = isFarm ? WITHDRAWAL_WAIVER_TEXTS.beyondBalance : WITHDRAWAL_WAIVER_TEXTS.toBuy;
-  return grainToBuy(withdrawal) === withdrawal.quantity ? (
-    <StatusBadge variant="outline" icon={Info} label={label} />
-  ) : null;
 }

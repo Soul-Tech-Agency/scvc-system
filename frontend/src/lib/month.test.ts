@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   MONTH_MESSAGES,
   addMonths,
-  closedMonthText,
   currentMonthInBrasilia,
   formatYearMonth,
   isYearMonth,
@@ -37,10 +36,6 @@ describe("months (7.5)", () => {
     expect(monthInputText("09/20")).toBe("09/20");
     expect(spokenMonth("2026-09")).toBe("setembro de 2026");
     expect(spokenMonth("2026-03")).toBe("março de 2026");
-  });
-
-  it("says which month is closed and who reopens it", () => {
-    expect(closedMonthText("2026-09")).toBe("O mês 09/2026 está fechado. Um dono precisa reabrir o mês.");
   });
 
   it("moves across years", () => {

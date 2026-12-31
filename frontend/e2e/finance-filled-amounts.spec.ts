@@ -169,39 +169,6 @@ async function openContractEdit(page: Page, kind: "purchase" | "sale" | "to_be_f
   return sent;
 }
 
-async function openDebtCharge(page: Page): Promise<Sent> {
-  const sent: Sent = { body: null };
-  await open(page, "/estoque/dividas-de-grao", SHORT, {
-    "GET /grain-debts": () => ({ status: 200, body: pageOf([debt]) }),
-    "GET /grain-debts/summary": () => ({
-      status: 200,
-      body: {
-        data: [
-          {
-            product_id: debt.product_id,
-            product_name: "Milho",
-            category: "grain",
-            unit: "kilogram",
-            open_quantity: 18_000_000,
-            system_total_quantity: 120_000_000,
-          },
-        ],
-      },
-    }),
-    "GET /grain-debts/history": () => ({ status: 200, body: pageOf([]) }),
-    "GET /board-prices": () => ({
-      status: 200,
-      body: pageOf([{ ...world.boardPrices[0], product_id: debt.product_id, price_per_sack: 6_000 }]),
-    }),
-    "POST /grain-debts/charge": (request) => {
-      sent.body = request.postDataJSON();
-      return { status: 500, body: {} };
-    },
-  });
-  await page.getByRole("button", { name: /^Cobrar: Produtor A/ }).first().click();
-  return sent;
-}
-
 type PriceCase = { title: string; label: string; filled: string; typed?: string; shown?: string; sentValue?: number; sentPrice: (body: unknown) => unknown; start: (page: Page) => Promise<Sent>; save: (page: Page) => Promise<void> };
 
 const DEFAULT_FEE = someSettings({ drying_cleaning_fee_per_sack: 80 });
@@ -251,40 +218,67 @@ const PRICES: PriceCase[] = [
     },
     save: (page) => page.getByRole("dialog").getByRole("button", { name: "Definir taxa" }).click(),
   },
-  ...([
-    ["the price of a pending sale", 12_000, "120,00"],
-    ["the last lousa in a sale without a price", null, "121,50"],
-  ] as const).map(
-    ([title, price_per_sack, filled]): PriceCase => ({
-      title,
-      label: "Preço por saca",
-      filled,
-      sentPrice: (body) => (body as { price_per_sack: number }).price_per_sack,
-      start: async (page) => {
-        const sent: Sent = { body: null };
-        await open(page, `/comercial/vendas/${pricedSale.id}`, SHORT, {
-          "GET /sales/*": () => ({ status: 200, body: { data: { ...pricedSale, price_per_sack } } }),
-          "PATCH /sales/*": (request) => {
-            sent.body = request.postDataJSON();
-            return { status: 500, body: {} };
-          },
-        });
-        await page.getByRole("button", { name: "Definir comprador e preço" }).first().click();
-        return sent;
-      },
-      save: async (page) => {
-        const dialog = page.getByRole("dialog");
-        await dialog.getByRole("button", { name: "Definir comprador e preço" }).click();
-        await dialog.getByRole("button", { name: "Salvar mesmo assim" }).click();
-      },
-    }),
-  ),
+  {
+    title: "the price of a pending sale",
+    label: "Preço por saca",
+    filled: "120,00",
+    sentPrice: (body) => (body as { price_per_sack: number }).price_per_sack,
+    start: async (page) => {
+      const sent: Sent = { body: null };
+      await open(page, `/comercial/vendas/${pricedSale.id}`, SHORT, {
+        "GET /sales/*": () => ({ status: 200, body: { data: pricedSale } }),
+        "PATCH /sales/*": (request) => {
+          sent.body = request.postDataJSON();
+          return { status: 500, body: {} };
+        },
+      });
+      await page.getByRole("button", { name: "Definir comprador e preço" }).first().click();
+      return sent;
+    },
+    save: async (page) => {
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Definir comprador e preço" }).click();
+      await dialog.getByRole("button", { name: "Salvar mesmo assim" }).click();
+    },
+  },
   {
     title: "the lousa used to charge a grain debt",
     label: "Preço por saca",
     filled: "60,00",
     sentPrice: (body) => (body as { price_per_sack: number }).price_per_sack,
-    start: openDebtCharge,
+    start: async (page) => {
+      const sent: Sent = { body: null };
+      await open(page, "/estoque/dividas-de-grao", SHORT, {
+        "GET /grain-debts": () => ({ status: 200, body: pageOf([debt]) }),
+        "GET /grain-debts/summary": () => ({
+          status: 200,
+          body: {
+            data: [
+              {
+                product_id: debt.product_id,
+                product_name: "Milho",
+                category: "grain",
+                unit: "kilogram",
+                open_quantity: 18_000_000,
+                system_total_quantity: 120_000_000,
+              },
+            ],
+          },
+        }),
+        "GET /grain-debts/history": () => ({ status: 200, body: pageOf([]) }),
+        "GET /board-prices": () => ({
+          status: 200,
+          body: pageOf([{ ...world.boardPrices[0], product_id: debt.product_id, price_per_sack: 6_000 }]),
+        }),
+        "POST /grain-debts/charge": (request) => {
+          sent.body = request.postDataJSON();
+          return { status: 500, body: {} };
+        },
+      });
+      await page.getByRole("button", { name: /^Cobrar: Produtor A/ }).first().click();
+      await page.getByRole("dialog").getByRole("button", { name: "Usar a lousa" }).click();
+      return sent;
+    },
     save: async (page) => {
       await page.getByRole("dialog").getByRole("button", { name: "Conferir" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Cobrar", exact: true }).click();
@@ -309,7 +303,6 @@ const PRICES: PriceCase[] = [
           return { status: 500, body: {} };
         },
       });
-      await page.getByRole("radio", { name: "Sobra técnica" }).click();
       return sent;
     },
     save: async (page) => {
@@ -542,15 +535,6 @@ test.describe("A filled amount in focus when the screen opens", () => {
     await value.press("Enter");
     await expect(page.getByText("Baixa registrada.")).toBeVisible();
     expect(sent.body).toMatchObject({ amount: 50_000 });
-  });
-
-  test("is replaced in a charge, whose lousa arrives after the focus", async ({ page }) => {
-    await openDebtCharge(page);
-    const price = page.getByRole("dialog").getByRole("textbox", { name: "Preço por saca" });
-    await expect(price).toBeFocused();
-    await expect(price).toHaveValue("60,00");
-    await page.keyboard.type("75,50");
-    await expect(price).toHaveValue("75,50");
   });
 });
 

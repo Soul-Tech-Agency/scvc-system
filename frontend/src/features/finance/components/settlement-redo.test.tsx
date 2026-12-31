@@ -283,12 +283,9 @@ describe("Estornar e lançar de novo", () => {
     });
   });
 
-  it.each([
-    ["to pay", restrictedTo("title:read", "settlement:delete", "settlement:update", "account:read")],
-    ["to see the accounts", restrictedTo("title:read", "settlement:delete", "settlement:create")],
-  ])("only reverses for who has no permission %s", async (_, membership) => {
+  it("needs both permissions: to reverse and to pay", async () => {
     serve();
-    show({ membership });
+    show({ membership: restrictedTo("title:read", "settlement:delete", "settlement:update", "account:read") });
     expect(await screen.findByRole("button", { name: "Estornar a baixa de 25/09/2026" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Corrigir a baixa/ })).not.toBeInTheDocument();
   });

@@ -38,8 +38,8 @@ export function financeSettingsQueryOptions() {
   });
 }
 
-export function useFinanceSettings({ enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ ...financeSettingsQueryOptions(), enabled });
+export function useFinanceSettings() {
+  return useQuery(financeSettingsQueryOptions());
 }
 
 export function usePendingWithdrawalCount({ enabled = true }: { enabled?: boolean } = {}) {

@@ -72,9 +72,6 @@ async function show(props: Parameters<typeof Reverser>[0] = {}) {
 }
 
 const field = (dialog: HTMLElement) => within(dialog).getByLabelText("Comprovante da devolução");
-const givenBack = (dialog: HTMLElement) => within(dialog).getByRole("radio", { name: "O dinheiro foi devolvido" });
-const mistake = (dialog: HTMLElement) =>
-  within(dialog).getByRole("radio", { name: "Foi digitado por engano: nenhum dinheiro saiu nem entrou" });
 const confirm = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
 
 async function choose(dialog: HTMLElement) {
@@ -86,7 +83,6 @@ describe("the proof that the money came back", () => {
   it("is not asked when the server doesn't ask for it", async () => {
     const dialog = await show({ required: false });
     expect(within(dialog).queryByLabelText("Comprovante da devolução")).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
     await giveReason();
     await confirm(dialog);
     await waitFor(() => expect(calls).toEqual(["reverse"]));
@@ -234,63 +230,5 @@ describe("the proof that the money came back", () => {
       { reason: "Venda desfeita.", to_correct: false },
       { reason: "Venda desfeita.", to_correct: false, confirm_refund_amount: true },
     ]);
-  });
-});
-
-describe("a payment typed by mistake", () => {
-  it("is chosen by keyboard, asks for no proof and sends what the person stated with the reason", async () => {
-    const sent: unknown[] = [];
-    server.use(
-      http.delete("/settlements/{id}", async ({ request, response }) => {
-        sent.push(await request.json());
-        return response(200).json({ data: aSettlement() });
-      }),
-    );
-    const onReversed = vi.fn();
-    const dialog = await show({ onReversed });
-    expect(givenBack(dialog)).toBeChecked();
-    expect(mistake(dialog)).not.toBeChecked();
-    givenBack(dialog).focus();
-    await userEvent.keyboard("{ArrowDown}");
-    await waitFor(() => expect(mistake(dialog)).toBeChecked());
-    expect(within(dialog).queryByLabelText("Comprovante da devolução")).not.toBeInTheDocument();
-
-    await confirm(dialog);
-    expect(within(dialog).getByRole("textbox", { name: "Motivo do estorno" })).toHaveAccessibleDescription(
-      "Escreva o motivo do estorno (pelo menos 10 caracteres).",
-    );
-    expect(sent).toEqual([]);
-
-    await giveReason("Digitada duas vezes.");
-    await confirm(dialog);
-    await waitFor(() => expect(onReversed).toHaveBeenCalledOnce());
-    expect(calls).toEqual([]);
-    expect(sent).toEqual([{ reason: "Digitada duas vezes.", to_correct: false, no_money_moved: true }]);
-  });
-
-  it("isn't stated when the person goes back to the money given back", async () => {
-    const dialog = await show();
-    await userEvent.click(mistake(dialog));
-    await userEvent.click(givenBack(dialog));
-    await giveReason();
-    await confirm(dialog);
-    await waitFor(() => expect(field(dialog)).toHaveAccessibleDescription("Anexe o comprovante para continuar."));
-    expect(calls).toEqual([]);
-  });
-
-  it("shows the server's refusal in the dialog", async () => {
-    const refusal =
-      "Esta baixa não passou por nenhuma conta do caixa. Estorne sem marcar que foi digitada por engano, só com o motivo. Nada foi estornado.";
-    server.use(
-      http.delete("/settlements/{id}", ({ response }) =>
-        response(422).json(errorBody("invalid", refusal, "no_money_moved")),
-      ),
-    );
-    const dialog = await show();
-    await userEvent.click(mistake(dialog));
-    await giveReason();
-    await confirm(dialog);
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(refusal);
-    expect(mistake(dialog)).toBeChecked();
   });
 });

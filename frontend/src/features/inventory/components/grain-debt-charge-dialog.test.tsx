@@ -18,7 +18,6 @@ import {
   serveBoardPrice,
   serveCharge,
   serveGrainDebts,
-  serveOwnStock,
   serveSummary,
 } from "../test/grain-debts";
 import { renderPage } from "../test/helpers";
@@ -40,7 +39,6 @@ function setup({ board = 6_200 as number | null, rows = [aGrainDebt()] } = {}) {
   let current = rows;
   serveGrainDebts(() => current);
   serveBoardPrice(board);
-  serveOwnStock(60_000_000);
   return {
     clear: () => {
       current = [];
@@ -66,7 +64,6 @@ function lostPartialCharge() {
   const charges = serveRegister("/grain-debts/charge", { data: partial });
   serveGrainDebts(() => [aGrainDebt({ open_quantity: 18_000_000 - 6_000_000 * charges.saved.size })]);
   serveBoardPrice(6_200);
-  serveOwnStock(60_000_000);
   charges.answers = false;
   return charges;
 }
@@ -86,7 +83,7 @@ describe("GrainDebtChargeDialog", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens with the debt, the open quantity, the lousa of today as the price and today's due date", async () => {
+  it("opens with the debt, the open quantity, an empty price, today's due date and the lousa as a hint", async () => {
     setup();
     const user = userEvent.setup();
     const dialog = await openCharge(user);
@@ -96,50 +93,25 @@ describe("GrainDebtChargeDialog", () => {
     );
     expect(within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" })).toHaveValue("300,00");
     const price = within(dialog).getByRole("textbox", { name: "Preço por saca" });
-    await waitFor(() => expect(price).toHaveValue("62,00"));
+    expect(price).toHaveValue("");
     await waitFor(() => expect(price).toHaveFocus());
     expect(within(dialog).getByText("Hoje, se você não mudar. No máximo daqui a 1 ano.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Lousa de hoje: R$ 62,00 por saca.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Lousa de hoje: R$ 62,00 por saca.")).toBeInTheDocument();
 
-    await user.type(price, "7000");
-    expect(price).toHaveValue("70,00");
     await user.click(within(dialog).getByRole("button", { name: "Usar a lousa" }));
     expect(price).toHaveValue("62,00");
   });
 
-  it("charges at the lousa when the price is left as it came, and does not write it again when emptied", async () => {
-    setup();
-    const bodies = serveCharge(() => anAction({ quantity: 18_000_000, price_per_sack: 6_200 }));
-    const user = userEvent.setup();
-    const dialog = await openCharge(user);
-    const price = within(dialog).getByRole("textbox", { name: "Preço por saca" });
-    await waitFor(() => expect(price).toHaveValue("62,00"));
-    await user.clear(price);
-    await user.click(within(dialog).getByRole("button", { name: "Conferir" }));
-    expect(await within(dialog).findByText("Informe o preço por saca.")).toBeInTheDocument();
-    expect(price).toHaveValue("");
-
-    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    await user.click(await screen.findByRole("button", { name: "Cobrar: P1, Milho, Milho 2025/26" }));
-    const again = await screen.findByRole("dialog", { name: "Cobrar a dívida de P1" });
-    await waitFor(() => expect(within(again).getByRole("textbox", { name: "Preço por saca" })).toHaveValue("62,00"));
-    await user.click(within(again).getByRole("button", { name: "Conferir" }));
-    const confirm = await screen.findByRole("dialog", { name: "Confira antes de cobrar" });
-    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
-    await waitFor(() => expect(bodies).toEqual([expect.objectContaining({ price_per_sack: 6_200 })]));
-  });
-
-  it("says when there is no lousa, with the price empty", async () => {
+  it("says when there is no lousa", async () => {
     setup({ board: null });
     const user = userEvent.setup();
     const dialog = await openCharge(user);
     expect(await within(dialog).findByText("Sem lousa para hoje.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("textbox", { name: "Preço por saca" })).toHaveValue("");
     expect(within(dialog).queryByRole("button", { name: "Usar a lousa" })).toBeNull();
   });
 
   it("validates the fields before the review", async () => {
-    setup({ board: null });
+    setup();
     const user = userEvent.setup();
     const dialog = await openCharge(user);
     const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" });
@@ -210,55 +182,6 @@ describe("GrainDebtChargeDialog", () => {
       },
     ]);
     expect(plain(success.mock.calls[0]?.[0])).toBe("Dívida cobrada. Conta a receber de R$ 18.000,00 criada.");
-  });
-
-  it("says before charging how far below zero the company's stock would go", async () => {
-    setup();
-    const queries = serveOwnStock(4_800_000);
-    const user = userEvent.setup();
-    const confirm = await review(user, await openCharge(user));
-
-    const warning = await within(confirm).findByText(/^O estoque da companhia tem/);
-    expect(plain(warning.textContent)).toBe(
-      "O estoque da companhia tem 80,00 sc de Milho em Milho 2025/26 e ficaria em −220,00 sc com esta cobrança.",
-    );
-    expect(within(confirm).getByText(NO_REVERSAL)).toBeInTheDocument();
-    expect(queries[0]?.get("company_stock")).toBe("true");
-    expect(queries[0]?.get("product_id")).toBe(aGrainDebt().product_id);
-    expect(await seriousAxeViolations(confirm, { modalOpen: true })).toEqual([]);
-  });
-
-  it("counts a harvest without the company's grain as zero", async () => {
-    setup();
-    serveOwnStock(null);
-    const user = userEvent.setup();
-    const confirm = await review(user, await openCharge(user));
-    const warning = await within(confirm).findByText(/^O estoque da companhia tem/);
-    expect(plain(warning.textContent)).toContain("tem 0,00 sc de Milho em Milho 2025/26 e ficaria em −300,00 sc");
-  });
-
-  it("says nothing about the stock when it is just enough", async () => {
-    setup();
-    const queries = serveOwnStock(18_000_000);
-    const user = userEvent.setup();
-    const dialog = await openCharge(user);
-    await waitFor(() => expect(queries).toHaveLength(1));
-    const confirm = await review(user, dialog);
-    expect(within(confirm).getByText(NO_REVERSAL)).toBeInTheDocument();
-    expect(within(confirm).queryByText(/^O estoque da companhia tem/)).toBeNull();
-  });
-
-  it("says when the charge left the company's own stock below zero", async () => {
-    setup();
-    serveCharge(() => anAction({ quantity: 6_000_000, price_per_sack: 6_000 }), -1_200_000);
-    const success = vi.spyOn(notify, "success");
-    const user = userEvent.setup();
-    await chargePart(user, await openCharge(user));
-
-    await waitFor(() => expect(success).toHaveBeenCalled());
-    expect(plain(success.mock.calls[0]?.[0])).toBe(
-      "Dívida cobrada. Conta a receber de R$ 6.000,00 criada. O estoque da companhia ficou em −20,00 sc: registre a entrada ou a transferência que falta.",
-    );
   });
 
   it("sends the same charge again after a lost answer and says it was already saved", async () => {

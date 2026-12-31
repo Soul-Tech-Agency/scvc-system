@@ -96,19 +96,6 @@ fn maximum(
 
 impl QualityLimit {
     pub fn new(field: &'static str, parts: QualityLimitParts<'_>) -> Result<Self, DomainError> {
-        Self::reading(field, parts, TextRules::required)
-    }
-
-    /// Reads a saved item, also one whose text a newer version wrote.
-    pub fn restore(field: &'static str, parts: QualityLimitParts<'_>) -> Result<Self, DomainError> {
-        Self::reading(field, parts, TextRules::stored_required)
-    }
-
-    fn reading(
-        field: &'static str,
-        parts: QualityLimitParts<'_>,
-        read: fn(&TextRules, &str) -> Result<String, DomainError>,
-    ) -> Result<Self, DomainError> {
         let kind = QualityLimitKind::from_text(parts.kind)
             .ok_or_else(|| invalid(field, "Tipo de item inválido."))?;
         match kind {
@@ -140,7 +127,7 @@ impl QualityLimit {
                         "Um item de texto não tem valor máximo, unidade nem permitido.",
                     ));
                 }
-                let text = read(&text_rules(field), parts.text.unwrap_or_default())?;
+                let text = text_rules(field).required(parts.text.unwrap_or_default())?;
                 Ok(Self::Text { text })
             }
         }

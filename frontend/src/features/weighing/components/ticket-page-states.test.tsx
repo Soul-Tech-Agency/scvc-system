@@ -12,7 +12,6 @@ import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import type { Ticket } from "../api/tickets";
-import { STOCK_STATUSES } from "../lib/labels";
 import {
   TICKET_ID,
   aTicket,
@@ -151,75 +150,6 @@ describe("TicketPage header", () => {
     const remove = await screen.findByRole("menuitem", { name: /Remover/ });
     expect(remove).toHaveAttribute("aria-disabled", "true");
     expect(remove).toHaveTextContent("Desfaça o lançamento antes.");
-  });
-});
-
-describe("TicketPage 'Registrar compra'", () => {
-  async function openMenu() {
-    await screen.findByRole("heading", { level: 1, name: "Ticket 48213" });
-    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    return screen.findByRole("menu");
-  }
-
-  it("leads to the purchase form with the ticket, before the freight", async () => {
-    show(aTicket());
-
-    const menu = await openMenu();
-    expect(within(menu).getByRole("menuitem", { name: "Registrar compra" })).toHaveAttribute(
-      "href",
-      `/comercial/compras/nova?ticket=${TICKET_ID}`,
-    );
-    expect(
-      within(menu)
-        .getAllByRole("menuitem")
-        .map((item) => item.textContent)
-        .slice(1, 3),
-    ).toEqual(["Registrar compra", "Registrar frete"]);
-  });
-
-  it.each(STOCK_STATUSES.filter((status) => status !== "posted"))(
-    "is off, with the reason, while the ticket is '%s'",
-    async (stock_status) => {
-      show(aTicket({ stock_status }));
-
-      const purchase = within(await openMenu()).getByRole("menuitem", { name: /^Registrar compra/ });
-      expect(purchase).toHaveAttribute("aria-disabled", "true");
-      expect(purchase).toHaveTextContent("Disponível quando o ticket estiver no estoque.");
-      expect(purchase).not.toHaveAttribute("href");
-    },
-  );
-
-  it.each<[string, Parameters<typeof aTicket>[0]]>([
-    ["an exit", { direction: "outbound" }],
-    [
-      "the company's own grain",
-      { participants: [aTicketParticipant({ partner_id: null, partner_name: null, own_stock: true })] },
-    ],
-    ["a pesagem avulsa", { third_party: true, stock_status: "skipped" }],
-    ["a seed", { product: aTicketProduct({ product_category: "seed" }) }],
-    [
-      "a product not linked yet",
-      {
-        stock_status: "awaiting_links",
-        product: aTicketProduct({ product_id: null, product_name: null, product_category: null }),
-      },
-    ],
-  ])("is absent on %s", async (_case, ticket) => {
-    show(aTicket(ticket));
-
-    const menu = await openMenu();
-    expect(within(menu).getByRole("menuitem", { name: "Registrar frete" })).toBeInTheDocument();
-    expect(within(menu).queryByRole("menuitem", { name: /^Registrar compra/ })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ["purchase:create", ["Registrar compra"]],
-    ["freight:create", ["Registrar frete"]],
-  ])("follows the permission '%s'", async (permission, items) => {
-    show(aTicket(), { membership: restrictedTo("ticket:read", permission) });
-
-    const menu = await openMenu();
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(items);
   });
 });
 
@@ -362,57 +292,6 @@ describe("TicketPage status block by situation", () => {
     expect(await findStatus("No estoque")).toHaveTextContent("para o estoque da companhia.");
   });
 
-  it("says how much residue the load made, or why it made none", async () => {
-    const residue = {
-      weight_kg: "600.5",
-      product_id: "01960000-0000-7000-8000-0000000000d9",
-      product_name: "Resíduo de Milho",
-      movement_id: "01960000-0000-7000-8000-0000000000f9",
-    };
-    const recorded = show(aTicket({ residue }));
-    const block = await findStatus("No estoque");
-    expect(block).toHaveTextContent("Resíduo gerado: 600,5 kg de Resíduo de Milho");
-    expect(within(block).getByRole("link", { name: "Ver o movimento do resíduo" })).toHaveAttribute(
-      "href",
-      `/estoque/movimentos/${residue.movement_id}`,
-    );
-    recorded.unmount();
-
-    const reader = show(aTicket({ residue }), { membership: restrictedTo("ticket:read") });
-    const withoutLink = await findStatus("No estoque");
-    expect(withoutLink).toHaveTextContent("Resíduo gerado: 600,5 kg de Resíduo de Milho");
-    expect(within(withoutLink).queryByRole("link", { name: "Ver o movimento do resíduo" })).not.toBeInTheDocument();
-    reader.unmount();
-
-    show(aTicket());
-    expect(await findStatus("No estoque")).not.toHaveTextContent("Resíduo");
-  });
-
-  it.each([
-    [
-      "no_residue_product",
-      "Resíduo não lançado: defina o produto do resíduo de Milho na página «Resíduo da limpeza», em Estoque.",
-    ],
-    [
-      "residue_product_unavailable",
-      "Resíduo não lançado: o produto do resíduo de Milho foi removido ou não é medido em quilos. Escolha outro na página «Resíduo da limpeza», em Estoque.",
-    ],
-  ] as const)("says where to fix %s and links the page for who can open it", async (residue_skipped, text) => {
-    const reader = show(aTicket({ residue_skipped }), { membership: restrictedTo("ticket:read", "product:read") });
-    const block = await findStatus("No estoque");
-    expect(block).toHaveTextContent(text);
-    expect(within(block).getByRole("link", { name: "Abrir Resíduo da limpeza" })).toHaveAttribute(
-      "href",
-      "/estoque/residuo-da-limpeza",
-    );
-    reader.unmount();
-
-    show(aTicket({ residue_skipped }), { membership: restrictedTo("ticket:read") });
-    const withoutLink = await findStatus("No estoque");
-    expect(withoutLink).toHaveTextContent(text);
-    expect(within(withoutLink).queryByRole("link", { name: "Abrir Resíduo da limpeza" })).not.toBeInTheDocument();
-  });
-
   it("falls back to the names on the ticket when the linked product or partner was removed", async () => {
     show(
       aTicket({
@@ -468,22 +347,6 @@ describe("TicketPage status block by situation", () => {
   ])("explains a refused reversal with %s", async (code, text) => {
     show(aTicket({ stock_rejection: code }));
     expect(await findStatus("No estoque")).toHaveTextContent(text);
-  });
-
-  it("says which month keeps the undo from working, and who reopens it", async () => {
-    show(aTicket({ stock_rejection: "period_closed", closed_month: "2026-10" }));
-    expect(await findStatus("No estoque")).toHaveTextContent(
-      "O mês 10/2026 está fechado. Um dono precisa reabrir o mês. Depois, tente de novo.",
-    );
-  });
-
-  it("sends who can't post in the stock to someone who can, when the grain is gone", async () => {
-    show(aTicket({ stock_rejection: "insufficient_stock" }), {
-      membership: restrictedTo("ticket:read", "ticket:update"),
-    });
-    const block = await findStatus("No estoque");
-    expect(block).toHaveTextContent("Peça a quem lança no estoque a entrada que faltou; depois tente de novo.");
-    expect(block).not.toHaveTextContent("Registre o que falta");
   });
 
   it("names and links the bill that still has money, only to who reads the bills", async () => {
@@ -642,7 +505,7 @@ describe("TicketPage awaiting links", () => {
     );
   });
 
-  it("says a ticket awaiting links shows in the bell, with or without a responsible", async () => {
+  it("does not name the warning's recipient when the responsible left, and prints no 'Último aviso' without one", async () => {
     show(
       aTicket({
         stock_status: "awaiting_links",
@@ -652,7 +515,8 @@ describe("TicketPage awaiting links", () => {
     );
 
     const block = await findStatus("Aguardando vínculo");
-    expect(block).toHaveTextContent("o ticket aparece no sininho do sistema, para quem pode ver os tickets.");
+    expect(block).toHaveTextContent("geram um aviso por WhatsApp para o responsável da balança.");
+    expect(block).not.toHaveTextContent("Último aviso");
   });
 
   it("asks for the link in words when the member may link only one of the two", async () => {

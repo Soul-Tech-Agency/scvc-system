@@ -227,31 +227,3 @@ async fn a_step_refused_at_the_limit_leaves_its_key_free(pool: PgPool) {
 
     assert_eq!(status, StatusCode::CREATED);
 }
-
-async fn new_of(api: &Api, who: As) -> Value {
-    let (_, notice) = api.call(who, Method::GET, "/tasks/mine/notice", None).await;
-    notice["data"]["new"].clone()
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_task_or_a_change_sent_again_gives_no_second_notice(pool: PgPool) {
-    let api = Api::new(&pool).await;
-    let joao = As::Member(api.joao, &[]);
-    let [(uri, body), _] = api.registers().await;
-    let key = key();
-    let (_, first) = api.send(As::Owner, uri, &key, &body).await;
-    api.send(As::Owner, uri, &key, &body).await;
-    let task = format!("/tasks/{}", first["data"]["id"].as_str().unwrap());
-    let before = new_of(&api, joao).await;
-    api.call(joao, Method::POST, &format!("{task}/seen"), None)
-        .await;
-    api.send(As::Owner, uri, &key, &body).await;
-    for title in ["Limpar a moega 2", "Limpar a moega 3"] {
-        let change = json!({ "title": title, "responsible_ids": [api.joao] });
-        let (status, _) = api.owner(Method::PATCH, &task, Some(change)).await;
-        assert_eq!(status, StatusCode::OK);
-    }
-
-    assert_eq!(before, 1);
-    assert_eq!(new_of(&api, joao).await, 0);
-}

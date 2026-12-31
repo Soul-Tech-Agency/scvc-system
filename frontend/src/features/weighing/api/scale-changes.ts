@@ -55,6 +55,8 @@ export type ScaleRedo = {
   rejected_by?: ScalePerson | null;
 };
 
+export type ScaleRedoCandidate = { ticket_id: string; scale_code: string; difference_kg: string };
+
 export type CorrectionSource = "user" | "scale" | "scale_transport" | "scale_redo";
 
 export type ScaleCorrection = Omit<TicketCorrection, "source" | "changes" | "scale_change_id"> & {
@@ -63,11 +65,15 @@ export type ScaleCorrection = Omit<TicketCorrection, "source" | "changes" | "sca
   scale_change_id?: string | null;
 };
 
-export type ScaleTicket = Omit<Ticket, "corrections" | "scale_change" | "scale_changes" | "scale_redos"> & {
+export type ScaleTicket = Omit<
+  Ticket,
+  "corrections" | "scale_change" | "scale_changes" | "scale_redos" | "scale_redo_candidates"
+> & {
   corrections: readonly ScaleCorrection[];
   scale_change?: ScaleChange | null;
   scale_changes?: readonly ScaleChange[];
   scale_redos?: readonly ScaleRedo[];
+  scale_redo_candidates?: readonly ScaleRedoCandidate[];
 };
 
 export type ScaleRemovalBody = { reason?: string | null; note?: string | null; redo_ticket_id?: string | null };
@@ -125,6 +131,10 @@ export function allRedosOf(ticket: Pick<Ticket, "corrections">): readonly ScaleR
 
 export function redosOf(ticket: Pick<Ticket, "corrections">): readonly ScaleRedo[] {
   return allRedosOf(ticket).filter((redo) => redo.status !== "rejected");
+}
+
+export function candidatesOf(ticket: Pick<Ticket, "corrections">): readonly ScaleRedoCandidate[] {
+  return scaleTicket(ticket).scale_redo_candidates ?? [];
 }
 
 export function correctionsOf(ticket: Pick<Ticket, "corrections">): readonly ScaleCorrection[] {

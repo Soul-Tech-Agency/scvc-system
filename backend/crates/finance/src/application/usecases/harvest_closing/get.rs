@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{ClosingView, Known, mark_outdated, view};
+use super::{ClosingView, Known, view};
 use crate::application::usecases::{Ports, Repositories};
 
 pub struct GetHarvestClosingRequest {
@@ -39,7 +39,7 @@ impl GetHarvestClosingUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("harvest_closing"))?;
-        let mut data = view(
+        let data = view(
             &self.ports,
             actor,
             closing,
@@ -48,12 +48,6 @@ impl GetHarvestClosingUseCase {
                 board_prices: HashMap::new(),
                 scale_codes: None,
             },
-        )
-        .await?;
-        mark_outdated(
-            &self.ports,
-            actor.company_id(),
-            std::slice::from_mut(&mut data),
         )
         .await?;
         Ok(GetHarvestClosingResponse { data })

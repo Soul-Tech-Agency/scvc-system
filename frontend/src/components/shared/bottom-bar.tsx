@@ -8,10 +8,8 @@ import { useFocusBackWhenMenuCloses } from "@/components/shared/use-focus-back";
 import { useShellNavigation } from "@/components/shared/use-shell-navigation";
 import { useSidebar } from "@/components/ui/sidebar";
 import { bottomBarItems } from "@/lib/bottom-bar";
-import { MY_TASKS_HREF, type CompanyKind } from "@/lib/navigation";
+import type { CompanyKind } from "@/lib/navigation";
 import type { Membership } from "@/lib/permissions";
-import { scaleReviewCountLabel } from "@/lib/records/scale-review-summary";
-import { needYouText } from "@/lib/records/task-notice";
 import { useHeightVariable } from "@/lib/use-height-variable";
 import { cn } from "@/lib/utils";
 
@@ -20,8 +18,6 @@ const BAR_TEXTS = {
   more: "Mais",
   holdsCurrentPage: ", contém a página atual",
   toReview: (count: number) => `, ${count} para revisar`,
-  needYou: (count: number) => `, ${needYouText(count)}`,
-  needYouInMyTasks: (count: number) => `, ${needYouText(count)} em Minhas tarefas`,
 };
 
 const DESTINATIONS_WHEN_NARROW = 2;
@@ -31,12 +27,11 @@ const PLACE_CLASSES =
 const ACTIVE_CLASSES =
   "font-semibold before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-sidebar-primary forced-colors:before:bg-[Highlight]";
 
-function Place({ icon: Icon, label, isActive, hasDot, count = 0 }: {
+function Place({ icon: Icon, label, isActive, hasDot }: {
   icon: LucideIcon;
   label: string;
   isActive: boolean;
   hasDot?: boolean;
-  count?: number;
 }) {
   return (
     <>
@@ -48,14 +43,6 @@ function Place({ icon: Icon, label, isActive, hasDot, count = 0 }: {
             data-testid="bottom-bar-review-dot"
             className="absolute top-0 right-2 size-2 rounded-full bg-sidebar-primary forced-colors:bg-[Highlight]"
           />
-        ) : null}
-        {count > 0 ? (
-          <span
-            aria-hidden="true"
-            className="absolute -top-1 left-1/2 ml-1 min-w-4 rounded-full bg-sidebar-primary px-1 text-xs leading-4 font-semibold text-sidebar-primary-foreground tabular-nums forced-colors:border"
-          >
-            {scaleReviewCountLabel(count)}
-          </span>
         ) : null}
       </span>
       <span className="max-w-full wrap-break-word">{label}</span>
@@ -70,9 +57,8 @@ export function BottomBar({ kind, membership }: { kind: CompanyKind; membership:
 
 function PhoneBar({ kind, membership }: { kind: CompanyKind; membership: Membership }) {
   const { openMobile, setOpenMobile } = useSidebar();
-  const { options, activeHref, reviewCount, taskCount, isSettled } = useShellNavigation(kind, membership);
+  const { options, activeHref, reviewCount, isSettled } = useShellNavigation(kind, membership);
   const { destinations, hasMore } = bottomBarItems(kind, membership, options);
-  const taskCountOnMore = destinations.some(({ item }) => item.href === MY_TASKS_HREF) ? 0 : taskCount;
   const more = useRef<HTMLButtonElement>(null);
   const openedHere = useRef(false);
   const reserveHeight = useHeightVariable("--bottom-bar-height");
@@ -92,7 +78,6 @@ function PhoneBar({ kind, membership }: { kind: CompanyKind; membership: Members
       <ul className="flex min-h-14">
         {(isSettled ? destinations : []).map(({ item, label }, index) => {
           const isActive = item.href === activeHref;
-          const count = item.href === MY_TASKS_HREF ? taskCount : 0;
           return (
             <li
               key={item.href}
@@ -107,8 +92,7 @@ function PhoneBar({ kind, membership }: { kind: CompanyKind; membership: Members
                 aria-current={isActive ? "page" : undefined}
                 className={cn(PLACE_CLASSES, isActive && ACTIVE_CLASSES)}
               >
-                <Place icon={item.icon} label={label} isActive={isActive} count={count} />
-                {count > 0 ? <span className="sr-only">{BAR_TEXTS.needYou(count)}</span> : null}
+                <Place icon={item.icon} label={label} isActive={isActive} />
               </Link>
             </li>
           );
@@ -126,10 +110,9 @@ function PhoneBar({ kind, membership }: { kind: CompanyKind; membership: Members
               }}
               className={cn(PLACE_CLASSES, isMoreActive && ACTIVE_CLASSES)}
             >
-              <Place icon={Menu} label={BAR_TEXTS.more} isActive={isMoreActive} hasDot={reviewCount > 0 || taskCountOnMore > 0} />
+              <Place icon={Menu} label={BAR_TEXTS.more} isActive={isMoreActive} hasDot={reviewCount > 0} />
               {isMoreActive ? <span className="sr-only">{BAR_TEXTS.holdsCurrentPage}</span> : null}
               {reviewCount > 0 ? <span className="sr-only">{BAR_TEXTS.toReview(reviewCount)}</span> : null}
-              {taskCountOnMore > 0 ? <span className="sr-only">{BAR_TEXTS.needYouInMyTasks(taskCountOnMore)}</span> : null}
             </button>
           </li>
         ) : null}

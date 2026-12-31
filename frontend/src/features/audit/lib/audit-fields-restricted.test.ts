@@ -10,22 +10,6 @@ describe("restricted values in audit fields", () => {
     expect(fieldDisplay(["holder", 0, "document"], "[restricted]")).toEqual({ type: "restricted" });
   });
 
-  it("tells the ids of the other company's line of a movement from what the reader may not see", () => {
-    for (const key of ["product_id", "owner_id", "harvest_id"]) {
-      expect(fieldDisplay(["lines", 1, key], "[restricted]")).toEqual({ type: "other_company" });
-      expect(fieldDisplay(["lines", 1, key], null)).toEqual({ type: "empty" });
-      expect(fieldDisplay([key], "[restricted]")).toEqual({ type: "restricted" });
-    }
-    expect(fieldDisplay(["lines", 1, "notes"], "[restricted]")).toEqual({ type: "restricted" });
-  });
-
-  it("tells the balance the other company was left with from what the reader may not see", () => {
-    for (const key of ["product_id", "owner_id", "harvest_id", "quantity"]) {
-      expect(fieldDisplay(["negative_balances", 0, key], "[restricted]")).toEqual({ type: "other_company" });
-    }
-    expect(fieldDisplay(["lines", 0, "quantity"], "[restricted]")).toEqual({ type: "restricted" });
-  });
-
   it("shows text that only looks like the marker as it came", () => {
     expect(fieldDisplay(["note"], "[Restricted]")).toEqual({ type: "text", text: "[Restricted]" });
     expect(fieldDisplay(["note"], " [restricted]")).toEqual({ type: "text", text: " [restricted]" });

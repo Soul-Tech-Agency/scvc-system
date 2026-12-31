@@ -482,7 +482,7 @@ impl Contract {
             payment,
             delivery_from: record.delivery_from,
             delivery_until: record.delivery_until,
-            notes: NOTES.stored(record.notes.as_deref())?,
+            notes: NOTES.optional(record.notes.as_deref())?,
             closed_at: record.closed_at,
             shortfall: record.shortfall,
             barter_purchase_ids: record.barter_purchase_ids,

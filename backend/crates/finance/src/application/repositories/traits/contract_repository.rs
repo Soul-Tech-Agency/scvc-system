@@ -6,56 +6,11 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::contract::Contract;
-use crate::enterprise::entities::contract_advance::{ContractAdvance, ContractAdvanceMove};
 use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::value_left::ValueLeft;
-
-/// An advance on a contract, with the day and the account of its entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ContractAdvanceLine {
-    pub advance: ContractAdvance,
-    pub paid_on: NaiveDate,
-    pub account_id: Uuid,
-    pub moves: Vec<AdvanceMoveLine>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AdvanceMoveLine {
-    pub entry: ContractAdvanceMove,
-    /// The bill a deduction was taken off.
-    pub title_id: Option<Uuid>,
-    /// The account the returned money moved in.
-    pub account_id: Option<Uuid>,
-}
-
-impl ContractAdvanceLine {
-    /// What was deducted and what was returned, without what was undone.
-    pub fn moved(&self) -> (i64, i64) {
-        self.moves
-            .iter()
-            .map(|line| &line.entry)
-            .filter(|entry| entry.is_live())
-            .fold((0, 0), |(deducted, returned), entry| {
-                if entry.is_return() {
-                    (deducted, returned + entry.amount)
-                } else {
-                    (deducted + entry.amount, returned)
-                }
-            })
-    }
-
-    /// Zero once it is reversed.
-    pub fn balance(&self) -> i64 {
-        if !self.advance.is_live() {
-            return 0;
-        }
-        let (deducted, returned) = self.moved();
-        self.advance.amount - deducted - returned
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoadWatch {
@@ -189,26 +144,6 @@ pub trait ContractRepository: Send + Sync {
     ) -> Result<Vec<Removal>, RepositoryError>;
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
-
-    /// The advances of these contracts, reversed ones included, oldest money first.
-    async fn advances(
-        &self,
-        company_id: Uuid,
-        contract_ids: &[Uuid],
-    ) -> Result<Vec<ContractAdvanceLine>, RepositoryError>;
-
-    async fn advance(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<ContractAdvanceLine>, RepositoryError>;
-
-    /// Whether this entry is of a live advance or of a live return of one, and if it was linked.
-    async fn advance_of_transaction(
-        &self,
-        company_id: Uuid,
-        transaction_id: Uuid,
-    ) -> Result<Option<bool>, RepositoryError>;
 
     /// The open, not removed sale contracts by quantity of the product and harvest of which the
     /// buyer is a buyer (principal or additional), by `delivery_from`, `created_at`, `id`, at most `limit`.

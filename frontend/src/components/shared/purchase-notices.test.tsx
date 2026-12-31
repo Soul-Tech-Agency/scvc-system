@@ -4,8 +4,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
-import { aListItem } from "@/features/procurement/test/factories";
-import { GATHER_MS, forgetNoticeSounds } from "@/lib/notice-sound";
+import { forgetNoticeSounds } from "@/lib/notice-sound";
 import type { Membership } from "@/lib/permissions";
 import { PENDING_EXPENSES_KEY } from "@/lib/records/pending-expenses";
 import { aCompany } from "@/test/factories";
@@ -45,7 +44,6 @@ describe("the bought orders without an expense in the bell", () => {
   afterEach(() => {
     act(() => void toast.dismiss());
     forgetNoticeSounds();
-    vi.useRealTimers();
   });
 
   it.each([
@@ -63,7 +61,7 @@ describe("the bought orders without an expense in the bell", () => {
       screen.getByRole("link", { name: /^Compras: ?Falta lançar a despesa, 3\. ?3 pedidos comprados$/ }),
     ).toHaveAttribute("href", "/comercial/compras/pedidos?situacao=falta-lancar&periodo=todos");
     expect(queries[0].get("pending_expense")).toBe("true");
-    expect(queries[0].get("per_page")).toBe("100");
+    expect(queries[0].get("per_page")).toBe("1");
   });
 
   it("writes one order in the singular", async () => {
@@ -102,38 +100,6 @@ describe("the bought orders without an expense in the bell", () => {
     await act(() => queryClient.invalidateQueries({ queryKey: PENDING_EXPENSES_KEY }));
 
     expect(await screen.findByText("Falta lançar a despesa.")).toBeInTheDocument();
-  });
-
-  it("tells of one more order where others wait, also when another leaves at the same time, and not of the one that stays", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    let waiting = ["first", "second"];
-    server.use(
-      http.get("/purchase-requests", ({ response }) => {
-        const data = waiting.map((id) => aListItem({ id }));
-        return response(200).json({ data, meta: { page: 1, per_page: 100, total: data.length } });
-      }),
-    );
-    const { queryClient } = renderInCompany(
-      <>
-        <NoticeBell kind="farm" membership={OWNER} />
-        <Toaster customAriaLabel="Notificações" />
-      </>,
-    );
-    await waitFor(() => expect(queryClient.getQueryData(PENDING_EXPENSES_KEY)).toBeDefined());
-    const read = (next: string[]) => {
-      waiting = next;
-      vi.setSystemTime(Date.now() + 60_000);
-      return act(async () => {
-        await queryClient.invalidateQueries({ queryKey: PENDING_EXPENSES_KEY });
-        await new Promise((resolve) => setTimeout(resolve, GATHER_MS + 200));
-      });
-    };
-
-    await read(["second", "first"]);
-    expect(screen.queryByText("Falta lançar a despesa.")).not.toBeInTheDocument();
-
-    await read(["second", "third"]);
-    expect(screen.getAllByText("Falta lançar a despesa.")).toHaveLength(1);
   });
 
   it.each([

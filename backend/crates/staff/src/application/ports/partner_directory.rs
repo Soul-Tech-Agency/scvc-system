@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
-use shared_kernel::value_objects::{PartnerType, Phone};
+use shared_kernel::value_objects::PartnerType;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,7 +19,4 @@ pub trait PartnerDirectory: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, DirectoryPartner>, UseCaseError>;
-
-    /// The main phone of the partner's register; `None` when it has none, or he was removed.
-    async fn phone(&self, company_id: Uuid, id: Uuid) -> Result<Option<Phone>, UseCaseError>;
 }

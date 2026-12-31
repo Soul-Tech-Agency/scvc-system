@@ -7,7 +7,7 @@ use super::{load, not_found, on_draft_conflict, require_manage, template_action}
 use crate::application::repositories::template_repository::TemplateRepository;
 
 pub const NEVER_PUBLISHED: &str =
-    "Este modelo ainda não foi publicado. Para descartá-lo, use Remover modelo.";
+    "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo.";
 
 pub struct DiscardTemplateDraftRequest {
     pub id: Uuid,

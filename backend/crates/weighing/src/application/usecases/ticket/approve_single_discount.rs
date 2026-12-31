@@ -59,10 +59,7 @@ impl ApproveSingleDiscountUseCase {
             .ok_or(UseCaseError::NotFound("ticket"))?;
         let reason = Reason::of_mark(&request.reason)?;
         let before = approval_json(&ticket);
-        let expects_discounts = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket])
-            .await?
-            .expects_discounts(&ticket);
-        ticket.approve_single_discount(user_id, reason, Utc::now(), expects_discounts)?;
+        ticket.approve_single_discount(user_id, reason, Utc::now())?;
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         let action = ActionPerformed::new(
@@ -146,7 +143,7 @@ mod tests {
         ] {
             let world = World::new();
             let ticket = world.import_request(kinds(&world, weights)).await;
-            assert_eq!(ticket.discount_check_waits(false), waits, "{weights:?}");
+            assert_eq!(ticket.single_discount_waits(), waits, "{weights:?}");
         }
         let world = World::new();
         let outbound = world
@@ -155,87 +152,12 @@ mod tests {
                 ..kinds(&world, &[540])
             })
             .await;
-        assert!(!outbound.discount_check_waits(false));
+        assert!(!outbound.single_discount_waits());
         let world = World::new();
         let one = world.import_request(kinds(&world, &[540])).await;
         let world = World::new();
         let two = world.import_request(kinds(&world, &[540, 120])).await;
         assert_eq!(one.stock().status(), two.stock().status());
-    }
-
-    fn without_discount(world: &World) -> RegisterTicketRequest {
-        RegisterTicketRequest {
-            discounts: Vec::new(),
-            ..world.request()
-        }
-    }
-
-    async fn expects(world: &World, ticket: &Ticket) -> bool {
-        TicketLabels::load(&world.sources(), world.company_id, &[ticket])
-            .await
-            .unwrap()
-            .expects_discounts(ticket)
-    }
-
-    #[tokio::test]
-    async fn an_entry_of_soybean_without_discount_waits_is_approved_and_never_blocks_the_stock() {
-        let world = World::new().linked();
-        let ticket = world.import_request(without_discount(&world)).await;
-        assert!(expects(&world, &ticket).await);
-        assert!(ticket.discount_check_waits(true));
-        assert_eq!(
-            ticket.stock().status(),
-            crate::enterprise::value_objects::stock_status::StockStatus::Requested
-        );
-
-        let approved = approve(
-            &world,
-            &member(world.company_id, &["ticket:update"]),
-            ticket.id(),
-            "Grão seco e limpo",
-        )
-        .await
-        .unwrap();
-
-        assert!(!approved.discount_check_waits(true));
-        assert_eq!(approved.stock().status(), ticket.stock().status());
-    }
-
-    #[tokio::test]
-    async fn no_discount_is_no_warning_on_an_exit_another_product_or_out_of_the_stock() {
-        let unlinked = World::new();
-        let ticket = unlinked.import_request(without_discount(&unlinked)).await;
-        assert!(!expects(&unlinked, &ticket).await);
-        assert!(matches!(
-            approve(
-                &unlinked,
-                &owner(unlinked.company_id),
-                ticket.id(),
-                "Sem vínculo"
-            )
-            .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "single_discount_not_waiting",
-                ..
-            }))
-        ));
-
-        let world = World::new().linked();
-        let outbound = world
-            .import_request(RegisterTicketRequest {
-                direction: "outbound".to_string(),
-                ..without_discount(&world)
-            })
-            .await;
-        assert!(!outbound.discount_check_waits(true));
-        let world = World::new().linked();
-        let avulsa = world
-            .import_request(RegisterTicketRequest {
-                third_party: true,
-                ..without_discount(&world)
-            })
-            .await;
-        assert!(!avulsa.discount_check_waits(true));
     }
 
     #[tokio::test]
@@ -249,7 +171,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(!approved.discount_check_waits(false));
+        assert!(!approved.single_discount_waits());
         assert_eq!(approved.stock().status(), ticket.stock().status());
         let stored = world.store.ticket(ticket.id()).unwrap();
         let approval = stored.single_discount_approval().unwrap();
@@ -296,7 +218,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert!(!approved.discount_check_waits(false));
+        assert!(!approved.single_discount_waits());
 
         let other = world.import_request(RegisterTicketRequest {
             external_id: "9002".to_string(),
@@ -313,7 +235,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert!(approved.discount_check_waits(false));
+        assert!(approved.single_discount_waits());
     }
 
     #[tokio::test]
@@ -349,7 +271,7 @@ mod tests {
                 .store
                 .ticket(ticket.id())
                 .unwrap()
-                .discount_check_waits(false)
+                .single_discount_waits()
         );
     }
 }

@@ -152,13 +152,6 @@ async fn figures_of(kit: &Kit, contract_id: Uuid) -> ContractFigures {
 
 /// Buys 300 sc under the contract.
 async fn buy(kit: &Kit, contract_id: Uuid, day: &str) -> Result<(), UseCaseError> {
-    kit.stock.set(
-        kit.company_id,
-        kit.soybean.id,
-        Some(kit.producer),
-        Some(kit.harvest.id),
-        sacks(10_000),
-    );
     RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             &kit.owner(),
@@ -180,6 +173,7 @@ async fn buy(kit: &Kit, contract_id: Uuid, day: &str) -> Result<(), UseCaseError
                 withholding_tax_ids: Some(Vec::new()),
                 withholding_reason: None,
                 installments: None,
+                confirm_negative_balance: true,
             },
         )
         .await

@@ -49,7 +49,7 @@ describe("ScaleCreatePage states", () => {
     expect(name).toHaveAccessibleDescription("Como a balança aparece nas listas e nos tickets.");
     const responsible = await screen.findByRole("combobox", { name: "Responsável" });
     expect(responsible).toHaveAccessibleDescription(
-      "Os avisos de tickets esperando vínculo com o estoque aparecem no sininho do sistema. Para ver, a pessoa precisa poder ver os tickets.",
+      "Recebe o aviso por WhatsApp quando tickets ficam mais de 24 horas esperando vínculo com o estoque. Precisa poder ver os tickets.",
     );
     expect(screen.getByRole("navigation", { name: /breadcrumb|trilha/i })).toHaveTextContent("Balanças");
     expect(screen.queryByText("Para a automação da balança")).not.toBeInTheDocument();

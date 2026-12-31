@@ -275,7 +275,7 @@ describe("PurchaseFormPage", () => {
     server.use(
       http.post("/purchases", ({ response }) =>
         response(422).json(
-          errorBody("purchase_above_balance", "O produtor tem 100,00 sc (6.000 kg) nesta safra. A compra não pode passar disso."),
+          errorBody("insufficient_stock", "O produtor não tem essa quantidade desse grão e dessa safra no armazém."),
         ),
       ),
     );
@@ -285,7 +285,7 @@ describe("PurchaseFormPage", () => {
     await screen.findByText(/^Lousa usada: R\$/);
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
     expect(
-      await screen.findByText("O produtor tem 100,00 sc (6.000 kg) nesta safra. A compra não pode passar disso."),
+      await screen.findByText("O produtor não tem essa quantidade desse grão e dessa safra no armazém."),
     ).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveFocus();
     first.unmount();

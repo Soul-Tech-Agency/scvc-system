@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { createContext, useContext } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -11,18 +10,15 @@ import { notify } from "@/lib/notify";
 
 import { revertWarning } from "../lib/closed-month";
 import { isManualTicket } from "../lib/manual-ticket";
-import { useEntryReversal } from "../api/entry-reversal";
 import { isHeldAtScale } from "../api/scale-removals";
 import { useRemoveTicket, useRevertTicket, useTicketLinks, type Ticket } from "../api/tickets";
 import { EXIT_COVERS_TICKET, coveredTicketOf, type CoveredTicket } from "../lib/do-not-post";
-import { CALCULATING_UNDO, SEE_UNDO_LABEL, partUsedText, undoEntryHref } from "../lib/entry-reversal";
 import { REFRESH_LABEL, ticketHref } from "../lib/labels";
 import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-view";
-import { UNDO_REASON_REQUIRED } from "../schemas/reason-schema";
-import { UndoLinks, undoLabel } from "./undo-links";
+import { UNDO_REASON_REQUIRED, UndoLinks, undoLabel } from "./undo-links";
 
 export const OUTBOUND_FINANCE =
-  "O financeiro cancela a venda ou a retirada que essa saída gerou. O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada também continua, como Estornada. Se uma baixa da conta impedir, o sistema avisa e não desfaz o lançamento: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado.";
+  "O financeiro cancela a venda ou a retirada que essa saída gerou. O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada é removida. Se a conta já tem baixa, o lançamento não é desfeito: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado.";
 export const INBOUND_FINANCE = "A entrada não gera cobrança, então o financeiro não muda.";
 
 const REMOVE_TEXT =
@@ -76,12 +72,8 @@ export function RevertTicketDialog({
   onReverted,
   onCloseAutoFocus,
 }: DialogProps & { onReverted?: (ticket: Ticket) => void }) {
-  const router = useRouter();
   const revert = useRevertTicket();
   const links = useTicketLinks(ticket.id, open);
-  const preview = useEntryReversal(ticket.direction === "inbound" ? ticket.stock_movement_id : null, open);
-  const entry = preview.data?.pages[0];
-  const used = entry?.used ?? false;
   const refresh = () => {
     onOpenChange(false);
     onRefresh();
@@ -103,37 +95,21 @@ export function RevertTicketDialog({
             <span className="mt-3 block">
               {ticket.direction === "outbound" ? OUTBOUND_FINANCE : INBOUND_FINANCE}
             </span>
-            {used ? null : (
-              <span className="mt-3 block">Se o grão já saiu do estoque, o estoque pode recusar.</span>
-            )}
+            <span className="mt-3 block">Se o grão já saiu do estoque, o estoque pode recusar.</span>
             {ticket.closed_month ? <span className="mt-3 block">{revertWarning(ticket.closed_month)}</span> : null}
           </>
         }
-        notice={
-          <>
-            {used ? null : <UndoLinks links={links} />}
-            {used || preview.isFetching ? (
-              <p role="status" className="text-sm font-medium">
-                {entry && used ? partUsedText(entry) : CALCULATING_UNDO}
-              </p>
-            ) : null}
-          </>
-        }
-        reason={used || preview.isFetching ? undefined : { label: "Motivo", required: UNDO_REASON_REQUIRED }}
-        variant={used ? "default" : "destructive"}
-        confirmLabel={used ? SEE_UNDO_LABEL : undoLabel(links)}
+        notice={<UndoLinks links={links} />}
+        reason={{ label: "Motivo", required: UNDO_REASON_REQUIRED }}
+        confirmLabel={undoLabel(links)}
         pendingLabel="Desfazendo…"
-        confirmDisabled={!used && (!links.isSuccess || preview.isFetching)}
+        confirmDisabled={!links.isSuccess}
         blockingCodes={{
           ticket_not_posted: <RefreshButton onClick={refresh} />,
           conflict: <RefreshButton onClick={refresh} />,
           [EXIT_COVERS_TICKET]: <CoveredTicketLink />,
         }}
         onConfirm={async (reason) => {
-          if (used) {
-            router.push(undoEntryHref(ticket.id));
-            return;
-          }
           const next = await revert.mutateAsync({ id: ticket.id, reason });
           notify.success("Desfazendo o lançamento no estoque.");
           onReverted?.(next);

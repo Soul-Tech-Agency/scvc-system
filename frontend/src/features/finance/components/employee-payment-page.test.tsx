@@ -41,16 +41,6 @@ describe("EmployeePaymentPage", () => {
     expect(screen.getByText("A conta a pagar tem baixa. Estorne a baixa antes de cancelar o pagamento.")).toBeInTheDocument();
   });
 
-  it("sends who can't reverse a baixa to who can", async () => {
-    serveEmployeePayment(() => aDailyWage());
-    renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />, { membership: restrictedTo("employee_payment:read") });
-    expect(
-      await screen.findByText(
-        "A conta a pagar tem baixa. Peça a quem pode estornar a baixa antes de cancelar o pagamento.",
-      ),
-    ).toBeInTheDocument();
-  });
-
   it("cancels the payment and reads it again", async () => {
     const success = vi.spyOn(notify, "success");
     let payment = anEmployeePayment();
@@ -93,18 +83,6 @@ describe("EmployeePaymentPage", () => {
     );
     renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />);
     expect(await screen.findByRole("link", { name: "Voltar para pagamentos a funcionários" })).toBeInTheDocument();
-  });
-
-  it("sends who can't register the payment again to who can", async () => {
-    serveEmployeePayment(() => anEmployeePayment());
-    renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />, {
-      membership: restrictedTo("employee_payment:read", "employee_payment:delete"),
-    });
-    expect(
-      await screen.findByText(
-        "Se o valor, o tipo ou o mês estiverem errados, peça a quem pode cancelar e registrar de novo. Só o vencimento pode ser mudado direto na conta a pagar.",
-      ),
-    ).toBeInTheDocument();
   });
 
   it("hides canceling without employee_payment:delete", async () => {

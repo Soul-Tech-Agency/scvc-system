@@ -2,9 +2,8 @@ use std::io::Write;
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use scale_core::answer::PauseCause;
-use scale_core::body::Fingerprint;
 use scale_core::engine::{Overall, Status};
-use scale_core::store::{Activity, Counts, Offer, Store};
+use scale_core::store::{Activity, Counts, Store};
 use scale_core::{ReadPosition, SourceCursor, SourceError};
 use scale_secrets::{MemorySecretStore, Secret, SecretKey, SecretStore};
 use scale_shell::paths::AppPaths;
@@ -291,65 +290,6 @@ fn changing_the_scale_or_the_database_asks_first_and_resets_the_local_state() {
             ..
         }
     ));
-}
-
-#[test]
-fn changing_the_database_says_first_how_many_tickets_left_the_queue_unsent() {
-    let mut store = Store::open_in_memory().unwrap();
-    let secrets = MemorySecretStore::new();
-    saved(&mut store, &secrets);
-    let mut f = form();
-    f.db_name = "Outro".into();
-    let asked = |store: &mut Store| match settings::save(store, &cfg(), &secrets, &f, today()) {
-        Ok(SaveResult::NeedsConfirmation {
-            confirm: Confirm::SourceChange,
-            message,
-            ..
-        }) => message,
-        Ok(SaveResult::Refused { message }) => format!("refused: {message}"),
-        other => panic!("{other:?}"),
-    };
-    let wait = |store: &mut Store, id: &str| {
-        let offer = Offer {
-            brand: "bj",
-            external_id: id,
-            scale_code: id,
-            second_weighing_at: now(),
-            content: &serde_json::json!({}),
-            fingerprint: &Fingerprint::from_hex("aa"),
-            manual: false,
-        };
-        store.offer(&offer, now()).unwrap();
-    };
-    let much_later = now() + chrono::Duration::days(31);
-    assert_eq!(asked(&mut store), "");
-
-    wait(&mut store, "1");
-    assert_eq!(
-        asked(&mut store),
-        format!("refused: {}", settings::QUEUE_NOT_EMPTY)
-    );
-    store.housekeeping(much_later).unwrap();
-    assert_eq!(
-        asked(&mut store),
-        "1 ticket saiu da fila sem ser enviado e ainda está em Com erro. Se você continuar, ele some dessa lista. Para enviar antes, clique em Voltar e use Reenviar."
-    );
-    wait(&mut store, "2");
-    store.housekeeping(much_later).unwrap();
-    assert_eq!(
-        asked(&mut store),
-        "2 tickets saíram da fila sem ser enviados e ainda estão em Com erro. Se você continuar, eles somem dessa lista. Para enviar antes, clique em Voltar e use Reenviar em cada um."
-    );
-
-    f.confirmed_source_change = true;
-    assert!(matches!(
-        settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap(),
-        SaveResult::Saved {
-            source_changed: true,
-            ..
-        }
-    ));
-    assert_eq!(store.unsent().unwrap(), 0);
 }
 
 #[test]
@@ -989,16 +929,7 @@ fn status_view_card_and_texts() {
     assert_eq!(
         v.expiring.as_deref(),
         Some(
-            "1 ticket espera há mais de 20 dias. Se não for enviado até 20/11/2026, ele sai da fila e precisa de Reenviar."
-        )
-    );
-    low.expiring = Some((2, Utc.with_ymd_and_hms(2026, 11, 20, 12, 0, 0).unwrap()));
-    assert_eq!(
-        view::status(&low, true, None, None, zone, now())
-            .expiring
-            .as_deref(),
-        Some(
-            "2 tickets esperam há mais de 20 dias. O mais antigo sai da fila em 20/11/2026 se não for enviado; depois disso, use Reenviar."
+            "1 ticket espera há mais de 60 dias. Se não for enviado até 20/11/2026, ele sai da fila e precisa de Reenviar."
         )
     );
     assert_eq!(

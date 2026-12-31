@@ -251,7 +251,7 @@ test.describe("Editar lançamento (S1)", () => {
     await page.waitForURL(`**/financeiro/lancamentos/${TX_ID}/editar?voltar=*`);
     const description = page.getByRole("textbox", { name: "Descrição" });
     await expect(description).toBeFocused();
-    await expect(page.getByText("Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.")).toBeVisible();
+    await expect(page.getByText("Conta, valor, data e tipo não mudam. Para corrigir, remova o lançamento e lance de novo.")).toBeVisible();
     await expectAccessible(page);
     await description.fill("Energia de outubro");
     await description.press("Enter");

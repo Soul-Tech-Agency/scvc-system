@@ -237,7 +237,7 @@ describe("QA: accessibility of the new sections", () => {
   it("labels the waiver list and the charges table and marks the negative balance with text", async () => {
     setup(NEGATIVE);
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
-    const heading = await screen.findByRole("heading", { name: "Isenção da taxa de secagem e limpeza", level: 2 });
+    const heading = await screen.findByRole("heading", { name: "Isenção da taxa de retirada", level: 2 });
     expect(heading).toHaveAttribute("id", "isencao");
     const section = heading.closest("section") as HTMLElement;
     expect(section.querySelector("dl")).toHaveAttribute("aria-labelledby", "isencao");

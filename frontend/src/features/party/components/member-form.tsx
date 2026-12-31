@@ -37,10 +37,7 @@ import { useSharingLinks } from "@/lib/sharing-links";
 import { SharedAccountUseField } from "@/components/shared/shared-account-use-field";
 import {
   ACCOUNTANT_PERMISSIONS,
-  BANK_STATEMENT_PERMISSIONS,
   FISCAL_OWNER_GRANTED,
-  LINKED_TICKET_UNDO_PERMISSION,
-  MANUAL_TICKET_APPROVE_PERMISSION,
   MANUAL_TICKET_PERMISSION,
   PAYROLL_GUIDE_PERMISSION,
   SHARED_ACCOUNT_USE,
@@ -75,7 +72,7 @@ export const READ_ONLY_TEXT = "Você pode ver estes dados, mas não pode alterá
 export const OWNER_ONLY_TEXT = "Só um dono pode tornar alguém dono.";
 export const ACCOUNTANT_LABEL = "Contador";
 export const ACCOUNTANT_HELP =
-  "Marca o que o contador precisa para configurar os impostos: regras fiscais, perfis fiscais de cliente e dados fiscais dos produtos, além de ver os produtos e o perfil fiscal. Não desmarca nada, e você pode mudar depois.";
+  "Marca o que o contador precisa para configurar os impostos: regras fiscais, perfis fiscais de cliente, dados fiscais dos produtos e ver o perfil fiscal. Não desmarca nada, e você pode mudar depois.";
 export const ACCOUNTANT_ANNOUNCEMENT = "Permissões do contador marcadas.";
 export const OWNERS_HAVE_ALL = "Donos têm todas as permissões.";
 const CONTACT_HELP =
@@ -173,16 +170,9 @@ function MemberForm({ member }: { member: Member | null }) {
       ? SHAREHOLDER_PERMISSIONS.filter((permission) => permissionCatalog.includes(permission.code))
       : [];
   const hasSharedAccount = Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE));
-  const ownerGrantedPermissions = [
-    ...shareholderPermissions,
-    ...[
-      ...BANK_STATEMENT_PERMISSIONS,
-      MANUAL_TICKET_PERMISSION,
-      MANUAL_TICKET_APPROVE_PERMISSION,
-      LINKED_TICKET_UNDO_PERMISSION,
-      PAYROLL_GUIDE_PERMISSION,
-    ].filter((permission) => permissionCatalog?.includes(permission.code)),
-  ];
+  const ownerOnlyPermissions = [MANUAL_TICKET_PERMISSION, PAYROLL_GUIDE_PERMISSION].filter(
+    (permission) => isOwner && permissionCatalog?.includes(permission.code),
+  );
   const canOfferAccountant =
     isOwner && ACCOUNTANT_PERMISSIONS.every((code) => permissionCatalog?.includes(code));
   const accountantHelpId = useId();
@@ -364,7 +354,7 @@ function MemberForm({ member }: { member: Member | null }) {
                 grantable={grantable}
                 error={fieldState.error?.message}
                 footer={
-                  hasSharedAccount || ownerGrantedPermissions.length > 0 ? (
+                  hasSharedAccount || shareholderPermissions.length > 0 || ownerOnlyPermissions.length > 0 ? (
                     <>
                       {hasSharedAccount ? (
                         <SharedAccountUseField
@@ -380,7 +370,7 @@ function MemberForm({ member }: { member: Member | null }) {
                           }
                         />
                       ) : null}
-                      {ownerGrantedPermissions.map((permission) => (
+                      {[...shareholderPermissions, ...ownerOnlyPermissions].map((permission) => (
                         <OwnerGrantedField
                           key={permission.code}
                           permission={permission}

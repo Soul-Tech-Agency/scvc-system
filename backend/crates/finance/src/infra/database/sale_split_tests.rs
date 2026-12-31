@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, Caller, DomainError, PageRequest, RepositoryError, UseCaseError};
@@ -14,9 +13,8 @@ use crate::application::repositories::traits::sale_repository::SaleFilter;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::undo_sale;
-use crate::application::usecases::fixtures::{Kit, date, moment, sacks, unique_name};
-use crate::application::usecases::payment_load::PaidLoad;
-use crate::application::usecases::reversal::{asked_by, retire_undone};
+use crate::application::usecases::fixtures::{Kit, date, moment, sacks};
+use crate::application::usecases::reversal::asked_by;
 use crate::application::usecases::sale::reallocation::LineRequest;
 use crate::application::usecases::sale::set_allocations::{
     SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
@@ -111,10 +109,6 @@ impl Pg {
     }
 
     async fn sale(&self, quantity: i64) -> Sale {
-        self.sale_at(quantity, moment("2026-03-20T15:00:00Z")).await
-    }
-
-    async fn sale_at(&self, quantity: i64, occurred_at: DateTime<Utc>) -> Sale {
         let sale = Sale::new(SaleDraft {
             company_id: self.kit.company_id,
             movement_id: Uuid::now_v7(),
@@ -123,7 +117,7 @@ impl Pg {
             buyer_id: Some(self.kit.buyer),
             product_id: self.kit.soybean.id,
             quantity,
-            occurred_at,
+            occurred_at: moment("2026-03-20T15:00:00Z"),
             harvest_id: Some(self.kit.harvest.id),
         })
         .unwrap();
@@ -443,7 +437,7 @@ async fn the_unallocated_filter_runs_in_sql_and_leaves_canceled_and_producer_sal
 }
 
 async fn pay(pg: &Pg, title: &Title, amounts: &[i64]) -> Vec<Settlement> {
-    let account = pg.kit.account(&unique_name("Caixa"), 0);
+    let account = pg.kit.account(&format!("Caixa {}", amounts.len()), 0);
     pg.save(account.id(), |changes| {
         changes.accounts.push(Stored::New(account.clone()))
     })
@@ -476,21 +470,8 @@ async fn pay(pg: &Pg, title: &Title, amounts: &[i64]) -> Vec<Settlement> {
 }
 
 async fn reverse_payment(pg: &Pg, payment: &Settlement) {
-    try_reverse_payment(pg, payment).await.unwrap();
-}
-
-async fn try_reverse_payment(pg: &Pg, payment: &Settlement) -> Result<(), UseCaseError> {
-    reverse_payment_of(pg, payment, None).await
-}
-
-async fn reverse_payment_of(
-    pg: &Pg,
-    payment: &Settlement,
-    load: Option<Uuid>,
-) -> Result<(), UseCaseError> {
     RemoveSettlementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
         .stating_correction(Some(false))
-        .of_load(load)
         .handle(
             &pg.owner,
             RemoveSettlementRequest {
@@ -499,7 +480,7 @@ async fn reverse_payment_of(
             },
         )
         .await
-        .map(|_| ())
+        .unwrap();
 }
 
 /// Whether each bill is "Estornada", and what it still has open.
@@ -553,202 +534,6 @@ async fn only_the_last_payment_of_an_undone_part_retires_its_bill_and_no_other(p
     assert_eq!(bills(&pg, &[&part, &rest]).await, [(true, 0), (true, 0)]);
 }
 
-/// A sale split 60/40 between two contracts with a broker, 100 cents and 50 cents a sack.
-struct Brokered {
-    contracts: [Contract; 2],
-    sale: Sale,
-    parts: [Title; 2],
-    broker_bills: [Title; 2],
-}
-
-async fn brokered_split(pg: &Pg) -> Brokered {
-    let mut contracts = Vec::new();
-    let mut brokerages = Vec::new();
-    for per_sack in [100, 50] {
-        let contract = pg.contract(Pricing::Fixed(12_000)).await;
-        let brokerage = Brokerage::new(
-            pg.kit.company_id,
-            contract.id(),
-            BrokerageTerms {
-                broker_id: pg.kit.broker,
-                rate: CommissionRate::PerSack(per_sack),
-                due_on: Some(date("2026-06-30")),
-                on_net: false,
-            },
-        );
-        pg.save(brokerage.id(), |changes| {
-            changes.brokerages.push(Stored::New(brokerage.clone()))
-        })
-        .await;
-        contracts.push(contract);
-        brokerages.push(brokerage.id());
-    }
-    let sale = pg.sale(sacks(100)).await;
-    let saved = pg
-        .split(
-            &sale,
-            &[(&contracts[0], sacks(60)), (&contracts[1], sacks(40))],
-        )
-        .await;
-    let mut parts = Vec::new();
-    let mut broker_bills = Vec::new();
-    for (contract, brokerage) in contracts.iter().zip(brokerages) {
-        let share = saved.allocation_of(contract.id()).unwrap().id();
-        parts.push(
-            pg.receivable(TitleOrigin::SaleAllocation(share))
-                .await
-                .unwrap(),
-        );
-        broker_bills.push(
-            pg.receivable(TitleOrigin::Brokerage(brokerage))
-                .await
-                .unwrap(),
-        );
-    }
-    Brokered {
-        contracts: contracts.try_into().unwrap(),
-        sale: saved,
-        parts: parts.try_into().unwrap(),
-        broker_bills: broker_bills.try_into().unwrap(),
-    }
-}
-
-async fn commission_statuses(pool: &PgPool) -> Vec<(String, i64)> {
-    sqlx::query_as(
-        "SELECT status, value FROM finance.commissions
-         WHERE origin = 'sale_allocation' ORDER BY value DESC",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap()
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_part_whose_last_payment_is_reversed_leaves_only_its_contract_with_its_commission(
-    pool: PgPool,
-) {
-    let pg = Pg::new(&pool).await;
-    let split = brokered_split(&pg).await;
-    let first = pay(&pg, &split.parts[0], &[1_000, 2_000]).await;
-    pay(&pg, &split.parts[1], &[3_000]).await;
-    assert_eq!(
-        reverse_ticket(&pg, split.sale.clone()).await.status(),
-        CommercialStatus::Reverted
-    );
-
-    reverse_payment(&pg, &first[0]).await;
-    assert_eq!(pg.delivered(&split.contracts[0]).await, sacks(60));
-    reverse_payment(&pg, &first[1]).await;
-
-    assert_eq!(pg.delivered(&split.contracts[0]).await, 0);
-    assert_eq!(pg.delivered(&split.contracts[1]).await, sacks(40));
-    let sale = pg.find_sale(split.sale.id()).await;
-    assert_eq!(sale.status(), CommercialStatus::Reverted);
-    assert_eq!(sale.allocations().active().len(), 1);
-    assert_eq!(sale.unallocated_quantity(), 0);
-    assert_eq!(
-        commission_statuses(&pool).await,
-        [
-            ("reversed".to_string(), 6_000),
-            ("earned".to_string(), 2_000)
-        ]
-    );
-    assert!(rows(&pool, "broker_debit_proposals").await.is_empty());
-    let [gone, kept] = &split.broker_bills;
-    assert_eq!(pg.receivable(gone.origin()).await, None);
-    assert_eq!(
-        pg.receivable(kept.origin()).await.unwrap().amount(),
-        kept.amount()
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_paid_commission_of_a_released_part_is_only_proposed_as_the_brokers_debit(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    let split = brokered_split(&pg).await;
-    let received = pay(&pg, &split.parts[0], &[1_000]).await;
-    pay(&pg, &split.broker_bills[0], &[6_000]).await;
-    reverse_ticket(&pg, split.sale.clone()).await;
-    let titles = rows(&pool, "titles").await.len();
-
-    reverse_payment(&pg, &received[0]).await;
-
-    let proposed: Vec<(Uuid, i64)> =
-        sqlx::query_as("SELECT broker_id, amount FROM finance.broker_debit_proposals")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-    assert_eq!(proposed, [(pg.kit.broker, 6_000)]);
-    assert_eq!(rows(&pool, "titles").await.len(), titles);
-    let kept = pg.receivable(split.broker_bills[0].origin()).await.unwrap();
-    assert_eq!((kept.amount(), kept.settled()), (6_000, 6_000));
-    assert_eq!(pg.delivered(&split.contracts[0]).await, 0);
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_brokers_payment_undone_after_the_part_takes_his_bill_with_it(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    let split = brokered_split(&pg).await;
-    let received = pay(&pg, &split.parts[0], &[1_000]).await;
-    let paid = pay(&pg, &split.broker_bills[0], &[2_000, 4_000]).await;
-    reverse_ticket(&pg, split.sale.clone()).await;
-    reverse_payment(&pg, &received[0]).await;
-    let origin = split.broker_bills[0].origin();
-
-    reverse_payment(&pg, &paid[1]).await;
-    let kept = pg.receivable(origin).await.unwrap();
-    assert_eq!((kept.amount(), kept.settled()), (2_000, 2_000));
-    reverse_payment(&pg, &paid[0]).await;
-
-    assert_eq!(pg.receivable(origin).await, None);
-}
-
-#[sqlx::test(migrations = false)]
-async fn two_people_reversing_the_payments_of_two_parts_at_once_release_both(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    let split = brokered_split(&pg).await;
-    let first = pay(&pg, &split.parts[0], &[1_000]).await;
-    let second = pay(&pg, &split.parts[1], &[2_000]).await;
-    reverse_ticket(&pg, split.sale.clone()).await;
-
-    let (one, other) = tokio::join!(
-        try_reverse_payment(&pg, &first[0]),
-        try_reverse_payment(&pg, &second[0])
-    );
-    assert!(one.is_ok() || other.is_ok(), "{one:?} {other:?}");
-    for (outcome, payment) in [(one, &first[0]), (other, &second[0])] {
-        if let Err(error) = outcome {
-            assert!(
-                matches!(
-                    error,
-                    UseCaseError::Repository(RepositoryError::Conflict(_))
-                ),
-                "{error:?}"
-            );
-            reverse_payment(&pg, payment).await;
-        }
-    }
-
-    for contract in &split.contracts {
-        assert_eq!(pg.delivered(contract).await, 0);
-    }
-    assert_eq!(
-        commission_statuses(&pool).await,
-        [
-            ("reversed".to_string(), 6_000),
-            ("reversed".to_string(), 2_000)
-        ]
-    );
-    assert_eq!(rows(&pool, "commission_reversals").await.len(), 2);
-    assert!(
-        pg.find_sale(split.sale.id())
-            .await
-            .allocations()
-            .active()
-            .is_empty()
-    );
-}
-
 #[sqlx::test(migrations = false)]
 async fn an_undo_that_read_a_payment_reversed_since_is_refused_and_retires_the_bill_when_it_runs_again(
     pool: PgPool,
@@ -785,195 +570,6 @@ async fn an_undo_that_read_a_payment_reversed_since_is_refused_and_retires_the_b
     let undone = reverse_ticket(&pg, saved).await;
     assert_eq!(undone.status(), CommercialStatus::Canceled);
     assert_eq!(bills(&pg, &[&bill]).await, [(true, 0)]);
-}
-
-/// Two whole loads of 100 sacks priced by one fixation, 1,200,000 cents each in its bill.
-async fn fixation_loads(pg: &Pg) -> (Contract, [Sale; 2], Title) {
-    let contract = pg.contract(Pricing::ToBeFixed).await;
-    let fixation = pg.fixation(&contract, 200, 12_000).await;
-    let mut sales = Vec::new();
-    for _ in 0..2 {
-        let sale = pg.sale(sacks(100)).await;
-        sales.push(pg.split(&sale, &[(&contract, sacks(100))]).await);
-    }
-    let bill = pg
-        .receivable(TitleOrigin::Fixation(fixation.id()))
-        .await
-        .unwrap();
-    assert_eq!(bill.amount(), 2_400_000);
-    (contract, sales.try_into().unwrap(), bill)
-}
-
-#[sqlx::test(migrations = false)]
-async fn two_people_reversing_two_payments_of_one_fixation_take_its_undone_load_out_once(
-    pool: PgPool,
-) {
-    let pg = Pg::new(&pool).await;
-    let (_, [standing, load], bill) = fixation_loads(&pg).await;
-    let payments = pay(&pg, &bill, &[800_000, 700_000]).await;
-    let undone = reverse_ticket(&pg, load).await;
-    assert_eq!(undone.status(), CommercialStatus::Reverted);
-    assert!(matches!(
-        try_reverse_payment(&pg, &payments[0]).await,
-        Err(UseCaseError::Domain(DomainError::Invalid {
-            field: "load_sale_id",
-            ..
-        }))
-    ));
-
-    let named = Some(undone.id());
-    let (one, other) = tokio::join!(
-        reverse_payment_of(&pg, &payments[0], named),
-        reverse_payment_of(&pg, &payments[1], named)
-    );
-
-    assert!(one.is_ok() != other.is_ok(), "{one:?} {other:?}");
-    let late = if one.is_ok() {
-        &payments[1]
-    } else {
-        &payments[0]
-    };
-    assert_eq!(
-        pg.find_sale(undone.id()).await.status(),
-        CommercialStatus::Canceled
-    );
-    reverse_payment(&pg, late).await;
-    assert_eq!(bills(&pg, &[&bill]).await, [(false, 1_200_000)]);
-    assert_eq!(
-        pg.find_sale(standing.id()).await.status(),
-        CommercialStatus::Priced
-    );
-}
-
-/// One undone load priced by two fixations, half each, with a payment on both bills.
-async fn load_of_two_fixations(pg: &Pg) -> (Sale, [Title; 2], [Settlement; 2]) {
-    let contract = pg.contract(Pricing::ToBeFixed).await;
-    let mut fixations = Vec::new();
-    for price in [12_000, 13_000] {
-        fixations.push(pg.fixation(&contract, 50, price).await);
-    }
-    let sale = pg.sale(sacks(100)).await;
-    let load = pg.split(&sale, &[(&contract, sacks(100))]).await;
-    let mut bills = Vec::new();
-    let mut payments = Vec::new();
-    for fixation in &fixations {
-        let origin = TitleOrigin::Fixation(fixation.id());
-        let bill = pg.receivable(origin).await.unwrap();
-        payments.extend(pay(pg, &bill, &[100_000]).await);
-        bills.push(bill);
-    }
-    assert_eq!([bills[0].amount(), bills[1].amount()], [600_000, 650_000]);
-    let undone = reverse_ticket(pg, load).await;
-    assert_eq!(undone.status(), CommercialStatus::Reverted);
-    (
-        undone,
-        bills.try_into().unwrap(),
-        payments.try_into().unwrap(),
-    )
-}
-
-#[sqlx::test(migrations = false)]
-async fn two_people_reversing_the_payments_of_two_fixations_of_one_load_take_it_out(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    let (load, [first, second], payments) = load_of_two_fixations(&pg).await;
-
-    let (one, other) = tokio::join!(
-        try_reverse_payment(&pg, &payments[0]),
-        try_reverse_payment(&pg, &payments[1])
-    );
-
-    assert!(one.is_ok() || other.is_ok(), "{one:?} {other:?}");
-    for (outcome, payment) in [(one, &payments[0]), (other, &payments[1])] {
-        if let Err(error) = outcome {
-            assert!(
-                matches!(
-                    error,
-                    UseCaseError::Repository(RepositoryError::Conflict(_))
-                ),
-                "{error:?}"
-            );
-            reverse_payment(&pg, payment).await;
-        }
-    }
-    assert_eq!(
-        pg.find_sale(load.id()).await.status(),
-        CommercialStatus::Canceled
-    );
-    assert_eq!(
-        bills(&pg, &[&first, &second]).await,
-        [(false, 0), (false, 0)]
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_reversal_that_read_the_loads_other_bill_still_paid_is_refused(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    let (load, [first, second], [paid_first, paid_second]) = load_of_two_fixations(&pg).await;
-    let mut stale = Changes::audited(ActionPerformed::new(
-        &Caller::system(None),
-        "finance.test",
-        "test",
-        second.id(),
-    ));
-    let mut bill = pg.receivable(second.origin()).await.unwrap();
-    bill.unsettle(1, paid_second.amount()).unwrap();
-    stale.titles.push(Stored::Changed(bill));
-    retire_undone(
-        &pg.repositories,
-        &pg.owner,
-        PaidLoad::Named(None),
-        &mut stale,
-    )
-    .await
-    .unwrap();
-    let written: Vec<Uuid> = stale.titles.iter().map(|one| one.entity().id()).collect();
-    assert_eq!(written, [second.id(), first.id()]);
-
-    reverse_payment(&pg, &paid_first).await;
-    let late = pg.repositories.unit_of_work.commit(stale).await;
-
-    assert!(
-        matches!(late, Err(RepositoryError::Conflict(_))),
-        "{late:?}"
-    );
-    reverse_payment(&pg, &paid_second).await;
-    assert_eq!(
-        pg.find_sale(load.id()).await.status(),
-        CommercialStatus::Canceled
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn an_undo_that_read_a_fixations_payment_reversed_since_is_refused(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    let (_, [_, load], bill) = fixation_loads(&pg).await;
-    let payment = pay(&pg, &bill, &[1_500_000]).await;
-    let mut changes = Changes::audited(ActionPerformed::new(
-        &Caller::system(None),
-        "finance.test",
-        "test",
-        load.id(),
-    ));
-    undo_sale(
-        &pg.repositories,
-        &pg.owner,
-        load.clone(),
-        asked_by(&pg.owner, ReversalReason::TicketReversed),
-        &mut changes,
-    )
-    .await
-    .unwrap();
-
-    reverse_payment(&pg, &payment[0]).await;
-    let late = pg.repositories.unit_of_work.commit(changes).await;
-
-    assert!(
-        matches!(late, Err(RepositoryError::Conflict(_))),
-        "{late:?}"
-    );
-    let undone = reverse_ticket(&pg, load).await;
-    assert_eq!(undone.status(), CommercialStatus::Canceled);
-    assert_eq!(bills(&pg, &[&bill]).await, [(false, 1_200_000)]);
 }
 
 async fn reverse_ticket(pg: &Pg, sale: Sale) -> Sale {
@@ -1514,27 +1110,6 @@ async fn a_legacy_whole_sale_keeps_its_rows_on_the_same_list_and_is_undone_throu
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_legacy_whole_sale_loses_its_commission_with_its_last_payment(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    let (_, saved) = legacy_whole_sale(&pg).await;
-    let bill = pg.receivable(TitleOrigin::Sale(saved.id())).await.unwrap();
-    let payment = pay(&pg, &bill, &[5_000]).await;
-    let loaded = pg.find_sale(saved.id()).await;
-    let undone = reverse_ticket(&pg, loaded).await;
-    assert_eq!(undone.status(), CommercialStatus::Reverted);
-
-    reverse_payment(&pg, &payment[0]).await;
-
-    assert_eq!(bills(&pg, &[&bill]).await, [(true, 0)]);
-    let statuses: Vec<String> =
-        sqlx::query_scalar("SELECT status FROM finance.commissions WHERE origin = 'sale'")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-    assert_eq!(statuses, ["reversed"]);
-}
-
-#[sqlx::test(migrations = false)]
 async fn the_unallocated_filter_and_the_split_never_cross_companies(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let contract = pg.contract(Pricing::Fixed(12_000)).await;
@@ -2017,7 +1592,7 @@ async fn brokers_after_a_swap(pg: &Pg, paid: bool) -> (Uuid, Uuid) {
     .await;
 
     assert_eq!(rows(&pg.pool, "commissions").await, commission);
-    let next = pg.sale_at(sacks(50), Utc::now()).await;
+    let next = pg.sale(sacks(50)).await;
     pg.split(&next, &[(&contract, sacks(50))]).await;
     assert_eq!(
         commissions_of_sales(&pg.pool).await.len(),
@@ -2039,87 +1614,6 @@ async fn brokers_after_a_swap(pg: &Pg, paid: bool) -> (Uuid, Uuid) {
         brokers.push(broker);
     }
     (brokers[0], brokers[1])
-}
-
-#[sqlx::test(migrations = false)]
-async fn what_was_passed_on_and_the_late_load_after_it_are_the_new_brokers(pool: PgPool) {
-    use crate::application::usecases::brokerage::{
-        self, BrokerageInput, BrokeragePatch, Leftover, write_books,
-    };
-    use crate::enterprise::value_objects::broker_leftover::BrokerLeftover;
-
-    let pg = Pg::new(&pool).await;
-    let (contract, _) = legacy_whole_sale(&pg).await;
-    let brokerages = async || {
-        pg.repositories
-            .brokerages
-            .of_contract(pg.kit.company_id, contract.id())
-            .await
-            .unwrap()
-    };
-    let old = brokerages().await.remove(0);
-    let mut payable = pg
-        .receivable(TitleOrigin::Brokerage(old.id()))
-        .await
-        .unwrap();
-    payable.settle(1, 400).unwrap();
-    pg.save(payable.id(), |changes| {
-        changes.titles.push(Stored::Changed(payable.clone()))
-    })
-    .await;
-    let stored = pg
-        .repositories
-        .contracts
-        .find(pg.kit.company_id, contract.id())
-        .await
-        .unwrap()
-        .unwrap();
-
-    let books = brokerage::change_brokerage(
-        &pg.repositories,
-        &pg.kit.ports,
-        &pg.owner,
-        &stored,
-        &BrokeragePatch::Set(BrokerageInput {
-            broker_id: Some(pg.kit.producer),
-            ..BrokerageInput::default()
-        }),
-        Some(Leftover {
-            keeps: 400,
-            passes: Some(600),
-        }),
-    )
-    .await
-    .unwrap();
-    pg.save(contract.id(), |changes| write_books(&books, changes))
-        .await;
-    let late = pg.sale(sacks(50)).await;
-    pg.split(&late, &[(&contract, sacks(50))]).await;
-
-    let after = brokerages().await;
-    let leftovers: Vec<Option<BrokerLeftover>> = after.iter().map(Brokerage::leftover).collect();
-    assert_eq!(leftovers, [Some(BrokerLeftover::Passed), None]);
-    let earned: Vec<(Uuid, String, i64)> = sqlx::query_as(
-        "SELECT b.broker_id, c.origin, c.value FROM finance.commissions c
-         JOIN finance.brokerages b ON b.id = c.brokerage_id
-         WHERE c.status = 'earned' ORDER BY c.value",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert_eq!(
-        earned,
-        [
-            (pg.kit.broker, "sale".to_string(), 400),
-            (pg.kit.producer, "sale_allocation".to_string(), 500),
-            (pg.kit.producer, "fixed".to_string(), 600),
-        ]
-    );
-    let bill = pg
-        .receivable(TitleOrigin::Brokerage(after[1].id()))
-        .await
-        .unwrap();
-    assert_eq!(bill.amount(), 1_100);
 }
 
 #[sqlx::test(migrations = false)]

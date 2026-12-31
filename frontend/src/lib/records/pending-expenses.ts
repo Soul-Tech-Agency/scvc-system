@@ -6,7 +6,7 @@ import { isUnauthenticated } from "@/lib/query-client";
 
 export const PENDING_EXPENSES_REFRESH_MS = 60_000;
 
-const PENDING_EXPENSES = { pending_expense: true, per_page: 100 };
+const PENDING_EXPENSES = { pending_expense: true, per_page: 1 };
 
 export const PENDING_EXPENSES_KEY = ["procurement", "purchase-requests", "list", PENDING_EXPENSES] as const;
 

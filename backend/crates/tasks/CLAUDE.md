@@ -15,7 +15,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | File | What it covers | Read it when |
 |---|---|---|
 | `docs/areas-and-sectors.md` | `Area` and `Sector` (caretakers, what to look at, how often), usecases, routes, errors, tables | areas or sectors, or who looks after a sector |
-| `docs/tasks.md` | `Task`, its number, status changes, situation and days late, the month's summary, Minhas tarefas, the notice of new and due tasks, the responsible's own tasks, a task's steps, files, comments and timeline, usecases, routes, errors, tables | anything about tasks |
+| `docs/tasks.md` | `Task`, its number, status changes, situation and days late, the month's summary, Minhas tarefas, the responsible's own tasks, a task's steps, files, comments and timeline, usecases, routes, errors, tables | anything about tasks |
 | `docs/observations.md` | `Observation` and its situation, a finding that opens a task, the sector's score, falta visitar, usecases, routes, errors, tables | recording or reading observations, the score, or what is still to visit |
 | `docs/attachments.md` | Photos and videos on an observation: `Attachment`, sending, viewing, previews, removal, routes, errors, tables | photos and videos |
 | `docs/routines.md` | `Routine`, its recurrence and checklist, `RoutineRun`, how runs are made, Hoje, usecases, routes, errors, tables | routines and their runs |
@@ -78,4 +78,4 @@ routine:create routine:read   routine:update  routine:delete
 ## Pending (do not implement until defined)
 
 1. **Employees without access as responsibles:** ~~not now~~ **decided 2026-11-07 (#77, user "todas a" Q-1..Q-5):** current employees without login may be responsibles of tasks and routines and sector caretakers. Rules: spec `docs/product/features/tasks-employees.md` (AC-1 to AC-15); design: ADR 0021 (accepted, build/arch-tasks-employees 3ce5fec3, with Deltas 1 to 3: DBA conditions C1–C4 and the QA Security E2 conditions are binding). Implement per ADR 0021 slices (slice 1, tasks, is built; slice 2: sector caretakers and the finding default are built per Erratum 2; routines are not built yet). "Quem pediu" and observation authors stay members.
-2. **Messages to a responsible** (outside the system; inside it, see The notice in `docs/tasks.md`) when a task is given to him or becomes overdue: decided "not now"; revisit after a month of use.
+2. **Messages to a responsible** when a task is given to him or becomes overdue: decided "not now"; revisit after a month of use.

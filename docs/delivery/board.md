@@ -206,7 +206,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #129 S2-A1 finance: close the company month (writers of month_closes; activates the R9 locks) | backend-dev (top tier) | next finance slice after S1-C2 and S1-E (user 2026-12-19) | — | backend-qa, CR, DBA, QA [Security] |
 | ADR 0045 Revisions 6 and 7 (S1-A alignment; S1-B contract answers, fragment 0.3.0) | Architect | merged PR #26 and PR #28 | — | R7.6 screen specs merged PR #29; frontend follow-up: transfer link via counterpart_account_id, singular suggestion, reopened Fechar, balance data:null toast; texts proposed |
 | #129 S1-K kernel period_lock, events, refused list | backend-dev (Integration) | APPROVED 37de1998 (incl. `account_name` on AccountPeriodReopened) | agent/s1k129 | S1 integration |
-| #145 company negative grain | — | held: S1 releases only with the closing (S2/S5). Q-8..Q-15 (negco) answered by the user on 2026-12-19, Q-16 settled on 2026-12-20 (`decisions.md`): the choice per product at the closing is to build | agent/s1-negco, s2-negco, fe-negco-*, mcp-negco | build the choice |
+| #145 company negative grain | — | held: S1 releases only with the closing (S2/S5), which waits on Q-8..Q-14 (negco) | agent/s1-negco, s2-negco, fe-negco-*, mcp-negco | user answers |
 | Follow-up (Fast, docs) | — | real-backend e2e must run with `--workers=1` and a pause (auth limiter 20/min per IP); note in docs/ops/server-setup.md | — | with the next docs PR |
 | Housekeeping | — | 383 worktrees under scvc-system.wt; remove the integrated ones (`agent rm`) | — | DevOps, after this wave |
 | #129 S1-N reopen notice (notification) | backend-dev | APPROVED c76fb1c9 (texts proposed, WhatsApp template needs Meta approval) | agent/s1n129 | S1 integration |

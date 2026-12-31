@@ -216,7 +216,7 @@ describe("a split sale's page", () => {
     current = { ...current, allocations: split.allocations.map((part) => ({ ...part, title_has_settlements: true })) };
     const second = renderPage(<SalePage id={SALE_ID} />);
     expect(
-      await screen.findByText("Uma parte desta venda já tem recebimento. Estorne as baixas para mudar essa parte."),
+      await screen.findByText("Uma parte desta venda já tem recebimento e só muda depois de você estornar as baixas."),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Dividir entre contratos" }).length).toBeGreaterThan(1);
     second.unmount();
@@ -231,29 +231,6 @@ describe("a split sale's page", () => {
       "href",
       `/financeiro/contas-a-receber/${TITLE_ID}`,
     );
-  });
-
-  it("sends who can't reverse a baixa to who can", async () => {
-    let current: Sale = {
-      ...split,
-      status: "priced",
-      allocations: split.allocations.map((part) => ({ ...part, title_has_settlements: true })),
-    };
-    serveSale(() => current);
-    const membership = restrictedTo("sale:read", "contract:read");
-    const partly = renderPage(<SalePage id={SALE_ID} />, { membership });
-    expect(
-      await screen.findByText(
-        "Uma parte desta venda já tem recebimento. Peça a quem pode estornar as baixas para mudar essa parte.",
-      ),
-    ).toBeInTheDocument();
-    partly.unmount();
-
-    current = { ...current, unallocated_quantity: 0 };
-    renderPage(<SalePage id={SALE_ID} />, { membership });
-    expect(
-      await screen.findByText("Esta venda já tem recebimento. Peça a quem pode estornar as baixas para mudar a divisão."),
-    ).toBeInTheDocument();
   });
 
   it("does not promise a free change to a sale with a note, or when the notes can not be read", async () => {

@@ -84,7 +84,7 @@ describe("AC-24: stale insufficient_stock refusal of a partner ticket, any produ
     await userEvent.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("status")).toHaveTextContent(
-      "O estoque recusou este ticket antes: o saldo do parceiro não podia ficar negativo (regra antiga).",
+      "O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.",
     );
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

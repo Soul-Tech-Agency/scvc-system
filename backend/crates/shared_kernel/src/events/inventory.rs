@@ -115,10 +115,6 @@ pub struct MovementRegistered {
     pub reverses_transfer_purpose: Option<TransferPurpose>,
     #[serde(default)]
     pub actor_user_id: Option<Uuid>,
-    /// Grams of a partner's exit that his balance covered; the rest is grain he has to buy.
-    /// `None` (another movement, or an event written before the field) means the whole quantity.
-    #[serde(default)]
-    pub covered_quantity: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,7 +224,6 @@ mod tests {
             residue_of_ticket_id: Some(Uuid::now_v7()),
             reverses_transfer_purpose: Some(TransferPurpose::DebtWaived),
             actor_user_id: Some(Uuid::now_v7()),
-            covered_quantity: Some(24_000_000),
         }
     }
 
@@ -249,7 +244,6 @@ mod tests {
             "residue_of_ticket_id",
             "reverses_transfer_purpose",
             "actor_user_id",
-            "covered_quantity",
         ] {
             object.remove(field);
         }
@@ -263,22 +257,6 @@ mod tests {
         assert_eq!(event.residue_of_ticket_id, None);
         assert_eq!(event.reverses_transfer_purpose, None);
         assert_eq!(event.actor_user_id, None);
-        assert_eq!(event.covered_quantity, None);
-    }
-
-    #[test]
-    fn a_reader_that_does_not_know_the_covered_quantity_still_reads_the_event() {
-        #[derive(Deserialize)]
-        struct Before {
-            movement_id: Uuid,
-            changes: Vec<BalanceChange>,
-        }
-        let event = movement_registered();
-
-        let read: Before = serde_json::from_value(serde_json::to_value(&event).unwrap()).unwrap();
-
-        assert_eq!(read.movement_id, event.movement_id);
-        assert_eq!(read.changes, event.changes);
     }
 
     #[test]
@@ -414,7 +392,6 @@ mod tests {
             residue_of_ticket_id: None,
             reverses_transfer_purpose: None,
             actor_user_id: None,
-            covered_quantity: None,
             movement_id: id(),
             company_id,
             product_id: id(),

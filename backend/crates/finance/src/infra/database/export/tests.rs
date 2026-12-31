@@ -1571,7 +1571,7 @@ async fn quality(pool: &PgPool, s: &Ids) {
 }
 
 async fn brokerages(pool: &PgPool, s: &Ids) {
-    for (id, kind, value, due_on, ended_at, created_at, leftover) in [
+    for (id, kind, value, due_on, ended_at, created_at) in [
         (
             s.brokerage,
             "per_sack",
@@ -1579,7 +1579,6 @@ async fn brokerages(pool: &PgPool, s: &Ids) {
             Some("2026-06-30"),
             None,
             "2026-03-06T12:30:00Z",
-            None,
         ),
         (
             s.ended_brokerage,
@@ -1588,7 +1587,6 @@ async fn brokerages(pool: &PgPool, s: &Ids) {
             None,
             Some("2026-03-06T12:30:00Z"),
             "2026-03-06T12:10:00Z",
-            Some("passed"),
         ),
     ] {
         exec(
@@ -1596,8 +1594,8 @@ async fn brokerages(pool: &PgPool, s: &Ids) {
             sqlx::query(
                 "INSERT INTO finance.brokerages
                    (id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on,
-                    ended_at, created_at, leftover)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                    ended_at, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
             )
             .bind(id)
             .bind(s.company)
@@ -1607,8 +1605,7 @@ async fn brokerages(pool: &PgPool, s: &Ids) {
             .bind(value)
             .bind(due_on.map(day))
             .bind(ended_at.map(at))
-            .bind(at(created_at))
-            .bind(leftover),
+            .bind(at(created_at)),
         )
         .await;
     }
@@ -1796,7 +1793,7 @@ const ACCOUNTS_HEADER: &str = "Id;Nome;Tipo;Código do banco;Agência;Número da
                                Data do saldo inicial;Criada em;Removida em;Restaurada em";
 const TRANSACTIONS_HEADER: &str = "Id;Id da conta;Sentido;Valor;Data;Descrição;Origem;\
                                    Id da origem;Id da categoria;Id do plantio;Criado em;\
-                                   Removido em;Pagamento para outra companhia;Motivo do estorno";
+                                   Removido em;Pagamento para outra companhia";
 const CATEGORIES_HEADER: &str = "Id;Nome;Tipo;Categoria do sistema;Criada em;Removida em";
 const TITLES_HEADER: &str = "Id;Tipo;Id do parceiro;Descrição;Id da categoria;Origem;\
                              Id da origem;Id do plantio;Id do pedido de compra;\
@@ -1817,9 +1814,6 @@ const CARD_LABELS_HEADER: &str = "Id;Nome;Criado em;Removido em";
 const CARD_LABEL_USES_HEADER: &str = "Id da compensação;Id do cartão de outra pessoa";
 const REIMBURSEMENTS_HEADER: &str =
     "Id;Id do título;Número da parcela;Id do parceiro a reembolsar;Pago em;Criado em;Desfeito em";
-const CREDIT_MOVES_HEADER: &str = "Id;Id do crédito;Id da baixa que virou crédito;Tipo;Id da compensação;Id do lançamento;Ids dos comprovantes da devolução;Valor;Data;Criado por;Criado em;Desfeito por;Desfeito em;Motivo de desfazer";
-const CONTRACT_ADVANCES_HEADER: &str = "Id;Id do contrato;Id do lançamento;Lançamento já existente;Valor;Data;Observação;Criado por;Criado em;Estornado por;Estornado em;Motivo do estorno";
-const ADVANCE_MOVES_HEADER: &str = "Id;Id do adiantamento;Tipo;Id da compensação;Id do lançamento;Valor;Data;Criado por;Criado em;Estornado por;Estornado em;Motivo do estorno";
 const REFUNDS_HEADER: &str =
     "Id;Reembolso de;Id da origem;Id do lançamento do cartão;Data;Valor;Criado em;Estornado em";
 const INTERCOMPANY_REFUNDS_HEADER: &str = "Id;Id do pagamento;Lado;Outra companhia;Data;Valor;Valor abatido da dívida;Id do reembolso da despesa;Id do lançamento do cartão;Id da compensação;Id da conta gerada;Criado em;Estornado em";
@@ -1860,7 +1854,7 @@ const WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produtor
                                   Ligada ao contrato de sócio por;\
                                   Isenta pelo contrato de serviço;\
                                   Quantidade isenta (kg);Quantidade cobrada (kg);\
-                                  Isenção da taxa;Quantidade coberta pelo saldo (kg)";
+                                  Isenção da taxa";
 const SERVICE_CONTRACTS_HEADER: &str = "Id;Número;Id do cliente;Id do produto;Id da safra;\
                                         Quantidade estimada (kg);Base de cobrança;Pagamento;\
                                         Dias de prazo;Vencimento;Período de;Período até;\
@@ -1920,8 +1914,7 @@ const PURCHASE_WITHHOLDINGS_HEADER: &str =
     "Id da compra;Id do imposto;Nome do imposto;Percentual;Valor retido;Situação";
 const MONTHLY_WITHHOLDINGS_HEADER: &str = "Id;Id do imposto;Mês;Id do favorecido;Vencimento";
 const BROKERAGES_HEADER: &str = "Id;Id do contrato;Id do corretor;Tipo de comissão;Comissão;\
-                                 Data de pagamento;Encerrada em;Criada em;Percentual sobre;\
-                                 O que faltava pagar";
+                                 Data de pagamento;Encerrada em;Criada em;Percentual sobre";
 const COMMISSIONS_HEADER: &str = "Id;Id da corretagem;Origem;Id da origem;Ganha em;\
                                   Tipo de comissão;Comissão;Valor;Situação;Estornada em;\
                                   Motivo do estorno";
@@ -1978,7 +1971,7 @@ const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fecha
 const MONTH_MARKS_HEADER: &str =
     "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
 
-fn headers() -> [(&'static str, &'static str); 79] {
+fn headers() -> [(&'static str, &'static str); 76] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2144,18 +2137,6 @@ fn headers() -> [(&'static str, &'static str); 79] {
         ),
         ("financeiro/contas_a_reembolsar.csv", REIMBURSEMENTS_HEADER),
         (
-            "financeiro/movimentos_dos_creditos_de_clientes.csv",
-            CREDIT_MOVES_HEADER,
-        ),
-        (
-            "financeiro/adiantamentos_dos_contratos.csv",
-            CONTRACT_ADVANCES_HEADER,
-        ),
-        (
-            "financeiro/movimentos_dos_adiantamentos.csv",
-            ADVANCE_MOVES_HEADER,
-        ),
-        (
             "financeiro/anexos_dos_contratos.csv",
             CONTRACT_ATTACHMENTS_HEADER,
         ),
@@ -2195,7 +2176,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 79] = [
+    let rows: [Vec<String>; 76] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2215,32 +2196,32 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};{};Saída;250,00;02/03/2026;\"Conta de luz; \"\"março\"\"\";Manual;;{};{};\
-                 02/03/2026 09:00;;;",
+                 02/03/2026 09:00;;",
                 s.light, s.bank, s.energy, s.planting
             ),
             format!(
                 "{};{};Saída;100,00;03/03/2026;Transferência entre contas;Transferência;{};;;\
-                 03/03/2026 09:00;;;",
+                 03/03/2026 09:00;;",
                 s.transfer_out, s.bank, s.transfer
             ),
             format!(
                 "{};{};Entrada;100,00;03/03/2026;Transferência entre contas;Transferência;{};;;\
-                 03/03/2026 09:00;;;",
+                 03/03/2026 09:00;;",
                 s.transfer_in, s.cash, s.transfer
             ),
             format!(
                 "{};{};Entrada;50,00;04/03/2026;Depósito;Manual;;{};;04/03/2026 09:00;\
-                 04/03/2026 09:30;;",
+                 04/03/2026 09:30;",
                 s.deposit, s.bank, s.old_income
             ),
             format!(
                 "{};{};Saída;40005,00;05/04/2026;Compra de grão em 05/03/2026;Baixa;{};;;\
-                 05/04/2026 10:00;;;",
+                 05/04/2026 10:00;;",
                 s.settled, s.bank, s.paid
             ),
             format!(
                 "{};{};Saída;1000,00;06/04/2026;Compra de grão em 05/03/2026;Baixa;{};;;\
-                 06/04/2026 10:00;07/04/2026 09:00;;",
+                 06/04/2026 10:00;07/04/2026 09:00;",
                 s.undone, s.bank, s.reversed
             ),
         ],
@@ -2383,7 +2364,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         Vec::new(),
         vec![
             format!(
-                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};;0;3000;Sócio;",
+                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};;0;3000;Sócio",
                 s.charged,
                 s.withdrawal_movement,
                 s.withdrawal_ticket,
@@ -2394,7 +2375,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.partner_member
             ),
             format!(
-                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;;0;240;;240",
+                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;;0;240;",
                 s.uncharged, s.other_withdrawal_movement, s.producer, s.soy
             ),
         ],
@@ -2471,12 +2452,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         )],
         vec![
             format!(
-                "{};{};{};Por saca;0,10;30/06/2026;;06/03/2026 09:30;;",
+                "{};{};{};Por saca;0,10;30/06/2026;;06/03/2026 09:30;",
                 s.brokerage, s.sale_contract, s.broker
             ),
             format!(
-                "{};{};{};Percentual;0,5;;06/03/2026 09:30;06/03/2026 09:10;Valor bruto;\
-                 Passado ao novo corretor",
+                "{};{};{};Percentual;0,5;;06/03/2026 09:30;06/03/2026 09:10;Valor bruto",
                 s.ended_brokerage, s.sale_contract, s.broker
             ),
         ],
@@ -2578,9 +2558,6 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             s.partner_member,
             s.partner_member
         )],
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -3043,11 +3020,6 @@ fn a_settlement_is_typed_by_its_offset_purpose() {
             "credit_use",
             "Crédito do cliente usado",
             "Crédito do cliente usado",
-        ),
-        (
-            "contract_advance",
-            "Adiantamento de contrato",
-            "Adiantamento de contrato",
         ),
     ] {
         assert_eq!(typed("offset", Some(purpose), "receivable"), receivable);

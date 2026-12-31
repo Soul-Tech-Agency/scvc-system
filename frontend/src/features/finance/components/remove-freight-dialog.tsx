@@ -8,7 +8,6 @@ import { useRemoveFreight, type Freight } from "../api/freights";
 import { REMOVED_CARRIER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { titleHref } from "../lib/paths";
-import { useSettlementAdvice } from "../lib/settlement-advice";
 import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_FREIGHT_TEXTS = {
@@ -24,10 +23,9 @@ export function removeFreightTitle(freight: Pick<Freight, "carrier_name">): stri
 
 function SettledHint({ titleId }: { titleId: string | null }) {
   const canSeeTitles = useCan("title:read");
-  const advice = useSettlementAdvice();
   return (
     <>
-      <span className="block">{advice(REMOVE_FREIGHT_TEXTS.settledHint)}</span>
+      <span className="block">{REMOVE_FREIGHT_TEXTS.settledHint}</span>
       {canSeeTitles && titleId ? (
         <TextLink href={titleHref(titleId, "payable")} className="mt-1 inline-block">
           Ver a conta a pagar

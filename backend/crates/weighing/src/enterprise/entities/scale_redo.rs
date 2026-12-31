@@ -15,6 +15,32 @@ pub fn redo_not_open() -> DomainError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedoCandidate {
+    pub ticket_id: Uuid,
+    pub scale_code: String,
+    pub final_weight_grams: i64,
+    pub matched_on: Vec<RedoMatch>,
+}
+
+/// One candidate is only suggested, even with the same code or plate: a person links the two
+/// (user, 2026-12-29).
+pub fn suggest_redo(
+    old_ticket_id: Uuid,
+    candidates: &[RedoCandidate],
+    at: DateTime<Utc>,
+) -> Option<ScaleRedo> {
+    let [candidate] = candidates else {
+        return None;
+    };
+    Some(ScaleRedo::new(
+        old_ticket_id,
+        candidate.ticket_id,
+        candidate.matched_on.clone(),
+        at,
+    ))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScaleRedo {
     id: Uuid,
     old_ticket_id: Uuid,
@@ -38,23 +64,35 @@ pub struct ScaleRedoRecord {
 }
 
 impl ScaleRedo {
+    fn new(
+        old_ticket_id: Uuid,
+        new_ticket_id: Uuid,
+        matched_on: Vec<RedoMatch>,
+        at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            old_ticket_id,
+            new_ticket_id,
+            status: RedoStatus::Suggested,
+            matched_on,
+            suggested_at: moment(at),
+            resolved_at: None,
+            resolved_by_user_id: None,
+        }
+    }
+
     pub fn manual(
         old_ticket_id: Uuid,
         new_ticket_id: Uuid,
         user_id: Uuid,
         at: DateTime<Utc>,
     ) -> Self {
-        let at = moment(at);
-        Self {
-            id: Uuid::now_v7(),
-            old_ticket_id,
-            new_ticket_id,
-            status: RedoStatus::Confirmed,
-            matched_on: vec![RedoMatch::Manual],
-            suggested_at: at,
-            resolved_at: Some(at),
-            resolved_by_user_id: Some(user_id),
-        }
+        let mut redo = Self::new(old_ticket_id, new_ticket_id, vec![RedoMatch::Manual], at);
+        redo.status = RedoStatus::Confirmed;
+        redo.resolved_at = Some(redo.suggested_at);
+        redo.resolved_by_user_id = Some(user_id);
+        redo
     }
 
     pub fn restore(record: ScaleRedoRecord) -> Result<Self, DomainError> {
@@ -140,20 +178,45 @@ impl ScaleRedo {
 mod tests {
     use super::*;
 
+    fn candidate(matched_on: Vec<RedoMatch>) -> RedoCandidate {
+        RedoCandidate {
+            ticket_id: Uuid::now_v7(),
+            scale_code: "1201".to_string(),
+            final_weight_grams: 30_000_000,
+            matched_on,
+        }
+    }
+
     #[test]
-    fn a_person_confirms_or_rejects_a_pair_suggested_before_and_a_rejected_one_stays_rejected() {
+    fn one_candidate_is_only_suggested_even_with_the_same_code_or_plate() {
+        let old = Uuid::now_v7();
+        for matched in [
+            RedoMatch::ScaleCode,
+            RedoMatch::TractorPlate,
+            RedoMatch::FirstWeighingAt,
+        ] {
+            let candidate = candidate(vec![matched]);
+
+            let redo = suggest_redo(old, std::slice::from_ref(&candidate), Utc::now()).unwrap();
+
+            assert_eq!(redo.status(), RedoStatus::Suggested);
+            assert_eq!(redo.old_ticket_id(), old);
+            assert_eq!(redo.new_ticket_id(), candidate.ticket_id);
+            assert!(redo.resolved_at().is_none());
+        }
+    }
+
+    #[test]
+    fn several_candidates_or_none_suggest_nothing() {
+        let strong = candidate(vec![RedoMatch::ScaleCode]);
+        assert!(suggest_redo(Uuid::now_v7(), &[strong.clone(), strong], Utc::now()).is_none());
+        assert!(suggest_redo(Uuid::now_v7(), &[], Utc::now()).is_none());
+    }
+
+    #[test]
+    fn a_person_confirms_or_rejects_a_pair_and_a_rejected_pair_stays_rejected() {
         let user = Uuid::now_v7();
-        let mut redo = ScaleRedo::restore(ScaleRedoRecord {
-            id: Uuid::now_v7(),
-            old_ticket_id: Uuid::now_v7(),
-            new_ticket_id: Uuid::now_v7(),
-            status: RedoStatus::Suggested,
-            matched_on: vec![RedoMatch::ScaleCode],
-            suggested_at: Utc::now(),
-            resolved_at: None,
-            resolved_by_user_id: None,
-        })
-        .unwrap();
+        let mut redo = suggest_redo(Uuid::now_v7(), &[candidate(Vec::new())], Utc::now()).unwrap();
 
         assert!(redo.confirm(user, Utc::now()));
         assert_eq!(redo.status(), RedoStatus::Confirmed);

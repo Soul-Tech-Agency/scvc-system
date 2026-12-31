@@ -63,7 +63,7 @@ export const WAIVER_SECTION_ID = "isencao";
 export const CHARGES_SECTION_ID = "cobrancas";
 
 export const WAIVER_TEXTS = {
-  title: "Isenção da taxa de secagem e limpeza",
+  title: "Isenção da taxa de retirada",
   measured: "Sacas medidas",
   measuredHelp: "Peso final dos tickets vinculados, depois dos descontos.",
   waived: "Sacas retiradas isentas",

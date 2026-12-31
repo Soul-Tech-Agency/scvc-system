@@ -55,12 +55,13 @@ export function isNotEmployee(error: unknown): boolean {
   return isNotFound(error) || (isApiError(error) && error.code === "not_an_employee");
 }
 
-function NotLinked() {
+function NotLinkedYet() {
+  const company = useActiveCompany()?.company.name ?? "";
   return (
     <EmptyState
       icon={Link2Off}
-      title="Sua conta não está ligada a um cadastro ativo nesta companhia"
-      description="Fale com seu gestor."
+      title="Falta ligar sua conta ao ponto"
+      description={`Você já está na companhia ${company}. Peça ao seu gestor para ligar sua conta ao seu cadastro de funcionário.`}
       action={
         <Button asChild variant="outline">
           <Link href={MY_TASKS_HREF}>Ver minhas tarefas</Link>
@@ -327,7 +328,7 @@ export function EmployeeHome() {
         <NotAdmittedYet error={employee.error} />
       ) : isNotEmployee(employee.error) ? (
         withoutPermission ? (
-          <NotLinked />
+          <NotLinkedYet />
         ) : (
           <NotEmployee />
         )

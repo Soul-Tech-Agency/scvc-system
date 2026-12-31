@@ -35,7 +35,7 @@ import { openPeriodControl } from "../lib/open-period";
 
 export const DEFAULT_COMMERCIAL_PERIOD = "30d";
 
-export type CommercialRecord = "purchase" | "sale" | "withdrawal" | "farm_withdrawal";
+export type CommercialRecord = "purchase" | "sale" | "withdrawal";
 
 export type CommercialChip = "contrato" | "ticket" | "movimento";
 
@@ -119,14 +119,6 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
       { value: "canceled", label: "Não cobradas" },
       { value: "reverted", label: "Desfeitas" },
     ],
-  },
-  farm_withdrawal: {
-    partnerKey: "produtor",
-    partnerLabel: "Produtor",
-    partnerAll: "Todos os produtores",
-    chips: ["movimento"],
-    shareholder: false,
-    statuses: [{ value: "canceled", label: "Canceladas" }],
   },
 };
 

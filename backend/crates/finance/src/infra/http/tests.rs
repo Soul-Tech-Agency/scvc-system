@@ -60,7 +60,6 @@ struct Api {
     stock: Arc<FakeStockDirectory>,
     tickets: Arc<FakeTicketDirectory>,
     members: Arc<FakeMemberDirectory>,
-    owners: Arc<FakeOwnerDirectory>,
     plantings: Arc<FakePlantingDirectory>,
     purchase_requests: Arc<FakePurchaseRequestDirectory>,
     events: Vec<Arc<dyn shared_kernel::events::EventSubscriber>>,
@@ -156,7 +155,6 @@ async fn api(pool: &PgPool) -> Api {
     ));
     let stock = Arc::new(FakeStockDirectory::default());
     let members = Arc::new(FakeMemberDirectory::default());
-    let owners = Arc::new(FakeOwnerDirectory::default());
     let plantings = Arc::new(FakePlantingDirectory::default());
     let purchase_requests = Arc::new(FakePurchaseRequestDirectory::default());
     let storage = Arc::new(InMemoryFileStorage::default());
@@ -221,7 +219,6 @@ async fn api(pool: &PgPool) -> Api {
             plantings.clone(),
             purchase_requests.clone(),
             storage.clone(),
-            owners.clone(),
         ),
         events: subscribers(
             pool.clone(),
@@ -253,7 +250,6 @@ async fn api(pool: &PgPool) -> Api {
         stock,
         tickets,
         members,
-        owners,
         plantings,
         purchase_requests,
     }
@@ -374,7 +370,6 @@ impl Api {
             residue_of_ticket_id: None,
             reverses_transfer_purpose: None,
             actor_user_id: None,
-            covered_quantity: None,
             movement_id: Uuid::now_v7(),
             company_id: self.company_id,
             product_id: self.soybean,
@@ -551,97 +546,6 @@ async fn accounts_transactions_and_transfers_keep_the_balance(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_reversed_entry_stays_in_the_statement_with_its_reason_and_counts_as_zero(pool: PgPool) {
-    let api = api(&pool).await;
-    let cash = api
-        .created(
-            "/accounts",
-            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 1_000, "opening_on": "2026-01-01" }),
-        )
-        .await;
-    let energy = api.category("Energia").await;
-    let spend = async |amount: i64| {
-        api.created(
-            "/transactions",
-            json!({ "account_id": cash["id"], "direction": "out", "amount": amount, "occurred_on": "2026-03-10", "description": "Luz", "category_id": energy }),
-        )
-        .await
-    };
-    let first = spend(100).await;
-    let second = spend(200).await;
-    spend(400).await;
-    let uri = |entry: &Value| format!("/transactions/{}", id(entry));
-
-    for (reason, refused) in [
-        (
-            json!({ "reason": "engano" }),
-            StatusCode::UNPROCESSABLE_ENTITY,
-        ),
-        (
-            json!({ "motivo": "Lancei duas vezes." }),
-            StatusCode::BAD_REQUEST,
-        ),
-    ] {
-        let (status, body) = api.owner(Method::DELETE, &uri(&first), Some(reason)).await;
-        assert_eq!(status, refused, "{body}");
-    }
-    api.ok(
-        Method::DELETE,
-        &uri(&first),
-        Some(json!({ "reason": "Lancei duas vezes." })),
-    )
-    .await;
-    api.ok(Method::DELETE, &uri(&second), None).await;
-
-    let live = api.ok(Method::GET, "/transactions", None).await;
-    assert_eq!(live["meta"]["total"], 1);
-    let every = "/transactions?include_reversed=true";
-    let all = api.ok(Method::GET, every, None).await;
-    let rows: Vec<(i64, i64, bool, Option<&str>)> = all["data"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| {
-            (
-                entry["amount"].as_i64().unwrap(),
-                entry["balance_after"].as_i64().unwrap(),
-                entry["deleted_at"].is_string(),
-                entry["reversal_reason"].as_str(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            (400, 600, false, None),
-            (200, 1_000, true, None),
-            (100, 1_000, true, Some("Lancei duas vezes.")),
-        ]
-    );
-    let (_, clerk) = api
-        .call(Some(&["transaction:read"]), Method::GET, every, None)
-        .await;
-    assert_eq!(clerk["meta"]["total"], 3);
-    assert!(clerk["data"][2].get("reversal_reason").is_none(), "{clerk}");
-    let accounts = api.ok(Method::GET, "/accounts", None).await;
-    assert_eq!(accounts["data"][0]["balance"], 600);
-    let report = api
-        .ok(
-            Method::GET,
-            "/finance/reports/categories?from=2026-03-01&to=2026-03-31",
-            None,
-        )
-        .await;
-    let line = report["data"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|line| line["category_name"] == "Energia")
-        .unwrap();
-    assert_eq!(line["done"], 400);
-}
-
-#[sqlx::test(migrations = false)]
 async fn money_inputs_take_up_to_one_hundred_billion_reais(pool: PgPool) {
     let api = api(&pool).await;
     let cap: i64 = 10_000_000_000_000;
@@ -768,26 +672,6 @@ async fn a_title_is_settled_listed_with_totals_and_its_estorno_reopens_it(pool: 
     let removed = api.ok(Method::GET, "/transactions", None).await;
     assert_eq!(reopened["data"]["status"], "open");
     assert_eq!(removed["meta"]["total"], 0);
-    assert!(detail["data"].get("reversed_payments").is_none());
-    let shown = &reopened["data"]["reversed_payments"][0];
-    assert_eq!(shown["id"], settlement["id"]);
-    assert_eq!(shown["account_name"], "Caixa");
-    assert_eq!(shown["net"], 5_100);
-    assert_eq!(shown["settled_on"], "2026-04-12");
-    assert_eq!(shown["reason"], "Lançada em duplicidade.");
-    assert_eq!(shown["no_money_moved"], false);
-    let (_, clerk) = api
-        .call(
-            Some(&["title:read"]),
-            Method::GET,
-            &format!("/titles/{}", id(&title)),
-            None,
-        )
-        .await;
-    assert!(
-        clerk["data"]["reversed_payments"][0]["reason"].is_null(),
-        "{clerk}"
-    );
     let gone = api
         .ok(Method::DELETE, &format!("/titles/{}", id(&title)), None)
         .await;
@@ -1315,90 +1199,6 @@ async fn reopening_a_contract_keeps_its_unpaid_charge_as_reversed_and_a_new_clos
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_purchase_above_a_fixed_price_contract_answers_its_two_prices(pool: PgPool) {
-    let api = api(&pool).await;
-    api.stock.set(
-        api.company_id,
-        api.soybean,
-        Some(api.producer),
-        Some(api.harvest),
-        800 * SACK,
-    );
-    let contract = api
-        .contract(
-            "purchase",
-            300,
-            json!({ "pricing": "fixed", "price_per_sack": 11_000, "payment_modality": "on_delivery" }),
-        )
-        .await;
-    let body = |sacks: i64, price: Value, above: Value| {
-        json!({
-            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-            "quantity": sacks * SACK, "purchased_on": "2026-03-10", "price_per_sack": price,
-            "contract": { "contract_id": contract["id"] }, "confirm_over_contract": true,
-            "over_contract_quantity": above
-        })
-    };
-
-    let one_price = api
-        .created("/purchases", body(100, Value::Null, Value::Null))
-        .await;
-    for (above, status, code, now) in [
-        (
-            Value::Null,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "invalid",
-            Value::Null,
-        ),
-        (
-            json!(90 * SACK),
-            StatusCode::CONFLICT,
-            "over_contract_changed",
-            json!(100 * SACK),
-        ),
-    ] {
-        let (answered, refused) = api
-            .owner(
-                Method::POST,
-                "/purchases",
-                Some(body(300, json!(12_000), above)),
-            )
-            .await;
-        assert_eq!(answered, status, "{refused}");
-        assert_eq!(refused["error"]["code"], code);
-        assert_eq!(refused["error"]["field"], "over_contract_quantity");
-        assert_eq!(refused["error"]["over_contract"][0]["excess"], now);
-    }
-    let split = api
-        .created("/purchases", body(300, json!(12_000), json!(100 * SACK)))
-        .await;
-    let uri = format!("/purchases/{}", id(&split));
-    let read = api.ok(Method::GET, &uri, None).await;
-    let (_, without_contracts) = api
-        .call(Some(&["purchase:read"]), Method::GET, &uri, None)
-        .await;
-
-    assert!(one_price.get("over_contract").is_none());
-    assert_eq!(
-        without_contracts["data"]["over_contract"],
-        json!({
-            "contract_price_per_sack": 11_000, "quantity": null, "price_per_sack": 12_000,
-            "value": null
-        })
-    );
-    assert_eq!(
-        split["over_contract"],
-        json!({
-            "contract_price_per_sack": 11_000, "quantity": 100 * SACK, "price_per_sack": 12_000,
-            "value": 1_200_000
-        })
-    );
-    assert_eq!(split["value"], 2_200_000 + 1_200_000);
-    assert_eq!(read["data"]["over_contract"], split["over_contract"]);
-    assert_eq!(read["data"]["title_amount"], 3_400_000);
-}
-
-#[sqlx::test(migrations = false)]
 async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: PgPool) {
     let api = api(&pool).await;
     api.stock.set(
@@ -1479,7 +1279,7 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
             Some(json!({
                 "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
                 "quantity": 900 * SACK, "purchased_on": "2026-03-10",
-                "contract": { "contract_id": contract["id"] }, "confirm_over_contract": true
+                "contract": { "contract_id": contract["id"] }
             })),
         )
         .await;
@@ -1515,7 +1315,10 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
     );
     assert_eq!(
         (too_much, too_much_code.as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, "purchase_above_balance")
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "negative_balance_unconfirmed"
+        )
     );
     assert_eq!(earlier["items"][0]["price_per_sack"], 13_000);
     assert!(
@@ -1648,7 +1451,9 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_purchase_above_what_the_producer_has_is_refused_confirmed_or_not(pool: PgPool) {
+async fn a_purchase_below_the_balance_needs_the_confirmation_and_answers_the_negative_balance(
+    pool: PgPool,
+) {
     let api = api(&pool).await;
     api.stock.set(
         api.company_id,
@@ -1662,47 +1467,67 @@ async fn a_purchase_above_what_the_producer_has_is_refused_confirmed_or_not(pool
         json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_000 }),
     )
     .await;
-    let body = |sacks: i64, confirm: bool| {
-        json!({
+    let body = |confirm: Option<bool>| {
+        let mut body = json!({
             "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-            "quantity": sacks * SACK, "purchased_on": "2026-03-10", "spot_price": {},
-            "confirm_negative_balance": confirm
-        })
+            "quantity": 130 * SACK, "purchased_on": "2026-03-10", "spot_price": {}
+        });
+        if let Some(confirm) = confirm {
+            body["confirm_negative_balance"] = json!(confirm);
+        }
+        body
     };
 
-    for confirm in [false, true] {
-        for (granted, message) in [
-            (
-                None,
-                "O produtor tem 100,00 sc (6.000 kg) nesta safra. A compra não pode passar disso.",
-            ),
-            (
-                Some(["purchase:create"].as_slice()),
-                "O produtor não tem essa quantidade nesta safra. Confira o saldo dele com quem cuida do estoque.",
-            ),
-        ] {
-            let (status, refused) = api
-                .call(
-                    granted,
-                    Method::POST,
-                    "/purchases",
-                    Some(body(130, confirm)),
-                )
-                .await;
-
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-            assert_eq!(refused["error"]["code"], "purchase_above_balance");
-            assert_eq!(refused["error"]["field"], "quantity");
-            assert_eq!(refused["error"]["message"], message);
-        }
-    }
-    let listed = api.ok(Method::GET, "/purchases", None).await;
-    assert_eq!(listed["meta"]["total"], 0);
-    let (status, whole) = api
-        .owner(Method::POST, "/purchases", Some(body(100, true)))
+    let (unconfirmed, unconfirmed_code) = api
+        .error(Method::POST, "/purchases", Some(body(None)))
         .await;
-    assert_eq!(status, StatusCode::CREATED, "{whole}");
-    assert_eq!(whole["negative_balances"], json!([]));
+    let (denied, denied_code) = api
+        .error(Method::POST, "/purchases", Some(body(Some(false))))
+        .await;
+    let listed = api.ok(Method::GET, "/purchases", None).await;
+    let (created_status, created) = api
+        .owner(Method::POST, "/purchases", Some(body(Some(true))))
+        .await;
+    let (within_status, within) = api
+        .owner(
+            Method::POST,
+            "/purchases",
+            Some(json!({
+                "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+                "quantity": SACK, "purchased_on": "2026-03-10", "spot_price": {}
+            })),
+        )
+        .await;
+    assert_eq!(created_status, StatusCode::CREATED, "{created}");
+    assert_eq!(within_status, StatusCode::CREATED, "{within}");
+
+    assert_eq!(
+        (unconfirmed, unconfirmed_code.as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "negative_balance_unconfirmed"
+        )
+    );
+    assert_eq!(
+        (denied, denied_code.as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "negative_balance_unconfirmed"
+        )
+    );
+    assert_eq!(listed["meta"]["total"], 0);
+    assert_eq!(created["negative_balances"].as_array().unwrap().len(), 1);
+    assert_eq!(created["negative_balances"][0]["quantity"], -30 * SACK);
+    assert_eq!(
+        created["negative_balances"][0]["owner_id"],
+        json!(api.producer)
+    );
+    assert_eq!(
+        created["negative_balances"][0]["harvest_id"],
+        json!(api.harvest)
+    );
+    assert_eq!(created["data"]["quantity"], 130 * SACK);
+    assert_eq!(within["negative_balances"], json!([]));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1797,6 +1622,63 @@ async fn the_answer_about_the_producers_note_is_saved_changed_and_read(pool: PgP
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchases_negative_balance_hides_the_quantity_without_stock_balance_read(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        10 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_000 }),
+    )
+    .await;
+    let body = |quantity: i64| {
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": quantity, "purchased_on": "2026-03-10", "spot_price": {},
+            "confirm_negative_balance": true
+        })
+    };
+
+    let (hidden_status, hidden) = api
+        .call(
+            Some(&["purchase:create"]),
+            Method::POST,
+            "/purchases",
+            Some(body(15 * SACK)),
+        )
+        .await;
+    let (shown_status, shown) = api
+        .call(
+            Some(&["purchase:create", "stock_balance:read"]),
+            Method::POST,
+            "/purchases",
+            Some(body(12 * SACK)),
+        )
+        .await;
+
+    assert_eq!(hidden_status, StatusCode::CREATED, "{hidden}");
+    assert_eq!(shown_status, StatusCode::CREATED, "{shown}");
+    assert_eq!(hidden["negative_balances"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        hidden["negative_balances"][0]["owner_id"],
+        json!(api.producer)
+    );
+    assert!(
+        hidden["negative_balances"][0]
+            .as_object()
+            .unwrap()
+            .contains_key("quantity")
+    );
+    assert_eq!(hidden["negative_balances"][0]["quantity"], Value::Null);
+    assert_eq!(shown["negative_balances"][0]["quantity"], -2 * SACK);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_negative_balance_shows_in_the_harvest_position_as_owing(pool: PgPool) {
     let api = api(&pool).await;
     api.stock.set(
@@ -1861,7 +1743,6 @@ async fn the_bill_of_an_undone_purchase_ends_reversed_at_once_or_with_its_last_p
     pool: PgPool,
 ) {
     let api = api(&pool).await;
-    api.members.set(api.company_id, api.user_id, "Maria");
     api.stock.set(
         api.company_id,
         api.soybean,
@@ -1952,17 +1833,6 @@ async fn the_bill_of_an_undone_purchase_ends_reversed_at_once_or_with_its_last_p
             .ok(Method::GET, &format!("{bills}&status=open"), None)
             .await;
         assert_eq!(open["meta"]["total"], 0);
-        let shown = api
-            .ok(Method::GET, &format!("/titles/{}", id(&bill)), None)
-            .await;
-        let (reason, by_name) = match paid {
-            true => ("Compra desfeita", json!("Maria")),
-            false => ("Compra recusada pelo estoque", Value::Null),
-        };
-        assert_eq!(
-            shown["data"]["settlements"][0]["reversal"],
-            json!({ "reason": reason, "by_name": by_name })
-        );
     }
 }
 
@@ -3098,7 +2968,6 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/intercompany-settlements/both-sides/{id}/reverse"
                 && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
-                && path != "/contract-advances/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
                 && !path.ends_with("/dismiss")
@@ -3198,7 +3067,6 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/fixations",
                     "/freights",
                     "/contracts",
-                    "/contracts/{id}/advances",
                     "/partner-contracts",
                     "/service-contracts",
                     "/shareholder-reference-prices",
@@ -3238,7 +3106,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 225);
+    assert_eq!(total, 220);
 }
 
 impl Api {
@@ -3265,7 +3133,6 @@ impl Api {
             stock: self.stock.clone(),
             tickets: self.tickets.clone(),
             members: self.members.clone(),
-            owners: self.owners.clone(),
             plantings: self.plantings.clone(),
             purchase_requests: self.purchase_requests.clone(),
             events: self.events.clone(),
@@ -6310,92 +6177,6 @@ async fn a_contract_patch_changes_its_broker_rate_and_date_and_null_removes_him(
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_paid_per_sack_broker_who_is_replaced_passes_on_what_he_does_not_keep(pool: PgPool) {
-    let api = api(&pool).await;
-    let (broker, other) = (Uuid::now_v7(), Uuid::now_v7());
-    api.partners.set(api.company_id, broker, "João");
-    api.partners.set(api.company_id, other, "Ana");
-    api.stock.set(
-        api.company_id,
-        api.soybean,
-        Some(api.producer),
-        Some(api.harvest),
-        800 * SACK,
-    );
-    let contract = api
-        .created(
-            "/contracts",
-            json!({
-                "kind": "purchase", "partner_id": api.producer, "product_id": api.soybean,
-                "harvest_id": api.harvest, "quantity": 1_000 * SACK, "pricing": "fixed",
-                "price_per_sack": 6_000, "payment_modality": "on_delivery",
-                "delivery_from": "2026-01-01", "delivery_until": "2026-06-30",
-                "brokerage": {
-                    "broker_id": broker, "rate": { "kind": "per_sack", "value": 10 },
-                    "due_on": "2026-06-30"
-                }
-            }),
-        )
-        .await;
-    let uri = format!("/contracts/{}", id(&contract));
-    api.created(
-        "/purchases",
-        json!({
-            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-            "quantity": 500 * SACK, "purchased_on": "2026-03-10", "withholding_tax_ids": [],
-            "contract": { "contract_id": contract["id"] }
-        }),
-    )
-    .await;
-    let owed = api.ok(Method::GET, &uri, None).await;
-    let bill = owed["data"]["brokerage"]["title_id"].as_str().unwrap();
-    let title = api.ok(Method::GET, &format!("/titles/{bill}"), None).await;
-    let cash = api
-        .created(
-            "/accounts",
-            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
-        )
-        .await;
-    api.created(
-        "/settlements",
-        json!({
-            "title_id": bill, "version": title["data"]["version"], "installment_number": 1,
-            "account_id": cash["id"], "amount": 2_000, "settled_on": "2026-03-12"
-        }),
-    )
-    .await;
-    let replaced = |passes: i64| {
-        json!({
-            "brokerage": { "broker_id": other, "applies_to": "new_loads" },
-            "brokerage_leftover": {
-                "keeps": 2_000, "passes": passes, "reason": "O outro terminou o contrato"
-            }
-        })
-    };
-
-    let (status, body) = api.owner(Method::PATCH, &uri, Some(replaced(3_001))).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(
-        body["error"],
-        json!({
-            "code": "invalid", "field": "passes",
-            "message": "Só dá para passar ao novo corretor o que o atual deixa de receber."
-        })
-    );
-    let after = api.ok(Method::PATCH, &uri, Some(replaced(3_000))).await;
-
-    assert_eq!(after["data"]["brokerage"]["broker_id"], other.to_string());
-    assert_eq!(
-        after["data"]["brokerage"]["rate"],
-        json!({ "kind": "per_sack", "value": 10 })
-    );
-    assert_eq!(after["data"]["brokerage"]["title_amount"], 3_000);
-    let old = api.ok(Method::GET, &format!("/titles/{bill}"), None).await;
-    assert_eq!(old["data"]["amount"], 2_000);
-    assert_eq!(old["data"]["status"], "settled");
-}
-
-#[sqlx::test(migrations = false)]
 async fn commissions_are_only_read_and_their_errors_are_the_kernels(pool: PgPool) {
     let api = api(&pool).await;
     let unknown = format!("/commissions/{}", Uuid::now_v7());
@@ -7209,100 +6990,6 @@ async fn the_receiving_capacity_answers_its_figures_with_the_permission(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_companys_own_negative_closes_discounted_from_the_house_and_in_the_sobra(pool: PgPool) {
-    use crate::application::ports::ticket_directory::RefusedExit;
-
-    let api = api(&pool).await;
-    for (owner, quantity) in [(None, -6_000_000), (Some(api.producer), -1_000_000)] {
-        api.stock.set(
-            api.company_id,
-            api.corn,
-            owner,
-            Some(api.corn_harvest),
-            quantity,
-        );
-    }
-    api.tickets.refuse(
-        api.company_id,
-        None,
-        RefusedExit {
-            id: Uuid::now_v7(),
-            scale_code: "1201".to_string(),
-            product_id: api.corn,
-            quantity_grams: 15_000_000,
-            customer_id: Some(api.buyer),
-            second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
-            old_one_in_review: false,
-        },
-    );
-    let position = api
-        .ok(
-            Method::GET,
-            &format!(
-                "/finance/reports/harvest-position?harvest_id={}",
-                api.corn_harvest
-            ),
-            None,
-        )
-        .await;
-
-    let closing = api
-        .created(
-            "/harvest-closings",
-            json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 21_000_000, "surplus_price_per_sack": 12_000 }
-            ] }),
-        )
-        .await;
-
-    let kept = &closing["products"][0];
-    assert_eq!(kept["company_stock"], -6_000_000);
-    assert_eq!(kept["surplus_quantity"], 21_000_000);
-    for product in [&position["data"]["products"][0], kept] {
-        assert_eq!(product["house_total"], -6_000_000);
-        assert_eq!(product["third_party_total"], 0);
-        assert_eq!(product["owing_total"], -1_000_000);
-        assert_eq!(product["silo_total"], -7_000_000);
-    }
-    for totals in [&position["data"]["totals"], &closing["totals"]] {
-        assert_eq!(totals["owing_total"], -1_000_000);
-        assert_eq!(totals["silo_total"], -7_000_000);
-    }
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_closing_preview_answers_the_companys_grain_outside_the_harvest(pool: PgPool) {
-    let api = api(&pool).await;
-    let path = format!("/harvest-closings/preview?harvest_id={}", api.harvest);
-    for (owner, harvest_id, quantity) in [
-        (Some(api.producer), Some(api.harvest), 48_000_000),
-        (None, None, 6_000_000),
-        (None, Some(api.old_harvest), 3_000_000),
-    ] {
-        api.stock
-            .set(api.company_id, api.soybean, owner, harvest_id, quantity);
-    }
-
-    let shown = api.ok(Method::GET, &path, None).await;
-    let (status, hidden) = api
-        .call(Some(&["harvest_closing:create"]), Method::GET, &path, None)
-        .await;
-
-    assert_eq!(
-        shown["data"]["products"][0]["outside_stock"],
-        json!([
-            { "harvest_id": null, "harvest_name": null, "quantity": 6_000_000, "earlier": true },
-            { "harvest_id": api.old_harvest, "harvest_name": "Soja 2024/25", "quantity": 3_000_000, "earlier": true },
-        ])
-    );
-    assert_eq!(status, StatusCode::OK, "{hidden}");
-    assert_eq!(
-        hidden["data"]["products"][0].get("outside_stock"),
-        Some(&Value::Null)
-    );
-}
-
-#[sqlx::test(migrations = false)]
 async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool: PgPool) {
     use crate::application::ports::ticket_directory::RefusedExit;
     use shared_kernel::events::{HarvestSurplusMovement, HarvestSurplusRecorded};
@@ -7335,13 +7022,11 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
 
     let preview = api.ok(Method::GET, &preview_path, None).await;
     assert_eq!(preview["data"]["tickets_in_review"], 0);
-    assert_eq!(preview["data"]["tickets_awaiting_approval"], 0);
     let product = &preview["data"]["products"][0];
-    assert_eq!(product["missing_quantity"], 15_000_000);
-    assert_eq!(product["surplus_quantity"], 0);
+    assert_eq!(product["surplus_quantity"], 15_000_000);
     assert_eq!(product["price_per_sack"], Value::Null);
     assert_eq!(product["surplus_price_per_sack"], Value::Null);
-    assert_eq!(product["surplus_value"], 0);
+    assert_eq!(product.get("surplus_value"), Some(&Value::Null));
     assert_eq!(preview["data"].get("total_result"), Some(&Value::Null));
     assert_eq!(
         preview["data"]["totals"].get("total_result"),
@@ -7354,53 +7039,22 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
     );
     assert_eq!(preview["data"]["harvest_ends_on"], "2026-08-31");
 
-    for (beyond_stock, field) in [
-        (Value::Null, "products.0.beyond_stock"),
-        (json!("outro"), "products.0.beyond_stock"),
-        (
-            json!("technical_surplus"),
-            "products.0.surplus_price_per_sack",
-        ),
-    ] {
-        let (status, body) = api
-            .owner(
-                Method::POST,
-                "/harvest-closings",
-                Some(json!({ "harvest_id": api.corn_harvest, "products": [
-                    { "product_id": api.corn, "beyond_stock": beyond_stock, "beyond_stock_quantity": 15_000_000, "surplus_price_per_sack": 0 }
-                ] })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-        assert_eq!(body["error"]["field"], field);
-    }
     let (status, body) = api
         .owner(
             Method::POST,
             "/harvest-closings",
             Some(json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 14_000_000, "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "surplus_price_per_sack": 0 }
             ] })),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(body["error"]["field"], "products.0.beyond_stock");
-    let (refused, _) = api
-        .call(
-            Some(&["harvest_closing:create"]),
-            Method::POST,
-            "/harvest-closings",
-            Some(json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 15_000_000, "surplus_price_per_sack": 12_000 }
-            ] })),
-        )
-        .await;
-    assert_eq!(refused, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["field"], "products.0.surplus_price_per_sack");
     let closing = api
         .created(
             "/harvest-closings",
             json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 15_000_000, "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "surplus_price_per_sack": 12_000 }
             ] }),
         )
         .await;
@@ -7443,7 +7097,6 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         recorded["data"]["products"][0]["surplus_movement_id"],
         json!(movement_id)
     );
-    assert_eq!(recorded["data"]["outdated"], false);
     let position = api
         .ok(
             Method::GET,
@@ -7455,23 +7108,6 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         )
         .await;
     assert_eq!(position["data"]["closing"]["id"], closing["id"]);
-    let (status, refused) = api
-        .owner(
-            Method::POST,
-            "/purchases",
-            Some(json!({
-                "producer_id": api.producer,
-                "product_id": api.corn,
-                "harvest_id": api.corn_harvest,
-                "quantity": 60_000,
-                "purchased_on": "2026-04-23",
-                "producer_note": "with_note"
-            })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(refused["error"]["code"], "harvest_closing_in_force");
-    assert_eq!(refused["error"]["harvest_id"], json!(api.corn_harvest));
 
     let (status, body) = api
         .owner(
@@ -7531,7 +7167,9 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_harvest_closes_naming_the_loads_that_wait_for_an_entry_and_asks_no_price(pool: PgPool) {
+async fn a_soybean_harvest_closes_naming_the_loads_without_an_entry_and_asks_no_price(
+    pool: PgPool,
+) {
     use crate::application::ports::ticket_directory::RefusedExit;
 
     let api = api(&pool).await;
@@ -7552,9 +7190,7 @@ async fn a_harvest_closes_naming_the_loads_that_wait_for_an_entry_and_asks_no_pr
     let closing = api
         .created(
             "/harvest-closings",
-            json!({ "harvest_id": api.harvest, "products": [
-                { "product_id": api.soybean, "beyond_stock": "missing_entry", "beyond_stock_quantity": 15_000_000 }
-            ] }),
+            json!({ "harvest_id": api.harvest, "products": [] }),
         )
         .await;
 
@@ -9373,7 +9009,7 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
             body["error"],
             json!({
                 "code": "transaction_edit_ended",
-                "message": "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Estorne o lançamento e registre outro."
+                "message": "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Remova o lançamento e registre outro."
             })
         );
     }
@@ -9845,91 +9481,6 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     assert_eq!(unmarked["data"]["unmark_reason"], "Engano");
     assert_eq!(after["data"]["shareholder_owes"]["paid_bills"]["total"], 0);
     assert_eq!(title_after["data"]["shareholder_mark"], Value::Null);
-}
-
-/// What another company owes this one for a payment made for it.
-async fn owed_by_company(api: &Api, other: Uuid, amount: i64) {
-    let payment = Uuid::now_v7();
-    let title: Uuid = sqlx::query_scalar(
-        "WITH title AS (
-           INSERT INTO finance.titles
-             (id, company_id, kind, description, category_id, origin, origin_id, created_at)
-           SELECT gen_random_uuid(), $1, 'receivable', 'Acerto', id, 'intercompany_receivable', $2,
-                  now()
-           FROM finance.categories WHERE company_id = $1 AND kind = 'income' LIMIT 1
-           RETURNING id)
-         INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
-         SELECT id, $1, 1, '2026-05-10', $3, 0 FROM title RETURNING title_id",
-    )
-    .bind(api.company_id)
-    .bind(payment)
-    .bind(amount)
-    .fetch_one(&api.pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO finance.intercompany_payments
-           (id, expense_company_id, settlement_id, payable_title_id, account_company_id,
-            account_id, transaction_id, receivable_title_id, expense_company_name,
-            account_company_name, account_name, description, net_amount, settled_on, created_by,
-            created_at)
-         VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), $3, gen_random_uuid(),
-                 gen_random_uuid(), $4, 'Fazenda Exemplo', 'Cerealista Exemplo', 'Conta Exemplo',
-                 'Acerto', $5, '2026-04-12', gen_random_uuid(), now())",
-    )
-    .bind(payment)
-    .bind(other)
-    .bind(api.company_id)
-    .bind(title)
-    .bind(amount)
-    .execute(&api.pool)
-    .await
-    .unwrap();
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_position_shows_the_farms_debt_by_name_only_to_who_reads_both_companies(pool: PgPool) {
-    let ShareholderCase { api, .. } = shareholder_case(&pool).await;
-    let uri = format!("/shareholder-positions/{}", api.producer);
-    let read = async |granted: Option<&'static [&'static str]>| {
-        let (status, body) = api.call(granted, Method::GET, &uri, None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        body["data"].clone()
-    };
-    let before = read(None).await;
-    let (his, unknown) = (Uuid::now_v7(), Uuid::now_v7());
-    api.owners.farm(his, "Fazenda Exemplo", &[api.producer]);
-    api.owners.farm(unknown, "Sítio Exemplo", &[]);
-    sqlx::query(
-        "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
-    )
-    .bind(his)
-    .bind(api.producer)
-    .execute(&api.pool)
-    .await
-    .unwrap();
-    owed_by_company(&api, his, 125_000).await;
-    owed_by_company(&api, unknown, 9_900).await;
-
-    let hidden = read(None).await;
-    api.owners.grant(his, api.user_id, "title:read");
-    api.owners.grant(unknown, api.user_id, "title:read");
-    let shown = read(None).await;
-    let clerk = read(Some(&["shareholder_account:read"])).await;
-
-    assert_eq!(before["farm_debts"], json!([]));
-    assert_eq!(before["farms_not_linked"], json!([]));
-    assert_eq!(hidden, before);
-    let debts = json!([{ "farm_name": "Fazenda Exemplo", "open_amount": 125_000 }]);
-    assert_eq!(shown["farm_debts"], debts);
-    assert_eq!(
-        shown["farms_not_linked"],
-        json!([{ "farm_name": "Sítio Exemplo", "reason": "other_cpf" }])
-    );
-    assert_eq!(clerk, before);
-    for block in ["company_owes", "shareholder_owes", "net"] {
-        assert_eq!(shown[block], before[block], "{block}");
-    }
 }
 
 #[sqlx::test(migrations = false)]

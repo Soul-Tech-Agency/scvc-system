@@ -117,9 +117,6 @@ impl Http {
             kit.ports.plantings.clone(),
             kit.ports.purchase_requests.clone(),
             kit.storage.clone(),
-            Arc::new(
-                crate::application::ports::fakes::owner_directory::FakeOwnerDirectory::default(),
-            ),
         ))
         .merge(not_charged_router(
             pool.clone(),

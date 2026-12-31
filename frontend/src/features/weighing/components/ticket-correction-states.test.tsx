@@ -144,21 +144,6 @@ describe("TicketCorrectionPage situations", () => {
     ).toBeInTheDocument();
   });
 
-  it("says the same as the ticket when the month is closed or the person can't post in the stock", async () => {
-    const page = open(aTicket({ stock_rejection: "period_closed", closed_month: "2026-10" }));
-    await ready();
-    expect(
-      screen.getByText(/O mês 10\/2026 está fechado\. Um dono precisa reabrir o mês\. Depois, tente de novo\./),
-    ).toBeInTheDocument();
-    page.unmount();
-
-    open(aTicket({ stock_rejection: "insufficient_stock" }), {
-      membership: restrictedTo("ticket:read", "ticket:update"),
-    });
-    await ready();
-    expect(screen.getByText(/Peça a quem lança no estoque a entrada que faltou; depois tente de novo\./)).toBeInTheDocument();
-  });
-
   it("keeps free what does not move the stock while the ticket is in it", async () => {
     open(aTicket());
     await ready();

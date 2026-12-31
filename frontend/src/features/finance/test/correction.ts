@@ -13,7 +13,7 @@ export const CONTRACT_MESSAGES = {
   notFound: "Registro não encontrado.",
   fromSettlement: "Este lançamento é de uma baixa: estorne a baixa e registre outra.",
   editEnded:
-    "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Estorne o lançamento e registre outro.",
+    "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Remova o lançamento e registre outro.",
 };
 
 export function serveTransaction(read: (id: string) => VersionedTransaction | ReadFailure): void {

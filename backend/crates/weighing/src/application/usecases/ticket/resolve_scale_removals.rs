@@ -2,13 +2,12 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, ScaleReviewKind};
+use shared_kernel::events::{
+    ActionPerformed, EventEnvelope, ScaleReviewKind, TicketStockReversalRequested,
+};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
-use super::{
-    AliasReaders, TicketAliasMap, reversal_requested, review_notice, scale_removal_action,
-    stock_json,
-};
+use super::{AliasReaders, TicketAliasMap, review_notice, scale_removal_action, stock_json};
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -205,7 +204,15 @@ impl ResolveScaleRemovalsUseCase {
                 }
                 records.push(Recorded {
                     action,
-                    events: vec![reversal_requested(&actor, &ticket, movement_id)],
+                    events: vec![EventEnvelope::new(
+                        &actor,
+                        &TicketStockReversalRequested {
+                            residue_movement_id: None,
+                            ticket_id: ticket.id(),
+                            company_id: ticket.company_id(),
+                            movement_id,
+                        },
+                    )],
                 });
             }
             let cap_notice = (cap_reached && scale.cap_notice_due(now)).then_some(CapNotice {

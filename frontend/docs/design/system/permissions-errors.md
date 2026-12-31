@@ -11,7 +11,6 @@ The member's role and permissions in the active company (see Q1 in section 14 ab
 - **Owner-only actions** (removing the company, making someone an owner, asking for the company to be erased and cancelling that request, the fiscal profile and its certificate) are hidden from everyone who is not an owner.
 - A page the member may not open shows `ForbiddenState`. A 403 from the API on a page's first query does the same; a 403 on an action shows the API's message in a toast ("Você não tem permissão para esta ação.") and the interface refreshes the member's permissions.
 - Members without `:read` of a list never see its menu item, even though the API would answer 403.
-- **A step the member can't take is asked of who can**, in the same sentence: "Estorne a baixa antes." reads "Peça a quem pode estornar a baixa antes." for who lacks `settlement:delete` or `title:read` (`useSettlementAdvice`, in `features/finance`), and what only an owner undoes reads "Peça a um dono para…". The screen specs write the sentence of who can take the step.
 
 ---
 
@@ -53,7 +52,6 @@ The client turns `{ error: { code, message, field } }` into an `ApiError` (`stat
 | 422 `invalid_recipient` (tasks) | `Alert` above the list (`screens/tasks/recipients.md`) |
 | 422 `not_an_employee` (staff) | the employee's screens turn into the state "Você não está cadastrado como funcionário" (`screens/staff/employee-home.md`); on a punch, an `Alert` with the API's message |
 | 422 `month_closed`, `punch_disregarded` (staff) | `Alert` destructive inside the adjustment dialog with the API's message; the sheet is read again (`screens/staff/punch-adjustments.md`) |
-| 422 `month_closed`, `only_registered`, `absence_overlaps` on the expected hours and the absences (staff); `month_closed` on the admission, the termination, and Mudar tipo | `Alert` destructive inside the dialog, or at the top of the employee's form, with the API's message; what was typed stays (`screens/staff/expected-hours-dialogs.md`) |
 | 422 `month_not_ended`; 409 `month_already_closed` (staff) | `Alert` destructive inside the closing dialog; the page reads the sheet again (`screens/staff/time-sheet-closing-dialogs.md`) |
 | 422 `employee_has_records` (staff) | `Alert` inside the removal dialog; its confirm button becomes "Desligar" (`screens/staff/employees.md`) |
 | 409 `employee_exists`, `employee_account_in_use`; 422 `not_a_member` (staff) | `Alert` destructive inside the form or the dialog (`screens/staff/employee-form.md`, `employee-access-dialog.md`) |

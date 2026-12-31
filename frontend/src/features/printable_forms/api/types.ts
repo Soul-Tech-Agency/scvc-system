@@ -66,7 +66,6 @@ export type TemplateSummary = {
   archived: boolean;
   issued_count?: number | null;
   required_permissions?: ("partner:read" | "contract:read")[];
-  uses_quantity?: boolean;
 };
 
 export type VersionBody = { number: number; definition: Definition; layout_revision: number };
