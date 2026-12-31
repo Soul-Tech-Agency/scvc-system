@@ -39,7 +39,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell, isTimeoutOrBusy } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -84,6 +84,7 @@ import {
   useCanCreateTitle,
 } from "./duplicatas-section";
 import { LinkSuggestionAlert } from "./link-suggestion-alert";
+import { LinkTicketDialog } from "./link-ticket-dialog";
 import { useInvoiceDownloads } from "./invoice-actions";
 import { VOIDINGS_PATH } from "./fiscal-section-nav";
 import { InvoiceCorrections } from "./invoice-corrections";
@@ -193,6 +194,9 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const canUpdate = useCan("invoice:update");
   const canDelete = useCan("invoice:delete");
   const canSeeHistory = useCan("change_record:read");
+  const canReadTickets = useCan("ticket:read");
+  const canReadSales = useCan("sale:read");
+  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const { query, timedOut, restartWait } = useInvoice(id);
   const queryError = usePageError(query);
   const invoice = query.data;
@@ -213,6 +217,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const menuOpensDialog = useRef(false);
   const [removing, setRemoving] = useState(false);
   const [duplicatasOpen, setDuplicatasOpen] = useState(false);
+  const [linkingTicket, setLinkingTicket] = useState(false);
   const pendingFocus = useRef<string | null>(null);
   const mayCreateTitle = useCanCreateTitle();
   const linked = Boolean(invoice?.operation_id);
@@ -384,6 +389,12 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const canVoid = issued && status === "rejected" && canUpdate;
   const canEdit = !issued && canUpdate;
   const canRemove = !issued && canDelete;
+  const canLinkTicket =
+    canEdit &&
+    isGrainMerchant &&
+    canReadTickets &&
+    canReadSales &&
+    noteImportFields(invoice).companyRole === "issuer";
   const hasEnd = canCancel || canEdit || canRemove;
   const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(invoice);
   const hasMenu = duplicatasAction || menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
@@ -693,7 +704,10 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       )}
       <section aria-labelledby="a-nota" className="flex flex-col gap-4">
         <SectionHeading id="a-nota">A nota</SectionHeading>
-        <InvoiceFacts invoice={invoice} />
+        <InvoiceFacts
+          invoice={invoice}
+          onLinkTicket={canLinkTicket && !linked ? () => setLinkingTicket(true) : undefined}
+        />
       </section>
       <DuplicatasSection
         invoice={invoice}
@@ -779,6 +793,17 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
             if (canVoid) return;
             event.preventDefault();
             statusHeading.current?.focus();
+          }}
+        />
+      ) : null}
+      {canLinkTicket ? (
+        <LinkTicketDialog
+          invoice={invoice}
+          open={linkingTicket}
+          onOpenChange={setLinkingTicket}
+          onRefresh={() => {
+            pendingFocus.current = LINK_VALUE_ID;
+            refresh();
           }}
         />
       ) : null}

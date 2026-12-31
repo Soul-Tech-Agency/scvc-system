@@ -1,11 +1,19 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 
-import { aFiscalProfile } from "@/features/fiscal/test/factories";
-import { anInvoice, pageOf } from "@/test/factories";
+import { BUYER_ID, aFiscalProfile, aSale, anExitTicket } from "@/features/fiscal/test/factories";
+import { aPartnerListItem, anInvoice, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import {
+  dialogOverflow,
+  horizontalOverflow,
+  mockApi,
+  owner,
+  signedIn,
+  storeActiveCompany,
+  type Handlers,
+} from "./support/mock-api";
 
 test.setTimeout(120_000);
 
@@ -51,7 +59,7 @@ const draft = {
   draft_sha256: "abc",
 };
 
-async function open(page: Page, path: string, note: object) {
+async function open(page: Page, path: string, note: object, more: Handlers = {}) {
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
     ...signedIn({ companies: [owner] }),
@@ -60,6 +68,7 @@ async function open(page: Page, path: string, note: object) {
     "GET /invoices/*": () => ({ status: 200, body: { data: { ...base, ...note } } }),
     "GET /fiscal-notes/*/title-draft": () => ({ status: 200, body: { data: draft } }),
     "GET /categories": () => ({ status: 200, body: pageOf([]) }),
+    ...more,
   });
   await page.goto(path);
   await waitForHydration(page);
@@ -122,5 +131,45 @@ test.describe("Invoice import S7: notes", () => {
     await expect(dialog.getByText("1 parcela tem vencimento no passado.")).toBeVisible();
     await expect(dialog.getByRole("table", { name: "Parcelas das duplicatas" })).toBeVisible();
     await expectAccessible(page);
+  });
+
+  test("an own note is linked to the sale of its exit ticket", { tag: "@visual" }, async ({ page }) => {
+    const own = {
+      source: "xml",
+      signature: "valid",
+      company_role: "issuer",
+      number: "1203",
+      issuer_name: "Cerealista Boa Safra",
+      recipient_document: "98765432000198",
+    };
+    const ticket = anExitTicket();
+    const sales = [
+      aSale({ id: OP, ticket_id: ticket.id, harvest_name: "Milho 2025", quantity: 18_000_000 }),
+      aSale({ id: "s2", ticket_id: ticket.id, harvest_name: "Milho 2026", quantity: 12_000_000 }),
+    ];
+    const asks = (request: Request, name: string) => new URL(request.url()).searchParams.has(name);
+    await open(page, `/fiscal/notas/${ID}`, own, {
+      "GET /partners": () => ({
+        status: 200,
+        body: pageOf([aPartnerListItem({ id: BUYER_ID, document: own.recipient_document })]),
+      }),
+      "GET /tickets": (request) => ({ status: 200, body: pageOf(asks(request, "direction") ? [ticket] : [], 20) }),
+      "GET /sales": (request) => ({ status: 200, body: pageOf(asks(request, "ticket_id") ? sales : []) }),
+      "PATCH /invoices/*": () => ({
+        status: 200,
+        body: { data: { ...base, ...own, operation: "sale", operation_id: OP } },
+      }),
+    });
+    await page.getByRole("button", { name: "Ligar a um ticket" }).click();
+    const dialog = page.getByRole("dialog", { name: "Ligar a um ticket" });
+    await dialog.getByRole("radio", { name: "Ticket 48301 · 30/10/2026" }).click();
+    await dialog.getByRole("radio", { name: /^Milho 2025, 300,00\ssc$/ }).click();
+    await expect(dialog.getByRole("button", { name: "Ligar a nota" })).toBeInViewport();
+    expect(await dialogOverflow(dialog)).toBeLessThanOrEqual(0);
+    await expectAccessible(page);
+
+    await dialog.getByRole("button", { name: "Ligar a nota" }).click();
+    await expect(page.getByText("Nota 1203 ligada à venda do ticket 48301.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Venda", exact: true })).toBeFocused();
   });
 });

@@ -197,7 +197,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 | Table | Description |
 |---|---|
-| `staff.time_punches` | punches; with `version`; `chosen_role` and its check (`role_accepted`, `role_checked_by`, `role_checked_at`, `role_reason`), all `NULL` without a choice; index on `(company_id, employee_id, punched_at)` |
+| `staff.time_punches` | punches; with `version`; `chosen_role` and its check (`role_accepted`, `role_checked_by`, `role_checked_at`, `role_reason`), all `NULL` without a choice; index on `(company_id, employee_id, punched_at)`, and a partial one on `(company_id, punched_at)` of the picked roles nobody checked, which the bell reads |
 | `staff.time_punch_adjustments` | each punch's adjustments; index on `punch_id` |
 | `staff.write_idempotency` | the `Idempotency-Key`s of the punches' registers (see Retries of a register) |
 | `staff.time_sheet_closings` | closed months; a partial unique index on `(employee_id, month)` among those not reopened; `CHECK` that `reopened_at`, `reopened_by`, and `reopen_reason` are set together |

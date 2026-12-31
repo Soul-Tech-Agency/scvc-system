@@ -324,7 +324,18 @@ async fn a_shortfall_is_never_both_paid_and_reopened(pool: PgPool) {
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;
     let trade = trade(&world).await;
-    let contract = contract(&world, &trade.buyer).await;
+    let producer = world
+        .producer("Produtor", "(14) 98888-7777", "529.982.247-25")
+        .await;
+    let contract = world
+        .created(
+            "/contracts",
+            json!({ "kind": "purchase", "partner_id": producer, "product_id": world.soy,
+                "harvest_id": world.harvest, "quantity": LOAD, "pricing": "fixed",
+                "price_per_sack": 12_000, "payment_modality": "on_delivery",
+                "delivery_from": day(-10), "delivery_until": day(60) }),
+        )
+        .await;
     done(
         &world,
         "POST",
