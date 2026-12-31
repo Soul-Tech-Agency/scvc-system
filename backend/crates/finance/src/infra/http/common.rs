@@ -130,7 +130,11 @@ impl TitleSummaryData {
         let no_money = labels.not_charged_share(id, None) + labels.reversed_share(id, None);
         Self {
             title_settled_amount: Some(title.settled() - no_money),
-            title_open_amount: Some(title.open_amount()),
+            title_open_amount: Some(if labels.is_undone_bill(id) {
+                0
+            } else {
+                title.open_amount()
+            }),
             title_advance_amount: Some(labels.advance_share(id)).filter(|amount| *amount > 0),
             title_advance_available: contract_id
                 .and_then(|contract_id| labels.advance_available(title, contract_id)),
@@ -140,12 +144,17 @@ impl TitleSummaryData {
 
     pub fn from_labels(labels: &Labels, origin_id: Uuid) -> Self {
         let title = labels.title_of(origin_id);
-        Self::of(
+        let mut summary = Self::of(
             title,
             title.map_or(0, |title| labels.not_charged_share(title.id(), None)),
             title.map_or(0, |title| labels.reversed_share(title.id(), None)),
             title.map_or(0, |title| labels.encontro_share(title.id(), None)),
-        )
+        );
+        if title.is_some_and(|title| labels.is_undone_bill(title.id())) {
+            summary.title_overdue = Some(false);
+            summary.title_next_due_on = None;
+        }
+        summary
     }
 }
 

@@ -7,7 +7,7 @@ use shared_kernel::{DomainError, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::figure_rules::{encontro_shares, reversed_shares};
+use super::figure_rules::{encontro_shares, owed_mark, reversed_shares, still_owed};
 use super::{conflict, corrupt, write_error};
 use crate::application::repositories::traits::shareholder_repository::{
     AdvanceLine, Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown,
@@ -54,7 +54,9 @@ pub(super) const TITLE_LINES: &str = concat!(
      AND COALESCE(r.partner_id, t.partner_id) = ANY($2)
      AND ((t.kind = 'payable' AND t.origin <> 'employee_payment')
        OR (t.kind = 'receivable'
-           AND t.origin NOT IN ('withdrawal', 'service_statement', 'waiver_shortfall_charge')))
+           AND t.origin NOT IN ('withdrawal', 'service_statement', 'waiver_shortfall_charge')))",
+    owed_mark!(),
+    "
    GROUP BY t.id, r.partner_id, c.name
    HAVING SUM(i.amount - i.settled) > 0
  )"
@@ -288,7 +290,7 @@ async fn title_lines(
          ORDER BY r.partner_id, r.kind, r.position"
     );
     Ok(
-        sqlx::query_as::<_, TitleLineRow>(sqlx::AssertSqlSafe(query))
+        sqlx::query_as::<_, TitleLineRow>(sqlx::AssertSqlSafe(still_owed(&query)))
             .bind(company_id)
             .bind(partner_ids)
             .bind(limit)
@@ -307,11 +309,13 @@ async fn title_totals(
          SELECT partner_id, kind, COUNT(*), COALESCE(SUM(open_amount), 0)::numeric
          FROM lines GROUP BY partner_id, kind"
     );
-    Ok(sqlx::query_as::<_, TotalRow>(sqlx::AssertSqlSafe(query))
-        .bind(company_id)
-        .bind(partner_ids)
-        .fetch_all(&mut *conn)
-        .await?)
+    Ok(
+        sqlx::query_as::<_, TotalRow>(sqlx::AssertSqlSafe(still_owed(&query)))
+            .bind(company_id)
+            .bind(partner_ids)
+            .fetch_all(&mut *conn)
+            .await?,
+    )
 }
 
 async fn paid_bills(

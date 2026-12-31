@@ -13,11 +13,12 @@ use super::{
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{Changes, OfferUse, Stored};
 use crate::application::usecases::card::{bill_touches, bills_of, credit_lock, credit_not_offered};
+use crate::application::usecases::reversal::{BILL_UNDONE, owes_nothing_more};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::application::usecases::system_category_of;
 use crate::application::usecases::title::check_version;
-use crate::application::usecases::{attempt_of, invalid, record_removed, refuse_hidden_pay};
+use crate::application::usecases::{attempt_of, invalid, record_removed, refuse_hidden_pay, rule};
 use crate::enterprise::entities::credit_card::CardEntry;
 use crate::enterprise::entities::intercompany_payment::{
     AccountSide, ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
@@ -188,6 +189,9 @@ impl RegisterIntercompanyPaymentUseCase {
             None => None,
         };
         check_version(&title, request.version)?;
+        if owes_nothing_more(repositories, &title).await? {
+            return Err(rule("settlement_exceeds_installment", BILL_UNDONE));
+        }
         if card.is_none() && request.installments.is_some() {
             return Err(invalid(
                 "installments",

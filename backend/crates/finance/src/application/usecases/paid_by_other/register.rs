@@ -11,9 +11,10 @@ use crate::application::repositories::traits::paid_by_other_repository::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{CREDIT_CARDS_OFFERED, credit_not_offered};
+use crate::application::usecases::reversal::{BILL_UNDONE, owes_nothing_more};
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
-    Ports, Repositories, attempt_of, invalid, period_lock, record_removed, require_partner,
+    Ports, Repositories, attempt_of, invalid, period_lock, record_removed, require_partner, rule,
 };
 use crate::enterprise::entities::offset::{Offset, PaidByOtherDraft};
 use crate::enterprise::entities::title::Title;
@@ -146,6 +147,9 @@ impl RegisterPaidByOtherUseCase {
             "reimburse": request.reimburse,
         });
         check_version(&title, request.version)?;
+        if owes_nothing_more(&self.repositories, &title).await? {
+            return Err(rule("installment_settled", BILL_UNDONE));
+        }
         let mut changes = Changes::default();
         let (id, data, subjects, personal) = match (
             request.reimburse,

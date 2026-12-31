@@ -330,6 +330,8 @@ mod title_reversal_reader_tests;
 #[cfg(test)]
 mod transaction_correction_tests;
 #[cfg(test)]
+mod undone_bill_tests;
+#[cfg(test)]
 mod withdrawal_waiver_tests;
 
 #[cfg(test)]

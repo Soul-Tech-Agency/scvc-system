@@ -8,7 +8,8 @@ use super::corrupt;
 use super::credit_card_repository::company_bills;
 use super::dashboard_queries::find_account_balance_total;
 use super::figure_rules::{
-    is_open, is_payroll_title, left_value, open_amount, open_titles_by_category,
+    is_open, is_payroll_title, left_value, open_amount, open_titles_by_category, owed_mark,
+    still_owed,
 };
 use crate::application::repositories::traits::cash_forecast_reader::{
     CashForecastReader, ForecastAmounts, ForecastFigures, ForecastPending,
@@ -16,7 +17,7 @@ use crate::application::repositories::traits::cash_forecast_reader::{
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
 /// The payable side has the credit cards' bills too, as `find_title_totals` (ADR 0053 D6).
-const OPEN_AMOUNTS: &str = concat!(
+pub(super) const OPEN_AMOUNTS: &str = concat!(
     "WITH undone AS (
        SELECT p.id FROM finance.purchases p
        WHERE p.company_id = $1 AND p.status IN ('canceled', 'reverted')
@@ -53,6 +54,7 @@ const OPEN_AMOUNTS: &str = concat!(
     open_titles_by_category!(),
     " AND ",
     is_open!(),
+    owed_mark!(),
     ")",
     company_bills!(),
     ", parts AS (
@@ -198,13 +200,14 @@ impl CashForecastReader for PgCashForecastReader {
                 .unwrap_or_default(),
             ..ForecastFigures::default()
         };
-        let rows: Vec<(String, String, Option<NaiveDate>, i64)> = sqlx::query_as(OPEN_AMOUNTS)
-            .bind(company_id)
-            .bind(today)
-            .bind(until)
-            .bind(sees_payroll)
-            .fetch_all(&mut *tx)
-            .await?;
+        let rows: Vec<(String, String, Option<NaiveDate>, i64)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(still_owed(OPEN_AMOUNTS)))
+                .bind(company_id)
+                .bind(today)
+                .bind(until)
+                .bind(sees_payroll)
+                .fetch_all(&mut *tx)
+                .await?;
         for (kind, part, due_on, amount) in rows {
             let amounts = match (part.as_str(), due_on) {
                 ("hidden", _) => {

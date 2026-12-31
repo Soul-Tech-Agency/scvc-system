@@ -27264,6 +27264,12 @@ export interface components {
             next_due_on: string | null;
             /**
              * Format: int64
+             * @description Only on the bill of an operation undone after a payment: what was left of it, which nobody owes any more; `open_amount` is then zero
+             * @example 60000
+             */
+            no_longer_owed_amount?: number | null;
+            /**
+             * Format: int64
              * @description The live "Não cobrado" / "Perdoado pelo credor" (#140)
              */
             not_charged_amount: number;

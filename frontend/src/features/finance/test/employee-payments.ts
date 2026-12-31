@@ -159,7 +159,6 @@ export function serveEmployeePaymentSummary(rows: (query: URLSearchParams) => Em
 
 export function serveEmploymentKind(
   kindOf: (partnerId: string) => "registered" | "day_laborer" | null,
-  overrides: Partial<components["schemas"]["EmployeeData"]> = {},
 ): void {
   server.use(
     http.get("/employees", ({ request, response }) => {
@@ -196,7 +195,6 @@ export function serveEmploymentKind(
               version: 1,
               created_at: "2026-01-05T12:00:00Z",
               deleted_at: null,
-              ...overrides,
             },
           ]
         : [];

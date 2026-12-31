@@ -79,6 +79,8 @@ pub mod title;
 mod title_reversal_tests;
 pub mod transaction;
 pub mod undo_check;
+#[cfg(test)]
+pub(crate) mod undone_bill_tests;
 pub(crate) mod unsaved_files;
 pub mod withdrawal;
 pub mod withholding;
@@ -651,6 +653,7 @@ pub struct Labels {
     advance_balances: HashMap<Uuid, i64>,
     reads_title_money: bool,
     guides: HashMap<Uuid, Guide>,
+    undone_bills: HashSet<Uuid>,
 }
 
 fn share_of(shares: &HashMap<(Uuid, i16), i64>, title_id: Uuid, number: Option<i16>) -> i64 {
@@ -685,6 +688,11 @@ impl Labels {
     /// loaded with [`not_charged_share`](Self::not_charged_share) and never part of it.
     pub fn reversed_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
         share_of(&self.reversed_shares, title_id, number)
+    }
+
+    /// Whether the title's operation was undone after a payment: what is left of it nobody owes.
+    pub fn is_undone_bill(&self, title_id: Uuid) -> bool {
+        self.undone_bills.contains(&title_id)
     }
 
     /// The title as a month's withheld-tax payable (guia).
@@ -1301,6 +1309,10 @@ pub async fn load_labels(
     share_ids.extend(labels.titles.values().map(Title::id));
     let share_ids = unique(share_ids);
     if !share_ids.is_empty() {
+        labels.undone_bills = repositories
+            .titles
+            .undone_bills(company_id, &share_ids)
+            .await?;
         for share in repositories
             .settlements
             .not_charged_shares(company_id, &share_ids)

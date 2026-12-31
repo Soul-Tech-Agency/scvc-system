@@ -217,18 +217,18 @@ While it applies, for who can choose the part, the notice of step 1 is "Já exis
 
 **Refusals of a part:** one of the account or of the date, `period_closed` included, goes under that field. `settlement_exceeds_installment`, `conflict`, `not_found` and `forbidden` go to the `Alert` at the top of step 2 with the API's message; the salary is read again, and the next save asks again. In a closed month a part is accepted, because paying is free, and "É o salário inteiro" gets the `Alert` of "Closed month".
 
-**A month not launched yet** (#183, AC-19 and AC-20; the texts beside the buttons and the line under the title are proposed). For a Salário of a month after the current one, with `employee_payment:read`, when no Salário of that month is registered and, for who has `employee:read`, the employee is active, has an automatic salary bigger than the value and it starts by that month. "Já foi pago" or "A pagar":
+**A month not launched yet** (#183, AC-19 and AC-20; `salary-to-launch-dialog.tsx`; the texts are proposed, but the title of the question and the two sentences about the vale). For a Salário of a month after the current one the form reads `GET /employee-payments/month-salary` with the employee and the month. When the month won't be launched, the form is the one above, and who can't see the payments is not asked if it is a part. The vale is confirmed whether or not the month will be launched, and the month is read again after each answer, right before the whole salary is sent. The current month and the past ones are not read.
 
-```
-O salário de 01/2027 ainda não foi lançado. Este pagamento é uma parte dele?
-Nada foi registrado ainda.
-[ É uma parte ]          Fica registrado como Adiantamento (vale) de 01/2027 e sai do
-                         salário quando ele for lançado.
-[ É o salário inteiro ]  O salário automático de 01/2027 não será lançado.
-                                                                          [ Voltar ]
-```
+| Case | What the window says |
+|---|---|
+| The value is below what is left | "O salário de 01/2027 ainda não foi lançado. Este pagamento é uma parte dele?", "Faltam R$ 2.000,00 a pagar, já sem os vales e os descontos.", "Nada foi registrado ainda." "É uma parte": "Fica registrado como Adiantamento (vale) de 01/2027 e sai do salário automático, se ele for lançado." "É o salário inteiro": "O salário automático de 01/2027 não será lançado." and, with a vale, "O vale não sai de um salário lançado à mão. Digite o valor já sem ele." |
+| The value is what is left, or more; or the whole salary of a month with a vale | another window, so that a screen reader says its title and text: "Registrar o salário inteiro de 01/2027?", with no "É uma parte": what is left, "O valor digitado paga ou passa do que falta." when it does, with a vale "O vale não sai de um salário lançado à mão. Digite o valor já sem ele.", and, when the month will be launched, "O salário automático de 01/2027 não será lançado." "Voltar" (the focus) and "Registrar o salário inteiro" |
+| The month has a vale | in both: "Há R$ 1.000,00 de vale de 01/2027 registrado." (the sum has vales still to pay, so it never says "pagos") |
+| The vale changed between an answer and the save | the same window again, starting with "O vale de 01/2027 mudou desde a sua resposta." and, with none left, "Não há mais vale de 01/2027 registrado." The server doesn't check it: a vale saved in the instant between the last read and the save is not seen |
+| The read fails, an older server too | after the form above: "Não foi possível conferir se há vale de 01/2027. Registrar assim mesmo?", "O vale não sai de um salário lançado à mão.", "Se o salário automático de 01/2027 ainda não foi lançado, ele não será mais.", "Nada foi registrado ainda." "Voltar" and "Registrar" |
+| Without `employee_payment:read` | whatever the value, the question of the first row, because an answer that changed with the value would tell the salary (FOL-P13). No amount and nothing about what is left: "Há vale de 01/2027 registrado." and "O vale não sai de um salário lançado à mão. Peça o valor já sem ele a quem vê os pagamentos."; "É uma parte": "Fica registrado como Adiantamento (vale) de 01/2027. O salário automático, se for lançado, desconta só o que couber nele." |
 
-With vale of that month not taken off yet, or of an earlier one that goes on, "É o salário inteiro" also says "Há R$ 500,00 de vale a descontar, que não sai de um salário lançado à mão. Digite o valor já sem ele." "É uma parte" sends the same payment with `kind: advance`; "É o salário inteiro" registers it as typed, and if the month was launched meanwhile the server's question comes. When a read fails, nothing is asked.
+"É uma parte" sends the same payment with `kind: advance`; the whole salary is registered as typed, and if the month was launched meanwhile the server's question comes.
 
 At 320 px each button takes the full width, with its sentence right under it (`aria-describedby`), and the window scrolls. Focus starts on "Voltar".
 
