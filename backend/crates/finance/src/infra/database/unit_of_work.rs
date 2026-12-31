@@ -44,11 +44,11 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
-    AdvanceCarryChange, Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED,
-    PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax, RepeatingLinesGuard,
-    SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_CARD_HISTORY,
-    TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles, closed_period_of, launches_salary,
-    period_closed_conflict,
+    AdvanceCarryChange, Changes, HARVEST_CLOSED, MonthlyWithholdingChange, NewInputReceipt,
+    PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax,
+    RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored,
+    TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
+    closed_period_of, launches_salary, period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -3074,6 +3074,47 @@ async fn write_input_purchase(
     Ok(())
 }
 
+/// After its purchase's new version, whose row keeps any other receipt or undo out.
+async fn insert_input_receipt(
+    conn: &mut PgConnection,
+    new: &NewInputReceipt,
+) -> Result<(), RepositoryError> {
+    let receipt = &new.receipt;
+    sqlx::query(
+        "INSERT INTO finance.input_receipts
+           (id, company_id, input_purchase_id, received_on, excess_reason, received_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(receipt.id)
+    .bind(new.company_id)
+    .bind(new.input_purchase_id)
+    .bind(receipt.received_on)
+    .bind(receipt.excess_reason.as_deref())
+    .bind(receipt.received_by)
+    .bind(receipt.created_at)
+    .execute(&mut *conn)
+    .await?;
+    let lines: Vec<i16> = receipt.items.iter().map(|item| item.line).collect();
+    let quantities: Vec<i64> = receipt.items.iter().map(|item| item.quantity).collect();
+    let excesses: Vec<i64> = receipt.items.iter().map(|item| item.excess).collect();
+    let costs: Vec<i64> = receipt.items.iter().map(|item| item.cost).collect();
+    sqlx::query(
+        "INSERT INTO finance.input_receipt_items
+           (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+         SELECT $1, $2, *
+         FROM unnest($3::smallint[], $4::bigint[], $5::bigint[], $6::bigint[])",
+    )
+    .bind(receipt.id)
+    .bind(new.input_purchase_id)
+    .bind(&lines)
+    .bind(&quantities)
+    .bind(&excesses)
+    .bind(&costs)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 async fn write_freight(
     conn: &mut PgConnection,
     change: &Stored<Freight>,
@@ -3769,6 +3810,9 @@ impl PgUnitOfWork {
         }
         for change in &changes.input_purchases {
             write_input_purchase(&mut tx, change).await?;
+        }
+        for new in &changes.new_receipts {
+            insert_input_receipt(&mut tx, new).await?;
         }
         for undone in &changes.undone_receipts {
             undo_receipts(

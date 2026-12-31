@@ -381,6 +381,8 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   event_id: "Evento",
   every_days: "A cada quantos dias",
   excess: "Quantidade que passou",
+  excess_quantity: "Veio a mais",
+  excess_reason: "Motivo do que veio a mais",
   excluded: "Fora da conciliação",
   exemption_reason: "Motivo da desoneração",
   existing_content_digest: "Código de conferência do documento atual",
@@ -1876,8 +1878,8 @@ const FIELD_KINDS: Readonly<Record<string, FieldKind>> = {
     "ibs_municipal_rate", "ibs_state_rate", "rat_rate", "tolerance_hundredths", "lines.share",
   ]),
   ...ofKind("decimal", [
-    "base_moisture", "const", "days", "max_value", "measure", "measured_moisture", "measured_value", "moisture_in",
-    "moisture_out", "moisture_points", "quantity", "temperatures", "unit_price_decimal",
+    "base_moisture", "const", "days", "excess_quantity", "max_value", "measure", "measured_moisture",
+    "measured_value", "moisture_in", "moisture_out", "moisture_points", "quantity", "temperatures", "unit_price_decimal",
   ]),
   ...ofKind("count", ["applied_area_m2", "area_m2", "area_per_pump_m2", "planted_area_m2", "size", "size_bytes"]),
 };

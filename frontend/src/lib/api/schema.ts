@@ -3360,6 +3360,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/input-purchases/{id}/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_input_receipt_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/input-purchases/{id}/undo": {
         parameters: {
             query?: never;
@@ -16180,6 +16196,11 @@ export interface components {
             product_id: string;
             /** @example Diesel S10 */
             product_name: string | null;
+            /**
+             * @description It has no page any more; its name comes still, unless it was deleted for good
+             * @example false
+             */
+            product_removed?: boolean;
             /** @example diesel_s10 */
             product_subcategory: string | null;
             /** @example liter */
@@ -21648,6 +21669,40 @@ export interface components {
             purchased_on: string;
             /** Format: uuid */
             supplier_id: string;
+        };
+        RegisterInputReceiptBody: {
+            /**
+             * @description Required, and kept, only when more came than was missing
+             * @example O fornecedor mandou a mais
+             */
+            excess_reason?: string | null;
+            /** @description Only the items that came */
+            items: components["schemas"]["RegisterInputReceiptItemBody"][];
+            /**
+             * Format: date
+             * @example 2026-03-12
+             */
+            received_on: string;
+            /**
+             * Format: int64
+             * @description The purchase's current `version`
+             * @example 0
+             */
+            version: number;
+        };
+        RegisterInputReceiptItemBody: {
+            /**
+             * Format: int32
+             * @description The item's `line`
+             * @example 1
+             */
+            line: number;
+            /**
+             * Format: int64
+             * @description All that came, in the unit of the item's `quantity`
+             * @example 1000000
+             */
+            quantity: number;
         };
         RegisterIntegrationKeyBody: {
             /** @example Automação da balança */
@@ -53174,6 +53229,111 @@ export interface operations {
             };
             /** @description No such input purchase in the company (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_input_receipt_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per receipt, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase as it is now, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description The input purchase's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterInputReceiptBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the purchase as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputPurchaseBody"];
+                };
+            };
+            /** @description The purchase with the new receipt; `inventory` then registers one entry per item that came, on `received_on`. No bill changes. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputPurchaseBody"];
+                };
+            };
+            /** @description Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `input_receipt:create`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such input purchase in the company, or one of the products was deleted for good (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The purchase changed since `version`, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `items` (none, zero or less, a line repeated or that the purchase doesn't have), on `received_on` (after today) or on `excess_reason`; what was missing of an item was closed (`input_item_closed`); the month of `received_on` is closed (`period_closed`); `idempotency_key_reused`; the receipt that key saved was undone since (`idempotency_record_removed`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

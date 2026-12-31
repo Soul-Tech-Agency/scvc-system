@@ -3020,6 +3020,53 @@ fn numbers(value: &Value, found: &mut BTreeSet<String>) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn who_only_receives_registers_a_receipt_and_sees_no_value(pool: PgPool) {
+    let api = api(&pool).await;
+    let fuel = api.category("Combustível").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.buyer, "purchased_on": "2025-09-10", "category_id": fuel,
+                "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 12_000_000 }],
+                "installments": [{ "due_on": "2026-04-30", "amount": 12_000_000 }]
+            }),
+        )
+        .await;
+    let uri = format!("/input-purchases/{}/receipts", id(&purchase));
+    let body = json!({
+        "version": 0, "received_on": "2026-03-12", "items": [{ "line": 1, "quantity": 400 }]
+    });
+    assert_eq!(
+        api.error(Method::POST, &uri, Some(body.clone())).await.1,
+        "input_purchase_not_waiting"
+    );
+    sqlx::query("UPDATE finance.input_purchases SET awaits_delivery = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, answer) = api
+        .call(
+            Some(&["input_receipt:create"]),
+            Method::POST,
+            &uri,
+            Some(body),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED);
+    let data = &answer["data"];
+    assert_eq!(data["receipts"][0]["items"][0]["quantity"], 400);
+    assert_eq!(data["receipts"][0]["items"][0]["cost"], Value::Null);
+    assert_eq!(data["items"][0]["product_removed"], false);
+    assert_eq!(
+        (&data["total"], &data["title_id"]),
+        (&Value::Null, &Value::Null)
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn who_only_receives_opens_a_purchase_without_its_values(pool: PgPool) {
     let api = api(&pool).await;
     let fuel = api.category("Combustível").await;
@@ -3713,6 +3760,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/purchases",
                     "/employee-payments",
                     "/input-purchases",
+                    "/input-purchases/{id}/receipts",
                     "/fixations",
                     "/freights",
                     "/contracts",
@@ -3759,7 +3807,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 239);
+    assert_eq!(total, 240);
 }
 
 impl Api {
@@ -4161,6 +4209,15 @@ fn routes() -> Vec<Route> {
         ),
         route(
             Method::POST,
+            "/input-purchases/{a}/receipts",
+            Some(json!({
+                "version": 0, "received_on": "2026-03-12",
+                "items": [{ "line": 1, "quantity": 1 }]
+            })),
+            Some("input_receipt:create"),
+        ),
+        route(
+            Method::POST,
             "/freights",
             Some(json!({ "terms": "cif", "company_pays": false, "carrier_id": "{a}" })),
             Some("freight:create"),
@@ -4381,7 +4438,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 113);
+    assert_eq!(routes.len(), 114);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);

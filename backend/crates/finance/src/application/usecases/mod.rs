@@ -612,6 +612,7 @@ async fn add_missing_system_categories(
 pub struct Labels {
     partners: HashMap<Uuid, String>,
     products: HashMap<Uuid, ProductInfo>,
+    removed_products: HashSet<Uuid>,
     harvests: HashMap<Uuid, String>,
     accounts: HashMap<Uuid, String>,
     transaction_cards: HashMap<Uuid, CardLabel>,
@@ -735,6 +736,11 @@ impl Labels {
 
     pub fn product(&self, id: Uuid) -> Option<&ProductInfo> {
         self.products.get(&id)
+    }
+
+    /// Removed, or deleted for good: it has no page any more. Only for `recorded_products`.
+    pub fn product_removed(&self, id: Uuid) -> bool {
+        self.removed_products.contains(&id) || !self.products.contains_key(&id)
     }
 
     pub fn harvest(&self, id: Uuid) -> Option<&str> {
@@ -878,6 +884,8 @@ impl Labels {
 pub struct LabelIds {
     pub partners: Vec<Uuid>,
     pub products: Vec<Uuid>,
+    /// Products to show even when removed since.
+    pub recorded_products: Vec<Uuid>,
     pub harvests: Vec<Uuid>,
     pub accounts: Vec<Uuid>,
     /// The transactions, and the settlements, whose card is wanted.
@@ -1073,6 +1081,21 @@ pub async fn load_labels(
             .into_iter()
             .map(|product| (product.id, product))
             .collect();
+    }
+    let recorded_ids = unique(ids.recorded_products);
+    if !recorded_ids.is_empty() {
+        for recorded in ports
+            .products
+            .find_even_removed(company_id, &recorded_ids)
+            .await?
+        {
+            if recorded.removed {
+                labels.removed_products.insert(recorded.product.id);
+            }
+            labels
+                .products
+                .insert(recorded.product.id, recorded.product);
+        }
     }
     let harvest_ids = unique(harvests);
     if !harvest_ids.is_empty() {

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use shared_kernel::events::{
@@ -8,7 +10,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{INPUT_RECEIPT_ACTIVE, input_purchase_json, label_ids};
+use super::{INPUT_RECEIPT_ACTIVE, input_purchase_json, label_ids, with_deliveries};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::with_card;
 pub use crate::application::usecases::commercial::PaidFromInput;
@@ -25,6 +27,7 @@ use crate::application::usecases::{
     require_partner, rule, system_category,
 };
 use crate::enterprise::entities::freight::{Freight, FreightPayment, FreightTermsDraft};
+use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::{
     InputPurchase, InputPurchaseDraft, InputPurchaseItem,
 };
@@ -71,6 +74,8 @@ pub struct RegisterInputPurchaseRequest {
 pub struct RegisterInputPurchaseResponse {
     pub data: InputPurchase,
     pub labels: Labels,
+    /// What came of it since, when `replayed`.
+    pub deliveries: Deliveries,
     /// The input purchase an earlier request with the same key saved; this one saved nothing.
     pub replayed: bool,
 }
@@ -392,15 +397,22 @@ impl RegisterInputPurchaseUseCase {
     async fn respond(
         &self,
         actor: &Actor,
-        purchase: InputPurchase,
+        mut purchase: InputPurchase,
         replayed: bool,
     ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
-        let mut ids = label_ids(std::iter::once(&purchase));
-        if replayed && !actor.has("input_purchase:read") {
-            ids.titles.clear();
-        }
+        let (mut deliveries, ids) = if replayed {
+            with_deliveries(
+                &self.repositories,
+                actor,
+                std::slice::from_mut(&mut purchase),
+            )
+            .await?
+        } else {
+            (HashMap::new(), label_ids(std::iter::once(&purchase)))
+        };
         let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterInputPurchaseResponse {
+            deliveries: deliveries.remove(&purchase.id()).unwrap_or_default(),
             data: purchase,
             labels,
             replayed,

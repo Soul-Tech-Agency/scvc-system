@@ -20,6 +20,9 @@ use crate::application::usecases::input_purchase::get::{
 use crate::application::usecases::input_purchase::list::{
     ListInputPurchasesRequest, ListInputPurchasesUseCase,
 };
+use crate::application::usecases::input_purchase::receive::{
+    ReceiveInputPurchaseRequest, ReceiveInputPurchaseUseCase, ReceivedItemInput,
+};
 use crate::application::usecases::input_purchase::register::{
     InputItemInput, PaidFromInput, PurchaseFreightInput, RegisterInputPurchaseRequest,
     RegisterInputPurchaseUseCase,
@@ -114,6 +117,9 @@ pub struct InputPurchaseItemData {
     product_subcategory: Option<String>,
     #[schema(required = true, example = "liter")]
     product_unit: Option<String>,
+    /// It has no page any more; its name comes still, unless it was deleted for good
+    #[schema(required = false, example = false)]
+    product_removed: bool,
     quantity: i64,
     #[schema(required = true)]
     cost: Option<i64>,
@@ -300,6 +306,7 @@ impl InputPurchaseData {
                         product_subcategory: product
                             .and_then(|product| product.subcategory.clone()),
                         product_unit: product.map(|product| product.unit.clone()),
+                        product_removed: labels.product_removed(item.product_id()),
                         quantity: item.quantity(),
                         cost: Some(item.cost()),
                         stock_cost: Some(stock_cost),
@@ -501,7 +508,7 @@ pub async fn register(
                 &response.data,
                 &response.labels,
                 None,
-                &Deliveries::default(),
+                &response.deliveries,
             ),
         }),
     ))
@@ -659,6 +666,102 @@ pub async fn undo(
             &response.deliveries,
         ),
     }))
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterInputReceiptItemBody {
+    /// The item's `line`
+    #[schema(example = 1)]
+    line: i16,
+    /// All that came, in the unit of the item's `quantity`
+    #[schema(minimum = 1, example = 1_000_000)]
+    quantity: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterInputReceiptBody {
+    /// The purchase's current `version`
+    #[schema(example = 0)]
+    version: i64,
+    #[schema(example = "2026-03-12")]
+    received_on: NaiveDate,
+    /// Required, and kept, only when more came than was missing
+    #[schema(example = "O fornecedor mandou a mais", max_length = 10000)]
+    excess_reason: Option<String>,
+    /// Only the items that came
+    items: Vec<RegisterInputReceiptItemBody>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/input-purchases/{id}/receipts",
+    operation_id = "finance_input_receipt_register",
+    tag = "finance",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The input purchase's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per receipt, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase as it is now, and save nothing"),
+    ),
+    request_body = RegisterInputReceiptBody,
+    responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the purchase as it is now; nothing is saved", body = InputPurchaseBody),
+        (status = 201, description = "The purchase with the new receipt; `inventory` then registers one entry per item that came, on `received_on`. No bill changes. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`", body = InputPurchaseBody),
+        (status = 400, description = "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_receipt:create`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such input purchase in the company, or one of the products was deleted for good (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The purchase changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `items` (none, zero or less, a line repeated or that the purchase doesn't have), on `received_on` (after today) or on `excess_reason`; what was missing of an item was closed (`input_item_closed`); the month of `received_on` is closed (`period_closed`); `idempotency_key_reused`; the receipt that key saved was undone since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn receive(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterInputReceiptBody>,
+) -> Result<(StatusCode, Json<InputPurchaseBody>), UseCaseError> {
+    let response =
+        ReceiveInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ReceiveInputPurchaseRequest {
+                    id,
+                    version: body.version,
+                    received_on: body.received_on,
+                    excess_reason: body.excess_reason,
+                    items: body
+                        .items
+                        .iter()
+                        .map(|item| ReceivedItemInput {
+                            line: item.line,
+                            quantity: item.quantity,
+                        })
+                        .collect(),
+                    retry,
+                },
+            )
+            .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    let received = response.data;
+    Ok((
+        status,
+        Json(InputPurchaseBody {
+            data: InputPurchaseData::new(
+                &received.data,
+                &received.labels,
+                received.barter_contract_id,
+                &received.deliveries,
+            )
+            .seen_by(&actor),
+        }),
+    ))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

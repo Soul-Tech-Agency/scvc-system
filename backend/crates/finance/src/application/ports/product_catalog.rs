@@ -21,9 +21,23 @@ impl ProductInfo {
     }
 }
 
+/// A product an older record names: it may have been removed since then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedProductInfo {
+    pub product: ProductInfo,
+    pub removed: bool,
+}
+
 #[async_trait]
 pub trait ProductCatalog: Send + Sync {
     async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<ProductInfo>, UseCaseError>;
+
+    /// `find` with the removed ones; one deleted for good is in neither.
+    async fn find_even_removed(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<RecordedProductInfo>, UseCaseError>;
 
     /// The grains of the company, not removed, whose subcategory is the harvest's crop.
     async fn grains_of_crop(

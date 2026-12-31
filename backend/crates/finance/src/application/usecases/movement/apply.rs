@@ -5012,7 +5012,9 @@ mod tests {
         use shared_kernel::{CallerKind, RepositoryError};
 
         use super::*;
-        use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
+        use crate::application::ports::product_catalog::{
+            ProductCatalog, ProductInfo, RecordedProductInfo,
+        };
         use crate::application::repositories::fakes::State;
         use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
         use crate::application::usecases::sale::reallocation::LineRequest;
@@ -5455,6 +5457,14 @@ mod tests {
         #[async_trait]
         impl ProductCatalog for CatalogDown {
             async fn find(&self, _: Uuid, _: &[Uuid]) -> Result<Vec<ProductInfo>, UseCaseError> {
+                Err(RepositoryError::Unexpected("inventory is down".into()).into())
+            }
+
+            async fn find_even_removed(
+                &self,
+                _: Uuid,
+                _: &[Uuid],
+            ) -> Result<Vec<RecordedProductInfo>, UseCaseError> {
                 Err(RepositoryError::Unexpected("inventory is down".into()).into())
             }
 
