@@ -4962,10 +4962,13 @@ mod resend_tests {
     use super::*;
     use crate::application::usecases::fixtures::{decimal, integration, member};
     use crate::application::usecases::ticket::register::{
-        ImportedDiscountRequest, RegisterTicketRequest, RegisterTicketUseCase,
+        ImportedDiscountRequest, ImportedParticipantRequest, RegisterTicketRequest,
+        RegisterTicketUseCase,
     };
     use crate::application::usecases::ticket::update::UpdateTicketUseCase;
     use crate::application::usecases::ticket::update::{DiscountChoice, UpdateTicketRequest};
+    use crate::enterprise::value_objects::correction_source::CorrectionSource;
+    use crate::infra::database::queries::find_tickets;
     use crate::infra::database::testing::{PgWorld, action, actions, published};
 
     async fn send(
@@ -5103,6 +5106,62 @@ mod resend_tests {
         );
         assert_eq!(actions(&pool, "weighing.ticket.register").await.len(), 1);
         assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_driver_and_a_carrier_sent_alone_are_stored_beside_a_corrected_weight(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let mut before = pg.request();
+        before.participants.truncate(1);
+        let ticket = pg.import(before).await;
+        UpdateTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(
+                &member(pg.company_id(), &["ticket:update"]),
+                UpdateTicketRequest {
+                    gross_weight_kg: Some(32_500),
+                    ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+                },
+            )
+            .await
+            .unwrap();
+        let with_transport = || {
+            let mut request = pg.request();
+            request.participants.push(ImportedParticipantRequest {
+                partner_type: "carrier".to_string(),
+                external_id: "9".to_string(),
+                name: "Transportadora Exemplo".to_string(),
+            });
+            request
+        };
+
+        send(&pg, with_transport()).await.unwrap();
+
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.gross_weight_kg(), 32_500);
+        let name = |role| stored.participant(role).and_then(Participant::name);
+        assert_eq!(name(PartnerType::Driver), Some("José"));
+        assert_eq!(name(PartnerType::Carrier), Some("Transportadora Exemplo"));
+        assert!(stored.scale_changes().is_empty());
+        assert_eq!(
+            stored.corrections().last().unwrap().source(),
+            CorrectionSource::ScaleTransport
+        );
+        let rows = tables(&pool).await;
+        send(&pg, with_transport()).await.unwrap();
+        assert_eq!(tables(&pool).await, rows);
+        assert_eq!(pg.stored(ticket.id()).await, stored);
+
+        sqlx::query(
+            "UPDATE weighing.participant_aliases SET partner_id = $1 WHERE partner_type = 'carrier'",
+        )
+        .bind(pg.world.joao)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let found = find_tickets(&pool, pg.company_id(), &[ticket.id()])
+            .await
+            .unwrap();
+        assert_eq!(found[0].carrier_id, Some(pg.world.joao));
     }
 
     #[sqlx::test(migrations = false)]

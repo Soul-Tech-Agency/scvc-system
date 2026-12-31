@@ -190,9 +190,10 @@ describe("resource labels of the design system (6.10)", () => {
     );
   });
 
-  it("gives the accountant no removal, no partner data and nothing outside the fiscal module", () => {
-    expect(ACCOUNTANT_PERMISSIONS).toHaveLength(9);
-    for (const code of ACCOUNTANT_PERMISSIONS) {
+  it("gives the accountant no removal, no partner data and, outside the fiscal module, only the list of products", () => {
+    expect(ACCOUNTANT_PERMISSIONS).toHaveLength(10);
+    expect(ACCOUNTANT_PERMISSIONS).toContain("product:read");
+    for (const code of ACCOUNTANT_PERMISSIONS.filter((held) => held !== "product:read")) {
       const parsed = parsePermission(code);
       expect(parsed && RESOURCE_MODULES[parsed.resource]).toBe("fiscal");
       expect(parsed?.action).not.toBe("delete");

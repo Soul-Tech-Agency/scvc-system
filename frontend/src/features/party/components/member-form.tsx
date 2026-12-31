@@ -75,7 +75,7 @@ export const READ_ONLY_TEXT = "Você pode ver estes dados, mas não pode alterá
 export const OWNER_ONLY_TEXT = "Só um dono pode tornar alguém dono.";
 export const ACCOUNTANT_LABEL = "Contador";
 export const ACCOUNTANT_HELP =
-  "Marca o que o contador precisa para configurar os impostos: regras fiscais, perfis fiscais de cliente, dados fiscais dos produtos e ver o perfil fiscal. Não desmarca nada, e você pode mudar depois.";
+  "Marca o que o contador precisa para configurar os impostos: regras fiscais, perfis fiscais de cliente e dados fiscais dos produtos, além de ver os produtos e o perfil fiscal. Não desmarca nada, e você pode mudar depois.";
 export const ACCOUNTANT_ANNOUNCEMENT = "Permissões do contador marcadas.";
 export const OWNERS_HAVE_ALL = "Donos têm todas as permissões.";
 const CONTACT_HELP =

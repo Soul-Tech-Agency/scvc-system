@@ -320,6 +320,15 @@ impl TicketImport {
         &self.discounts
     }
 
+    /// The same version before the scale had these roles; `None` when it has not all of them.
+    pub fn without(&self, roles: &[PartnerType]) -> Option<Self> {
+        let mut import = self.clone();
+        import
+            .participants
+            .retain(|participant| !roles.contains(&participant.partner_type));
+        (import.participants.len() + roles.len() == self.participants.len()).then_some(import)
+    }
+
     pub fn third_party(&self) -> bool {
         self.third_party
     }
@@ -690,6 +699,24 @@ mod tests {
             TicketImport::new(reordered).unwrap().fingerprint(),
             fingerprint
         );
+    }
+
+    #[test]
+    fn without_a_role_it_is_the_version_sent_before_that_role() {
+        let mut before = draft();
+        before.participants.pop();
+        let before = TicketImport::new(before).unwrap();
+        let import = TicketImport::new(draft()).unwrap();
+
+        let stripped = import.without(&[PartnerType::Driver]).unwrap();
+
+        assert_eq!(stripped.fingerprint(), before.fingerprint());
+        for roles in [
+            &[PartnerType::Carrier][..],
+            &[PartnerType::Driver, PartnerType::Carrier],
+        ] {
+            assert_eq!(import.without(roles), None, "{roles:?}");
+        }
     }
 
     #[test]

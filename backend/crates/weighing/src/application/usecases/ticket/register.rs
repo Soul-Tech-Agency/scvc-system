@@ -43,6 +43,11 @@ const HELD_OUT_OF_STOCK: &str =
 const CHANGED_IN_THE_FUTURE: &str =
     "A data da alteração na balança está adiantada. Acerte a data e a hora do Windows.";
 const CLOCK_TOLERANCE: chrono::Duration = chrono::Duration::minutes(5);
+const TRANSPORT: [&[PartnerType]; 3] = [
+    &[PartnerType::Driver],
+    &[PartnerType::Carrier],
+    &[PartnerType::Driver, PartnerType::Carrier],
+];
 
 pub struct ImportedCodeRequest {
     pub external_id: String,
@@ -361,12 +366,38 @@ fn admit(
     })
 }
 
+/// The driver, the carrier or both, when they are all the news since the scale's last version.
+fn only_new_transport(ticket: &Ticket, import: &TicketImport) -> Option<&'static [PartnerType]> {
+    TRANSPORT.into_iter().find(|roles| {
+        import
+            .without(roles)
+            .is_some_and(|before| ticket.was_last_sent_as(&before.fingerprint()))
+    })
+}
+
+/// With only transport new, any other difference is what a person corrected, and it stays.
 fn resent_changes(
     ticket: &Ticket,
     import: &TicketImport,
     aliases: &TicketAliases,
 ) -> Result<TicketChanges, DomainError> {
     let (product, participants, discounts) = body(import, aliases)?;
+    if let Some(roles) = only_new_transport(ticket, import) {
+        return Ok(TicketChanges {
+            participants: participants
+                .into_iter()
+                .filter(|sent| {
+                    roles.contains(&sent.partner_type())
+                        && !ticket.participant_set_by_hand(sent.partner_type())
+                })
+                .map(|sent| ParticipantChange {
+                    partner_type: sent.partner_type(),
+                    participant: Some(sent),
+                })
+                .collect(),
+            ..TicketChanges::default()
+        });
+    }
     let mut types: Vec<PartnerType> = Vec::new();
     for participant in ticket.participants().iter().chain(&participants) {
         if !types.contains(&participant.partner_type()) {
