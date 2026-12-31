@@ -552,6 +552,11 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
 async fn the_employee_sees_his_own_record_and_nobody_elses(pool: PgPool) {
     let api = api(&pool).await;
     let jose = As::User(api.world.jose_user);
+    sqlx::query("UPDATE staff.employees SET notes = 'Turno da noite' WHERE id = $1")
+        .bind(api.world.jose.id())
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let (status, own) = api.call(jose, Method::GET, "/employees/me", None).await;
     let (other, _) = api
@@ -583,6 +588,7 @@ async fn the_employee_sees_his_own_record_and_nobody_elses(pool: PgPool) {
     assert_eq!(own["data"]["id"], json!(api.world.jose.id()));
     assert_eq!(own["data"]["partner_name"], "José da Silva");
     assert_eq!(own["data"]["job_title"], "Operador de secador");
+    assert_eq!(own["data"].get("notes"), Some(&Value::Null));
     assert_eq!(other, StatusCode::NOT_FOUND);
     assert_eq!(listing, StatusCode::FORBIDDEN);
     assert_eq!(key, StatusCode::NOT_FOUND);

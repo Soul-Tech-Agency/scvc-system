@@ -69,10 +69,14 @@ impl GetOwnEmployeeUseCase {
         _request: GetOwnEmployeeRequest,
     ) -> Result<GetOwnEmployeeResponse, UseCaseError> {
         let today = today();
-        let Some(employee) = own_employee(actor, self.employee_repository.as_ref(), today).await?
+        let Some(mut employee) =
+            own_employee(actor, self.employee_repository.as_ref(), today).await?
         else {
             return Err(self.without_a_record(actor, today).await?);
         };
+        if !actor.has("employee:read") {
+            employee.change_notes(None)?;
+        }
         let labels = EmployeeLabels::load(
             self.employee_repository.as_ref(),
             self.partner_directory.as_ref(),
@@ -117,6 +121,29 @@ mod tests {
             response.labels.partner_name(world.jose.partner_id()),
             Some("José da Silva")
         );
+    }
+
+    #[tokio::test]
+    async fn the_notes_about_him_reach_him_only_when_he_reads_the_records() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.change_notes(Some("Turno da noite")).unwrap();
+        });
+
+        let own = usecase(&world)
+            .handle(&world.jose_actor(), GetOwnEmployeeRequest)
+            .await
+            .unwrap();
+        let reader = usecase(&world)
+            .handle(
+                &user(world.company_id, world.jose_user, &["employee:read"]),
+                GetOwnEmployeeRequest,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(own.data.notes(), None);
+        assert_eq!(reader.data.notes(), Some("Turno da noite"));
     }
 
     #[tokio::test]
