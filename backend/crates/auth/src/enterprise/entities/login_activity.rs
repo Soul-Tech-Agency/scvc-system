@@ -12,6 +12,9 @@ use crate::enterprise::value_objects::secret::SecretHash;
 /// How long a try counts, and how long a source stays locked after the try that locked it.
 pub const TRY_WINDOW: TimeDelta = TimeDelta::hours(1);
 pub const MAX_DELAY: Duration = Duration::from_secs(30);
+pub const CODE_REQUEST_WINDOW: TimeDelta = TimeDelta::hours(24);
+/// How many times a source asks for a code in `CODE_REQUEST_WINDOW`.
+pub const SOURCE_CODE_REQUESTS: i64 = 20;
 const SOURCE_TRIES: usize = 30;
 const FREE_ACCOUNT_TRIES: i64 = 5;
 const FREE_SOURCE_TRIES: i64 = 10;
@@ -169,6 +172,36 @@ impl LoginActivity {
     /// browser that already signed in to the account starts its count again.
     pub fn clears_account(&self) -> bool {
         self.kind == ActivityKind::LoginTry && self.known_browser
+    }
+}
+
+/// A request for a code, sent or not. It keeps who asked, never for which contact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeRequest {
+    id: Uuid,
+    source_key: String,
+    occurred_at: DateTime<Utc>,
+}
+
+impl CodeRequest {
+    pub fn new(secret: &CodeSecret, source: &Source, now: DateTime<Utc>) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            source_key: source.key(secret),
+            occurred_at: now,
+        }
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn source_key(&self) -> &str {
+        &self.source_key
+    }
+
+    pub fn occurred_at(&self) -> DateTime<Utc> {
+        self.occurred_at
     }
 }
 
@@ -381,6 +414,19 @@ mod tests {
             assert_eq!(from(ip), None, "{ip}");
         }
         assert_eq!(login("ana@example.com", None).source_key(), None);
+    }
+
+    #[test]
+    fn a_request_for_a_code_has_the_source_of_the_tries_sent_from_the_same_place() {
+        let office = from("203.0.113.7").unwrap();
+        let known = browser("known");
+
+        for source in [office, known] {
+            let request = CodeRequest::new(&secret(), &source, shared_kernel::now());
+            let tried = login("ana@example.com", Some(&source));
+
+            assert_eq!(Some(request.source_key()), tried.source_key());
+        }
     }
 
     #[test]

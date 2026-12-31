@@ -7,7 +7,7 @@ use axum::response::Response;
 use shared_kernel::http::error_response;
 
 use super::dashboard_limit::{Slots, evaluation, run_to_the_end, take_in_turn};
-use super::timeout::{calls_sefaz, is_upload};
+use super::timeout::{calls_sefaz, confirms_code, is_upload};
 use super::upload_limit::{caller_id, company_id};
 
 /// The connections that the dispatchers and the routines may hold at once (see Layers in
@@ -37,7 +37,10 @@ impl RequestSlots {
 }
 
 fn has_a_cap_of_its_own(method: &Method, path: &str) -> bool {
-    is_upload(method, path) || calls_sefaz(method, path) || evaluation(method, path).is_some()
+    is_upload(method, path)
+        || calls_sefaz(method, path)
+        || confirms_code(method, path)
+        || evaluation(method, path).is_some()
 }
 
 pub async fn limit(
@@ -289,6 +292,9 @@ mod tests {
             ("POST", "/observations/1/attachments"),
             ("PUT", "/uploads/1/parts/1"),
             ("POST", "/invoices/issue"),
+            ("POST", "/auth/sessions"),
+            ("POST", "/auth/contact-changes"),
+            ("POST", "/auth/company-purge-confirmations"),
             ("GET", "/dashboard/values"),
             ("POST", "/dashboard/charts/preview"),
         ] {
@@ -297,7 +303,7 @@ mod tests {
         for _ in 0..20 {
             server.send(READ, None);
         }
-        server.inside(26).await;
+        server.inside(29).await;
 
         assert_eq!(started.elapsed(), Duration::ZERO);
     }
