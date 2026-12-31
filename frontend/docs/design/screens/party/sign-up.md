@@ -95,7 +95,7 @@ The order is the person's: who he is (name, document), the number he has in hand
 | 409 `phone_in_use` | under "Celular", with the focus on it: the API's message, "Este telefone já está em uso por outra conta." When it is the celular of the sign-up being corrected, the second line is "Ele ficou no seu cadastro anterior, ainda sem confirmar. Se o código chegou, digite o código. Se não, use outro celular ou espere até 2 dias.", with the link "digite o código" to `/confirmar` (the daily clean-up erases a sign-up not confirmed for 24 hours) |
 | 409 `document_in_use` | under "CPF ou CNPJ", with the focus on it: the API's message, "Este CPF ou CNPJ já está em uso por outra conta." Only a confirmed account holds a document now (see "A CPF with a pending sign-up") |
 | 422 `invalid` on `confirmation_channel` (a claim of a CPF with a pending sign-up, asked with the channel e-mail) | under the radio group "Receber o código por", with the focus on it: the API's message, "Este CPF ou CNPJ tem um cadastro esperando confirmação. Receba o código pelo WhatsApp para confirmar que é seu." The channel goes back to "WhatsApp" and what was typed stays; the person sends the form again |
-| 429 | `Alert` destructive: "Muitas tentativas. Aguarde um minuto." |
+| 429 `too_many_requests` | `Alert` destructive with the API's message: "Muitas tentativas. Aguarde um minuto.", or, past 30 accounts created in one hour from the same internet (IP), "Muitas contas foram criadas nesta internet na última hora. Tente de novo mais tarde." |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo." |
 | Loading, empty, no permission | not applicable |
 
