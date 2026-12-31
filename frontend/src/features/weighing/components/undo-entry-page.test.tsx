@@ -14,7 +14,7 @@ import { restrictedTo } from "@/test/render";
 
 import type { Ticket } from "../api/tickets";
 import { TICKET_ID, aScaleRemoval, aTicket, anEntryReversal, anEntryUse } from "../test/factories";
-import { confirmUndo, renderPage, serveTicket } from "../test/helpers";
+import { confirmUndo, renderPage, serveLinks, serveTicket } from "../test/helpers";
 import { TicketPage } from "./ticket-page";
 import { UndoEntryPage } from "./undo-entry-page";
 
@@ -398,19 +398,14 @@ describe("UndoEntryPage", () => {
   it("does not accept while it can't show what is linked to the ticket", async () => {
     serveTicket(aTicket());
     servePreview(anEntryReversal());
-    let fail = true;
     server.use(
-      http.get("/tickets/{id}/links", ({ response }) =>
-        fail
-          ? response(500).json(errorBody("internal", "Erro interno."))
-          : response(200).json({ data: [{ kind: "nfe", reference: "1234", record_id: "n1", detail: null }] }),
-      ),
+      http.get("/tickets/{id}/links", ({ response }) => response(500).json(errorBody("internal", "Erro interno."))),
     );
     renderPage(<UndoEntryPage id={TICKET_ID} />);
 
     const retry = await screen.findByRole("button", { name: "Tentar de novo" });
     expect(screen.getByRole("button", { name: "Aceitar" })).toBeDisabled();
-    fail = false;
+    serveLinks([{ kind: "nfe", reference: "1234", record_id: "n1", detail: null }]);
     await userEvent.click(retry);
     expect(await screen.findByText("NF-e 1234")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Aceitar" })).toBeEnabled();

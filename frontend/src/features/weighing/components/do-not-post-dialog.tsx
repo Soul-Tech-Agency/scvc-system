@@ -48,7 +48,7 @@ import {
   type Problem,
 } from "./do-not-post-parts";
 import { OUTBOUND_FINANCE, kilos } from "./stock-dialogs";
-import { UndoLinks, undoLabel } from "./undo-links";
+import { UndoLinks, isUndoRefused, undoLabel } from "./undo-links";
 
 export const DO_NOT_POST_LABEL = "Não lançar";
 export const CHOOSE_EXIT_LEGEND = "Em qual saída esta carga já saiu?";
@@ -429,7 +429,8 @@ function UndoToMarkContent({
   const options = exits.data?.data ?? [];
   const noPermission = forbidden || isForbidden(exits.error);
   const empty = exits.isSuccess && options.length === 0;
-  const onlyClose = noPermission || empty;
+  const refused = isUndoRefused(links);
+  const onlyClose = refused || noPermission || empty;
 
   useFocusWhenRead(box, exits.isSuccess, "[data-close]");
 
@@ -448,8 +449,9 @@ function UndoToMarkContent({
       onClose();
     } catch (error) {
       const found = problemOf(error);
-      if (found === "forbidden") setForbidden(true);
-      else if (found !== null && isReasonRefused(error)) {
+      if (found === "forbidden") {
+        if (!(await links.refetch()).data?.undo_refused) setForbidden(true);
+      } else if (found !== null && isReasonRefused(error)) {
         form.setError("reason", { type: "invalid", message: found.message });
       } else setProblem(found);
     }
@@ -458,7 +460,9 @@ function UndoToMarkContent({
   return (
     <div ref={box} className="flex min-h-0 flex-col gap-4">
       <div className="-mx-6 flex min-h-0 flex-col gap-4 overflow-y-auto px-6 py-1 text-sm">
-        {noPermission ? (
+        {refused ? (
+          <UndoLinks links={links} />
+        ) : noPermission ? (
           <p>{MARK_FORBIDDEN}</p>
         ) : exits.isError || exits.isPending ? (
           <ExitsUnavailable exits={exits} onRefreshAndClose={refreshAndClose} />

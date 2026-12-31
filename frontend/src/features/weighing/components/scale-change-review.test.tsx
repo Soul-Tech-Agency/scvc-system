@@ -11,7 +11,7 @@ import { restrictedTo } from "@/test/render";
 
 import { CHANGE_PROCESSING } from "../lib/scale-removal";
 import { TICKET_ID, aScale, aScaleRemoval, aTicket } from "../test/factories";
-import { renderPage, serveScales, serveTickets } from "../test/helpers";
+import { renderPage, serveLinks, serveScales, serveTickets } from "../test/helpers";
 import { NEW_ID, REDO_ID, aB3Ticket, aScaleChange, aScaleRedo, b3Http } from "../test/scale-b3";
 import { ScaleReviewPage } from "./scale-review-page";
 
@@ -126,20 +126,14 @@ describe("ScaleReviewPage, Alterações", () => {
     serveSummary();
     serveScales([aScale()]);
     serveTickets(() => [aB3Ticket({ scale_change: aScaleChange() })]);
-    let reads = 0;
-    server.use(
-      http.get("/tickets/{id}/links", ({ response }) => {
-        reads += 1;
-        return response(200).json({ data: [{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }] });
-      }),
-    );
+    const links = serveLinks([{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }]);
     const { queryClient } = renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
 
     await userEvent.click(await screen.findByRole("button", { name: "Manter como está: ticket 48213" }));
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(reads).toBe(0);
+    expect(links.reads).toBe(0);
 
     await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });

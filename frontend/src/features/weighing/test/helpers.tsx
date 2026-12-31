@@ -13,6 +13,7 @@ import { renderInCompany } from "@/test/render";
 
 import { ME_ID } from "./factories";
 import type { ScaleProgram } from "../api/scale-program";
+import type { TicketLinks } from "../api/tickets";
 
 type ScaleData = components["schemas"]["ScaleData"];
 type TicketData = components["schemas"]["TicketData"];
@@ -99,6 +100,18 @@ export function serveTicket(initial: TicketData | (() => TicketData)) {
       response(200).json({ data: [], meta: meta(new URL(request.url).searchParams, 0) }),
     ),
   );
+}
+
+export function serveLinks(data: TicketLinks["data"], undoRefused: string | null = null) {
+  const served = { reads: 0 };
+  const answer: TicketLinks = { data, undo_refused: undoRefused };
+  server.use(
+    http.get("/tickets/{id}/links", ({ response }) => {
+      served.reads += 1;
+      return response(200).json(answer);
+    }),
+  );
+  return served;
 }
 
 export function serveParticipantAliases(rows: ParticipantAliasData[], total?: number): Served {

@@ -13,7 +13,7 @@ import { notify } from "@/lib/notify";
 import type { Ticket } from "../api/tickets";
 import { CAME_BACK, CONSUMED_GUIDE, LINKS_NOT_READ, OUT_OF_STOCK } from "../lib/scale-removal";
 import { TICKET_ID, aScale, aScaleRemoval, aTicket } from "../test/factories";
-import { renderPage, serveScales, serveTickets, type Served } from "../test/helpers";
+import { renderPage, serveLinks, serveScales, serveTickets, type Served } from "../test/helpers";
 import { aB3Ticket, aScaleChange } from "../test/scale-b3";
 import { ScaleReviewPage } from "./scale-review-page";
 
@@ -316,11 +316,7 @@ describe("ScaleReviewPage", () => {
   ])("says before accepting a deletion that the received note stays tied, %s", async (_what, reference, text) => {
     serveSummary();
     serveQueue(() => [aTicket({ scale_removal: aScaleRemoval({ reasons: ["auto_off"] }) })]);
-    server.use(
-      http.get("/tickets/{id}/links", ({ response }) =>
-        response(200).json({ data: [{ kind: "nfe", reference, record_id: "n1", detail: null }] }),
-      ),
-    );
+    serveLinks([{ kind: "nfe", reference, record_id: "n1", detail: null }]);
     renderPage(<ScaleReviewPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
