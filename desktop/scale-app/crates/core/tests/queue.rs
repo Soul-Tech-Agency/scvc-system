@@ -1609,7 +1609,7 @@ async fn a_held_ticket_is_counted_apart_and_enters_only_when_it_is_fixed_at_the_
     assert_eq!(
         page.rows[0].hint.as_deref(),
         Some(
-            "Não entra no sistema enquanto o peso não for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho."
+            "Não entra no sistema enquanto o peso não for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho. Se ele não sair desta lista, use Reenviar o ticket nº."
         )
     );
 
@@ -1666,6 +1666,104 @@ async fn content_the_system_already_has_is_not_held_and_reenviar_sends_it_again(
         "a new content is held"
     );
     assert_eq!(api.received().len(), 2);
+    let page = list_of(e.store(), ListKind::Held, 0, 20).unwrap();
+    assert_eq!(page.rows[0].hint.as_deref(), Some(texts::HELD_CHANGE));
+}
+
+#[tokio::test]
+async fn what_an_older_version_queued_anyway_is_held_before_anything_is_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("balanca.db");
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let start_app = || {
+        let store = Store::open(&db).unwrap();
+        engine_with(store, &source, &api, start(2026, 10, 1))
+    };
+    let mut e = start_app();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    e.read_cycle(now()).await.unwrap();
+    e.resend("1", now()).await.unwrap();
+    assert_eq!(e.status(now()).unwrap().counts.pending, 2);
+    e.store()
+        .connection()
+        .execute_batch("UPDATE tickets SET held_override_fp = last_read_fp")
+        .unwrap();
+    drop(e);
+    source.put(1, held(1, brt(2026, 10, 20, 8, 0), vec![]));
+    source.put(2, held(2, brt(2026, 10, 21, 8, 0), vec![]));
+
+    let mut e = start_app();
+    drain(&mut e, now()).await;
+    let sent = || -> Vec<String> {
+        api.received()
+            .iter()
+            .map(|b| b["external_id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(sent(), ["1", "1"], "only what the system already has goes");
+    let problem = |e: &Engine| {
+        let page = list_of(e.store(), ListKind::Held, 0, 20).unwrap();
+        assert_eq!(page.total, 1);
+        page.rows[0].text.clone().unwrap()
+    };
+    assert_eq!(
+        problem(&e),
+        "Ticket C2: o peso final não bate com o da balança."
+    );
+    e.edit_scan(now()).await.unwrap();
+    assert_eq!(
+        problem(&e),
+        "Ticket C2: o peso final não bate com o da balança (sistema 100 kg, balança 90 kg)."
+    );
+
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    e.edit_scan(now()).await.unwrap();
+    drop(e);
+    let mut e = start_app();
+    drain(&mut e, now()).await;
+    assert_eq!(sent(), ["1", "1", "2"], "fixed, a restart holds it no more");
+    assert_eq!(e.status(now()).unwrap().counts.held, 0);
+}
+
+#[tokio::test]
+async fn a_refused_ticket_that_was_held_or_invalid_goes_again_once_it_is_fixed() {
+    let at = brt(2026, 10, 20, 8, 0);
+    let invalid = SourceRead::Invalid {
+        external_id: "1".into(),
+        scale_code: Some("C1".into()),
+        problem: TicketProblem::SecondBeforeFirst,
+    };
+    for wrong in [held(1, at, vec![]), invalid] {
+        let source = FakeSource::default();
+        let api = FakeApi::default();
+        source.put(1, finished(ticket(1, at)));
+        let mut e = engine(&source, &api);
+        read_all(&mut e, now()).await;
+        api.status(422, Some("invalid"));
+        drain(&mut e, now()).await;
+        source.put(1, wrong);
+        e.resend("1", now()).await.unwrap_err();
+
+        source.put(1, finished(ticket(1, at)));
+        e.edit_scan(now()).await.unwrap();
+        let counts = e.status(now()).unwrap().counts;
+        assert_eq!((counts.pending, counts.held, counts.invalid), (1, 0, 0));
+
+        api.status(422, Some("invalid"));
+        drain(&mut e, now()).await;
+        e.edit_scan(now()).await.unwrap();
+        let counts = e.status(now()).unwrap().counts;
+        assert_eq!(
+            (counts.pending, counts.failed),
+            (0, 1),
+            "refused again, it is not tried again"
+        );
+        assert_eq!(api.received().len(), 2);
+    }
 }
 
 #[tokio::test]
@@ -1685,7 +1783,7 @@ async fn a_ticket_held_by_a_discount_the_app_does_not_know_asks_for_the_support(
     let page = list_of(e.store(), ListKind::Held, 0, 20).unwrap();
     let row = |id: &str| page.rows.iter().find(|r| r.external_id == id).unwrap();
     assert_eq!(row("1").text.as_deref(), Some(HELD_C1));
-    let hint = "A balança usa um desconto que o aplicativo ainda não conhece (código 6). Não mude o ticket. Fale com o suporte.";
+    let hint = "A balança usa um desconto que o aplicativo ainda não conhece (código 6). Antes de mudar o ticket, fale com o suporte.";
     assert_eq!(row("1").hint.as_deref(), Some(hint));
     assert_eq!(
         row("2").hint.as_deref(),

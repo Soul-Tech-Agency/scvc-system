@@ -45,12 +45,12 @@ Not held, as today: an exit (it has no discounts), a ticket whose final weight i
 
 ## Acceptance criteria
 
-- **AC-1** Given 48213, then it isn't sent. "Retidos (peso final)" shows today's sentence, "Ticket 48213: o peso final não bate com o da balança (sistema 28500 kg, balança 28400 kg).", and under it "Não entra no sistema enquanto o peso não for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho." The only button is "Copiar".
+- **AC-1** Given 48213, then it isn't sent. "Retidos (peso final)" shows today's sentence, "Ticket 48213: o peso final não bate com o da balança (sistema 28500 kg, balança 28400 kg).", and under it "Não entra no sistema enquanto o peso não for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho. Se ele não sair desta lista, use Reenviar o ticket nº." The only button is "Copiar".
 - **AC-2** Given 48213 typed in "Reenviar o ticket nº", then it is refused with the first sentence of AC-1, and nothing goes to the queue.
 - **AC-3** Given the ticket is fixed at the scale, then within 5 minutes with the internet working, and without anyone pressing anything, it enters with 28.400 kg and leaves "Retidos". One weighed more than 30 days ago may not be read by itself: "Reenviar o ticket nº" sends it, now that the weights are equal.
-- **AC-4** Given a ticket the site already has, sent anyway by an older version, then nothing changes: it isn't held again, it stays in "Enviados", and its "Reenviar" works as today. If it changes at the scale, AC-1 holds for the new content (a driver or carrier that only starts to be read isn't a change: #180, AC-4).
-- **AC-5** Given a ticket sent anyway that was still waiting for the internet when the new version started, then the next read holds it, as in AC-1. If it left before that read, AC-4 holds.
-- **AC-6** Given a discount the program doesn't know, then the second sentence is another one, so that nobody changes a right ticket to make it pass: "A balança usa um desconto que o aplicativo ainda não conhece (código 6). Não mude o ticket. Fale com o suporte."
+- **AC-4** Given a ticket the site already has, sent anyway by an older version, then nothing changes: it isn't held again, it stays in "Enviados", and its "Reenviar" works as today. If it changes at the scale, AC-1 holds for the new content, and the second sentence starts with "O sistema continua com o que já recebeu deste ticket: a mudança só entra quando o peso for igual ao da balança." (a driver or carrier that only starts to be read isn't a change: #180, AC-4).
+- **AC-5** Given a ticket sent anyway that was still waiting for the internet when the new version started, then it never leaves: it is in "Retidos" from the start, and the next read adds the two weights, as in AC-1.
+- **AC-6** Given a discount the program doesn't know, then the second sentence is another one, so that nobody changes a right ticket to make it pass: "A balança usa um desconto que o aplicativo ainda não conhece (código 6). Antes de mudar o ticket, fale com o suporte."
 - **AC-7** Given any ticket held, then, as today, the icon by the clock stays in "Atenção", the count is on the screen, and "Tudo em dia." never shows.
 
 ## Who does what, and the scale on the old version
@@ -67,7 +67,7 @@ While the scale runs 0.1.1, the button and the 1 kg are there, and only asking p
 ## Notes for the Architect
 
 - `crates/core/src/engine.rs`: in `SourceRead::Held` (`:594`) the `if manual` block goes; the call for content already sent (`:615`) has to pass `manual` on, or "Reenviar" on a ticket of AC-4 would answer that it wasn't found; `can_resend` (`:228`) is false for `ListKind::Held`. `resend` and `resend_code` need nothing else.
-- `crates/core/src/store.rs`: `held_passes` (`:588`) looks only at `last_sent_fp`, and `override_hold` goes. The column `held_override_fp` stays in the local file, unused: an older version reads it.
+- `crates/core/src/store.rs`: `held_passes` (`:588`) looks only at `last_sent_fp`, and `override_hold` goes. The column `held_override_fp` stays in the local file: an older version reads it, and the start of this one takes out of the queue what it marks (AC-5).
 - AC-6 comes from the note `DiscountNotSent`, which the held ticket already carries, but only when that discount is above 0%: the note comes for 0% too (`crates/source-bj/src/mapping.rs:157`). `app/ui/src/status.ts:434-474` loses the two texts and the label of the button.
 - Docs in the same change: `scale-app.md` AC-18a and SA-13; `queue.md:48,50,52`; `design/status.md:112,191,195`, which closes both open points; `bj-source.md:55`.
 - The Windows jobs don't run by themselves (CI is manual since 2026-12-03): start them before the tag, and tell the owner the result. A tag asks for two approvals ([release](../../../desktop/scale-app/docs/release.md)).

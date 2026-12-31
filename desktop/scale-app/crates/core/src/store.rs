@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::answer::PauseCause;
 use crate::body::Fingerprint;
 use crate::start::ReadPosition;
+use crate::texts;
 
 pub const ACTIVITY_KEPT: i64 = 500;
 pub const DONE_KEPT_DAYS: i64 = 30;
@@ -496,6 +497,34 @@ impl Store {
             "UPDATE presence_reports SET state = 'pending' WHERE state = 'sending'",
             [],
         )?;
+        self.hold_sent_anyway(Utc::now())
+    }
+
+    /// What "Enviar mesmo assim" of an older version (`held_override_fp`) left in the queue is
+    /// held before anything is sent, and the next read decides (#179). Content the system already
+    /// has goes on, and keeps the mark: it tells which tickets were sent that way.
+    fn hold_sent_anyway(&mut self, now: DateTime<Utc>) -> StoreResult<()> {
+        let tx = self.conn.transaction()?;
+        let waiting = {
+            let mut stmt = tx.prepare(
+                "SELECT o.id, o.external_id, o.scale_code FROM outbox o JOIN tickets t ON t.external_id = o.external_id
+                 WHERE o.state IN ('pending', 'blocked') AND o.fingerprint = t.held_override_fp AND o.fingerprint IS NOT t.last_sent_fp",
+            )?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<Vec<(i64, String, String)>, _>>()?
+        };
+        for (id, external_id, scale_code) in waiting {
+            supersede(&tx, id, now)?;
+            tx.execute(
+                "UPDATE tickets SET state = 'invalid', problem = ?2, held = 1, updated_at = ?3 WHERE external_id = ?1",
+                params![external_id, texts::held_in_queue(&scale_code), ts(now)],
+            )?;
+        }
+        tx.execute(
+            "UPDATE tickets SET held_override_fp = NULL WHERE held_override_fp IS NOT NULL AND held_override_fp IS NOT last_sent_fp",
+            [],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -584,7 +613,6 @@ impl Store {
 
     /// Whether a held read of this content goes on as finished: it is the content the system
     /// already has. A pending item is not enough: the final weight is not in the fingerprint.
-    /// `held_override_fp` stays in the file for the older versions, which sent a held ticket.
     pub fn held_passes(&self, external_id: &str, fingerprint: &Fingerprint) -> StoreResult<bool> {
         Ok(self.conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM tickets WHERE external_id = ?1 AND last_sent_fp = ?2)",
@@ -612,14 +640,14 @@ impl Store {
     pub fn offer(&mut self, offer: &Offer<'_>, now: DateTime<Utc>) -> StoreResult<OfferResult> {
         let tx = self.conn.transaction()?;
         let fp = offer.fingerprint.as_str();
-        let ticket: Option<(Option<String>, u32)> = tx
+        let ticket: Option<(Option<String>, u32, bool)> = tx
             .query_row(
-                "SELECT last_sent_fp, version FROM tickets WHERE external_id = ?1",
+                "SELECT last_sent_fp, version, state = 'invalid' FROM tickets WHERE external_id = ?1",
                 [offer.external_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let (last_sent, version) = ticket.unwrap_or((None, 0));
+        let (last_sent, version, was_invalid) = ticket.unwrap_or((None, 0, false));
         let current = open_item(&tx, offer.external_id)?;
 
         if !offer.manual {
@@ -666,7 +694,7 @@ impl Store {
                     Some((state, f)) => state == "failed" && f == fp,
                     None => purged_failed.as_deref() == Some(fp),
                 };
-                if failed_same {
+                if failed_same && !was_invalid {
                     tx.commit()?;
                     return Ok(OfferResult::Unchanged);
                 }

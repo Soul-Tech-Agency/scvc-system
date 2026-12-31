@@ -227,12 +227,21 @@ pub fn cancelled(scale_code: Option<&str>, external_id: &str) -> String {
 }
 
 /// Under a held ticket (#179).
-pub const HELD: &str = "Não entra no sistema enquanto o peso não for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho.";
+pub const HELD: &str = "Não entra no sistema enquanto o peso não for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho. Se ele não sair desta lista, use Reenviar o ticket nº.";
+
+/// The same, when the system already has the ticket as it was before a change at the scale.
+pub const HELD_CHANGE: &str = "O sistema continua com o que já recebeu deste ticket: a mudança só entra quando o peso for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho. Se ele não sair desta lista, use Reenviar o ticket nº.";
+
+/// The problem of a ticket held at the start (`Store::hold_sent_anyway`), until the scale is read
+/// again and the weights are known.
+pub fn held_in_queue(scale_code: &str) -> String {
+    format!("Ticket {scale_code}: o peso final não bate com o da balança.")
+}
 
 /// Under a ticket held by a discount the app does not know (#179, AC-6): the scale is right.
 pub fn unknown_discount(discount_id: &str) -> String {
     format!(
-        "A balança usa um desconto que o aplicativo ainda não conhece (código {discount_id}). Não mude o ticket. Fale com o suporte."
+        "A balança usa um desconto que o aplicativo ainda não conhece (código {discount_id}). Antes de mudar o ticket, fale com o suporte."
     )
 }
 

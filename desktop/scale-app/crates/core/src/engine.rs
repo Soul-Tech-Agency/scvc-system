@@ -229,6 +229,7 @@ pub fn list_of(
             let (text, hint) = match (kind, text) {
                 (ListKind::Held, Some(stored)) => match stored.split_once('\n') {
                     Some((text, hint)) => (Some(text.to_string()), Some(hint.to_string())),
+                    None if e.was_sent => (Some(stored), Some(texts::HELD_CHANGE.to_string())),
                     None => (Some(stored), Some(texts::HELD.to_string())),
                 },
                 (_, text) => (text, None),
