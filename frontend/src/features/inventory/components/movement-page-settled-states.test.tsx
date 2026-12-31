@@ -621,6 +621,7 @@ describe("MovementPage estorno, the warning about a baixa, with the keyboard", (
     const link = await within(dialog).findByRole("link", { name: "Ver a conta a pagar" });
     const cancel = within(dialog).getByRole("button", { name: "Cancelar" });
     const reverse = within(dialog).getByRole("button", { name: "Estornar" });
+    const reason = within(dialog).getByRole("textbox", { name: "Motivo do estorno" });
     expect(cancel).toHaveFocus();
 
     await userEvent.tab();
@@ -628,9 +629,11 @@ describe("MovementPage estorno, the warning about a baixa, with the keyboard", (
     await userEvent.tab();
     expect(link).toHaveFocus();
     await userEvent.tab();
+    expect(reason).toHaveFocus();
+    await userEvent.tab();
     expect(cancel).toHaveFocus();
     await userEvent.tab({ shift: true });
-    expect(link).toHaveFocus();
+    expect(reason).toHaveFocus();
   });
 
   it("closes with Escape after the warning shows and returns the focus to Estornar", async () => {
@@ -653,6 +656,10 @@ describe("MovementPage estorno, the warning about a baixa, with the keyboard", (
 
     const dialog = await openDialog("Estornar a compra de Soja?");
     await within(dialog).findByRole("note");
+    await userEvent.tab({ shift: true });
+    expect(within(dialog).getByRole("textbox", { name: "Motivo do estorno" })).toHaveFocus();
+    await userEvent.keyboard("Compra lançada em dobro");
+    await userEvent.tab();
     await userEvent.tab();
     expect(within(dialog).getByRole("button", { name: "Estornar" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
