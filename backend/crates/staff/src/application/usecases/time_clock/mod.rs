@@ -95,6 +95,18 @@ fn stale() -> UseCaseError {
     RepositoryError::Conflict("staff.time_clock_invitations".to_string()).into()
 }
 
+/// A Brazilian mobile number as it was before the ninth digit. A landline never had one, so
+/// `3333-4444` and `93333-4444` stay two numbers.
+fn without_the_ninth_digit(phone: &Phone) -> String {
+    let phone = phone.as_str();
+    match phone.as_bytes() {
+        [b'+', b'5', b'5', _, _, b'9', b'6'..=b'9', ..] if phone.len() == 14 => {
+            [&phone[..5], &phone[6..]].concat()
+        }
+        _ => phone.to_string(),
+    }
+}
+
 impl TimeClockPorts {
     async fn employee(&self, company_id: Uuid, id: Uuid) -> Result<Employee, UseCaseError> {
         self.employees
@@ -125,6 +137,30 @@ impl TimeClockPorts {
             .partners
             .phone(employee.company_id(), employee.partner_id())
             .await?;
-        Ok(registered.map(|registered| registered != *invited))
+        Ok(registered.map(|registered| {
+            without_the_ninth_digit(&registered) != without_the_ninth_digit(invited)
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mobile_number_with_or_without_the_ninth_digit_is_the_same() {
+        for (register, invited, same) in [
+            ("(14) 8888-7777", "(14) 98888-7777", true),
+            ("(14) 98888-7777", "(14) 98888-7777", true),
+            ("(14) 3333-4444", "(14) 93333-4444", false),
+            ("(14) 8888-7777", "(15) 98888-7777", false),
+            ("(14) 98888-7777", "(14) 99888-7777", false),
+            ("+1 415 966 5555", "+1 415 966 5556", false),
+        ] {
+            let [one, other] = [register, invited]
+                .map(|phone| without_the_ninth_digit(&Phone::new(phone).unwrap()));
+
+            assert_eq!(one == other, same, "{register} {invited}");
+        }
     }
 }
