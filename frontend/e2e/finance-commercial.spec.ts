@@ -36,7 +36,7 @@ const DATASETS: readonly Dataset[] = [
 ];
 
 function handlers({ partner, product }: Dataset, extra: Handlers = {}): Handlers {
-  const harvest = aHarvest({ id: HARVEST_ID, name: `${product} 2025/26`, starts_on: "2026-09-01", ends_on: "2027-04-30" });
+  const harvest = aHarvest({ id: HARVEST_ID, name: `${product} 2025/26`, starts_on: "2026-09-01", ends_on: "2099-04-30" });
   const now = new Date(Date.now() - 3_600_000).toISOString();
   const prices = [
     aBoardPrice({ product_name: product, price_per_sack: 12_150, effective_at: now, created_at: now }),
@@ -259,7 +259,7 @@ for (const dataset of DATASETS) {
         page.getByText("Cada compra é feita ao preço da última lousa lançada mais R$ 0,00 por saca e paga no dia dela.").first(),
       ).toBeVisible();
       await continueTo(page, "Entrega");
-      await page.getByRole("textbox", { name: "Até" }).fill("30/04/2027");
+      await page.getByRole("textbox", { name: "Até" }).fill("30/04/2099");
       await expectAccessible(page);
       await continueTo(page, "Corretor (opcional)");
       await page.getByRole("button", { name: "Cadastrar contrato" }).click();

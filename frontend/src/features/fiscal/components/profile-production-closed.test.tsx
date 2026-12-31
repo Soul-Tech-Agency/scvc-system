@@ -120,7 +120,7 @@ describe("ProfilePage for a member with fiscal_profile:read", () => {
       "13",
       "4.501",
       "BOA SAFRA LTDA:11222333000181",
-      "30/06/2027",
+      "30/06/2099",
     ]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
