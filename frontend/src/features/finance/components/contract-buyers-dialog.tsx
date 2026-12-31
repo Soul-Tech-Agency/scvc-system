@@ -79,6 +79,7 @@ function BuyersForm({
   const known = contract.buyers?.map((buyer) => ({ id: buyer.partner_id, name: buyer.name, document: buyer.document }));
 
   const cancel = () => {
+    if (update.isPending) return;
     if (changed) setDiscarding(true);
     else onClose();
   };
@@ -173,7 +174,7 @@ function BuyersForm({
       {listError !== null ? <FieldErrorMessage id="contract-buyers-dialog-error" message={listError} /> : null}
       {refreshed ? <p className="text-sm text-muted-foreground">{BUYERS_DIALOG_TEXTS.refreshed}</p> : null}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={cancel}>
+        <Button type="button" variant="outline" onClick={cancel} disabled={update.isPending}>
           {CANCEL_LABEL}
         </Button>
         <Button type="button" onClick={() => void save()} disabled={update.isPending}>

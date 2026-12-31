@@ -20,13 +20,14 @@ pub use application::ports::stock_change_directory::{
 };
 pub use application::ports::ticket_codes::TicketCodes;
 pub use application::ports::undo_check::{
-    UnappliedCharge, UndoAccounts, UndoCheck, UndoneOperations,
+    InputPurchaseHold, UnappliedCharge, UndoAccounts, UndoCheck, UndoneInputPurchase,
+    UndoneOperations,
 };
 pub use application::ports::user_directory::UserDirectory;
 pub use application::queries::balance::{BalanceKey, GrainBalanceSummary, PartnerBalanceSummary};
 pub use application::queries::harvest::HarvestSummary;
 pub use application::queries::manual_exit::ManualExitSummary;
-pub use application::queries::product::ProductSummary;
+pub use application::queries::product::{ProductSummary, RecordedProduct};
 pub use application::usecases::movement::old_exits::OldExitDirectories;
 pub use application::usecases::movement::register::BatchLimits;
 pub use enterprise::outbound_harvest::OutboundHarvest;
@@ -36,8 +37,8 @@ pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_balances, find_entry_harvest_at, find_grain_balances, find_harvests, find_harvests_on,
     find_manual_exits, find_manual_exits_by_ids, find_moved_balances, find_negative_grain_balances,
-    find_negative_partner_balances, find_products, find_used_outside_fields, has_partner_balance,
-    hold_manual_exit, search_product_ids,
+    find_negative_partner_balances, find_products, find_recorded_products,
+    find_used_outside_fields, has_partner_balance, hold_manual_exit, search_product_ids,
 };
 pub use infra::database::undo_guard::UndoGuard;
 pub use infra::database::write_idempotency::sweep_write_idempotency;

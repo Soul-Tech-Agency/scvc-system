@@ -92,10 +92,6 @@ impl Installment {
         self.amount - self.settled
     }
 
-    pub fn status(&self) -> InstallmentStatus {
-        status_of(self.amount, self.settled)
-    }
-
     pub fn is_overdue(&self, today: NaiveDate) -> bool {
         self.open() > 0 && self.due_on < today
     }

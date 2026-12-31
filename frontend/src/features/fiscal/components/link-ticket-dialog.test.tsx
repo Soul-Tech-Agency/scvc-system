@@ -12,7 +12,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { EXITS_PER_PAGE, type ExitTicket } from "../api/exit-tickets";
+import type { ExitTicket } from "../api/exit-tickets";
+import { CHOICES_PER_PAGE } from "../api/partner-first";
 import type { Sale } from "../api/operations";
 import { BUYER_ID, aSale, aTicketParticipant, anExitTicket } from "../test/factories";
 import { renderPage } from "../test/helpers";
@@ -89,8 +90,8 @@ function serve({
           ticket.scale_code.includes(query.get("search") ?? ""),
       );
       return response(200).json({
-        data: found.slice((page - 1) * EXITS_PER_PAGE, page * EXITS_PER_PAGE),
-        meta: { page, per_page: EXITS_PER_PAGE, total: found.length },
+        data: found.slice((page - 1) * CHOICES_PER_PAGE, page * CHOICES_PER_PAGE),
+        meta: { page, per_page: CHOICES_PER_PAGE, total: found.length },
       });
     }),
     http.get("/sales", ({ request, response }) => {
@@ -123,7 +124,7 @@ async function loadMore(secondPage: Promise<void>) {
   serve({ tickets: [...others, ...buyers], secondPage });
   renderPage(<InvoicePage id={NOTE_ID} />);
   const dialog = await openWindow();
-  await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(EXITS_PER_PAGE));
+  await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(CHOICES_PER_PAGE));
   await userEvent.click(within(dialog).getByRole("button", { name: "Carregar mais" }));
   return { dialog, search: within(dialog).getByRole("textbox", { name: "Buscar por placa ou código" }) };
 }
@@ -354,27 +355,27 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
   });
 
   it("brings the next tickets, without repeating the buyer's, and goes on from the first new one", async () => {
-    const others = Array.from({ length: EXITS_PER_PAGE + 4 }, (_, index) =>
+    const others = Array.from({ length: CHOICES_PER_PAGE + 4 }, (_, index) =>
       anExitTicket({ id: `other-${index}`, scale_code: `5${100 + index}`, participants: [] }),
     );
-    const many = Array.from({ length: EXITS_PER_PAGE }, (_, index) =>
+    const many = Array.from({ length: CHOICES_PER_PAGE }, (_, index) =>
       anExitTicket({ id: `buyer-${index}`, scale_code: `4${100 + index}` }),
     );
     serve({ tickets: [...many, ...others] });
     renderPage(<InvoicePage id={NOTE_ID} />);
     const dialog = await openWindow();
 
-    await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(EXITS_PER_PAGE));
+    await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(CHOICES_PER_PAGE));
     await userEvent.click(within(dialog).getByRole("button", { name: "Carregar mais" }));
 
     await waitFor(() =>
-      expect(within(dialog).getAllByRole("radio").length).toBeGreaterThanOrEqual(2 * EXITS_PER_PAGE),
+      expect(within(dialog).getAllByRole("radio").length).toBeGreaterThanOrEqual(2 * CHOICES_PER_PAGE),
     );
     const radios = within(dialog).getAllByRole("radio");
-    expect(radios[EXITS_PER_PAGE]).toHaveAccessibleName(/^Ticket 5100 · /);
-    expect(radios[EXITS_PER_PAGE]).toHaveAccessibleDescription(/^Sem comprador · /);
-    expect(radios[EXITS_PER_PAGE]).toHaveFocus();
-    expect(radios[EXITS_PER_PAGE]).not.toBeChecked();
+    expect(radios[CHOICES_PER_PAGE]).toHaveAccessibleName(/^Ticket 5100 · /);
+    expect(radios[CHOICES_PER_PAGE]).toHaveAccessibleDescription(/^Sem comprador · /);
+    expect(radios[CHOICES_PER_PAGE]).toHaveFocus();
+    expect(radios[CHOICES_PER_PAGE]).not.toBeChecked();
   });
 
   it("keeps the focus in the search when the next tickets arrive after the person went there", async () => {
@@ -423,7 +424,6 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
   it.each<[string, Partial<Note>, Parameters<typeof renderPage>[1]]>([
     ["on a farm", {}, { company: aCompany({ kind: "farm" }) }],
     ["on a note issued here", { direction: "issued" }, {}],
-    ["on a supplier's note", { company_role: "recipient" }, {}],
     ["on a linked note", { operation: "sale", operation_id: sale.id }, {}],
     ["without invoice:update", {}, { membership: restrictedTo("invoice:read", "ticket:read", "sale:read") }],
     ["without ticket:read", {}, { membership: restrictedTo("invoice:read", "invoice:update", "sale:read") }],

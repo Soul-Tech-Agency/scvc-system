@@ -39,7 +39,7 @@ export function PublicFlowProvider({
     (next: PublicFlow | null) =>
       setState((before) => ({
         flow: next,
-        typedKey: before.flow?.typed && !next?.typed ? before.typedKey + 1 : before.typedKey,
+        typedKey: next?.typed ? before.typedKey : before.typedKey + 1,
       })),
     [],
   );

@@ -12,7 +12,7 @@ use crate::application::queries::balance::{
 };
 use crate::application::queries::harvest::HarvestSummary;
 use crate::application::queries::manual_exit::ManualExitSummary;
-use crate::application::queries::product::ProductSummary;
+use crate::application::queries::product::{ProductSummary, RecordedProduct};
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::infra::database::dashboard_queries::{ProductRow, product_summary};
@@ -34,6 +34,43 @@ pub async fn find_products(
     .await?;
 
     Ok(rows.into_iter().map(product_summary).collect())
+}
+
+type RecordedProductRow = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    String,
+    Option<i64>,
+    bool,
+);
+
+/// `find_products` with the removed ones; one deleted for good is in neither.
+pub async fn find_recorded_products(
+    executor: impl PgExecutor<'_>,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<RecordedProduct>, RepositoryError> {
+    let rows: Vec<RecordedProductRow> = sqlx::query_as(
+        "SELECT id, name, category, subcategory, unit, package_grams, deleted_at IS NOT NULL
+         FROM inventory.products
+         WHERE company_id = $1 AND id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(executor)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, name, category, subcategory, unit, package_grams, removed)| RecordedProduct {
+                product: product_summary((id, name, category, subcategory, unit, package_grams)),
+                removed,
+            },
+        )
+        .collect())
 }
 
 pub async fn find_harvests(
@@ -685,6 +722,43 @@ mod tests {
         assert!(fuel_found.is_empty());
         assert!(outside.is_empty());
         assert!(unknown.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_older_record_finds_its_removed_products_and_none_of_another_company(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let live = named(company_id, "Soja Convencional");
+        let mut removed = named(company_id, "Soja Transgênica");
+        let (purged, foreign) = (diesel(company_id), diesel(Uuid::now_v7()));
+        register_products(&pool, &[&live, &removed, &purged, &foreign]).await;
+        removed.remove();
+        let repository = PgProductRepository::new(pool.clone());
+        repository
+            .save(&removed, &action(removed.id()))
+            .await
+            .unwrap();
+        repository
+            .purge(&purged, &action(purged.id()), &[])
+            .await
+            .unwrap();
+        let ids = [live.id(), removed.id(), purged.id(), foreign.id()];
+
+        let mut found = find_recorded_products(&pool, company_id, &ids)
+            .await
+            .unwrap();
+        let offered = find_products(&pool, company_id, &ids).await.unwrap();
+
+        found.sort_by_key(|recorded| recorded.removed);
+        let found: Vec<(&str, bool)> = found
+            .iter()
+            .map(|recorded| (recorded.product.name.as_str(), recorded.removed))
+            .collect();
+        assert_eq!(
+            found,
+            [("Soja Convencional", false), ("Soja Transgênica", true)]
+        );
+        assert_eq!(offered.len(), 1);
     }
 
     #[sqlx::test(migrations = false)]

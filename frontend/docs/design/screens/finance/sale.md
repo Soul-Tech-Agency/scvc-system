@@ -167,7 +167,7 @@ The last row, "Valor da parte com preço", is the sum of the items that have one
 
 ### Notas fiscais
 
-The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="sale"`. It lists the notes issued for this sale and has the button "Emitir nota fiscal" (owner or `invoice:create`), enabled only when the sale is Precificada and has no note Processando or Autorizada. One note per ticket, with one item per price and every conta's parcelas (#121 AC-21); while part of the ticket has no contract and no price the button is disabled with the line "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado." It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`; for anyone else it is absent. The sale gives the block its buyer (id and name), product, quantity text, and whether it is Precificada; the dialog and the refusals are in the fiscal spec. The block is not part of the status block: a sale is Precificada without a note, and the note is the fiscal side of it.
+The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="sale"`. It lists the notes of this sale, issued here or outside the system, and has the button "Emitir nota fiscal" (owner or `invoice:create`), enabled only when the sale is Precificada and has no note Processando or Autorizada. One note per ticket, with one item per price and every conta's parcelas (#121 AC-21); while part of the ticket has no contract and no price the button is disabled with the line "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado." It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`; for anyone else it is absent. The sale gives the block its buyer (id and name), product, quantity text, and whether it is Precificada; the dialog and the refusals are in the fiscal spec. The block is not part of the status block: a sale is Precificada without a note, and the note is the fiscal side of it.
 
 ### Como corrigir
 
@@ -272,7 +272,7 @@ Opens the `ReverseMovementDialog` (kind "sale") of `screens/inventory/movement.m
 | Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
 | Registrar fixação no contrato | goes to the contract | none |
 | Ver o ticket; Ver o movimento; Ver as contas; Ver histórico | navigate | none |
-| Emitir nota fiscal; ver as notas da venda | the block "Notas fiscais" and its dialog | `GET /invoices?operation=sale&operation_id={id}&direction=issued`, `POST /invoices/issue` (fiscal; `screens/fiscal/issue-invoice-dialog.md`) |
+| Emitir nota fiscal; ver as notas da venda | the block "Notas fiscais" and its dialog | `GET /invoices?operation=sale&operation_id={id}`, `POST /invoices/issue` (fiscal; `screens/fiscal/issue-invoice-dialog.md`) |
 
 ## What the response carries
 

@@ -44,6 +44,7 @@ impl EventSubscriber for InputPurchaseRegisteredSubscriber {
                 &Actor::system(event.request_id, payload.company_id),
                 RegisterInputPurchaseEntriesRequest {
                     input_purchase_id: payload.input_purchase_id,
+                    input_receipt_id: payload.input_receipt_id,
                     occurred_at: payload.occurred_at,
                     items: payload
                         .items

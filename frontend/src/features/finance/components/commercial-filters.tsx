@@ -89,6 +89,7 @@ type RecordConfig = {
   partnerAll: string;
   chips: readonly CommercialChip[];
   statuses: readonly { value: ListStatus; label: string }[];
+  waiting?: ListStatus;
   shareholder: boolean;
   unallocated?: boolean;
 };
@@ -114,6 +115,7 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
     chips: ["contrato", "ticket", "movimento"],
     shareholder: false,
     unallocated: true,
+    waiting: "pending",
     statuses: [
       { value: "pending", label: "Pendentes" },
       { value: "priced", label: "Precificadas" },
@@ -127,6 +129,7 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
     partnerAll: "Todos os produtores",
     chips: ["ticket", "movimento"],
     shareholder: true,
+    waiting: "pending",
     statuses: [
       { value: "pending", label: "Sem taxa" },
       { value: "priced", label: "Taxa definida" },
@@ -148,6 +151,7 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
     partnerAll: "",
     chips: ["ticket", "movimento"],
     shareholder: false,
+    waiting: "waiting",
     statuses: COMPANY_WITHDRAWAL_STATUSES.map((value) => ({ value, label: COMPANY_WITHDRAWAL_STATUS_TEXTS[value] })),
   },
 };
@@ -312,7 +316,8 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
 
   const apply = ({ period: nextPeriod, partner: nextPartner, ...rest }: FilterValues) => {
     const toWorklist = rest.socio === "com-taxa" && socio !== "com-taxa";
-    const toWaiting = rest.situacao === "waiting" && situacao !== "waiting" && nextPeriod === periodValue;
+    const toWaiting =
+      rest.situacao === config.waiting && situacao !== config.waiting && nextPeriod === periodValue;
     const nextSituacao =
       rest.socio === "com-taxa" && rest.situacao !== null && !WORKLIST_STATUSES.includes(rest.situacao)
         ? null

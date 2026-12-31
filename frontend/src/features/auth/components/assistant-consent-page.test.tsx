@@ -409,13 +409,21 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
     expect(screen.getByText("Somente consultar")).toBeInTheDocument();
   });
 
-  it("pins the literal texts of the full-access consent", async () => {
+  it("pins the literal texts of the full-access consent, and what both say about employees", async () => {
+    const employees =
+      "O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o assistente não lê nem altera. Os relatórios de gastos de meses já terminados incluem o total dos salários, sem dizer de quem. O nome de um funcionário escrito à mão num texto, ou de quem também é membro, ainda pode ir ao provedor de IA.";
     serve(anAuthorization());
     renderPage();
     await tick("Cerealista Boa Safra");
+    expect(
+      screen.getByText(
+        `O que o assistente lê é enviado ao provedor de IA que você usa com o Claude, incluindo dados pessoais de parceiros. ${employees} Peça só o que precisa.`,
+      ),
+    ).toBeInTheDocument();
     await userEvent.click(within(scopeGroup("Cerealista Boa Safra")).getByRole("radio", { name: "Acesso completo" }));
     expect(screen.getByText("Dar acesso completo ao assistente")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Dar acesso completo" })).toBeInTheDocument();
+    expect(screen.getByText(employees)).toBeInTheDocument();
     expect(
       screen.getByText(/Fica de fora: funcionários e ponto, apagar de forma definitiva, criar companhia, mudar seu contato de login/),
     ).toBeInTheDocument();

@@ -16797,6 +16797,12 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: uuid
+             * @description The receipt that brought an entry of an input purchase; `null` when the purchase entered at
+             *     its register, on every other movement, and on one of another company.
+             */
+            input_receipt_id: string | null;
             kind: components["schemas"]["MovementKind"];
             lines: components["schemas"]["MovementLineData"][];
             /** Format: date-time */
@@ -22086,6 +22092,8 @@ export interface components {
         RevenueCodeListBody: {
             data: components["schemas"]["RevenueCodeData"][];
         };
+        /** @enum {string} */
+        ReversalScopeData: "receipt" | "purchase";
         ReverseBothSidesBody: {
             /**
              * @description The reason of the reversal
@@ -22142,6 +22150,7 @@ export interface components {
              * @example Saída lançada por engano; o uso vai pelas aplicações no talhão.
              */
             reason?: string | null;
+            scope?: components["schemas"]["ReversalScopeData"] | null;
         };
         ReverseOffsetBody: {
             /**
@@ -24795,6 +24804,7 @@ export interface components {
              */
             value: number | null;
         };
+        /** @description Without `ticket:read`, the answer to a write leaves out what the 201 of `POST /tickets` lists */
         TicketBody: {
             data: components["schemas"]["TicketData"];
         };
@@ -25791,6 +25801,34 @@ export interface components {
             /** @example Venda cancelada */
             reason: string;
         };
+        /** @description A reversal of the title, or of a part of it: no payment */
+        TitleReversalLineData: {
+            /**
+             * Format: int64
+             * @description Cents
+             * @example 16300
+             */
+            amount: number;
+            /**
+             * @description `null` when the system did it, or when the member is no longer found
+             * @example Maria
+             */
+            by_name: string | null;
+            /** Format: date */
+            on: string;
+            /** @example Soja */
+            product_name: string | null;
+            /**
+             * Format: uuid
+             * @description The purchase whose tax left a month's withheld-tax payable; `null` on any other reversal, as
+             *     the next two
+             */
+            purchase_id: string | null;
+            /** Format: date */
+            purchased_on: string | null;
+            /** @example Retenção saiu do mês */
+            reason: string;
+        };
         /** @description A payment that was reversed: the installment owes it again */
         TitleReversedPaymentData: {
             /**
@@ -25946,14 +25984,29 @@ export interface components {
             customer_credits?: components["schemas"]["TitleCustomerCreditData"][];
             /** @description Every "Encontro de contas" of the title, live and reversed, oldest first */
             encontros: components["schemas"]["TitleEncontroData"][];
+            /**
+             * @description Only on a month's withheld-tax payable: what leaves it is a reversal and its amount stays;
+             *     while `false`, it shrinks
+             */
+            guide_reversal_active?: boolean | null;
             partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
             /**
              * @description On a fixation's receivable more than one load shares, one of them undone: whose payment is
              *     reversed is chosen among them (`load_sale_id`); absent otherwise
              */
             payment_loads?: components["schemas"]["TitlePaymentLoadData"][];
+            /**
+             * @description What reversals took from the title, the oldest first, each once whatever the installments it
+             *     moved; its lines in `settlements` have `reversal`. Absent without one
+             */
+            reversals?: components["schemas"]["TitleReversalLineData"][];
             /** @description The payments that were reversed, the first reversed first; absent without one */
             reversed_payments?: components["schemas"]["TitleReversedPaymentData"][];
+            /**
+             * @description Only on a month's withheld-tax payable: once it has a payment, a new purchase of the month
+             *     opens another payable; while `false`, it grows
+             */
+            second_guide_active?: boolean | null;
             shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
             waiting_for_note?: components["schemas"]["TitleWaitingForNoteData"] | null;
         };
@@ -42341,7 +42394,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The drying and cleaning cost of the period, computed on each read: money in cents, weights in kg, sacas in hundredths; the figures per saca are null without grain, and the fee and the difference null while the fee is not set */
+            /** @description The drying and cleaning cost of the period, computed on each read: money in cents, weights in kg, sacas in hundredths; the figures per saca are null without grain, and the fee and the difference null while the fee is not set. For the assistant, a period that isn't whole months already ended has no payroll: neither its categories nor an employee's pay in another one, in no figure */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -46647,7 +46700,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period, less what a reversal took from them; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a "Não cobrar"; `not_charged`, the live "Não cobrado" and "Perdoado pelo credor" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back; `reversed`, what reversals took back in the period from its titles, already out of `due` */
+            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period, less what a reversal took from them; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a "Não cobrar"; `not_charged`, the live "Não cobrado" and "Perdoado pelo credor" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back; `reversed`, what reversals took back in the period from its titles, already out of `due`. For the assistant, a period that isn't whole months already ended has no payroll: neither its categories nor an employee's pay in another one */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -46816,7 +46869,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, what went on someone else's card and is not paid back included and also in `paid_by_other`, never a "Perdoado pelo credor", plus manual outgoing lançamentos), and `forgiven` ("Perdoado pelo credor": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
+            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, what went on someone else's card and is not paid back included and also in `paid_by_other`, never a "Perdoado pelo credor", plus manual outgoing lançamentos), and `forgiven` ("Perdoado pelo credor": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out), and for the assistant unless the period and both comparisons are whole months already ended. `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -55469,7 +55522,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), waits for the approval of a responsible person (`rejected` with `awaiting_approval`), or never goes (`skipped`, final weight 0) */
+            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it waits for the approval of a responsible person (`rejected` with `awaiting_approval`), or never goes to the stock (`skipped`, final weight 0) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -57672,7 +57725,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity, line cost and `occurred_at`, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every balance the reversal left below zero (a partner's, or the company's own grain), which only a confirmed reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements` */
+            /** @description The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity, line cost and `occurred_at`, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase still in the stock together, or only those of its receipt with `scope` `receipt`), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every balance the reversal left below zero (a partner's, or the company's own grain), which only a confirmed reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -57699,7 +57752,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `movement:create` (`forbidden`) */
+            /** @description Missing `movement:create` (`forbidden`), or an assistant connection that asks for one receipt */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -57726,7 +57779,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -84878,7 +84931,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 leave out what the sender didn't send: the names of the scale, the registry and people, who answers for the scale, and the linked product's category and unit come empty, so does the list of corrections of a corrected ticket, and no mark, decision, or change or deletion at the scale is shown */
+            /** @description The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 have no name of the scale, a participant, the linked product or a person, nor who answers for the scale or the linked product's category and unit; the list of corrections of a corrected ticket is empty, and no mark, decision, or change or deletion at the scale is shown */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -85296,7 +85349,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status */
+            /** @description The corrected ticket, with the new correction (without `ticket:read`, not shown). After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status */
             200: {
                 headers: {
                     [name: string]: unknown;

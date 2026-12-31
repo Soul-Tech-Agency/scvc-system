@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -9,12 +10,59 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UndoneOperations {
     pub purchase_ids: Vec<Uuid>,
-    pub input_purchase_ids: Vec<Uuid>,
+    pub input_purchase: Option<UndoneInputPurchase>,
     pub movement_ids: Vec<Uuid>,
 }
 
-/// The accounts of the operations by id, each with the version the check read.
-pub type UndoAccounts = BTreeMap<Uuid, i64>;
+/// An input purchase undone whole, or one receipt of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndoneInputPurchase {
+    pub id: Uuid,
+    /// The receipts whose entries leave the stock; none of a purchase that entered at its register.
+    pub receipt_ids: Vec<Uuid>,
+    pub whole: bool,
+    /// As typed: the finance judges it when it keeps it.
+    pub reason: Option<String>,
+}
+
+/// What the check read, to be held in the reversal's transaction.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UndoAccounts {
+    /// The accounts of the operations by id, each with its version.
+    pub titles: BTreeMap<Uuid, i64>,
+    /// `None` while the finance keeps nothing of the undo; the reversals then keep the reason.
+    pub input_purchase: Option<InputPurchaseHold>,
+}
+
+/// The input purchase at the version the check read, with what its undo records there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InputPurchaseHold {
+    pub id: Uuid,
+    pub version: i64,
+    pub receipt_ids: Vec<Uuid>,
+    pub whole: bool,
+    pub reason: Option<String>,
+    pub action: ActionPerformed,
+}
+
+impl UndoAccounts {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.titles.is_empty() && self.input_purchase.is_none()
+    }
+}
+
+impl<const N: usize> From<[(Uuid, i64); N]> for UndoAccounts {
+    fn from(titles: [(Uuid, i64); N]) -> Self {
+        Self {
+            titles: BTreeMap::from(titles),
+            input_purchase: None,
+        }
+    }
+}
 
 /// Where the message of a grain-debt charge that finance hasn't applied is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

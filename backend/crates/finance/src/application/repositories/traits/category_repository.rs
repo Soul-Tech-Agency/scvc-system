@@ -88,4 +88,12 @@ pub trait CategoryRepository: Send + Sync {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError>;
+
+    /// `report` without the payroll categories, nor what an employee was paid in any other one.
+    async fn report_without_payroll(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<CategoryTotals>, RepositoryError>;
 }

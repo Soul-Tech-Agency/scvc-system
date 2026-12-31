@@ -18,7 +18,7 @@ import {
   aTicket,
 } from "../test/factories";
 import { apiError, serveLinks, serveServiceContract, serveShortfallCharges, serveStatements } from "../test/serve";
-import { ServiceContractPage } from "./service-contract-page";
+import { ServiceContractPage, closedNotice } from "./service-contract-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -119,6 +119,7 @@ describe("ServiceContractPage", () => {
     setup({ status: "closed", closed_at: "2026-11-20T15:00:00Z" });
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
     expect(await screen.findByText(/Este contrato foi encerrado em 20\/11\/2026/)).toBeInTheDocument();
+    expect(closedNotice("2027-01-01T01:30:00Z")).toContain("encerrado em 31/12/2026.");
     expect(screen.getByRole("button", { name: "Reabrir contrato" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Gerar medição" })).not.toBeInTheDocument();

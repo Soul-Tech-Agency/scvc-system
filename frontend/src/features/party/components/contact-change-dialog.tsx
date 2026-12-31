@@ -390,6 +390,7 @@ function ContactChangeFlow({
         name="code"
         verb="confirmamos"
         onComplete={submitCode}
+        checking={confirm.isPending}
         wrongAttempts={wrongAttempts}
         resent={resent}
         autoFocus={false}

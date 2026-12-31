@@ -148,6 +148,42 @@ describe("TemplatesPage", () => {
     expect(screen.getByText("Passo 2 de 2")).toBeInTheDocument();
   });
 
+  it("can't be closed while it reactivates the renamed template", async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    serveTemplates(ROWS);
+    server.use(
+      http.post(url("/printable-forms/templates/:id/reactivate"), async () => {
+        asked += 1;
+        if (asked === 1) return HttpResponse.json(errorJson("template_name_in_use", "Já existe um modelo com este nome."), { status: 409 });
+        if (asked === 2) return HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 });
+        await gate;
+        return HttpResponse.json({ data: aTemplate() });
+      }),
+      http.patch(url("/printable-forms/templates/:id"), () => HttpResponse.json({ data: aTemplate() })),
+    );
+    renderForms(<TemplatesPage />, { membership: OWNER_ALL });
+    await user.click(await screen.findByRole("button", { name: "Ações do modelo Contrato antigo" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Reativar" }));
+    await user.click(await screen.findByRole("button", { name: "Renomear este modelo (arquivado)" }));
+    await user.type(await screen.findByRole("textbox", { name: "Novo nome" }), "Contrato de 2025");
+    await user.click(screen.getByRole("button", { name: "Renomear e reativar" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Renomeado, falta reativar" });
+    await user.click(within(dialog).getByRole("button", { name: "Reativar" }));
+    await waitFor(() => expect(asked).toBe(3));
+    expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
+
+    release();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
   it("shows only usable templates and no status filter to who only issues", async () => {
     const recorded = serveTemplates([aSummary()]);
     renderForms(<TemplatesPage />, { membership: member(["printable_form:issue", "printable_form:read"]) });

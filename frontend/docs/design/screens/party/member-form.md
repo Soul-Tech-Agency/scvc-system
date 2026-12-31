@@ -115,6 +115,7 @@ The success toast does not promise a message to the person: the notification tha
 | 409 `member_already_exists` (add only; the 409 has no `field`) | under the contact field, with the focus on it: the API's message, "Esta pessoa já é membro da companhia.", and the link "Ver membros" |
 | 409 `conflict` (the member was changed after the form opened, or the company at the same time) | `Alert` destructive at the top: the API's message with the button "Atualizar", which loads the member again into the form |
 | 403 `forbidden` (privilege escalation, making an owner) | `Alert` destructive with the API's message "Você não tem permissão para esta ação." The matrix and the role are refreshed from the server |
+| 403 `forbidden` with a text of its own, on a "Restringido" (a permission only an owner gives; permissions that show each person's pay, given by who doesn't see it, #158) | the same `Alert`, with the API's message and the focus, right above the matrix instead of at the top. What was ticked stays, and nothing is read again |
 | Error loading (edit) | `Alert` destructive with "Tentar de novo" |
 | Not found (edit) | the not-found state (6.7), "Voltar para membros" |
 | No permission | `ForbiddenState`; with only `member:read` in edit mode, the read-only view (above) with `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |

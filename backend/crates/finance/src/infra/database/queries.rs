@@ -299,6 +299,29 @@ pub async fn find_category_expenses(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<CategoryExpense>, RepositoryError> {
+    category_expenses(pool, company_id, category_ids, from, to, false).await
+}
+
+/// The same without the payroll: its categories have no line, and what an employee was paid in any
+/// other one isn't counted.
+pub async fn find_category_expenses_without_payroll(
+    pool: &PgPool,
+    company_id: Uuid,
+    category_ids: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<CategoryExpense>, RepositoryError> {
+    category_expenses(pool, company_id, category_ids, from, to, true).await
+}
+
+async fn category_expenses(
+    pool: &PgPool,
+    company_id: Uuid,
+    category_ids: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+    without_payroll: bool,
+) -> Result<Vec<CategoryExpense>, RepositoryError> {
     if category_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -306,7 +329,7 @@ pub async fn find_category_expenses(
         "WITH ",
         expense_refunds!(),
         ", ",
-        refunded_by_category!("$3", "$4"),
+        refunded_by_category!("$3", "$4", "$5"),
         ", due AS MATERIALIZED (
            SELECT t.category_id, SUM(i.amount) - COALESCE(SUM(v.amount), 0) AS amount
            FROM finance.titles t
@@ -315,6 +338,7 @@ pub async fn find_category_expenses(
         reversed_shares!(),
         " v ON v.title_id = i.title_id AND v.installment_number = i.number
            WHERE t.company_id = $1 AND t.category_id = ANY($2) AND t.deleted_at IS NULL
+             AND NOT ($5 AND t.origin = 'employee_payment')
              AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $3 AND $4
            GROUP BY t.category_id
          ), manual AS MATERIALIZED (
@@ -333,12 +357,14 @@ pub async fn find_category_expenses(
          LEFT JOIN manual ON manual.category_id = c.id
          LEFT JOIN refunded ON refunded.category_id = c.id
          WHERE c.company_id = $1 AND c.id = ANY($2) AND c.deleted_at IS NULL
+           AND NOT ($5 AND c.is_payroll)
          ORDER BY c.id"
     ))
     .bind(company_id)
     .bind(category_ids)
     .bind(from)
     .bind(to)
+    .bind(without_payroll)
     .fetch_all(pool)
     .await?;
     Ok(rows
@@ -1111,6 +1137,7 @@ mod tests {
     use chrono::Utc;
 
     use super::*;
+    use crate::application::repositories::traits::category_repository::CategoryTotals;
     use crate::infra::database::repositories;
     use crate::infra::database::testing::migrate;
 
@@ -1384,6 +1411,95 @@ mod tests {
                 amount: 7_000,
             }]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn without_the_payroll_no_category_figure_counts_an_employees_pay(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let salaries = category(&pool, company_id, "Salários", "expense").await;
+        let maintenance = category(&pool, company_id, "Manutenção", "expense").await;
+        sqlx::query("UPDATE finance.categories SET is_payroll = true WHERE id = $1")
+            .bind(salaries)
+            .execute(&pool)
+            .await
+            .unwrap();
+        payable(
+            &pool,
+            company_id,
+            maintenance,
+            &[("2026-11-05", 700)],
+            false,
+        )
+        .await;
+        let pay: Uuid = sqlx::query_scalar(
+            "UPDATE finance.titles SET origin = 'employee_payment', origin_id = gen_random_uuid()
+             RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        payable(
+            &pool,
+            company_id,
+            maintenance,
+            &[("2026-11-05", 300)],
+            false,
+        )
+        .await;
+        payable(&pool, company_id, salaries, &[("2026-11-05", 5_000)], false).await;
+        transaction(&pool, company_id, salaries, "out", "2026-11-05", 900, false).await;
+        let account_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.accounts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let settlement_id = settle(&pool, company_id, pay, account_id).await;
+        sqlx::query(
+            "INSERT INTO finance.expense_refunds
+               (id, company_id, origin, origin_id, amount, refunded_on, created_at)
+             VALUES (gen_random_uuid(), $1, 'settlement', $2, 40, '2026-11-05', now())",
+        )
+        .bind(company_id)
+        .bind(settlement_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let day = date("2026-11-05");
+        let ids = [salaries, maintenance];
+        let expense = |category_id: Uuid, amount: i64| CategoryExpense {
+            category_id,
+            amount,
+        };
+
+        let mut all = find_category_expenses(&pool, company_id, &ids, day, day)
+            .await
+            .unwrap();
+        all.sort_by_key(|expense| expense.amount);
+        assert_eq!(all, [expense(maintenance, 960), expense(salaries, 5_900)]);
+        assert_eq!(
+            find_category_expenses_without_payroll(&pool, company_id, &ids, day, day)
+                .await
+                .unwrap(),
+            [expense(maintenance, 300)]
+        );
+
+        let categories = repositories(&pool).categories;
+        let all = categories.report(company_id, day, day).await.unwrap();
+        let rest = categories
+            .report_without_payroll(company_id, day, day)
+            .await
+            .unwrap();
+        let figures = |totals: Vec<CategoryTotals>| -> Vec<(Uuid, i64, i64)> {
+            totals
+                .iter()
+                .map(|line| (line.category_id, line.due, line.done))
+                .collect()
+        };
+        assert_eq!(
+            figures(all),
+            [(maintenance, 1_000, 60), (salaries, 5_000, 900)]
+        );
+        assert_eq!(figures(rest), [(maintenance, 300, 0)]);
     }
 
     #[sqlx::test(migrations = false)]

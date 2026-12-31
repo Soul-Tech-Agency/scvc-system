@@ -35,7 +35,7 @@ export const PICKER_TEXTS = {
   legend: "A que a nota se refere",
   none: "Sem vínculo",
   recent: `Mostrando as ${RECENT_OPERATIONS} mais recentes. Digite para filtrar.`,
-  empty: `Nenhum registro encontrado nas ${RECENT_OPERATIONS} mais recentes. Abra a compra e anexe a nota por lá.`,
+  empty: `Nenhum registro encontrado nas ${RECENT_OPERATIONS} mais recentes.`,
   change: "Trocar",
   searchLabel: "Buscar registro",
 } as const;
@@ -47,6 +47,13 @@ const PLACEHOLDERS: Readonly<Record<InvoiceOperation, string>> = {
   input_purchase: "Escolha a compra de insumos",
   freight: "Escolha o frete",
   sale: "Escolha a venda",
+};
+
+const ATTACH_THERE: Readonly<Record<InvoiceOperation, string>> = {
+  purchase: " Abra a compra e anexe a nota por lá.",
+  input_purchase: " Abra a compra e anexe a nota por lá.",
+  freight: " Abra o frete e anexe a nota por lá.",
+  sale: "",
 };
 
 const NONE_VALUE = "__sem_vinculo__";
@@ -192,7 +199,7 @@ export function OperationPicker({ preset, linkedId }: { preset?: boolean; linked
               placeholder={PLACEHOLDERS[kind]}
               label={OPERATION_LABELS[kind]}
               searchLabel={PICKER_TEXTS.searchLabel}
-              emptyText={PICKER_TEXTS.empty}
+              emptyText={`${PICKER_TEXTS.empty}${ATTACH_THERE[kind]}`}
               countText={recordCount}
               isLoading={recent.isPending}
               isError={recent.isError}

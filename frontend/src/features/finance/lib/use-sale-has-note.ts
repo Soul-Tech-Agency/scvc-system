@@ -5,7 +5,7 @@ import { fetchInvoices, invoiceKeys, issueStatusOf, type InvoiceListParams } fro
 
 export function useSaleHasNote(saleId: string): boolean | undefined {
   const canRead = useCan("invoice:read");
-  const params: InvoiceListParams = { operation: "sale", operation_id: saleId, direction: "issued", per_page: 100 };
+  const params: InvoiceListParams = { operation: "sale", operation_id: saleId, per_page: 100 };
   const { data } = useQuery({
     queryKey: invoiceKeys.list(params),
     queryFn: ({ signal }) => fetchInvoices(params, signal),

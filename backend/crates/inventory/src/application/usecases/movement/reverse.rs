@@ -1,24 +1,29 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use shared_kernel::events::EventEnvelope;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Actor, CallerKind, Detailed, DetailedStatus, PathMessage, UseCaseError};
+use shared_kernel::{
+    Actor, CallerKind, Detailed, DetailedStatus, DomainError, PathMessage, UseCaseError,
+};
 use uuid::Uuid;
 
 use super::register::refusal;
 use super::{
-    movement_action, movement_labels, movement_registered, refuse_a_closed_harvest, registered,
-    undone_operations,
+    movement_action, movement_labels, movement_registered_payload, refuse_a_closed_harvest,
+    registered, undone_operations,
 };
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::ports::undo_check::{UnappliedCharge, UndoCheck};
+use crate::application::ports::undo_check::{
+    UnappliedCharge, UndoCheck, UndoneInputPurchase, UndoneOperations,
+};
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
     ExitReversal, MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
-use crate::application::usecases::Labels;
+use crate::application::usecases::{Labels, unique};
 use crate::enterprise::entities::movement::{Movement, NotReversible};
 use crate::enterprise::entities::product::Product;
 use crate::enterprise::value_objects::grain_debt_reason::{WAIVE_REVERSAL, grain_debt_reason};
@@ -32,9 +37,19 @@ pub const EXIT_COVERS_TICKET: &str = "exit_covers_ticket";
 /// would leave the receivable in force, or one still to be born.
 pub const GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE: bool = false;
 
+/// What the reversal of an entry of an input purchase undoes. A request that doesn't say, from a
+/// screen opened before the receipts or from an integration key, undoes the whole purchase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReversalScope {
+    Receipt,
+    Purchase,
+}
+
 pub struct ReverseMovementRequest {
     pub id: Uuid,
-    /// ADR 0032 D2: stored on the reversal, under the movement reason rule.
+    pub scope: Option<ReversalScope>,
+    /// ADR 0032 D2: stored on the reversal, under the movement reason rule. The one of an input
+    /// purchase goes to the finance, which keeps it once it answers with an `InputPurchaseHold`.
     pub reason: Option<String>,
     /// ADR 0032 D4: lets a manual reversal, or a purchase's on the company's
     /// own grain (EST-10), take a balance below zero; not honoured for an
@@ -67,6 +82,38 @@ pub(in crate::application::usecases) fn not_reversible(why: NotReversible) -> Us
         reason: Some(why.reason()),
         harvest_id: None,
     }
+}
+
+fn invalid(field: &'static str, message: &str) -> UseCaseError {
+    DomainError::Invalid {
+        field,
+        message: message.to_string(),
+    }
+    .into()
+}
+
+/// The receipt to undo alone, or `None` for everything else.
+fn receipt_to_undo(
+    movement: &Movement,
+    request: &ReverseMovementRequest,
+) -> Result<Option<Uuid>, UseCaseError> {
+    let Some(scope) = request.scope else {
+        return Ok(None);
+    };
+    let receipt_id = movement.input_receipt_id();
+    if !matches!(movement.origin(), MovementOrigin::InputPurchase(_))
+        || (scope == ReversalScope::Receipt && receipt_id.is_none())
+    {
+        return Err(invalid(
+            "scope",
+            "Este movimento não veio de um recebimento de insumo.",
+        ));
+    }
+    let reason = request.reason.as_deref().unwrap_or_default();
+    if reason.trim().is_empty() {
+        return Err(invalid("reason", "Informe o motivo do estorno."));
+    }
+    Ok(receipt_id.filter(|_| scope == ReversalScope::Receipt))
 }
 
 fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
@@ -131,6 +178,11 @@ impl ReverseMovementUseCase {
         request: ReverseMovementRequest,
     ) -> Result<ReverseMovementResponse, UseCaseError> {
         actor.require("movement:create")?;
+        if request.scope == Some(ReversalScope::Receipt)
+            && actor.caller().assistant_connection_id().is_some()
+        {
+            return Err(UseCaseError::Forbidden("user"));
+        }
         let company_id = actor.company_id();
         let mut movement = self
             .movement_repository
@@ -162,6 +214,7 @@ impl ReverseMovementUseCase {
             }
             _ => None,
         };
+        let receipt_id = receipt_to_undo(&movement, &request)?;
         let reason = if charge {
             let typed = request.reason.as_deref().unwrap_or_default();
             Some(grain_debt_reason(typed, WAIVE_REVERSAL)?)
@@ -176,19 +229,41 @@ impl ReverseMovementUseCase {
                 .await?
                 .into_iter()
                 .filter(|entry| {
-                    entry.kind() == MovementKind::Entry && entry.reversed_by_id().is_none()
+                    entry.kind() == MovementKind::Entry
+                        && entry.reversed_by_id().is_none()
+                        && (receipt_id.is_none() || entry.input_receipt_id() == receipt_id)
                 })
                 .collect(),
             _ => vec![movement.clone()],
         };
+        let operations = UndoneOperations {
+            input_purchase: match movement.origin() {
+                MovementOrigin::InputPurchase(id) => Some(UndoneInputPurchase {
+                    id,
+                    receipt_ids: unique(
+                        originals
+                            .iter()
+                            .filter_map(Movement::input_receipt_id)
+                            .collect(),
+                    ),
+                    whole: receipt_id.is_none(),
+                    reason: reason.clone(),
+                }),
+                _ => None,
+            },
+            ..undone_operations(&originals)
+        };
+        let own_reason = reason
+            .as_deref()
+            .filter(|_| operations.input_purchase.is_none());
         let confirm = (manual || matches!(movement.origin(), MovementOrigin::Purchase(_)))
             && request.confirm_negative_balance
             && honours_confirmation(actor);
-        let reversals = originals
+        let mut reversals = originals
             .iter()
             .map(|original| {
                 Movement::reversal(original, original.occurred_at())?
-                    .with_reason(reason.as_deref())
+                    .with_reason(own_reason)
                     .map(|reversal| {
                         let own_stock = reversal
                             .lines()
@@ -216,7 +291,11 @@ impl ReverseMovementUseCase {
                 .zip(&originals)
                 .zip(&categories)
                 .map(|((reversal, original), category)| {
-                    movement_registered(actor, reversal, category, Some(original))
+                    let mut event = movement_registered_payload(reversal, category, Some(original));
+                    if receipt_id.is_some() {
+                        event.input_purchase_id = None;
+                    }
+                    EventEnvelope::new(actor, &event)
                 })
                 .collect(),
         };
@@ -243,10 +322,13 @@ impl ReverseMovementUseCase {
         {
             return Err(charge_pending(unapplied));
         }
-        let accounts = self
-            .undo_check
-            .check(actor, &undone_operations(&originals))
-            .await?;
+        let accounts = self.undo_check.check(actor, &operations).await?;
+        if operations.input_purchase.is_some() && accounts.input_purchase.is_none() {
+            reversals = reversals
+                .into_iter()
+                .map(|reversal| reversal.with_reason(reason.as_deref()))
+                .collect::<Result<Vec<_>, _>>()?;
+        }
         let registration = if manual && movement.kind() == MovementKind::Exit {
             match self
                 .movement_repository
@@ -336,15 +418,13 @@ impl ReverseMovementUseCase {
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use shared_kernel::DomainError;
-    use shared_kernel::events::MovementRegistered;
-    use shared_kernel::value_objects::TransferPurpose;
+    use shared_kernel::events::{ActionPerformed, MovementRegistered};
 
     use super::*;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
-    use crate::application::ports::undo_check::{UndoAccounts, UndoneOperations};
+    use crate::application::ports::undo_check::{InputPurchaseHold, UndoAccounts};
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
@@ -395,6 +475,7 @@ mod tests {
     fn request(id: Uuid) -> ReverseMovementRequest {
         ReverseMovementRequest {
             id,
+            scope: None,
             reason: None,
             confirm_negative_balance: false,
         }
@@ -718,6 +799,347 @@ mod tests {
         assert!(movements.events().is_empty());
     }
 
+    const SWAPPED: &str = "Nota trocada";
+
+    /// A purchase of 2.000 kg of ureia and 500 l of diesel: 1.000 kg and the diesel came first.
+    struct InParts {
+        purchase_id: Uuid,
+        receipts: [Uuid; 2],
+        entries: [Movement; 3],
+        products: Vec<Product>,
+        movements: Arc<FakeMovementRepository>,
+    }
+
+    impl InParts {
+        fn with_urea(left: i64) -> Self {
+            let company_id = Uuid::now_v7();
+            let (urea, diesel) = (urea(company_id), diesel(company_id));
+            let purchase_id = Uuid::now_v7();
+            let mut receipts = [Uuid::now_v7(), Uuid::now_v7()];
+            receipts.sort();
+            let came = |product, receipt, quantity| {
+                input_entry(product, purchase_id, quantity, 0).with_input_receipt(Some(receipt))
+            };
+            let entries = [
+                came(&urea, receipts[0], 1_000),
+                came(&diesel, receipts[0], 500),
+                came(&urea, receipts[1], 1_000),
+            ];
+            let movements = entries.iter().fold(
+                FakeMovementRepository::default()
+                    .with_balance((company_id, urea.id(), None, None), left, 0)
+                    .with_balance((company_id, diesel.id(), None, None), 500, 0),
+                |movements, entry| movements.with_movement(entry.clone()),
+            );
+            Self {
+                purchase_id,
+                receipts,
+                entries,
+                products: vec![urea, diesel],
+                movements: Arc::new(movements),
+            }
+        }
+
+        async fn undo(
+            &self,
+            entry: &Movement,
+            scope: Option<ReversalScope>,
+            reason: Option<&str>,
+            finance: Arc<FakeUndoCheck>,
+        ) -> Result<ReverseMovementResponse, UseCaseError> {
+            ReverseMovementUseCase::new(
+                self.movements.clone(),
+                Arc::new(FakeProductRepository::with(self.products.clone())),
+                Arc::new(FakeHarvestRepository::default()),
+                Arc::new(FakePartnerDirectory::default()),
+                Arc::new(FakeHarvestClosingDirectory::default()),
+                finance,
+            )
+            .handle(
+                &member(entry.company_id(), &["movement:create"]),
+                ReverseMovementRequest {
+                    scope,
+                    reason: reason.map(str::to_string),
+                    ..request(entry.id())
+                },
+            )
+            .await
+        }
+
+        fn left(&self) -> [i64; 2] {
+            [0, 1].map(|index| {
+                let product = &self.products[index];
+                let own = (product.company_id(), product.id(), None, None);
+                self.movements.balance(own).0
+            })
+        }
+
+        /// The receipt and the reason of each reversal.
+        fn undone(&self) -> Vec<(Option<Uuid>, Option<String>)> {
+            self.movements
+                .stored()
+                .iter()
+                .filter(|movement| movement.kind() == MovementKind::Reversal)
+                .map(|reversal| {
+                    let reason = reversal.reason().map(str::to_string);
+                    (reversal.input_receipt_id(), reason)
+                })
+                .collect()
+        }
+
+        /// The purchase each event of a reversal tells the finance to cancel.
+        fn canceled(&self) -> Vec<Option<Uuid>> {
+            self.movements
+                .events()
+                .iter()
+                .map(|event| decode::<MovementRegistered>(event).input_purchase_id)
+                .collect()
+        }
+
+        fn asked(
+            &self,
+            receipts: &[Uuid],
+            whole: bool,
+            reason: Option<&str>,
+        ) -> UndoneInputPurchase {
+            UndoneInputPurchase {
+                id: self.purchase_id,
+                receipt_ids: receipts.to_vec(),
+                whole,
+                reason: reason.map(str::to_string),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn one_receipt_goes_back_alone_and_the_whole_purchase_only_while_all_of_it_is_there() {
+        let world = InParts::with_urea(1_200);
+        let finance = Arc::new(FakeUndoCheck::default());
+        let [_, _, last] = &world.entries;
+
+        let whole = world
+            .undo(
+                last,
+                Some(ReversalScope::Purchase),
+                Some(SWAPPED),
+                finance.clone(),
+            )
+            .await;
+
+        assert!(matches!(
+            whole,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "insufficient_stock",
+                ..
+            }))
+        ));
+        assert_eq!(world.left(), [1_200, 500]);
+
+        let undone = world
+            .undo(
+                last,
+                Some(ReversalScope::Receipt),
+                Some(SWAPPED),
+                finance.clone(),
+            )
+            .await
+            .unwrap();
+
+        assert!(undone.data.reversed_by_id().is_some());
+        assert_eq!(world.left(), [200, 500]);
+        assert_eq!(
+            world.undone(),
+            [(Some(world.receipts[1]), Some(SWAPPED.to_string()))]
+        );
+        assert_eq!(world.canceled(), [None]);
+        let asked: Vec<_> = finance
+            .asked()
+            .into_iter()
+            .map(|operations| operations.input_purchase.unwrap())
+            .collect();
+        assert_eq!(
+            asked,
+            [
+                world.asked(&world.receipts, true, Some(SWAPPED)),
+                world.asked(&world.receipts[1..], false, Some(SWAPPED)),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_whole_purchase_takes_back_every_receipt_still_in_the_stock() {
+        let (receipt, purchase) = (Some(ReversalScope::Receipt), Some(ReversalScope::Purchase));
+        for (scope, reason) in [(None, None), (purchase, Some(SWAPPED))] {
+            for first_undone in [false, true] {
+                let world = InParts::with_urea(2_000);
+                let finance = Arc::new(FakeUndoCheck::default());
+                let [first, _, last] = &world.entries;
+                if first_undone {
+                    world
+                        .undo(first, receipt, Some(SWAPPED), finance.clone())
+                        .await
+                        .unwrap();
+                    assert_eq!(world.left(), [1_000, 0]);
+                }
+
+                world
+                    .undo(last, scope, reason, finance.clone())
+                    .await
+                    .unwrap();
+
+                assert_eq!(world.left(), [0, 0]);
+                assert_eq!(world.undone().len(), 3);
+                let (still_there, told) = match first_undone {
+                    true => (
+                        &world.receipts[1..],
+                        vec![None, None, Some(world.purchase_id)],
+                    ),
+                    false => (&world.receipts[..], vec![Some(world.purchase_id); 3]),
+                };
+                assert_eq!(world.canceled(), told);
+                assert_eq!(
+                    finance.asked().last().unwrap().input_purchase,
+                    Some(world.asked(still_there, true, reason))
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_scope_needs_an_input_purchase_its_receipt_and_a_reason() {
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let sold = sale(&diesel, Uuid::now_v7(), 10);
+        let at_once = input_entry(&diesel, Uuid::now_v7(), 40, 0);
+        let received = at_once.clone().with_input_receipt(Some(Uuid::now_v7()));
+        let (receipt, purchase) = (ReversalScope::Receipt, ReversalScope::Purchase);
+        let elsewhere = "Este movimento não veio de um recebimento de insumo.";
+        let no_reason = "Informe o motivo do estorno.";
+
+        for (movement, scope, reason, field, message) in [
+            (&sold, receipt, Some(SWAPPED), "scope", elsewhere),
+            (&sold, purchase, Some(SWAPPED), "scope", elsewhere),
+            (&at_once, receipt, Some(SWAPPED), "scope", elsewhere),
+            (&at_once, purchase, None, "reason", no_reason),
+            (&received, receipt, None, "reason", no_reason),
+            (&received, receipt, Some(" \n "), "reason", no_reason),
+            (&received, purchase, Some(""), "reason", no_reason),
+        ] {
+            let movements = Arc::new(
+                FakeMovementRepository::default()
+                    .with_movement(movement.clone())
+                    .with_balance((company_id, diesel.id(), None, None), 1_000, 0),
+            );
+            let finance = Arc::new(FakeUndoCheck::default());
+
+            let result = checking(movements.clone(), &diesel, finance.clone())
+                .handle(
+                    &member(company_id, &["movement:create"]),
+                    ReverseMovementRequest {
+                        scope: Some(scope),
+                        reason: reason.map(str::to_string),
+                        ..request(movement.id())
+                    },
+                )
+                .await;
+
+            match result {
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: refused,
+                    message: text,
+                })) => assert_eq!((refused, text.as_str()), (field, message)),
+                other => panic!("expected invalid, got {:?}", other.err()),
+            }
+            assert!(finance.asked().is_empty());
+            assert_eq!(movements.stored().len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_assistant_undoes_the_whole_purchase_and_never_one_receipt() {
+        let world = InParts::with_urea(2_000);
+        let entry = &world.entries[0];
+        let assistant = member(entry.company_id(), &["movement:create"])
+            .with_assistant_connection(Uuid::now_v7());
+        let usecase = usecase(world.movements.clone(), world.products.clone());
+
+        let one = usecase
+            .handle(
+                &assistant,
+                ReverseMovementRequest {
+                    scope: Some(ReversalScope::Receipt),
+                    reason: Some(SWAPPED.to_string()),
+                    ..request(entry.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(one, Err(UseCaseError::Forbidden("user"))));
+        assert!(world.undone().is_empty());
+
+        usecase
+            .handle(&assistant, request(entry.id()))
+            .await
+            .unwrap();
+        assert_eq!(world.undone().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn the_reason_stays_in_the_stock_until_finance_answers_that_it_keeps_it() {
+        let typed = "Nota trocada.\nVeio outra ureia.";
+        let whole = Some(ReversalScope::Purchase);
+        let world = InParts::with_urea(2_000);
+        let entry = &world.entries[0];
+
+        match world
+            .undo(
+                entry,
+                whole,
+                Some(typed),
+                Arc::new(FakeUndoCheck::default()),
+            )
+            .await
+        {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => {
+                assert_eq!(field, "reason");
+            }
+            other => panic!("expected invalid, got {:?}", other.err()),
+        }
+        assert!(world.undone().is_empty());
+
+        let hold = InputPurchaseHold {
+            id: world.purchase_id,
+            version: 3,
+            receipt_ids: world.receipts.to_vec(),
+            whole: true,
+            reason: Some(typed.to_string()),
+            action: ActionPerformed::new(
+                &member(entry.company_id(), &["movement:create"]),
+                "finance.input_purchase.undo",
+                "input_purchase",
+                world.purchase_id,
+            ),
+        };
+        let keeping = Arc::new(FakeUndoCheck::default().with_input_purchase(hold.clone()));
+        world
+            .undo(entry, whole, Some(typed), keeping)
+            .await
+            .unwrap();
+
+        let [first, last] = world.receipts;
+        assert_eq!(
+            world.undone(),
+            [(Some(first), None), (Some(first), None), (Some(last), None)]
+        );
+        assert_eq!(
+            world.movements.held(),
+            [UndoAccounts {
+                input_purchase: Some(hold),
+                ..UndoAccounts::default()
+            }]
+        );
+    }
+
     #[tokio::test]
     async fn a_manual_entry_a_correction_or_a_reversed_movement_is_not_reversible() {
         let company_id = Uuid::now_v7();
@@ -867,6 +1289,7 @@ mod tests {
             created_at: manual.created_at(),
             lines: manual.lines().to_vec(),
             reversed_by_id: None,
+            input_receipt_id: None,
         })
         .unwrap()
     }
@@ -1354,6 +1777,7 @@ mod tests {
                 &member(world.product.company_id(), &["movement:create"]),
                 ReverseMovementRequest {
                     id: world.increase.id(),
+                    scope: None,
                     reason: Some("  Desfaz o ajuste lançado no parceiro errado  ".to_string()),
                     confirm_negative_balance: true,
                 },
@@ -1396,6 +1820,7 @@ mod tests {
                     &actor(world.product.company_id()),
                     ReverseMovementRequest {
                         id: world.increase.id(),
+                        scope: None,
                         reason: None,
                         confirm_negative_balance: true,
                     },
@@ -1440,6 +1865,7 @@ mod tests {
         let usecase = usecase(movements.clone(), vec![product]);
         let request = || ReverseMovementRequest {
             id: increase.id(),
+            scope: None,
             reason: None,
             confirm_negative_balance: true,
         };
@@ -1500,6 +1926,7 @@ mod tests {
         let usecase = usecase(movements.clone(), vec![product.clone()]);
         let request = |confirm_negative_balance| ReverseMovementRequest {
             id: purchase.id(),
+            scope: None,
             reason: None,
             confirm_negative_balance,
         };
@@ -1569,6 +1996,7 @@ mod tests {
                 &member(company_id, &["movement:create", "stock_balance:read"]),
                 ReverseMovementRequest {
                     id: increase.id(),
+                    scope: None,
                     reason: None,
                     confirm_negative_balance: true,
                 },
@@ -1604,6 +2032,7 @@ mod tests {
                 &member(company_id, &["movement:create"]),
                 ReverseMovementRequest {
                     id: exit.id(),
+                    scope: None,
                     reason: Some("a".repeat(201)),
                     confirm_negative_balance: false,
                 },
@@ -1811,6 +2240,7 @@ mod tests {
                 &member(company_id, &["movement:create"]),
                 ReverseMovementRequest {
                     id: sale.id(),
+                    scope: None,
                     reason: None,
                     confirm_negative_balance: true,
                 },
@@ -1979,7 +2409,12 @@ mod tests {
                 &input,
                 entries.to_vec(),
                 UndoneOperations {
-                    input_purchase_ids: vec![input_purchase_id],
+                    input_purchase: Some(UndoneInputPurchase {
+                        id: input_purchase_id,
+                        receipt_ids: Vec::new(),
+                        whole: true,
+                        reason: None,
+                    }),
                     movement_ids: entries.iter().map(Movement::id).collect(),
                     ..UndoneOperations::default()
                 },
@@ -2046,6 +2481,7 @@ mod tests {
                 &member(company_id, &["movement:create"]),
                 ReverseMovementRequest {
                     id: offset.id(),
+                    scope: None,
                     reason: None,
                     confirm_negative_balance: false,
                 },

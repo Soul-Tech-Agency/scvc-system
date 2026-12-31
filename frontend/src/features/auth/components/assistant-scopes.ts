@@ -28,6 +28,9 @@ export function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
 }
 
+export const EMPLOYEES_TEXT =
+  "O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o assistente não lê nem altera. Os relatórios de gastos de meses já terminados incluem o total dos salários, sem dizer de quem. O nome de um funcionário escrito à mão num texto, ou de quem também é membro, ainda pode ir ao provedor de IA.";
+
 export function fullAccessPoints({
   full,
   read,
@@ -46,7 +49,7 @@ export function fullAccessPoints({
           `Em ${joinNames(ownerFull)}, você é proprietário: o assistente também poderá fazer o que só o proprietário faz, exceto apagar de forma definitiva.`,
         ]
       : []),
-    "Dados de funcionários e o ponto ficam de fora: o assistente não lê nem altera, e nada deles é enviado ao provedor de IA.",
+    EMPLOYEES_TEXT,
     "Nada é apagado de forma definitiva: o assistente nunca exclui para sempre, nem apaga a empresa nem purga um registro. Um registro removido fica registrado, mas não volta para as telas.",
     "Alguns tipos de registro, quando removidos, não poderão ser recuperados. O assistente avisa na prévia.",
     "Antes de cada alteração, o assistente mostra uma prévia do que vai mudar, e só grava depois da sua confirmação. Cada prévia mostra a empresa.",

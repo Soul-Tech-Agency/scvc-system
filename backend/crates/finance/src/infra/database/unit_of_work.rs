@@ -1208,12 +1208,12 @@ async fn write_offset(
                 "INSERT INTO finance.offsets
                    (id, company_id, contract_id, sale_id, amount, settled_on, created_at,
                     deleted_at, allocation_id, purpose, reason, created_by,
-                    intercompany_settlement_id, reason_code)
+                    intercompany_settlement_id, reason_code, purchase_id)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                          (SELECT a.id FROM finance.sale_allocations a
                           WHERE a.sale_id = $4 AND a.contract_id = $3 AND a.company_id = $2
                             AND a.ended_at IS NULL),
-                         $9, $10, $11, $12, $13)",
+                         $9, $10, $11, $12, $13, $14)",
             )
             .bind(offset.id())
             .bind(offset.company_id())
@@ -1228,6 +1228,7 @@ async fn write_offset(
             .bind(offset.created_by())
             .bind(offset.intercompany_settlement_id())
             .bind(offset.reason_code().map(|code| code.as_str()))
+            .bind(offset.purchase_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;

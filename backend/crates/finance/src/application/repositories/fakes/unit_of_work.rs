@@ -2031,6 +2031,7 @@ impl UnitOfWork for FakeFinance {
                     reversal_reason: offset.reversal_reason().map(|_| forgotten()),
                     intercompany_settlement_id: offset.intercompany_settlement_id(),
                     reason_code: offset.reason_code(),
+                    purchase_id: offset.purchase_id(),
                 });
                 if let Ok(replaced) = replaced {
                     *offset = replaced;

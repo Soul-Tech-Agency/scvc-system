@@ -1940,8 +1940,8 @@ const WITHHOLDING_TAXES_HEADER: &str = "Id;Nome;Percentual;Retido por padrão;At
                                         Id do favorecido;Dia de vencimento;Ajuste do vencimento;\
                                         Criado em;Removido em";
 const PRODUCER_WITHHOLDINGS_HEADER: &str = "Id do produtor;Id do imposto;Retido";
-const PURCHASE_WITHHOLDINGS_HEADER: &str =
-    "Id da compra;Id do imposto;Nome do imposto;Percentual;Valor retido;Situação";
+const PURCHASE_WITHHOLDINGS_HEADER: &str = "Id da compra;Id do imposto;Nome do imposto;Percentual;\
+                                            Valor retido;Situação;Id do título da guia";
 const MONTHLY_WITHHOLDINGS_HEADER: &str = "Id;Id do imposto;Mês;Id do favorecido;Vencimento";
 const BROKERAGES_HEADER: &str = "Id;Id do contrato;Id do corretor;Tipo de comissão;Comissão;\
                                  Data de pagamento;Encerrada em;Criada em;Percentual sobre;\
@@ -2486,15 +2486,15 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![format!("{};{};Não", s.producer, s.funrural)],
         vec![
             format!(
-                "{};{};Funrural;1,63;1071,73;Retida",
+                "{};{};Funrural;1,63;1071,73;Retida;",
                 s.spot_purchase, s.funrural
             ),
             format!(
-                "{};{};Funrural;1,63;203,75;Revertida",
+                "{};{};Funrural;1,63;203,75;Revertida;",
                 s.canceled_purchase, s.funrural
             ),
             format!(
-                "{};{};Funrural;1,63;;Retida",
+                "{};{};Funrural;1,63;;Retida;",
                 s.pending_purchase, s.funrural
             ),
         ],
@@ -2802,6 +2802,35 @@ async fn exports_the_withheld_taxes_the_producer_settings_the_purchase_copies_an
         ],
     )
     .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_ties_each_withheld_amount_to_its_guide(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+    for made in [
+        sqlx::query(
+            "UPDATE finance.titles SET origin = 'monthly_withholding', origin_id = $1
+             WHERE id = $2",
+        )
+        .bind(company.march)
+        .bind(company.manual),
+        sqlx::query(
+            "UPDATE finance.purchase_withholdings SET guide_title_id = $1 WHERE purchase_id = $2",
+        )
+        .bind(company.manual)
+        .bind(company.spot_purchase),
+    ] {
+        exec(&pool, made).await;
+    }
+
+    let files = export_company(&pool, company.company).await.unwrap();
+
+    let path = "financeiro/retencoes_das_compras.csv";
+    let on_its_guide = format!("1071,73;Retida;{}", company.manual);
+    assert_eq!(
+        file(&files, path),
+        expected_file(&company, path).replace("1071,73;Retida;", &on_its_guide)
+    );
 }
 
 #[sqlx::test(migrations = false)]

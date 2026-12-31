@@ -464,6 +464,8 @@ async fn what_the_stock_answered_since_is_shown_only_to_who_reads(pool: PgPool) 
     assert_eq!(saved["data"]["scale_code"], "M-1");
     assert_eq!(saved["data"]["stock_rejection"], "awaiting_approval");
     assert_eq!(record(&hidden), record(&saved));
+    assert!(saved["data"]["product"]["product_name"].is_null());
+    assert!(shown["data"]["product"]["product_name"].is_string());
     assert_eq!(shown["data"]["stock_status"], "posted");
     assert!(shown["data"]["stock_movement_id"].is_string());
 }

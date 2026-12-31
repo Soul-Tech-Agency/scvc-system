@@ -7,7 +7,7 @@ use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, PeriodScope, U
 use uuid::Uuid;
 
 use crate::application::ports::undo_check::{
-    UnappliedCharge, UndoAccounts, UndoCheck, UndoneOperations,
+    InputPurchaseHold, UnappliedCharge, UndoAccounts, UndoCheck, UndoneOperations,
 };
 
 #[derive(Default)]
@@ -22,7 +22,13 @@ pub struct FakeUndoCheck {
 impl FakeUndoCheck {
     /// The account isn't paid, and this is its version.
     pub fn with_account(mut self, id: Uuid, version: i64) -> Self {
-        self.accounts.insert(id, version);
+        self.accounts.titles.insert(id, version);
+        self
+    }
+
+    /// The finance keeps the undo of this input purchase, its reason included.
+    pub fn with_input_purchase(mut self, hold: InputPurchaseHold) -> Self {
+        self.accounts.input_purchase = Some(hold);
         self
     }
 

@@ -2275,6 +2275,7 @@ mod tests {
             let actor = owner(stock.company_id);
             let request = ReverseMovementRequest {
                 id: charge.id(),
+                scope: None,
                 reason: Some("Quantidade digitada errada".to_string()),
                 confirm_negative_balance: false,
             };

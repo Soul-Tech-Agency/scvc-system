@@ -1236,17 +1236,83 @@ mod tests {
         assert_eq!(sender["id"], *id);
         assert_eq!(sender["stock_status"], reader["stock_status"]);
         assert_eq!(sender["product"]["external_id"], "3");
-        assert_eq!(
-            sender["participants"][0]["name"],
-            api.ticket()["participants"][0]["name"]
-        );
         assert_eq!(sender["corrected"], true);
         assert_eq!(sender["corrections"], json!([]));
         assert_eq!(reader["corrections"][0]["reason"], "Placa digitada errada");
-        for pointer in ["/product/product_name", "/participants/0/partner_name"] {
+        for pointer in [
+            "/product/product_name",
+            "/participants/0/name",
+            "/participants/0/partner_name",
+        ] {
             assert_eq!(sender.pointer(pointer), Some(&Value::Null), "{pointer}");
             assert!(reader.pointer(pointer).unwrap().is_string(), "{pointer}");
         }
+    }
+
+    /// The answers of a correction by who can't read tickets and of the next one by who can.
+    async fn corrected_by_both(api: &Api, id: &str) -> (Value, Value) {
+        let correct = async |permissions: &'static [&'static str], plate: &'static str| {
+            let (status, answer) = api
+                .call(
+                    As::Member(permissions),
+                    Method::PATCH,
+                    &format!("/tickets/{id}"),
+                    Some(json!({ "reason": "Placa digitada errada", "tractor_plate": plate })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            answer["data"].clone()
+        };
+        (
+            correct(&["ticket:update"], "XYZ9A87").await,
+            correct(&["ticket:read", "ticket:update"], "XYZ9A88").await,
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn who_corrects_a_ticket_without_reading_it_gets_no_name_and_nothing_people_wrote(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut heavy = api.ticket();
+        heavy["gross_weight_kg"] = json!(60_000);
+        let (_, sent) = api.send(&scale["id"], heavy).await;
+        api.link(&sent).await;
+        let typed = manual_ticket_id(&api).await;
+
+        let weighed = corrected_by_both(&api, sent["data"]["id"].as_str().unwrap()).await;
+        let manual = corrected_by_both(&api, &typed).await;
+
+        assert_only_the_reader_gets(
+            &[
+                "scale_name",
+                "scale_responsible_name",
+                "scale_removals",
+                "scale_changes",
+                "single_discount",
+                "weight_check",
+            ],
+            &weighed,
+        );
+        assert!(weighed.0["participants"][0]["name"].is_null());
+        assert!(weighed.1["participants"][0]["name"].is_string());
+        for (writer, reader) in [&weighed, &manual] {
+            assert_eq!(writer["id"], reader["id"]);
+            assert_eq!(writer["tractor_plate"], "XYZ9A87");
+            assert_eq!(writer["corrected"], true);
+            assert_eq!(writer["corrections"], json!([]));
+            assert_eq!(reader["corrections"].as_array().unwrap().len(), 2);
+            for pointer in ["/product/product_name", "/participants/0/partner_name"] {
+                assert_eq!(writer.pointer(pointer), Some(&Value::Null), "{pointer}");
+                assert!(reader.pointer(pointer).unwrap().is_string(), "{pointer}");
+            }
+        }
+        assert_eq!(
+            manual.0["manual"],
+            json!({ "number": 1, "reason": "other", "source_document": "000123" })
+        );
+        assert_eq!(manual.1["manual"]["approval"]["status"], "waiting");
     }
 
     #[sqlx::test(migrations = false)]
@@ -1290,7 +1356,9 @@ mod tests {
         let (status, created) = api.send(&scale["id"], ticket).await;
 
         assert_eq!(status, StatusCode::CREATED, "{created}");
-        let data = &created["data"];
+        let uri = format!("/tickets/{}", created["data"]["id"].as_str().unwrap());
+        let (_, shown) = api.owner(Method::GET, &uri, None).await;
+        let data = &shown["data"];
         assert_eq!(data["tractor_plate"], "ABC1234");
         assert_eq!(data["trailer_plates"], json!(["DEF4G56"]));
         assert!(data["product"]["name"].is_null());
@@ -1313,7 +1381,7 @@ mod tests {
 
         let (corrected, body) = api
             .call(
-                As::Member(&["ticket:update"]),
+                As::Member(&["ticket:read", "ticket:update"]),
                 Method::PATCH,
                 &uri,
                 Some(json!({ "reason": "Placa digitada errada", "tractor_plate": "XYZ9A87" })),
@@ -2424,7 +2492,7 @@ mod tests {
             .await;
         let (_, corrected) = api
             .call(
-                As::Member(&["ticket:update"]),
+                As::Member(&["ticket:read", "ticket:update"]),
                 Method::PATCH,
                 &ticket_uri,
                 Some(json!({ "reason": "Placa digitada errada", "tractor_plate": "XYZ9A87" })),
@@ -4891,7 +4959,7 @@ mod tests {
         assert_eq!(short["error"]["field"], "note");
         let (status, reasoned) = api
             .call(
-                As::Member(&["ticket:update"]),
+                As::Member(&["ticket:read", "ticket:update"]),
                 Method::PUT,
                 &format!("/tickets/{id}/scale-removal/reason"),
                 Some(json!({ "reason": "duplicate" })),
@@ -4907,7 +4975,7 @@ mod tests {
 
         let (status, kept) = api
             .call(
-                As::Member(&["ticket:update"]),
+                As::Member(&["ticket:read", "ticket:update"]),
                 Method::POST,
                 &format!("/tickets/{id}/scale-removal/keep"),
                 Some(json!({})),
@@ -5162,7 +5230,7 @@ mod tests {
         let api = api(&pool).await;
         let scale = api.scale().await;
         let (_, scale_ticket) = api.send(&scale["id"], api.ticket()).await;
-        let creator = As::Member(&["manual_ticket:create"]);
+        let creator = As::Member(&["manual_ticket:create", "ticket:read"]);
 
         let (status, created) = api
             .call(

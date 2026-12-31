@@ -80,7 +80,7 @@ The default view is the last 30 days, newest `withdrawn_on` first (the API's ord
 | Produtor | "Produtor: Todos" | `PartnerCombobox`, first option "Todos os produtores" | `produtor` (the id) | `producer_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. No "Sem safra" option: the list takes `harvest_id` only (Q76) | `safra` (an id) | `harvest_id` |
-| Situação | "Situação: Todas" | Todas; Sem taxa (`pending`); Taxa definida (`priced`); Não cobradas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
+| Situação | "Situação: Todas" | Todas; Sem taxa (`pending`; choosing it changes the period to "Todo o período", unless another one is chosen with it: what waits is usually old); Taxa definida (`priced`); Não cobradas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
 | (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
 | (chip) Um movimento | "Só deste movimento" with an `X`, when opened from a stock movement | none | `movimento` (the id) | `movement_id` |
 
@@ -131,7 +131,7 @@ The menu button is named "Ações da retirada de {produtor}".
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty (the default filters) | `Empty` with icon `PackageOpen`, title "Nenhuma retirada neste período", text "Quando um produtor tira do armazém o grão que é dele, a saída aparece aqui com a taxa de secagem e limpeza a cobrar. Escolha um período maior para ver mais.", button "Mudar o período" |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma retirada corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
-| Empty, "Sem taxa" | the same as the filtered one, with the text "Nenhuma retirada está sem taxa." (a good result, said as such) |
+| Empty, "Sem taxa" | the same as the filtered one, with the text "Nenhuma retirada está sem taxa no período e nos filtros escolhidos." |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Error in the strip | the strip is not drawn; the list works |
 | No permission | `ForbiddenState` |

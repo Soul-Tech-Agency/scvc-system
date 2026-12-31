@@ -183,7 +183,7 @@ export function HarvestSelect({
 
   const pressesOf = (
     option: string,
-  ): Pick<ComponentProps<typeof SelectItem>, "onPointerUp" | "onClick" | "onKeyDown"> =>
+  ): Pick<ComponentProps<typeof SelectItem>, "onPointerUp" | "onClick"> =>
     !onChooseAgain || option !== value
       ? {}
       : {
@@ -191,9 +191,6 @@ export function HarvestSelect({
             if (event.pointerType === "mouse" && !event.defaultPrevented) onChooseAgain();
           },
           onClick: onChooseAgain,
-          onKeyDown: ({ key }) => {
-            if (key === "Enter" || key === " ") onChooseAgain();
-          },
         };
 
   const specialItem = (option: PickerOption) => (
@@ -256,7 +253,15 @@ export function HarvestSelect({
             )}
           </SelectValue>
         </SelectTrigger>
-        <SelectContent position="popper" align="start" aria-busy={list.isPending || undefined}>
+        <SelectContent
+          position="popper"
+          align="start"
+          aria-busy={list.isPending || undefined}
+          onKeyDown={({ key, defaultPrevented, target }) => {
+            const chose = key === "Enter" || (key === " " && defaultPrevented);
+            if (chose && target instanceof HTMLElement && target.dataset.state === "checked") onChooseAgain?.();
+          }}
+        >
           {hasAll || leadingOptions.length > 0 ? (
             <SelectGroup>
               {hasAll ? (

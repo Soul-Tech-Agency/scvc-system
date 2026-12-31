@@ -43,6 +43,8 @@ fn write_error(error: sqlx::Error) -> RepositoryError {
 #[cfg(test)]
 mod company_negative_tests;
 #[cfg(test)]
+mod input_receipt_tests;
+#[cfg(test)]
 mod long_text_migration_tests;
 #[cfg(test)]
 mod old_exit_tests;

@@ -9,6 +9,7 @@ import { LinkedRecords } from "./scale-removal-parts";
 export const UNDO_LABEL = "Desfazer lançamento";
 export const AGREE_LABEL = "Eu concordo, desfazer";
 export const NOTHING_LINKED = "Nada está ligado a este ticket.";
+export const NOTE_STAYS = "A nota continua ligada ao ticket.";
 export const LINKS_ERROR = "Não foi possível ver o que está ligado a este ticket.";
 
 type LinksQuery = ReturnType<typeof useTicketLinks>;
@@ -37,5 +38,11 @@ export function UndoLinks({ links }: { links: LinksQuery }) {
     );
   }
   if (links.data.length === 0) return <p className="text-sm">{NOTHING_LINKED}</p>;
-  return <LinkedRecords links={links.data} />;
+  const hasReceivedNote = links.data.some(({ kind, detail }) => kind === "nfe" && !detail);
+  return (
+    <div className="flex flex-col gap-2">
+      <LinkedRecords links={links.data} />
+      {hasReceivedNote ? <p className="text-sm">{NOTE_STAYS}</p> : null}
+    </div>
+  );
 }

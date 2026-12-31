@@ -32,7 +32,7 @@ import {
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
-import { formatCalendarDate, formatCount } from "@/lib/formatters";
+import { formatCalendarDate, formatCount, formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
@@ -141,7 +141,7 @@ export const SERVICE_PAGE_TEXTS = {
 };
 
 export function closedNotice(closedAt: string | null): string {
-  return `Este contrato foi encerrado em ${formatCalendarDate((closedAt ?? "").slice(0, 10))}. Ele não recebe mais tickets nem medições. As medições já feitas continuam aqui e podem ser estornadas. Para cobrar de novo, reabra o contrato.`;
+  return `Este contrato foi encerrado em ${formatDate(closedAt)}. Ele não recebe mais tickets nem medições. As medições já feitas continuam aqui e podem ser estornadas. Para cobrar de novo, reabra o contrato.`;
 }
 
 export function flaggedTitle(count: number): string {

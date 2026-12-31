@@ -60,7 +60,7 @@ Checks, in order; the first failure answers and nothing is written:
 
 ## Retries of a register
 
-`POST /manual-tickets` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `weighing.write_idempotency` for 7 days. The same key and body again answers 200 with the ticket it saved, and saves nothing: no other ticket, number, action or event. A caller with `ticket:read` gets the ticket as it is now. Without it, the ticket comes as it was created, without what the stock answered since, and one corrected since answers `idempotency_key_reused`. A ticket removed since answers `idempotency_record_removed`. The key is claimed before every other lock of the creation.
+`POST /manual-tickets` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `weighing.write_idempotency` for 7 days. The same key and body again answers 200 with the ticket it saved, and saves nothing: no other ticket, number, action or event. A caller with `ticket:read` gets the ticket as it is now. Without it, the ticket comes as it was created, without what the stock answered since and without names (What the answer shows in `docs/scales-and-import.md`), and one corrected since answers `idempotency_key_reused`. A ticket removed since answers `idempotency_record_removed`. The key is claimed before every other lock of the creation.
 
 ## Discounts
 

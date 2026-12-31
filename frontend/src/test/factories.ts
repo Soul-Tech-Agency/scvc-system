@@ -204,6 +204,7 @@ export function aMovement(overrides: Partial<MovementData> = {}): MovementData {
     counterparty_name: null,
     used_in_harvest_id: null,
     used_in_harvest_name: null,
+    input_receipt_id: null,
     reversed_by_id: null,
     occurred_at: "2026-10-14T17:30:00Z",
     created_at: "2026-10-14T17:32:00Z",

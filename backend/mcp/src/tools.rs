@@ -335,9 +335,9 @@ impl Assistant {
             .filter(|operation| {
                 owner
                     || operation
-                        .permission
-                        .as_deref()
-                        .is_none_or(|permission| permissions.contains(&permission))
+                        .permissions
+                        .iter()
+                        .all(|needed| permissions.contains(&needed.as_str()))
             })
             .collect())
     }

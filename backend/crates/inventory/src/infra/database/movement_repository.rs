@@ -38,7 +38,7 @@ macro_rules! select_movements {
     () => {
         "SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason,
                 m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at,
-                r.id AS reversed_by_id
+                m.input_receipt_id, r.id AS reversed_by_id
          FROM inventory.movements m
          LEFT JOIN inventory.movements r ON r.origin = 'reversal' AND r.origin_id = m.id"
     };
@@ -90,6 +90,7 @@ struct MovementRow {
     used_in_harvest_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
+    input_receipt_id: Option<Uuid>,
     reversed_by_id: Option<Uuid>,
 }
 
@@ -128,6 +129,7 @@ impl MovementRow {
             created_at: self.created_at,
             lines,
             reversed_by_id: self.reversed_by_id,
+            input_receipt_id: self.input_receipt_id,
         })
         .map_err(corrupt)
     }
@@ -427,14 +429,15 @@ async fn insert_headers(
         .iter()
         .map(|movement| movement.is_without_charge().then_some(true))
         .collect();
+    let receipts: Vec<Option<Uuid>> = movements.iter().map(Movement::input_receipt_id).collect();
 
     sqlx::query(
         "INSERT INTO inventory.movements
            (id, company_id, kind, origin, origin_id, transfer_purpose, reason, counterparty_id,
-            used_in_harvest_id, occurred_at, created_at, without_charge)
+            used_in_harvest_id, occurred_at, created_at, without_charge, input_receipt_id)
          SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::uuid[],
                               $6::text[], $7::text[], $8::uuid[], $9::uuid[], $10::timestamptz[],
-                              $11::timestamptz[], $12::bool[])",
+                              $11::timestamptz[], $12::bool[], $13::uuid[])",
     )
     .bind(&ids)
     .bind(&companies)
@@ -448,6 +451,7 @@ async fn insert_headers(
     .bind(&occurred)
     .bind(&created)
     .bind(&without_charge)
+    .bind(&receipts)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -2605,6 +2609,7 @@ mod tests {
                 created_at: created_at.parse().unwrap(),
                 lines,
                 reversed_by_id: None,
+                input_receipt_id: None,
             })
             .unwrap()
         };

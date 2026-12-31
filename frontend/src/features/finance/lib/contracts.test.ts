@@ -9,6 +9,7 @@ import {
   contractInSentence,
   contractShortName,
   contractTitle,
+  deliveryEndOf,
   fixationDue,
   fixationDueText,
   paymentSentence,
@@ -145,6 +146,16 @@ describe("grain values and moments", () => {
     );
     expect(contractDeliveriesPath("sale", "c")).toBe("/comercial/vendas?contrato=c&periodo=todos");
     expect(contractPurchasePath("c")).toBe("/comercial/compras/nova?contrato=c");
+  });
+});
+
+describe("deliveryEndOf", () => {
+  it("suggests the end of the harvest, never one before the start of the delivery", () => {
+    const harvest = { ends_on: "2026-04-30" };
+    expect(deliveryEndOf(harvest, "2026-03-01")).toBe("2026-04-30");
+    expect(deliveryEndOf(harvest, "2026-04-30")).toBe("2026-04-30");
+    expect(deliveryEndOf(harvest, "2026-05-01")).toBe("");
+    expect(deliveryEndOf(harvest, "")).toBe("2026-04-30");
   });
 });
 

@@ -1,6 +1,8 @@
 use chrono::{Datelike, Days, Months, NaiveDate};
 use shared_kernel::DomainError;
 
+use crate::enterprise::value_objects::period::DatePeriod;
+
 /// A leap year, both ends counted (ADR 0020 Decision 4).
 pub const MAX_DAYS: i64 = 366;
 
@@ -64,6 +66,16 @@ impl ExpensePeriods {
 
     pub fn compared_until(&self) -> Option<NaiveDate> {
         self.compared_until
+    }
+
+    /// Whether the period and both comparisons are whole months that ended.
+    pub fn covers_whole_months(&self, today: NaiveDate) -> bool {
+        [self.period, self.previous, self.year_before]
+            .into_iter()
+            .all(|range| {
+                DatePeriod::new(Some(range.from), Some(range.to))
+                    .is_ok_and(|period| period.covers_whole_months(today))
+            })
     }
 }
 
@@ -139,6 +151,32 @@ mod tests {
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn covers_whole_months_only_when_both_comparisons_do_too() {
+        let today = date("2029-06-15");
+        let whole = |from: &str, to: &str| {
+            ExpensePeriods::new(date(from), date(to), today)
+                .unwrap()
+                .covers_whole_months(today)
+        };
+
+        for (from, to) in [
+            ("2029-03-01", "2029-03-31"),
+            ("2029-01-01", "2029-03-31"),
+            ("2028-01-01", "2028-12-31"),
+        ] {
+            assert!(whole(from, to), "{from} to {to}");
+        }
+        for (from, to) in [
+            ("2029-03-05", "2029-03-05"),
+            ("2029-04-01", "2029-05-31"),
+            ("2029-02-01", "2029-02-28"),
+            ("2029-06-01", "2029-06-30"),
+        ] {
+            assert!(!whole(from, to), "{from} to {to}");
+        }
     }
 
     fn range(from: &str, to: &str) -> DateRange {

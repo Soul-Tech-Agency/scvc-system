@@ -316,6 +316,7 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
             withheld_from!(),
             own_guide!(),
             " WHERE p.company_id = $1 AND w.status = 'reverted'
+                AND ($5::uuid[] IS NULL OR own.id = ANY($5))
               GROUP BY own.id) d ON d.title_id = g.title_id
              WHERE $5::uuid[] IS NULL OR g.title_id = ANY($5)
              ORDER BY g.month, g.tax_name, g.tax_id, g.number"
