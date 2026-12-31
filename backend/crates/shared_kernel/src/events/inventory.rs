@@ -128,6 +128,16 @@ pub struct PurchaseRejected {
     pub code: String,
 }
 
+/// The goods of a receipt that can never enter the stock, such as a product deleted for good on the
+/// way: none of them entered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputReceiptRejected {
+    pub company_id: Uuid,
+    pub input_purchase_id: Uuid,
+    pub input_receipt_id: Uuid,
+    pub code: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HarvestSurplusMovement {
     pub product_id: Uuid,
@@ -193,6 +203,7 @@ impl_event!(
     TicketStockReversalRejected,
     MovementRegistered,
     PurchaseRejected,
+    InputReceiptRejected,
     HarvestSurplusRecorded,
     HarvestSurplusRejected,
     FieldApplicationStockPosted,
@@ -448,6 +459,12 @@ mod tests {
             purchase_id: id(),
             company_id,
             code: "insufficient_stock".to_string(),
+        });
+        assert_round_trip(InputReceiptRejected {
+            company_id,
+            input_purchase_id: id(),
+            input_receipt_id: id(),
+            code: "product_not_found".to_string(),
         });
         assert_round_trip(HarvestSurplusRecorded {
             closing_id: id(),

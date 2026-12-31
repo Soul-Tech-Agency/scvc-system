@@ -84,6 +84,7 @@ function weighing(extra: Handlers = {}): Handlers {
       status: 200,
       body: pageOf(new URL(request.url()).searchParams.get("ticket_id") === posted.id ? [note] : [], 1),
     }),
+    "GET /sales": () => ({ status: 200, body: pageOf([]) }),
     "GET /participant-aliases": () => ({ status: 200, body: pageOf([magno], 20) }),
     "GET /participant-aliases/*": () => ({ status: 200, body: { data: magno } }),
     "GET /product-aliases": () => ({ status: 200, body: pageOf([milho], 20) }),

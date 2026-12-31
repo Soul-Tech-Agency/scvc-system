@@ -250,8 +250,9 @@ Since the feature "Stock by the final weight" (`docs/product/features/stock-fina
 | Placas da carreta | the plates, separated by commas, in the order they came | `trailer_plates` |
 | Pesagem avulsa | "Sim" or "Não" | `third_party` |
 | Nota | the received note tied to this ticket (#176, AC-6): the link "Nota {número} · {emitente} · {total}" to `/fiscal/notas/{id}`. Only on an entry ticket, from the scale or typed by hand, and for the owner or `invoice:read`; without it nothing is asked | `GET /invoices?ticket_id={id}&per_page=1` |
+| Nota, on an exit ticket | each note of its sale (AC-11), imported or issued here, one per line: the link "Nota {número} · {comprador} · {total}" to `/fiscal/notas/{id}`, with the badges of the note's page ("Cancelada", "Homologação"...) when it was issued here. An imported note comes without the buyer's name, so the sale's is used. A canceled or undone sale doesn't count; grain that left two harvests has two sales, and the notes of both. For the owner, or `sale:read` and `invoice:read`; without both nothing is asked | `GET /sales?ticket_id={id}`, then `GET /invoices?operation=sale&operation_id={sale}` of each one |
 
-The line "Nota" loads after the page: a skeleton in its place, then the note or "Nenhuma nota ligada a este ticket."; a failed read says "Não foi possível carregar a nota deste ticket.", with "Tentar de novo". A ticket has one note at most, so an answer that counts more than one (`meta.total`) comes from a server older than the tie, which ignores `ticket_id` and lists every note: the line isn't shown.
+The line "Nota" loads after the page: a skeleton in its place, then the note or "Nenhuma nota ligada a este ticket."; a failed read says "Não foi possível carregar a nota deste ticket.", with "Tentar de novo". A ticket has one note at most, so an answer that counts more than one (`meta.total`) comes from a server older than the tie, which ignores `ticket_id` and lists every note: the line isn't shown. On an exit the line is there only when the sale has a note, with no skeleton before it; a failed read says "Não foi possível carregar a nota da venda deste ticket.", with "Tentar de novo".
 
 An empty value is "—" with the hidden text "não informado". Plates are personal data: they are on this page and in the audit, never in a toast, an `aria-live` message, or this page's address (the tickets list keeps whatever the person typed in its search, as every list does, Q72). The API sends them already normalized: uppercase letters and digits, no hyphen or space.
 
@@ -494,6 +495,7 @@ From `docs/product/features/note-on-ticket.md`:
 |---|---|
 | AC-1 and AC-4, the ticket's half (who sees "Registrar compra", where, and when it is off) | the menu "Mais ações" |
 | AC-6, the ticket's half (the note tied to an entry ticket, with the link to it) | the line "Nota" of "O ticket" |
+| AC-11 (the notes of an exit ticket's sale) | the same line, on an exit |
 
 From `docs/product/features/third-party-weighing.md`:
 

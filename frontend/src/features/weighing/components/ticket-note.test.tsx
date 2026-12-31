@@ -2,7 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { anInvoice, errorBody } from "@/test/factories";
+import type { components } from "@/lib/api/schema";
+import { anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -92,7 +93,7 @@ describe("the note of an entry ticket", () => {
 
   it.each([
     ["for who can't see notes", aTicket(), restrictedTo("ticket:read")],
-    ["on an exit", aTicket({ direction: "outbound" }), undefined],
+    ["on an exit that has no sale", aTicket({ direction: "outbound" }), undefined],
   ])("isn't there nor asked %s", async (_what, ticket, membership) => {
     serveTicket(ticket);
     const queries = serveNotes(1);
@@ -100,5 +101,122 @@ describe("the note of an entry ticket", () => {
 
     expect(within(facts).queryByText("Nota")).not.toBeInTheDocument();
     expect(queries).toEqual([]);
+  });
+});
+
+type Sale = components["schemas"]["SaleData"];
+
+const BUYER = "Comprador Exemplo";
+const exit = aTicket({ direction: "outbound" });
+const imported = anInvoice({
+  id: "n2",
+  direction: "received",
+  company_role: "issuer",
+  number: "1203",
+  recipient_name: null,
+  issue: null,
+  total: 3_000_000,
+});
+const canceled = anInvoice({
+  id: "n3",
+  number: "57",
+  recipient_name: BUYER,
+  issue: anIssue({ status: "canceled", environment: "production" }),
+  total: 1_500_000,
+});
+
+function aSale(id: string, status = "priced") {
+  return { id, status, buyer_name: BUYER } as Sale;
+}
+
+function serveSales(sales: Sale[], notes: Record<string, (typeof imported)[]> = {}) {
+  const asked: Record<string, string>[] = [];
+  server.use(
+    http.get("/sales", ({ request, response }) => {
+      asked.push(Object.fromEntries(new URL(request.url).searchParams));
+      return response(200).json(pageOf(sales));
+    }),
+    http.get("/invoices", ({ request, response }) => {
+      const query = Object.fromEntries(new URL(request.url).searchParams);
+      asked.push(query);
+      return response(200).json(pageOf(notes[query.operation_id] ?? []));
+    }),
+  );
+  return asked;
+}
+
+async function openExit(options?: Parameters<typeof renderPage>[1]) {
+  const { queryClient } = renderPage(<TicketPage id={exit.id} />, options);
+  const facts = await screen.findByRole("region", { name: "O ticket" });
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  return within(facts);
+}
+
+describe("the notes of the sale of an exit ticket", () => {
+  beforeEach(() => {
+    resetNavigation();
+    serveTicket(exit);
+  });
+
+  it("are all there, imported or issued here, of each sale that stands", async () => {
+    const asked = serveSales([aSale("s1"), aSale("s2"), aSale("s3", "canceled"), aSale("s4", "reverted")], {
+      s1: [imported],
+      s2: [canceled],
+    });
+    const facts = await openExit();
+
+    const elsewhere = facts.getByRole("link", { name: /^Nota 1203 · Comprador Exemplo · R\$\s30\.000,00$/ });
+    const here = facts.getByRole("link", { name: /^Nota 57 · Comprador Exemplo · R\$\s15\.000,00$/ });
+    expect(elsewhere).toHaveAttribute("href", "/fiscal/notas/n2");
+    expect(here).toHaveAttribute("href", "/fiscal/notas/n3");
+    expect(elsewhere.closest("li")).toHaveTextContent(/30\.000,00$/);
+    expect(here.closest("li")).toHaveTextContent(/Cancelada$/);
+    expect(asked).toHaveLength(3);
+    expect(asked).toEqual(
+      expect.arrayContaining([
+        { ticket_id: exit.id, per_page: "100" },
+        { operation: "sale", operation_id: "s1", per_page: "100" },
+        { operation: "sale", operation_id: "s2", per_page: "100" },
+      ]),
+    );
+  });
+
+  it("have no line when the sale has none", async () => {
+    const asked = serveSales([aSale("s1")]);
+    const facts = await openExit();
+
+    expect(asked).toHaveLength(2);
+    expect(facts.queryByText("Nota")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["the sales", restrictedTo("ticket:read", "invoice:read")],
+    ["the notes", restrictedTo("ticket:read", "sale:read")],
+  ])("aren't there nor asked for who can't see %s", async (_what, membership) => {
+    const asked = serveSales([aSale("s1")], { s1: [imported] });
+    const facts = await openExit({ membership });
+
+    expect(facts.queryByText("Nota")).not.toBeInTheDocument();
+    expect(asked).toEqual([]);
+  });
+
+  it("go away when the API refuses them to who lost the permission", async () => {
+    serveSales([aSale("s1")]);
+    server.use(
+      http.get("/invoices", ({ response }) => response(403).json(errorBody("forbidden", "Você não tem permissão."))),
+    );
+    const facts = await openExit();
+
+    expect(facts.queryByText("Nota")).not.toBeInTheDocument();
+  });
+
+  it("say that they couldn't be read, and are read again when asked", async () => {
+    server.use(http.get("/sales", ({ response }) => response(500).json(errorBody("internal", "Erro interno."))));
+    const facts = await openExit();
+
+    expect(facts.getByText("Não foi possível carregar a nota da venda deste ticket.")).toBeInTheDocument();
+    serveSales([aSale("s1")], { s1: [imported] });
+    await userEvent.click(facts.getByRole("button", { name: "Tentar de novo" }));
+    expect(await facts.findByRole("link", { name: /^Nota 1203/ })).toBeInTheDocument();
   });
 });

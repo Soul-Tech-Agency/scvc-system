@@ -45,10 +45,10 @@ pub use fiscal::{CertificateExpiryDetected, FiscalNoteChanged};
 pub use inventory::{
     BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
     FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,
-    HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, MovementRegistered,
-    ORIGIN_GRAIN_DEBT, ProductPurged, PurchaseRejected, ResidueSkipped, TicketNegativeBalance,
-    TicketStockPosted, TicketStockRejected, TicketStockResidue, TicketStockReversalRejected,
-    TicketStockReversed,
+    HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, InputReceiptRejected,
+    MovementRegistered, ORIGIN_GRAIN_DEBT, ProductPurged, PurchaseRejected, ResidueSkipped,
+    TicketNegativeBalance, TicketStockPosted, TicketStockRejected, TicketStockResidue,
+    TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{
     CompanyAssistantDisabled, CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested,
@@ -814,15 +814,38 @@ mod tests {
             &["purchase_id", "company_id", "code"],
         );
         assert_event(
+            &InputReceiptRejected {
+                company_id: id(),
+                input_purchase_id: id(),
+                input_receipt_id: id(),
+                code: text(),
+            },
+            "InputReceiptRejected",
+            false,
+            &[
+                "company_id",
+                "input_purchase_id",
+                "input_receipt_id",
+                "code",
+            ],
+        );
+        assert_event(
             &InputPurchaseRegistered {
                 input_purchase_id: id(),
+                input_receipt_id: None,
                 company_id: id(),
                 occurred_at: now(),
                 items: Vec::new(),
             },
             "InputPurchaseRegistered",
             false,
-            &["input_purchase_id", "company_id", "occurred_at", "items"],
+            &[
+                "input_purchase_id",
+                "input_receipt_id",
+                "company_id",
+                "occurred_at",
+                "items",
+            ],
         );
         assert_event(
             &WithholdingTaxPaymentChanged {
@@ -1036,6 +1059,7 @@ mod tests {
             &Caller::system(None),
             &InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id,
                 occurred_at: Utc::now(),
                 items: vec![InputPurchaseItem {

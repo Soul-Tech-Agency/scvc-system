@@ -267,6 +267,7 @@ async fn an_input_purchase_accepted_before_its_month_closed_enters_once(pool: Pg
     world
         .deliver(&InputPurchaseRegistered {
             input_purchase_id: Uuid::now_v7(),
+            input_receipt_id: None,
             company_id: world.company_id,
             occurred_at: last_minute(),
             items: vec![InputPurchaseItem {
@@ -424,6 +425,7 @@ async fn a_field_application_of_a_closed_month_is_refused(pool: PgPool) {
     world
         .deliver(&InputPurchaseRegistered {
             input_purchase_id: Uuid::now_v7(),
+            input_receipt_id: None,
             company_id: world.company_id,
             occurred_at: last_minute() - Days::new(1),
             items: vec![InputPurchaseItem {

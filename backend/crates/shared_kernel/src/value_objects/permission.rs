@@ -69,6 +69,10 @@ pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[(&str, &str)] = &[
         "bank_statement:",
         "Chaves de integração não enviam nem conciliam extratos.",
     ),
+    (
+        "input_receipt:",
+        "Chaves de integração não registram recebimento de insumos.",
+    ),
 ];
 
 /// The refusal text of the first key-forbidden prefix the permission starts with.
@@ -459,7 +463,12 @@ mod tests {
             key_forbidden_message("camera_recording:read"),
             Some("Chaves de integração não acessam câmeras nem gravações.")
         );
+        assert_eq!(
+            key_forbidden_message("input_receipt:create"),
+            Some("Chaves de integração não registram recebimento de insumos.")
+        );
         assert_eq!(key_forbidden_message("ticket:create"), None);
+        assert_eq!(key_forbidden_message("input_purchase:create"), None);
     }
 
     #[test]
