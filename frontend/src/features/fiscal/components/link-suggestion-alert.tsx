@@ -4,7 +4,6 @@ import { Link2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
-import { Money } from "@/components/shared/formatted-values";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -79,12 +78,6 @@ export function LinkSuggestionAlert({
         <AlertDescription className="flex flex-col gap-3">
           <p>
             {suggestion.label} · <span className="tabular-nums">{formatCalendarDate(suggestion.date)}</span>
-            {suggestion.total === null || suggestion.total === undefined ? null : (
-              <>
-                {" · "}
-                <Money value={suggestion.total} />
-              </>
-            )}
             {`: ${LINK_SUGGESTION_TEXTS.reason}`}
           </p>
           <div className="flex flex-col gap-2 sm:flex-row">

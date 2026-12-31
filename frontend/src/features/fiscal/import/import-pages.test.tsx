@@ -3,13 +3,17 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
+import { invoiceKeys } from "@/lib/records/invoices";
+import { anInvoice } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
-import { createTestQueryClient, renderInCompany } from "@/test/render";
+import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
 
 import { renderPage } from "../test/helpers";
+import type { ImportLinkSuggestion, ImportRowData } from "./api-types";
 import { ImportBatchPage } from "./import-batch-page";
 import { importKeys } from "./import-queries";
 import { ImportStartPage } from "./import-start-page";
@@ -284,6 +288,107 @@ describe("ImportBatchPage", () => {
       await screen.findByRole("heading", { name: /Importação concluída/ });
       await userEvent.click(screen.getByRole("button", { name: REGISTER }));
       expect(router.push).toHaveBeenCalledWith(formPath);
+    });
+  });
+
+  describe("the suggested operation in the result", () => {
+    const PURCHASE: ImportLinkSuggestion = {
+      kind: "purchase",
+      id: "01960000-0000-7000-8000-0000000000c1",
+      label: "Compra",
+      date: "2026-10-12",
+    };
+    const FREIGHT: ImportLinkSuggestion = {
+      kind: "freight",
+      id: "01960000-0000-7000-8000-0000000000c2",
+      label: "Frete",
+      date: "2026-10-13",
+    };
+    const FIRST = "Vincular a nota 4821 a Compra";
+    const SECOND = "Vincular a nota 4822 a Compra";
+    const THIRD = "Vincular a nota 4823 a Frete";
+    const rowOf = (number: string, overrides: Partial<ImportRowData> = {}) =>
+      aRow({ id: `f-${number}`, original_name: `nf-${number}.xml`, note: { ...aRow().note!, number }, ...overrides });
+    const imported = (number: string, link_suggestion: ImportLinkSuggestion | null) =>
+      rowOf(number, { status: "imported", result_code: "imported", invoice_id: `inv-${number}`, link_suggestion });
+
+    it("takes it from the other equal note at once, and reads the batch and the note again", async () => {
+      const answer = Promise.withResolvers<void>();
+      const bodies: unknown[] = [];
+      let confirmed = false;
+      let linked = false;
+      const files = () => [
+        imported("4821", linked ? null : PURCHASE),
+        imported("4822", linked ? null : PURCHASE),
+        imported("4823", linked ? null : FREIGHT),
+      ];
+      server.use(
+        http.get(`${base}/${BATCH_ID}`, () =>
+          page(
+            confirmed
+              ? aBatch({ status: "confirmed", files: files() })
+              : aBatch({ files: [rowOf("4821"), rowOf("4822"), rowOf("4823")] }),
+          ),
+        ),
+        http.post(`${base}/${BATCH_ID}/confirm`, () => {
+          confirmed = true;
+          return HttpResponse.json({ data: { summary: files() } });
+        }),
+        http.patch(`${API_URL}/invoices/inv-4821`, async ({ request }) => {
+          bodies.push(await request.json());
+          await answer.promise;
+          linked = true;
+          return HttpResponse.json({ data: anInvoice({ id: "inv-4821" }) });
+        }),
+      );
+      const queryClient = createTestQueryClient();
+      queryClient.setQueryData(invoiceKeys.detail("inv-4821"), anInvoice({ id: "inv-4821" }));
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />, { queryClient });
+      await pressImport("Importar 3 notas");
+      expect(await screen.findByRole("button", { name: SECOND })).toBeEnabled();
+
+      await userEvent.click(screen.getByRole("button", { name: FIRST }));
+
+      await waitFor(() => expect(screen.queryByRole("button", { name: SECOND })).not.toBeInTheDocument());
+      expect(screen.getByRole("button", { name: THIRD })).toBeEnabled();
+
+      answer.resolve();
+      expect(await screen.findByText("Vinculada a Compra", { selector: "p" })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("button", { name: THIRD })).not.toBeInTheDocument());
+      expect(bodies).toEqual([{ operation: "purchase", operation_id: PURCHASE.id }]);
+      expect(queryClient.getQueryState(invoiceKeys.detail("inv-4821"))?.isInvalidated).toBe(true);
+    });
+
+    it("gives it back to both notes when the link is refused", async () => {
+      const message = "Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.";
+      const error = vi.spyOn(notify, "error").mockReturnValue("t");
+      server.use(
+        http.get(`${base}/${BATCH_ID}`, () =>
+          page(aBatch({ status: "confirmed", files: [imported("4821", PURCHASE), imported("4822", PURCHASE)] })),
+        ),
+        http.patch(`${API_URL}/invoices/inv-4821`, () =>
+          HttpResponse.json({ error: { code: "conflict", message, field: null } }, { status: 409 }),
+        ),
+      );
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />);
+
+      await userEvent.click(await screen.findByRole("button", { name: FIRST }));
+
+      await waitFor(() => expect(error).toHaveBeenCalledWith(message));
+      expect(await screen.findByRole("button", { name: SECOND })).toBeEnabled();
+      expect(screen.getByRole("button", { name: FIRST })).toBeEnabled();
+    });
+
+    it("has no button for who can't edit the note", async () => {
+      server.use(
+        http.get(`${base}/${BATCH_ID}`, () => page(aBatch({ status: "confirmed", files: [imported("4821", PURCHASE)] }))),
+      );
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />, {
+        membership: restrictedTo("invoice:create", "invoice:read", "purchase:read"),
+      });
+
+      expect(await screen.findByText("Sugestão: Compra, 12/10/2026")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Vincular/ })).not.toBeInTheDocument();
     });
   });
 });

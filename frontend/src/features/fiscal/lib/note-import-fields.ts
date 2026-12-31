@@ -91,14 +91,13 @@ function protocolOf(value: unknown): string | null {
 function suggestionOf(value: unknown): ImportLinkSuggestion | null {
   const raw = record(value);
   if (typeof raw.id !== "string" || typeof raw.label !== "string" || typeof raw.date !== "string") return null;
-  const kind = ["purchase", "input_purchase", "freight", "sale", "title"].find((item) => item === raw.kind);
+  const kind = ["purchase", "input_purchase", "freight", "sale"].find((item) => item === raw.kind);
   if (!kind) return null;
   return {
     kind: kind as ImportLinkSuggestion["kind"],
     id: raw.id,
     label: raw.label,
     date: raw.date,
-    total: typeof raw.total === "number" ? raw.total : null,
   };
 }
 

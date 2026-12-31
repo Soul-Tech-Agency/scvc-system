@@ -109,7 +109,7 @@ test.describe("Invoice import S7: notes", () => {
       ...unverified,
       signature_kept_by_name: "Ana Souza",
       signature_kept_at: "2026-11-02T10:00:00Z",
-      link_suggestion: { kind: "purchase", id: OP, label: "Compra de grão #12", date: "2026-10-10", total: 2_196_000 },
+      link_suggestion: { kind: "purchase", id: OP, label: "Compra", date: "2026-10-10" },
       duplicatas: { state: "read", count: 2, total: 2_100_000 }, title: null,
     });
     await expect(page.getByText("Sugestão de vínculo")).toBeVisible();
