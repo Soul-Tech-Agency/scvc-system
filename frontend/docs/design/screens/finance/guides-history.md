@@ -35,6 +35,18 @@ Between the filter bar and the totals (the block "Compras à espera de nota" sta
 
 One row per amount, with its own guide's data: "Competência 11/2026 · guia 2 · vence 18/12/2026" (`title_number`; no "guia" for the first) and that conta's badge and mark (`title_difference`) under it. Count and totals don't change.
 
+**A tax split over two guides** (FIN-P7) is two rows with the same purchase and tax, so the row's key has the guide (`title_id`). Both rows then name their guide, the first one too ("Competência 11/2026 · guia 1 · vence 18/12/2026"), and the name of each row's menu ends with ", guia {n}". When the page break falls between the two, the first one reads as an ordinary row.
+
+### The purchase's page
+
+Under the table of "Impostos retidos" (and under the month's notice, when there is one), an `Alert` (`info`, `role="status"`), only when the tax is on more than one guide:
+
+- "Imposto em mais de uma guia": "Uma guia que já tem pagamento, ou que foi estornada, não muda. Por isso, quando o imposto desta compra aumentou, só a diferença foi para outra guia do mês."
+- One line per guide: "Funrural, guia 1" (link to the conta with `title:read`), the amount on it, "vence {dd/mm/aaaa}", and the conta's badges.
+- While it waits to change month because of a payment (`held_leaving_settled`, `emptying_settled_month`): "O imposto muda de mês inteiro, nunca só uma parte. Como uma destas guias já tinha pagamento, ele continua em {mm/aaaa}."
+
+A purchase doesn't say its guides, so they are read from `GET /purchase-withholdings` with the purchase's date (`period=purchased_on`) and producer, once the purchase has a price and a tax that isn't Cancelado. While it loads, or if it fails, nothing is drawn: the table above already has the whole amount.
+
 ## 4. Contas a pagar and Contas a receber, the row (AC-35)
 
 - Under "Total", muted: "Estornado R$ 163,00" when `reversed_amount` is above 0; below 1440 px it goes under "Em aberto", after "de {total}". "Em aberto" already comes reduced.

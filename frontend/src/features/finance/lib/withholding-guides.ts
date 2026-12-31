@@ -15,6 +15,22 @@ export const GUIDES_TEXTS = {
   emptied: "Todas as compras desta guia saíram dela. Uma compra nova do mês abre outra guia.",
 };
 
+export const SPLIT_GUIDE_TEXTS = {
+  title: "Imposto em mais de uma guia",
+  why: "Uma guia que já tem pagamento, ou que foi estornada, não muda. Por isso, quando o imposto desta compra aumentou, só a diferença foi para outra guia do mês.",
+  waits: (month: string) =>
+    `O imposto muda de mês inteiro, nunca só uma parte. Como uma destas guias já tinha pagamento, ele continua em ${month}.`,
+};
+
+type GuideAmount = { purchase_id: string; tax_id: string; title_id?: string | null };
+
+export function isOnSeveralGuides(row: GuideAmount, rows: readonly GuideAmount[]): boolean {
+  return rows.some(
+    (other) =>
+      other.purchase_id === row.purchase_id && other.tax_id === row.tax_id && other.title_id !== row.title_id,
+  );
+}
+
 const LEAD = "Esta é a guia do mês: ela soma o imposto retido nas compras do mês.";
 const GROWN_AFTER_PAID = "Se ela já foi paga e cresceu, o que falta é o que ainda se deve.";
 const DUE_WHILE_UNPAID = "O vencimento pode ser mudado à mão enquanto nada foi pago.";
